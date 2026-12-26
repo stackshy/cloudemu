@@ -463,12 +463,13 @@ func assemble(d Drivers) http.Handler {
 			panic("azure: EnforceAuth needs Drivers.Tokens to verify bearer tokens")
 		}
 
-		authGate = newAuthGate(d.Tokens)
+		authGate = newAuthGate(d.Tokens, srv.Resolve)
 	}
 
-	srv.SetNotImplemented(writeNotImplemented)
-	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(d.Clock),
-		newSubscriptionGate(d.Subscriptions), newRegistrationGate(wired.providers), newResourceGroupGate(rgHandler),
+	srv.SetNotImplemented(azurearm.ARM.WriteNotImplemented)
+	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(d.Clock, srv.Resolve),
+		newSubscriptionGate(d.Subscriptions), newRegistrationGate(wired.providers, srv.Resolve),
+		newResourceGroupGate(rgHandler, srv.Resolve),
 		newLockGate(locksHandler, srv.Resolve), stampSubscription,
 		newDataPlaneGate(dataPlaneScope{kinds: dataPlaneKinds(), members: dataPlaneMembers(&d)}, srv.Resolve)))
 

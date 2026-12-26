@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -70,4 +71,14 @@ func queryErrorTable() wire.Table[awsquery.Entry] {
 // writeQueryErr writes err as SQS answers it in the query protocol.
 func writeQueryErr(w http.ResponseWriter, err error) {
 	awsquery.WriteQueryCErr(w, queryNamespace, queryErrorTable(), err)
+}
+
+// codecOf returns the codec of the protocol r speaks: JSON when it has an
+// X-Amz-Target, as ServeHTTP decides, else the query protocol.
+func codecOf(r *http.Request) server.Codec {
+	if r.Header.Get("X-Amz-Target") == "" {
+		return awsquery.Query(queryNamespace, queryErrorTable())
+	}
+
+	return awsjson.RPC(errorTable())
 }

@@ -19,6 +19,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	stsprovider "github.com/stackshy/cloudemu/v2/providers/aws/sts"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -87,7 +88,7 @@ func TestVerifyTempCredential(t *testing.T) {
 		signTemp(t, r, issued.AccessKeyID, "forged-secret-000000000000000000000000", issued.SessionToken, now)
 
 		_, _, aerr := verifyTempCredential(r, nil, issued.AccessKeyID, tempTestAccount, store, clock)
-		if aerr == nil || aerr.Code != "SignatureDoesNotMatch" {
+		if cerrors.ReasonOf(aerr) != "SignatureDoesNotMatch" {
 			t.Fatalf("want SignatureDoesNotMatch, got %v", aerr)
 		}
 	})
@@ -97,7 +98,7 @@ func TestVerifyTempCredential(t *testing.T) {
 		signTemp(t, r, "ASIAUNKNOWN0000000000", issued.SecretAccessKey, issued.SessionToken, now)
 
 		_, _, aerr := verifyTempCredential(r, nil, "ASIAUNKNOWN0000000000", tempTestAccount, store, clock)
-		if aerr == nil || aerr.Code != "InvalidClientTokenId" {
+		if cerrors.ReasonOf(aerr) != "InvalidClientTokenId" {
 			t.Fatalf("want InvalidClientTokenId, got %v", aerr)
 		}
 	})
@@ -107,7 +108,7 @@ func TestVerifyTempCredential(t *testing.T) {
 		signTemp(t, r, issued.AccessKeyID, issued.SecretAccessKey, issued.SessionToken, now)
 
 		_, _, aerr := verifyTempCredential(r, nil, issued.AccessKeyID, tempTestAccount, nil, clock)
-		if aerr == nil || aerr.Code != "InvalidClientTokenId" {
+		if cerrors.ReasonOf(aerr) != "InvalidClientTokenId" {
 			t.Fatalf("want InvalidClientTokenId (fail closed), got %v", aerr)
 		}
 	})
@@ -125,7 +126,7 @@ func TestVerifyTempCredential(t *testing.T) {
 
 		shortClock.Advance(time.Hour) // now past expiration
 		_, _, aerr := verifyTempCredential(r, nil, short.AccessKeyID, tempTestAccount, shortStore, shortClock)
-		if aerr == nil || aerr.Code != "ExpiredToken" {
+		if cerrors.ReasonOf(aerr) != "ExpiredToken" {
 			t.Fatalf("want ExpiredToken, got %v", aerr)
 		}
 	})

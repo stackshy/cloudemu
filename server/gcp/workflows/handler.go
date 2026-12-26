@@ -106,7 +106,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the workflows.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.LocationRoutes(serviceLabel, h.claims, workflowsColl)
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(serviceLabel, h.claims, workflowsColl),
+		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

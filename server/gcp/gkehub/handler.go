@@ -176,7 +176,10 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the fleet resources.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.LocationRoutes(serviceLabel, h.claims, membershipsColl, featuresColl, fleetsColl)
+	return server.WithCodec(gcprest.OnePlatform,
+		append(sharedpath.LocationRoutes(serviceLabel, h.claims, membershipsColl, featuresColl, fleetsColl),
+			sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+		))
 }
 
 // ServeHTTP routes on the parsed path and method.

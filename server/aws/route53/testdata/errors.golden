@@ -252,13 +252,6 @@ Content-Type: application/xml
 <ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>ConcurrentModification</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 [pairs]
-## Handler.WriteAccessDenied
-status: 403
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
-
 ## Handler.writeTagsFailure
 status: 501
 Content-Type: application/xml

@@ -167,9 +167,10 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the repositories, shared with other services.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(repositoriesSeg).Choose(sharedpath.ArtifactRegistry, h.claims),
-	}
+		sharedpath.LocationOperations().Choose(sharedpath.ArtifactRegistry, h.claims),
+	})
 }
 
 // ServeHTTP dispatches on method and path shape.

@@ -27,6 +27,9 @@ const tempCredentialPrefix = "ASIA"
 // presigned URL, a query parameter.
 const securityTokenParam = "X-Amz-Security-Token" //nolint:gosec // a header name, not a credential
 
+// sigV4Scheme starts the Authorization header of a signed request.
+const sigV4Scheme = "AWS4-"
+
 // gateConfig is what the auth gate needs from the server it guards.
 type gateConfig struct {
 	iam      iamdriver.IAM
@@ -53,7 +56,7 @@ type gateConfig struct {
 // AKIA keys) or the STS driver (temporary ASIA credentials), verifies
 // the signature, and then authorizes the request against the caller's IAM
 // policies. It either attaches the principal to the request context
-// (proceed) or writes a 403 AWS error (stop).
+// (proceed) or writes the refusal with the codec of the route (stop).
 func newAuthGate(g *gateConfig) func(http.ResponseWriter, *http.Request) (*http.Request, bool) {
 	resolver, _ := g.iam.(iamdriver.AccessKeyResolver)
 
@@ -63,21 +66,21 @@ func newAuthGate(g *gateConfig) func(http.ResponseWriter, *http.Request) (*http.
 
 		restore()
 
-		probe, h, probed := probeRoute(r, body, g.resolve)
+		probe, route, h, parsed := probeRoute(r, body, g.resolve)
 
-		if probed && servedPublicly(probe, h) {
+		if parsed && route != nil && route.Public != nil && route.Public(probe) {
 			return r, true
 		}
 
-		akid := sigv4.AccessKeyID(r)
-		if akid == "" {
-			writeGateAuthError(w, r, h, &sigv4.AuthError{
-				Code:       "MissingAuthenticationToken",
-				Message:    "Request is missing Authentication Token",
-				HTTPStatus: http.StatusForbidden,
-			})
-
+		refuse := func(err error) (*http.Request, bool) {
+			codecFor(route).WriteError(w, probe, err)
 			return r, false
+		}
+
+		// A signature that names no key is left to Verify, which says what it lacks.
+		akid := sigv4.AccessKeyID(r)
+		if akid == "" && !strings.HasPrefix(r.Header.Get("Authorization"), sigV4Scheme) {
+			return refuse(sigv4.ErrMissingToken())
 		}
 
 		// Temporary STS credentials are verified against the secret STS recorded
@@ -88,26 +91,45 @@ func newAuthGate(g *gateConfig) func(http.ResponseWriter, *http.Request) (*http.
 		var (
 			principal authctx.Principal
 			kind      iamdriver.SessionKind
-			aerr      *sigv4.AuthError
+			err       error
 		)
 
 		if strings.HasPrefix(akid, tempCredentialPrefix) {
-			principal, kind, aerr = verifyTempCredential(r, body, akid, g.scope.AccountID, g.sessions, g.clock)
+			principal, kind, err = verifyTempCredential(r, body, akid, g.scope.AccountID, g.sessions, g.clock)
 		} else {
-			principal, aerr = sigv4.Verify(r, body, resolverLookup(r, resolver), g.clock)
+			principal, err = sigv4.Verify(r, body, resolverLookup(r, resolver), g.clock)
 		}
 
 		restore()
 
-		if aerr != nil {
-			writeGateAuthError(w, r, h, aerr)
-			return r, false
+		if err != nil {
+			return refuse(err)
 		}
 
-		plan := g.resolvePlan(probe, h, probed)
+		out, denied := g.authorize(r, h, g.resolvePlan(probe, h, parsed), &principal, kind)
+		if denied != "" {
+			return refuse(cerrors.NewReason(cerrors.PermissionDenied, sigv4.ReasonAccessDenied, denied))
+		}
 
-		return g.authorize(w, r, h, plan, &principal, kind)
+		return out, true
 	}
+}
+
+// codecFor returns the codec of route, or for a request no route claims the one
+// of the RPC protocol it is written in. A service cloudemu does not have still
+// refuses an unsigned caller before it says so.
+func codecFor(route *server.Route) server.Codec {
+	if route != nil && route.Codec != nil {
+		return route.Codec
+	}
+
+	return server.PickCodec(func(r *http.Request) server.Codec {
+		if r.Header.Get("X-Amz-Target") != "" {
+			return awsjson.RPC(awsjson.Errors())
+		}
+
+		return awsquery.Query("", awsquery.QueryErrors())
+	})
 }
 
 // verifyTempCredential authenticates an STS temporary (ASIA) credential. The
@@ -119,28 +141,18 @@ func newAuthGate(g *gateConfig) func(http.ResponseWriter, *http.Request) (*http.
 // session.
 func verifyTempCredential(
 	r *http.Request, body []byte, akid, accountID string, sessions iamdriver.Sessions, clock config.Clock,
-) (principal authctx.Principal, kind iamdriver.SessionKind, aerr *sigv4.AuthError) {
-	invalid := &sigv4.AuthError{
-		Code:       "InvalidClientTokenId",
-		Message:    "The security token included in the request is invalid.",
-		HTTPStatus: http.StatusForbidden,
-	}
-
+) (principal authctx.Principal, kind iamdriver.SessionKind, err error) {
 	if sessions == nil {
-		return authctx.Principal{}, iamdriver.SessionNone, invalid
+		return authctx.Principal{}, iamdriver.SessionNone, sigv4.ErrUnknownKey()
 	}
 
 	sess, err := sessions.AuthenticateSession(r.Context(), akid, sessionToken(r))
 	if cerrors.IsFailedPrecondition(err) {
-		return authctx.Principal{}, iamdriver.SessionNone, &sigv4.AuthError{
-			Code:       "ExpiredToken",
-			Message:    "The security token included in the request is expired.",
-			HTTPStatus: http.StatusForbidden,
-		}
+		return authctx.Principal{}, iamdriver.SessionNone, sigv4.ErrExpiredToken()
 	}
 
 	if err != nil {
-		return authctx.Principal{}, iamdriver.SessionNone, invalid
+		return authctx.Principal{}, iamdriver.SessionNone, sigv4.ErrUnknownKey()
 	}
 
 	lookup := func(id string) (string, authctx.Principal, bool) {
@@ -153,9 +165,9 @@ func verifyTempCredential(
 		}, true
 	}
 
-	principal, aerr = sigv4.Verify(r, body, lookup, clock)
+	principal, err = sigv4.Verify(r, body, lookup, clock)
 
-	return principal, sess.Owner.Kind, aerr
+	return principal, sess.Owner.Kind, err
 }
 
 // sessionToken is the session token the request carries, in the
@@ -207,42 +219,4 @@ func drainBody(r *http.Request) []byte {
 
 func withPrincipal(r *http.Request, p authctx.Principal) *http.Request {
 	return r.WithContext(authctx.WithPrincipal(r.Context(), p))
-}
-
-// authErrorWriter is implemented by handlers whose clients expect an
-// authentication failure in their own wire shape: the ECR registry v2 data
-// plane answers docker with an OCI 401 and a Basic challenge.
-type authErrorWriter interface {
-	WriteAuthError(w http.ResponseWriter, r *http.Request, status int, code, msg string)
-}
-
-// writeGateAuthError renders an authentication failure for the handler
-// dispatch would pick, in its own shape when it has one.
-func writeGateAuthError(w http.ResponseWriter, r *http.Request, h server.Handler, aerr *sigv4.AuthError) {
-	if aw, ok := h.(authErrorWriter); ok {
-		aw.WriteAuthError(w, r, aerr.HTTPStatus, aerr.Code, aerr.Message)
-		return
-	}
-
-	writeAuthError(w, r, aerr)
-}
-
-// writeAuthError renders a 403 in the wire format the request expects: JSON for
-// JSON-RPC / REST-JSON services (X-Amz-Target or a JSON content type), XML for
-// the query and S3 protocols.
-func writeAuthError(w http.ResponseWriter, r *http.Request, aerr *sigv4.AuthError) {
-	if isJSONProtocol(r) {
-		awsjson.WriteError(w, aerr.HTTPStatus, aerr.Code, aerr.Message)
-		return
-	}
-
-	awsquery.WriteRequestEntry(w, r, awsquery.Entry{Status: aerr.HTTPStatus, Code: aerr.Code}, aerr.Message)
-}
-
-func isJSONProtocol(r *http.Request) bool {
-	if r.Header.Get("X-Amz-Target") != "" {
-		return true
-	}
-
-	return strings.Contains(r.Header.Get("Content-Type"), "json")
 }

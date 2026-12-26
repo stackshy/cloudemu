@@ -20,6 +20,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -79,10 +80,10 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the SCIM API.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), []server.Route{{
 		Service: "Microsoft.Databricks", DataPlane: scope.DataPlaneDatabricks,
 		Match: server.Match{Template: "/api/{version}/preview/**"}, Owns: h.claims,
-	}}
+	}})
 }
 
 // ServeHTTP routes by resource and by the presence of an {id} segment.

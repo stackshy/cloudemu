@@ -32,6 +32,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
@@ -163,10 +164,10 @@ func (h *Handler) Routes() []server.Route {
 		}
 	}
 
-	return append(routes,
+	return server.WithCodec(gcprest.OnePlatform, append(routes,
 		sharedpath.Shared(endpointsColl).Choose(sharedpath.AIPlatform, h.claims),
 		sharedpath.CollectionVerbs().Choose(sharedpath.AIPlatform, h.claims),
-	)
+	))
 }
 
 // v1beta1Collections are the Vertex collections also served under /v1beta1/,

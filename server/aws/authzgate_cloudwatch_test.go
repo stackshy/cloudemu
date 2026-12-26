@@ -79,10 +79,13 @@ func TestAuthzGateCloudWatchJSON(t *testing.T) {
 	creds := aws.Credentials{AccessKeyID: ak.AccessKeyID, SecretAccessKey: ak.SecretAccessKey}
 
 	// PutMetricData with an empty body reaches the handler, which rejects it.
-	for op, want := range map[string]int{
-		"DescribeAlarms": http.StatusOK,
-		"PutMetricData":  http.StatusBadRequest,
-		"DeleteAlarms":   http.StatusForbidden,
+	for op, want := range map[string]struct {
+		status int
+		denied bool
+	}{
+		"DescribeAlarms": {http.StatusOK, false},
+		"PutMetricData":  {http.StatusBadRequest, false},
+		"DeleteAlarms":   {http.StatusBadRequest, true},
 	} {
 		resp, err := http.DefaultClient.Do(signedCloudWatchJSONRequest(t, ts.URL+"/", op, creds))
 		if err != nil {
@@ -92,8 +95,8 @@ func TestAuthzGateCloudWatchJSON(t *testing.T) {
 		raw, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
 
-		if resp.StatusCode != want {
-			t.Fatalf("%s: status %d, want %d: %s", op, resp.StatusCode, want, raw)
+		if denied := strings.Contains(string(raw), accessDeny); resp.StatusCode != want.status || denied != want.denied {
+			t.Fatalf("%s: status %d, want %d, denied %v: %s", op, resp.StatusCode, want.status, want.denied, raw)
 		}
 	}
 }

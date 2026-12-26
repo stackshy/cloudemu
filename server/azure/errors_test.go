@@ -47,7 +47,6 @@ func TestErrorsGolden(t *testing.T) {
 	pair("azurearm.WriteError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, 501, "NotImplemented", servetest.ErrorGoldenMessage)
 	})
-	pair("writeAuthError", func(w http.ResponseWriter, r *http.Request) { writeAuthError(w, servetest.ErrorGoldenMessage) })
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateRoutingGolden, cases)
 }

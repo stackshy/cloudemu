@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/internal/jsonerror"
 )
 
@@ -74,4 +75,9 @@ func RequestScheme(r *http.Request) string {
 	}
 
 	return schemeHTTP
+}
+
+// NotImplementedError is the error of a request no operation of cloudemu serves.
+func NotImplementedError(r *http.Request) error {
+	return cerrors.Newf(cerrors.Unimplemented, "cloudemu does not implement %s %s.", r.Method, r.URL.Path)
 }

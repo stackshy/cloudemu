@@ -65,7 +65,7 @@ func New(s secretsdriver.Secrets) *Handler {
 // Routes declares the secret collections on a vault host and, on the bare host, under
 // the vault name.
 func (*Handler) Routes() []server.Route {
-	return vaultRoutes(pathPrefix, deletedPrefix)
+	return server.WithCodec(azurearm.DataPlane(errorTable("SecretNotFound")), vaultRoutes(pathPrefix, deletedPrefix))
 }
 
 // vaultRoutes declares the data-plane collections under prefixes.

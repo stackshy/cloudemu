@@ -28,6 +28,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/kinesisvideo/driver"
 )
 
@@ -134,7 +135,7 @@ func (h *Handler) Routes() []server.Route {
 		})
 	}
 
-	return append(routes, server.Route{Service: signingName, Owns: h.claimsRequest})
+	return server.WithCodec(awsjson.REST(errorTable()), append(routes, server.Route{Service: signingName, Owns: h.claimsRequest}))
 }
 
 // claimsRequest reports whether r is a request this handler serves.

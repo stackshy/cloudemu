@@ -221,7 +221,7 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the entry groups and tag templates.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.LocationRoutes("datacatalog", h.claims, entryGroupsSeg, tagTemplatesSeg)
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.LocationRoutes("datacatalog", h.claims, entryGroupsSeg, tagTemplatesSeg))
 }
 
 // rpcSet bundles the collection/item handlers for one resource level so a single

@@ -224,7 +224,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the lakes with everything below them.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.LocationRoutes(serviceLabel, h.claims, lakesSeg)
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(serviceLabel, h.claims, lakesSeg),
+		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+	))
 }
 
 // ServeHTTP routes on the parsed path level and method.

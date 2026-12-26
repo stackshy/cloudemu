@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -166,15 +167,18 @@ func TestCheckRoutesNeedAuth(t *testing.T) {
 		name, body string
 		bare       int // the answer without an Authorization header
 		signed     int // the answer with one
+		errorType  string
 		want       []string
 	}{
-		{"refused", "GET - /a -> h\n", status, 0, nil},
-		{"open", "GET - /a -> h\n", http.StatusOK, 0, []string{"answered 200"}},
-		{"open but missing", "GET - /a -> h\n", http.StatusNotFound, 0, []string{"answered 404"}},
-		{"public", "GET - /a -> h public `a key set`\n", http.StatusNotFound, 0, nil},
-		{"stale public", "GET - /a -> h expected-after b public `a key set`\n", status, 0, []string{"marked public (a key set)"}},
-		{"unsigned open", "GET - /a sigv4=sqs -> h\n", http.StatusOK, status, []string{"answered 200"}},
-		{"placeholder signature open", "GET - /a sigv4=sqs -> h\n", status, http.StatusOK, []string{"answered 200"}},
+		{"refused", "GET - /a -> h\n", status, 0, "", nil},
+		{"refused in JSON", "GET - /a -> h\n", http.StatusBadRequest, 0, "MissingAuthenticationTokenException", nil},
+		{"open with a JSON error", "GET - /a -> h\n", http.StatusBadRequest, 0, "ValidationException", []string{"answered 400"}},
+		{"open", "GET - /a -> h\n", http.StatusOK, 0, "", []string{"answered 200"}},
+		{"open but missing", "GET - /a -> h\n", http.StatusNotFound, 0, "", []string{"answered 404"}},
+		{"public", "GET - /a -> h public `a key set`\n", http.StatusNotFound, 0, "", nil},
+		{"stale public", "GET - /a -> h expected-after b public `a key set`\n", status, 0, "", []string{"marked public (a key set)"}},
+		{"unsigned open", "GET - /a sigv4=sqs -> h\n", http.StatusOK, status, "", []string{"answered 200"}},
+		{"placeholder signature open", "GET - /a sigv4=sqs -> h\n", status, http.StatusOK, "", []string{"answered 200"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rows, err := ReadRoutingGolden(writeGolden(t, tc.body))
@@ -184,12 +188,16 @@ func TestCheckRoutesNeedAuth(t *testing.T) {
 
 			rec := &recordingTB{TB: t}
 
-			CheckRoutesNeedAuth(rec, rows, func(r RoutingRow) int {
+			CheckRoutesNeedAuth(rec, rows, func(r RoutingRow) *httptest.ResponseRecorder {
+				rec := httptest.NewRecorder()
+				rec.Header().Set("X-Amzn-Errortype", tc.errorType)
+
+				rec.Code = tc.signed
 				if r.Request().Header.Get("Authorization") == "" {
-					return tc.bare
+					rec.Code = tc.bare
 				}
 
-				return tc.signed
+				return rec
 			})
 
 			if len(rec.errors) != len(tc.want) {

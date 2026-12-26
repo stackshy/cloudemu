@@ -101,10 +101,10 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the clusters and operations of a region.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.Routes("dataproc", h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("dataproc", h.claims,
 		pathPrefix+"{project}/"+segRegions+"/{region}/"+segClusters+"/**",
 		pathPrefix+"{project}/"+segRegions+"/{region}/"+segOperations+"/**",
-	)
+	))
 }
 
 // ServeHTTP routes a matched Dataproc request.

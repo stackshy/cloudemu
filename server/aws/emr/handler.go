@@ -77,7 +77,7 @@ const signingName = "elasticmapreduce"
 
 // Routes declares the X-Amz-Target prefix of the service's JSON protocol.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}}
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches EMR operations based on X-Amz-Target.

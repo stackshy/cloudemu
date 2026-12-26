@@ -3,7 +3,6 @@ package cloudwatch
 import (
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 )
 
@@ -22,19 +21,4 @@ func (h *Handler) IAMChecks(r *http.Request, _ awsauthz.Scope) ([]awsauthz.Check
 	}
 
 	return awsauthz.Single(h.IAMService()+":"+op, ""), true
-}
-
-// WriteAccessDenied writes the 403 in the protocol of the request: the query
-// XML error, the awsJson1_0 error, or the rpc-v2-cbor error.
-func (*Handler) WriteAccessDenied(w http.ResponseWriter, r *http.Request, msg string) {
-	_, proto, _ := cloudwatchOp(r)
-
-	switch proto {
-	case protoQuery:
-		writeQueryDriverErr(w, cerrors.New(cerrors.PermissionDenied, msg))
-	case protoJSON:
-		writeDriverErr(&jsonWriter{w: w}, cerrors.New(cerrors.PermissionDenied, msg))
-	case protoCBOR:
-		writeDriverErr(w, cerrors.New(cerrors.PermissionDenied, msg))
-	}
 }

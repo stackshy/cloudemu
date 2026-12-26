@@ -84,13 +84,6 @@ Content-Type: application/xml
 <ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>ConcurrentModification</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 [pairs]
-## Handler.WriteAccessDenied
-status: 403
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
-
 ## writeError 400 InvalidArgument
 status: 400
 Content-Type: application/xml

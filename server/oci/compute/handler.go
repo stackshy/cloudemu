@@ -267,7 +267,7 @@ func (*Handler) Routes() []server.Route {
 		})
 	}
 
-	return routes
+	return server.WithCodec(ocirest.OCI, routes)
 }
 
 // ServeHTTP routes on collection, then on path shape and method.

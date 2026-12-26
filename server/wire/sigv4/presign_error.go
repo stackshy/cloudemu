@@ -16,7 +16,7 @@ type presignEntry struct {
 // presignErrors holds S3's answer to a failed request of a presigned link.
 func presignErrors() wire.Table[presignEntry] {
 	return wire.Table[presignEntry]{Codes: map[cerrors.Code]presignEntry{
-		cerrors.PermissionDenied: {unsignedStatus, "AccessDenied"},
+		cerrors.PermissionDenied: {http.StatusForbidden, "AccessDenied"},
 		cerrors.NotFound:         {http.StatusNotFound, "NoSuchKey"},
 		cerrors.Unimplemented:    {http.StatusNotImplemented, "NotImplemented"},
 		cerrors.Internal:         {http.StatusInternalServerError, "InternalError"},

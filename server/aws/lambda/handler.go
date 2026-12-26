@@ -27,6 +27,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -270,22 +271,31 @@ func New(fn sdrv.Serverless, opts ...Option) *Handler {
 }
 
 // Routes declares the Lambda REST API, one route per versioned prefix,
-// invocations through a function URL host, and layer downloads.
-func (*Handler) Routes() []server.Route {
+// invocations through a function URL host, and layer downloads, whose link
+// carries its own proof that the provider checks.
+func (h *Handler) Routes() []server.Route {
 	prefixes := []string{
 		pathPrefix, tagsPrefix, esmPrefix, concurrencyWritePrefix, concurrencyReadPrefix, layersPrefix,
 		functionURLPrefix, eventInvokeConfigPrefix, codeSigningConfigsPrefix, accountSettingsPath, codeSigningPrefix,
 	}
 
-	routes := make([]server.Route, 0, len(prefixes))
+	routes := make([]server.Route, 0, len(prefixes)+2) //nolint:mnd // the function URL and layer download routes follow
 	for _, p := range prefixes {
 		routes = append(routes, server.Route{Service: serviceName, Match: server.Match{PathPrefix: p}, Owns: claimsRequest})
 	}
 
-	return append(routes,
-		server.Route{Service: serviceName, Match: server.Match{Hosts: []string{"*" + functionURLHostMarker + "*"}}, Owns: claimsRequest},
-		server.Route{Service: serviceName, Match: server.Match{Template: layerLocationTemplate}, Owns: claimsRequest},
+	routes = append(routes,
+		server.Route{
+			Service: serviceName, Match: server.Match{Hosts: []string{"*" + functionURLHostMarker + "*"}}, Owns: claimsRequest,
+			Public: h.isOpenFunctionURL, Codec: awsjson.REST(errorTable()).WithMessage(functionURLForbidden),
+		},
+		server.Route{
+			Service: serviceName, Match: server.Match{Template: layerLocationTemplate}, Owns: claimsRequest,
+			Public: isLayerDownload,
+		},
 	)
+
+	return server.WithCodec(awsjson.REST(errorTable()), routes)
 }
 
 // claimsRequest reports whether r is a request this handler serves.

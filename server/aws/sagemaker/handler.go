@@ -48,11 +48,13 @@ const signingName = "sagemaker"
 // Routes declares the SageMaker JSON protocol and the runtime and feature
 // store REST paths.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	runtime := awsjson.REST(runtimeErrorTable())
+
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{
 		{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}},
-		{Service: signingName, Match: server.Match{PathPrefix: "/endpoints/"}, Owns: claimsRequest},
-		{Service: signingName, Match: server.Match{PathPrefix: "/FeatureGroup/"}, Owns: claimsRequest},
-	}
+		{Service: signingName, Match: server.Match{PathPrefix: "/endpoints/"}, Owns: claimsRequest, Codec: runtime},
+		{Service: signingName, Match: server.Match{PathPrefix: "/FeatureGroup/"}, Owns: claimsRequest, Codec: runtime},
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

@@ -173,9 +173,10 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the instances, shared with other services.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(instancesSeg).Choose(sharedpath.File, h.claims),
-	}
+		sharedpath.LocationOperations().Choose(sharedpath.File, h.claims),
+	})
 }
 
 // bodyLooksLikeFilestore reports whether a POST /instances body is a Filestore

@@ -35,6 +35,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -66,7 +67,7 @@ func NewCerts(s secretsdriver.Secrets) *CertsHandler {
 // Routes declares the certificate collections on a vault host and, on the bare host, under
 // the vault name.
 func (*CertsHandler) Routes() []server.Route {
-	return vaultRoutes(certsPrefix, deletedCertsPrefix)
+	return server.WithCodec(azurearm.DataPlane(errorTable("CertificateNotFound")), vaultRoutes(certsPrefix, deletedCertsPrefix))
 }
 
 // ServeHTTP answers the bearer challenge for unauthenticated requests, then

@@ -105,10 +105,10 @@ func (*NamespaceDataPlaneHandler) Routes() []server.Route {
 		hosts[i] = "*" + s
 	}
 
-	return []server.Route{{
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), []server.Route{{
 		Service: providerName, DataPlane: scope.DataPlaneEventGrid,
 		Match: server.Match{Hosts: hosts, Methods: []string{http.MethodPost}}, Owns: isNamespaceOp,
-	}}
+	}})
 }
 
 func (h *NamespaceDataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

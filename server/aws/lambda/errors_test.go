@@ -39,9 +39,6 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	codes("writeProvisionedConcurrencyNotFound", func(w http.ResponseWriter, r *http.Request, err error) { writeProvisionedConcurrencyNotFound(w, err) })
-	pair("Handler.WriteAccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).WriteAccessDenied(w, r, servetest.ErrorGoldenMessage)
-	})
 	pair("http.Error 501", func(w http.ResponseWriter, r *http.Request) { http.Error(w, servetest.ErrorGoldenMessage, 501) })
 	pair("writeAccessDenied", func(w http.ResponseWriter, r *http.Request) { writeAccessDenied(w, servetest.ErrorGoldenMessage) })
 	pair("writeError 400 InvalidParameterValueException", func(w http.ResponseWriter, r *http.Request) {

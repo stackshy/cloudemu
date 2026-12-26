@@ -3,7 +3,6 @@ package ec2
 import (
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 )
 
@@ -26,17 +25,4 @@ func (h *Handler) IAMChecks(r *http.Request, _ awsauthz.Scope) ([]awsauthz.Check
 	}
 
 	return checks, true
-}
-
-// WriteAccessDenied writes the 403 for a call IAM denies: EC2's
-// UnauthorizedOperation, or AccessDenied in Auto Scaling's own envelope for one
-// of its actions.
-func (*Handler) WriteAccessDenied(w http.ResponseWriter, r *http.Request, msg string) {
-	// The gate hands over the request IAMChecks already parsed.
-	if r.Form != nil && autoScalingRoutes[r.Form.Get("Action")] != nil {
-		writeASGErr(w, cerrors.NewReason(cerrors.PermissionDenied, "AccessDenied", msg))
-		return
-	}
-
-	writeErr(w, cerrors.New(cerrors.PermissionDenied, "You are not authorized to perform this operation. "+msg))
 }

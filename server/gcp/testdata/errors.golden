@@ -17,16 +17,3 @@ Content-Type: application/json
   }
 }
 
-## writeUnauthenticated
-status: 401
-Content-Type: application/json; charset=UTF-8
-Www-Authenticate: Bearer realm="https://accounts.google.com/"
-
-{
-  "error": {
-    "code": 401,
-    "message": "golden \"msg\" & <tag>",
-    "status": "UNAUTHENTICATED"
-  }
-}
-

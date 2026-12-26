@@ -63,11 +63,11 @@ func (h *OpenIDHandler) Routes() []server.Route {
 
 	for _, s := range suffixes {
 		routes = append(routes, server.Route{
-			Service: entraService, Match: server.Match{Template: "/{tenant}" + s, Methods: get}, Owns: h.claims,
+			Service: entraService, Match: server.Match{Template: "/{tenant}" + s, Methods: get}, Owns: h.claims, Public: server.Always,
 		})
 	}
 
-	return routes
+	return server.WithCodec(azurearm.ARM, routes)
 }
 
 // ServeHTTP writes the discovery document or the (empty) key set.
@@ -274,10 +274,12 @@ func (h *UnsupportedFlowHandler) Routes() []server.Route {
 	routes := make([]server.Route, 0, len(unsupportedFlowSuffixes))
 
 	for _, s := range unsupportedFlowSuffixes {
-		routes = append(routes, server.Route{Service: entraService, Match: server.Match{Template: "/{tenant}" + s}, Owns: h.claims})
+		routes = append(routes, server.Route{
+			Service: entraService, Match: server.Match{Template: "/{tenant}" + s}, Owns: h.claims, Public: server.Always,
+		})
 	}
 
-	return routes
+	return server.WithCodec(azurearm.ARM, routes)
 }
 
 // ServeHTTP writes a 400 invalid_request error in Entra's OAuth error shape.

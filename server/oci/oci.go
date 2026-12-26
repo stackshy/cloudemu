@@ -23,6 +23,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/oci/vault"
 	"github.com/stackshy/cloudemu/v2/server/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -111,7 +112,7 @@ func assemble(d Drivers) *server.Server {
 	d.Clock = opts.Clock
 
 	srv := server.MustNew(server.Gates{Cloud: "oci"}, handlers(d)...)
-	srv.SetNotImplemented(writeNotImplemented)
+	srv.SetNotImplemented(ocirest.OCI.WriteNotImplemented)
 
 	if d.EnforceAuth {
 		keys, ok := d.Identity.(iamdriver.OCIAPIKeys)

@@ -158,11 +158,13 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the Eventarc collections.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.LocationRoutes(serviceLabel, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(serviceLabel, h.claims,
 		triggersSeg, providersSeg, ebdriver.EventarcGoogleChannelConfig, ebdriver.EventarcChannel,
 		ebdriver.EventarcChannelConnection, ebdriver.EventarcMessageBus, ebdriver.EventarcEnrollment,
 		ebdriver.EventarcPipeline, ebdriver.EventarcGoogleAPISource,
-	)
+	),
+		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+	))
 }
 
 // ServeHTTP dispatches on method and path shape.

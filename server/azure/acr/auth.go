@@ -45,20 +45,23 @@ const (
 )
 
 // challenge writes a 401 with a WWW-Authenticate challenge for repo (or the
-// catalog when repo is empty), matching the header shape
+// catalog when repo is empty).
+func challenge(w http.ResponseWriter, repo string) {
+	w.Header().Set("WWW-Authenticate", challengeFor(repo))
+	writeErr(w, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
+}
+
+// challengeFor returns the challenge for repo in the header shape
 // authentication_policy.go's findServiceAndScope parses: comma-separated
 // key="value" pairs directly after "Bearer ", no spaces.
-func challenge(w http.ResponseWriter, repo string) {
+func challengeFor(repo string) string {
 	scope := "registry:catalog:*"
 	if repo != "" {
 		scope = fmt.Sprintf("repository:%s:*", repo)
 	}
 
-	w.Header().Set("WWW-Authenticate", fmt.Sprintf(
-		`Bearer realm="https://%s/oauth2/token",service=%q,scope=%q`,
-		registryLoginServer, registryLoginServer, scope,
-	))
-	writeErr(w, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
+	return fmt.Sprintf(`Bearer realm="https://%s/oauth2/token",service=%q,scope=%q`,
+		registryLoginServer, registryLoginServer, scope)
 }
 
 // serveOAuthExchange serves POST /oauth2/exchange (AAD access/refresh token ->

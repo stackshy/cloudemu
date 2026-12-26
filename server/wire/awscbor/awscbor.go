@@ -35,13 +35,13 @@ func Errors() wire.Table[Entry] {
 		cerrors.AlreadyExists:      {http.StatusBadRequest, "ResourceAlreadyExistsException"},
 		cerrors.InvalidArgument:    {http.StatusBadRequest, "ValidationException"},
 		cerrors.FailedPrecondition: {http.StatusBadRequest, "ConflictException"},
-		cerrors.PermissionDenied:   {http.StatusForbidden, "AccessDeniedException"},
+		cerrors.PermissionDenied:   {http.StatusForbidden, accessDenied},
 		cerrors.Throttled:          {http.StatusBadRequest, "ThrottlingException"},
 		cerrors.Internal:           {http.StatusInternalServerError, "InternalServerException"},
 		cerrors.Unimplemented:      {http.StatusBadRequest, "UnknownOperationException"},
 		cerrors.ResourceExhausted:  {http.StatusBadRequest, "LimitExceededException"},
 		cerrors.Unavailable:        {http.StatusServiceUnavailable, "ServiceUnavailable"},
-		cerrors.Unauthenticated:    {http.StatusForbidden, "UnrecognizedClientException"},
+		cerrors.Unauthenticated:    {http.StatusForbidden, unknownClient},
 		cerrors.Aborted:            {http.StatusConflict, "ConcurrentModificationException"},
 	}}
 }

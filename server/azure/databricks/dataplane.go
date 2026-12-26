@@ -145,7 +145,7 @@ func (h *DataPlaneHandler) Routes() []server.Route {
 		})
 	}
 
-	return routes
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), routes)
 }
 
 // ServeHTTP routes by resource and action.

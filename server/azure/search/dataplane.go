@@ -58,7 +58,7 @@ func (h *DataPlaneHandler) Routes() []server.Route {
 			Match: server.Match{PathPrefix: "/" + root}, Owns: h.claims})
 	}
 
-	return routes
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), routes)
 }
 
 func splitPath(p string) []string {

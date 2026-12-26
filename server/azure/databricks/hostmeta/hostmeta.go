@@ -15,6 +15,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -44,10 +45,10 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the host metadata document.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), []server.Route{{
 		Service: "Microsoft.Databricks", DataPlane: scope.DataPlaneDatabricks,
 		Match: server.Match{Template: metadataPath, Methods: []string{http.MethodGet}}, Owns: h.claims,
-	}}
+	}})
 }
 
 // metadata mirrors the fields databricks-sdk-go reads from the discovery

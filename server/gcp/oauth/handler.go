@@ -14,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -84,7 +85,7 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the token endpoint.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.Routes("oauth2", h.claims, TokenPaths()...)
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("oauth2", h.claims, TokenPaths()...))
 }
 
 // ServeHTTP runs the jwt-bearer grant.

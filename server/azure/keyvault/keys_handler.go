@@ -36,6 +36,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -71,7 +72,7 @@ func NewKeys(s secretsdriver.Secrets) *KeysHandler {
 // Routes declares the key collections on a vault host and, on the bare host, under
 // the vault name.
 func (*KeysHandler) Routes() []server.Route {
-	return vaultRoutes(keysPrefix, deletedKeysPrefix)
+	return server.WithCodec(azurearm.DataPlane(errorTable("KeyNotFound")), vaultRoutes(keysPrefix, deletedKeysPrefix))
 }
 
 // ServeHTTP answers the bearer challenge for unauthenticated requests, then

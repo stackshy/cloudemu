@@ -20,6 +20,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	gadriver "github.com/stackshy/cloudemu/v2/services/globalaccelerator/driver"
 )
 
@@ -51,7 +52,7 @@ const signingName = "globalaccelerator"
 
 // Routes declares the X-Amz-Target prefix of the service's JSON protocol.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: TargetPrefix}}}
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: TargetPrefix}}})
 }
 
 // ServeHTTP dispatches a Global Accelerator operation based on X-Amz-Target.

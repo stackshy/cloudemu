@@ -38,9 +38,6 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
-	pair("Handler.WriteAccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).WriteAccessDenied(w, r, servetest.ErrorGoldenMessage)
-	})
 	pair("writeError 400 InvalidRequest", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})

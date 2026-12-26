@@ -12,7 +12,7 @@ import (
 
 func TestAPIVersionGate(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, time.June, 1, 0, 0, 0, 0, time.UTC))
-	gate := newAPIVersionGate(clock)
+	gate := newAPIVersionGate(clock, unrouted)
 
 	const sub = "/subscriptions/s"
 

@@ -41,10 +41,10 @@ func (*DataPlaneHandler) claims(r *http.Request) bool {
 
 // Routes declares the Azure OpenAI and online endpoint scoring paths.
 func (h *DataPlaneHandler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), []server.Route{
 		{Service: csProvider, DataPlane: scope.DataPlaneCognitive, Match: server.Match{PathPrefix: openaiRoot}, Owns: h.claims},
 		{Service: mlProvider, DataPlane: scope.DataPlaneCognitive, Match: server.Match{Template: scorePath}, Owns: h.claims},
-	}
+	})
 }
 
 // ServeHTTP routes by path.

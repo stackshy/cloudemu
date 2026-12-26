@@ -8153,13 +8153,6 @@ Content-Type: text/xml
 <Response><Errors><Error><Code>InvalidVpcRange</Code><Message>The block range must be between a /28 netmask and /16 netmask</Message></Error></Errors><RequestID>{reqid}</RequestID></Response>
 
 [pairs]
-## Handler.WriteAccessDenied
-status: 403
-Content-Type: text/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>UnauthorizedOperation</Code><Message>You are not authorized to perform this operation. golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><RequestID>{reqid}</RequestID></Response>
-
 ## awsquery.WriteErrorResponse 400 http://autoscaling.amazonaws.com/doc/2011-01-01/ Sender InvalidAction
 status: 400
 Content-Type: text/xml

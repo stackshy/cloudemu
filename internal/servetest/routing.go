@@ -11,12 +11,15 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 )
 
 // RoutingRow is one probe of a routing golden file: a request and the route
@@ -369,29 +372,46 @@ func CheckRoutingCoverage[H any](tb testing.TB, rows []RoutingRow, handlers []H)
 
 // CheckRoutesNeedAuth sends every row to a cloud's server h, built with auth
 // enforced, once without credentials and, when the row carries a signature,
-// once with its placeholder signature. Each must be refused with 401 or 403,
-// so a path the auth gate lets through, or a handler outside the gate, fails.
+// once with its placeholder signature. Each must be refused with 401, 403 or
+// the 400 of a JSON protocol that names the sign-in error, so a path the auth
+// gate lets through, or a handler outside the gate, fails.
 // A row marked public must be answered: a refused one is a stale mark or a
-// gate stricter than the cloud. serve sends one row to the listener and
-// returns the status, so the caller fills placeholders.
-func CheckRoutesNeedAuth(tb testing.TB, rows []RoutingRow, serve func(RoutingRow) int) {
+// gate stricter than the cloud. serve sends one row to the listener,
+// so the caller fills placeholders.
+func CheckRoutesNeedAuth(tb testing.TB, rows []RoutingRow, serve func(RoutingRow) *httptest.ResponseRecorder) {
 	tb.Helper()
 
 	for i := range rows {
 		probes := rows[i].uncredentialed()
 		for j := range probes {
 			probe := &probes[j]
-			status := serve(*probe)
-			refused := status == http.StatusUnauthorized || status == http.StatusForbidden
+			rec := serve(*probe)
+			status, refused := rec.Code, refusedSignIn(rec)
 
 			switch {
 			case !refused && probe.Public == "":
-				tb.Errorf("%s: answered %d without valid credentials under --enforce-auth, want 401 or 403. Put the route "+
+				tb.Errorf("%s: answered %d without valid credentials under --enforce-auth, want 401, 403 or a JSON sign-in error. Put the route "+
 					"behind the auth gate; only a request the real cloud answers to anyone is marked public", probe.Name(), status)
 			case refused && probe.Public != "":
 				tb.Errorf("%s: marked public (%s) but refused with %d", probe.Name(), probe.Public, status)
 			}
 		}
+	}
+}
+
+// refusedSignIn reports whether the answer refuses the caller. The AWS JSON
+// protocols do it with 400, so there the error type decides.
+func refusedSignIn(rec *httptest.ResponseRecorder) bool {
+	switch rec.Code {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return true
+	case http.StatusBadRequest:
+		return slices.Contains([]string{
+			"MissingAuthenticationTokenException", "IncompleteSignatureException",
+			"InvalidSignatureException", "UnrecognizedClientException",
+		}, rec.Header().Get("X-Amzn-Errortype"))
+	default:
+		return false
 	}
 }
 
@@ -426,6 +446,28 @@ var ErrBadCatchAll = errors.New("servetest: bad catch-all line")
 // body of r stays readable.
 func Claims(h server.Handler, r *http.Request) bool {
 	return claimedBy(h, r) != nil
+}
+
+// Public reports whether the route of h that claims r serves it without
+// credentials.
+func Public(h server.Handler, r *http.Request) bool {
+	route := claimedBy(h, r)
+
+	return route != nil && route.Public != nil && route.Public(r)
+}
+
+// Refuse returns how the route of h that claims r writes err, an error raised
+// before the handler runs.
+func Refuse(h server.Handler, r *http.Request, err error) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	claimedBy(h, r).Codec.WriteError(rec, r, err)
+
+	return rec
+}
+
+// Deny is Refuse for an IAM denial with msg.
+func Deny(h server.Handler, r *http.Request, msg string) *httptest.ResponseRecorder {
+	return Refuse(h, r, cerrors.NewReason(cerrors.PermissionDenied, sigv4.ReasonAccessDenied, msg))
 }
 
 // claimedBy returns the route of h that claims r, or nil.
@@ -516,6 +558,52 @@ func CheckNoCatchAll(tb testing.TB, cloud string, handlers []server.Handler, pro
 // probe one it may answer.
 func isStorageAnswer(route *server.Route, probe string, storage []string) bool {
 	return route.Catchall && slices.Contains(storage, probe)
+}
+
+// wirePackages is where the codec of a protocol lives.
+const wirePackages = "github.com/stackshy/cloudemu/v2/server/wire/"
+
+// CheckCodecs reports every route without a codec, and every codec that is not
+// one of server/wire, unless own lists its type: a handler may supply a codec
+// only when the error body is provider state.
+func CheckCodecs(tb testing.TB, handlers []server.Handler, own ...string) {
+	tb.Helper()
+
+	unused := map[string]bool{}
+	for _, name := range own {
+		unused[name] = true
+	}
+
+	for _, h := range handlers {
+		routes := h.Routes()
+		for i := range routes {
+			codec := routes[i].Codec
+			if pick, ok := codec.(server.PickCodec); ok {
+				codec = pick(httptest.NewRequestWithContext(tb.Context(), http.MethodGet, "/", http.NoBody))
+			}
+
+			if codec == nil {
+				tb.Errorf("%T: a route of %s has no codec", h, routes[i].Service)
+
+				continue
+			}
+
+			typ := reflect.TypeOf(codec)
+			for typ.Kind() == reflect.Pointer {
+				typ = typ.Elem()
+			}
+
+			delete(unused, typ.String())
+
+			if !strings.HasPrefix(typ.PkgPath(), wirePackages) && !slices.Contains(own, typ.String()) {
+				tb.Errorf("%T: codec %s is not from server/wire", h, typ)
+			}
+		}
+	}
+
+	for name := range unused {
+		tb.Errorf("no route uses the listed codec %s: remove it", name)
+	}
 }
 
 // CheckBodyIntact sends a body larger than any routing peek limit through the

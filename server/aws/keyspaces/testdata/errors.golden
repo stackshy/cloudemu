@@ -120,16 +120,6 @@ X-Amzn-Errortype: ConflictException
 }
 
 [pairs]
-## CBORHandler.WriteAccessDenied
-status: 403
-Content-Type: application/cbor
-Smithy-Protocol: rpc-v2-cbor
-
-{
-  "__type": "AccessDeniedException",
-  "message": "golden \"msg\" & <tag>"
-}
-
 ## awsjson.WriteError 400 ConflictException
 status: 400
 Content-Type: application/x-amz-json-1.0

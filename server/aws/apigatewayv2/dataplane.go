@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
 )
 
@@ -91,15 +93,17 @@ const (
 // this data plane first; it serves only requests addressed to an HTTP API
 // that exists.
 func (d *DataPlane) Routes() []server.Route {
-	return []server.Route{
+	routes := []server.Route{
 		{Service: iamService, Group: groupExecuteAPI, Match: server.Match{Hosts: []string{"*" + executeAPIMarker + "*"}}, Probe: d.serves},
 		{Service: iamService, Group: groupCustomDomain, Match: server.Match{Hosts: []string{"*"}}, Probe: d.serves},
 	}
-}
+	// Route-level authorization (JWT) is enforced by the data plane itself.
+	for i := range routes {
+		routes[i].Codec, routes[i].Public = invocationCodec{}, server.Always
+	}
 
-// PublicRequest reports that an API invocation needs no SigV4: route-level
-// authorization (JWT) is enforced by the data plane itself.
-func (d *DataPlane) PublicRequest(r *http.Request) bool { return d.serves(r) }
+	return routes
+}
 
 // IAMService is execute-api, the IAM service prefix of API invocation.
 func (*DataPlane) IAMService() string { return iamService }
@@ -143,6 +147,21 @@ func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(out.StatusCode)
 	_, _ = w.Write(out.Body)
+}
+
+// invocationCodec writes a refused invocation the way an HTTP API does, with a
+// bare message.
+type invocationCodec struct{}
+
+// WriteError answers a call the gateway refuses.
+func (invocationCodec) WriteError(w http.ResponseWriter, _ *http.Request, err error) {
+	status := awsjson.RESTErrors().Resolve(err).Status
+	writeMessage(w, status, http.StatusText(status))
+}
+
+// WriteNotImplemented answers an invocation cloudemu does not have.
+func (c invocationCodec) WriteNotImplemented(w http.ResponseWriter, r *http.Request) {
+	c.WriteError(w, r, wire.NotImplementedError(r))
 }
 
 func writeMessage(w http.ResponseWriter, status int, msg string) {

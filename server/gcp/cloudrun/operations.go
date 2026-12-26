@@ -34,9 +34,9 @@ func (*OperationsHandler) claims(r *http.Request) bool {
 
 // Routes declares the v2 operations, shared with other services.
 func (h *OperationsHandler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.LocationOperations().Choose(sharedpath.CloudRun, h.claims),
-	}
+	})
 }
 
 // ServeHTTP answers one operations call. Every operation is done when its call

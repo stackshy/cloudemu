@@ -85,18 +85,18 @@ func TestAuthzGateResourceScoped(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	if resp.StatusCode == http.StatusForbidden {
+	if resp.Header.Get("X-Amzn-Errortype") == accessDeny {
 		t.Fatalf("matching table: denied")
 	}
 
-	// Non-matching table: the Allow no longer applies, so the gate denies (403).
+	// Non-matching table: the Allow no longer applies, so the gate denies.
 	resp, err = http.DefaultClient.Do(signedDynamoRequest(t, ts.URL+"/", "denied", creds))
 	if err != nil {
 		t.Fatalf("do denied: %v", err)
 	}
 	resp.Body.Close()
 
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("non-matching table: want 403, got %d", resp.StatusCode)
+	if typ := resp.Header.Get("X-Amzn-Errortype"); resp.StatusCode != http.StatusBadRequest || typ != accessDeny {
+		t.Fatalf("non-matching table: want 400 %s, got %d %s", accessDeny, resp.StatusCode, typ)
 	}
 }

@@ -86,9 +86,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the send method.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.Routes("fcm", h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("fcm", h.claims,
 		pathPrefix+"{project}/"+messagesSend,
-	)
+	))
 }
 
 // ServeHTTP handles the single supported method: POST messages:send.

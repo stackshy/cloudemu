@@ -27,7 +27,6 @@ func TestErrorsGolden(t *testing.T) {
 	pair("gcprest.WriteError 501 notImplemented", func(w http.ResponseWriter, r *http.Request) {
 		gcprest.WriteError(w, 501, "notImplemented", servetest.ErrorGoldenMessage)
 	})
-	pair("writeUnauthenticated", func(w http.ResponseWriter, r *http.Request) { writeUnauthenticated(w, servetest.ErrorGoldenMessage) })
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", flag.Lookup("update").Value.String() == "true", cases)
 }

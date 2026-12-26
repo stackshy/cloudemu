@@ -160,10 +160,10 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the global and regional secrets and, shared, the locations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.ProjectRoutes(sharedpath.SecretManager, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.ProjectRoutes(sharedpath.SecretManager, h.claims,
 		secretsSeg, locationsSeg+"/{location}/"+secretsSeg),
 		sharedpath.Locations().Choose(sharedpath.SecretManager, h.claims),
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

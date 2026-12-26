@@ -254,10 +254,11 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the instances and repositories, shared with other services.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(instancesColl).Choose(sharedpath.SecureSourceManager, h.claims),
 		sharedpath.Shared(repositoriesColl).Choose(sharedpath.SecureSourceManager, h.claims),
-	}
+		sharedpath.LocationOperations().Choose(sharedpath.SecureSourceManager, h.claims),
+	})
 }
 
 // matchesRepository claims only genuinely-Secure-Source-Manager traffic on the

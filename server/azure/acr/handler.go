@@ -87,14 +87,18 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the registry data plane: the ACR API, the token exchange
 // and the manifest paths of the Docker Registry API.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	codec := distribution.Codec{Errors: registryErrors(), Challenge: func(r *http.Request) string {
+		return challengeFor(repoFromPath(r.URL.Path))
+	}}
+
+	return server.WithCodec(codec, []server.Route{
 		{Service: armProviderName, Match: server.Match{PathPrefix: pathPrefix}, Owns: h.claims},
 		{Service: armProviderName, Match: server.Match{Template: oauthExchangePath}, Owns: h.claims},
 		{Service: armProviderName, Match: server.Match{Template: oauthTokenPath}, Owns: isRegistryTokenRequest},
 		{Service: armProviderName, Match: server.Match{Template: v2Prefix + "**"}, Owns: h.claims},
 		// The token POST, when no Entra ID token handler takes it.
 		{Service: armProviderName, Owns: isTokenPath},
-	}
+	})
 }
 
 // isTokenPath reports whether r is addressed to /oauth2/token.
@@ -175,6 +179,20 @@ func parseACRPath(tail string) (repo, resource, reference string) {
 	}
 
 	return tail, "", ""
+}
+
+// repoFromPath returns the repository a registry path addresses, or "" when it
+// addresses none.
+func repoFromPath(path string) string {
+	if repo, _, ok := parseV2ManifestPath(path); ok {
+		return repo
+	}
+
+	if tail, ok := strings.CutPrefix(path, pathPrefix); ok {
+		return repoFromTail(tail)
+	}
+
+	return ""
 }
 
 // repoFromTail returns the repository the challenge should scope its

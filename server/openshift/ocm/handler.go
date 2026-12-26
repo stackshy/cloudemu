@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocmrest"
 	ocmdriver "github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
 
@@ -54,11 +55,11 @@ func New(be ocmdriver.OCM) *Handler {
 // Routes declares the OCM cluster and account management areas and the SSO
 // token endpoint of every realm.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(ocmrest.OCM, []server.Route{
 		{Service: routeService, Match: server.Match{PathPrefix: clustersMgmtRoot}},
 		{Service: routeService, Match: server.Match{PathPrefix: accountsMgmtRoot}},
 		{Service: routeService, Match: server.Match{Template: "/auth/realms/{realm}" + tokenSuffix}},
-	}
+	})
 }
 
 // routeService is the service name of the OCM routes.

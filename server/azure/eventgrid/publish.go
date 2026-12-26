@@ -65,10 +65,10 @@ func (*PublishHandler) claims(r *http.Request) bool {
 
 // Routes declares the event publish path.
 func (p *PublishHandler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), []server.Route{{
 		Service: providerName, DataPlane: scope.DataPlaneEventGrid,
 		Match: server.Match{Template: publishPath, Methods: []string{http.MethodPost}}, Owns: p.claims,
-	}}
+	}})
 }
 
 // HostSuffixes returns the DNS suffixes of the topic and namespace endpoints in

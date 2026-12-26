@@ -49,7 +49,7 @@ func S3Errors() wire.Table[Entry] {
 		cerrors.Throttled:          {http.StatusServiceUnavailable, "SlowDown"},
 		cerrors.Internal:           {http.StatusInternalServerError, "InternalError"},
 		cerrors.ResourceExhausted:  {http.StatusBadRequest, "TooManyBuckets"},
-		cerrors.Unauthenticated:    {http.StatusForbidden, "InvalidAccessKeyId"},
+		cerrors.Unauthenticated:    {http.StatusForbidden, unknownKey},
 		cerrors.Aborted:            {http.StatusConflict, "OperationAborted"},
 	}})
 }

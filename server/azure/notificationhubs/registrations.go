@@ -9,6 +9,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -47,10 +48,10 @@ func isRegistrationPath(r *http.Request) bool {
 
 // Routes declares the registration paths on a Service Bus host.
 func (*RegistrationHandler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), []server.Route{{
 		Service: providerName, DataPlane: scope.DataPlaneNotificationHubs,
 		Match: server.Match{Hosts: []string{"*" + sbHostSuffix}}, Owns: isRegistrationPath,
-	}}
+	}})
 }
 
 func regSegments(path string) []string {

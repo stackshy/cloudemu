@@ -81,12 +81,12 @@ func TestGuardEveryRouteNeedsAuth(t *testing.T) {
 				t.Fatalf("%s has no [%s] rows", tc.golden, tc.section)
 			}
 
-			servetest.CheckRoutesNeedAuth(t, rows, func(row servetest.RoutingRow) int {
+			servetest.CheckRoutesNeedAuth(t, rows, func(row servetest.RoutingRow) *httptest.ResponseRecorder {
 				row.Host, row.Target = placeholders.Replace(row.Host), placeholders.Replace(row.Target)
 				rec := httptest.NewRecorder()
 				h.ServeHTTP(rec, row.Request())
 
-				return rec.Code
+				return rec
 			})
 		})
 	}

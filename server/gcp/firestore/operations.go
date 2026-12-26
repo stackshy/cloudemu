@@ -45,9 +45,9 @@ func (*OperationsHandler) claims(r *http.Request) bool {
 
 // Routes declares the operations of a database.
 func (h *OperationsHandler) Routes() []server.Route {
-	return sharedpath.Routes(serviceLabel, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes(serviceLabel, h.claims,
 		databasesTemplate+"/{database}/"+segOperations+"/{operation}",
-	)
+	))
 }
 
 // operationName is the name of the operation a poll path addresses.

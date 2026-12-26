@@ -223,9 +223,10 @@ func (h *Handler) claimsCollection(r *http.Request, rt *route) bool {
 
 // Routes declares the clusters with their topics, shared with other services.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(clustersSeg).Choose(sharedpath.ManagedKafka, h.claims),
-	}
+		sharedpath.LocationOperations().Choose(sharedpath.ManagedKafka, h.claims),
+	})
 }
 
 // claimsItem decides an item request (clusters/{c}) in an assembled server: a

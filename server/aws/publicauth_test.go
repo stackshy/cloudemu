@@ -208,13 +208,13 @@ func TestAuthzSkipsPublicOps(t *testing.T) {
 	ts, cloud := enforcedServer(t)
 	creds := userWithPolicy(t, cloud, "dynonly", allowDynamo)
 
-	if status, typ := signedJSONRPC(t, ts, creds, "cognito-idp", idpTarget+"InitiateAuth"); status == http.StatusForbidden {
+	if status, typ := signedJSONRPC(t, ts, creds, "cognito-idp", idpTarget+"InitiateAuth"); typ == accessDeny {
 		t.Fatalf("public InitiateAuth denied: %d %s", status, typ)
 	}
 
-	if status, typ := signedJSONRPC(t, ts, creds, "cognito-idp", idpTarget+"ListUserPools"); status != http.StatusForbidden ||
+	if status, typ := signedJSONRPC(t, ts, creds, "cognito-idp", idpTarget+"ListUserPools"); status != http.StatusBadRequest ||
 		typ != accessDeny {
-		t.Fatalf("private ListUserPools: %d %s, want 403 %s", status, typ, accessDeny)
+		t.Fatalf("private ListUserPools: %d %s, want 400 %s", status, typ, accessDeny)
 	}
 
 	// A signed execute-api invoke stays public: the data plane answers it
@@ -314,7 +314,7 @@ func TestSessionCredentialsAreAuthorized(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			status, typ := signedJSONRPC(t, ts, tc.creds, tc.service, tc.target)
-			denied := status == http.StatusForbidden && typ == accessDeny
+			denied := status == http.StatusBadRequest && typ == accessDeny
 
 			if denied != tc.denied {
 				t.Fatalf("status %d %s: denied = %v, want %v", status, typ, denied, tc.denied)

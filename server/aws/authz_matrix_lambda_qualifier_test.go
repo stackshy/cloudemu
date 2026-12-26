@@ -47,7 +47,7 @@ func TestAuthzMatrixLambdaQualifiedDeny(t *testing.T) {
 		} {
 			rq.service = "lambda"
 			status, body := doSigned(t, ts, bob, rq)
-			wantDenied(t, status, body, lambdaDeny)
+			wantDenied(t, status, body, restDeny)
 		}
 	}
 
@@ -71,11 +71,11 @@ func TestAuthzMatrixLambdaQualifiedDeny(t *testing.T) {
 		// the Resource section of policies").
 		for _, ref := range []string{"f:$LATEST", "f"} {
 			status, body := doSigned(t, ts, bob, invokeReq(ref))
-			wantDenied(t, status, body, lambdaDeny)
+			wantDenied(t, status, body, restDeny)
 		}
 
 		status, body := doSigned(t, ts, bob, invokeReq("f", "Qualifier=$LATEST"))
-		wantDenied(t, status, body, lambdaDeny)
+		wantDenied(t, status, body, restDeny)
 
 		for _, ref := range []string{"f:prod", "f:1"} {
 			status, body := doSigned(t, ts, bob, invokeReq(ref))
@@ -99,10 +99,10 @@ func TestAuthzMatrixLambdaLatestPolicy(t *testing.T) {
 	policyPath := lambdaPath + "/f/policy?Qualifier=$LATEST"
 
 	status, body := doSigned(t, ts, bob, sreq{path: policyPath, ctype: "application/json", body: grant, service: "lambda"})
-	wantDenied(t, status, body, lambdaDeny)
+	wantDenied(t, status, body, restDeny)
 
 	status, body = doSigned(t, ts, bob, sreq{path: lambdaPath + "/f:$LATEST/policy", ctype: "application/json", body: grant, service: "lambda"})
-	wantDenied(t, status, body, lambdaDeny)
+	wantDenied(t, status, body, restDeny)
 
 	status, body = doSigned(t, ts, boot, sreq{path: policyPath, ctype: "application/json", body: grant, service: "lambda"})
 	if status != http.StatusBadRequest {
@@ -120,7 +120,7 @@ func TestAuthzMatrixLambdaLatestPolicy(t *testing.T) {
 	}
 
 	status, body = doSigned(t, ts, nogrant, invokeReq("f"))
-	wantDenied(t, status, body, lambdaDeny)
+	wantDenied(t, status, body, restDeny)
 }
 
 // TestAuthzMatrixLambdaForeignARN checks a FunctionName ARN of another

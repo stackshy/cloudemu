@@ -39,6 +39,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -115,12 +116,12 @@ func (*Handler) claims(r *http.Request) bool {
 // request Table and Queue decline, except a Resource Manager path and a host
 // of another Azure service.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(azurestorage.Storage(errorTable()), []server.Route{
 		{Service: storageService, DataPlane: scope.DataPlaneStorage,
 			Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceBlob)}, Owns: h.claims},
 		{Service: storageService, DataPlane: scope.DataPlaneStorage,
 			Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: ownsBareHost},
-	}
+	})
 }
 
 // storageService is the resource provider namespace of the service.

@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/eventbridgescheduler/driver"
 )
 
@@ -51,11 +52,11 @@ const signingName = "scheduler"
 // other services, so a tag call is a predicate the router tries in declared
 // order.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), []server.Route{
 		{Service: signingName, Match: server.Match{Template: "/" + rootSchedules + "/**"}, Owns: claimsRequest},
 		{Service: signingName, Match: server.Match{Template: "/" + rootScheduleGroups + "/**"}, Owns: claimsRequest},
 		{Service: signingName, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

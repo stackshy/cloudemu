@@ -69,9 +69,9 @@ const signingName = "ec2"
 // no other query route claimed and that is not signed for another service, so
 // the route is a predicate the router tries in declared order.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(server.PickCodec(codecOf), []server.Route{
 		{Service: signingName, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

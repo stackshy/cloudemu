@@ -88,7 +88,7 @@ const signingName = "kendra"
 
 // Routes declares the X-Amz-Target prefix of the service's JSON protocol.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: TargetPrefix}}}
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: TargetPrefix}}})
 }
 
 // ServeHTTP dispatches a Kendra operation based on X-Amz-Target.

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/azure/providers"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
@@ -15,7 +16,7 @@ import (
 // Reads and deletes pass. The rule itself (including registration on first
 // use) lives in providers/azure/rpregistration. Without a providers handler there
 // is no gate.
-func newRegistrationGate(p *providers.Handler) preDispatch {
+func newRegistrationGate(p *providers.Handler, resolve resolver) preDispatch {
 	if p == nil {
 		return nil
 	}
@@ -32,8 +33,7 @@ func newRegistrationGate(p *providers.Handler) preDispatch {
 		}
 
 		if ok, msg := p.AdmitWrite(rp.Subscription, rp.Provider); !ok {
-			azurearm.WriteError(w, http.StatusConflict, "MissingSubscriptionRegistration", msg)
-			return r, false
+			return refuse(w, r, resolve, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonNotRegistered, msg))
 		}
 
 		return r, true

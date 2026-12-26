@@ -124,7 +124,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the connectors.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.LocationRoutes(serviceLabel, h.claims, connectorsColl)
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(serviceLabel, h.claims, connectorsColl),
+		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

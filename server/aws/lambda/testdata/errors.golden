@@ -265,16 +265,6 @@ X-Amzn-Errortype: ProvisionedConcurrencyConfigNotFoundException
 }
 
 [pairs]
-## Handler.WriteAccessDenied
-status: 403
-Content-Type: application/json
-X-Amzn-Errortype: AccessDeniedException
-
-{
-  "Message": "golden \"msg\" & <tag>",
-  "Type": "User"
-}
-
 ## http.Error 501
 status: 501
 Content-Type: text/plain; charset=utf-8
