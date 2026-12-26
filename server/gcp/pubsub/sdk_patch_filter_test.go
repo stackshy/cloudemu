@@ -92,6 +92,54 @@ func TestSDKPubSubSubscriptionPatchFilterImmutable(t *testing.T) {
 	}
 }
 
+// TestSDKPubSubSubscriptionPatchFixedFields guards that message ordering and
+// detached cannot be changed by a patch, in either direction or spelling, and
+// that a rejected patch changes none of the other masked fields.
+func TestSDKPubSubSubscriptionPatchFixedFields(t *testing.T) {
+	svc := newSDKService(t)
+	mustTopic(t, svc, retTopic)
+
+	const ordered, detached = retSub + "-ordered", retSub + "-detached"
+
+	mustSub(t, svc, retSub, &pubsubv1.Subscription{Topic: retTopic, AckDeadlineSeconds: 20})
+	mustSub(t, svc, ordered, &pubsubv1.Subscription{Topic: retTopic, AckDeadlineSeconds: 20, EnableMessageOrdering: true})
+	mustSub(t, svc, detached, &pubsubv1.Subscription{Topic: retTopic, AckDeadlineSeconds: 20})
+
+	if _, err := svc.Projects.Subscriptions.Detach(detached).Do(); err != nil {
+		t.Fatalf("detach: %v", err)
+	}
+
+	for _, c := range []struct {
+		sub, mask, field string
+		value            bool
+	}{
+		{retSub, "enableMessageOrdering", "enableMessageOrdering", true},
+		{retSub, "enable_message_ordering", "enableMessageOrdering", true},
+		{ordered, "enableMessageOrdering", "enableMessageOrdering", false},
+		{retSub, "detached", "detached", true},
+		{detached, "detached", "detached", false},
+	} {
+		_, err := svc.Projects.Subscriptions.Patch(c.sub, &pubsubv1.UpdateSubscriptionRequest{
+			Subscription: &pubsubv1.Subscription{
+				AckDeadlineSeconds: 30, EnableMessageOrdering: c.value, Detached: c.value,
+			},
+			UpdateMask: "ackDeadlineSeconds," + c.mask,
+		}).Do()
+		requireStatus(t, err, http.StatusBadRequest, c.sub+" mask "+c.mask)
+
+		if !strings.Contains(err.Error(), c.field) {
+			t.Errorf("mask %s: error %v does not name the field", c.mask, err)
+		}
+	}
+
+	for name, want := range map[string][2]bool{retSub: {false, false}, ordered: {true, false}, detached: {false, true}} {
+		got, err := svc.Projects.Subscriptions.Get(name).Do()
+		if err != nil || got.EnableMessageOrdering != want[0] || got.Detached != want[1] || got.AckDeadlineSeconds != 20 {
+			t.Errorf("%s = %+v, %v; want ordering %t, detached %t, ack deadline 20", name, got, err, want[0], want[1])
+		}
+	}
+}
+
 // TestSDKPubSubTopicPatch guards topics.patch: labels update is reflected on Get.
 func TestSDKPubSubTopicPatch(t *testing.T) {
 	svc := newSDKService(t)

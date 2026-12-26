@@ -36,6 +36,8 @@ const (
 	maskName              = "name"
 	maskTopic             = "topic"
 	maskFilter            = "filter"
+	maskMessageOrdering   = "enableMessageOrdering"
+	maskDetached          = "detached"
 	maskState             = "state"
 	maskTags              = "tags"
 	maskLabels            = "labels"

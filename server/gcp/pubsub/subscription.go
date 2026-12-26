@@ -152,7 +152,7 @@ func applySubscriptionDefaults(s *subscription) {
 }
 
 // patchSubscription applies subscriptions.patch: it merges only the fields named
-// by updateMask into the stored config. filter/topic/name are immutable.
+// by updateMask into the stored config.
 func (h *Handler) patchSubscription(w http.ResponseWriter, r *http.Request, name string) {
 	var req updateSubscriptionRequest
 	if !decodeJSON(w, r, &req) {
@@ -231,15 +231,16 @@ func (h *Handler) subViewLocked(s *subState) subscription {
 	return cfg
 }
 
-// applySubMask merges the masked fields of src into dst. filter, topic and name
-// are immutable in real Pub/Sub, so naming them in the mask is rejected;
-// subscription fields the emulator does not model are ignored.
+// applySubMask merges the masked fields of src into dst. Naming a field that is
+// fixed after creation is rejected (detached changes only through
+// subscriptions.detach); subscription fields the emulator does not model are
+// ignored.
 func applySubMask(dst, src *subscription, masks []string) error {
 	setters := subMaskSetters()
 
 	for _, m := range masks {
 		switch m {
-		case maskFilter, maskTopic, maskName:
+		case maskFilter, maskTopic, maskName, maskMessageOrdering, maskDetached:
 			return cerrors.Newf(cerrors.InvalidArgument, "field %q is immutable and cannot be updated", m)
 		case "ackDeadlineSeconds":
 			if !validAckDeadline(src.AckDeadlineSeconds) {
@@ -271,19 +272,17 @@ func validAckDeadline(s int) bool {
 // copies that one field from the request into the stored config.
 func subMaskSetters() map[string]func(dst, src *subscription) {
 	return map[string]func(dst, src *subscription){
-		"ackDeadlineSeconds":    func(d, s *subscription) { d.AckDeadlineSeconds = s.AckDeadlineSeconds },
-		"retryPolicy":           func(d, s *subscription) { d.RetryPolicy = s.RetryPolicy },
-		"deadLetterPolicy":      func(d, s *subscription) { d.DeadLetterPolicy = s.DeadLetterPolicy },
-		"pushConfig":            func(d, s *subscription) { d.PushConfig = s.PushConfig },
-		"bigqueryConfig":        func(d, s *subscription) { d.BigqueryConfig = s.BigqueryConfig },
-		"cloudStorageConfig":    func(d, s *subscription) { d.CloudStorageConfig = s.CloudStorageConfig },
-		"bigtableConfig":        func(d, s *subscription) { d.BigtableConfig = s.BigtableConfig },
-		maskLabels:              func(d, s *subscription) { d.Labels = s.Labels },
-		maskMessageRetention:    func(d, s *subscription) { d.MessageRetentionDuration = s.MessageRetentionDuration },
-		"expirationPolicy":      func(d, s *subscription) { d.ExpirationPolicy = s.ExpirationPolicy },
-		"retainAckedMessages":   func(d, s *subscription) { d.RetainAckedMessages = s.RetainAckedMessages },
-		"enableMessageOrdering": func(d, s *subscription) { d.EnableMessageOrdering = s.EnableMessageOrdering },
-		"detached":              func(d, s *subscription) { d.Detached = s.Detached },
+		"ackDeadlineSeconds":  func(d, s *subscription) { d.AckDeadlineSeconds = s.AckDeadlineSeconds },
+		"retryPolicy":         func(d, s *subscription) { d.RetryPolicy = s.RetryPolicy },
+		"deadLetterPolicy":    func(d, s *subscription) { d.DeadLetterPolicy = s.DeadLetterPolicy },
+		"pushConfig":          func(d, s *subscription) { d.PushConfig = s.PushConfig },
+		"bigqueryConfig":      func(d, s *subscription) { d.BigqueryConfig = s.BigqueryConfig },
+		"cloudStorageConfig":  func(d, s *subscription) { d.CloudStorageConfig = s.CloudStorageConfig },
+		"bigtableConfig":      func(d, s *subscription) { d.BigtableConfig = s.BigtableConfig },
+		maskLabels:            func(d, s *subscription) { d.Labels = s.Labels },
+		maskMessageRetention:  func(d, s *subscription) { d.MessageRetentionDuration = s.MessageRetentionDuration },
+		"expirationPolicy":    func(d, s *subscription) { d.ExpirationPolicy = s.ExpirationPolicy },
+		"retainAckedMessages": func(d, s *subscription) { d.RetainAckedMessages = s.RetainAckedMessages },
 		"enableExactlyOnceDelivery": func(d, s *subscription) {
 			d.EnableExactlyOnceDelivery = s.EnableExactlyOnceDelivery
 		},
@@ -294,7 +293,7 @@ func subMaskSetters() map[string]func(dst, src *subscription) {
 // resource, modeled here or not.
 func isSubscriptionField(name string) bool {
 	switch name {
-	case maskName, maskTopic, maskFilter, maskState, maskTags, maskMessageTransforms,
+	case maskName, maskTopic, maskFilter, maskMessageOrdering, maskDetached, maskState, maskTags, maskMessageTransforms,
 		"topicMessageRetentionDuration", "analyticsHubSubscriptionInfo":
 		return true
 	}
