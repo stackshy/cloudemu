@@ -19,6 +19,7 @@ const (
 
 // discoveryDoc is Google's BigQuery v2 Discovery document, an unchanged copy of
 // bigquery/v2/bigquery-api.json in google.golang.org/api v0.291.0.
+// Its BSD license is in discovery_v2.LICENSE.
 //
 //go:embed discovery_v2.json
 var discoveryDoc []byte
