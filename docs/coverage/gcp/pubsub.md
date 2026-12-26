@@ -33,7 +33,77 @@ GCPExtras is the optional Pub/Sub surface beyond the cross-cloud
 | Operation | Description |
 | --- | --- |
 | `CheckDelivery` | CheckDelivery refuses a subscription with more than one delivery config. |
+| `CheckLabels` | CheckLabels refuses labels that break the count, key or value limits. |
 | `CheckPull` | CheckPull refuses a pull from the subscription called name. sub is nil |
+| `CheckSchemaSettings` | CheckSchemaSettings refuses topic settings that name an unknown schema, |
+| `CheckTopicMessages` | CheckTopicMessages refuses messages that conform to none of the |
+| `CommitSchema` |  |
+| `CreateSchema` |  |
+| `CreateSnapshot` |  |
+| `DeleteSchema` |  |
+| `DeleteSchemaRevision` | DeleteSchemaRevision deletes and returns the revision name carries as |
+| `DeleteSnapshot` |  |
+| `EndTopicSnapshots` | EndTopicSnapshots marks the snapshots of a topic that was deleted when |
+| `GetSchema` | GetSchema returns the current revision of a schema, or the one name |
+| `GetSchemaPolicy` | GetSchemaPolicy returns the IAM policy of a schema, nil when none was set. |
+| `GetSnapshot` |  |
+| `GetSnapshotPolicy` | GetSnapshotPolicy returns the IAM policy of a snapshot, nil when none was |
+| `ListSchemaRevisions` | ListSchemaRevisions returns the revisions of a schema, newest first. |
+| `ListSchemas` | ListSchemas returns the current revision of every schema, ordered by ID. |
+| `ListSnapshots` | ListSnapshots returns the snapshots of a project, ordered by name. |
+| `ListTopicSnapshots` | ListTopicSnapshots returns the snapshots of a topic, in every project, |
+| `ParseUpdateMask` | ParseUpdateMask splits a comma-separated field mask into lowerCamelCase |
+| `ReleaseMessages` | ReleaseMessages drops messages [from, to) of a topic's log from its |
+| `ResolveSeek` | ResolveSeek returns where a seek moves the cursor of a subscription. |
+| `RollbackSchema` | RollbackSchema commits a copy of an earlier revision. |
+| `SetSchemaPolicy` |  |
+| `SetSnapshotPolicy` |  |
+| `SnapshotsHold` | SnapshotsHold reports whether a snapshot of the topic still holds message |
+| `TopicSchemas` | TopicSchemas returns the revisions a message of a topic may conform to. |
+| `UpdateSnapshot` |  |
+| `ValidateSchema` | ValidateSchema refuses a schema whose type or definition is invalid. |
+| `ValidateSchemaMessage` | ValidateSchemaMessage refuses a message that does not conform. |
+
+### GCPSchemas
+
+GCPSchemas is the schema part of GCPExtras.
+
+| Operation | Description |
+| --- | --- |
+| `CheckSchemaSettings` | CheckSchemaSettings refuses topic settings that name an unknown schema, |
+| `CheckTopicMessages` | CheckTopicMessages refuses messages that conform to none of the |
+| `CommitSchema` |  |
+| `CreateSchema` |  |
+| `DeleteSchema` |  |
+| `DeleteSchemaRevision` | DeleteSchemaRevision deletes and returns the revision name carries as |
+| `GetSchema` | GetSchema returns the current revision of a schema, or the one name |
+| `GetSchemaPolicy` | GetSchemaPolicy returns the IAM policy of a schema, nil when none was set. |
+| `ListSchemaRevisions` | ListSchemaRevisions returns the revisions of a schema, newest first. |
+| `ListSchemas` | ListSchemas returns the current revision of every schema, ordered by ID. |
+| `RollbackSchema` | RollbackSchema commits a copy of an earlier revision. |
+| `SetSchemaPolicy` |  |
+| `TopicSchemas` | TopicSchemas returns the revisions a message of a topic may conform to. |
+| `ValidateSchema` | ValidateSchema refuses a schema whose type or definition is invalid. |
+| `ValidateSchemaMessage` | ValidateSchemaMessage refuses a message that does not conform. |
+
+### GCPSnapshots
+
+GCPSnapshots is the snapshot part of GCPExtras. Expired snapshots are gone.
+
+| Operation | Description |
+| --- | --- |
+| `CreateSnapshot` |  |
+| `DeleteSnapshot` |  |
+| `EndTopicSnapshots` | EndTopicSnapshots marks the snapshots of a topic that was deleted when |
+| `GetSnapshot` |  |
+| `GetSnapshotPolicy` | GetSnapshotPolicy returns the IAM policy of a snapshot, nil when none was |
+| `ListSnapshots` | ListSnapshots returns the snapshots of a project, ordered by name. |
+| `ListTopicSnapshots` | ListTopicSnapshots returns the snapshots of a topic, in every project, |
+| `ReleaseMessages` | ReleaseMessages drops messages [from, to) of a topic's log from its |
+| `ResolveSeek` | ResolveSeek returns where a seek moves the cursor of a subscription. |
+| `SetSnapshotPolicy` |  |
+| `SnapshotsHold` | SnapshotsHold reports whether a snapshot of the topic still holds message |
+| `UpdateSnapshot` |  |
 
 ## Not in scope
 

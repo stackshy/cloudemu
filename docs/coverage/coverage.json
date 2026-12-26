@@ -14196,8 +14196,226 @@
             "doc": "CheckDelivery refuses a subscription with more than one delivery config."
           },
           {
+            "name": "CheckLabels",
+            "doc": "CheckLabels refuses labels that break the count, key or value limits."
+          },
+          {
             "name": "CheckPull",
             "doc": "CheckPull refuses a pull from the subscription called name. sub is nil"
+          },
+          {
+            "name": "CheckSchemaSettings",
+            "doc": "CheckSchemaSettings refuses topic settings that name an unknown schema,"
+          },
+          {
+            "name": "CheckTopicMessages",
+            "doc": "CheckTopicMessages refuses messages that conform to none of the"
+          },
+          {
+            "name": "CommitSchema"
+          },
+          {
+            "name": "CreateSchema"
+          },
+          {
+            "name": "CreateSnapshot"
+          },
+          {
+            "name": "DeleteSchema"
+          },
+          {
+            "name": "DeleteSchemaRevision",
+            "doc": "DeleteSchemaRevision deletes and returns the revision name carries as"
+          },
+          {
+            "name": "DeleteSnapshot"
+          },
+          {
+            "name": "EndTopicSnapshots",
+            "doc": "EndTopicSnapshots marks the snapshots of a topic that was deleted when"
+          },
+          {
+            "name": "GetSchema",
+            "doc": "GetSchema returns the current revision of a schema, or the one name"
+          },
+          {
+            "name": "GetSchemaPolicy",
+            "doc": "GetSchemaPolicy returns the IAM policy of a schema, nil when none was set."
+          },
+          {
+            "name": "GetSnapshot"
+          },
+          {
+            "name": "GetSnapshotPolicy",
+            "doc": "GetSnapshotPolicy returns the IAM policy of a snapshot, nil when none was"
+          },
+          {
+            "name": "ListSchemaRevisions",
+            "doc": "ListSchemaRevisions returns the revisions of a schema, newest first."
+          },
+          {
+            "name": "ListSchemas",
+            "doc": "ListSchemas returns the current revision of every schema, ordered by ID."
+          },
+          {
+            "name": "ListSnapshots",
+            "doc": "ListSnapshots returns the snapshots of a project, ordered by name."
+          },
+          {
+            "name": "ListTopicSnapshots",
+            "doc": "ListTopicSnapshots returns the snapshots of a topic, in every project,"
+          },
+          {
+            "name": "ParseUpdateMask",
+            "doc": "ParseUpdateMask splits a comma-separated field mask into lowerCamelCase"
+          },
+          {
+            "name": "ReleaseMessages",
+            "doc": "ReleaseMessages drops messages [from, to) of a topic's log from its"
+          },
+          {
+            "name": "ResolveSeek",
+            "doc": "ResolveSeek returns where a seek moves the cursor of a subscription."
+          },
+          {
+            "name": "RollbackSchema",
+            "doc": "RollbackSchema commits a copy of an earlier revision."
+          },
+          {
+            "name": "SetSchemaPolicy"
+          },
+          {
+            "name": "SetSnapshotPolicy"
+          },
+          {
+            "name": "SnapshotsHold",
+            "doc": "SnapshotsHold reports whether a snapshot of the topic still holds message"
+          },
+          {
+            "name": "TopicSchemas",
+            "doc": "TopicSchemas returns the revisions a message of a topic may conform to."
+          },
+          {
+            "name": "UpdateSnapshot"
+          },
+          {
+            "name": "ValidateSchema",
+            "doc": "ValidateSchema refuses a schema whose type or definition is invalid."
+          },
+          {
+            "name": "ValidateSchemaMessage",
+            "doc": "ValidateSchemaMessage refuses a message that does not conform."
+          }
+        ]
+      },
+      {
+        "name": "GCPSchemas",
+        "doc": "GCPSchemas is the schema part of GCPExtras.",
+        "operations": [
+          {
+            "name": "CheckSchemaSettings",
+            "doc": "CheckSchemaSettings refuses topic settings that name an unknown schema,"
+          },
+          {
+            "name": "CheckTopicMessages",
+            "doc": "CheckTopicMessages refuses messages that conform to none of the"
+          },
+          {
+            "name": "CommitSchema"
+          },
+          {
+            "name": "CreateSchema"
+          },
+          {
+            "name": "DeleteSchema"
+          },
+          {
+            "name": "DeleteSchemaRevision",
+            "doc": "DeleteSchemaRevision deletes and returns the revision name carries as"
+          },
+          {
+            "name": "GetSchema",
+            "doc": "GetSchema returns the current revision of a schema, or the one name"
+          },
+          {
+            "name": "GetSchemaPolicy",
+            "doc": "GetSchemaPolicy returns the IAM policy of a schema, nil when none was set."
+          },
+          {
+            "name": "ListSchemaRevisions",
+            "doc": "ListSchemaRevisions returns the revisions of a schema, newest first."
+          },
+          {
+            "name": "ListSchemas",
+            "doc": "ListSchemas returns the current revision of every schema, ordered by ID."
+          },
+          {
+            "name": "RollbackSchema",
+            "doc": "RollbackSchema commits a copy of an earlier revision."
+          },
+          {
+            "name": "SetSchemaPolicy"
+          },
+          {
+            "name": "TopicSchemas",
+            "doc": "TopicSchemas returns the revisions a message of a topic may conform to."
+          },
+          {
+            "name": "ValidateSchema",
+            "doc": "ValidateSchema refuses a schema whose type or definition is invalid."
+          },
+          {
+            "name": "ValidateSchemaMessage",
+            "doc": "ValidateSchemaMessage refuses a message that does not conform."
+          }
+        ]
+      },
+      {
+        "name": "GCPSnapshots",
+        "doc": "GCPSnapshots is the snapshot part of GCPExtras. Expired snapshots are gone.",
+        "operations": [
+          {
+            "name": "CreateSnapshot"
+          },
+          {
+            "name": "DeleteSnapshot"
+          },
+          {
+            "name": "EndTopicSnapshots",
+            "doc": "EndTopicSnapshots marks the snapshots of a topic that was deleted when"
+          },
+          {
+            "name": "GetSnapshot"
+          },
+          {
+            "name": "GetSnapshotPolicy",
+            "doc": "GetSnapshotPolicy returns the IAM policy of a snapshot, nil when none was"
+          },
+          {
+            "name": "ListSnapshots",
+            "doc": "ListSnapshots returns the snapshots of a project, ordered by name."
+          },
+          {
+            "name": "ListTopicSnapshots",
+            "doc": "ListTopicSnapshots returns the snapshots of a topic, in every project,"
+          },
+          {
+            "name": "ReleaseMessages",
+            "doc": "ReleaseMessages drops messages [from, to) of a topic's log from its"
+          },
+          {
+            "name": "ResolveSeek",
+            "doc": "ResolveSeek returns where a seek moves the cursor of a subscription."
+          },
+          {
+            "name": "SetSnapshotPolicy"
+          },
+          {
+            "name": "SnapshotsHold",
+            "doc": "SnapshotsHold reports whether a snapshot of the topic still holds message"
+          },
+          {
+            "name": "UpdateSnapshot"
           }
         ]
       }
