@@ -38,7 +38,8 @@ func TestCLI(t *testing.T) {
 // cliRestartRow is one TestCLIRestart row: real CLI calls, a --persist
 // restart, then real CLI calls again. Each call starts with the name of its
 // tool, one of tools. want is a regexp the output of the last after call
-// must match.
+// must match. A row whose calls pass on what an earlier call printed sets run
+// instead of before, after and want, and restarts inst itself.
 type cliRestartRow struct {
 	name   string
 	leg    servetest.Leg
@@ -46,6 +47,7 @@ type cliRestartRow struct {
 	before [][]string
 	after  [][]string
 	want   string
+	run    func(ctx context.Context, inst *servetest.Instance, tools map[string]cli) error
 	gap    *servetest.Gap
 }
 
@@ -108,6 +110,7 @@ func TestCLIRestart(t *testing.T) {
 			want: `(?m)^1$`,
 		},
 		cliLayerRow(t),
+		{name: "gcloud-billing-budget", leg: servetest.LegGCP, tools: []string{"gcloud"}, run: cliGcloudBudget},
 	})
 }
 
@@ -219,6 +222,7 @@ func cliRestartTools() map[string]cliTool {
 
 			return azCLI(ctx, t, inst)
 		}},
+		"gcloud": {cloud: servetest.GCP, setup: gcloudCLI},
 	}
 }
 
@@ -264,6 +268,10 @@ func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) erro
 	tools, err := cliTools(ctx, t, inst, r.tools)
 	if err != nil {
 		return err
+	}
+
+	if r.run != nil {
+		return r.run(ctx, inst, tools)
 	}
 
 	if _, err := runCLISteps(ctx, tools, r.before); err != nil {
@@ -732,27 +740,66 @@ func azCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, er
 	return az, nil
 }
 
-// cliGcloud is CL5: gcloud with a private config dir on every call, a fake
-// token and endpoint overrides creates and lists Pub/Sub topics and Cloud
-// Storage buckets in the default project, and updates a custom IAM role.
-func cliGcloud(t *testing.T, inst *servetest.Instance) error {
-	ctx := t.Context()
+// gcloudCLI returns gcloud aimed at inst: a private config dir on every call,
+// a fake token and an endpoint override per API the rows use.
+func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
+	t.Helper()
+
 	gcp := inst.URL[servetest.GCP]
 	gcloud := cli{path: servetest.RequireTool(t, "gcloud"), env: append(servetest.CLIEnv(t, inst, servetest.GCP),
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_BILLINGBUDGETS="+gcp+"/",
 		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
 		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
 
 	// The config dir is private, so it holds no account; stop if it does.
 	account, err := gcloud.ok(ctx, "config", "list", "--format=value(core.account)")
 	if err != nil {
-		return err
+		return cli{}, err
 	}
 
 	if strings.TrimSpace(account) != "" {
 		t.Fatalf("STOP: gcloud sees account %q in its private config", strings.TrimSpace(account))
+	}
+
+	return gcloud, nil
+}
+
+// cliGcloudBudget creates a budget, restarts serve and describes it.
+func cliGcloudBudget(ctx context.Context, inst *servetest.Instance, tools map[string]cli) error {
+	gcloud := tools["gcloud"]
+
+	name, err := gcloud.ok(ctx, "billing", "budgets", "create", "--billing-account=012345-567890-ABCDEF",
+		"--display-name=cli-budget", "--budget-amount=100USD", "--format=value(name)")
+	if err != nil {
+		return err
+	}
+
+	inst.Restart(servetest.StopGraceful)
+
+	got, err := gcloud.ok(ctx, "billing", "budgets", "describe", strings.TrimSpace(name),
+		"--format=value(displayName,amount.specifiedAmount.units)")
+	if err != nil {
+		return fmt.Errorf("after the restart: %w", err)
+	}
+
+	if want := "cli-budget\t100"; strings.TrimSpace(got) != want {
+		return fmt.Errorf("%w: after the restart budgets describe printed %q, want %q", errUnexpected, got, want)
+	}
+
+	return nil
+}
+
+// cliGcloud is CL5: gcloud creates and lists Pub/Sub topics and Cloud Storage
+// buckets in the default project, and updates a custom IAM role.
+func cliGcloud(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	gcloud, err := gcloudCLI(ctx, t, inst)
+	if err != nil {
+		return err
 	}
 
 	for _, args := range [][]string{
@@ -782,7 +829,7 @@ func cliGcloud(t *testing.T, inst *servetest.Instance) error {
 		return fmt.Errorf("%w: storage ls = %q", errUnexpected, buckets)
 	}
 
-	if err := gcloudUpdatesRole(ctx, gcloud, gcp); err != nil {
+	if err := gcloudUpdatesRole(ctx, gcloud, inst.URL[servetest.GCP]); err != nil {
 		return err
 	}
 

@@ -1,6 +1,51 @@
-package cloudbilling
+// Package driver defines the Cloud Billing control plane contract: billing
+// accounts, project billing links, budgets and the service and SKU catalog. It
+// is GCP-only. The types carry the JSON names of the cloudbilling v1 and
+// billingbudgets v1 APIs.
+package driver
 
-import "encoding/json"
+import (
+	"context"
+	"encoding/json"
+)
+
+// CloudBilling is the Cloud Billing and Budget API control plane. Accounts are
+// addressed by id, the {id} of "billingAccounts/{id}", budgets by account id
+// and budget id, projects by project id.
+type CloudBilling interface {
+	CreateBillingAccount(ctx context.Context, account *BillingAccount) (*BillingAccount, error)
+	GetBillingAccount(ctx context.Context, accountID string) (*BillingAccount, error)
+	// ListBillingAccounts returns every account sorted by name.
+	ListBillingAccounts(ctx context.Context) ([]BillingAccount, error)
+	// PatchBillingAccount sets the display name; an empty one changes nothing.
+	PatchBillingAccount(ctx context.Context, accountID, displayName string) (*BillingAccount, error)
+
+	// GetProjectBillingInfo reports a project with no link as a record with
+	// billing disabled, not as NotFound.
+	GetProjectBillingInfo(ctx context.Context, project string) (*ProjectBillingInfo, error)
+	// UpdateProjectBillingInfo links a project to the account named
+	// accountName ("billingAccounts/{id}"), or unlinks it when it is empty.
+	UpdateProjectBillingInfo(ctx context.Context, project, accountName string) (*ProjectBillingInfo, error)
+	// ListProjectBillingInfo returns the links to an account sorted by project.
+	ListProjectBillingInfo(ctx context.Context, accountID string) ([]ProjectBillingInfo, error)
+
+	CreateBudget(ctx context.Context, accountID string, budget *Budget) (*Budget, error)
+	GetBudget(ctx context.Context, accountID, budgetID string) (*Budget, error)
+	// ListBudgets returns the budgets of an account sorted by name.
+	ListBudgets(ctx context.Context, accountID string) ([]Budget, error)
+	// PatchBudget overlays the set fields of patch; its name and etag are
+	// ignored.
+	PatchBudget(ctx context.Context, accountID, budgetID string, patch *Budget) (*Budget, error)
+	DeleteBudget(ctx context.Context, accountID, budgetID string) error
+
+	// ListServices returns the public service catalog.
+	ListServices(ctx context.Context) ([]Service, error)
+	// ListSkus returns the SKUs of one catalog service.
+	ListSkus(ctx context.Context, serviceID string) ([]SKU, error)
+}
+
+// AccountsPrefix starts every billing account name.
+const AccountsPrefix = "billingAccounts/"
 
 // BillingAccount mirrors cloudbilling.BillingAccount. Name has the form
 // "billingAccounts/{id}".
@@ -97,37 +142,4 @@ type BudgetAmount struct {
 type ThresholdRule struct {
 	ThresholdPercent float64 `json:"thresholdPercent,omitempty"`
 	SpendBasis       string  `json:"spendBasis,omitempty"`
-}
-
-// clone returns a deep copy of the budget.
-func (b *Budget) clone() *Budget {
-	cp := *b
-	cp.BudgetFilter = cloneRaw(b.BudgetFilter)
-	cp.NotificationsRule = cloneRaw(b.NotificationsRule)
-
-	if b.ThresholdRules != nil {
-		cp.ThresholdRules = append([]ThresholdRule(nil), b.ThresholdRules...)
-	}
-
-	if b.Amount != nil {
-		amt := *b.Amount
-		amt.LastPeriodAmount = cloneRaw(b.Amount.LastPeriodAmount)
-
-		if b.Amount.SpecifiedAmount != nil {
-			m := *b.Amount.SpecifiedAmount
-			amt.SpecifiedAmount = &m
-		}
-
-		cp.Amount = &amt
-	}
-
-	return &cp
-}
-
-func cloneRaw(in json.RawMessage) json.RawMessage {
-	if in == nil {
-		return nil
-	}
-
-	return append(json.RawMessage(nil), in...)
 }
