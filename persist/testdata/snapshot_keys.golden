@@ -97,6 +97,7 @@ azure/digitaltwins
 azure/dns
 azure/elasticsan
 azure/eventgrid
+azure/eventhub
 azure/firewall
 azure/frontdoor
 azure/functions

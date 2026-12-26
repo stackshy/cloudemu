@@ -128,6 +128,7 @@ github.com/stackshy/cloudemu/v2/providers/aws/wafv2.*ipSetData
 github.com/stackshy/cloudemu/v2/providers/aws/wafv2.*regexSetData
 github.com/stackshy/cloudemu/v2/providers/aws/wafv2.*ruleGroupData
 github.com/stackshy/cloudemu/v2/providers/aws/wafv2.*webACLData
+github.com/stackshy/cloudemu/v2/providers/azure/eventhub.*namespaceData
 github.com/stackshy/cloudemu/v2/providers/azure/servicebus.*namespaceState
 github.com/stackshy/cloudemu/v2/providers/azure/virtualmachines.*instanceData
 github.com/stackshy/cloudemu/v2/providers/gcp/compute.*instanceData
@@ -177,6 +178,12 @@ github.com/stackshy/cloudemu/v2/services/eventbus/driver.APIDestination
 github.com/stackshy/cloudemu/v2/services/eventbus/driver.Endpoint
 github.com/stackshy/cloudemu/v2/services/eventbus/driver.Replay
 github.com/stackshy/cloudemu/v2/services/eventbus/driver.Target
+github.com/stackshy/cloudemu/v2/services/eventhub/driver.AuthorizationRule
+github.com/stackshy/cloudemu/v2/services/eventhub/driver.Hub
+github.com/stackshy/cloudemu/v2/services/eventhub/driver.Namespace
+github.com/stackshy/cloudemu/v2/services/eventhub/driver.NamespaceSettings
+github.com/stackshy/cloudemu/v2/services/eventhub/driver.NetworkRuleSet
+github.com/stackshy/cloudemu/v2/services/eventhub/driver.SKU
 github.com/stackshy/cloudemu/v2/services/iam/driver.*InstanceProfileInfo
 github.com/stackshy/cloudemu/v2/services/messagequeue/driver.*AzureNetworkRuleSet
 github.com/stackshy/cloudemu/v2/services/messagequeue/driver.*AzureRuleSettings

@@ -1,0 +1,301 @@
+// Package eventhub is an in-memory Azure Event Hubs control plane
+// (Microsoft.EventHub/namespaces). A namespace record holds its event hubs,
+// consumer groups, authorization rules and network rule set, so deleting the
+// namespace deletes them all.
+package eventhub
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/eventhub/driver"
+)
+
+var (
+	_ driver.EventHub        = (*Mock)(nil)
+	_ snapshot.Snapshottable = (*Mock)(nil)
+)
+
+const (
+	statusActive           = "Active"
+	provisioningSucceeded  = "Succeeded"
+	defaultPartitionCount  = 4
+	defaultRetentionDays   = 7
+	minPartitionCount      = 1
+	maxPartitionCount      = 32
+	minRetentionDays       = 1
+	maxRetentionDaysBasic  = 1
+	maxRetentionDaysStdSKU = 7
+	// maxAllocablePartitions bounds the partition id slice on the tiers whose
+	// partition count is not validated. A Dedicated cluster allows 1024.
+	maxAllocablePartitions = 1024
+)
+
+// Mock is an in-memory Event Hubs control plane.
+type Mock struct {
+	opts       *config.Options
+	namespaces *memstore.Store[*namespaceData] // by lower-case name, which is global
+}
+
+// New returns an empty Event Hubs mock.
+func New(opts *config.Options) *Mock {
+	return &Mock{opts: opts, namespaces: memstore.New[*namespaceData]()}
+}
+
+// hubData is a stored event hub with its children.
+type hubData struct {
+	Hub            driver.Hub                      `json:"hub"`
+	ConsumerGroups map[string]driver.ConsumerGroup `json:"consumerGroups"`
+	Rules          map[string]ruleData             `json:"rules"`
+}
+
+// CreateOrUpdateEventHub creates or replaces an event hub.
+func (m *Mock) CreateOrUpdateEventHub(
+	_ context.Context, ref driver.NamespaceRef, name string, in driver.HubInput,
+) (*driver.Hub, error) {
+	now := m.opts.Clock.Now().UTC()
+
+	var out driver.Hub
+
+	err := m.mutateNamespace(ref, func(ns *namespaceData) error {
+		if err := validateHub(in, ns.Namespace.SKU.Tier); err != nil {
+			return err
+		}
+
+		hub, ok := ns.Hubs[name]
+		if !ok {
+			hub = &hubData{
+				Hub: driver.Hub{Name: name, Status: statusActive, CreatedAt: now},
+				ConsumerGroups: map[string]driver.ConsumerGroup{
+					defaultConsumerGroup: {Name: defaultConsumerGroup, CreatedAt: now, UpdatedAt: now},
+				},
+				Rules: map[string]ruleData{},
+			}
+			ns.Hubs[name] = hub
+		}
+
+		hub.Hub.PartitionCount = valueOr(in.PartitionCount, defaultPartitionCount)
+		hub.Hub.MessageRetentionInDays = valueOr(in.MessageRetentionInDays, defaultRetentionDays)
+		hub.Hub.PartitionIDs = partitionIDs(hub.Hub.PartitionCount)
+		hub.Hub.UpdatedAt = now
+		out = hub.Hub.Clone()
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &out, nil
+}
+
+// GetEventHub returns one event hub.
+func (m *Mock) GetEventHub(_ context.Context, ref driver.NamespaceRef, name string) (*driver.Hub, error) {
+	ns, err := m.namespace(ref)
+	if err != nil {
+		return nil, err
+	}
+
+	hub, ok := ns.Hubs[name]
+	if !ok {
+		return nil, hubNotFound(name)
+	}
+
+	out := hub.Hub.Clone()
+
+	return &out, nil
+}
+
+// DeleteEventHub deletes an event hub with its consumer groups and rules.
+func (m *Mock) DeleteEventHub(_ context.Context, ref driver.NamespaceRef, name string) (bool, error) {
+	existed := false
+
+	err := m.mutateNamespace(ref, func(ns *namespaceData) error {
+		_, existed = ns.Hubs[name]
+		delete(ns.Hubs, name)
+
+		return nil
+	})
+
+	return existed, err
+}
+
+// ListEventHubs returns the event hubs of a namespace, ordered by name.
+func (m *Mock) ListEventHubs(_ context.Context, ref driver.NamespaceRef) ([]driver.Hub, error) {
+	ns, err := m.namespace(ref)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]driver.Hub, 0, len(ns.Hubs))
+	for _, name := range slices.Sorted(maps.Keys(ns.Hubs)) {
+		out = append(out, ns.Hubs[name].Hub.Clone())
+	}
+
+	return out, nil
+}
+
+// hub returns the stored event hub for a read of its children. A missing
+// namespace is a missing hub to them.
+func (m *Mock) hub(ref driver.HubRef) (*hubData, error) {
+	ns, err := m.namespace(ref.Namespace)
+	if err != nil {
+		return nil, hubNotFound(ref.Name)
+	}
+
+	hub, ok := ns.Hubs[ref.Name]
+	if !ok {
+		return nil, hubNotFound(ref.Name)
+	}
+
+	return hub, nil
+}
+
+// mutateHub edits an event hub atomically; the edit is dropped when fn fails.
+func (m *Mock) mutateHub(ref driver.HubRef, fn func(*hubData) error) error {
+	found := false
+
+	err := m.mutateNamespace(ref.Namespace, func(ns *namespaceData) error {
+		hub, ok := ns.Hubs[ref.Name]
+		if !ok {
+			return nil
+		}
+
+		found = true
+
+		return fn(hub)
+	})
+
+	if !found {
+		return hubNotFound(ref.Name)
+	}
+
+	return err
+}
+
+func hubNotFound(name string) error {
+	return cerrors.New(cerrors.NotFound, "event hub not found: "+name)
+}
+
+// validateHub checks the given values against the limits of the namespace's
+// tier. Premium and Dedicated allow more partitions and set retention another
+// way, so only the lower bounds hold for them.
+func validateHub(in driver.HubInput, tier string) error {
+	if n := in.PartitionCount; n != nil {
+		if *n < minPartitionCount {
+			return cerrors.Newf(cerrors.InvalidArgument, "partitionCount must be at least %d", minPartitionCount)
+		}
+
+		if maxRetentionDays(tier) > 0 && *n > maxPartitionCount {
+			return cerrors.Newf(cerrors.InvalidArgument, "partitionCount %d exceeds the maximum of %d for the %s tier",
+				*n, maxPartitionCount, tier)
+		}
+	}
+
+	if d := in.MessageRetentionInDays; d != nil {
+		if *d < minRetentionDays {
+			return cerrors.Newf(cerrors.InvalidArgument, "messageRetentionInDays must be at least %d", minRetentionDays)
+		}
+
+		if limit := maxRetentionDays(tier); limit > 0 && *d > limit {
+			return cerrors.Newf(cerrors.InvalidArgument, "messageRetentionInDays %d exceeds the maximum of %d for the %s tier",
+				*d, limit, tier)
+		}
+	}
+
+	return nil
+}
+
+// maxRetentionDays returns the longest retention of a tier, or 0 for the
+// tiers without the Basic and Standard limits.
+func maxRetentionDays(tier string) int64 {
+	switch {
+	case equal(tier, "Basic"):
+		return maxRetentionDaysBasic
+	case equal(tier, "Standard"):
+		return maxRetentionDaysStdSKU
+	default:
+		return 0
+	}
+}
+
+// partitionIDs returns "0" to "n-1", at most maxAllocablePartitions of them,
+// so a request cannot size an unbounded allocation.
+func partitionIDs(count int64) []string {
+	n := max(0, min(count, maxAllocablePartitions))
+	ids := make([]string, 0, n)
+
+	for i := range n {
+		ids = append(ids, strconv.FormatInt(i, 10))
+	}
+
+	return ids
+}
+
+func valueOr(v *int64, fallback int64) int64 {
+	if v == nil {
+		return fallback
+	}
+
+	return *v
+}
+
+// Snapshot saves every namespace with its event hubs, consumer groups, rules,
+// keys and network rule set.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
+	data, err := m.namespaces.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("eventhub: snapshot namespaces: %w", err)
+	}
+
+	return snapshot.Encoded(json.RawMessage(data))
+}
+
+// Restore loads the saved namespaces under their names.
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
+	if len(seg.State) == 0 {
+		return nil
+	}
+
+	if err := m.namespaces.LoadSnapshot(seg.State); err != nil {
+		return fmt.Errorf("eventhub: restore namespaces: %w", err)
+	}
+
+	for _, key := range m.namespaces.Keys() {
+		m.namespaces.Update(key, withChildMaps)
+	}
+
+	return nil
+}
+
+// withChildMaps allocates the child maps a snapshot leaves out, so a restored
+// namespace takes new children.
+func withChildMaps(d *namespaceData) *namespaceData {
+	if d.Hubs == nil {
+		d.Hubs = map[string]*hubData{}
+	}
+
+	if d.Rules == nil {
+		d.Rules = map[string]ruleData{}
+	}
+
+	for _, hub := range d.Hubs {
+		if hub.ConsumerGroups == nil {
+			hub.ConsumerGroups = map[string]driver.ConsumerGroup{}
+		}
+
+		if hub.Rules == nil {
+			hub.Rules = map[string]ruleData{}
+		}
+	}
+
+	return d
+}

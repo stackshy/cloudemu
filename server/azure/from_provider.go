@@ -83,6 +83,7 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		FrontDoor:          p.FrontDoor,
 		PrivateDNS:         p.PrivateDNS,
 		EventGrid:          p.EventGrid,
+		EventHub:           p.EventHub,
 		LogAnalytics:       p.LogAnalytics,
 		Cache:              p.Cache,
 

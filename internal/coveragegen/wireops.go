@@ -115,12 +115,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	"azure/appinsights": {
 		"CreateOrUpdate", "Delete", "Get", "List", "ListByResourceGroup", "UpdateTags",
 	},
-	"azure/eventhub": {
-		"CheckNameAvailability", "CreateOrUpdate", "CreateOrUpdateAuthorizationRule",
-		"Delete", "DeleteAuthorizationRule", "Get", "GetAuthorizationRule",
-		"List", "ListAuthorizationRules", "ListByEventHub", "ListByNamespace",
-		"ListByResourceGroup", "ListKeys", "RegenerateKeys",
-	},
 	"azure/queue": {
 		"Create", "Delete", "DeleteMessage", "DequeueMessages", "EnqueueMessage", "List",
 	},

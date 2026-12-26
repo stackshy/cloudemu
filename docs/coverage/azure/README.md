@@ -35,7 +35,7 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [Disks](./disks.md) | (provider-native) | 7 |
 | [ElasticSan](./elasticsan.md) | (provider-native) | 8 |
 | [EventGrid](./eventgrid.md) | `eventbus` | 16 |
-| [Eventhub](./eventhub.md) | (provider-native) | 14 |
+| [EventHub](./eventhub.md) | `eventhub` | 23 |
 | [Firewall](./firewall.md) | `azurefirewall` | 12 |
 | [FrontDoor](./frontdoor.md) | `frontdoor` | 12 |
 | [Functions](./functions.md) | `serverless` | 27 |

@@ -131,6 +131,7 @@ import (
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafactory/driver"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	ehdriver "github.com/stackshy/cloudemu/v2/services/eventhub/driver"
 	fddriver "github.com/stackshy/cloudemu/v2/services/frontdoor/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -309,6 +310,9 @@ type Drivers struct {
 	// EventGrid serves the Azure Event Grid (Microsoft.EventGrid/topics) ARM API
 	// against the eventbus driver, mapping topics to event buses.
 	EventGrid ebdriver.EventBus
+	// EventHub serves Microsoft.EventHub/namespaces and their event hubs,
+	// consumer groups, authorization rules and network rule set.
+	EventHub ehdriver.EventHub
 	// LogAnalytics serves the Log Analytics
 	// (Microsoft.OperationalInsights/workspaces) ARM API against the logging
 	// driver. The workspace lifecycle maps onto the driver's log-group
@@ -1185,21 +1189,17 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		hs = append(hs, joined.purging(servicebus.New(d.ServiceBus)))
 	}
 
-	// Event Hubs claims Microsoft.EventHub/namespaces (and their eventhubs,
-	// consumergroups and authorizationRules): a distinct ARM provider name from
-	// every other Azure handler, so registration order is unconstrained. It is a
-	// self-contained control-plane handler with no backing driver (its state is
-	// namespace-scoped ARM containers, like locks/tags), so it is always
-	// registered. The Event Hubs data plane is AMQP/Kafka only and out of scope.
-	ehHandler := eventhubsrv.New()
-	persistHandlerState(d.HandlerState, "azure/eventhub", ehHandler)
-	hs = append(hs, joined.purging(ehHandler))
+	// Event Hubs claims Microsoft.EventHub, which no other handler serves, so
+	// its registration order does not matter.
+	if d.EventHub != nil {
+		hs = append(hs, joined.purging(eventhubsrv.New(d.EventHub)))
+	}
 
 	// Kusto (Azure Data Explorer) claims Microsoft.Kusto/clusters (and their
 	// databases): a distinct ARM provider name from every other Azure handler,
 	// so registration order is unconstrained. It is a self-contained control-plane
-	// handler with no backing driver (its state is cluster-scoped ARM containers,
-	// like Event Hubs), so it is always registered.
+	// handler with no backing driver (its state is cluster-scoped ARM containers),
+	// so it is always registered.
 	kustoHandler := kustosrv.New()
 	persistHandlerState(d.HandlerState, "azure/kusto", kustoHandler)
 	hs = append(hs, joined.purging(kustoHandler))
@@ -1215,7 +1215,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// Synapse claims Microsoft.Synapse/workspaces (and their sqlPools,
 	// bigDataPools and integrationRuntimes): a distinct ARM provider name from
 	// every other Azure handler, so registration order is unconstrained. Like
-	// Event Hubs it is a self-contained control-plane handler with no backing
+	// Kusto it is a self-contained control-plane handler with no backing
 	// driver (its state is workspace-scoped ARM containers), so it is always
 	// registered. Created above and joined to the resource-group purge cascade.
 	persistHandlerState(d.HandlerState, "azure/synapse", synapseHandler)
