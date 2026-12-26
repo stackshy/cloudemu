@@ -1038,9 +1038,6 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-realuser-${{ matrix.leg }}-${{ hashFiles('**/go.sum') }}-
             go-${{ runner.os }}-realuser-${{ matrix.leg }}-
-      - uses: opentofu/setup-opentofu@v1
-        with:
-          tofu_wrapper: false
       - uses: actions/download-artifact@v4
         with:
           name: cloudemu-linux
@@ -1063,6 +1060,11 @@ jobs:
           chmod +x "$RUNNER_TEMP/bin/cloudemu" && gunzip -c "$RUNNER_TEMP/img/cloudemu-image.tar.gz" | docker load
       - name: load the engines image
         run: gunzip -c "$RUNNER_TEMP/img/cloudemu-engines-image.tar.gz" | docker load
+      # After the images: its download server times out now and then, and the
+      # image rows run after a red step.
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_wrapper: false
       - name: binary mode
         env:
           CLOUDEMU_REQUIRE_TOOLS: aws,kubectl,az,gcloud
