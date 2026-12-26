@@ -1,6 +1,6 @@
 package aro
 
-import "github.com/stackshy/cloudemu/v2/providers/azure/aro"
+import "github.com/stackshy/cloudemu/v2/services/aro/driver"
 
 // ARM resource type identifiers for Microsoft.RedHatOpenShift.
 const (
@@ -60,7 +60,7 @@ type armList[T any] struct {
 }
 
 // toARMCluster converts a stored ARO cluster to its ARM JSON shape.
-func toARMCluster(c *aro.OpenShiftCluster) armOpenShiftCluster {
+func toARMCluster(c *driver.OpenShiftCluster) armOpenShiftCluster {
 	return armOpenShiftCluster{
 		ID:       c.ID,
 		Name:     c.Name,

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
 
 // TestConcurrentAppUpdates updates one app from several goroutines while others
@@ -17,10 +17,10 @@ func TestConcurrentAppUpdates(t *testing.T) {
 	m := newMock()
 	env := mustEnv(t, m)
 
-	input := func(tag string) *containerapps.AppInput {
-		return &containerapps.AppInput{
+	input := func(tag string) *driver.AppInput {
+		return &driver.AppInput{
 			Location: region, EnvironmentID: env.ARMID(), Tags: map[string]string{"n": tag},
-			Template: containerapps.Template{Containers: []containerapps.Container{{Name: "main", Image: "nginx"}}},
+			Template: driver.Template{Containers: []driver.Container{{Name: "main", Image: "nginx"}}},
 		}
 	}
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -75,11 +76,11 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("containerapps: parse snapshot: %w", err)
 	}
 
-	envs, envsErr := decodeStore[Environment](snap.Environments, "environments")
-	apps, appsErr := decodeStore[ContainerApp](snap.Apps, "apps")
-	dapr, daprErr := decodeStore[envChildRecord[DaprComponent]](snap.DaprComponents, "dapr components")
-	storages, storagesErr := decodeStore[envChildRecord[EnvStorage]](snap.Storages, "storages")
-	jobs, jobsErr := decodeStore[Job](snap.Jobs, "jobs")
+	envs, envsErr := decodeStore[driver.Environment](snap.Environments, "environments")
+	apps, appsErr := decodeStore[driver.ContainerApp](snap.Apps, "apps")
+	dapr, daprErr := decodeStore[envChildRecord[driver.DaprComponent]](snap.DaprComponents, "dapr components")
+	storages, storagesErr := decodeStore[envChildRecord[driver.EnvStorage]](snap.Storages, "storages")
+	jobs, jobsErr := decodeStore[driver.Job](snap.Jobs, "jobs")
 	executions, executionsErr := decodeStore[executionRecord](snap.Executions, "executions")
 
 	if err := errors.Join(envsErr, appsErr, daprErr, storagesErr, jobsErr, executionsErr); err != nil {
