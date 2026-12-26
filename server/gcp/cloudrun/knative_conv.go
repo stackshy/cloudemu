@@ -116,6 +116,7 @@ func serviceConfigFromV1(k *knRequest, body *knService) driver.ServiceConfig {
 		MinInstances:       minCount,
 		Labels:             labels,
 		Traffic:            trafficFromV1(body.Spec.Traffic),
+		KnativeAPI:         true,
 	}
 
 	if raw := takeAnnotation(ann, annAudiences); raw != "" {

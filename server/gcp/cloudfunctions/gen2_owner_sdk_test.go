@@ -286,20 +286,33 @@ func TestSDKGen2RunSideEffects(t *testing.T) {
 	}
 }
 
-func TestSDKGen2ServiceNameTakenInAnotherRegion(t *testing.T) {
+// TestSDKGen2SameServiceNameInAnotherRegion covers a service of the function's
+// name in another region: it is another resource, so the deploy succeeds and
+// deleting the function leaves it alone.
+func TestSDKGen2SameServiceNameInAnotherRegion(t *testing.T) {
 	fns, runs, _ := newFunctionsAndRun(t)
 	ctx := context.Background()
 	west := "projects/demo/locations/europe-west1"
+	name := runParent + "/functions/shared"
 
 	if _, err := runs.Projects.Locations.Services.Create(west, userService("gcr.io/demo/w")).
 		ServiceId("shared").Context(ctx).Do(); err != nil {
 		t.Fatalf("create service elsewhere: %v", err)
 	}
 
-	_, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId("shared").Context(ctx).Do()
-	wantAPIError(t, err, http.StatusConflict)
+	if _, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId("shared").Context(ctx).Do(); err != nil {
+		t.Fatalf("create function: %v", err)
+	}
 
-	_, err = fns.Projects.Locations.Functions.Get(runParent + "/functions/shared").Context(ctx).Do()
+	if _, err := runs.Projects.Locations.Services.Get(runParent + "/services/shared").Context(ctx).Do(); err != nil {
+		t.Fatalf("function's service: %v", err)
+	}
+
+	if _, err := fns.Projects.Locations.Functions.Delete(name).Context(ctx).Do(); err != nil {
+		t.Fatalf("delete function: %v", err)
+	}
+
+	_, err := runs.Projects.Locations.Services.Get(runParent + "/services/shared").Context(ctx).Do()
 	wantAPIError(t, err, http.StatusNotFound)
 
 	svc, err := runs.Projects.Locations.Services.Get(west + "/services/shared").Context(ctx).Do()

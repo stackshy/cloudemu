@@ -5,13 +5,10 @@ import (
 	"net/http"
 	"strconv"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
-func notFoundInRegion(kind string, k *knRequest) error {
-	return cerrors.Newf(cerrors.NotFound, "%s %q not found", kind, k.name)
-}
+func jobScope(j *driver.Job) (project, location string) { return j.Project, j.Location }
 
 func jobConfigFromV1(k *knRequest, body *knJob) driver.JobConfig {
 	labels := maps.Clone(body.Metadata.Labels)
@@ -31,6 +28,7 @@ func jobConfigFromV1(k *knRequest, body *knJob) driver.JobConfig {
 		Name: body.Metadata.Name, Location: location, Project: k.project, Labels: labels, Annotations: ann,
 		TaskCount: spec.TaskCount, Parallelism: spec.Parallelism,
 		ServiceAccount: task.ServiceAccountName, Containers: containersFromV1(task.Containers),
+		KnativeAPI: true,
 	}
 
 	execAnn := maps.Clone(body.Spec.Template.Metadata.Annotations)
@@ -92,7 +90,7 @@ func jobToV1(k *knRequest, j *driver.Job) knJob {
 	return out
 }
 
-func executionToV1(k *knRequest, e *driver.Execution, location string) knExecution {
+func executionToV1(k *knRequest, e *driver.Execution) knExecution {
 	at := formatTime(e.CompletionTime)
 	cond := driver.Condition{State: condPending}
 
@@ -107,7 +105,7 @@ func executionToV1(k *knRequest, e *driver.Execution, location string) knExecuti
 			Name: e.Name, Namespace: k.project, UID: e.UID, Generation: e.Generation,
 			SelfLink:          runPrefix + k.project + "/executions/" + e.Name,
 			CreationTimestamp: formatTime(e.CreateTime), ResourceVersion: e.UID,
-			Labels: withLabels(nil, labelJob, e.JobName, labelLocation, location),
+			Labels: withLabels(nil, labelJob, e.JobName, labelLocation, e.Location),
 		},
 		Spec: knExecutionSpec{
 			Parallelism: e.TaskCount, TaskCount: e.TaskCount,
@@ -140,17 +138,8 @@ func v1ExecEnv(v string) string {
 }
 
 // knJob returns the named job when this regional endpoint serves it.
-func (h *Handler) knJob(r *http.Request, k *knRequest, name string) (*driver.Job, error) {
-	j, err := h.cr.GetJob(r.Context(), name)
-	if err != nil {
-		return nil, err
-	}
-
-	if !k.visible(j.Location) {
-		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
-	}
-
-	return j, nil
+func (h *Handler) knJob(r *http.Request, k *knRequest) (*driver.Job, error) {
+	return h.cr.GetJob(k.lookup(r, kindJobs, k.name))
 }
 
 func (h *Handler) knJobs(w http.ResponseWriter, r *http.Request, k *knRequest) {
@@ -180,7 +169,7 @@ func (h *Handler) knJobCollection(w http.ResponseWriter, r *http.Request, k *knR
 func (h *Handler) knJobItem(w http.ResponseWriter, r *http.Request, k *knRequest) {
 	switch r.Method {
 	case http.MethodGet:
-		j, err := h.knJob(r, k, k.name)
+		j, err := h.knJob(r, k)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -198,10 +187,9 @@ func (h *Handler) knJobItem(w http.ResponseWriter, r *http.Request, k *knRequest
 
 func (h *Handler) knListJobs(w http.ResponseWriter, r *http.Request, k *knRequest) {
 	list := func() ([]driver.Job, error) { return h.cr.ListJobs(r.Context()) }
-	location := func(j *driver.Job) string { return j.Location }
 	conv := func(j *driver.Job) knJob { return jobToV1(k, j) }
 
-	knListVisible(w, r, k, runVersion, "Job", list, location, conv, func(v *knJob) *knMeta { return &v.Metadata })
+	knListVisible(w, r, k, runVersion, "Job", list, jobScope, conv, func(v *knJob) *knMeta { return &v.Metadata })
 }
 
 func (h *Handler) knWriteJob(w http.ResponseWriter, r *http.Request, k *knRequest, replace bool) {
@@ -213,7 +201,7 @@ func (h *Handler) knWriteJob(w http.ResponseWriter, r *http.Request, k *knReques
 	write := h.cr.CreateJob
 
 	if replace {
-		existing, err := h.knJob(r, k, k.name)
+		existing, err := h.knJob(r, k)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -241,12 +229,8 @@ func (h *Handler) knWriteJob(w http.ResponseWriter, r *http.Request, k *knReques
 }
 
 func (h *Handler) knDeleteJob(w http.ResponseWriter, r *http.Request, k *knRequest) {
-	if _, err := h.knJob(r, k, k.name); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if _, err := h.cr.DeleteJobWithOptions(r.Context(), k.name, driver.DeleteOptions{ValidateOnly: knDryRun(r)}); err != nil {
+	ctx, name := k.lookup(r, kindJobs, k.name)
+	if _, err := h.cr.DeleteJobWithOptions(ctx, name, driver.DeleteOptions{ValidateOnly: knDryRun(r)}); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -257,12 +241,6 @@ func (h *Handler) knDeleteJob(w http.ResponseWriter, r *http.Request, k *knReque
 func (h *Handler) knRunJob(w http.ResponseWriter, r *http.Request, k *knRequest) {
 	var body knRunRequest
 	if r.ContentLength != 0 && !decodeKnative(w, r, &body) {
-		return
-	}
-
-	job, err := h.knJob(r, k, k.name)
-	if err != nil {
-		writeErr(w, err)
 		return
 	}
 
@@ -277,57 +255,45 @@ func (h *Handler) knRunJob(w http.ResponseWriter, r *http.Request, k *knRequest)
 		}
 	}
 
-	exec, err := h.cr.RunJobWithOptions(r.Context(), k.name, opts)
+	ctx, name := k.lookup(r, kindJobs, k.name)
+
+	exec, err := h.cr.RunJobWithOptions(ctx, name, opts)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, executionToV1(k, exec, job.Location))
+	writeJSON(w, http.StatusOK, executionToV1(k, exec))
 }
 
-// knExecution resolves an execution and its job's location.
-func (h *Handler) knExecution(r *http.Request, k *knRequest, name string) (*driver.Execution, string, error) {
-	e, err := h.cr.GetExecution(r.Context(), name)
-	if err != nil {
-		return nil, "", err
-	}
-
-	j, err := h.knJob(r, k, e.JobName)
-	if err != nil {
-		return nil, "", cerrors.Newf(cerrors.NotFound, "execution %q not found", name)
-	}
-
-	return e, j.Location, nil
+// knExecution returns the named execution when this regional endpoint serves it.
+func (h *Handler) knExecution(r *http.Request, k *knRequest, name string) (*driver.Execution, error) {
+	return h.cr.GetExecution(k.lookup(r, kindExecutions, name))
 }
 
 // executionsOf collects the executions this endpoint serves.
-func (h *Handler) executionsOf(r *http.Request, k *knRequest) ([]driver.Execution, map[string]string, error) {
+func (h *Handler) executionsOf(r *http.Request, k *knRequest) ([]driver.Execution, error) {
 	jobs, err := h.cr.ListJobs(r.Context())
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	var out []driver.Execution
 
-	locations := map[string]string{}
-
 	for i := range jobs {
-		if !k.visible(jobs[i].Location) {
+		if !k.visible(jobScope(&jobs[i])) {
 			continue
 		}
 
-		execs, err := h.cr.ListExecutions(r.Context(), jobs[i].Name)
+		execs, err := h.cr.ListExecutions(r.Context(), k.path(jobs[i].Location).jobName(jobs[i].Name))
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-
-		locations[jobs[i].Name] = jobs[i].Location
 
 		out = append(out, execs...)
 	}
 
-	return out, locations, nil
+	return out, nil
 }
 
 func (h *Handler) knExecutions(w http.ResponseWriter, r *http.Request, k *knRequest) {
@@ -348,17 +314,17 @@ func (h *Handler) knExecutions(w http.ResponseWriter, r *http.Request, k *knRequ
 }
 
 func (h *Handler) knGetExecution(w http.ResponseWriter, r *http.Request, k *knRequest) {
-	e, location, err := h.knExecution(r, k, k.name)
+	e, err := h.knExecution(r, k, k.name)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, executionToV1(k, e, location))
+	writeJSON(w, http.StatusOK, executionToV1(k, e))
 }
 
 func (h *Handler) knListExecutions(w http.ResponseWriter, r *http.Request, k *knRequest) {
-	execs, locations, err := h.executionsOf(r, k)
+	execs, err := h.executionsOf(r, k)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -366,7 +332,7 @@ func (h *Handler) knListExecutions(w http.ResponseWriter, r *http.Request, k *kn
 
 	out := make([]knExecution, 0, len(execs))
 	for i := range execs {
-		out = append(out, executionToV1(k, &execs[i], locations[execs[i].JobName]))
+		out = append(out, executionToV1(k, &execs[i]))
 	}
 
 	knList(w, r, runVersion, "Execution", out, func(v *knExecution) *knMeta { return &v.Metadata })
@@ -374,7 +340,7 @@ func (h *Handler) knListExecutions(w http.ResponseWriter, r *http.Request, k *kn
 
 // knExecutionWrite cancels or deletes an execution.
 func (h *Handler) knExecutionWrite(w http.ResponseWriter, r *http.Request, k *knRequest, remove bool) {
-	e, location, err := h.knExecution(r, k, k.name)
+	e, err := h.knExecution(r, k, k.name)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -386,7 +352,7 @@ func (h *Handler) knExecutionWrite(w http.ResponseWriter, r *http.Request, k *kn
 			op = h.cr.DeleteExecution
 		}
 
-		if e, err = op(r.Context(), k.name); err != nil {
+		if e, err = op(k.lookup(r, kindExecutions, k.name)); err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -397,12 +363,12 @@ func (h *Handler) knExecutionWrite(w http.ResponseWriter, r *http.Request, k *kn
 		return
 	}
 
-	writeJSON(w, http.StatusOK, executionToV1(k, e, location))
+	writeJSON(w, http.StatusOK, executionToV1(k, e))
 }
 
-func taskToV1(k *knRequest, t *driver.Task, e *driver.Execution, location string) knTask {
+func taskToV1(k *knRequest, t *driver.Task, e *driver.Execution) knTask {
 	at := formatTime(e.CompletionTime)
-	v2 := toTaskResource(t, e, k.path(location))
+	v2 := toTaskResource(t, e, k.path(e.Location))
 	cond := taskCondition(t)
 
 	return knTask{
@@ -412,7 +378,7 @@ func taskToV1(k *knRequest, t *driver.Task, e *driver.Execution, location string
 			Name: t.Name, Namespace: k.project, UID: v2.UID, Generation: 1,
 			SelfLink:          runPrefix + k.project + "/tasks/" + t.Name,
 			CreationTimestamp: formatTime(e.CreateTime),
-			Labels:            withLabels(nil, labelExecution, e.Name, labelJob, e.JobName, labelLocation, location),
+			Labels:            withLabels(nil, labelExecution, e.Name, labelJob, e.JobName, labelLocation, e.Location),
 		},
 		Spec: knTaskSpec{TimeoutSeconds: quotedInt(timeoutSeconds(e.Timeout)), Containers: containersToV1(e.Containers)},
 		Status: knTaskStatus{
@@ -437,7 +403,7 @@ func (h *Handler) knTasks(w http.ResponseWriter, r *http.Request, k *knRequest) 
 		return
 	}
 
-	execs, locations, err := h.executionsOf(r, k)
+	execs, err := h.executionsOf(r, k)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -446,14 +412,14 @@ func (h *Handler) knTasks(w http.ResponseWriter, r *http.Request, k *knRequest) 
 	var out []knTask
 
 	for i := range execs {
-		tasks, err := h.cr.ListTasks(r.Context(), execs[i].Name)
+		tasks, err := h.cr.ListTasks(k.lookup(r, kindExecutions, execs[i].Name))
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
 
 		for j := range tasks {
-			out = append(out, taskToV1(k, &tasks[j], &execs[i], locations[execs[i].JobName]))
+			out = append(out, taskToV1(k, &tasks[j], &execs[i]))
 		}
 	}
 
@@ -461,17 +427,17 @@ func (h *Handler) knTasks(w http.ResponseWriter, r *http.Request, k *knRequest) 
 }
 
 func (h *Handler) knGetTask(w http.ResponseWriter, r *http.Request, k *knRequest) {
-	t, err := h.cr.GetTask(r.Context(), k.name)
+	t, err := h.cr.GetTask(k.lookup(r, kindTasks, k.name))
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	e, location, err := h.knExecution(r, k, t.Execution)
+	e, err := h.knExecution(r, k, t.Execution)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, taskToV1(k, t, e, location))
+	writeJSON(w, http.StatusOK, taskToV1(k, t, e))
 }

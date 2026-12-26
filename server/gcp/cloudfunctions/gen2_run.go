@@ -45,21 +45,23 @@ func runServiceID(function string) string {
 	return strings.ReplaceAll(strings.ToLower(function), "_", "-")
 }
 
+// runServiceName is the full name of the Cloud Run service of p's function.
+func runServiceName(p v2Path) string {
+	return "projects/" + p.project + "/locations/" + p.location + "/services/" + runServiceID(p.name)
+}
+
 // backingService is what Cloud Run holds under a function's service name.
 type backingService struct {
 	// svc is nil when the name is free.
 	svc *rundrv.Service
 	// owned reports the service Cloud Functions deployed for this function.
 	owned bool
-	// elsewhere reports a service of the same name in another region or
-	// project.
-	elsewhere bool
 }
 
 // lookupRunService finds the service of p's name and decides whose it is. Only
 // an owned service is ever updated or deleted.
 func (h *Handler) lookupRunService(ctx context.Context, p v2Path) (backingService, error) {
-	svc, err := h.run.GetService(ctx, runServiceID(p.name))
+	svc, err := h.run.GetService(ctx, runServiceName(p))
 	if cerrors.IsNotFound(err) {
 		return backingService{}, nil
 	}
@@ -68,20 +70,13 @@ func (h *Handler) lookupRunService(ctx context.Context, p v2Path) (backingServic
 		return backingService{}, err
 	}
 
-	here := svc.Location == p.location && (svc.Project == "" || svc.Project == p.project)
-	owned := here && svc.Annotations[rundrv.AnnotationFunctionID] == p.name
-
-	return backingService{svc: svc, owned: owned, elsewhere: !here}, nil
+	return backingService{svc: svc, owned: svc.Annotations[rundrv.AnnotationFunctionID] == p.name}, nil
 }
 
 // deployRunService creates or redeploys the service of a function and records
 // it on fn. A service the function already owns, left over from an earlier
 // deploy, is adopted. Another owner's service of the same name in the same
 // region fails the deploy untouched.
-//
-// Real service names are unique per region, but Cloud Run here keys them by
-// name alone, so a same-named service in another region fails the deploy too:
-// the function must not resolve to it.
 func (h *Handler) deployRunService(ctx context.Context, p v2Path, fn *gen2Function) error {
 	if h.run == nil {
 		return nil
@@ -134,19 +129,19 @@ func (h *Handler) deleteRunService(ctx context.Context, p v2Path) error {
 	}
 
 	found, err := h.lookupRunService(ctx, p)
-	if err != nil || (found.svc != nil && !found.owned && !found.elsewhere) {
+	if err != nil || (found.svc != nil && !found.owned) {
 		return err
 	}
 
-	id := runServiceID(p.name)
+	name := runServiceName(p)
 
 	if found.owned {
-		if err := h.run.DeleteService(ctx, id); err != nil {
+		if err := h.run.DeleteService(ctx, name); err != nil {
 			return err
 		}
 	}
 
-	h.iam.Delete("projects/" + p.project + "/locations/" + p.location + "/services/" + id)
+	h.iam.Delete(name)
 
 	return nil
 }
@@ -164,7 +159,7 @@ func writeDeployErr(w http.ResponseWriter, err error) {
 
 func bindRunService(p v2Path, fn *gen2Function, svc *rundrv.Service) {
 	sc := fn.ServiceConfig
-	sc.Service = "projects/" + p.project + "/locations/" + p.location + "/services/" + svc.Name
+	sc.Service = runServiceName(p)
 	sc.Revision = lastSegment(svc.LatestReadyRevision)
 	sc.URI = svc.URI
 	fn.URL = svc.URI

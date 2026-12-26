@@ -50,14 +50,24 @@ func toDriverContainers(in []container) []driver.Container {
 	return out
 }
 
+// defaultPort is the port Cloud Run sends requests to when a container port
+// names only its protocol.
+const defaultPort = 8080
+
 func toDriverPorts(in []containerPort) []driver.ContainerPort {
 	if len(in) == 0 {
 		return nil
 	}
 
 	out := make([]driver.ContainerPort, 0, len(in))
+
 	for _, p := range in {
-		out = append(out, driver.ContainerPort{Name: p.Name, ContainerPort: p.ContainerPort})
+		port := defaultPort
+		if p.ContainerPort != nil {
+			port = *p.ContainerPort
+		}
+
+		out = append(out, driver.ContainerPort{Name: p.Name, ContainerPort: port})
 	}
 
 	return out
@@ -70,7 +80,7 @@ func toWirePorts(in []driver.ContainerPort) []containerPort {
 
 	out := make([]containerPort, 0, len(in))
 	for _, p := range in {
-		out = append(out, containerPort{Name: p.Name, ContainerPort: p.ContainerPort})
+		out = append(out, containerPort{Name: p.Name, ContainerPort: &p.ContainerPort})
 	}
 
 	return out
@@ -316,7 +326,7 @@ func toTaskResource(t *driver.Task, e *driver.Execution, p *crPath) taskResource
 
 	res := taskResource{
 		Name:               execName + "/tasks/" + t.Name,
-		UID:                e.UID + "-" + strconv.Itoa(t.Index),
+		UID:                t.UID,
 		Generation:         "1",
 		ObservedGeneration: "1",
 		CreateTime:         formatTime(e.CreateTime),

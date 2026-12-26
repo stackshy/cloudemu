@@ -2,6 +2,7 @@ package cloudrun
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -20,7 +21,14 @@ const (
 	defaultJobTimeout  = "600s"
 	defaultMaxRetries  = 3
 	maxMaxRetries      = 10
+	minPort            = 1
 	maxPort            = 65535
+	portNameHTTP1      = "http1"
+	portNameH2C        = "h2c"
+	limitCPU           = "cpu"
+	limitMemory        = "memory"
+	limitGPU           = "nvidia.com/gpu"
+	defaultMemory      = "512Mi"
 
 	mib           = 1 << 20
 	gib           = 1 << 30
@@ -40,6 +48,7 @@ const (
 	fourCPU       = 4
 	sixCPU        = 6
 	eightCPU      = 8
+	maxCPU        = eightCPU
 	gen2          = "EXECUTION_ENVIRONMENT_GEN2"
 )
 
@@ -68,7 +77,7 @@ func (m *Mock) checkNewRevision(svc *driver.Service, rev *driver.Revision) error
 				"and dashes, and be at most %d characters.", rev.Name, rev.Service+"-", maxRevisionNameLen)
 	}
 
-	if m.revisions.Has(rev.Name) {
+	if m.revisions.Has(revisionKey(rev)) {
 		return cerrors.Newf(cerrors.AlreadyExists,
 			"Revision with different configuration already exists: %q.", rev.Name)
 	}
@@ -135,7 +144,8 @@ func (m *Mock) validateTarget(svc *driver.Service, t *driver.TrafficTarget, i in
 		return nil
 	}
 
-	if rev, ok := m.revisions.Get(t.Revision); ok && rev.Service == svc.Name {
+	key := resourceRef{svc.Project, svc.Location, t.Revision}.key()
+	if rev, ok := m.revisions.Get(key); ok && rev.Service == svc.Name {
 		return nil
 	}
 
@@ -189,7 +199,12 @@ func validateScaling(svc *driver.Service) error {
 		return cerrors.New(cerrors.InvalidArgument, "template.scaling: instance counts must not be negative.")
 	}
 
-	if s.MaxInstanceCount > 0 && s.MinInstanceCount > s.MaxInstanceCount {
+	maxCount := s.MaxInstanceCount
+	if maxCount == 0 {
+		maxCount = defaultMaxInstanceCount
+	}
+
+	if s.MinInstanceCount > maxCount {
 		return cerrors.New(cerrors.InvalidArgument,
 			"template.scaling.minInstanceCount: must not be greater than maxInstanceCount.")
 	}
@@ -197,15 +212,19 @@ func validateScaling(svc *driver.Service) error {
 	return nil
 }
 
+// durationPattern is the JSON form of a google.protobuf.Duration: seconds with
+// up to nine fractional digits, ending with "s".
+var durationPattern = regexp.MustCompile(`^\d+(\.\d{1,9})?s$`)
+
 func validateTimeout(field, v string, limit time.Duration) error {
 	if v == "" {
 		return nil
 	}
 
 	d, err := time.ParseDuration(v)
-	if err != nil || !strings.HasSuffix(v, "s") || d <= 0 || d > limit {
+	if err != nil || !durationPattern.MatchString(v) || d <= 0 || d > limit {
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"%s: %q must be a duration in seconds greater than 0 and at most %ds.", field, v, int(limit.Seconds()))
+			"%s: %q must be a duration in seconds ending with 's', greater than 0 and at most %ds.", field, v, int(limit.Seconds()))
 	}
 
 	return nil
@@ -230,10 +249,8 @@ func validateRuntime(path string, cs []driver.Container, execEnv string, reserve
 			return err
 		}
 
-		for _, p := range cs[i].Ports {
-			if p.ContainerPort < 0 || p.ContainerPort > maxPort {
-				return cerrors.Newf(cerrors.InvalidArgument, "%s.ports: container port must be between 1 and %d.", at, maxPort)
-			}
+		if err := validatePorts(at+".ports", cs[i].Ports); err != nil {
+			return err
 		}
 
 		if r := cs[i].Resources; r != nil {
@@ -246,10 +263,44 @@ func validateRuntime(path string, cs []driver.Container, execEnv string, reserve
 	return nil
 }
 
+// validatePorts allows a container one port, named for the protocol it speaks.
+func validatePorts(at string, ports []driver.ContainerPort) error {
+	if len(ports) == 0 {
+		return nil
+	}
+
+	if len(ports) > 1 {
+		return cerrors.Newf(cerrors.InvalidArgument, "%s: only a single port can be specified, got %d.", at, len(ports))
+	}
+
+	p := ports[0]
+	if p.ContainerPort < minPort || p.ContainerPort > maxPort {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"%s[0].containerPort: %d is not a valid port number; it must be between %d and %d.",
+			at, p.ContainerPort, minPort, maxPort)
+	}
+
+	if p.Name != "" && p.Name != portNameHTTP1 && p.Name != portNameH2C {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"%s[0].name: %q is not supported; allowed values are %q and %q.", at, p.Name, portNameHTTP1, portNameH2C)
+	}
+
+	return nil
+}
+
 func validateEnv(at string, env []driver.EnvVar, reserved []string) error {
 	seen := make(map[string]bool, len(env))
 
-	for _, e := range env {
+	for i, e := range env {
+		if e.Name == "" {
+			return cerrors.Newf(cerrors.InvalidArgument, "%s.env[%d].name: is required.", at, i)
+		}
+
+		if e.Value != "" && e.Secret != "" {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"%s.env[%d]: %q must set only one of value and valueSource.", at, i, e.Name)
+		}
+
 		if slices.Contains(reserved, e.Name) {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"%s.env: The following reserved env names were provided: %s. These values are "+
@@ -266,29 +317,51 @@ func validateEnv(at string, env []driver.EnvVar, reserved []string) error {
 	return nil
 }
 
-// validateLimits enforces Cloud Run's CPU values and CPU/memory combinations.
+// validateLimits enforces the supported limit keys, Cloud Run's CPU values and
+// the CPU/memory combinations.
 // See https://cloud.google.com/run/docs/configuring/services/memory-limits.
 func validateLimits(at string, limits map[string]string, execEnv string) error {
+	for _, key := range slices.Sorted(maps.Keys(limits)) {
+		if key != limitCPU && key != limitMemory && key != limitGPU {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"%s: %q is not supported; only %q, %q and %q are.", at, key, limitCPU, limitMemory, limitGPU)
+		}
+	}
+
 	cpu := millisPerCPU
 
-	if v, ok := limits["cpu"]; ok {
-		cpu = parseCPUMilli(v)
-		whole := cpu / millisPerCPU
-		fractional := cpu >= minCPUMilli && cpu < millisPerCPU
-		allowed := cpu%millisPerCPU == 0 && slices.Contains([]int{1, twoCPU, fourCPU, sixCPU, eightCPU}, whole)
-
-		if !fractional && !allowed {
+	if v, ok := limits[limitCPU]; ok {
+		if cpu, ok = parseCPUMilli(v); !ok || !supportedCPU(cpu) {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"%s.cpu: Invalid value %q; CPU must be between 0.08 and 1, or 1, 2, 4, 6 or 8.", at, v)
 		}
 	}
 
-	v, ok := limits["memory"]
+	v, ok := limits[limitMemory]
 	if !ok {
-		return nil
+		return validateDefaultMemory(at, cpu)
 	}
 
 	return validateMemory(at, v, cpu, execEnv)
+}
+
+func supportedCPU(milli int) bool {
+	if milli >= minCPUMilli && milli < millisPerCPU {
+		return true
+	}
+
+	return milli%millisPerCPU == 0 && slices.Contains([]int{1, twoCPU, fourCPU, sixCPU, eightCPU}, milli/millisPerCPU)
+}
+
+// validateDefaultMemory rejects a CPU limit that needs more memory than a
+// container without a memory limit gets.
+func validateDefaultMemory(at string, cpu int) error {
+	if lo, _ := memoryRange(cpu); lo > mem512Mi {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"%s.memory: the default of %s is not supported with %dm CPU; set at least %dMi.", at, defaultMemory, cpu, lo/mib)
+	}
+
+	return nil
 }
 
 func validateMemory(at, v string, cpu int, execEnv string) error {
@@ -361,16 +434,18 @@ func parseMemory(v string) (int64, bool) {
 	return int64(n * float64(unit)), true
 }
 
-// totalCPUMilli sums the CPU of every container; one without a limit gets the
-// 1 vCPU default.
+// totalCPUMilli sums the CPU of every container; one without a valid limit
+// counts as the 1 vCPU default (validateLimits rejects the invalid ones).
 func totalCPUMilli(cs []driver.Container) int {
 	total := 0
 
 	for i := range cs {
 		cpu := defaultContainerCPUMilli
 
-		if r := cs[i].Resources; r != nil && r.Limits["cpu"] != "" {
-			cpu = parseCPUMilli(r.Limits["cpu"])
+		if r := cs[i].Resources; r != nil {
+			if n, ok := parseCPUMilli(r.Limits[limitCPU]); ok {
+				cpu = n
+			}
 		}
 
 		total += cpu

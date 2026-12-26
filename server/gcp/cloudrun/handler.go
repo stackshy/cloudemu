@@ -269,6 +269,9 @@ func (h *Handler) updateJob(w http.ResponseWriter, r *http.Request, p *crPath) {
 
 	cfg := jobConfigFromWire(p.name, &body)
 	cfg.ValidateOnly = validateOnly(r)
+	cfg.AllowMissing = boolParam(r, "allowMissing")
+	cfg.Location = p.location
+	cfg.Project = p.project
 
 	job, err := h.cr.UpdateJob(r.Context(), cfg)
 	if err != nil {
@@ -280,7 +283,7 @@ func (h *Handler) updateJob(w http.ResponseWriter, r *http.Request, p *crPath) {
 }
 
 func (h *Handler) getJob(w http.ResponseWriter, r *http.Request, p *crPath) {
-	job, err := h.cr.GetJob(r.Context(), p.name)
+	job, err := h.cr.GetJob(r.Context(), p.jobName(p.name))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -296,26 +299,34 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	items, next := pageInLocation(r, p, jobs, func(j *driver.Job) string { return j.Location }, toJobResource)
+	items, next := pageInScope(r, p, jobs, jobScope, toJobResource)
 
 	writeJSON(w, http.StatusOK, listJobsResponse{Jobs: items, NextPageToken: next})
 }
 
-// pageInLocation pages the resources stored in the requested location,
-// addressing each one under its own.
-func pageInLocation[S, W any](
-	r *http.Request, p *crPath, items []S, location func(*S) string, conv func(*S, *crPath) W,
+// pageInScope pages the resources stored in the requested project and location,
+// addressing each one under its own location.
+func pageInScope[S, W any](
+	r *http.Request, p *crPath, items []S, scope func(*S) (project, location string), conv func(*S, *crPath) W,
 ) (page []W, next string) {
-	items = slices.DeleteFunc(items, func(v S) bool { return !inLocation(location(&v), p.location) })
+	items = slices.DeleteFunc(items, func(v S) bool {
+		project, location := scope(&v)
 
-	return pageConvert(r, items, func(v *S) W { return conv(v, p.at(location(v))) })
+		return project != p.project || !inLocation(location, p.location)
+	})
+
+	return pageConvert(r, items, func(v *S) W {
+		_, location := scope(v)
+
+		return conv(v, p.at(location))
+	})
 }
 
 // deleteJob inlines the deleted job in the LRO response, matching real Cloud
 // Run's Jobs.Delete (whose operation resolves to the removed Job, as the GAPIC
 // DeleteJobOperation.Wait expects).
 func (h *Handler) deleteJob(w http.ResponseWriter, r *http.Request, p *crPath) {
-	job, err := h.cr.DeleteJobWithOptions(r.Context(), p.name, deleteOptions(r))
+	job, err := h.cr.DeleteJobWithOptions(r.Context(), p.jobName(p.name), deleteOptions(r))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -335,7 +346,7 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	exec, err := h.cr.RunJobWithOptions(r.Context(), p.name, runOptionsFromWire(&body, validateOnly(r)))
+	exec, err := h.cr.RunJobWithOptions(r.Context(), p.jobName(p.name), runOptionsFromWire(&body, validateOnly(r)))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -397,9 +408,9 @@ func (h *Handler) serveExecutionAction(w http.ResponseWriter, r *http.Request, p
 	)
 
 	if body.ValidateOnly || validateOnly(r) {
-		exec, err = h.cr.GetExecution(r.Context(), p.subName)
+		exec, err = h.cr.GetExecution(r.Context(), p.executionName())
 	} else {
-		exec, err = h.cr.CancelExecution(r.Context(), p.subName)
+		exec, err = h.cr.CancelExecution(r.Context(), p.executionName())
 	}
 
 	if err != nil {
@@ -411,14 +422,14 @@ func (h *Handler) serveExecutionAction(w http.ResponseWriter, r *http.Request, p
 }
 
 func (h *Handler) deleteExecution(w http.ResponseWriter, r *http.Request, p *crPath) {
-	exec, err := h.cr.GetExecution(r.Context(), p.subName)
+	exec, err := h.cr.GetExecution(r.Context(), p.executionName())
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	if !validateOnly(r) {
-		if exec, err = h.cr.DeleteExecution(r.Context(), p.subName); err != nil {
+		if exec, err = h.cr.DeleteExecution(r.Context(), p.executionName()); err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -433,13 +444,13 @@ func (h *Handler) getTask(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	exec, err := h.cr.GetExecution(r.Context(), p.subName)
+	exec, err := h.cr.GetExecution(r.Context(), p.executionName())
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	t, err := h.cr.GetTask(r.Context(), p.taskName)
+	t, err := h.cr.GetTask(r.Context(), p.executionName()+"/tasks/"+p.taskName)
 	if err != nil || t.Execution != exec.Name {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "task \""+p.taskName+"\" not found")
 		return
@@ -454,13 +465,18 @@ func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	exec, err := h.cr.GetExecution(r.Context(), p.subName)
+	if p.location == wildcardID || p.name == wildcardID || p.subName == wildcardID {
+		h.listTasksWildcard(w, r, p)
+		return
+	}
+
+	exec, err := h.cr.GetExecution(r.Context(), p.executionName())
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	tasks, err := h.cr.ListTasks(r.Context(), p.subName)
+	tasks, err := h.cr.ListTasks(r.Context(), p.executionName())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -471,8 +487,37 @@ func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request, p *crPath) {
 	writeJSON(w, http.StatusOK, listTasksResponse{Tasks: items, NextPageToken: next})
 }
 
+func (h *Handler) listTasksWildcard(w http.ResponseWriter, r *http.Request, p *crPath) {
+	execs, err := h.cr.ListExecutions(r.Context(), p.jobName(p.name))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if p.subName != wildcardID {
+		execs = slices.DeleteFunc(execs, func(e driver.Execution) bool { return e.Name != p.subName })
+		if len(execs) == 0 {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", `execution "`+p.subName+`" not found`)
+			return
+		}
+	}
+
+	var all []taskResource
+
+	for i := range execs {
+		e := &execs[i]
+		for j := range e.Tasks {
+			all = append(all, toTaskResource(&e.Tasks[j], e, p.at(e.Location)))
+		}
+	}
+
+	items, next := pageConvert(r, all, func(t *taskResource) taskResource { return *t })
+
+	writeJSON(w, http.StatusOK, listTasksResponse{Tasks: items, NextPageToken: next})
+}
+
 func (h *Handler) getExecution(w http.ResponseWriter, r *http.Request, p *crPath) {
-	exec, err := h.cr.GetExecution(r.Context(), p.subName)
+	exec, err := h.cr.GetExecution(r.Context(), p.executionName())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -482,9 +527,11 @@ func (h *Handler) getExecution(w http.ResponseWriter, r *http.Request, p *crPath
 }
 
 func (h *Handler) listExecutions(w http.ResponseWriter, r *http.Request, p *crPath) {
+	job := p.jobName(p.name)
+
 	listPaged(w, r,
-		func() ([]driver.Execution, error) { return h.cr.ListExecutions(r.Context(), p.name) },
-		func(e *driver.Execution) executionResource { return toExecutionResource(e, p) },
+		func() ([]driver.Execution, error) { return h.cr.ListExecutions(r.Context(), job) },
+		func(e *driver.Execution) executionResource { return toExecutionResource(e, p.at(e.Location)) },
 		func(items []executionResource, next string) listExecutionsResponse {
 			return listExecutionsResponse{Executions: items, NextPageToken: next}
 		})
@@ -609,9 +656,7 @@ func lastSegment(name string) string {
 // at returns p addressed to location, for resources listed across regions.
 func (p *crPath) at(location string) *crPath {
 	cp := *p
-	if location != "" {
-		cp.location = location
-	}
+	cp.location = location
 
 	return &cp
 }
@@ -619,6 +664,9 @@ func (p *crPath) at(location string) *crPath {
 func (p *crPath) jobName(id string) string {
 	return "projects/" + p.project + "/locations/" + p.location + "/jobs/" + id
 }
+
+// executionName is the name of the execution the path addresses.
+func (p *crPath) executionName() string { return p.jobName(p.name) + "/executions/" + p.subName }
 
 func (p *crPath) serviceName(id string) string {
 	return "projects/" + p.project + "/locations/" + p.location + "/services/" + id

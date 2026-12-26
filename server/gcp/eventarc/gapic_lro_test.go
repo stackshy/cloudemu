@@ -31,7 +31,7 @@ func TestGAPICCreateTriggerWait(t *testing.T) {
 	// the CloudRun driver, so create the service the destination validation
 	// resolves against.
 	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{
-		Name: "svc", Location: "us-central1",
+		Name: "svc", Project: "demo", Location: "us-central1",
 		Containers: []crdriver.Container{{Image: "us-docker.pkg.dev/cloudrun/container/hello"}},
 	}); err != nil {
 		t.Fatalf("CloudRun.CreateService: %v", err)

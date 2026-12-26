@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -226,3 +227,464 @@ func TestSDKRunOverridesTasksCancelDelete(t *testing.T) {
 }
 
 func lastSeg(s string) string { return s[strings.LastIndex(s, "/")+1:] }
+
+func TestResourceUIDsAreUUID4(t *testing.T) {
+	uuid4 := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+	check := func(kind, uid string) {
+		t.Helper()
+
+		if !uuid4.MatchString(uid) {
+			t.Errorf("%s uid = %q, want RFC 4122 UUID4", kind, uid)
+		}
+	}
+
+	svc := newRun(t, nil)
+	ctx := context.Background()
+
+	if _, err := svc.Projects.Locations.Services.Create(parent, sdkService()).ServiceId("uid-svc").Context(ctx).Do(); err != nil {
+		t.Fatalf("create service: %v", err)
+	}
+
+	gotSvc, err := svc.Projects.Locations.Services.Get(parent + "/services/uid-svc").Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("get service: %v", err)
+	}
+
+	check("service", gotSvc.Uid)
+
+	hash, _, _ := strings.Cut(strings.TrimPrefix(gotSvc.Uri, "https://uid-svc-"), ".")
+	if strings.Contains(hash, "-") || len(hash) != 10 {
+		t.Errorf("service uri hash = %q (uri %q), want 10 hex chars without hyphen", hash, gotSvc.Uri)
+	}
+
+	revs, err := svc.Projects.Locations.Services.Revisions.List(parent + "/services/uid-svc").Context(ctx).Do()
+	if err != nil || len(revs.Revisions) != 1 {
+		t.Fatalf("list revisions: %v %+v", err, revs)
+	}
+
+	check("revision", revs.Revisions[0].Uid)
+
+	if _, err := svc.Projects.Locations.Jobs.Create(parent, jobWith(1, 0, "busybox")).JobId("uid-job").Context(ctx).Do(); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+
+	gotJob, err := svc.Projects.Locations.Jobs.Get(parent + "/jobs/uid-job").Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("get job: %v", err)
+	}
+
+	check("job", gotJob.Uid)
+
+	runOp, err := svc.Projects.Locations.Jobs.Run(parent+"/jobs/uid-job", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("run job: %v", err)
+	}
+
+	var exec run.GoogleCloudRunV2Execution
+	decodeOpResponse(t, runOp, &exec)
+
+	check("execution", exec.Uid)
+
+	tasks, err := svc.Projects.Locations.Jobs.Executions.Tasks.List(exec.Name).Context(ctx).Do()
+	if err != nil || len(tasks.Tasks) != 1 {
+		t.Fatalf("list tasks: %v %+v", err, tasks)
+	}
+
+	check("task", tasks.Tasks[0].Uid)
+}
+
+// TestSDKRunOverridesValidated holds jobs.run overrides to the rules jobs.create
+// applies to the same fields.
+func TestSDKRunOverridesValidated(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	jobs := svc.Projects.Locations.Jobs
+
+	if _, err := jobs.Create(parent, jobWith(1, 0, "busybox")).JobId("ov").Context(ctx).Do(); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	env := func(names ...string) []*run.GoogleCloudRunV2ContainerOverride {
+		co := &run.GoogleCloudRunV2ContainerOverride{}
+		for _, n := range names {
+			co.Env = append(co.Env, &run.GoogleCloudRunV2EnvVar{Name: n, Value: "h"})
+		}
+
+		return []*run.GoogleCloudRunV2ContainerOverride{co}
+	}
+
+	for name, tc := range map[string]struct {
+		overrides *run.GoogleCloudRunV2Overrides
+		want      string // "" accepts the run
+	}{
+		"not a duration": {&run.GoogleCloudRunV2Overrides{Timeout: "banana"}, "overrides.timeout: \"banana\""},
+		"minutes":        {&run.GoogleCloudRunV2Overrides{Timeout: "1m30s"}, "overrides.timeout: \"1m30s\""},
+		"milliseconds":   {&run.GoogleCloudRunV2Overrides{Timeout: "500ms"}, "overrides.timeout: \"500ms\""},
+		"over 168 hours": {&run.GoogleCloudRunV2Overrides{Timeout: "604801s"}, "at most 604800s"},
+		"reserved env":   {&run.GoogleCloudRunV2Overrides{ContainerOverrides: env("OK", "CLOUD_RUN_JOB")}, "CLOUD_RUN_JOB"},
+		"fractional":     {&run.GoogleCloudRunV2Overrides{Timeout: "3.5s"}, ""},
+		"longest":        {&run.GoogleCloudRunV2Overrides{Timeout: "604800s"}, ""},
+		"service env":    {&run.GoogleCloudRunV2Overrides{ContainerOverrides: env("PORT")}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := jobs.Run(parent+"/jobs/ov", &run.GoogleCloudRunV2RunJobRequest{Overrides: tc.overrides}).Context(ctx).Do()
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("run: %v", err)
+				}
+
+				return
+			}
+
+			wantInvalidArgument(t, err, tc.want)
+		})
+	}
+}
+
+func wantInvalidArgument(t *testing.T, err error, want string) {
+	t.Helper()
+
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) || gerr.Code != http.StatusBadRequest || !strings.Contains(gerr.Body, "INVALID_ARGUMENT") ||
+		!strings.Contains(gerr.Message, want) {
+		t.Fatalf("error = %v, want 400 INVALID_ARGUMENT containing %q", err, want)
+	}
+}
+
+// TestSDKContainerPortNumber covers a port that names only its protocol, which
+// listens on 8080, against an explicit 0, which is not a port.
+func TestSDKContainerPortNumber(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	svcs := svc.Projects.Locations.Services
+
+	in := sdkService()
+	in.Template.Containers[0].Ports = []*run.GoogleCloudRunV2ContainerPort{{Name: "h2c"}}
+
+	if _, err := svcs.Create(parent, in).ServiceId("h2c").Context(ctx).Do(); err != nil {
+		t.Fatalf("create with a protocol only: %v", err)
+	}
+
+	got, err := svcs.Get(parent + "/services/h2c").Context(ctx).Do()
+	if err != nil || len(got.Template.Containers[0].Ports) != 1 || got.Template.Containers[0].Ports[0].ContainerPort != 8080 {
+		t.Fatalf("ports = %+v, %v; want 8080", got, err)
+	}
+
+	in.Template.Containers[0].Ports[0].ForceSendFields = []string{"ContainerPort"}
+	_, err = svcs.Create(parent, in).ServiceId("zero").Context(ctx).Do()
+	wantInvalidArgument(t, err, "containerPort: 0")
+}
+
+// TestSDKResourcesAreScopedToProjectAndLocation covers one service id and one
+// job id used in three scopes: each is its own resource.
+func TestSDKResourcesAreScopedToProjectAndLocation(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	svcs, jobs := svc.Projects.Locations.Services, svc.Projects.Locations.Jobs
+
+	const (
+		europe  = "projects/" + project + "/locations/europe-west1"
+		other   = "projects/other/locations/" + location
+		nowhere = "projects/other/locations/asia-east1"
+	)
+
+	for _, at := range []string{parent, europe, other} {
+		in := sdkService()
+		in.Template.Containers[0].Image = at
+
+		if _, err := svcs.Create(at, in).ServiceId("web").Context(ctx).Do(); err != nil {
+			t.Fatalf("create service in %s: %v", at, err)
+		}
+
+		if _, err := jobs.Create(at, jobWith(1, 0, at)).JobId("batch").Context(ctx).Do(); err != nil {
+			t.Fatalf("create job in %s: %v", at, err)
+		}
+	}
+
+	_, err := svcs.Create(parent, sdkService()).ServiceId("web").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusConflict, "already exists")
+
+	// A scope that holds neither finds, changes and deletes nothing.
+	_, err = svcs.Get(nowhere + "/services/web").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "web")
+	_, err = svcs.Patch(nowhere+"/services/web", sdkService()).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "web")
+	_, err = svcs.Delete(nowhere + "/services/web").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "web")
+	_, err = svcs.GetIamPolicy(nowhere + "/services/web").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "web")
+	_, err = jobs.Get(nowhere + "/jobs/batch").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "batch")
+	_, err = jobs.Patch(nowhere+"/jobs/batch", jobWith(1, 0, "x")).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "batch")
+	_, err = jobs.Run(nowhere+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "batch")
+	_, err = jobs.Delete(nowhere + "/jobs/batch").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "batch")
+
+	if list, err := svcs.List(nowhere).Context(ctx).Do(); err != nil || len(list.Services) != 0 {
+		t.Fatalf("services of an empty scope = %+v, %v", list, err)
+	}
+
+	all, err := svcs.List("projects/" + project + "/locations/-").Context(ctx).Do()
+	if err != nil || len(all.Services) != 2 || all.Services[0].Name != europe+"/services/web" ||
+		all.Services[1].Name != parent+"/services/web" {
+		t.Fatalf("services across locations = %+v, %v", all, err)
+	}
+
+	runOp, err := jobs.Run(europe+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+
+	var exec run.GoogleCloudRunV2Execution
+	decodeOpResponse(t, runOp, &exec)
+
+	if exec.Template.Containers[0].Image != europe {
+		t.Fatalf("ran the job of another scope: %+v", exec.Template.Containers[0])
+	}
+
+	_, err = jobs.Executions.Get(parent + "/jobs/batch/executions/" + lastSeg(exec.Name)).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "execution")
+
+	// Deleting one leaves its namesakes, their revisions and executions.
+	if _, err := svcs.Delete(parent + "/services/web").Context(ctx).Do(); err != nil {
+		t.Fatalf("delete service: %v", err)
+	}
+
+	if _, err := jobs.Delete(parent + "/jobs/batch").Context(ctx).Do(); err != nil {
+		t.Fatalf("delete job: %v", err)
+	}
+
+	for _, at := range []string{europe, other} {
+		got, err := svcs.Get(at + "/services/web").Context(ctx).Do()
+		if err != nil || got.Template.Containers[0].Image != at {
+			t.Fatalf("service in %s = %+v, %v", at, got, err)
+		}
+
+		revs, err := svcs.Revisions.List(at + "/services/web").Context(ctx).Do()
+		if err != nil || len(revs.Revisions) != 1 || revs.Revisions[0].Containers[0].Image != at {
+			t.Fatalf("revisions in %s = %+v, %v", at, revs, err)
+		}
+
+		if job, err := jobs.Get(at + "/jobs/batch").Context(ctx).Do(); err != nil ||
+			job.Template.Template.Containers[0].Image != at {
+			t.Fatalf("job in %s = %+v, %v", at, job, err)
+		}
+	}
+
+	if execs, err := jobs.Executions.List(europe + "/jobs/batch").Context(ctx).Do(); err != nil || len(execs.Executions) != 1 {
+		t.Fatalf("executions = %+v, %v", execs, err)
+	}
+}
+
+func TestSDKWildcardParentLists(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	svcs, jobs := svc.Projects.Locations.Services, svc.Projects.Locations.Jobs
+
+	const (
+		europe = "projects/" + project + "/locations/europe-west1"
+		other  = "projects/other/locations/" + location
+	)
+
+	for _, at := range []string{parent, europe, other} {
+		if _, err := svcs.Create(at, sdkService()).ServiceId("web").Context(ctx).Do(); err != nil {
+			t.Fatalf("create service in %s: %v", at, err)
+		}
+
+		if _, err := jobs.Create(at, jobWith(2, 0, "busybox")).JobId("batch").Context(ctx).Do(); err != nil {
+			t.Fatalf("create job in %s: %v", at, err)
+		}
+
+		if _, err := jobs.Run(at+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do(); err != nil {
+			t.Fatalf("run job in %s: %v", at, err)
+		}
+	}
+
+	revs, err := svcs.Revisions.List(parent + "/services/-").Context(ctx).Do()
+	if err != nil || len(revs.Revisions) != 1 || !strings.HasPrefix(revs.Revisions[0].Name, parent+"/services/web/revisions/") {
+		t.Fatalf("revisions services/- = %+v, err=%v", revs, err)
+	}
+
+	revsAll, err := svcs.Revisions.List("projects/" + project + "/locations/-/services/-").Context(ctx).Do()
+	if err != nil || len(revsAll.Revisions) != 2 || strings.Contains(revsAll.Revisions[0].Name, "locations/-") {
+		t.Fatalf("revisions locations/-/services/- = %+v, err=%v", revsAll, err)
+	}
+
+	execs, err := jobs.Executions.List(parent + "/jobs/-").Context(ctx).Do()
+	if err != nil || len(execs.Executions) != 1 || !strings.HasPrefix(execs.Executions[0].Name, parent+"/jobs/batch/executions/") {
+		t.Fatalf("executions jobs/- = %+v, err=%v", execs, err)
+	}
+
+	execsAll, err := jobs.Executions.List("projects/" + project + "/locations/-/jobs/-").Context(ctx).Do()
+	if err != nil || len(execsAll.Executions) != 2 || strings.Contains(execsAll.Executions[0].Name, "locations/-") {
+		t.Fatalf("executions locations/-/jobs/- = %+v, err=%v", execsAll, err)
+	}
+
+	tasks, err := jobs.Executions.Tasks.List(parent + "/jobs/batch/executions/-").Context(ctx).Do()
+	if err != nil || len(tasks.Tasks) != 2 || !strings.HasPrefix(tasks.Tasks[0].Name, parent+"/jobs/batch/executions/") {
+		t.Fatalf("tasks executions/- = %+v, err=%v", tasks, err)
+	}
+
+	tasksAll, err := jobs.Executions.Tasks.List("projects/" + project + "/locations/-/jobs/-/executions/-").Context(ctx).Do()
+	if err != nil || len(tasksAll.Tasks) != 4 || strings.Contains(tasksAll.Tasks[0].Name, "locations/-") {
+		t.Fatalf("tasks locations/-/jobs/-/executions/- = %+v, err=%v", tasksAll, err)
+	}
+
+	_, err = jobs.Executions.Tasks.List(parent + "/jobs/missing/executions/-").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "missing")
+
+	_, err = svcs.Revisions.List(parent + "/services/missing").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "missing")
+
+	_, err = jobs.Executions.List(parent + "/jobs/missing").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "missing")
+}
+
+func TestSDKLabelsAndAnnotationsValidation(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	svcs, jobs := svc.Projects.Locations.Services, svc.Projects.Locations.Jobs
+
+	badSvc := sdkService()
+	badSvc.Labels = map[string]string{"run.googleapis.com/x": "y"}
+	_, err := svcs.Create(parent, badSvc).ServiceId("bad-lbl").Context(ctx).Do()
+	wantInvalidArgument(t, err, "reserved namespace")
+
+	badSvc.Labels = map[string]string{"BAD KEY!": "UPPER case!"}
+	_, err = svcs.Create(parent, badSvc).ServiceId("bad-fmt").Context(ctx).Do()
+	wantInvalidArgument(t, err, "invalid label key")
+
+	badSvc.Labels = nil
+	badSvc.Annotations = map[string]string{"serving.knative.dev/x": "y"}
+	_, err = svcs.Create(parent, badSvc).ServiceId("bad-ann").Context(ctx).Do()
+	wantInvalidArgument(t, err, "reserved namespace")
+
+	goodSvc := sdkService()
+	goodSvc.Labels = map[string]string{"env": "prod"}
+	goodSvc.Annotations = map[string]string{"example.com/owner": "team-a"}
+	if _, err := svcs.Create(parent, goodSvc).ServiceId("good-svc").Context(ctx).Do(); err != nil {
+		t.Fatalf("create valid service: %v", err)
+	}
+
+	goodSvc.Template.Annotations = map[string]string{"autoscaling.knative.dev/maxScale": "10"}
+	_, err = svcs.Patch(parent+"/services/good-svc", goodSvc).Context(ctx).Do()
+	wantInvalidArgument(t, err, "reserved namespace")
+
+	badJob := jobWith(1, 0, "busybox")
+	badJob.Labels = map[string]string{"cloud.googleapis.com/location": "us-central1"}
+	_, err = jobs.Create(parent, badJob).JobId("bad-job").Context(ctx).Do()
+	wantInvalidArgument(t, err, "reserved namespace")
+}
+
+func TestSDKServiceDescriptionLimit(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	svcs := svc.Projects.Locations.Services
+
+	in := sdkService()
+	in.Description = strings.Repeat("d", 513)
+	_, err := svcs.Create(parent, in).ServiceId("long-desc").Context(ctx).Do()
+	wantInvalidArgument(t, err, "512")
+
+	in.Description = strings.Repeat("d", 512)
+	if _, err := svcs.Create(parent, in).ServiceId("ok-desc").Context(ctx).Do(); err != nil {
+		t.Fatalf("create with 512-char description: %v", err)
+	}
+
+	in.Description = strings.Repeat("d", 513)
+	_, err = svcs.Patch(parent+"/services/ok-desc", in).Context(ctx).Do()
+	wantInvalidArgument(t, err, "512")
+}
+
+func TestSDKChildOpsRequireMatchingParent(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	svcs, jobs := svc.Projects.Locations.Services, svc.Projects.Locations.Jobs
+
+	op, err := svcs.Create(parent, sdkService()).ServiceId("svc-a").Context(ctx).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var created run.GoogleCloudRunV2Service
+	decodeOpResponse(t, op, &created)
+
+	revID := lastSeg(created.LatestReadyRevision)
+	if _, err := svcs.Revisions.Get(parent + "/services/no-such-svc/revisions/" + revID).Context(ctx).Do(); err == nil {
+		t.Fatal("expected 404 getting revision through wrong service")
+	}
+
+	_, err = svcs.Revisions.Delete(parent + "/services/no-such-svc/revisions/" + revID).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, revID)
+
+	if _, err := svcs.Revisions.Get(created.LatestReadyRevision).Context(ctx).Do(); err != nil {
+		t.Fatalf("revision vanished after wrong-parent delete: %v", err)
+	}
+
+	if _, err := jobs.Create(parent, jobWith(1, 0, "busybox")).JobId("job-a").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	runOp, err := jobs.Run(parent+"/jobs/job-a", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var exec run.GoogleCloudRunV2Execution
+	decodeOpResponse(t, runOp, &exec)
+
+	execID := lastSeg(exec.Name)
+	wrongExec := parent + "/jobs/no-such-job/executions/" + execID
+
+	_, err = jobs.Executions.Get(wrongExec).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, execID)
+
+	_, err = jobs.Executions.Cancel(wrongExec, &run.GoogleCloudRunV2CancelExecutionRequest{}).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, execID)
+
+	_, err = jobs.Executions.Delete(wrongExec).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, execID)
+
+	if _, err := jobs.Executions.Get(exec.Name).Context(ctx).Do(); err != nil {
+		t.Fatalf("execution vanished after wrong-parent delete: %v", err)
+	}
+}
+
+func TestSDKJobPatchAllowMissing(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	jobs := svc.Projects.Locations.Jobs
+	name := parent + "/jobs/allow-missing-job"
+
+	_, err := jobs.Patch(name, jobWith(1, 0, "busybox")).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "allow-missing-job")
+
+	op, err := jobs.Patch(name, jobWith(2, 0, "busybox")).AllowMissing(true).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Patch with allowMissing=true: %v", err)
+	}
+
+	var created run.GoogleCloudRunV2Job
+	decodeOpResponse(t, op, &created)
+
+	if created.Name != name || created.Generation != 1 || created.Template.TaskCount != 2 {
+		t.Fatalf("created job = %+v", created)
+	}
+
+	got, err := jobs.Get(name).Context(ctx).Do()
+	if err != nil || got.Generation != 1 || got.Template.TaskCount != 2 {
+		t.Fatalf("get after allowMissing patch = %+v, err=%v", got, err)
+	}
+
+	if _, err := jobs.Patch(name, jobWith(3, 0, "busybox")).AllowMissing(true).Context(ctx).Do(); err != nil {
+		t.Fatalf("second Patch with allowMissing=true: %v", err)
+	}
+
+	got, err = jobs.Get(name).Context(ctx).Do()
+	if err != nil || got.Generation != 2 || got.Template.TaskCount != 3 {
+		t.Fatalf("get after update = %+v, err=%v", got, err)
+	}
+}

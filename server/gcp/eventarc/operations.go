@@ -223,7 +223,7 @@ func (h *Handler) admit(ctx context.Context, rt *route, body *triggerJSON) (ebdr
 		return none, cerrors.New(cerrors.InvalidArgument, "destination is required")
 	}
 
-	if err := h.validateDestination(ctx, body.Destination); err != nil {
+	if err := h.validateDestination(ctx, rt.project, body.Destination); err != nil {
 		return none, err
 	}
 
@@ -406,7 +406,7 @@ func (h *Handler) patchTrigger(w http.ResponseWriter, r *http.Request, rt *route
 		return
 	}
 
-	rule, err := h.patched(r.Context(), existing, &cur, &body, maskFields(r.URL.Query().Get("updateMask")))
+	rule, err := h.patched(r.Context(), rt.project, existing, &cur, &body, maskFields(r.URL.Query().Get("updateMask")))
 	if err != nil {
 		writeCErr(w, err)
 		return
@@ -424,9 +424,9 @@ func (h *Handler) patchTrigger(w http.ResponseWriter, r *http.Request, rt *route
 }
 
 // patched returns the rule that results from applying the masked fields of body
-// to the current trigger, validating the ones Eventarc validates.
+// to the current trigger of project, validating the ones Eventarc validates.
 func (h *Handler) patched(
-	ctx context.Context, existing *ebdriver.Rule, cur, body *triggerJSON, mask []string,
+	ctx context.Context, project string, existing *ebdriver.Rule, cur, body *triggerJSON, mask []string,
 ) (*ebdriver.Rule, error) {
 	next, err := applyTriggerMask(cur, body, mask)
 	if err != nil {
@@ -449,7 +449,7 @@ func (h *Handler) patched(
 	}
 
 	if touches(mask, "destination") {
-		if err := h.validateDestination(ctx, next.Destination); err != nil {
+		if err := h.validateDestination(ctx, project, next.Destination); err != nil {
 			return nil, err
 		}
 	}

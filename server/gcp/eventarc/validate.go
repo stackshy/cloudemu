@@ -161,11 +161,11 @@ type WorkflowResolver interface {
 // workflowNameParts is projects/{p}/locations/{l}/workflows/{id}.
 const workflowNameParts = 6
 
-// validateDestination checks that dest names an existing Cloud Run service,
-// Cloud Function or workflow, as Eventarc does when a trigger is created or
-// updated. A resolver left unwired (a standalone package server without the
-// peer service) skips its half of the check.
-func (h *Handler) validateDestination(ctx context.Context, dest *destinationJSON) error {
+// validateDestination checks that dest of a trigger in project names an
+// existing Cloud Run service, Cloud Function or workflow, as Eventarc does when
+// a trigger is created or updated. A resolver left unwired (a standalone package
+// server without the peer service) skips its half of the check.
+func (h *Handler) validateDestination(ctx context.Context, project string, dest *destinationJSON) error {
 	if err := validateDestinationShape(dest); err != nil {
 		return err
 	}
@@ -186,7 +186,7 @@ func (h *Handler) validateDestination(ctx context.Context, dest *destinationJSON
 			return nil
 		}
 
-		if _, err := h.cloudRun.GetService(ctx, dest.CloudRun.Service); err != nil {
+		if _, err := h.cloudRun.GetService(ctx, eaprov.CloudRunServiceName(project, dest.CloudRun.Region, dest.CloudRun.Service)); err != nil {
 			return cerrors.Newf(cerrors.NotFound, "destination cloud run service %q not found", dest.CloudRun.Service)
 		}
 	case dest.Workflow != "":

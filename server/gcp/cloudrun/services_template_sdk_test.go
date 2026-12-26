@@ -125,6 +125,7 @@ func TestSDKServiceTemplateDefaults(t *testing.T) {
 			svc := newRun(t, nil)
 			in := sdkService()
 			in.Template.Timeout = ""
+			in.Template.Scaling = nil
 
 			if tc.cpu != "" {
 				in.Template.Containers[0].Resources = &run.GoogleCloudRunV2ResourceRequirements{
@@ -141,6 +142,10 @@ func TestSDKServiceTemplateDefaults(t *testing.T) {
 
 			if got.Template.Timeout != "300s" {
 				t.Errorf("timeout = %q, want 300s", got.Template.Timeout)
+			}
+
+			if got.Template.Scaling == nil || got.Template.Scaling.MaxInstanceCount != 100 {
+				t.Errorf("scaling = %+v, want maxInstanceCount=100", got.Template.Scaling)
 			}
 		})
 	}

@@ -23,11 +23,11 @@ GCP's `cloudrun` service · portable interface `driver.CloudRun` · [GCP index](
 | `GetTask` | GetTask returns a task by name (bare task id {execution}-{index} or a |
 | `Invoke` | Invoke executes the named service (bare id or fully qualified name) |
 | `ListExecutions` | ListExecutions returns every stored execution of the named job. |
-| `ListJobs` | ListJobs returns every stored job. |
+| `ListJobs` | ListJobs returns every stored job, across projects and locations. |
 | `ListRevisions` | ListRevisions returns every stored revision of the named service. |
-| `ListServices` | ListServices returns every stored service. |
+| `ListServices` | ListServices returns every stored service, across projects and locations. |
 | `ListTasks` | ListTasks returns the tasks of the named execution. |
-| `RegisterHandler` | RegisterHandler plugs a Go handler in for the named service (bare id), |
+| `RegisterHandler` | RegisterHandler plugs a Go handler in for the named service, standing in for its container image so Invoke actually runs code instead |
 | `RunJob` | RunJob creates and runs one Execution of the named job, blocking until |
 | `RunJobWithOptions` | RunJobWithOptions is RunJob with the per-run overrides (task count, |
 | `UpdateJob` | UpdateJob applies an in-place update to an existing job, bumping its |

@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	"github.com/stackshy/cloudemu/v2/services/container/containerengine"
 )
@@ -26,7 +27,7 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 
 	m.mu.Lock()
 
-	job, ok := m.jobs.Get(jobName)
+	job, key, ok := find(ctx, m, m.jobs, name)
 	if !ok {
 		m.mu.Unlock()
 
@@ -60,7 +61,9 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 	exec := &driver.Execution{
 		Name:       jobName + "-" + newID(execSuffixBytes),
 		JobName:    jobName,
-		UID:        newID(uidBytes),
+		Project:    job.Project,
+		Location:   job.Location,
+		UID:        idgen.UUID(),
 		Generation: 1,
 		CreateTime: now,
 		StartTime:  now,
@@ -76,20 +79,20 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 	}
 
 	job.ExecutionCount++
-	maxRetries, project := job.MaxRetries, job.Project
+	maxRetries := job.MaxRetries
 
 	m.mu.Unlock()
 
 	// Run outside the lock: an engine-backed run blocks until the containers
 	// exit (RunToCompletion), and must not hold the store mutex meanwhile.
-	m.runExecution(ctx, exec, project, containers, maxRetries)
+	m.runExecution(ctx, exec, containers, maxRetries)
 
 	m.mu.Lock()
 	exec.CompletionTime = m.opts.Clock.Now()
 	nameTasks(exec)
-	m.executions.Set(exec.Name, exec)
+	m.executions.Set(executionKey(exec), exec)
 
-	if job, ok := m.jobs.Get(jobName); ok {
+	if job, ok := m.jobs.Get(key); ok {
 		job.LatestCreatedExecution = &driver.ExecutionReference{
 			Name:           exec.Name,
 			CreateTime:     exec.CreateTime,
@@ -108,7 +111,7 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 // (with the per-task CLOUD_RUN_TASK_* env the real service injects), and the
 // execution's counts aggregate the observed per-task outcomes.
 func (m *Mock) runExecution(
-	ctx context.Context, exec *driver.Execution, project string, containers []driver.Container, maxRetries int,
+	ctx context.Context, exec *driver.Execution, containers []driver.Container, maxRetries int,
 ) {
 	if m.opts.ContainerEngine == nil {
 		markSynthetic(exec)
@@ -126,7 +129,7 @@ func (m *Mock) runExecution(
 	}
 
 	// Resolved values go only to the engine; the execution keeps the refs.
-	containers, secretErr := m.resolveSecrets(ctx, project, containers)
+	containers, secretErr := m.resolveSecrets(ctx, exec.Project, containers)
 	if secretErr != nil {
 		failExecution(exec, count, secretErr.Error())
 
@@ -197,7 +200,7 @@ func (m *Mock) runTask(
 		return driver.Task{Index: taskIndex, State: taskSucceeded}, ""
 	}
 
-	m.recordHandle(exec.JobName, handle)
+	m.recordHandle(executionJobKey(exec), handle)
 
 	return m.taskOutcome(ctx, handle, statuses, taskIndex)
 }
@@ -376,12 +379,12 @@ func buildTasks(count int, state string, exitCode int, cstats []driver.Container
 
 // recordHandle appends an engine handle to the job's handle list so DeleteJob
 // can stop the containers later.
-func (m *Mock) recordHandle(jobName, handle string) {
+func (m *Mock) recordHandle(key, handle string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	handles, _ := m.engineHandles.Get(jobName)
-	m.engineHandles.Set(jobName, append(handles, handle))
+	handles, _ := m.engineHandles.Get(key)
+	m.engineHandles.Set(key, append(handles, handle))
 }
 
 // stopHandles tears down each engine-backed workload; best-effort.

@@ -87,7 +87,7 @@ func TestCreateGetListDeleteJob(t *testing.T) {
 		t.Fatalf("duplicate create err = %v, want AlreadyExists", err)
 	}
 
-	got, err := m.GetJob(ctx, "projects/p/locations/l/jobs/batch")
+	got, err := m.GetJob(ctx, "projects/mock-project/locations/us-central1/jobs/batch")
 	if err != nil || got.Name != "batch" {
 		t.Fatalf("GetJob by full name: got=%+v err=%v", got, err)
 	}
@@ -153,7 +153,7 @@ func TestRunJobWithEngineRunsContainersAndSucceeds(t *testing.T) {
 	}
 
 	// GetExecution returns the finished execution by full name.
-	full := "projects/p/locations/l/jobs/batch/executions/" + exec.Name
+	full := "projects/mock-project/locations/us-central1/jobs/batch/executions/" + exec.Name
 	if got, err := m.GetExecution(ctx, full); err != nil || got.Name != exec.Name {
 		t.Fatalf("GetExecution: got=%+v err=%v", got, err)
 	}

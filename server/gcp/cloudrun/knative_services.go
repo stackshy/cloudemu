@@ -37,22 +37,15 @@ func (h *Handler) knServiceCollection(w http.ResponseWriter, r *http.Request, k 
 
 // knService returns the named service when this regional endpoint serves it.
 func (h *Handler) knService(r *http.Request, k *knRequest) (*driver.Service, error) {
-	s, err := h.cr.GetService(r.Context(), k.name)
-	if err != nil {
-		return nil, err
-	}
-
-	if !k.visible(s.Location) {
-		return nil, notFoundInRegion("service", k)
-	}
-
-	return s, nil
+	return h.cr.GetService(k.lookup(r, kindServices, k.name))
 }
+
+func serviceScope(s *driver.Service) (project, location string) { return s.Project, s.Location }
 
 func (h *Handler) knListServices(w http.ResponseWriter, r *http.Request, k *knRequest) {
 	knListVisible(w, r, k, servingVersion, "Service",
 		func() ([]driver.Service, error) { return h.cr.ListServices(r.Context()) },
-		func(s *driver.Service) string { return s.Location },
+		serviceScope,
 		func(s *driver.Service) knService { return serviceToV1(k, s) },
 		func(s *knService) *knMeta { return &s.Metadata })
 }
@@ -115,13 +108,10 @@ func (h *Handler) knReplaceService(w http.ResponseWriter, r *http.Request, k *kn
 }
 
 func (h *Handler) knDeleteService(w http.ResponseWriter, r *http.Request, k *knRequest) {
-	if _, err := h.knService(r, k); err != nil {
-		writeErr(w, err)
-		return
-	}
-
 	opts := driver.DeleteOptions{ValidateOnly: knDryRun(r)}
-	if _, err := h.cr.DeleteServiceWithOptions(r.Context(), k.name, opts); err != nil {
+
+	ctx, name := k.lookup(r, kindServices, k.name)
+	if _, err := h.cr.DeleteServiceWithOptions(ctx, name, opts); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -139,17 +129,17 @@ func (h *Handler) revisionsOf(r *http.Request, k *knRequest) ([]knRevision, erro
 	var out []knRevision
 
 	for i := range svcs {
-		if !k.visible(svcs[i].Location) {
+		if !k.visible(serviceScope(&svcs[i])) {
 			continue
 		}
 
-		revs, err := h.cr.ListRevisions(r.Context(), svcs[i].Name)
+		revs, err := h.cr.ListRevisions(r.Context(), k.path(svcs[i].Location).serviceName(svcs[i].Name))
 		if err != nil {
 			return nil, err
 		}
 
 		for j := range revs {
-			out = append(out, revisionToV1(k, &revs[j], svcs[i].Location))
+			out = append(out, revisionToV1(k, &revs[j], revs[j].Location))
 		}
 	}
 
@@ -176,29 +166,24 @@ func (h *Handler) knRevisions(w http.ResponseWriter, r *http.Request, k *knReque
 }
 
 func (h *Handler) knGetRevision(w http.ResponseWriter, r *http.Request, k *knRequest) {
-	rev, err := h.cr.GetRevision(r.Context(), k.name)
+	rev, err := h.cr.GetRevision(k.lookup(r, kindRevisions, k.name))
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	svc, err := h.cr.GetService(r.Context(), rev.Service)
-	if err != nil || !k.visible(svc.Location) {
-		writeErr(w, notFoundInRegion("revision", k))
-		return
-	}
-
-	writeJSON(w, http.StatusOK, revisionToV1(k, rev, svc.Location))
+	writeJSON(w, http.StatusOK, revisionToV1(k, rev, rev.Location))
 }
 
 func (h *Handler) knDeleteRevision(w http.ResponseWriter, r *http.Request, k *knRequest) {
-	if _, err := h.cr.GetRevision(r.Context(), k.name); err != nil {
+	ctx, name := k.lookup(r, kindRevisions, k.name)
+	if _, err := h.cr.GetRevision(ctx, name); err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	if !knDryRun(r) {
-		if err := h.cr.DeleteRevision(r.Context(), k.name); err != nil {
+		if err := h.cr.DeleteRevision(ctx, name); err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -228,7 +213,7 @@ func (h *Handler) knRoutes(w http.ResponseWriter, r *http.Request, k *knRequest)
 
 	knListVisible(w, r, k, servingVersion, "Route",
 		func() ([]driver.Service, error) { return h.cr.ListServices(r.Context()) },
-		func(s *driver.Service) string { return s.Location },
+		serviceScope,
 		func(s *driver.Service) knRoute { return routeToV1(k, s) },
 		func(v *knRoute) *knMeta { return &v.Metadata })
 }

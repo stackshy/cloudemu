@@ -165,3 +165,95 @@ func TestListExecutionsFiltersByJob(t *testing.T) {
 		t.Fatalf("ListExecutions missing job err = %v, want NotFound", err)
 	}
 }
+
+func TestDefaultMaxInstanceCount(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+
+	cfg := svcCfg()
+	cfg.Scaling = nil
+
+	svc, err := m.CreateService(ctx, cfg)
+	requireNoError(t, err)
+
+	if svc.Scaling == nil || svc.Scaling.MaxInstanceCount != 100 {
+		t.Fatalf("service scaling = %+v, want maxInstanceCount=100", svc.Scaling)
+	}
+
+	got, err := m.GetService(ctx, "web")
+	requireNoError(t, err)
+
+	if got.Scaling == nil || got.Scaling.MaxInstanceCount != 100 {
+		t.Fatalf("get service scaling = %+v, want maxInstanceCount=100", got.Scaling)
+	}
+
+	rev, err := m.GetRevision(ctx, got.LatestReadyRevision)
+	requireNoError(t, err)
+
+	if rev.Scaling == nil || rev.Scaling.MaxInstanceCount != 100 {
+		t.Fatalf("revision scaling = %+v, want maxInstanceCount=100", rev.Scaling)
+	}
+
+	// Explicit maxInstanceCount is preserved; minInstanceCount alone gets default 100.
+	minOnly := svcCfg()
+	minOnly.Name = "min-only"
+	minOnly.Scaling = &driver.ServiceScaling{MinInstanceCount: 2}
+
+	s2, err := m.CreateService(ctx, minOnly)
+	requireNoError(t, err)
+
+	if s2.Scaling == nil || s2.Scaling.MinInstanceCount != 2 || s2.Scaling.MaxInstanceCount != 100 {
+		t.Fatalf("min-only scaling = %+v, want min=2 max=100", s2.Scaling)
+	}
+
+	// minInstanceCount above the default maxInstanceCount is rejected.
+	tooHigh := svcCfg()
+	tooHigh.Name = "too-high"
+	tooHigh.Scaling = &driver.ServiceScaling{MinInstanceCount: 150}
+	_, err = m.CreateService(ctx, tooHigh)
+	wantCode(t, err, cerrors.InvalidArgument, "maxInstanceCount")
+}
+
+func TestUpdateJobAllowMissing(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+
+	cfg := jobCfg()
+	cfg.Name = "created-by-patch"
+	cfg.AllowMissing = true
+
+	job, err := m.UpdateJob(ctx, cfg)
+	requireNoError(t, err)
+
+	if job.Name != "created-by-patch" || job.Generation != 1 || job.MaxRetries != defaultMaxRetries || job.Timeout != defaultJobTimeout {
+		t.Fatalf("created job = %+v", job)
+	}
+
+	got, err := m.GetJob(ctx, "created-by-patch")
+	requireNoError(t, err)
+
+	if got.UID != job.UID {
+		t.Fatalf("persisted UID = %q, want %q", got.UID, job.UID)
+	}
+
+	// Patching an existing job with allowMissing=true updates in place.
+	cfg.TaskCount = 4
+	updated, err := m.UpdateJob(ctx, cfg)
+	requireNoError(t, err)
+
+	if updated.Generation != 2 || updated.TaskCount != 4 || updated.UID != job.UID {
+		t.Fatalf("updated job = %+v", updated)
+	}
+
+	// validateOnly=true with allowMissing=true does not persist.
+	dryRun := jobCfg()
+	dryRun.Name = "dry-run-job"
+	dryRun.AllowMissing = true
+	dryRun.ValidateOnly = true
+	_, err = m.UpdateJob(ctx, dryRun)
+	requireNoError(t, err)
+
+	if _, err := m.GetJob(ctx, "dry-run-job"); !cerrors.IsNotFound(err) {
+		t.Fatalf("validateOnly allowMissing persisted job: %v", err)
+	}
+}

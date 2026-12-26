@@ -2,6 +2,7 @@ package cloudrun
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,7 +37,7 @@ func TestCancelExecutionCancelsUnfinishedTasks(t *testing.T) {
 
 	// Simulate an in-flight execution: one task done, one still running.
 	m.mu.Lock()
-	stored, _ := m.executions.Get(exec.Name)
+	stored, _ := m.executions.Get(executionKey(exec))
 	stored.Tasks[1].State = taskRunning
 	stored.SucceededCount, stored.RunningCount = 1, 1
 	m.mu.Unlock()
@@ -68,7 +69,7 @@ func TestTasksAndDeleteExecution(t *testing.T) {
 		t.Fatalf("tasks = %+v err=%v", tasks, err)
 	}
 
-	task, err := m.GetTask(ctx, "projects/p/locations/l/jobs/j/executions/"+exec.Name+"/tasks/"+exec.Name+"-0")
+	task, err := m.GetTask(ctx, "projects/mock-project/locations/us-central1/jobs/j/executions/"+exec.Name+"/tasks/"+exec.Name+"-0")
 	if err != nil || task.Index != 0 {
 		t.Fatalf("task = %+v err=%v", task, err)
 	}
@@ -171,5 +172,37 @@ func TestValidationRejectsBadInput(t *testing.T) {
 
 	if _, err := m.CreateJob(ctx, driver.JobConfig{Name: "ok-1", Containers: ok}); err != nil {
 		t.Fatalf("valid job: %v", err)
+	}
+}
+
+func TestRunOverrideReplacesEnvSource(t *testing.T) {
+	m := New(config.NewOptions())
+	ctx := context.Background()
+
+	_, err := m.CreateJob(ctx, driver.JobConfig{Name: "j", Containers: []driver.Container{{
+		Image: "i",
+		Env: []driver.EnvVar{
+			{Name: "TOKEN", Value: "lit"}, {Name: "KEEP", Value: "k"}, {Name: "PLAIN", Secret: "old", SecretVersion: "2"},
+		},
+	}}})
+	requireNoError(t, err)
+
+	exec, err := m.RunJobWithOptions(ctx, "j", driver.RunOptions{ContainerOverrides: []driver.ContainerOverride{{
+		Env: []driver.EnvVar{{Name: "TOKEN", Secret: "s", SecretVersion: "1"}, {Name: "PLAIN", Value: "v"}},
+	}}})
+	requireNoError(t, err)
+
+	want := []driver.EnvVar{
+		{Name: "TOKEN", Secret: "s", SecretVersion: "1"}, {Name: "KEEP", Value: "k"}, {Name: "PLAIN", Value: "v"},
+	}
+	if got := exec.Containers[0].Env; !slices.Equal(got, want) {
+		t.Fatalf("env = %+v, want %+v", got, want)
+	}
+
+	job, err := m.GetJob(ctx, "j")
+	requireNoError(t, err)
+
+	if got := job.Containers[0].Env[0]; got.Value != "lit" || got.Secret != "" {
+		t.Fatalf("override changed the job: %+v", got)
 	}
 }

@@ -182,3 +182,72 @@ func TestSDKTestIamPermissionsOnMissingService(t *testing.T) {
 		t.Fatalf("resp = %v err=%v", resp, err)
 	}
 }
+
+// gcloud and the v1 Terraform resource send system-namespace metadata, which
+// only the v2 API rejects.
+func TestSDKKnativeAcceptsSystemMetadata(t *testing.T) {
+	v2, url := newRunWithURL(t)
+	v1 := v1Client(t, url)
+	ctx := context.Background()
+	ns := "namespaces/" + project
+
+	const clientName = "run.googleapis.com/client-name"
+
+	svc := knSpec("img:v1")
+	svc.Metadata.Annotations[clientName] = "gcloud"
+	svc.Spec.Template.Metadata.Annotations[clientName] = "gcloud"
+	svc.Spec.Template.Metadata.Labels = map[string]string{"client.knative.dev/nonce": "abc"}
+
+	created, err := v1.Namespaces.Services.Create(ns, svc).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("create service: %v", err)
+	}
+
+	if created.Metadata.Annotations[clientName] != "gcloud" ||
+		created.Spec.Template.Metadata.Labels["client.knative.dev/nonce"] != "abc" {
+		t.Fatalf("created = %+v, template = %+v", created.Metadata, created.Spec.Template.Metadata)
+	}
+
+	if _, err = v1.Namespaces.Services.ReplaceService(ns+"/services/kn", created).Context(ctx).Do(); err != nil {
+		t.Fatalf("replace service: %v", err)
+	}
+
+	// A v2 patch keeps what v1 stored, but cannot add to it.
+	services := v2.Projects.Locations.Services
+	if _, err = services.Patch(parent+"/services/kn", &run.GoogleCloudRunV2Service{Description: "d"}).
+		UpdateMask("description").Context(ctx).Do(); err != nil {
+		t.Fatalf("v2 patch: %v", err)
+	}
+
+	_, err = services.Patch(parent+"/services/kn", &run.GoogleCloudRunV2Service{
+		Annotations: map[string]string{clientName: "other"},
+	}).UpdateMask("annotations").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "reserved namespace")
+
+	job := &runv1.Job{
+		ApiVersion: "run.googleapis.com/v1", Kind: "Job",
+		Metadata: &runv1.ObjectMeta{Name: "kj", Annotations: map[string]string{clientName: "gcloud"}},
+		Spec: &runv1.JobSpec{Template: &runv1.ExecutionTemplateSpec{Spec: &runv1.ExecutionSpec{
+			Template: &runv1.TaskTemplateSpec{Spec: &runv1.TaskSpec{Containers: []*runv1.Container{{Image: "busybox"}}}},
+		}}},
+	}
+
+	if _, err = v1.Namespaces.Jobs.Create(ns, job).Context(ctx).Do(); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+
+	if _, err = v1.Namespaces.Jobs.ReplaceJob(ns+"/jobs/kj", job).Context(ctx).Do(); err != nil {
+		t.Fatalf("replace job: %v", err)
+	}
+
+	jobs := v2.Projects.Locations.Jobs
+
+	v2Job, err := jobs.Get(parent + "/jobs/kj").Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("v2 get job: %v", err)
+	}
+
+	if _, err = jobs.Patch(parent+"/jobs/kj", v2Job).Context(ctx).Do(); err != nil {
+		t.Fatalf("v2 patch job: %v", err)
+	}
+}

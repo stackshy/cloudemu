@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 
 	"google.golang.org/api/option"
@@ -196,7 +198,7 @@ func TestSDKServiceTemplateLabelsAnnotationsRoundTrip(t *testing.T) {
 
 	in := sdkService()
 	in.Template.Labels = map[string]string{"team": "web"}
-	in.Template.Annotations = map[string]string{"autoscaling.knative.dev/maxScale": "10"}
+	in.Template.Annotations = map[string]string{"example.com/note": "v1"}
 	createWebService(t, svc, in)
 
 	got, err := svc.Projects.Locations.Services.Get(parent + "/services/web").Context(ctx).Do()
@@ -208,8 +210,8 @@ func TestSDKServiceTemplateLabelsAnnotationsRoundTrip(t *testing.T) {
 		t.Errorf("template labels = %+v, want team=web", got.Template.Labels)
 	}
 
-	if got.Template.Annotations["autoscaling.knative.dev/maxScale"] != "10" {
-		t.Errorf("template annotations = %+v, want maxScale=10", got.Template.Annotations)
+	if got.Template.Annotations["example.com/note"] != "v1" {
+		t.Errorf("template annotations = %+v, want example.com/note=v1", got.Template.Annotations)
 	}
 }
 
@@ -254,4 +256,122 @@ func TestSDKServiceFullPutStillReplaces(t *testing.T) {
 	if got.Generation != 2 {
 		t.Errorf("generation = %d, want 2", got.Generation)
 	}
+}
+
+// TestSDKServicePatchNestedMask covers a mask that enters a message: only the
+// named field changes, its siblings stay.
+func TestSDKServicePatchNestedMask(t *testing.T) {
+	svc, _ := newRunWithURL(t)
+	ctx := context.Background()
+	name := parent + "/services/web"
+	svcs := svc.Projects.Locations.Services
+
+	in := sdkService()
+	in.Template.Scaling = &run.GoogleCloudRunV2RevisionScaling{MinInstanceCount: 2, MaxInstanceCount: 5}
+	in.Template.VpcAccess = &run.GoogleCloudRunV2VpcAccess{Connector: "conn", Egress: "ALL_TRAFFIC"}
+	createWebService(t, svc, in)
+
+	for _, mask := range []string{
+		"template.scaling.maxInstanceCount,template.vpcAccess.egress,launchStage",
+		"template.scaling.max_instance_count,template.vpc_access.egress,launch_stage",
+	} {
+		if _, err := svcs.Patch(name, &run.GoogleCloudRunV2Service{
+			LaunchStage: "BETA",
+			Description: "not masked",
+			Template: &run.GoogleCloudRunV2RevisionTemplate{
+				Scaling:   &run.GoogleCloudRunV2RevisionScaling{MaxInstanceCount: 9, MinInstanceCount: 7},
+				VpcAccess: &run.GoogleCloudRunV2VpcAccess{Egress: "PRIVATE_RANGES_ONLY"},
+			},
+		}).UpdateMask(mask).Context(ctx).Do(); err != nil {
+			t.Fatalf("patch %s: %v", mask, err)
+		}
+
+		got, err := svcs.Get(name).Context(ctx).Do()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		tpl := got.Template
+		if tpl.Scaling.MaxInstanceCount != 9 || tpl.Scaling.MinInstanceCount != 2 || tpl.VpcAccess.Connector != "conn" ||
+			tpl.VpcAccess.Egress != "PRIVATE_RANGES_ONLY" || got.LaunchStage != "BETA" ||
+			got.Description != in.Description || len(tpl.Containers) != 1 {
+			t.Fatalf("after %s: scaling %+v vpc %+v stage %q description %q",
+				mask, tpl.Scaling, tpl.VpcAccess, got.LaunchStage, got.Description)
+		}
+	}
+
+	// A masked field the body leaves out is cleared.
+	if _, err := svcs.Patch(name, &run.GoogleCloudRunV2Service{}).
+		UpdateMask("template.scaling.minInstanceCount,template.vpcAccess").Context(ctx).Do(); err != nil {
+		t.Fatalf("clearing patch: %v", err)
+	}
+
+	got, err := svcs.Get(name).Context(ctx).Do()
+	if err != nil || got.Template.Scaling.MinInstanceCount != 0 || got.Template.Scaling.MaxInstanceCount != 9 ||
+		got.Template.VpcAccess != nil {
+		t.Fatalf("after clearing patch: %+v, %v", got.Template, err)
+	}
+}
+
+// TestSDKServicePatchUnknownMask covers a mask that names no field of Service:
+// the request fails and changes nothing.
+func TestSDKServicePatchUnknownMask(t *testing.T) {
+	svc, _ := newRunWithURL(t)
+	ctx := context.Background()
+	name := parent + "/services/web"
+	svcs := svc.Projects.Locations.Services
+
+	createWebService(t, svc, sdkService())
+
+	for _, mask := range []string{
+		"noSuchField", "description,noSuchField", "template.noSuchField", "template.scaling.max", "description.text",
+		"template.containers.image", "labels.team", "template.",
+	} {
+		_, err := svcs.Patch(name, &run.GoogleCloudRunV2Service{Description: "x"}).UpdateMask(mask).Context(ctx).Do()
+		wantInvalidArgument(t, err, "updateMask")
+	}
+
+	got, err := svcs.Get(name).Context(ctx).Do()
+	if err != nil || got.Generation != 1 || got.Description == "x" {
+		t.Fatalf("after rejected patches: %+v, %v", got, err)
+	}
+}
+
+// TestSDKServicePatchAcceptsEveryField walks the SDK's Service type, so a field
+// Google documents is never rejected as unknown.
+func TestSDKServicePatchAcceptsEveryField(t *testing.T) {
+	svc, _ := newRunWithURL(t)
+	createWebService(t, svc, sdkService())
+
+	paths := fieldPaths(reflect.TypeOf(run.GoogleCloudRunV2Service{}), "")
+	if len(paths) < 60 {
+		t.Fatalf("found only %d field paths", len(paths))
+	}
+
+	for _, path := range paths {
+		if _, err := svc.Projects.Locations.Services.Patch(parent+"/services/web", sdkService()).
+			UpdateMask(path).ValidateOnly(true).Context(context.Background()).Do(); err != nil {
+			t.Errorf("mask %q: %v", path, err)
+		}
+	}
+}
+
+// fieldPaths lists the JSON path of every field of t and of the messages in it.
+func fieldPaths(t reflect.Type, prefix string) []string {
+	var out []string
+
+	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		if name == "" || name == "-" {
+			continue
+		}
+
+		out = append(out, prefix+name)
+
+		if ft := t.Field(i).Type; ft.Kind() == reflect.Pointer && ft.Elem().Kind() == reflect.Struct {
+			out = append(out, fieldPaths(ft.Elem(), prefix+name+".")...)
+		}
+	}
+
+	return out
 }

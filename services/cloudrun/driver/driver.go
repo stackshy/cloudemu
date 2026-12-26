@@ -28,6 +28,13 @@ type DeleteOptions struct {
 }
 
 // CloudRun is the control-plane surface for Cloud Run Jobs and Services.
+//
+// Every resource belongs to one project and location, so the same id may exist
+// in several. A fully qualified projects/{p}/locations/{l}/... name addresses
+// exactly one resource. A bare id is for callers with a single scope: on create
+// it lands in the project and location of the config (by default the
+// configured project and us-central1), and on lookup it matches in any scope,
+// preferring that default one.
 type CloudRun interface {
 	// CreateJob stores a job spec. It does not run anything; RunJob does.
 	CreateJob(ctx context.Context, cfg JobConfig) (*Job, error)
@@ -36,7 +43,7 @@ type CloudRun interface {
 	// qualified projects/…/jobs/{id} resource name.
 	GetJob(ctx context.Context, name string) (*Job, error)
 
-	// ListJobs returns every stored job.
+	// ListJobs returns every stored job, across projects and locations.
 	ListJobs(ctx context.Context) ([]Job, error)
 
 	// UpdateJob applies an in-place update to an existing job, bumping its
@@ -90,7 +97,7 @@ type CloudRun interface {
 	// qualified projects/…/services/{id} resource name).
 	GetService(ctx context.Context, name string) (*Service, error)
 
-	// ListServices returns every stored service.
+	// ListServices returns every stored service, across projects and locations.
 	ListServices(ctx context.Context) ([]Service, error)
 
 	// UpdateService applies an in-place update, materializing a new Revision
@@ -123,9 +130,9 @@ type CloudRun interface {
 	// handler.
 	Invoke(ctx context.Context, name string, req InvokeRequest) (*InvokeResponse, error)
 
-	// RegisterHandler plugs a Go handler in for the named service (bare id),
-	// standing in for its container image so Invoke actually runs code instead
-	// of returning the echo stub. Registering nil clears a previously
+	// RegisterHandler plugs a Go handler in for the named service, standing in for its container image so Invoke actually runs code instead
+	// of returning the echo stub. A bare id covers the service in every project
+	// and location, a fully qualified name only that one. Registering nil clears a previously
 	// registered handler.
 	RegisterHandler(name string, handler HandlerFunc)
 }
@@ -178,6 +185,11 @@ type JobConfig struct {
 	VPCAccess            *VpcAccess
 	Labels               map[string]string
 	Annotations          map[string]string
+	// AllowMissing turns an update of a missing job into a create.
+	AllowMissing bool
+	// KnativeAPI marks a v1 (Knative) request, whose labels and annotations may
+	// use the system namespaces the v2 API rejects.
+	KnativeAPI bool
 	// ValidateOnly validates the request and returns the defaulted job
 	// without persisting anything.
 	ValidateOnly bool
@@ -300,6 +312,8 @@ type ExecutionReference struct {
 type Execution struct {
 	Name           string
 	JobName        string
+	Project        string
+	Location       string
 	UID            string
 	Generation     int64
 	CreateTime     time.Time
@@ -321,6 +335,7 @@ type Execution struct {
 // tasks; each runs the execution's containers to completion.
 type Task struct {
 	Name       string // {execution}-{index}
+	UID        string
 	Execution  string // parent execution id
 	Job        string // parent job id
 	Index      int
@@ -369,8 +384,9 @@ type ServiceConfig struct {
 	Annotations                   map[string]string
 	TemplateLabels                map[string]string // revisionTemplate.labels
 	TemplateAnnotations           map[string]string // revisionTemplate.annotations (autoscaling.knative.dev/*)
-	// UpdateMask names the top-level (or dotted template.*) field paths a PATCH
-	// touches. Empty means full replace (a maskless PUT, as Terraform sends);
+	// UpdateMask names the Service field paths a PATCH touches, nested ones
+	// dotted (template.scaling.maxInstanceCount). A path that is no field of
+	// Service is an InvalidArgument error. Empty means full replace (a maskless PUT, as Terraform sends);
 	// non-empty means merge only the named paths onto the existing service.
 	UpdateMask []string
 	// Revision is template.revision: an explicit name for the next revision.
@@ -385,6 +401,9 @@ type ServiceConfig struct {
 	ClientVersion      string
 	// MinInstances is the service-level scaling.minInstanceCount.
 	MinInstances int
+	// KnativeAPI marks a v1 (Knative) request, whose labels and annotations may
+	// use the system namespaces the v2 API rejects.
+	KnativeAPI bool
 	// ValidateOnly validates the request and returns the defaulted service
 	// without persisting anything (create/patch validateOnly=true).
 	ValidateOnly bool
@@ -459,6 +478,8 @@ type Revision struct {
 	UID                           string
 	Generation                    int64
 	Service                       string
+	Project                       string
+	Location                      string
 	CreateTime                    time.Time
 	UpdateTime                    time.Time
 	LaunchStage                   string

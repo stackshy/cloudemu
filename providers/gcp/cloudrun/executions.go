@@ -2,10 +2,12 @@ package cloudrun
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -22,12 +24,8 @@ const (
 // overrides applied: args replace (or clear), env is merged by name. An
 // override naming no container of the job is rejected.
 func applyOverrides(base []driver.Container, opts *driver.RunOptions) ([]driver.Container, error) {
-	if opts.TaskCount < 0 {
-		return nil, cerrors.New(cerrors.InvalidArgument, "overrides.taskCount must not be negative")
-	}
-
-	if opts.TaskCount > maxTaskCount {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "overrides.taskCount must be at most %d", maxTaskCount)
+	if err := validateOverrides(opts); err != nil {
+		return nil, err
 	}
 
 	out := cloneContainers(base)
@@ -55,6 +53,31 @@ func applyOverrides(base []driver.Container, opts *driver.RunOptions) ([]driver.
 	return out, nil
 }
 
+// validateOverrides holds a run's overrides to the rules of the job fields they
+// replace.
+func validateOverrides(opts *driver.RunOptions) error {
+	if opts.TaskCount < 0 {
+		return cerrors.New(cerrors.InvalidArgument, "overrides.taskCount must not be negative")
+	}
+
+	if opts.TaskCount > maxTaskCount {
+		return cerrors.Newf(cerrors.InvalidArgument, "overrides.taskCount must be at most %d", maxTaskCount)
+	}
+
+	if err := validateTimeout("overrides.timeout", opts.Timeout, maxJobTimeout); err != nil {
+		return err
+	}
+
+	for i := range opts.ContainerOverrides {
+		at := "overrides.containerOverrides[" + strconv.Itoa(i) + "]"
+		if err := validateEnv(at, opts.ContainerOverrides[i].Env, jobReservedEnv()); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 // overrideTarget finds the container an override addresses. An unnamed override
 // addresses the only container of a single-container job.
 func overrideTarget(cs []driver.Container, name string) int {
@@ -76,14 +99,15 @@ func overrideTarget(cs []driver.Container, name string) int {
 }
 
 // mergeEnv overlays add onto base by variable name, keeping base order and
-// appending new names.
+// appending new names. An overridden variable takes its whole source, literal or
+// secret, from add.
 func mergeEnv(base, add []driver.EnvVar) []driver.EnvVar {
 	for _, e := range add {
 		replaced := false
 
 		for i := range base {
 			if base[i].Name == e.Name {
-				base[i].Value = e.Value
+				base[i] = e
 				replaced = true
 
 				break
@@ -98,11 +122,17 @@ func mergeEnv(base, add []driver.EnvVar) []driver.EnvVar {
 	return base
 }
 
-// nameTasks stamps each task with its resource id and parents.
+// nameTasks stamps each task with its resource id, uid and parents. A task that
+// already has a uid keeps it.
 func nameTasks(exec *driver.Execution) {
 	for i := range exec.Tasks {
 		t := &exec.Tasks[i]
 		t.Name = exec.Name + "-" + strconv.Itoa(t.Index)
+
+		if t.UID == "" {
+			t.UID = idgen.UUID()
+		}
+
 		t.Execution = exec.Name
 		t.Job = exec.JobName
 	}
@@ -111,12 +141,12 @@ func nameTasks(exec *driver.Execution) {
 // CancelExecution marks every task that has not finished as canceled and
 // records the canceled count. Tasks that already succeeded or failed keep
 // their outcome, so canceling a finished execution changes nothing.
-func (m *Mock) CancelExecution(_ context.Context, name string) (*driver.Execution, error) {
+func (m *Mock) CancelExecution(ctx context.Context, name string) (*driver.Execution, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	exec, ok := m.executions.Get(lastSegment(name))
-	if !ok {
+	exec, _, ok := find(ctx, m, m.executions, name)
+	if !ok || !parentMatchesName(name, parentKindJobs, exec.JobName) {
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", lastSegment(name))
 	}
 
@@ -142,39 +172,71 @@ func (m *Mock) CancelExecution(_ context.Context, name string) (*driver.Executio
 }
 
 // DeleteExecution removes an execution and returns the removed value.
-func (m *Mock) DeleteExecution(_ context.Context, name string) (*driver.Execution, error) {
+func (m *Mock) DeleteExecution(ctx context.Context, name string) (*driver.Execution, error) {
 	id := lastSegment(name)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	exec, ok := m.executions.Get(id)
-	if !ok {
+	exec, key, ok := find(ctx, m, m.executions, name)
+	if !ok || !parentMatchesName(name, parentKindJobs, exec.JobName) {
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", id)
 	}
 
-	m.executions.Delete(id)
+	m.executions.Delete(key)
 
 	return cloneExecution(exec), nil
 }
 
 // ListTasks returns the tasks of the named execution in index order.
-func (m *Mock) ListTasks(_ context.Context, executionName string) ([]driver.Task, error) {
+// A "-" segment in place of the location, job or execution name lists across that scope.
+func (m *Mock) ListTasks(ctx context.Context, executionName string) ([]driver.Task, error) {
 	id := lastSegment(executionName)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	exec, ok := m.executions.Get(id)
-	if !ok {
+	ref := parseRef(executionName, "", "")
+	jobSeg := parseParentSegment(executionName, parentKindJobs)
+
+	if ref.location == wildcardID || jobSeg == wildcardID || ref.id == wildcardID {
+		return m.listTasksWildcardLocked(ctx, ref, jobSeg)
+	}
+
+	exec, _, ok := find(ctx, m, m.executions, executionName)
+	if !ok || !parentMatchesName(executionName, parentKindJobs, exec.JobName) {
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", id)
 	}
 
 	return cloneExecution(exec).Tasks, nil
 }
 
+// listTasksWildcardLocked lists the tasks of every execution matching ref, under
+// the job named job ("" for any).
+func (m *Mock) listTasksWildcardLocked(ctx context.Context, ref resourceRef, job string) ([]driver.Task, error) {
+	execs, err := m.listExecutionsLocked(ctx, resourceRef{ref.project, ref.location, orDefault(job, wildcardID)})
+	if err != nil {
+		return nil, err
+	}
+
+	if ref.id != wildcardID {
+		execs = slices.DeleteFunc(execs, func(e driver.Execution) bool { return e.Name != ref.id })
+		if len(execs) == 0 {
+			return nil, notFound("execution", ref.id)
+		}
+	}
+
+	var out []driver.Task
+
+	for i := range execs {
+		out = append(out, execs[i].Tasks...)
+	}
+
+	return out, nil
+}
+
 // GetTask returns a task by id ({execution}-{index}) or resource name.
-func (m *Mock) GetTask(_ context.Context, name string) (*driver.Task, error) {
+func (m *Mock) GetTask(ctx context.Context, name string) (*driver.Task, error) {
 	id := lastSegment(name)
 
 	cut := strings.LastIndex(id, "-")
@@ -190,8 +252,8 @@ func (m *Mock) GetTask(_ context.Context, name string) (*driver.Task, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	exec, ok := m.executions.Get(id[:cut])
-	if !ok || idx < 0 || idx >= len(exec.Tasks) {
+	exec, _, ok := find(ctx, m, m.executions, strings.TrimSuffix(name, id[cut:]))
+	if !ok || !parentMatchesName(name, parentKindJobs, exec.JobName) || idx < 0 || idx >= len(exec.Tasks) {
 		return nil, cerrors.Newf(cerrors.NotFound, "task %q not found", id)
 	}
 
