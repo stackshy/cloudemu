@@ -34,7 +34,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -72,7 +71,7 @@ type Handler struct {
 
 // New returns an Artifact Registry handler backed by reg.
 func New(reg crdriver.ContainerRegistry) *Handler {
-	return &Handler{registry: reg, iam: resourceiam.New(), clock: config.RealClock{}}
+	return &Handler{registry: reg, clock: config.RealClock{}}
 }
 
 // SetIAMStore wires the shared resource IAM store.

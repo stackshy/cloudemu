@@ -5,14 +5,19 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	rmprov "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 )
+
+func newHandler() *Handler { return New(rmprov.New(), resourceiam.New()) }
 
 // TestGetProject: projects.get reports the project ACTIVE with a number, which
 // Terraform's google_service_networking_connection resolves before it builds
 // the network name.
 func TestGetProject(t *testing.T) {
 	rec := httptest.NewRecorder()
-	New().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/projects/demo", nil))
+	newHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/projects/demo", nil))
 
 	body := rec.Body.String()
 	for _, want := range []string{`"projectId":"demo"`, `"projectNumber":"123456789012"`, `"lifecycleState":"ACTIVE"`} {
@@ -23,7 +28,7 @@ func TestGetProject(t *testing.T) {
 }
 
 func TestMatches(t *testing.T) {
-	h := New()
+	h := newHandler()
 
 	cases := []struct {
 		name   string

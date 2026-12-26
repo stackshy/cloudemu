@@ -195,7 +195,7 @@ func (h *Handler) setName(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 	err := updater.UpdateStoppedInstanceGCP(inst.ID, "name",
 		&gcecompute.InstanceUpdateGCP{Set: map[string]string{gcpNameTag: body.Name}})
 	if err == nil {
-		h.dropPolicy(rp)
+		h.dropPolicy(r.Context(), rp)
 	}
 
 	h.finishInstanceOp(w, r, rp, inst.ID, rp.Action, err)
