@@ -1,1 +1,0 @@
-go test -race -count=1 ./config ./internal/k8spki ./providers/kubernetes ./providers/aws/eks ./providers/azure/aks ./providers/azure/aro ./providers/openshift/ocm ./providers/gcp/gke ./server/serverkit

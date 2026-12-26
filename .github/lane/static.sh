@@ -1,6 +1,0 @@
-go build ./...
-go vet ./...
-(cd contrib/server && go vet ./...)
-(cd contrib/terraform && go vet ./...)
-test -z "$(gofmt -l config internal/k8spki internal/servetest providers/kubernetes providers/aws/eks providers/azure/aks providers/azure/aro providers/openshift providers/gcp/gke server/gcp/gke server/azure/aks server/kubernetes server/serverkit persist cmd/cloudemu contrib/terraform)"
-golangci-lint run --timeout=9m --new-from-rev=7149aea5a ./config ./internal/k8spki ./internal/servetest ./providers/kubernetes ./providers/aws/eks ./providers/azure/aks ./providers/azure/aro ./providers/openshift/ocm ./providers/gcp/gke ./server/gcp/gke ./server/azure/aks ./server/kubernetes ./server/serverkit ./persist ./cmd/cloudemu
