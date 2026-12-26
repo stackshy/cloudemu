@@ -1930,6 +1930,10 @@ func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedE
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
+	if err := validateIAMBindings(policyJSON); err != nil {
+		return nil, err
+	}
+
 	bkt.mu.Lock()
 	defer bkt.mu.Unlock()
 

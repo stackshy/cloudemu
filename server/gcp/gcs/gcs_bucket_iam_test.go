@@ -387,3 +387,61 @@ func TestGCSBucketIAMSetMethodAndVersion(t *testing.T) {
 		t.Errorf("conditional policy at version 3: got %d %s", status, resp)
 	}
 }
+
+// TestGCSBucketIAMBindingValidation checks the role and member formats of
+// setIamPolicy and that a rejected policy is not stored.
+func TestGCSBucketIAMBindingValidation(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("iam-bindings")
+
+	const path = "/storage/v1/b/iam-bindings/iam"
+
+	set := func(role, member string) (int, string) {
+		status, _, body := g.do(http.MethodPut, path,
+			fmt.Sprintf(`{"bindings":[{"role":%q,"members":[%q]}]}`, role, member))
+
+		return status, body
+	}
+
+	const viewer = "roles/storage.objectViewer"
+
+	for _, tc := range []struct{ role, member, bad string }{
+		{"bogusRole", "allUsers", "bogusRole"},
+		{"", "allUsers", "role"},
+		{"roles/", "allUsers", "roles/"},
+		{"projects/p/storage.x", "allUsers", "projects/p/storage.x"},
+		{viewer, "notamember", "notamember"},
+		{viewer, "robot:x@example.com", "robot:x@example.com"},
+		{viewer, "user:", "user:"},
+	} {
+		status, body := set(tc.role, tc.member)
+		if status != http.StatusBadRequest || !strings.Contains(body, `"reason":"invalid"`) || !strings.Contains(body, tc.bad) {
+			t.Errorf("role %q member %q: got %d %s, want 400 naming %q", tc.role, tc.member, status, body, tc.bad)
+		}
+	}
+
+	if _, _, body := g.do(http.MethodGet, path, ""); !strings.Contains(body, `"etag":"CAE="`) {
+		t.Errorf("a rejected policy was stored: %s", body)
+	}
+
+	for _, role := range []string{
+		viewer, "roles/storage.legacyBucketReader", "roles/viewer", "projects/my-proj/roles/my_Role.v1",
+		"projects/example.com:my-proj/roles/custom", "organizations/123/roles/custom",
+	} {
+		if status, body := set(role, "allUsers"); status != http.StatusOK {
+			t.Errorf("role %q: got %d %s, want 200", role, status, body)
+		}
+	}
+
+	for _, member := range []string{
+		"allAuthenticatedUsers", "user:a@example.com", "serviceAccount:sa@p.iam.gserviceaccount.com",
+		"serviceAccount:p.svc.id.goog[ns/sa]", "group:g@example.com", "domain:example.com",
+		"projectOwner:p", "projectEditor:p", "projectViewer:p", "deleted:user:a@example.com?uid=1",
+		"principal://iam.googleapis.com/locations/global/workforcePools/w/subject/s",
+		"principalSet://iam.googleapis.com/locations/global/workforcePools/w/*",
+	} {
+		if status, body := set(viewer, member); status != http.StatusOK {
+			t.Errorf("member %q: got %d %s, want 200", member, status, body)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package gcs
 
 import (
+	"encoding/json"
 	"maps"
 	"net/http"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -111,6 +113,39 @@ func isRegionCode(code string) bool {
 	default:
 		return false
 	}
+}
+
+// iamRolePattern matches a predefined or basic role and a custom role of a
+// project or organization, the role names of
+// https://cloud.google.com/iam/docs/roles-overview.
+var iamRolePattern = regexp.MustCompile(`^(?:(?:projects|organizations)/[^/\s]+/)?roles/[A-Za-z0-9_.]+$`)
+
+// validateIAMBindings checks the role and members of every binding in a bucket
+// IAM policy document.
+func validateIAMBindings(policyJSON []byte) error {
+	var policy struct {
+		Bindings []struct {
+			Role    string   `json:"role"`
+			Members []string `json:"members"`
+		} `json:"bindings"`
+	}
+
+	if err := json.Unmarshal(policyJSON, &policy); err != nil {
+		return cerrors.Newf(cerrors.InvalidArgument, "invalid IAM policy document: %v", err)
+	}
+
+	for _, b := range policy.Bindings {
+		if !iamRolePattern.MatchString(b.Role) {
+			return cerrors.Newf(cerrors.InvalidArgument, "Invalid role '%s': a role has the form roles/ROLE, "+
+				"projects/PROJECT_ID/roles/ROLE or organizations/ORG_ID/roles/ROLE.", b.Role)
+		}
+
+		if err := resourceiam.CheckMembers(b.Members); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 const (
