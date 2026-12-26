@@ -58,6 +58,7 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [Monitor](./monitor.md) | `monitoring` | 12 |
 | [MySQLFlex](./mysqlflex.md) | `relationaldb` | 21 |
 | [NotificationHubs](./notificationhubs.md) | `notification` | 9 |
+| [Operations](./operations.md) | (provider-native) | 2 |
 | [PostgresFlex](./postgresflex.md) | (provider-native) | 21 |
 | [PrivateDNS](./privatedns.md) | `privatedns` | 13 |
 | [Providers](./providers.md) | (provider-native) | 4 |

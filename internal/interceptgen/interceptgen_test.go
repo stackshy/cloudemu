@@ -303,7 +303,8 @@ func copyFixture(t *testing.T, name string) string {
 }
 
 // TestInterceptgenTargets builds a fake repo: labels come from
-// docs/coverage by field name, then ignoring case, then the package name;
+// docs/coverage by field name, then ignoring case, then the package name,
+// which is also the label of a package the clouds share;
 // one package backing fields of two services is refused; a stale generated
 // file is found and a hand-written one is not.
 func TestInterceptgenTargets(t *testing.T) {
@@ -315,6 +316,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/one"
 	"github.com/stackshy/cloudemu/v2/providers/aws/two"
 	"github.com/stackshy/cloudemu/v2/providers/aws/three"
+	"github.com/stackshy/cloudemu/v2/providers/shared"
 )
 
 type Provider struct {
@@ -322,6 +324,7 @@ type Provider struct {
 	Two   *two.Mock
 	Three *three.Mock
 	Again *one.Mock
+	Both  *shared.Mock
 }
 `)
 
@@ -330,7 +333,8 @@ type Provider struct {
 	}
 
 	write(t, root, "docs/coverage/coverage.json",
-		`[{"service":"storage","providers":{"aws":"One"}},{"service":"twos","providers":{"aws":"TWO"}}]`)
+		`[{"service":"storage","providers":{"aws":"One"}},{"service":"twos","providers":{"aws":"TWO"}},`+
+			`{"service":"both-aws","providers":{"aws":"Both"}}]`)
 
 	got, err := collectTargets(root)
 	if err != nil {
@@ -342,7 +346,7 @@ type Provider struct {
 		labels[filepath.Base(tg.dir)] = tg.service
 	}
 
-	want := map[string]string{"one": "storage", "two": "twos", "three": "three"}
+	want := map[string]string{"one": "storage", "two": "twos", "three": "three", "shared": "shared"}
 	for pkg, label := range want {
 		if labels[pkg] != label {
 			t.Errorf("label of %s = %q, want %q (all: %v)", pkg, labels[pkg], label, labels)

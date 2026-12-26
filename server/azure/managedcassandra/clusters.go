@@ -2,11 +2,12 @@ package managedcassandra
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mcdriver "github.com/stackshy/cloudemu/v2/services/managedcassandra/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 func (*Handler) clusterID(rp *azurearm.ResourcePath, name string) string {
@@ -154,42 +155,8 @@ func (*Handler) postClusterAction(
 	// deallocate/start are long-running actions with no result body; reply
 	// 202 + Azure-AsyncOperation so the SDK poller reads terminal status from
 	// the operationStatuses URL.
-	opID := rp.ResourceName + "-" + rp.SubResource
-	w.Header().Set("Azure-AsyncOperation", asyncStatusURL(r, rp.Subscription, opID))
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	w.WriteHeader(http.StatusAccepted)
-}
-
-// asyncStatusURL builds an operationStatuses URL for a synthetic operation id.
-func asyncStatusURL(r *http.Request, sub, opID string) string {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-
-	return scheme + "://" + r.Host +
-		"/subscriptions/" + sub +
-		"/providers/" + providerName + "/" + resourceLocations + "/global/" + subOperationStatuses + "/" + opID +
-		"?api-version=2024-11-15"
-}
-
-// operationStatus reports a completed LRO. When the id maps to a stored
-// InvokeCommand result, the result body is returned so the Location poller can
-// unmarshal it; otherwise a terminal Azure-AsyncOperation status is returned.
-func (h *Handler) operationStatus(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	rp, _ := azurearm.ParsePath(r.URL.Path)
-
-	if v, ok := h.invokeResults.LoadAndDelete(rp.SubResourceName); ok {
-		azurearm.WriteJSON(w, http.StatusOK, commandOutput{CommandOutput: v.(string)})
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, map[string]string{"status": "Succeeded"})
 }
 
 func (h *Handler) invokeCommand(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -203,20 +170,14 @@ func (h *Handler) invokeCommand(w http.ResponseWriter, r *http.Request, rp *azur
 		return
 	}
 
-	out, err := h.db.InvokeCommand(r.Context(), rp.ResourceGroup, rp.ResourceName, body.Command, body.Host)
-	if err != nil {
+	if _, err := h.db.InvokeCommand(r.Context(), rp.ResourceGroup, rp.ResourceName, body.Command, body.Host); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	// InvokeCommand is a long-running action returning a result body. Stash the
-	// output under an operation id and reply 202 + Location so the SDK's LRO
-	// poller fetches it from the operationStatuses URL.
-	opID := fmt.Sprintf("%s-invoke-%d", rp.ResourceName, h.opCounter.Add(1))
-	h.invokeResults.Store(opID, out)
-
-	w.Header().Set("Location", asyncStatusURL(r, rp.Subscription, opID))
-	w.Header().Set("Retry-After", "0")
+	// InvokeCommand is long-running: the poll of the Location URL returns the
+	// output.
+	azurearm.AcceptAsync(w, r)
 	w.WriteHeader(http.StatusAccepted)
 }
 
@@ -253,4 +214,22 @@ func (h *Handler) clusterStatus(w http.ResponseWriter, r *http.Request, rp *azur
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
+}
+
+// OperationResults renders the results of managed Cassandra operations.
+type OperationResults struct{}
+
+// RenderOperationResult returns the output of an invoked command, the only
+// operation with a result.
+func (OperationResults) RenderOperationResult(op *opdriver.Operation) (json.RawMessage, error) {
+	if op.Result == nil {
+		return nil, nil
+	}
+
+	var out string
+	if err := json.Unmarshal(op.Result, &out); err != nil {
+		return nil, err
+	}
+
+	return json.Marshal(commandOutput{CommandOutput: out})
 }

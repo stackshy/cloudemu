@@ -115,6 +115,7 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		K8sAPI: nil, // injected by the caller when a shared cluster is desired
 
 		ResourceGroups:    p.ResourceGroups,
+		Operations:        p.Operations,
 		PropertyOverlay:   p.PropertyOverlay,
 		ResourceDiscovery: p.ResourceDiscovery,
 		SubscriptionID:    p.SubscriptionID,

@@ -1,1 +1,0 @@
-providers/azure/azure.go	debt	C1	Azure markers before the registry; WS2-15 passes WithOperations

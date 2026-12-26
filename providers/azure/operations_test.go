@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/providers/azure"
 	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
 	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
 	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
@@ -583,6 +584,8 @@ func TestComputeOperations(t *testing.T) {
 			accepted("start", "", func(ctx context.Context) error { return m.StartInstances(ctx, ids()) }),
 			accepted("restart", "", func(ctx context.Context) error { return m.RebootInstances(ctx, ids()) }),
 			accepted("assessPatches", "", func(ctx context.Context) error { return errOf(m.AssessPatches(ctx, vm)) }),
+			accepted("runCommand", "", func(ctx context.Context) error { return errOf(m.RunCommand(ctx, vm)) }),
+			accepted("reapply", "", func(ctx context.Context) error { return m.Reapply(ctx, vm) }),
 			accepted("deallocate", "", func(ctx context.Context) error { return m.Deallocate(ctx, vm) }),
 			accepted("delete", "", func(ctx context.Context) error { return m.DeleteInstances(ctx, ids()) }),
 			accepted("createOrUpdate", "", func(ctx context.Context) error {
@@ -665,5 +668,32 @@ func TestFailedCallLeavesNoOperation(t *testing.T) {
 
 	if ops, err := reg.ListOperations(t.Context(), opSub, opdriver.Filter{}); err != nil || len(ops) != 0 {
 		t.Errorf("operations = %+v, %v; want none", ops, err)
+	}
+}
+
+// TestFactoryRecordsMarkedOperations: a marked method called through the
+// factory's API leaves its record.
+func TestFactoryRecordsMarkedOperations(t *testing.T) {
+	p := azure.New()
+	ctx := scope.WithSubscription(t.Context(), opSub)
+
+	disk, err := p.VirtualMachines.CreateVolume(ctx, computedriver.VolumeConfig{Size: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.VirtualMachines.DeleteVolume(ctx, disk.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	ops, err := p.Operations.ListOperations(ctx, opSub, opdriver.Filter{Service: "Microsoft.Compute"})
+	if err != nil || len(ops) != 2 {
+		t.Fatalf("operations = %+v, %v; want a create and a delete", ops, err)
+	}
+
+	for _, op := range ops {
+		if op.Target != disk.ID || op.Kind != opdriver.KindARM {
+			t.Errorf("operation = %+v, want one on %s", op, disk.ID)
+		}
 	}
 }

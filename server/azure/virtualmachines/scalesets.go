@@ -115,7 +115,7 @@ func deleteScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.Resource
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "vmss-delete-"+rp.ResourceName)
+	writeAcceptedAsync(w, r)
 }
 
 // createScaleSet handles PUT virtualMachineScaleSets/{name}.

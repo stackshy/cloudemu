@@ -227,7 +227,7 @@ func (h *Handler) createNIC(w http.ResponseWriter, r *http.Request, rp azurearm.
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "nic-create-"+rp.ResourceName, toNICResponse(nic, rp))
+	writeAcceptedAsync(w, r, toNICResponse(nic, rp))
 }
 
 // getNICIPConfigs serves GET .../networkInterfaces/{n}/ipConfigurations (the
@@ -300,7 +300,7 @@ func (*Handler) deleteNIC(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "nic-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 //nolint:gocritic // rp is a request-scoped value

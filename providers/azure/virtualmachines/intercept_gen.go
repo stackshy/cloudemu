@@ -1340,6 +1340,17 @@ func (a *API) PutVMExtension(ctx context.Context, instanceID string, ext driver.
 		})
 }
 
+func (a *API) Reapply(ctx context.Context, instanceID string) error {
+	if a.chain == nil {
+		return a.Mock.Reapply(ctx, instanceID)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "Reapply", CanFail: true, OpKind: "arm"},
+		func() map[string]any { return map[string]any{"instanceID": instanceID} },
+		func(ctx context.Context) error { return a.Mock.Reapply(ctx, instanceID) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.reapplyOperation(ctx, instanceID) })
+}
+
 func (a *API) RebootInstances(ctx context.Context, instanceIDs []string) error {
 	if a.chain == nil {
 		return a.Mock.RebootInstances(ctx, instanceIDs)
@@ -1350,6 +1361,23 @@ func (a *API) RebootInstances(ctx context.Context, instanceIDs []string) error {
 		func(ctx context.Context) error { return a.Mock.RebootInstances(ctx, instanceIDs) },
 		func(ctx context.Context) (opdriver.Start, bool) {
 			return a.Mock.rebootInstancesOperation(ctx, instanceIDs)
+		})
+}
+
+func (a *API) RedeployDedicatedHost(ctx context.Context, subscription string, resourceGroup string, group string, name string) error {
+	if a.chain == nil {
+		return a.Mock.RedeployDedicatedHost(ctx, subscription, resourceGroup, group, name)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "RedeployDedicatedHost", CanFail: true, OpKind: "arm"},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "group": group, "name": name}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.RedeployDedicatedHost(ctx, subscription, resourceGroup, group, name)
+		},
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.redeployDedicatedHostOperation(ctx, subscription, resourceGroup, group, name)
 		})
 }
 
@@ -1383,6 +1411,21 @@ func (a *API) RevokeSnapshotAccess(ctx context.Context, id string) error {
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "RevokeSnapshotAccess", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
 		func(ctx context.Context) error { return a.Mock.RevokeSnapshotAccess(ctx, id) })
+}
+
+func (a *API) RunCommand(ctx context.Context, instanceID string) (*driver.AzureCommandOutput, error) {
+	if a.chain == nil {
+		return a.Mock.RunCommand(ctx, instanceID)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "RunCommand", CanFail: true, OpKind: "arm"},
+		func() map[string]any { return map[string]any{"instanceID": instanceID} },
+		func(ctx context.Context) (*driver.AzureCommandOutput, error) {
+			return a.Mock.RunCommand(ctx, instanceID)
+		},
+		func(ctx context.Context, out *driver.AzureCommandOutput) (opdriver.Start, bool) {
+			return a.Mock.runCommandOperation(ctx, instanceID, out)
+		})
 }
 
 func (a *API) RunInstances(ctx context.Context, cfg driver.InstanceConfig, count int) ([]driver.Instance, error) {

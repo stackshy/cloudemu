@@ -317,6 +317,17 @@ func (m *Mock) DeleteDedicatedHost(_ context.Context, subscription, resourceGrou
 	return nil
 }
 
+// RedeployDedicatedHost moves a host to another node, which leaves it as it is.
+//
+//cloudemu:operation arm
+func (m *Mock) RedeployDedicatedHost(_ context.Context, subscription, resourceGroup, group, name string) error {
+	if !m.dedicatedHosts.Has(childKey(subscription, resourceGroup, group, name)) {
+		return cerrors.Newf(cerrors.NotFound, "dedicated host %q not found", name)
+	}
+
+	return nil
+}
+
 // AllDedicatedHostGroups lists every group across subscriptions, for the
 // cross-service inventory.
 func (m *Mock) AllDedicatedHostGroups(_ context.Context) ([]driver.AzureDedicatedHostGroup, error) {

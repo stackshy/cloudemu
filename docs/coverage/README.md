@@ -139,6 +139,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `oauth` | - | - | [OAuth](./gcp/oauth.md) | - | 1 |
 | `opensearch` | [OpenSearch](./aws/opensearch.md) | - | - | - | 96 |
 | `operations` | - | - | - | - | 4 |
+| `operations-azure` | - | [Operations](./azure/operations.md) | - | - | 2 |
 | `parameterstore` | [SSM](./aws/ssm.md) | - | - | - | 9 |
 | `postgresflex` | - | [PostgresFlex](./azure/postgresflex.md) | - | - | 21 |
 | `privateca` | - | - | [PrivateCA](./gcp/privateca.md) | - | 26 |

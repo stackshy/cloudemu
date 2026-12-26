@@ -19,6 +19,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
+	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -9648,6 +9649,27 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p)
 			},
 			want: `"name":"projects/p/locations/l/functions/f"`,
+		},
+		{
+			name: "azure-disk",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewAzure()
+				ctx := scope.WithSubscription(t.Context(), "sub-1")
+
+				if _, err := p.VirtualMachines.CreateVolume(ctx, computedriver.VolumeConfig{Size: 8}); err != nil {
+					t.Fatal(err)
+				}
+
+				ops, err := p.Operations.ListOperations(ctx, "sub-1", opdriver.Filter{})
+				if err != nil || len(ops) != 1 {
+					t.Fatalf("operations = %+v, %v; want one", ops, err)
+				}
+
+				return azureserver.NewFromProvider(p), ops[0].ResultPath
+			},
+			want: `"status":"Succeeded"`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
