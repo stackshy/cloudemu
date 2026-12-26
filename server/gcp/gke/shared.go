@@ -1,10 +1,8 @@
 package gke
 
 import (
-	"context"
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 )
 
@@ -16,38 +14,12 @@ const clusterIDParam = "clusterId"
 
 // ClusterOwner reports whether another service holds cluster id.
 type ClusterOwner interface {
-	OwnsCluster(ctx context.Context, project, location, id string) bool
+	OwnsCluster(project, location, id string) bool
 }
 
 // SetAlloyDBOwner wires AlloyDB's ownership view, which turns on the shared
 // clusters rules. Nil (the default) keeps GKE claiming every clusters path.
 func (h *Handler) SetAlloyDBOwner(o ClusterOwner) { h.alloy = o }
-
-// ClusterLister lists the GKE clusters of a location ("-" for all).
-type ClusterLister interface {
-	ListClusters(ctx context.Context, location string) ([]gke.Cluster, error)
-}
-
-// HasClusterNamed reports whether m holds a cluster named id in any location.
-// GKE and AlloyDB both use it, so a create can never fall between the two.
-func HasClusterNamed(ctx context.Context, m ClusterLister, id string) bool {
-	if id == "" {
-		return false
-	}
-
-	all, err := m.ListClusters(ctx, "-")
-	if err != nil {
-		return false
-	}
-
-	for i := range all {
-		if all[i].Name == id {
-			return true
-		}
-	}
-
-	return false
-}
 
 // matchesSharedCluster decides a clusters path when AlloyDB is mounted too.
 func (h *Handler) matchesSharedCluster(r *http.Request, p *gkePath) bool {
@@ -64,9 +36,7 @@ func (h *Handler) matchesSharedCluster(r *http.Request, p *gkePath) bool {
 		return false
 	}
 
-	ctx := r.Context()
-
-	return HasClusterNamed(ctx, h.gke, p.name) || !h.alloy.OwnsCluster(ctx, p.project, p.location, p.name)
+	return h.gke.HasClusterNamed(p.name) || !h.alloy.OwnsCluster(p.project, p.location, p.name)
 }
 
 // claimsSharedCollection keeps lists and clusterId-less creates, and claims a
@@ -78,7 +48,7 @@ func (h *Handler) claimsSharedCollection(r *http.Request, p *gkePath) bool {
 	}
 
 	if id := r.URL.Query().Get(clusterIDParam); id != "" && r.Method == http.MethodPost {
-		return HasClusterNamed(r.Context(), h.gke, id)
+		return h.gke.HasClusterNamed(id)
 	}
 
 	return true
@@ -91,12 +61,12 @@ func (h *Handler) sharedCreateConflict(w http.ResponseWriter, r *http.Request, p
 		return false
 	}
 
-	if id := r.URL.Query().Get(clusterIDParam); id != "" && HasClusterNamed(r.Context(), h.gke, id) {
+	if id := r.URL.Query().Get(clusterIDParam); id != "" && h.gke.HasClusterNamed(id) {
 		writeError(w, http.StatusConflict, "ALREADY_EXISTS", "cluster "+id+" already exists")
 		return true
 	}
 
-	if name != "" && h.alloy.OwnsCluster(r.Context(), p.project, p.location, name) {
+	if name != "" && h.alloy.OwnsCluster(p.project, p.location, name) {
 		writeError(w, http.StatusConflict, "ALREADY_EXISTS", "cluster "+name+" already exists")
 		return true
 	}

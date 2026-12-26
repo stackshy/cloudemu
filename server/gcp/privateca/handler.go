@@ -37,6 +37,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	pcadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
@@ -224,14 +226,27 @@ func splitVerb(seg string) (name, verb string) {
 	return seg, ""
 }
 
-// Matches claims
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "privateca"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts
 // /v1/projects/{p}/locations/{l}/{caPools|certificateTemplates}[/…] paths. The
 // resource-segment guard keeps it disjoint from every other /v1/projects/
 // handler. The shared poller (server/gcp/lro) serves the operations.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the CA pools and certificate templates.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.LocationRoutes(serviceLabel, h.claims, caPoolsColl, templatesColl)
 }
 
 // ServeHTTP routes on the parsed path, verb, and method.

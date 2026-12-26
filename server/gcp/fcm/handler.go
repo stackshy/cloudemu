@@ -28,6 +28,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -73,14 +75,26 @@ func New(n notifdriver.Notification) *Handler {
 	return &Handler{notif: n}
 }
 
-// Matches claims /v1/projects/{p}/messages:send, disjoint from the other
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/messages:send, disjoint from the other
 // /v1/projects/ GCP handlers (Firestore's databases/…, PubSub's
 // topics|subscriptions/…, IAM's serviceAccounts|roles/…), which never use the
 // messages:send suffix. Registered before Firestore's permissive /v1/projects/
 // prefix match.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 	return ok
+}
+
+// Routes declares the send method.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.Routes("fcm", h.claims,
+		pathPrefix+"{project}/"+messagesSend,
+	)
 }
 
 // ServeHTTP handles the single supported method: POST messages:send.

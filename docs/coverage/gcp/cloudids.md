@@ -3,7 +3,7 @@
 
 GCP's `cloudids` service · portable interface `driver.CloudIDs` · [GCP index](./README.md)
 
-## Operations (6)
+## Operations (8)
 
 | Operation | Description |
 | --- | --- |
@@ -11,7 +11,9 @@ GCP's `cloudids` service · portable interface `driver.CloudIDs` · [GCP index](
 | `DeleteEndpoint` |  |
 | `GetEndpoint` |  |
 | `GetOperation` | GetOperation resolves a (done) long-running operation by name, for a |
+| `HasEndpoints` |  |
 | `ListEndpoints` |  |
+| `OwnsEndpoint` | OwnsEndpoint reports whether the named endpoint exists and HasEndpoints |
 | `PatchEndpoint` |  |
 
 ## Not in scope

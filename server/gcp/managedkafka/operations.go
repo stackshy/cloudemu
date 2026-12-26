@@ -37,7 +37,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, rt *rout
 			return
 		}
 
-		if h.siblingOwns(r.Context(), rt, id) {
+		if h.siblingOwns(rt, id) {
 			writeIDTaken(w, rt, id, "another service's (GKE or AlloyDB)")
 			return
 		}

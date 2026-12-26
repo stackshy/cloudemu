@@ -166,19 +166,6 @@ func (a *API) GetServicePerimeter(ctx context.Context, arg1 string, id string) (
 		func(ctx context.Context) (*acmdriver.Child, error) { return a.Mock.GetServicePerimeter(ctx, arg1, id) })
 }
 
-func (a *API) HasOperation(ctx context.Context, name string) bool {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.HasOperation(ctx, name)
-	}
-
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "accesscontextmanager", Native: a.native, Operation: "HasOperation"},
-		func() map[string]any { return map[string]any{"name": name} },
-		func(ctx context.Context) bool { return a.Mock.HasOperation(ctx, name) })
-}
-
 func (a *API) ListAccessLevels(ctx context.Context, arg1 string) ([]acmdriver.Child, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

@@ -25,9 +25,12 @@
 package vertexai
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
@@ -37,6 +40,9 @@ const (
 	publishersPrefix = "/v1/publishers/"
 	v1beta1Prefix    = "/v1beta1/projects/"
 	publishersColl   = "publishers"
+	endpointsColl    = "endpoints"
+	datasetsColl     = "datasets"
+	modelsColl       = "models"
 	locationsSeg     = "locations"
 	maxBodyBytes     = 6 << 20
 
@@ -52,7 +58,7 @@ const (
 //
 //nolint:gochecknoglobals // immutable routing set shared by Matches and dispatch
 var vertexCollections = map[string]bool{
-	"datasets": true, "models": true, "endpoints": true,
+	datasetsColl: true, modelsColl: true, endpointsColl: true,
 	"customJobs": true, "batchPredictionJobs": true,
 	"hyperparameterTuningJobs": true, "trainingPipelines": true,
 	"pipelineJobs": true, "tuningJobs": true, "cachedContents": true,
@@ -75,9 +81,9 @@ type Handler struct {
 func New(svc driver.VertexAI) *Handler {
 	h := &Handler{svc: svc}
 	h.routes = map[string]collectionHandler{
-		"models":                   h.serveModels,
-		"endpoints":                h.serveEndpoints,
-		"datasets":                 h.serveDatasets,
+		modelsColl:                 h.serveModels,
+		endpointsColl:              h.serveEndpoints,
+		datasetsColl:               h.serveDatasets,
 		"customJobs":               h.serveCustomJobs,
 		"batchPredictionJobs":      h.serveBatchPredictionJobs,
 		"hyperparameterTuningJobs": h.serveHyperparameterTuningJobs,
@@ -100,9 +106,14 @@ func New(svc driver.VertexAI) *Handler {
 	return h
 }
 
-// Matches claims the Vertex collection URLs and the publishers generateContent
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the Vertex collection URLs and the publishers generateContent
 // surface.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	if sharedpath.Yield(r, sharedpath.AIPlatform, sharedpath.IntrusionDetection) {
 		return false
 	}
@@ -142,11 +153,32 @@ func (*Handler) Matches(r *http.Request) bool {
 	return vertexCollections[collection]
 }
 
+// Routes declares the Vertex collections and publisher models and, shared, the
+// endpoints and the collection verbs.
+func (h *Handler) Routes() []server.Route {
+	routes := sharedpath.Routes(sharedpath.AIPlatform, h.claims,
+		publishersPrefix+"**",
+		pathPrefix+"{project}/locations/{location}/"+publishersColl+"/**",
+		v1beta1Prefix+"{project}/locations/{location}/"+publishersColl+"/**",
+	)
+
+	for _, c := range slices.Sorted(maps.Keys(vertexCollections)) {
+		if c != endpointsColl {
+			routes = append(routes, sharedpath.LocationRoutes(sharedpath.AIPlatform, h.claims, c)...)
+		}
+	}
+
+	return append(routes,
+		sharedpath.Shared(endpointsColl).Choose(sharedpath.AIPlatform, h.claims),
+		sharedpath.CollectionVerbs().Choose(sharedpath.AIPlatform, h.claims),
+	)
+}
+
 // v1beta1Collections are the Vertex collections also served under /v1beta1/,
 // on the same handlers as v1 (the google-beta Terraform provider calls them).
 //
 //nolint:gochecknoglobals // immutable routing set
-var v1beta1Collections = map[string]bool{"endpoints": true}
+var v1beta1Collections = map[string]bool{endpointsColl: true}
 
 // vPath is a parsed Vertex REST path.
 type vPath struct {

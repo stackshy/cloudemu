@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/computeop"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -57,8 +59,13 @@ type OperationsHandler struct {
 // NewOperations returns the compute operations handler over ops.
 func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
 
-// Matches claims the operations collections below /compute/v1/.
-func (*OperationsHandler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *OperationsHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the operations collections below /compute/v1/.
+func (*OperationsHandler) claims(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, orgOperationsPath) {
 		return true
 	}
@@ -66,6 +73,13 @@ func (*OperationsHandler) Matches(r *http.Request) bool {
 	rp, ok := gcprest.ParsePath(r.URL.Path)
 
 	return ok && rp.ResourceType == resourceOperations
+}
+
+// Routes declares the operations of every scope and of an organization.
+func (h *OperationsHandler) Routes() []server.Route {
+	return append(sharedpath.ComputeRoutes(h.claims, resourceOperations), server.Route{
+		Service: sharedpath.Compute, Match: server.Match{PathPrefix: orgOperationsPath}, Owns: h.claims,
+	})
 }
 
 // ServeHTTP answers one operations call. A name that was never issued, or was

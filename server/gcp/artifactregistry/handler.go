@@ -33,6 +33,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -155,12 +157,24 @@ func splitVerb(seg string) (resource, verb string) {
 	return seg, ""
 }
 
-// Matches claims artifactregistry v1 repository paths. Disjoint from the IAM
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts artifactregistry v1 repository paths. Disjoint from the IAM
 // handler (which matches serviceAccounts|roles at the same prefix).
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the repositories, shared with other services.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		sharedpath.Shared(repositoriesSeg).Choose(sharedpath.ArtifactRegistry, h.claims),
+	}
 }
 
 // ServeHTTP dispatches on method and path shape.

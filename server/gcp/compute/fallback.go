@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -17,9 +19,22 @@ type Fallback struct{}
 // NewFallback returns the compute-space catch-all handler.
 func NewFallback() *Fallback { return &Fallback{} }
 
-// Matches reports whether the request targets the compute API URL space.
-func (*Fallback) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Fallback) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims reports whether the request targets the compute API URL space.
+func (*Fallback) claims(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, gcprest.BasePrefix)
+}
+
+// Routes declares every compute path; the routes of the implemented resource
+// types are more specific.
+func (h *Fallback) Routes() []server.Route {
+	return sharedpath.Routes(sharedpath.Compute, h.claims,
+		gcprest.BasePrefix+"**",
+	)
 }
 
 // ServeHTTP writes a GCP-style JSON 501 for an unimplemented compute path.

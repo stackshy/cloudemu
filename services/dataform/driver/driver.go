@@ -75,4 +75,11 @@ type Dataform interface {
 	ListRepositories(ctx context.Context, project, location string) ([]Repository, error)
 	PatchRepository(ctx context.Context, cfg *RepositoryConfig, mask []string) (*Repository, error)
 	DeleteRepository(ctx context.Context, project, location, id string) error
+
+	// OwnsRepository reports whether the named repository exists and
+	// HasRepositories whether the project and location hold one. The server
+	// routes the repositories path, shared with Artifact Registry and Secure
+	// Source Manager, by them.
+	OwnsRepository(project, location, id string) bool
+	HasRepositories(project, location string) bool
 }

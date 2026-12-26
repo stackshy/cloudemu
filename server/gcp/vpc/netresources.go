@@ -37,7 +37,19 @@ func isNetCollection(resourceType string) bool {
 
 // netCollectionKinds names the compute kind of a collection's resources.
 func netCollectionKinds(collection string) (kind string, ok bool) {
-	kinds := [][2]string{
+	for _, k := range netCollections() {
+		if k[0] == collection {
+			return k[1], true
+		}
+	}
+
+	return "", false
+}
+
+// netCollections lists the collections with the compute kind of their
+// resources.
+func netCollections() [][2]string {
+	return [][2]string{
 		{netdriver.GCPColFirewallPolicies, "firewallPolicy"},
 		{netdriver.GCPColVPNGateways, fieldVPNGateway},
 		{netdriver.GCPColVPNTunnels, "vpnTunnel"},
@@ -48,14 +60,6 @@ func netCollectionKinds(collection string) (kind string, ok bool) {
 		{netdriver.GCPColDelegated, "publicDelegatedPrefix"},
 		{netdriver.GCPColAdvertised, "publicAdvertisedPrefix"},
 	}
-
-	for _, k := range kinds {
-		if k[0] == collection {
-			return k[1], true
-		}
-	}
-
-	return "", false
 }
 
 // writeNetError maps a provider error.

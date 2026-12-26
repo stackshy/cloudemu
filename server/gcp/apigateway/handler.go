@@ -40,6 +40,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	agdriver "github.com/stackshy/cloudemu/v2/services/apigatewaygcp/driver"
 )
@@ -187,16 +189,36 @@ func parseFlatTail(rt *route, rest []string) bool {
 	return len(rest) == 0 // item, else trailing junk
 }
 
-// Matches claims the apis/gateways/operations shapes on both version prefixes,
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "apigateway"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the apis/gateways/operations shapes on both version prefixes,
 // except a /v1/ operations path: the shared poller (server/gcp/lro) serves
 // those, and only those.
-func (h *Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rt.level != levelOperation || rt.version != apiV1
+}
+
+// Routes declares the APIs and gateways on both versions and, shared, the operations.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.Routes(serviceLabel, h.claims,
+		"/v1/projects/{project}/locations/{location}/"+apisSeg+"/**",
+		"/v1/projects/{project}/locations/{location}/"+gatewaysSeg+"/**",
+		"/v1beta/projects/{project}/locations/{location}/"+apisSeg+"/**",
+		"/v1beta/projects/{project}/locations/{location}/"+gatewaysSeg+"/**",
+	),
+		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+	)
 }
 
 // ServeHTTP routes on the parsed path level and method.

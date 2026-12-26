@@ -35,6 +35,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -135,10 +136,15 @@ func splitVerb(segment string) (name, verb string) {
 	return segment, ""
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/instances[/...] paths. The
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/locations/{l}/instances[/...] paths. The
 // instances guard keeps it disjoint from the other /v1/projects/ handlers
 // (functions, clusters, secrets, databases, …).
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
@@ -149,6 +155,13 @@ func (h *Handler) Matches(r *http.Request) bool {
 	}
 
 	return !sharedpath.Yield(r, sharedpath.Redis, sharedpath.File, sharedpath.SecureSourceManager, sharedpath.DataFusion)
+}
+
+// Routes declares the instances, shared with other services.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		sharedpath.Shared(instancesSeg).Choose(sharedpath.Redis, h.claims),
+	}
 }
 
 // ServeHTTP routes on the parsed path and method.

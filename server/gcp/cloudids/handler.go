@@ -29,6 +29,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	idsdriver "github.com/stackshy/cloudemu/v2/services/cloudids/driver"
 )
@@ -105,16 +107,28 @@ func knownResource(seg string) bool {
 	return seg == endpointsColl
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/endpoints[/…] paths. The
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/locations/{l}/endpoints[/…] paths. The
 // resource-segment guard keeps it disjoint from the other /v1/projects/
 // handlers. The shared poller (server/gcp/lro) serves the operations.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return h.matchesShared(r, &rt)
+}
+
+// Routes declares the endpoints, shared with other services.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		sharedpath.Shared(endpointsColl).Choose(sharedpath.IntrusionDetection, h.claims),
+	}
 }
 
 // ServeHTTP routes on the parsed path and method.

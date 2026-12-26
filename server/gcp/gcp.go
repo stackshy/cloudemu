@@ -518,11 +518,11 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 
 		switch {
 		case d.GKE != nil && d.AlloyDB != nil:
-			kafkaH.SetClusterSibling(kafkaSibling{gke: gkeClusterSibling{m: d.GKE}, alloy: alloyDBClusterSibling{db: d.AlloyDB}})
+			kafkaH.SetClusterSibling(kafkaSibling{gke: gkeClusterSibling{m: d.GKE}, alloy: newAlloyDBClusterSibling(d.AlloyDB)})
 		case d.GKE != nil:
 			kafkaH.SetClusterSibling(gkeClusterSibling{m: d.GKE})
 		case d.AlloyDB != nil:
-			kafkaH.SetClusterSibling(alloyDBClusterSibling{db: d.AlloyDB})
+			kafkaH.SetClusterSibling(newAlloyDBClusterSibling(d.AlloyDB))
 		}
 
 		hs = append(hs, kafkaH)
@@ -544,7 +544,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		}
 
 		if d.AlloyDB != nil {
-			gkeH.SetAlloyDBOwner(alloyDBClusterSibling{db: d.AlloyDB})
+			gkeH.SetAlloyDBOwner(newAlloyDBClusterSibling(d.AlloyDB))
 		}
 
 		hs = append(hs, gkeH)
@@ -683,11 +683,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		crH.SetIAMStore(d.ResourceIAM)
 
 		if ms := d.Metastore; ms != nil {
-			crH.SetServiceIAMRival(func(ctx context.Context, project, location, id string) bool {
-				_, err := ms.GetService(ctx, project, location, id)
-
-				return err == nil
-			})
+			crH.SetServiceIAMRival(ms.OwnsService)
 		}
 
 		hs = append(hs, crH)
@@ -1064,7 +1060,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		alloyH := alloydbsrv.New(d.AlloyDB)
 
 		if d.GKE != nil {
-			alloyH.SetSharedPath(gkeNamer{m: d.GKE})
+			alloyH.SetSharedPath(d.GKE)
 		}
 
 		hs = append(hs, alloyH)

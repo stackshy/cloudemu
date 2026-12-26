@@ -46,6 +46,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataplex/driver"
@@ -208,13 +210,26 @@ func parseAssetTail(rt *route, rest []string) bool {
 	return len(rest) == 0 // asset item, else trailing junk
 }
 
-// Matches claims the Dataplex lakes/zones/assets hierarchy. The lakes
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "dataplex"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the Dataplex lakes/zones/assets hierarchy. The lakes
 // resource-segment guard keeps it disjoint from every other /v1/projects/
 // handler. The shared poller (server/gcp/lro) serves the operations.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the lakes with everything below them.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.LocationRoutes(serviceLabel, h.claims, lakesSeg)
 }
 
 // ServeHTTP routes on the parsed path level and method.

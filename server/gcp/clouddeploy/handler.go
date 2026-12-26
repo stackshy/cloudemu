@@ -35,6 +35,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cdriver "github.com/stackshy/cloudemu/v2/services/clouddeploy/driver"
 )
@@ -139,15 +141,28 @@ func knownResource(seg string) bool {
 	return seg == pipelinesColl || seg == targetsColl
 }
 
-// Matches claims
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "clouddeploy"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts
 // /v1/projects/{p}/locations/{l}/{deliveryPipelines|targets}[/…] paths. The
 // deliveryPipelines/targets guard keeps it disjoint from the other
 // /v1/projects/ handlers. The shared poller (server/gcp/lro) serves the
 // operations.
-func (h *Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the pipelines and targets.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.LocationRoutes(serviceLabel, h.claims, pipelinesColl, targetsColl)
 }
 
 // ServeHTTP routes on the parsed path and method.

@@ -42,6 +42,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -142,11 +144,16 @@ func parseRoute(urlPath string) (route, bool) {
 	return rt, true
 }
 
-// Matches claims /v1/projects/{p}/secrets[...] paths, disjoint from IAM
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/secrets[...] paths, disjoint from IAM
 // (serviceAccounts|roles), Artifact Registry (locations/...), and Cloud Asset
 // among the /v1/projects/ family. Registered before Firestore's permissive
 // fallback.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	if _, ok := parseLocationPath(r); ok {
 		return true
 	}
@@ -154,6 +161,14 @@ func (*Handler) Matches(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 
 	return ok && rt.project != ""
+}
+
+// Routes declares the global and regional secrets and, shared, the locations.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.ProjectRoutes(sharedpath.SecretManager, h.claims,
+		secretsSeg, locationsSeg+"/{location}/"+secretsSeg),
+		sharedpath.Locations().Choose(sharedpath.SecretManager, h.claims),
+	)
 }
 
 // ServeHTTP routes on the parsed path and method.

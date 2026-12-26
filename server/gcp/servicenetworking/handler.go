@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 )
@@ -35,10 +36,23 @@ type Handler struct{ sn driver.ServiceNetworking }
 // New returns a Service Networking handler over sn.
 func New(sn driver.ServiceNetworking) *Handler { return &Handler{sn: sn} }
 
-// Matches claims /v1/services/{service}/connections... requests.
-func (*Handler) Matches(r *http.Request) bool {
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "servicenetworking"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/services/{service}/connections... requests.
+func (*Handler) claims(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, basePrefix) &&
 		strings.Contains(r.URL.Path, connectionsSegment)
+}
+
+// Routes declares the connections of a service producer.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{Service: serviceLabel, Match: server.Match{PathPrefix: basePrefix}, Owns: h.claims}}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

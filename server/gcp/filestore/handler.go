@@ -54,6 +54,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -131,10 +132,15 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 }
 
-// Matches claims only genuinely-Filestore traffic on the /v1/projects/{p}/
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts only genuinely-Filestore traffic on the /v1/projects/{p}/
 // locations/{l}/instances path it shares with Memorystore; see the package doc
 // for the content/ownership disambiguation.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
@@ -167,6 +173,13 @@ func (h *Handler) Matches(r *http.Request) bool {
 		return h.fs.OwnsAnyIn(rt.parent())
 	default:
 		return false
+	}
+}
+
+// Routes declares the instances, shared with other services.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		sharedpath.Shared(instancesSeg).Choose(sharedpath.File, h.claims),
 	}
 }
 

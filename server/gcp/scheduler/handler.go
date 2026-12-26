@@ -26,6 +26,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	scheddriver "github.com/stackshy/cloudemu/v2/services/scheduler/driver"
 )
@@ -97,14 +99,26 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/jobs[/…] paths. The jobs
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/locations/{l}/jobs[/…] paths. The jobs
 // resource-type guard keeps it disjoint from Memorystore (instances|operations),
 // Eventarc (triggers), GKE (clusters), and the rest of the /v1/projects/ family,
 // so registration order among them is unconstrained. Cloud Run's jobs live under
 // the /v2/ prefix, so there is no collision there either.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	return ok && rt.project != "" && rt.location != ""
+}
+
+// Routes declares the jobs, shared with Cloud Run.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		sharedpath.Shared(jobsSeg).Choose(sharedpath.CloudScheduler, h.claims),
+	}
 }
 
 // ServeHTTP routes on the parsed path and method.

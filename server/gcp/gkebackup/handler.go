@@ -33,6 +33,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	gkbdriver "github.com/stackshy/cloudemu/v2/services/gkebackup/driver"
 )
@@ -145,14 +147,26 @@ func knownResource(seg string) bool {
 	return seg == backupPlansColl || seg == restorePlansColl
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{backupPlans|restorePlans}[/…]
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/locations/{l}/{backupPlans|restorePlans}[/…]
 // paths. The resource-segment guard keeps it disjoint from the other
 // /v1/projects/ handlers. The shared poller (server/gcp/lro) serves the
 // operations.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 
 	return ok && !h.yieldsShared(r, rt)
+}
+
+// Routes declares the restore plans and, shared, the backup plans.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.LocationRoutes(sharedpath.GKEBackup, h.claims, restorePlansColl),
+		sharedpath.Shared(backupPlansColl).Choose(sharedpath.GKEBackup, h.claims),
+	)
 }
 
 // ServeHTTP routes on the parsed path and method.

@@ -35,6 +35,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	nccdriver "github.com/stackshy/cloudemu/v2/services/networkconnectivity/driver"
 )
@@ -141,13 +143,26 @@ func knownResource(seg string) bool {
 	return seg == hubsColl || seg == spokesColl
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{hubs|spokes}[/…] paths. The
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "networkconnectivity"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/locations/{l}/{hubs|spokes}[/…] paths. The
 // hubs/spokes guard keeps it disjoint from the other /v1/projects/ handlers.
 // The shared poller (server/gcp/lro) serves the operations.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the hubs and spokes.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.LocationRoutes(serviceLabel, h.claims, hubsColl, spokesColl)
 }
 
 // ServeHTTP routes on the parsed path and method.

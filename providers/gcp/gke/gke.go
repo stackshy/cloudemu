@@ -1713,16 +1713,6 @@ func (m *Mock) GetOperation(ctx context.Context, _, name string) (*Operation, er
 	return m.toOperation(rec), nil
 }
 
-// HasOperation reports whether an operation with the given name was recorded by
-// this GKE mock. The handler uses it to claim only its own operation polls,
-// letting foreign location operations (artifactregistry, eventarc, …) fall
-// through to the shared LRO handler.
-func (m *Mock) HasOperation(name string) bool {
-	_, err := operations.Owned(context.Background(), m.ops, operationService, name)
-
-	return err == nil
-}
-
 // ListOperations returns all operations in a location ("-" for all), oldest
 // first.
 func (m *Mock) ListOperations(ctx context.Context, location string) ([]Operation, error) {

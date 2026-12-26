@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -75,9 +77,19 @@ func NewHandler(tokens iamdriver.AccessTokens, dir Directory, clock config.Clock
 	return &Handler{tokens: tokens, dir: dir, clock: clock}
 }
 
-// Matches claims POSTs to the token endpoint paths.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts POSTs to the token endpoint paths.
+func (*Handler) claims(r *http.Request) bool {
 	return r.Method == http.MethodPost && IsTokenPath(r.URL.Path)
+}
+
+// Routes declares the token endpoint.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.Routes("oauth2", h.claims, TokenPaths()...)
 }
 
 // ServeHTTP runs the jwt-bearer grant.

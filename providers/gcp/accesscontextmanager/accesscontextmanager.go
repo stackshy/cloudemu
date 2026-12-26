@@ -182,6 +182,8 @@ func kindOf(target string) string {
 }
 
 // HasOperation reports whether name is an operation of this service.
+//
+//cloudemu:nointercept route probe
 func (m *Mock) HasOperation(ctx context.Context, name string) bool {
 	_, err := operations.Owned(ctx, m.ops, acmdriver.OperationService, name)
 

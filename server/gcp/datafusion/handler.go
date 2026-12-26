@@ -49,6 +49,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafusion/driver"
@@ -130,10 +131,15 @@ func splitVerb(seg string) (name, verb string) {
 	return seg, ""
 }
 
-// Matches claims only genuinely-Data-Fusion traffic on the /instances path it
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts only genuinely-Data-Fusion traffic on the /instances path it
 // shares with Memorystore and Filestore; see the package doc for the content/
 // ownership/verb disambiguation.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
@@ -166,6 +172,13 @@ func (h *Handler) Matches(r *http.Request) bool {
 		return h.db.OwnsAnyIn(rt.project, rt.location)
 	default:
 		return false
+	}
+}
+
+// Routes declares the instances, shared with other services.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		sharedpath.Shared(instancesSeg).Choose(sharedpath.DataFusion, h.claims),
 	}
 }
 

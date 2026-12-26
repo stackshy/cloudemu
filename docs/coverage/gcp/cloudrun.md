@@ -3,7 +3,7 @@
 
 GCP's `cloudrun` service · portable interface `driver.CloudRun` · [GCP index](./README.md)
 
-## Operations (26)
+## Operations (28)
 
 | Operation | Description |
 | --- | --- |
@@ -28,6 +28,8 @@ GCP's `cloudrun` service · portable interface `driver.CloudRun` · [GCP index](
 | `ListRevisions` | ListRevisions returns every stored revision of the named service. |
 | `ListServices` | ListServices returns every stored service. |
 | `ListTasks` | ListTasks returns the tasks of the named execution. |
+| `OwnsJob` | OwnsJob and OwnsService report whether the project and location hold the |
+| `OwnsService` |  |
 | `RegisterHandler` | RegisterHandler plugs a Go handler in for the named service (bare id), |
 | `RunJob` | RunJob creates and runs one Execution of the named job, blocking until |
 | `RunJobWithOptions` | RunJobWithOptions is RunJob with the per-run overrides (task count, |

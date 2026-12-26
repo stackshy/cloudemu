@@ -16,6 +16,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -52,8 +54,13 @@ func collections() []string {
 	}
 }
 
-// Matches returns true for the Cloud Monitoring collections under /v3/projects/.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for the Cloud Monitoring collections under /v3/projects/.
+func (*Handler) claims(r *http.Request) bool {
 	rest, ok := strings.CutPrefix(r.URL.Path, "/v3/projects/")
 	if !ok {
 		return false
@@ -62,6 +69,18 @@ func (*Handler) Matches(r *http.Request) bool {
 	parts := strings.Split(rest, "/")
 
 	return len(parts) > 1 && slices.Contains(collections(), parts[1])
+}
+
+// Routes declares the Monitoring collections of a project.
+func (h *Handler) Routes() []server.Route {
+	cs := collections()
+	templates := make([]string, 0, len(cs))
+
+	for _, c := range cs {
+		templates = append(templates, "/v3/projects/{project}/"+c+"/**")
+	}
+
+	return sharedpath.Routes("monitoring", h.claims, templates...)
 }
 
 // route is a parsed resource path: the collection under parent and the

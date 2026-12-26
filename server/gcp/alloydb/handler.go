@@ -35,6 +35,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -74,9 +75,14 @@ func New(db rdsdriver.RelationalDB) *Handler {
 	return &Handler{db: db}
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{clusters|backups} paths.
-// Everything else under /v1/projects/ falls through to other GCP handlers.
+// Matches reports whether the handler serves r.
 func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/locations/{l}/{clusters|backups} paths.
+// Everything else under /v1/projects/ falls through to other GCP handlers.
+func (h *Handler) claims(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
 		return false
 	}
@@ -98,6 +104,14 @@ func (h *Handler) Matches(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+// Routes declares the backups and, shared, the clusters with their verbs.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.LocationRoutes(sharedpath.AlloyDB, h.claims, collectionBackups),
+		sharedpath.Shared(collectionClusters).Choose(sharedpath.AlloyDB, h.claims),
+		sharedpath.CollectionVerbs().Choose(sharedpath.AlloyDB, h.claims),
+	)
 }
 
 // alloyPath is the parsed AlloyDB request path.
