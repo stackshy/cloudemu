@@ -67,7 +67,7 @@ func (h *Handler) assumeRole(w http.ResponseWriter, r *http.Request) {
 	if !h.trustAllows(r, roleArn, roleName) {
 		// Real STS returns AccessDenied (403) both when the trust policy denies
 		// the caller and when the role does not exist (it does not disclose which).
-		awsquery.WriteXMLError(w, http.StatusForbidden, "AccessDenied", assumeDeniedMessage(r, roleArn))
+		awsquery.WriteQueryError(w, Namespace, http.StatusForbidden, "AccessDenied", assumeDeniedMessage(r, roleArn))
 
 		return
 	}
@@ -357,7 +357,7 @@ func (h *Handler) mintCredentials(
 ) (credentials, bool) {
 	creds, err := h.synthCredentials(dur, identity, owner)
 	if err != nil {
-		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure",
+		awsquery.WriteQueryError(w, Namespace, http.StatusInternalServerError, "InternalFailure",
 			"could not generate temporary credentials")
 
 		return credentials{}, false

@@ -316,7 +316,7 @@ func (h *Handler) createTags(w http.ResponseWriter, r *http.Request) {
 	tags := awsquery.FlatTags(r.Form, "Tag")
 
 	if code, msg, ok := validateUserTags(tags); !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, code, msg)
+		awsquery.WriteEC2Error(w, http.StatusBadRequest, code, msg)
 		return
 	}
 
@@ -328,7 +328,7 @@ func (h *Handler) createTags(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if userTagCountAfter(existing, tags) > maxUserTagsPerResource {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, codeTagLimitExceeded, msgTagLimitExceeded)
+			awsquery.WriteEC2Error(w, http.StatusBadRequest, codeTagLimitExceeded, msgTagLimitExceeded)
 			return
 		}
 	}

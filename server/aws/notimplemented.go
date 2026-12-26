@@ -50,7 +50,7 @@ func writeUnknownOperation(w http.ResponseWriter, r *http.Request) {
 	case r.Header.Get(smithyProtocolHeader) == smithyProtocolCBOR:
 		writeUnknownOperationCBOR(w)
 	case r.FormValue("Action") != "":
-		awsquery.WriteXMLError(w, http.StatusBadRequest, codeInvalidAction,
+		awsquery.WriteRequestError(w, r, http.StatusBadRequest, codeInvalidAction,
 			"The action "+r.FormValue("Action")+" is not valid for this web service.")
 	case wantsJSON(r):
 		awsjson.WriteError(w, http.StatusNotFound, codeUnknownOperation,

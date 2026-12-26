@@ -502,7 +502,7 @@ func pageSizeOrErr(w http.ResponseWriter, r *http.Request) (int, bool) {
 
 // writeCoded writes an ELBv2 error with an explicit code (HTTP 400).
 func writeCoded(w http.ResponseWriter, code, msg string) {
-	awsquery.WriteXMLError(w, http.StatusBadRequest, code, msg)
+	awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, code, msg)
 }
 
 // duplicateTagKey returns a tag key that appears more than once, or "".

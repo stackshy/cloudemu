@@ -26,14 +26,14 @@ func TestErrorsGolden(t *testing.T) {
 		add(servetest.ErrorSectionPairs, name, write)
 	}
 
-	pair("awsquery.WriteXMLError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidAction", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "InvalidAction", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 403 AccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 403, "AccessDenied", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 403 AccessDenied", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 403, "AccessDenied", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 500, "InternalFailure", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 500, "InternalFailure", servetest.ErrorGoldenMessage)
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

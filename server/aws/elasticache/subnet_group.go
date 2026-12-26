@@ -189,6 +189,6 @@ func toCacheSubnetGroupXML(sg *cachedriver.SubnetGroup) cacheSubnetGroupXML {
 // this, not the message. Routing it through the generic error mapping would
 // have produced InvalidParameterValue while the message claimed otherwise.
 func writeUnsupported(w http.ResponseWriter, what string) {
-	awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction",
+	awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction",
 		"this driver does not model "+what)
 }

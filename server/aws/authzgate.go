@@ -462,7 +462,7 @@ func writeAccessDenied(w http.ResponseWriter, r *http.Request, h server.Handler,
 	}
 
 	if isQueryShaped(r) {
-		awsquery.WriteXMLError(w, http.StatusForbidden, "AccessDenied", msg)
+		awsquery.WriteRequestError(w, r, http.StatusForbidden, "AccessDenied", msg)
 		return
 	}
 
