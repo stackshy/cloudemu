@@ -187,7 +187,7 @@ func TestRestoreStoppedProviders(t *testing.T) {
 	full.Kubernetes = json.RawMessage(`{"clusters":{"c-1":{}}}`)
 
 	refuseRestore(t, onlyAWS, full, "azure: not running", "gcp: not running", "kubernetes: not running")
-	refuseRestore(t, onlyGCP, full, "aws: not running", "azure: not running", "kubernetes: not running")
+	refuseRestore(t, onlyGCP, full, "aws@us-east-1: not running", "azure: not running", "kubernetes: not running")
 }
 
 func newGCPServer(t *testing.T) (*App, *httptest.Server) {

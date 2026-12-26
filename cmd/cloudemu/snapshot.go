@@ -180,6 +180,7 @@ func snapshotLoad(dir, name string) error {
 	var loaded struct {
 		Warnings []string `json:"warnings"`
 	}
+
 	if err := json.Unmarshal(answer, &loaded); err != nil {
 		return fmt.Errorf("answer from server: %w", err)
 	}
@@ -326,6 +327,7 @@ func serverFailures(answer []byte) string {
 	var refused struct {
 		Failures []string `json:"failures"`
 	}
+
 	if err := json.Unmarshal(answer, &refused); err != nil || len(refused.Failures) == 0 {
 		return strings.TrimSpace(string(answer))
 	}

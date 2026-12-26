@@ -8,10 +8,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/persist"
-	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 // The snapshot key of the shared Kubernetes data plane and of its one service.
@@ -23,14 +21,6 @@ const (
 // errNotRunning means a bundle holds resources of a provider serve does not
 // run. Loading the rest would lose them without a word.
 var errNotRunning = errors.New("not running, and the snapshot holds state for it")
-
-// freshShapes holds the persist.Shape of every service of a freshly built
-// provider by snapshot key. Shapes never change in one process, so each
-// provider is built once, on first need.
-type freshShapes struct {
-	mu    sync.Mutex
-	byKey map[string]map[string]string
-}
 
 // stoppedFailures returns one failure per section of dropped that is not
 // empty: a service of it has another shape than in a fresh provider.
@@ -61,16 +51,9 @@ func (a *App) stoppedFailures(ctx context.Context, dropped map[string]persist.Pr
 	return failures
 }
 
-// freshShape returns the shapes of the services a fresh provider saves under
-// the snapshot key.
+// freshShape returns the persist.Shape of each service a freshly built provider
+// saves under the snapshot key.
 func (a *App) freshShape(ctx context.Context, key string) (map[string]string, error) {
-	a.shapes.mu.Lock()
-	defer a.shapes.mu.Unlock()
-
-	if shapes, ok := a.shapes.byKey[key]; ok {
-		return shapes, nil
-	}
-
 	services, err := a.freshServices(ctx, key)
 	if err != nil {
 		return nil, err
@@ -81,19 +64,13 @@ func (a *App) freshShape(ctx context.Context, key string) (map[string]string, er
 		shapes[name] = persist.Shape(state)
 	}
 
-	if a.shapes.byKey == nil {
-		a.shapes.byKey = map[string]map[string]string{}
-	}
-
-	a.shapes.byKey[key] = shapes
-
 	return shapes, nil
 }
 
 // freshServices exports a provider built for it, without engines.
 func (a *App) freshServices(ctx context.Context, key string) (map[string]json.RawMessage, error) {
 	if key == kubernetesKey {
-		ps, err := persist.Export(ctx, persist.Services{dataPlaneKey: kubernetes.NewAPIServer()}, persist.Options{})
+		ps, err := persist.Export(ctx, persist.Services{dataPlaneKey: a.newDataPlane()}, persist.Options{})
 
 		return ps.Services, err
 	}

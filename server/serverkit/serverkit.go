@@ -253,8 +253,6 @@ type App struct {
 	// guards installWarnings, the number of install warnings since start.
 	installMu       sync.Mutex
 	installWarnings int
-	// shapes holds what a freshly built provider looks like in a snapshot.
-	shapes freshShapes
 	// rebuildMu guards which provider set is current.
 	rebuildMu sync.Mutex
 	*providerSet
@@ -591,12 +589,7 @@ func (a *App) closeEngines(ctx context.Context, set *engineSet) {
 
 // newDataPlane builds a fresh shared Kubernetes data-plane API server for a
 // provider set, applying the opt-in staged-lifecycle and multi-node settings.
-// It returns nil when the data plane is disabled.
 func (a *App) newDataPlane() *kubernetes.APIServer {
-	if a.k8sBackend == nil {
-		return nil
-	}
-
 	k8s := kubernetes.NewAPIServer()
 	// Tell the data plane the address it is reachable on, so the
 	// managed-Kubernetes control planes can advertise an endpoint that actually

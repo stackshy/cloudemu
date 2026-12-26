@@ -33,10 +33,8 @@ type Gate struct {
 
 	// paused is the running pause, or nil. A scope stores its own state before
 	// it reads paused, and Pause stores paused before it reads the scopes, so
-	// one of the two always sees the other.
+	// one of the two always sees the other. Pauses run one after the other.
 	paused atomic.Pointer[pause]
-	// turn is held by the running pause, so pauses run one after the other.
-	turn chan struct{}
 }
 
 // pause is one Pause call.
@@ -92,7 +90,7 @@ func (e *BusyError) Error() string {
 
 // NewGate returns a Gate that takes the ages of its scopes and the drain time
 // of a Pause from clock.
-func NewGate(clock Clock) *Gate { return &Gate{clock: clock, turn: make(chan struct{}, 1)} }
+func NewGate(clock Clock) *Gate { return &Gate{clock: clock} }
 
 type scopeKey struct{}
 
@@ -163,11 +161,16 @@ func (g *Gate) end(s *scope) {
 func (g *Gate) Pause(ctx context.Context, drain time.Duration) (resume func(), err error) {
 	deadline := g.clock.After(drain)
 
-	select {
-	case g.turn <- struct{}{}:
-	default:
+	p := &pause{over: make(chan struct{}), retired: make(chan struct{}), changed: make(chan struct{}, 1)}
+
+	for !g.paused.CompareAndSwap(nil, p) {
+		other := g.paused.Load()
+		if other == nil {
+			continue
+		}
+
 		select {
-		case g.turn <- struct{}{}:
+		case <-other.over:
 		case <-deadline:
 			return nil, &BusyError{Writers: g.Writers()}
 		case <-ctx.Done():
@@ -175,13 +178,9 @@ func (g *Gate) Pause(ctx context.Context, drain time.Duration) (resume func(), e
 		}
 	}
 
-	p := &pause{over: make(chan struct{}), retired: make(chan struct{}), changed: make(chan struct{}, 1)}
-	g.paused.Store(p)
-
 	resume = sync.OnceFunc(func() {
 		g.paused.Store(nil)
 		close(p.over)
-		<-g.turn
 	})
 
 	for {

@@ -36,7 +36,12 @@ func (a *App) install(fill func(context.Context, *providerSet) error) (warnings 
 
 	ctx := context.Background()
 
-	fresh, err := a.buildSet(a.sel, a.newDataPlane(), &a.engines)
+	var k8s *kubernetes.APIServer
+	if a.k8sBackend != nil {
+		k8s = a.newDataPlane()
+	}
+
+	fresh, err := a.buildSet(a.sel, k8s, &a.engines)
 	if err == nil && fill != nil {
 		err = fill(ctx, fresh)
 	}
@@ -100,7 +105,7 @@ func (a *App) buildSet(sel []string, k8s *kubernetes.APIServer, engines *Engines
 			return set, fmt.Errorf("build %s provider: %w", p, err)
 		}
 
-		set.add(p, &b)
+		b.addTo(set, p)
 	}
 
 	if k8s != nil {
@@ -110,8 +115,8 @@ func (a *App) buildSet(sel []string, k8s *kubernetes.APIServer, engines *Engines
 	return set, nil
 }
 
-// add records what provider p brings to the set.
-func (s *providerSet) add(p string, b *builtProvider) {
+// addTo records in s what b, the provider p, brings to the set.
+func (b *builtProvider) addTo(s *providerSet, p string) {
 	s.handlers[p] = b.handler
 	s.targets[p] = b.target
 
@@ -172,9 +177,9 @@ func (a *App) retireSet(ctx context.Context, old *providerSet) (warnings []strin
 	ctx, cancel := context.WithTimeout(ctx, a.shutdownTimeout())
 	defer cancel()
 
-	var steps installSteps
+	steps := make([]installStep, 0, len(old.providers))
 	for _, p := range old.providers {
-		steps.start("closing the replaced "+p.name+" provider", p.Close)
+		steps = append(steps, startStep("closing the replaced "+p.name+" provider", p.Close))
 	}
 
 	if err := old.engineSet.close(ctx); err != nil {
@@ -182,12 +187,16 @@ func (a *App) retireSet(ctx context.Context, old *providerSet) (warnings []strin
 	} else {
 		for _, e := range a.engines.resettable() {
 			if r, ok := e.(config.EngineResetter); ok {
-				steps.start(fmt.Sprintf("emptying engine %T", e), func() error { return r.ResetEngine(ctx) })
+				steps = append(steps, startStep(fmt.Sprintf("emptying engine %T", e), func() error { return r.ResetEngine(ctx) }))
 			}
 		}
 	}
 
-	warnings = append(warnings, steps.wait(ctx)...)
+	for _, wait := range steps {
+		if w := wait(ctx); w != "" {
+			warnings = append(warnings, w)
+		}
+	}
 
 	for _, w := range warnings {
 		a.installWarnings++
@@ -212,50 +221,36 @@ func (a *App) discardSet(set *providerSet) {
 	}
 }
 
-// installSteps are the steps of an install that run side by side.
-type installSteps []installStep
+// installStep waits for one step of an install until ctx ends and returns a
+// warning when the step failed or still runs then.
+type installStep func(ctx context.Context) (warning string)
 
-type installStep struct {
-	name string
-	done chan error
-}
-
-// start runs fn on its own goroutine. Nobody waits for one that outlives the
-// install, so fn must be safe to go on after it.
-func (s *installSteps) start(name string, fn func() error) {
+// startStep runs fn on its own goroutine. Nobody waits for one that outlives
+// the install, so fn must be safe to go on after it.
+func startStep(name string, fn func() error) installStep {
 	done := make(chan error, 1)
 
 	lifecycle.NewGroup().Start(func(context.Context) { done <- fn() })
 
-	*s = append(*s, installStep{name: name, done: done})
-}
+	return func(ctx context.Context) string {
+		var err error
 
-// wait waits for the steps until ctx ends and returns a warning for each one
-// that failed or still runs.
-func (s installSteps) wait(ctx context.Context) (warnings []string) {
-	for _, step := range s {
 		select {
-		case err := <-step.done:
-			warnings = append(warnings, step.warning(err)...)
+		case err = <-done:
 		case <-ctx.Done():
 			select {
-			case err := <-step.done: // both were ready
-				warnings = append(warnings, step.warning(err)...)
+			case err = <-done: // both were ready
 			default:
-				warnings = append(warnings, step.name+": still running after the shutdown timeout")
+				return name + ": still running after the shutdown timeout"
 			}
 		}
+
+		if err != nil {
+			return fmt.Sprintf("%s: %v", name, err)
+		}
+
+		return ""
 	}
-
-	return warnings
-}
-
-func (s installStep) warning(err error) []string {
-	if err == nil {
-		return nil
-	}
-
-	return []string{fmt.Sprintf("%s: %v", s.name, err)}
 }
 
 // restoreInto loads snap into set, a freshly built one, and reports every
@@ -293,11 +288,13 @@ func sectionOf(key string) string {
 // on it.
 func (a *App) dropStopped(snap *persist.Snapshot) (dropped map[string]persist.ProviderState) {
 	dropped = map[string]persist.ProviderState{}
+
 	known := []string{providerAWS, providerAzure, providerGCP, providerOCI}
 
 	for key, ps := range maps.Clone(snap.Providers) {
 		if p := sectionOf(key); slices.Contains(known, p) && !slices.Contains(a.sel, p) {
 			dropped[key] = ps
+
 			delete(snap.Providers, key)
 		}
 	}
