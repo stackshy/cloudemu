@@ -84,3 +84,70 @@ func TestGCSEtagIsOpaqueAndChangesOnMetadataUpdate(t *testing.T) {
 		}
 	}
 }
+
+// TestGCSHeadHonorsGenerationAndPreconditions checks that HEAD on the XML path
+// addresses the same generation, under the same conditions, as GET.
+func TestGCSHeadHonorsGenerationAndPreconditions(t *testing.T) {
+	g := newRawGCS(t)
+
+	if status, _, body := g.do(http.MethodPost, "/storage/v1/b?project=p",
+		`{"name":"head-bucket","versioning":{"enabled":true}}`); status != http.StatusOK {
+		t.Fatalf("create bucket: %d %s", status, body)
+	}
+
+	g.upload("head-bucket", "v.txt", "v1")
+
+	first, _ := g.send(http.MethodHead, "/head-bucket/v.txt", nil)
+	gen1 := first.Header.Get("X-Goog-Generation")
+
+	g.upload("head-bucket", "v.txt", "v2-longer")
+
+	live, _ := g.send(http.MethodHead, "/head-bucket/v.txt", nil)
+	gen2 := live.Header.Get("X-Goog-Generation")
+
+	if gen1 == gen2 || live.ContentLength != int64(len("v2-longer")) {
+		t.Fatalf("live HEAD: generation %s after %s, length %d", gen2, gen1, live.ContentLength)
+	}
+
+	cases := []struct {
+		name, query string
+		headers     map[string]string
+		status      int
+		generation  string
+	}{
+		{"archived generation", "?generation=" + gen1, nil, http.StatusOK, gen1},
+		{"unknown generation", "?generation=999999", nil, http.StatusNotFound, ""},
+		{"generation match", "", map[string]string{"X-Goog-If-Generation-Match": gen2}, http.StatusOK, gen2},
+		{"generation mismatch", "", map[string]string{"X-Goog-If-Generation-Match": gen1}, http.StatusPreconditionFailed, ""},
+		{"metageneration mismatch", "", map[string]string{"X-Goog-If-Metageneration-Match": "7"}, http.StatusPreconditionFailed, ""},
+		{"generation not changed", "", map[string]string{"X-Goog-If-Generation-Not-Match": gen2}, http.StatusNotModified, ""},
+		{
+			"archived generation mismatch", "?generation=" + gen1,
+			map[string]string{"X-Goog-If-Generation-Match": gen2}, http.StatusPreconditionFailed, "",
+		},
+	}
+
+	check := func(name, query string, headers map[string]string, status int, generation string) {
+		t.Helper()
+
+		for _, method := range []string{http.MethodHead, http.MethodGet} {
+			resp, _ := g.send(method, "/head-bucket/v.txt"+query, headers)
+			if resp.StatusCode != status || resp.Header.Get("X-Goog-Generation") != generation {
+				t.Errorf("%s, %s: %d generation %q, want %d %q",
+					name, method, resp.StatusCode, resp.Header.Get("X-Goog-Generation"), status, generation)
+			}
+		}
+	}
+
+	for _, tc := range cases {
+		check(tc.name, tc.query, tc.headers, tc.status, tc.generation)
+	}
+
+	// With the live object deleted, its generations stay readable by number.
+	if status, _, body := g.do(http.MethodDelete, "/storage/v1/b/head-bucket/o/v.txt", ""); status != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", status, body)
+	}
+
+	check("deleted object", "", nil, http.StatusNotFound, "")
+	check("generation of a deleted object", "?generation="+gen1, nil, http.StatusOK, gen1)
+}

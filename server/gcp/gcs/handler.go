@@ -2183,24 +2183,35 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		h.downloadObject(w, r, bucket, key)
 	case http.MethodHead:
-		info, err := h.bucket.HeadObject(r.Context(), bucket, key)
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-
-		if err := h.hideHashesWithoutKey(r, info); err != nil {
-			writeErr(w, err)
-			return
-		}
-
-		w.Header().Set("Content-Type", info.ContentType)
-		w.Header().Set("Content-Length", strconv.FormatInt(info.Size, 10))
-		setObjectHeaders(w, info)
-		w.WriteHeader(http.StatusOK)
+		h.headMedia(w, r, bucket, key)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 	}
+}
+
+// headMedia answers HEAD /{bucket}/{object} with the headers of the matching
+// GET: the same ?generation selector and read preconditions apply.
+func (h *Handler) headMedia(w http.ResponseWriter, r *http.Request, bucket, key string) {
+	info, err := h.headObject(r, bucket, key, parseGeneration(r.URL.Query()))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if status, short := evalReadPrecondition(readPrecondition(r), info.Generation, info.Metageneration); short {
+		writeConditionalRead(w, status)
+		return
+	}
+
+	if err := h.hideHashesWithoutKey(r, info); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", info.ContentType)
+	w.Header().Set("Content-Length", strconv.FormatInt(info.Size, 10))
+	setObjectHeaders(w, info)
+	w.WriteHeader(http.StatusOK)
 }
 
 func toObjectResource(info *storagedriver.ObjectInfo, bucket string, r *http.Request) objectResource {
