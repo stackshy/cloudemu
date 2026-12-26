@@ -126,6 +126,29 @@ func (x AzureTopicSettings) Clone() AzureTopicSettings {
 }
 
 // Clone returns a deep copy of x.
+func (x PubSubSubscriptionSettings) Clone() PubSubSubscriptionSettings {
+	x.Labels = maps.Clone(x.Labels)
+	if x.ExpirationPolicy != nil {
+		p1 := *x.ExpirationPolicy
+		x.ExpirationPolicy = &p1
+	}
+	if x.DeadLetterPolicy != nil {
+		p2 := *x.DeadLetterPolicy
+		x.DeadLetterPolicy = &p2
+	}
+	if x.RetryPolicy != nil {
+		p3 := *x.RetryPolicy
+		x.RetryPolicy = &p3
+	}
+	x.PushConfig = slices.Clone(x.PushConfig)
+	x.BigQueryConfig = slices.Clone(x.BigQueryConfig)
+	x.CloudStorageConfig = slices.Clone(x.CloudStorageConfig)
+	x.BigtableConfig = slices.Clone(x.BigtableConfig)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
 func (x PubSubTopicSettings) Clone() PubSubTopicSettings {
 	x.Labels = maps.Clone(x.Labels)
 	if x.SchemaSettings != nil {

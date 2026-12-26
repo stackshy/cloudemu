@@ -1,8 +1,11 @@
 package pubsub
 
 import (
+	"bytes"
 	"context"
-	"fmt"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -12,60 +15,96 @@ import (
 	gcppubsub "github.com/stackshy/cloudemu/v2/providers/gcp/pubsub"
 )
 
+// call sends a request to the handler and decodes the answer into out.
+func call(t *testing.T, h *Handler, method, path string, in, out any) {
+	t.Helper()
+
+	body, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(method, "/v1/projects/demo/"+path, bytes.NewReader(body)))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%s %s: %d %s", method, path, rec.Code, rec.Body)
+	}
+
+	if out == nil {
+		return
+	}
+
+	if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func pullAll(t *testing.T, h *Handler) []receivedMessage {
+	t.Helper()
+
+	var got pullResponse
+	call(t, h, http.MethodPost, "subscriptions/sss:pull", pullRequest{MaxMessages: 10}, &got)
+
+	return got.ReceivedMessages
+}
+
 // Acked messages nobody can reach are pruned so logs and ack maps stay bounded,
-// and the cursors survive persistence.
+// a snapshot keeps them, and the cursors survive persistence.
 func TestPruneBoundsLogAndAckMaps(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	src := gcppubsub.New(config.NewOptions(config.WithClock(clock)))
+	opts := config.NewOptions(config.WithClock(clock), config.WithProjectID("demo"))
+	src := gcppubsub.New(opts)
 	h := New(src, "demo")
-	topicKey, subKey := h.keyFor("demo", "ttt"), h.keyFor("demo", "sss")
 
-	h.newSub(subKey, topicKey, &subscription{Name: subscriptionName("demo", "sss")}, nil)
+	call(t, h, http.MethodPut, "topics/ttt", topic{}, nil)
+	call(t, h, http.MethodPut, "subscriptions/sss", subscription{Topic: "projects/demo/topics/ttt"}, nil)
 
-	for i := range 50 {
-		h.PublishMessage(context.Background(), "demo", "ttt", fmt.Append(nil, i), nil)
+	drain := func(n int) {
+		for range n {
+			h.PublishMessage(context.Background(), "demo", "ttt", []byte("x"), nil)
 
-		h.mu.Lock()
-		sub := h.subs[subKey]
-		for _, m := range h.deliver(sub, 10) {
-			sub.acked[sub.outstanding[m.AckID].msgIdx] = true
-			delete(sub.outstanding, m.AckID)
+			for _, m := range pullAll(t, h) {
+				call(t, h, http.MethodPost, "subscriptions/sss:acknowledge", acknowledgeRequest{AckIDs: []string{m.AckID}}, nil)
+			}
 		}
-		h.mu.Unlock()
 	}
 
-	h.mu.Lock()
-	h.pruneLocked(topicKey)
-	ts, sub := h.topicLog(topicKey), h.subs[subKey]
-	h.mu.Unlock()
+	drain(50)
 
-	if len(ts.Messages) != 0 || ts.Base != 50 || len(sub.acked) != 0 || len(sub.deliveryAttempts) != 0 {
-		t.Fatalf("log=%d base=%d acked=%d attempts=%d", len(ts.Messages), ts.Base, len(sub.acked), len(sub.deliveryAttempts))
+	if log := src.TopicLog("demo", "ttt"); len(log.Messages) != 0 || log.Base != 50 {
+		t.Fatalf("log=%d base=%d", len(log.Messages), log.Base)
 	}
 
+	call(t, h, http.MethodPut, "snapshots/keep", createSnapshotRequest{Subscription: "projects/demo/subscriptions/sss"}, nil)
+	drain(5)
+
+	if log := src.TopicLog("demo", "ttt"); len(log.Messages) != 5 || log.Base != 50 {
+		t.Fatalf("with a snapshot: log=%d base=%d", len(log.Messages), log.Base)
+	}
+
+	call(t, h, http.MethodDelete, "snapshots/keep", nil, nil)
 	h.PublishMessage(context.Background(), "demo", "ttt", []byte("kept"), nil)
+
+	cursor, err := src.SubscriptionCursor("demo", "sss")
+	if err != nil || len(cursor.Acked) != 0 {
+		t.Fatalf("cursor = %+v, %v", cursor, err)
+	}
 
 	data, err := snapshottest.Take(context.Background(), src, statesnapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
 
-	dst := gcppubsub.New(config.NewOptions(config.WithClock(clock)))
+	dst := gcppubsub.New(opts)
 	restored := New(dst, "demo")
 
 	if err := dst.Restore(context.Background(), data); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
-	restored.mu.Lock()
-	defer restored.mu.Unlock()
-
-	got := restored.deliver(restored.subs[subKey], 10)
-	if len(got) != 1 || got[0].Message.Data != encodeData("kept") || restored.topicLog(topicKey).Base != 50 {
+	got := pullAll(t, restored)
+	if len(got) != 1 || got[0].Message.Data != encodeData("kept") || dst.TopicLog("demo", "ttt").Base != 55 {
 		t.Fatalf("restored delivery = %+v", got)
-	}
-
-	if restored.subs[subKey].start != 0 || restored.subs[subKey].end != nil {
-		t.Fatalf("restored cursors changed")
 	}
 }
