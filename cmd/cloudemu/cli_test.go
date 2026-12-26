@@ -157,7 +157,6 @@ func cliLayerRow(t *testing.T) cliRestartRow {
 			},
 		},
 		want: "^" + regexp.QuoteMeta(base64.StdEncoding.EncodeToString(sum[:])) + `\s+` + strconv.Itoa(len(zips["layer.zip"])) + `\s*$`,
-		gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: "get-function-configuration .* printed"},
 	}
 }
 

@@ -29,7 +29,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/serverless/funcengine"
 )
 
-var _ driver.Serverless = (*Mock)(nil)
+var (
+	_ driver.Serverless    = (*Mock)(nil)
+	_ driver.LayerContents = (*Mock)(nil)
+)
 
 // initialVersion is the starting version number for published versions.
 const initialVersion = 1
@@ -215,14 +218,16 @@ type aliasData struct {
 	alias driver.Alias
 }
 
-// layerData is one stored layer. nextVer and permissions change through the
-// layers store's Mutate; versions is a store of its own, shared by clones.
+// layerData is one stored layer. It changes only through the layers store's
+// Mutate, so no reader and no snapshot sees a version without its zip, or a zip
+// without its version.
 type layerData struct {
-	versions    *memstore.Store[*driver.LayerVersion] //clonegen:share
+	// versions holds the published versions by number.
+	versions    map[string]*driver.LayerVersion
 	nextVer     int
 	permissions map[int]*layerVersionPolicy
 	// content holds each version's zip bytes, so a function that imports the
-	// layer gets its files and its real CodeSize.
+	// layer gets its files.
 	content map[int]memstore.Body
 }
 
@@ -238,10 +243,12 @@ type layerVersionPolicy struct {
 type funcData struct {
 	info         driver.FunctionInfo
 	engineBacked bool // real code deployed to the configured FunctionEngine
-	versions     []*versionData
-	nextVersion  int
-	aliases      *memstore.Store[*aliasData] //clonegen:share
-	concurrency  *driver.ConcurrencyConfig
+	// pkg is the $LATEST code and layers. A layer change redeploys from it.
+	pkg         deploymentPackage //clonegen:share
+	versions    []*versionData
+	nextVersion int
+	aliases     *memstore.Store[*aliasData] //clonegen:share
+	concurrency *driver.ConcurrencyConfig
 	// policies is the resource-based policy keyed by qualifier (normalized via
 	// policyKey: "" and "$LATEST" collapse to the unqualified function policy),
 	// then by statement id. AWS keeps a separate policy per version/alias.
@@ -253,7 +260,8 @@ type funcData struct {
 	// outright. See validateFunctionURLQualifier.
 	urlConfigs map[string]*driver.FunctionURLConfig
 	// awsConfig holds the AWS-only settings (VpcConfig/DeadLetterConfig/
-	// TracingConfig) applied through the AWSConfigurable optional interface.
+	// TracingConfig) applied through the AWSConfigurable optional interface, and
+	// the Layers a create or update imported.
 	awsConfig driver.AWSFunctionConfig
 	// eventInvokeConfigs holds the asynchronous-invocation config keyed by
 	// qualifier (normalized via policyKey: "" and "$LATEST" collapse to the
@@ -419,6 +427,11 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 		return nil, err
 	}
 
+	layers, err := m.importLayers(cfg.Layers)
+	if err != nil {
+		return nil, err
+	}
+
 	arn := idgen.AWSARN("lambda", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "function:"+cfg.Name)
 	info := driver.FunctionInfo{
 		Name: cfg.Name, ARN: arn, Runtime: cfg.Runtime, Handler: cfg.Handler,
@@ -430,15 +443,15 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 		Version: latestVersion, RevisionID: newRevisionID(),
 	}
 
-	return m.deployNewFunction(ctx, &cfg, info)
+	return m.deployNewFunction(ctx, &cfg, info, layers)
 }
 
 // newFuncData is the stored state of a just-created function.
 //
 //nolint:gocritic // hugeParam: info is copied into the entry.
-func (m *Mock) newFuncData(info driver.FunctionInfo, engineBacked bool) funcData {
+func newFuncData(info driver.FunctionInfo, pkg deploymentPackage, engineBacked bool) funcData {
 	return funcData{
-		info: info, engineBacked: engineBacked,
+		info: info, engineBacked: engineBacked, pkg: pkg,
 		nextVersion: initialVersion,
 		aliases:     memstore.New[*aliasData](),
 		// AWS always reports a TracingConfig, defaulting to PassThrough when the
@@ -498,14 +511,15 @@ type codeDeploy struct {
 	key    string
 }
 
-// commitUpdate applies cfg to the stored function and writes it back. deployed,
+// commitUpdate applies cfg and layers (nil: unchanged) to the stored function
+// and writes it back. deployed,
 // when set, is the engine state after a code deploy. Under AsyncSettle the
 // function as it was before is kept as fd.prior, which Invoke serves until the
 // update completes. Callers hold mu.
 //
 //nolint:gocritic // hugeParam: cfg is the by-value driver config.
 func (m *Mock) commitUpdate(
-	ctx context.Context, name string, cfg driver.FunctionConfig, deployed *codeDeploy,
+	ctx context.Context, name string, cfg driver.FunctionConfig, layers *layerImports, deployed *codeDeploy,
 ) (*driver.FunctionInfo, error) {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
@@ -531,6 +545,11 @@ func (m *Mock) commitUpdate(
 	// $LATEST invocations until it closes.
 	m.keepPrior(&fd, m.beginUpdateSettle(name))
 	fd.info = info
+	fd.pkg = fd.pkg.with(cfg.Code, layers)
+
+	if layers != nil {
+		fd.awsConfig.Layers = layers.refs
+	}
 
 	if deployed != nil {
 		fd.engineBacked = deployed.backed

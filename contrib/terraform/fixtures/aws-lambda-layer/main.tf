@@ -4,6 +4,13 @@ resource "aws_lambda_layer_version" "deps" {
   filename            = "layer.zip"
   source_code_hash    = filebase64sha256("layer.zip")
   compatible_runtimes = ["python3.12"]
+
+  lifecycle {
+    postcondition {
+      condition     = self.code_sha256 == filebase64sha256("layer.zip")
+      error_message = "CodeSha256 of the layer is not the hash of its zip."
+    }
+  }
 }
 
 resource "aws_lambda_function" "app" {
@@ -17,5 +24,12 @@ resource "aws_lambda_function" "app" {
 
   tags = {
     env = var.tag_value
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = self.code_sha256 == filebase64sha256("function.zip")
+      error_message = "CodeSha256 of the function is not the hash of its own zip."
+    }
   }
 }

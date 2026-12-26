@@ -11,21 +11,14 @@ import (
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
-// layerContentInput is the deployment package in a PublishLayerVersion body.
-// The AWS SDK sends the zip as base64 in ZipFile, which Go unmarshals into
-// []byte. S3-sourced content is accepted but not fetched.
-type layerContentInput struct {
-	ZipFile []byte `json:"ZipFile"`
-}
-
 // publishLayerVersionRequest is the body of PublishLayerVersion
 // (POST .../layers/{name}/versions).
 type publishLayerVersionRequest struct {
-	Description             string             `json:"Description"`
-	Content                 *layerContentInput `json:"Content"`
-	CompatibleRuntimes      []string           `json:"CompatibleRuntimes"`
-	CompatibleArchitectures []string           `json:"CompatibleArchitectures"`
-	LicenseInfo             string             `json:"LicenseInfo"`
+	Description             string        `json:"Description"`
+	Content                 *functionCode `json:"Content"`
+	CompatibleRuntimes      []string      `json:"CompatibleRuntimes"`
+	CompatibleArchitectures []string      `json:"CompatibleArchitectures"`
+	LicenseInfo             string        `json:"LicenseInfo"`
 }
 
 // layerContentOutput is the LayerVersionContentOutput shape.
@@ -214,15 +207,19 @@ func (h *Handler) publishLayerVersion(w http.ResponseWriter, r *http.Request, na
 		return
 	}
 
+	content, err := h.resolveCode(r.Context(), req.Content)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	cfg := sdrv.LayerConfig{
 		Name:                    name,
+		Content:                 content,
 		Description:             req.Description,
 		CompatibleRuntimes:      req.CompatibleRuntimes,
 		CompatibleArchitectures: req.CompatibleArchitectures,
 		LicenseInfo:             req.LicenseInfo,
-	}
-	if req.Content != nil {
-		cfg.Content = req.Content.ZipFile
 	}
 
 	lv, err := h.fn.PublishLayerVersion(r.Context(), cfg)
@@ -338,7 +335,7 @@ func parseLayerVersionNumber(w http.ResponseWriter, versionStr string) (version 
 func (h *Handler) getLayerVersionByArn(w http.ResponseWriter, r *http.Request) {
 	arn := r.URL.Query().Get("Arn")
 
-	name, version, ok := parseLayerARN(arn)
+	name, version, ok := sdrv.ParseLayerVersionARN(arn)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "InvalidParameterValueException", "invalid layer version ARN")
 		return

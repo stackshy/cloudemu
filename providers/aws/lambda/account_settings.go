@@ -41,7 +41,7 @@ func (m *Mock) GetAccountSettings(_ context.Context) (*driver.AccountSettings, e
 	}
 
 	for _, ld := range m.layers.All() {
-		for _, lv := range ld.versions.All() {
+		for _, lv := range ld.versions {
 			codeSize += lv.ContentSize
 		}
 	}

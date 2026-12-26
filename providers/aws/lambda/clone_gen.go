@@ -30,14 +30,21 @@ func (x *layerData) Clone() *layerData {
 	}
 
 	c := *x
-	c.permissions = maps.Clone(c.permissions)
-	for k1, v2 := range c.permissions {
+	c.versions = maps.Clone(c.versions)
+	for k1, v2 := range c.versions {
 		if v2 != nil {
-			p3 := *v2
-			p3.statements = maps.Clone(p3.statements)
-			v2 = &p3
+			v2 = v2.Clone()
 		}
-		c.permissions[k1] = v2
+		c.versions[k1] = v2
+	}
+	c.permissions = maps.Clone(c.permissions)
+	for k3, v4 := range c.permissions {
+		if v4 != nil {
+			p5 := *v4
+			p5.statements = maps.Clone(p5.statements)
+			v4 = &p5
+		}
+		c.permissions[k3] = v4
 	}
 	c.content = maps.Clone(c.content)
 
@@ -55,6 +62,7 @@ func (x funcData) Clone() funcData {
 			p2.config.Environment = maps.Clone(p2.config.Environment)
 			p2.config.Tags = maps.Clone(p2.config.Tags)
 			p2.config.Code = slices.Clone(p2.config.Code)
+			p2.config.Layers = slices.Clone(p2.config.Layers)
 			if p2.awsConfig.VPCConfig != nil {
 				p3 := *p2.awsConfig.VPCConfig
 				p3.SubnetIDs = slices.Clone(p3.SubnetIDs)
