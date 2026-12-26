@@ -13,8 +13,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/stackshy/cloudemu/v2/internal/k8spki"
-
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
@@ -196,13 +194,13 @@ func TestConfigMap_LifecycleInNamespace(t *testing.T) {
 }
 
 func TestRenderKubeconfig_HasExpectedFields(t *testing.T) {
-	got := string(kubernetes.RenderKubeconfig("http://127.0.0.1:1234", "abc123", "my-cluster", "cluster-token"))
+	got := string(kubernetes.RenderKubeconfig("http://127.0.0.1:1234", "abc123", "my-cluster", "cluster-token", "Y2x1c3Rlci1jYQ=="))
 
 	for _, want := range []string{
 		"server: http://127.0.0.1:1234/k8s/abc123",
-		// The rendered kubeconfig advertises the real shared CA (parity with
-		// EKS/GKE) so the HTTPS serve endpoint validates.
-		"certificate-authority-data: " + k8spki.CertificatePEM(),
+		// The kubeconfig carries the CA the data plane is served with (parity
+		// with EKS/GKE) so the HTTPS serve endpoint validates.
+		"certificate-authority-data: Y2x1c3Rlci1jYQ==",
 		"token: cluster-token",
 		"current-context: my-cluster",
 		"cluster: my-cluster",

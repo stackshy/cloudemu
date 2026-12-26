@@ -11,8 +11,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -30,6 +28,7 @@ import (
 	"github.com/aws/smithy-go/middleware"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
@@ -324,12 +323,12 @@ func (t readOnlyBody) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func holdWatch(ctx context.Context, inst *servetest.Instance, wg *sync.WaitGroup) error {
-	endpoint, err := eksCluster(ctx, inst, "held-watch")
+	cfg, err := eksCluster(ctx, inst, "held-watch")
 	if err != nil {
 		return err
 	}
 
-	cs, err := k8sClientset(ctx, inst, endpoint, "")
+	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return err
 	}
@@ -486,20 +485,9 @@ func TestKubectlExecWithPersistence(t *testing.T) {
 	inst.WaitSaved(since)
 	inst.Restart(servetest.StopCrash)
 
-	// The serving CA changes on each start while the cluster still advertises
-	// the first one (A12), so kubectl trusts the CA the listener presents now.
-	ca, err := inst.K8sPresentedCA(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	caFile := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(caFile, ca, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
+	// The kubeconfig from before the crash still works: the CA is saved state.
 	for i := range execRounds {
-		got, err := kubectl.ok(ctx, "--certificate-authority", caFile, "get", "configmap", fmt.Sprintf("exec-%d", i), "-o", "jsonpath={.data.round}")
+		got, err := kubectl.ok(ctx, "get", "configmap", fmt.Sprintf("exec-%d", i), "-o", "jsonpath={.data.round}")
 		if err != nil {
 			t.Fatalf("after the crash restart: %v", err)
 		}

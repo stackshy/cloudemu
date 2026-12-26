@@ -90,6 +90,8 @@ type Mock struct {
 
 // New creates an OCM mock.
 func New(opts *config.Options) *Mock {
+	kubernetes.EnsureClusterCA(opts)
+
 	return &Mock{
 		clusters: memstore.New[Cluster](),
 		opts:     opts,
@@ -290,7 +292,7 @@ func (m *Mock) Kubeconfig(id string) ([]byte, error) {
 	if m.k8sAPI != nil {
 		if uid, wired := m.k8sUIDs[id]; wired {
 			if base := m.k8sAPI.BaseURL(); base != "" {
-				return kubernetes.RenderKubeconfig(base, uid, cluster.Name, m.k8sAPI.ClusterToken(uid)), nil
+				return kubernetes.RenderKubeconfig(base, uid, cluster.Name, m.k8sAPI.ClusterToken(uid), m.opts.ClusterCAData()), nil
 			}
 		}
 	}
