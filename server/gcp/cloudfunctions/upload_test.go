@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -188,5 +189,62 @@ func TestUploadMissingEntryPointRejected(t *testing.T) {
 
 	if code := createFn(t, ts, "fn1", "", uploadURL); code != http.StatusBadRequest {
 		t.Fatalf("create without entryPoint = %d, want 400", code)
+	}
+}
+
+// TestReadsStripUploadURLSignature checks that Get and List return the
+// sourceUploadUrl without its signature, while create still validates it.
+func TestReadsStripUploadURLSignature(t *testing.T) {
+	ts, _ := newUploadServer(t)
+
+	uploadURL := genUploadURL(t, ts)
+	if code := put(t, uploadURL, []byte("zip-bytes")); code != http.StatusOK {
+		t.Fatalf("PUT status = %d", code)
+	}
+
+	if code := createFn(t, ts, "signed", "hello", uploadURL); code != http.StatusOK {
+		t.Fatalf("create status = %d", code)
+	}
+
+	want, _, _ := strings.Cut(uploadURL, "?")
+
+	var got struct {
+		SourceUploadURL string `json:"sourceUploadUrl"`
+	}
+
+	getJSON(t, ts.URL+functionsPath+"/signed", &got)
+
+	if got.SourceUploadURL != want {
+		t.Errorf("get sourceUploadUrl = %q, want %q", got.SourceUploadURL, want)
+	}
+
+	var list struct {
+		Functions []struct {
+			SourceUploadURL string `json:"sourceUploadUrl"`
+		} `json:"functions"`
+	}
+
+	getJSON(t, ts.URL+functionsPath, &list)
+
+	if len(list.Functions) != 1 || list.Functions[0].SourceUploadURL != want {
+		t.Errorf("list = %+v, want one function with sourceUploadUrl %q", list.Functions, want)
+	}
+}
+
+func getJSON(t *testing.T, url string, out any) {
+	t.Helper()
+
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", url, resp.StatusCode)
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		t.Fatalf("decode %s: %v", url, err)
 	}
 }

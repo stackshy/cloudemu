@@ -525,6 +525,15 @@ func uploadToken(uploadURL string) string {
 	return u.Query().Get("token")
 }
 
+// unsignedURL drops the query of an upload URL, which holds its signature. Real
+// Cloud Functions strips the signature of sourceUploadUrl from every function it
+// returns.
+func unsignedURL(uploadURL string) string {
+	unsigned, _, _ := strings.Cut(uploadURL, "?")
+
+	return unsigned
+}
+
 // newUploadToken returns a random, single-use upload token.
 func newUploadToken() (string, error) {
 	b := make([]byte, uploadTokenBytes)
@@ -1019,7 +1028,7 @@ func (h *Handler) toCloudFunction(info *sdrv.FunctionInfo, p functionPath) cloud
 		BuildID:                    meta.buildID,
 		Description:                meta.description,
 		SourceArchiveURL:           meta.sourceArchiveURL,
-		SourceUploadURL:            meta.sourceUploadURL,
+		SourceUploadURL:            unsignedURL(meta.sourceUploadURL),
 		SourceRepository:           meta.sourceRepository,
 		MaxInstances:               meta.maxInstances,
 		MinInstances:               meta.minInstances,
