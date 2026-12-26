@@ -107,7 +107,6 @@ type pathKind int
 const (
 	kindResource pathKind = iota
 	kindCheckName
-	kindOpStatus
 )
 
 // parseSBPath parses a Service Bus ARM path. ok is false for non-Service-Bus

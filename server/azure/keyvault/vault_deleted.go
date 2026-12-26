@@ -12,10 +12,8 @@ import (
 const (
 	typeDeletedVaults   = "deletedVaults"
 	resourceLocations   = "locations"
-	subOperationResults = "operationResults"
 	actionPurge         = "purge"
 	deletedVaultARMType = vaultProviderName + "/deletedVaults"
-	purgeOperationID    = "purge"
 )
 
 // deletedVaultPropertiesJSON mirrors armkeyvault DeletedVaultProperties.

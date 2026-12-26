@@ -1,3 +1,2 @@
-go generate ./... && git diff --stat | tail -3
-git diff -- "*intercept_gen.go"
-go vet ./server/azure/... ./server/wire/azurearm ./providers/azure/... ./services/...
+go vet ./server/azure/... ./server/wire/azurearm ./providers/azure/... ./internal/archguard ./persist ./cmd/cloudemu ./compat/... .
+go test ./server/azure/... ./server/wire/azurearm ./providers/azure/... 2>&1 | grep -vE "^ok|no test files" | head -400; test ${PIPESTATUS[0]} = 0

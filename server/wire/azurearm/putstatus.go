@@ -10,13 +10,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// Headers of an ARM long-running operation reply. Azure-AsyncOperation is kept
-// in ARM's spelling.
 const (
-	asyncOperationHeader = "Azure-AsyncOperation"
-	retryAfterHeader     = "Retry-After"
-	contentTypeHeader    = "Content-Type"
-	contentLengthHeader  = "Content-Length"
+	retryAfterHeader    = "Retry-After"
+	contentTypeHeader   = "Content-Type"
+	contentLengthHeader = "Content-Length"
 )
 
 // recorder is a ResponseWriter that keeps the reply in memory.
@@ -44,19 +41,12 @@ func (rec *recorder) WriteHeader(status int) {
 	}
 }
 
-// get serves a GET of path through serve and records the reply.
-func get(r *http.Request, path string, serve http.HandlerFunc) *recorder {
+// get serves a GET of r's resource through serve and records the reply.
+func get(r *http.Request, serve http.HandlerFunc) *recorder {
 	req := r.Clone(r.Context())
 	req.Method = http.MethodGet
 	req.Body = http.NoBody
 	req.ContentLength = 0
-
-	if path != "" {
-		u := *r.URL
-		u.Path = path
-		u.RawPath = ""
-		req.URL = &u
-	}
 
 	rec := newRecorder()
 	serve(rec, req)
@@ -71,7 +61,7 @@ func get(r *http.Request, path string, serve http.HandlerFunc) *recorder {
 // its region, so the poll URL names it. Other replies (errors, 202) keep their
 // status. Bodies leave only as JSON.
 func ServePut(w http.ResponseWriter, r *http.Request, serve http.HandlerFunc) {
-	created := get(r, "", serve).status != http.StatusOK
+	created := get(r, serve).status != http.StatusOK
 
 	rec := newRecorder()
 	serve(rec, withBodyRegion(r))

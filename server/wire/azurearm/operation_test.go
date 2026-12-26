@@ -104,7 +104,7 @@ func TestWriteOperationStatusGolden(t *testing.T) {
 		"operation_status": armRecord(), "operation_status_failed": failed, "operation_status_canceled": canceled,
 	} {
 		w := httptest.NewRecorder()
-		azurearm.WriteOperationStatus(w, op)
+		azurearm.WriteOperationStatus(w, op, nil)
 
 		if w.Code != http.StatusOK {
 			t.Errorf("%s: status %d, want 200", name, w.Code)
@@ -121,7 +121,7 @@ func TestOperationStatusErrorWithoutReason(t *testing.T) {
 	op.Err = &opdriver.Error{Code: cerrors.NotFound, Message: "gone"}
 
 	w := httptest.NewRecorder()
-	azurearm.WriteOperationStatus(w, op)
+	azurearm.WriteOperationStatus(w, op, nil)
 
 	var body struct{ Error struct{ Code string } }
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Error.Code != "ResourceNotFound" {

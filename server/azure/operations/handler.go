@@ -51,15 +51,15 @@ func New(ops opdriver.Operations, renderers map[string]azurearm.ResultRenderer) 
 // Matches reports whether the handler serves r.
 func (h *Handler) Matches(r *http.Request) bool { return h.claims(r) }
 
-func (*Handler) claims(r *http.Request) bool { return isPollPath(r.URL.Path) }
+func (*Handler) claims(r *http.Request) bool { return IsPollPath(r.URL.Path) }
 
 // Routes declares the poll paths of every resource provider.
 func (h *Handler) Routes() []server.Route {
 	return []server.Route{{Service: resourcesNamespace, Owns: h.claims}}
 }
 
-// isPollPath reports whether urlPath is the poll URL of an operation.
-func isPollPath(urlPath string) bool {
+// IsPollPath reports whether urlPath is the poll URL of an operation.
+func IsPollPath(urlPath string) bool {
 	segs := strings.Split(strings.Trim(recordName(urlPath), "/"), "/")
 
 	return len(segs) >= minSegments && segs[0] == "subscriptions" && slices.Contains(pollTypes(), segs[len(segs)-2])

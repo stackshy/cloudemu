@@ -27,7 +27,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -148,8 +147,7 @@ func (h *Handler) Matches(r *http.Request) bool {
 }
 
 // claims returns true for ARM URLs targeting Microsoft.Network/virtualNetworks
-// or networkSecurityGroups (and the locations operationStatuses sub-path used
-// by async polling).
+// or another type the handler serves.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {

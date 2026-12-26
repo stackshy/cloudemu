@@ -11,9 +11,12 @@ import (
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
-// operationLocationHeader is the poll URL header of the services that follow
-// the Azure REST guidelines instead of ARM's own.
-const operationLocationHeader = "Operation-Location"
+// The poll URL headers: ARM's own, in ARM's spelling, and the one of the
+// services that follow the Azure REST guidelines instead.
+const (
+	asyncOperationHeader    = "Azure-AsyncOperation"
+	operationLocationHeader = "Operation-Location"
+)
 
 // The terminal states of an ARM operation.
 const (

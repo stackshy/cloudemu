@@ -25,7 +25,6 @@ package virtualmachines
 import (
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -44,8 +43,7 @@ const resourceType = "virtualMachines"
 // the same handler when the backing driver exposes scale-set methods.
 const resourceTypeScaleSets = "virtualMachineScaleSets"
 
-// resourceTypeLocations is the resource type used for async operation
-// status endpoints (Microsoft.Compute/locations/{loc}/operationStatuses/{id}).
+// resourceTypeLocations is the resource type of the per-location listings.
 const resourceTypeLocations = "locations"
 
 // resourceTypeSKUs is the subscription-scoped Microsoft.Compute/skus listing.
@@ -92,7 +90,7 @@ func (h *Handler) Matches(r *http.Request) bool {
 }
 
 // claims returns true for ARM URLs targeting Microsoft.Compute/virtualMachines
-// or our async-operation status endpoints.
+// or another type the handler serves.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {

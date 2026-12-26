@@ -5,24 +5,24 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // putFake answers GET 200 once "exists" is set and replays a fixed PUT reply.
+// A PUT with op set starts an operation, as an intercepted driver call does.
 type putFake struct {
 	exists     bool
 	putStatus  int
 	putBody    string
+	op         bool
 	putHeaders map[string]string
-	parentLoc  string
+	region     string // the region the PUT ran in
 }
 
 func (f *putFake) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
-		if strings.HasSuffix(r.URL.Path, "/vnets/v") && f.parentLoc != "" {
-			WriteJSON(w, http.StatusOK, map[string]string{"location": f.parentLoc})
-			return
-		}
-
 		if !f.exists {
 			WriteError(w, http.StatusNotFound, "ResourceNotFound", "missing")
 			return
@@ -33,80 +33,69 @@ func (f *putFake) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	f.region = scope.RegionOr(r.Context(), "")
+
 	for k, v := range f.putHeaders {
 		w.Header().Set(k, v)
 	}
 
-	if f.putBody == "" {
-		w.WriteHeader(f.putStatus)
-		return
+	if f.op {
+		const url = "/subscriptions/s/providers/Microsoft.Network/locations/westus/operationStatuses/op"
+
+		opdriver.SlotFrom(r.Context()).Fill(opdriver.Operation{Name: strings.ToLower(url), ResultPath: url, Kind: opdriver.KindARM})
 	}
 
 	w.WriteHeader(f.putStatus)
 	_, _ = w.Write([]byte(f.putBody))
 }
 
-func runPut(t *testing.T, path string, f *putFake) *httptest.ResponseRecorder {
-	t.Helper()
+const putPath = "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/vnets/v"
 
-	r := httptest.NewRequest(http.MethodPut, path, strings.NewReader("{}"))
-	rp, ok := ParsePath(r.URL.Path)
-	if !ok {
-		t.Fatalf("bad path %s", path)
-	}
+func runPut(f *putFake, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPut, putPath, strings.NewReader(body))
+	r = r.WithContext(opdriver.WithSlot(r.Context()))
 
 	w := httptest.NewRecorder()
-	ServePut(w, r, rp, PutTarget{Provider: "Microsoft.Network", DefaultLocation: "eastus", OperationID: func() string { return "op" }}, f.serve)
+	ServePut(w, r, f.serve)
 
 	return w
 }
 
-const putPath = "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/vnets/v"
-
 func TestServePutStatusAndHeaders(t *testing.T) {
+	const poll = "/locations/westus/operationStatuses/op"
+
 	cases := []struct {
 		name       string
 		fake       putFake
-		path       string
 		wantStatus int
 		wantOp     string // substring of Azure-AsyncOperation, "" for none
 		wantBody   string
 	}{
-		{"create", putFake{putStatus: http.StatusOK, putBody: `{"location":"West US"}`}, putPath, http.StatusCreated,
-			"/locations/westus/operationStatuses/op", `"location":"West US"`},
-		{"replace", putFake{exists: true, putStatus: http.StatusOK, putBody: `{"location":"northeurope"}`}, putPath, http.StatusOK,
-			"/locations/northeurope/", "northeurope"},
-		{"child takes the parent's region", putFake{putStatus: http.StatusOK, putBody: `{"name":"s"}`, parentLoc: "uksouth"},
-			putPath + "/subnets/s", http.StatusCreated, "/locations/uksouth/", `"name":"s"`},
-		{"no region falls back", putFake{putStatus: http.StatusOK, putBody: `{}`}, putPath + "/subnets/s", http.StatusCreated,
-			"/locations/eastus/", "{}"},
-		{"error passes through", putFake{putStatus: http.StatusBadRequest, putBody: `{"error":{"code":"X"}}`}, putPath,
+		{"create", putFake{putStatus: http.StatusOK, putBody: `{"location":"West US"}`, op: true}, http.StatusCreated,
+			poll, `"location":"West US"`},
+		{"replace", putFake{exists: true, putStatus: http.StatusOK, putBody: `{"name":"v"}`, op: true}, http.StatusOK, poll, `"name":"v"`},
+		{"no operation", putFake{putStatus: http.StatusOK, putBody: `{}`}, http.StatusCreated, "", "{}"},
+		{"error passes through", putFake{putStatus: http.StatusBadRequest, putBody: `{"error":{"code":"X"}}`},
 			http.StatusBadRequest, "", `"code":"X"`},
-		{"accepted keeps its status", putFake{putStatus: http.StatusAccepted}, putPath, http.StatusAccepted, "", ""},
-		{"non-JSON body is not sent", putFake{putStatus: http.StatusOK, putBody: "<script>x</script>"}, putPath,
-			http.StatusCreated, "/operationStatuses/", ""},
-		{"handler header kept", putFake{putStatus: http.StatusOK, putBody: `{}`,
-			putHeaders: map[string]string{"Azure-AsyncOperation": "https://h/own"}}, putPath, http.StatusCreated, "https://h/own", "{}"},
+		{"accepted keeps its status", putFake{putStatus: http.StatusAccepted}, http.StatusAccepted, "", ""},
+		{"non-JSON body is not sent", putFake{putStatus: http.StatusOK, putBody: "<script>x</script>", op: true},
+			http.StatusCreated, poll, ""},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := tc.fake
-			w := runPut(t, tc.path, &f)
+			w := runPut(&tc.fake, "{}")
 
 			if w.Code != tc.wantStatus {
 				t.Fatalf("status %d, want %d", w.Code, tc.wantStatus)
 			}
 
-			op := w.Header().Get(asyncOperationHeader)
-			if v := w.Header()[asyncOperationHeader]; len(v) > 0 { //nolint:staticcheck // ARM's spelling is not canonical
-				op = v[0]
-			}
-			if (tc.wantOp == "") != (op == "") || !strings.Contains(op, tc.wantOp) {
+			op := strings.Join(w.Header()[asyncOperationHeader], "") //nolint:staticcheck // ARM's spelling is not canonical
+			if (tc.wantOp != "") != (op != "") || !strings.Contains(op, tc.wantOp) {
 				t.Fatalf("Azure-AsyncOperation %q, want it to contain %q", op, tc.wantOp)
 			}
 
-			if tc.wantOp != "" && w.Header().Get(retryAfterHeader) != "0" && tc.name != "handler header kept" {
+			if tc.wantOp != "" && w.Header().Get(retryAfterHeader) != "0" {
 				t.Fatalf("Retry-After %q, want 0", w.Header().Get(retryAfterHeader))
 			}
 
@@ -118,5 +107,18 @@ func TestServePutStatusAndHeaders(t *testing.T) {
 				t.Fatalf("content type %q", w.Header().Get(contentTypeHeader))
 			}
 		})
+	}
+}
+
+// TestServePutRegion: the call runs in the region of the body, which its poll
+// URL names.
+func TestServePutRegion(t *testing.T) {
+	for body, want := range map[string]string{`{"location":"West US 2"}`: "westus2", `{}`: "", `not json`: ""} {
+		f := putFake{putStatus: http.StatusOK, putBody: "{}"}
+		runPut(&f, body)
+
+		if f.region != want {
+			t.Errorf("PUT %s ran in %q, want %q", body, f.region, want)
+		}
 	}
 }

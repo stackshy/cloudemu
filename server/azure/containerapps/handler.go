@@ -26,10 +26,6 @@ const (
 	providerName      = "Microsoft.App"
 	typeEnvironments  = "managedEnvironments"
 	typeContainerApps = "containerApps"
-	typeLocations     = "locations"
-
-	subResOperationStatuses = "operationStatuses"
-	defaultLocation         = "eastus" // for the status URL of a resource without a location
 
 	// subResourceRevisions is the sub-resource segment for a container app's
 	// revisions (.../containerApps/{app}/revisions[/{rev}[/{action}]]).

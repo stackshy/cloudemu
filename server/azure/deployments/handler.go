@@ -36,6 +36,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/operations"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -221,8 +222,8 @@ func (h *Handler) Matches(r *http.Request) bool {
 // claims accepts deployments requests at resource-group and subscription
 // scope, but for the polls of their operations, which are not the handler's.
 func (*Handler) claims(r *http.Request) bool {
-	rt, ok := parseRoute(r.URL.Path)
-	return ok && !strings.EqualFold(rt.action, "operationStatuses") && !strings.EqualFold(rt.action, "whatIfOperationResults")
+	_, ok := parseRoute(r.URL.Path)
+	return ok && !operations.IsPollPath(r.URL.Path)
 }
 
 // Routes declares the deployments resource type and the provider-less
