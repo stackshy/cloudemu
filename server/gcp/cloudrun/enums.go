@@ -1,37 +1,18 @@
 package cloudrun
 
-import "encoding/json"
-
+// walkEnums recursively rewrites integer enum values to their canonical names.
 // The Cloud Run v2 GAPIC REST client (cloud.google.com/go/run/apiv2) marshals
 // request bodies with protojson's UseEnumNumbers option, so every enum field
 // (ingress, launchStage, executionEnvironment, vpcAccess.egress, traffic.type,
 // condition.state) arrives on the wire as its integer value rather than its
 // canonical name. Real Cloud Run's protojson-based server accepts both forms;
-// string clients (Terraform's google provider, gcloud) send the names. To match
-// the server for every client, normalizeEnumNumbers rewrites any integer enum
-// value back to its canonical name before the body is decoded, so the driver
-// stores and echoes the same names regardless of which client wrote them.
+// string clients (Terraform's google provider, gcloud) send the names. Rewriting
+// the integers before the body is decoded lets the driver store and echo the
+// same names regardless of which client wrote them.
 //
 // Only fields whose names uniquely identify a Cloud Run enum are rewritten, and
 // only when their value is a JSON number, so genuine numeric fields (ports,
 // task counts, traffic percent, instance counts, generations) are left intact.
-func normalizeEnumNumbers(raw []byte) []byte {
-	var root any
-	if err := json.Unmarshal(raw, &root); err != nil {
-		return raw // let the strict decode surface the parse error
-	}
-
-	walkEnums(root)
-
-	out, err := json.Marshal(root)
-	if err != nil {
-		return raw
-	}
-
-	return out
-}
-
-// walkEnums recursively rewrites integer enum values to their canonical names.
 func walkEnums(v any) {
 	switch t := v.(type) {
 	case map[string]any:

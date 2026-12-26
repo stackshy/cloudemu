@@ -3,6 +3,7 @@ package cloudrun_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -786,4 +787,142 @@ func createTwoRevisions(t *testing.T, svc *run.Service, id string) *run.GoogleCl
 	}
 
 	return rev
+}
+
+// rawCall sends a request the typed SDK cannot build and returns the status and body.
+func rawCall(t *testing.T, method, url, body string) (status int, respBody string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(context.Background(), method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return resp.StatusCode, string(b)
+}
+
+// TestUnknownBodyFieldsRejected pins GCP-136: a body field the API does not
+// define is a 400 that names it and where it sits, and nothing is stored.
+func TestUnknownBodyFieldsRejected(t *testing.T) {
+	svc, url := newRunWithURL(t)
+	ctx := context.Background()
+	base := url + "/v2/" + parent
+
+	if _, err := svc.Projects.Locations.Services.Create(parent, sdkService()).ServiceId("web").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Projects.Locations.Jobs.Create(parent, jobWith(1, 0, "busybox")).JobId("batch").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	op, err := svc.Projects.Locations.Jobs.Run(parent+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var exec run.GoogleCloudRunV2Execution
+	decodeOpResponse(t, op, &exec)
+
+	tests := []struct {
+		name, method, path, body string
+		want                     []string
+	}{
+		{
+			"service create", http.MethodPost, "/services?serviceId=bad",
+			`{"bogusField":1,"template":{"timeoutt":"5s","containers":[{"image":"i"}]}}`,
+			[]string{`Unknown name \"bogusField\" at 'service': Cannot find field.`, `Unknown name \"timeoutt\" at 'service.template'`},
+		},
+		{
+			"service patch", http.MethodPatch, "/services/web",
+			`{"template":{"vpcAccess":{"networkInterfaces":[{"netwrk":"n"}]},"containers":[{"image":"i"}]}}`,
+			[]string{`Unknown name \"netwrk\" at 'service.template.vpc_access.network_interfaces[0]'`},
+		},
+		{
+			"field names are case sensitive", http.MethodPost, "/services?serviceId=bad",
+			`{"Description":"d","template":{"containers":[{"image":"i"}]}}`, []string{`Unknown name \"Description\" at 'service'`},
+		},
+		{
+			"job create", http.MethodPost, "/jobs?jobId=bad",
+			`{"template":{"template":{"containers":[{"image":"i"},{"imag":"x"}]}}}`,
+			[]string{`Unknown name \"imag\" at 'job.template.template.containers[1]'`},
+		},
+		{
+			"job patch", http.MethodPatch, "/jobs/batch",
+			`{"taskCount":2,"template":{"template":{"containers":[{"image":"i"}]}}}`, []string{`Unknown name \"taskCount\" at 'job'`},
+		},
+		{
+			"job run", http.MethodPost, "/jobs/batch:run", `{"override":{},"overrides":{"tasks":2}}`,
+			[]string{`Unknown name \"override\": Cannot find field.`, `Unknown name \"tasks\" at 'overrides'`},
+		},
+		{
+			"execution cancel", http.MethodPost, "/jobs/batch/executions/" + lastSeg(exec.Name) + ":cancel", `{"force":true}`,
+			[]string{`Unknown name \"force\": Cannot find field.`},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, body := rawCall(t, tt.method, base+tt.path, tt.body)
+			if code != http.StatusBadRequest || !strings.Contains(body, `"status":"INVALID_ARGUMENT"`) {
+				t.Fatalf("got %d %s, want 400 INVALID_ARGUMENT", code, body)
+			}
+
+			for _, want := range tt.want {
+				if !strings.Contains(body, want) {
+					t.Errorf("body %s does not contain %s", body, want)
+				}
+			}
+		})
+	}
+
+	for _, missing := range []string{"/services/bad", "/jobs/bad"} {
+		if code, body := rawCall(t, http.MethodGet, base+missing, ""); code != http.StatusNotFound {
+			t.Errorf("GET %s after a rejected create = %d %s, want 404", missing, code, body)
+		}
+	}
+}
+
+// TestKnownBodyFieldsAccepted keeps the unknown field check from rejecting what
+// Google accepts: fields the emulator does not store, the proto (snake case)
+// spelling of a name, map keys, and the resource name that the GAPIC client
+// repeats in a custom method's body.
+func TestKnownBodyFieldsAccepted(t *testing.T) {
+	svc, url := newRunWithURL(t)
+	base := url + "/v2/" + parent
+
+	code, body := rawCall(t, http.MethodPost, base+"/services?serviceId=ok", `{"iapEnabled":false,"labels":{"any-key":"v"},
+		"template":{"service_account":"sa@p.iam.gserviceaccount.com","volumes":[{"name":"v","emptyDir":{"medium":"MEMORY"}}],
+		"containers":[{"image":"i","startup_probe":{"tcpSocket":{"port":8080}},"volumeMounts":[{"name":"v","mountPath":"/v"}],
+		"resources":{"limits":{"cpu":"1"}}}]}}`)
+	if code != http.StatusOK {
+		t.Fatalf("create = %d %s", code, body)
+	}
+
+	got, err := svc.Projects.Locations.Services.Get(parent + "/services/ok").Context(context.Background()).Do()
+	if err != nil || got.Template.ServiceAccount != "sa@p.iam.gserviceaccount.com" {
+		t.Fatalf("service = %+v err=%v, want the snake case service_account stored", got, err)
+	}
+
+	if code, body = rawCall(t, http.MethodPost, base+"/jobs?jobId=ok",
+		`{"template":{"task_count":3,"template":{"containers":[{"image":"i"}]}}}`); code != http.StatusOK {
+		t.Fatalf("job create = %d %s", code, body)
+	}
+
+	if code, body = rawCall(t, http.MethodPost, base+"/jobs/ok:run",
+		`{"name":"`+parent+`/jobs/ok","overrides":{"containerOverrides":[{"clearArgs":true}]}}`); code != http.StatusOK ||
+		!strings.Contains(body, `"taskCount":3`) {
+		t.Fatalf("run = %d %s, want 200 with 3 tasks", code, body)
+	}
 }

@@ -170,7 +170,7 @@ func (h *Handler) serveRevisionItem(w http.ResponseWriter, r *http.Request, p *c
 
 func (h *Handler) createService(w http.ResponseWriter, r *http.Request, p *crPath) {
 	var body serviceResource
-	if !decodeJSON(w, r, &body) {
+	if !decodeJSON(w, r, msgService, &body) {
 		return
 	}
 
@@ -200,7 +200,7 @@ func (h *Handler) createService(w http.ResponseWriter, r *http.Request, p *crPat
 
 func (h *Handler) updateService(w http.ResponseWriter, r *http.Request, p *crPath) {
 	var body serviceResource
-	if !decodeJSON(w, r, &body) {
+	if !decodeJSON(w, r, msgService, &body) {
 		return
 	}
 

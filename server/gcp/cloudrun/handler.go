@@ -233,7 +233,7 @@ func (h *Handler) serveJobCollection(w http.ResponseWriter, r *http.Request, p *
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request, p *crPath) {
 	var body jobResource
-	if !decodeJSON(w, r, &body) {
+	if !decodeJSON(w, r, msgJob, &body) {
 		return
 	}
 
@@ -263,7 +263,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p *crPath) {
 
 func (h *Handler) updateJob(w http.ResponseWriter, r *http.Request, p *crPath) {
 	var body jobResource
-	if !decodeJSON(w, r, &body) {
+	if !decodeJSON(w, r, msgJob, &body) {
 		return
 	}
 
@@ -342,7 +342,7 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request, p *crPath) {
 	}
 
 	var body runRequest
-	if !decodeOptionalJSON(w, r, &body) {
+	if !decodeOptionalJSON(w, r, msgRunJob, &body) {
 		return
 	}
 
@@ -399,7 +399,7 @@ func (h *Handler) serveExecutionAction(w http.ResponseWriter, r *http.Request, p
 		ValidateOnly bool   `json:"validateOnly"`
 	}
 
-	if !decodeOptionalJSON(w, r, &body) {
+	if !decodeOptionalJSON(w, r, msgCancelExecution, &body) {
 		return
 	}
 
@@ -753,44 +753,38 @@ func asResponse(v any, typeURL string) map[string]any {
 	return out
 }
 
-func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+// decodeJSON reads the request body, which holds the API message msg, into v.
+func decodeJSON(w http.ResponseWriter, r *http.Request, msg string, v any) bool {
+	raw, ok := readBody(w, r)
 
-	raw, err := io.ReadAll(r.Body)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
-		return false
-	}
-
-	// The GAPIC v2 REST client sends enum fields as integers (protojson
-	// UseEnumNumbers); rewrite them to their canonical names so the body decodes
-	// the same way a string-based client's (Terraform, gcloud) does.
-	raw = normalizeEnumNumbers(raw)
-
-	if err := json.Unmarshal(raw, v); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
-		return false
-	}
-
-	return true
+	return ok && decodeBody(w, raw, msg, v)
 }
 
 // decodeOptionalJSON is decodeJSON for a request whose body may be empty.
-func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	if r.ContentLength == 0 {
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, msg string, v any) bool {
+	raw, ok := readBody(w, r)
+	if ok && strings.TrimSpace(string(raw)) == "" {
 		return true
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	return ok && decodeBody(w, raw, msg, v)
+}
 
-	raw, err := io.ReadAll(r.Body)
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
-		return false
+		return nil, false
 	}
 
-	if strings.TrimSpace(string(raw)) == "" {
-		return true
+	return raw, true
+}
+
+func decodeBody(w http.ResponseWriter, raw []byte, msg string, v any) bool {
+	raw, err := normalizeBody(raw, msg)
+	if err != nil {
+		writeErr(w, err)
+		return false
 	}
 
 	if err := json.Unmarshal(raw, v); err != nil {
