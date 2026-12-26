@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -70,9 +71,12 @@ func (a *API) AllocateAddress(ctx context.Context, cfg driver.ElasticIPConfig) (
 		return a.Mock.AllocateAddress(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AllocateAddress", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AllocateAddress", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.ElasticIP, error) { return a.Mock.AllocateAddress(ctx, cfg) })
+		func(ctx context.Context) (*driver.ElasticIP, error) { return a.Mock.AllocateAddress(ctx, cfg) },
+		func(ctx context.Context, out *driver.ElasticIP) (opdriver.Start, bool) {
+			return a.Mock.allocateAddressOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) AssociateAddress(ctx context.Context, allocationID string, in driver.AssociateAddressInput) (string, error) {
@@ -146,9 +150,12 @@ func (a *API) CreateNATGateway(ctx context.Context, cfg driver.NATGatewayConfig)
 		return a.Mock.CreateNATGateway(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateNATGateway", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateNATGateway", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.NATGateway, error) { return a.Mock.CreateNATGateway(ctx, cfg) })
+		func(ctx context.Context) (*driver.NATGateway, error) { return a.Mock.CreateNATGateway(ctx, cfg) },
+		func(ctx context.Context, out *driver.NATGateway) (opdriver.Start, bool) {
+			return a.Mock.createNATGatewayOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) CreateNetworkACL(ctx context.Context, vpcID string, tags map[string]string) (*driver.NetworkACL, error) {
@@ -168,10 +175,13 @@ func (a *API) CreateOrUpdateNetworkInterface(ctx context.Context, resourceGroup 
 		return a.Mock.CreateOrUpdateNetworkInterface(ctx, resourceGroup, name, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateOrUpdateNetworkInterface", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateOrUpdateNetworkInterface", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name, "cfg": cfg} },
 		func(ctx context.Context) (*driver.AzureNIC, error) {
 			return a.Mock.CreateOrUpdateNetworkInterface(ctx, resourceGroup, name, cfg)
+		},
+		func(ctx context.Context, out *driver.AzureNIC) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateNetworkInterfaceOperation(ctx, resourceGroup, name, cfg, out)
 		})
 }
 
@@ -206,9 +216,12 @@ func (a *API) CreateRouteTable(ctx context.Context, cfg driver.RouteTableConfig)
 		return a.Mock.CreateRouteTable(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateRouteTable", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateRouteTable", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.RouteTable, error) { return a.Mock.CreateRouteTable(ctx, cfg) })
+		func(ctx context.Context) (*driver.RouteTable, error) { return a.Mock.CreateRouteTable(ctx, cfg) },
+		func(ctx context.Context, out *driver.RouteTable) (opdriver.Start, bool) {
+			return a.Mock.createRouteTableOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) CreateSecurityGroup(ctx context.Context, cfg driver.SecurityGroupConfig) (*driver.SecurityGroupInfo, error) {
@@ -216,10 +229,13 @@ func (a *API) CreateSecurityGroup(ctx context.Context, cfg driver.SecurityGroupC
 		return a.Mock.CreateSecurityGroup(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateSecurityGroup", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateSecurityGroup", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
 		func(ctx context.Context) (*driver.SecurityGroupInfo, error) {
 			return a.Mock.CreateSecurityGroup(ctx, cfg)
+		},
+		func(ctx context.Context, out *driver.SecurityGroupInfo) (opdriver.Start, bool) {
+			return a.Mock.createSecurityGroupOperation(ctx, cfg, out)
 		})
 }
 
@@ -228,9 +244,12 @@ func (a *API) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*drive
 		return a.Mock.CreateSubnet(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateSubnet", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateSubnet", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.SubnetInfo, error) { return a.Mock.CreateSubnet(ctx, cfg) })
+		func(ctx context.Context) (*driver.SubnetInfo, error) { return a.Mock.CreateSubnet(ctx, cfg) },
+		func(ctx context.Context, out *driver.SubnetInfo) (opdriver.Start, bool) {
+			return a.Mock.createSubnetOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPCInfo, error) {
@@ -238,9 +257,12 @@ func (a *API) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPCI
 		return a.Mock.CreateVPC(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateVPC", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateVPC", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.VPCInfo, error) { return a.Mock.CreateVPC(ctx, cfg) })
+		func(ctx context.Context) (*driver.VPCInfo, error) { return a.Mock.CreateVPC(ctx, cfg) },
+		func(ctx context.Context, out *driver.VPCInfo) (opdriver.Start, bool) {
+			return a.Mock.createVPCOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) CreateVPCEndpoint(ctx context.Context, cfg driver.VPCEndpointConfig) (*driver.VPCEndpoint, error) {
@@ -258,10 +280,13 @@ func (a *API) DeleteAzureApplicationSecurityGroup(ctx context.Context, resourceG
 		return a.Mock.DeleteAzureApplicationSecurityGroup(ctx, resourceGroup, name)
 	}
 
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureApplicationSecurityGroup"},
+	return intercept.Call1NOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureApplicationSecurityGroup", OpKind: "arm"},
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
 		func(ctx context.Context) bool {
 			return a.Mock.DeleteAzureApplicationSecurityGroup(ctx, resourceGroup, name)
+		},
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteAzureApplicationSecurityGroupOperation(ctx, resourceGroup, name, out)
 		})
 }
 
@@ -270,9 +295,12 @@ func (a *API) DeleteAzureLocalNetworkGateway(ctx context.Context, resourceGroup 
 		return a.Mock.DeleteAzureLocalNetworkGateway(ctx, resourceGroup, name)
 	}
 
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureLocalNetworkGateway"},
+	return intercept.Call1NOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureLocalNetworkGateway", OpKind: "arm"},
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
-		func(ctx context.Context) bool { return a.Mock.DeleteAzureLocalNetworkGateway(ctx, resourceGroup, name) })
+		func(ctx context.Context) bool { return a.Mock.DeleteAzureLocalNetworkGateway(ctx, resourceGroup, name) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteAzureLocalNetworkGatewayOperation(ctx, resourceGroup, name, out)
+		})
 }
 
 func (a *API) DeleteAzureNSGMetadata(ctx context.Context, id string) {
@@ -292,9 +320,12 @@ func (a *API) DeleteAzureNSGRule(ctx context.Context, id string, ruleName string
 		return a.Mock.DeleteAzureNSGRule(ctx, id, ruleName)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureNSGRule", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureNSGRule", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"id": id, "ruleName": ruleName} },
-		func(ctx context.Context) error { return a.Mock.DeleteAzureNSGRule(ctx, id, ruleName) })
+		func(ctx context.Context) error { return a.Mock.DeleteAzureNSGRule(ctx, id, ruleName) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteAzureNSGRuleOperation(ctx, id, ruleName)
+		})
 }
 
 func (a *API) DeleteAzureNetworkResource(ctx context.Context, resourceType string, resourceGroup string, name string) error {
@@ -302,12 +333,15 @@ func (a *API) DeleteAzureNetworkResource(ctx context.Context, resourceType strin
 		return a.Mock.DeleteAzureNetworkResource(ctx, resourceType, resourceGroup, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureNetworkResource", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureNetworkResource", CanFail: true, OpKind: "arm"},
 		func() map[string]any {
 			return map[string]any{"resourceType": resourceType, "resourceGroup": resourceGroup, "name": name}
 		},
 		func(ctx context.Context) error {
 			return a.Mock.DeleteAzureNetworkResource(ctx, resourceType, resourceGroup, name)
+		},
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteAzureNetworkResourceOperation(ctx, resourceType, resourceGroup, name)
 		})
 }
 
@@ -316,12 +350,15 @@ func (a *API) DeleteAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup 
 		return a.Mock.DeleteAzurePrivateDNSZoneGroup(ctx, resourceGroup, endpoint, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzurePrivateDNSZoneGroup", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzurePrivateDNSZoneGroup", CanFail: true, OpKind: "arm"},
 		func() map[string]any {
 			return map[string]any{"resourceGroup": resourceGroup, "endpoint": endpoint, "name": name}
 		},
 		func(ctx context.Context) error {
 			return a.Mock.DeleteAzurePrivateDNSZoneGroup(ctx, resourceGroup, endpoint, name)
+		},
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteAzurePrivateDNSZoneGroupOperation(ctx, resourceGroup, endpoint, name)
 		})
 }
 
@@ -330,9 +367,12 @@ func (a *API) DeleteAzurePrivateEndpoint(ctx context.Context, resourceGroup stri
 		return a.Mock.DeleteAzurePrivateEndpoint(ctx, resourceGroup, name)
 	}
 
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzurePrivateEndpoint"},
+	return intercept.Call1NOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzurePrivateEndpoint", OpKind: "arm"},
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
-		func(ctx context.Context) bool { return a.Mock.DeleteAzurePrivateEndpoint(ctx, resourceGroup, name) })
+		func(ctx context.Context) bool { return a.Mock.DeleteAzurePrivateEndpoint(ctx, resourceGroup, name) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteAzurePrivateEndpointOperation(ctx, resourceGroup, name, out)
+		})
 }
 
 func (a *API) DeleteAzurePrivateLinkService(ctx context.Context, resourceGroup string, name string) bool {
@@ -340,9 +380,12 @@ func (a *API) DeleteAzurePrivateLinkService(ctx context.Context, resourceGroup s
 		return a.Mock.DeleteAzurePrivateLinkService(ctx, resourceGroup, name)
 	}
 
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzurePrivateLinkService"},
+	return intercept.Call1NOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzurePrivateLinkService", OpKind: "arm"},
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
-		func(ctx context.Context) bool { return a.Mock.DeleteAzurePrivateLinkService(ctx, resourceGroup, name) })
+		func(ctx context.Context) bool { return a.Mock.DeleteAzurePrivateLinkService(ctx, resourceGroup, name) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteAzurePrivateLinkServiceOperation(ctx, resourceGroup, name, out)
+		})
 }
 
 func (a *API) DeleteAzurePublicIPPrefix(ctx context.Context, resourceGroup string, name string) bool {
@@ -350,9 +393,12 @@ func (a *API) DeleteAzurePublicIPPrefix(ctx context.Context, resourceGroup strin
 		return a.Mock.DeleteAzurePublicIPPrefix(ctx, resourceGroup, name)
 	}
 
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzurePublicIPPrefix"},
+	return intercept.Call1NOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzurePublicIPPrefix", OpKind: "arm"},
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
-		func(ctx context.Context) bool { return a.Mock.DeleteAzurePublicIPPrefix(ctx, resourceGroup, name) })
+		func(ctx context.Context) bool { return a.Mock.DeleteAzurePublicIPPrefix(ctx, resourceGroup, name) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteAzurePublicIPPrefixOperation(ctx, resourceGroup, name, out)
+		})
 }
 
 func (a *API) DeleteAzureRoute(ctx context.Context, id string, routeName string) error {
@@ -360,9 +406,12 @@ func (a *API) DeleteAzureRoute(ctx context.Context, id string, routeName string)
 		return a.Mock.DeleteAzureRoute(ctx, id, routeName)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureRoute", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureRoute", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"id": id, "routeName": routeName} },
-		func(ctx context.Context) error { return a.Mock.DeleteAzureRoute(ctx, id, routeName) })
+		func(ctx context.Context) error { return a.Mock.DeleteAzureRoute(ctx, id, routeName) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteAzureRouteOperation(ctx, id, routeName)
+		})
 }
 
 func (a *API) DeleteAzureRouteTableMetadata(ctx context.Context, id string) {
@@ -394,9 +443,12 @@ func (a *API) DeleteAzureVNetPeering(ctx context.Context, vnetID string, peering
 		return a.Mock.DeleteAzureVNetPeering(ctx, vnetID, peeringName)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureVNetPeering", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureVNetPeering", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"vnetID": vnetID, "peeringName": peeringName} },
-		func(ctx context.Context) error { return a.Mock.DeleteAzureVNetPeering(ctx, vnetID, peeringName) })
+		func(ctx context.Context) error { return a.Mock.DeleteAzureVNetPeering(ctx, vnetID, peeringName) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteAzureVNetPeeringOperation(ctx, vnetID, peeringName)
+		})
 }
 
 func (a *API) DeleteAzureVirtualNetworkGateway(ctx context.Context, resourceGroup string, name string) bool {
@@ -404,10 +456,13 @@ func (a *API) DeleteAzureVirtualNetworkGateway(ctx context.Context, resourceGrou
 		return a.Mock.DeleteAzureVirtualNetworkGateway(ctx, resourceGroup, name)
 	}
 
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureVirtualNetworkGateway"},
+	return intercept.Call1NOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureVirtualNetworkGateway", OpKind: "arm"},
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
 		func(ctx context.Context) bool {
 			return a.Mock.DeleteAzureVirtualNetworkGateway(ctx, resourceGroup, name)
+		},
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteAzureVirtualNetworkGatewayOperation(ctx, resourceGroup, name, out)
 		})
 }
 
@@ -416,10 +471,13 @@ func (a *API) DeleteAzureVirtualNetworkGatewayConnection(ctx context.Context, re
 		return a.Mock.DeleteAzureVirtualNetworkGatewayConnection(ctx, resourceGroup, name)
 	}
 
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureVirtualNetworkGatewayConnection"},
+	return intercept.Call1NOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteAzureVirtualNetworkGatewayConnection", OpKind: "arm"},
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
 		func(ctx context.Context) bool {
 			return a.Mock.DeleteAzureVirtualNetworkGatewayConnection(ctx, resourceGroup, name)
+		},
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteAzureVirtualNetworkGatewayConnectionOperation(ctx, resourceGroup, name, out)
 		})
 }
 
@@ -448,9 +506,10 @@ func (a *API) DeleteNATGateway(ctx context.Context, id string) error {
 		return a.Mock.DeleteNATGateway(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteNATGateway", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteNATGateway", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteNATGateway(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteNATGateway(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteNATGatewayOperation(ctx, id) })
 }
 
 func (a *API) DeleteNetworkACL(ctx context.Context, id string) error {
@@ -468,9 +527,12 @@ func (a *API) DeleteNetworkInterface(ctx context.Context, resourceGroup string, 
 		return a.Mock.DeleteNetworkInterface(ctx, resourceGroup, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteNetworkInterface", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteNetworkInterface", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
-		func(ctx context.Context) error { return a.Mock.DeleteNetworkInterface(ctx, resourceGroup, name) })
+		func(ctx context.Context) error { return a.Mock.DeleteNetworkInterface(ctx, resourceGroup, name) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteNetworkInterfaceOperation(ctx, resourceGroup, name)
+		})
 }
 
 func (a *API) DeletePeeringConnection(ctx context.Context, peeringID string) error {
@@ -500,9 +562,10 @@ func (a *API) DeleteRouteTable(ctx context.Context, id string) error {
 		return a.Mock.DeleteRouteTable(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteRouteTable", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteRouteTable", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteRouteTable(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteRouteTable(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteRouteTableOperation(ctx, id) })
 }
 
 func (a *API) DeleteSecurityGroup(ctx context.Context, id string) error {
@@ -510,9 +573,10 @@ func (a *API) DeleteSecurityGroup(ctx context.Context, id string) error {
 		return a.Mock.DeleteSecurityGroup(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteSecurityGroup", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteSecurityGroup", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteSecurityGroup(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteSecurityGroup(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteSecurityGroupOperation(ctx, id) })
 }
 
 func (a *API) DeleteSubnet(ctx context.Context, id string) error {
@@ -520,9 +584,10 @@ func (a *API) DeleteSubnet(ctx context.Context, id string) error {
 		return a.Mock.DeleteSubnet(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteSubnet", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteSubnet", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteSubnet(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteSubnet(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteSubnetOperation(ctx, id) })
 }
 
 func (a *API) DeleteVPC(ctx context.Context, id string) error {
@@ -530,9 +595,10 @@ func (a *API) DeleteVPC(ctx context.Context, id string) error {
 		return a.Mock.DeleteVPC(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteVPC", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteVPC", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteVPC(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteVPC(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteVPCOperation(ctx, id) })
 }
 
 func (a *API) DeleteVPCEndpoint(ctx context.Context, id string) error {
@@ -1032,10 +1098,13 @@ func (a *API) PutAzureApplicationSecurityGroup(ctx context.Context, asg driver.A
 		return a.Mock.PutAzureApplicationSecurityGroup(ctx, asg)
 	}
 
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureApplicationSecurityGroup"},
+	return intercept.Call1NOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureApplicationSecurityGroup", OpKind: "arm"},
 		func() map[string]any { return map[string]any{"asg": asg} },
 		func(ctx context.Context) driver.AzureApplicationSecurityGroup {
 			return a.Mock.PutAzureApplicationSecurityGroup(ctx, asg)
+		},
+		func(ctx context.Context, out driver.AzureApplicationSecurityGroup) (opdriver.Start, bool) {
+			return a.Mock.putAzureApplicationSecurityGroupOperation(ctx, asg, out)
 		})
 }
 
@@ -1044,10 +1113,13 @@ func (a *API) PutAzureLocalNetworkGateway(ctx context.Context, gw driver.AzureLo
 		return a.Mock.PutAzureLocalNetworkGateway(ctx, gw)
 	}
 
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureLocalNetworkGateway"},
+	return intercept.Call1NOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureLocalNetworkGateway", OpKind: "arm"},
 		func() map[string]any { return map[string]any{"gw": gw} },
 		func(ctx context.Context) driver.AzureLocalNetworkGateway {
 			return a.Mock.PutAzureLocalNetworkGateway(ctx, gw)
+		},
+		func(ctx context.Context, out driver.AzureLocalNetworkGateway) (opdriver.Start, bool) {
+			return a.Mock.putAzureLocalNetworkGatewayOperation(ctx, gw, out)
 		})
 }
 
@@ -1056,9 +1128,12 @@ func (a *API) PutAzureNSGMetadata(ctx context.Context, id string, meta driver.Az
 		return a.Mock.PutAzureNSGMetadata(ctx, id, meta)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureNSGMetadata", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureNSGMetadata", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"id": id, "meta": meta} },
-		func(ctx context.Context) error { return a.Mock.PutAzureNSGMetadata(ctx, id, meta) })
+		func(ctx context.Context) error { return a.Mock.PutAzureNSGMetadata(ctx, id, meta) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.putAzureNSGMetadataOperation(ctx, id, meta)
+		})
 }
 
 func (a *API) PutAzureNetworkResource(ctx context.Context, res driver.AzureNetworkResource) (driver.AzureNetworkResource, bool, error) {
@@ -1066,10 +1141,13 @@ func (a *API) PutAzureNetworkResource(ctx context.Context, res driver.AzureNetwo
 		return a.Mock.PutAzureNetworkResource(ctx, res)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureNetworkResource", CanFail: true},
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureNetworkResource", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"res": res} },
 		func(ctx context.Context) (driver.AzureNetworkResource, bool, error) {
 			return a.Mock.PutAzureNetworkResource(ctx, res)
+		},
+		func(ctx context.Context, out driver.AzureNetworkResource, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.putAzureNetworkResourceOperation(ctx, res, out, out2)
 		})
 }
 
@@ -1078,12 +1156,15 @@ func (a *API) PutAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup str
 		return a.Mock.PutAzurePrivateDNSZoneGroup(ctx, resourceGroup, endpoint, group)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzurePrivateDNSZoneGroup", CanFail: true},
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzurePrivateDNSZoneGroup", CanFail: true, OpKind: "arm"},
 		func() map[string]any {
 			return map[string]any{"resourceGroup": resourceGroup, "endpoint": endpoint, "group": group}
 		},
 		func(ctx context.Context) (driver.AzurePrivateDNSZoneGroup, bool, error) {
 			return a.Mock.PutAzurePrivateDNSZoneGroup(ctx, resourceGroup, endpoint, group)
+		},
+		func(ctx context.Context, out driver.AzurePrivateDNSZoneGroup, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.putAzurePrivateDNSZoneGroupOperation(ctx, resourceGroup, endpoint, group, out, out2)
 		})
 }
 
@@ -1092,9 +1173,12 @@ func (a *API) PutAzurePrivateEndpoint(ctx context.Context, pe driver.AzurePrivat
 		return a.Mock.PutAzurePrivateEndpoint(ctx, pe)
 	}
 
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzurePrivateEndpoint"},
+	return intercept.Call1NOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzurePrivateEndpoint", OpKind: "arm"},
 		func() map[string]any { return map[string]any{"pe": pe} },
-		func(ctx context.Context) driver.AzurePrivateEndpoint { return a.Mock.PutAzurePrivateEndpoint(ctx, pe) })
+		func(ctx context.Context) driver.AzurePrivateEndpoint { return a.Mock.PutAzurePrivateEndpoint(ctx, pe) },
+		func(ctx context.Context, out driver.AzurePrivateEndpoint) (opdriver.Start, bool) {
+			return a.Mock.putAzurePrivateEndpointOperation(ctx, pe, out)
+		})
 }
 
 func (a *API) PutAzurePrivateLinkService(ctx context.Context, pls driver.AzurePrivateLinkService) driver.AzurePrivateLinkService {
@@ -1102,10 +1186,13 @@ func (a *API) PutAzurePrivateLinkService(ctx context.Context, pls driver.AzurePr
 		return a.Mock.PutAzurePrivateLinkService(ctx, pls)
 	}
 
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzurePrivateLinkService"},
+	return intercept.Call1NOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzurePrivateLinkService", OpKind: "arm"},
 		func() map[string]any { return map[string]any{"pls": pls} },
 		func(ctx context.Context) driver.AzurePrivateLinkService {
 			return a.Mock.PutAzurePrivateLinkService(ctx, pls)
+		},
+		func(ctx context.Context, out driver.AzurePrivateLinkService) (opdriver.Start, bool) {
+			return a.Mock.putAzurePrivateLinkServiceOperation(ctx, pls, out)
 		})
 }
 
@@ -1114,10 +1201,13 @@ func (a *API) PutAzurePublicIPPrefix(ctx context.Context, prefix driver.AzurePub
 		return a.Mock.PutAzurePublicIPPrefix(ctx, prefix)
 	}
 
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzurePublicIPPrefix"},
+	return intercept.Call1NOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzurePublicIPPrefix", OpKind: "arm"},
 		func() map[string]any { return map[string]any{"prefix": prefix} },
 		func(ctx context.Context) driver.AzurePublicIPPrefix {
 			return a.Mock.PutAzurePublicIPPrefix(ctx, prefix)
+		},
+		func(ctx context.Context, out driver.AzurePublicIPPrefix) (opdriver.Start, bool) {
+			return a.Mock.putAzurePublicIPPrefixOperation(ctx, prefix, out)
 		})
 }
 
@@ -1126,9 +1216,12 @@ func (a *API) PutAzureRouteTableMetadata(ctx context.Context, id string, meta dr
 		return a.Mock.PutAzureRouteTableMetadata(ctx, id, meta)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureRouteTableMetadata", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureRouteTableMetadata", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"id": id, "meta": meta} },
-		func(ctx context.Context) error { return a.Mock.PutAzureRouteTableMetadata(ctx, id, meta) })
+		func(ctx context.Context) error { return a.Mock.PutAzureRouteTableMetadata(ctx, id, meta) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.putAzureRouteTableMetadataOperation(ctx, id, meta)
+		})
 }
 
 func (a *API) PutAzureVNetMetadata(ctx context.Context, id string, meta driver.AzureVNetMetadata) error {
@@ -1136,9 +1229,12 @@ func (a *API) PutAzureVNetMetadata(ctx context.Context, id string, meta driver.A
 		return a.Mock.PutAzureVNetMetadata(ctx, id, meta)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureVNetMetadata", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureVNetMetadata", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"id": id, "meta": meta} },
-		func(ctx context.Context) error { return a.Mock.PutAzureVNetMetadata(ctx, id, meta) })
+		func(ctx context.Context) error { return a.Mock.PutAzureVNetMetadata(ctx, id, meta) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.putAzureVNetMetadataOperation(ctx, id, meta)
+		})
 }
 
 func (a *API) PutAzureVirtualNetworkGateway(ctx context.Context, gw driver.AzureVirtualNetworkGateway) driver.AzureVirtualNetworkGateway {
@@ -1146,10 +1242,13 @@ func (a *API) PutAzureVirtualNetworkGateway(ctx context.Context, gw driver.Azure
 		return a.Mock.PutAzureVirtualNetworkGateway(ctx, gw)
 	}
 
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureVirtualNetworkGateway"},
+	return intercept.Call1NOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureVirtualNetworkGateway", OpKind: "arm"},
 		func() map[string]any { return map[string]any{"gw": gw} },
 		func(ctx context.Context) driver.AzureVirtualNetworkGateway {
 			return a.Mock.PutAzureVirtualNetworkGateway(ctx, gw)
+		},
+		func(ctx context.Context, out driver.AzureVirtualNetworkGateway) (opdriver.Start, bool) {
+			return a.Mock.putAzureVirtualNetworkGatewayOperation(ctx, gw, out)
 		})
 }
 
@@ -1158,10 +1257,13 @@ func (a *API) PutAzureVirtualNetworkGatewayConnection(ctx context.Context, conn 
 		return a.Mock.PutAzureVirtualNetworkGatewayConnection(ctx, conn)
 	}
 
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureVirtualNetworkGatewayConnection"},
+	return intercept.Call1NOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutAzureVirtualNetworkGatewayConnection", OpKind: "arm"},
 		func() map[string]any { return map[string]any{"conn": conn} },
 		func(ctx context.Context) driver.AzureVirtualNetworkGatewayConnection {
 			return a.Mock.PutAzureVirtualNetworkGatewayConnection(ctx, conn)
+		},
+		func(ctx context.Context, out driver.AzureVirtualNetworkGatewayConnection) (opdriver.Start, bool) {
+			return a.Mock.putAzureVirtualNetworkGatewayConnectionOperation(ctx, conn, out)
 		})
 }
 
@@ -1180,9 +1282,12 @@ func (a *API) ReleaseAddress(ctx context.Context, allocationID string) error {
 		return a.Mock.ReleaseAddress(ctx, allocationID)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ReleaseAddress", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ReleaseAddress", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"allocationID": allocationID} },
-		func(ctx context.Context) error { return a.Mock.ReleaseAddress(ctx, allocationID) })
+		func(ctx context.Context) error { return a.Mock.ReleaseAddress(ctx, allocationID) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.releaseAddressOperation(ctx, allocationID)
+		})
 }
 
 func (a *API) RemoveEgressRule(ctx context.Context, groupID string, rule driver.SecurityRule) error {
@@ -1330,9 +1435,12 @@ func (a *API) UpdateAzureNATGateway(ctx context.Context, id string, cfg driver.N
 		return a.Mock.UpdateAzureNATGateway(ctx, id, cfg)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateAzureNATGateway", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateAzureNATGateway", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"id": id, "cfg": cfg} },
-		func(ctx context.Context) error { return a.Mock.UpdateAzureNATGateway(ctx, id, cfg) })
+		func(ctx context.Context) error { return a.Mock.UpdateAzureNATGateway(ctx, id, cfg) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.updateAzureNATGatewayOperation(ctx, id, cfg)
+		})
 }
 
 func (a *API) UpdateAzurePublicIP(ctx context.Context, allocationID string, cfg driver.ElasticIPConfig) error {
@@ -1340,9 +1448,12 @@ func (a *API) UpdateAzurePublicIP(ctx context.Context, allocationID string, cfg 
 		return a.Mock.UpdateAzurePublicIP(ctx, allocationID, cfg)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateAzurePublicIP", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateAzurePublicIP", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"allocationID": allocationID, "cfg": cfg} },
-		func(ctx context.Context) error { return a.Mock.UpdateAzurePublicIP(ctx, allocationID, cfg) })
+		func(ctx context.Context) error { return a.Mock.UpdateAzurePublicIP(ctx, allocationID, cfg) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.updateAzurePublicIPOperation(ctx, allocationID, cfg)
+		})
 }
 
 func (a *API) UpdateSecurityGroupTags(ctx context.Context, id string, tags map[string]string) error {
@@ -1360,9 +1471,12 @@ func (a *API) UpdateSubnetCIDR(ctx context.Context, id string, cidr string) erro
 		return a.Mock.UpdateSubnetCIDR(ctx, id, cidr)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateSubnetCIDR", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateSubnetCIDR", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"id": id, "cidr": cidr} },
-		func(ctx context.Context) error { return a.Mock.UpdateSubnetCIDR(ctx, id, cidr) })
+		func(ctx context.Context) error { return a.Mock.UpdateSubnetCIDR(ctx, id, cidr) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.updateSubnetCIDROperation(ctx, id, cidr)
+		})
 }
 
 func (a *API) UpdateSubnetTags(ctx context.Context, id string, tags map[string]string) error {
@@ -1390,10 +1504,13 @@ func (a *API) UpsertAzureNSGRule(ctx context.Context, id string, rule driver.Azu
 		return a.Mock.UpsertAzureNSGRule(ctx, id, rule)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpsertAzureNSGRule", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpsertAzureNSGRule", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"id": id, "rule": rule} },
 		func(ctx context.Context) (driver.AzureNSGMetadata, error) {
 			return a.Mock.UpsertAzureNSGRule(ctx, id, rule)
+		},
+		func(ctx context.Context, out driver.AzureNSGMetadata) (opdriver.Start, bool) {
+			return a.Mock.upsertAzureNSGRuleOperation(ctx, id, rule, out)
 		})
 }
 
@@ -1402,10 +1519,13 @@ func (a *API) UpsertAzureRoute(ctx context.Context, id string, route driver.Azur
 		return a.Mock.UpsertAzureRoute(ctx, id, route)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpsertAzureRoute", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpsertAzureRoute", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"id": id, "route": route} },
 		func(ctx context.Context) (driver.AzureRouteTableMetadata, error) {
 			return a.Mock.UpsertAzureRoute(ctx, id, route)
+		},
+		func(ctx context.Context, out driver.AzureRouteTableMetadata) (opdriver.Start, bool) {
+			return a.Mock.upsertAzureRouteOperation(ctx, id, route, out)
 		})
 }
 
@@ -1414,9 +1534,12 @@ func (a *API) UpsertAzureVNetPeering(ctx context.Context, vnetID string, peering
 		return a.Mock.UpsertAzureVNetPeering(ctx, vnetID, peering)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpsertAzureVNetPeering", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpsertAzureVNetPeering", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"vnetID": vnetID, "peering": peering} },
 		func(ctx context.Context) (driver.AzureVNetPeering, error) {
 			return a.Mock.UpsertAzureVNetPeering(ctx, vnetID, peering)
+		},
+		func(ctx context.Context, out driver.AzureVNetPeering) (opdriver.Start, bool) {
+			return a.Mock.upsertAzureVNetPeeringOperation(ctx, vnetID, peering, out)
 		})
 }

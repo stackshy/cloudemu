@@ -162,7 +162,7 @@ func (h *Handler) putVNetPeering(w http.ResponseWriter, r *http.Request, rp azur
 		_ = meta.SetAzureVNetPeeringState(r.Context(), remoteVNet.ID, reciprocal, netdriver.AzurePeeringStateConnected)
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "peering-create-"+rp.SubResourceName, toVNetPeeringResponse(updated, rp))
+	writeAcceptedAsync(w, r, toVNetPeeringResponse(updated, rp))
 }
 
 // resolvePeeringRemote validates and resolves a PUT body's required
@@ -237,7 +237,7 @@ func (h *Handler) deleteVNetPeering(w http.ResponseWriter, r *http.Request, rp a
 		h.disconnectReciprocalPeering(r.Context(), meta, deleted.RemoteVirtualNetworkID, localID)
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "peering-delete-"+rp.SubResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 // disconnectReciprocalPeering transitions the surviving reciprocal peering (the

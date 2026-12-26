@@ -50,7 +50,7 @@ func TestErrorsGolden(t *testing.T) {
 		baseDiskEncryptionSet(w, "method", azurearm.ResourcePath{}, new(desRequest), new(driver.AzureDiskEncryptionSet), err)
 	})
 	codes("writeAsyncDelete", func(w http.ResponseWriter, r *http.Request, err error) {
-		writeAsyncDelete(w, r, "subscription", err, "conflictCode")
+		writeAsyncDelete(w, r, err, "conflictCode")
 	})
 	codes("writeDeleteResult", func(w http.ResponseWriter, r *http.Request, err error) { writeDeleteResult(w, err, "conflictCode") })
 	codes("writeDeleteResult(OperationNotAllowed)", func(w http.ResponseWriter, r *http.Request, err error) {

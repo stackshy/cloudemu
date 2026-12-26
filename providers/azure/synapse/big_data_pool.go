@@ -18,6 +18,8 @@ func bigDataPools() childKind[driver.BigDataPool] {
 }
 
 // CreateOrUpdateBigDataPool creates or replaces a Spark pool.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateOrUpdateBigDataPool(
 	_ context.Context, ws driver.WorkspaceRef, name string, in *driver.BigDataPoolInput,
 ) (*driver.BigDataPool, error) {
@@ -34,6 +36,8 @@ func (m *Mock) GetBigDataPool(_ context.Context, ws driver.WorkspaceRef, name st
 }
 
 // DeleteBigDataPool deletes a Spark pool.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteBigDataPool(_ context.Context, ws driver.WorkspaceRef, name string) (bool, error) {
 	return deleteChild(m, bigDataPools(), ws, name)
 }

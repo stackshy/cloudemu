@@ -20,6 +20,8 @@ func asgKey(resourceGroup, name string) string {
 // PutAzureApplicationSecurityGroup creates or replaces an ASG in place, keyed by
 // (resourceGroup, name), so a repeat createOrUpdate PUT updates rather than
 // duplicating.
+//
+//cloudemu:operation arm
 func (m *Mock) PutAzureApplicationSecurityGroup(
 	_ context.Context, asg driver.AzureApplicationSecurityGroup,
 ) driver.AzureApplicationSecurityGroup {
@@ -42,6 +44,8 @@ func (m *Mock) GetAzureApplicationSecurityGroup(
 }
 
 // DeleteAzureApplicationSecurityGroup removes the ASG, reporting whether it existed.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteAzureApplicationSecurityGroup(_ context.Context, resourceGroup, name string) bool {
 	return m.azureASGs.Delete(asgKey(resourceGroup, name))
 }

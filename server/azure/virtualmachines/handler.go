@@ -25,9 +25,9 @@ package virtualmachines
 import (
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/operations"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -44,8 +44,7 @@ const resourceType = "virtualMachines"
 // the same handler when the backing driver exposes scale-set methods.
 const resourceTypeScaleSets = "virtualMachineScaleSets"
 
-// resourceTypeLocations is the resource type used for async operation
-// status endpoints (Microsoft.Compute/locations/{loc}/operationStatuses/{id}).
+// resourceTypeLocations is the resource type of the per-location listings.
 const resourceTypeLocations = "locations"
 
 // resourceTypeSKUs is the subscription-scoped Microsoft.Compute/skus listing.
@@ -92,7 +91,7 @@ func (h *Handler) Matches(r *http.Request) bool {
 }
 
 // claims returns true for ARM URLs targeting Microsoft.Compute/virtualMachines
-// or our async-operation status endpoints.
+// or another type the handler serves.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
@@ -104,10 +103,13 @@ func (*Handler) claims(r *http.Request) bool {
 	}
 
 	switch rp.ResourceType {
-	case resourceType, resourceTypeScaleSets, resourceTypeLocations, resourceTypeAvailabilitySets,
+	case resourceType, resourceTypeScaleSets, resourceTypeAvailabilitySets,
 		resourceTypeProximityPlacementGroups, resourceTypeDiskEncryptionSets, resourceTypeSKUs,
 		resourceTypeHostGroups, resourceTypeCapacityReservationGroups, resourceTypeGalleries:
 		return true
+	case resourceTypeLocations:
+		// The operation polls of a location belong to their own handler.
+		return !operations.IsPollPath(r.URL.Path)
 	}
 
 	return false
@@ -186,16 +188,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveLocation routes the Microsoft.Compute/locations/{l}/... endpoints:
-// async operation status/results, the per-location vmSizes listing and the
-// marketplace VM image catalog.
+// the per-location vmSizes listing and the marketplace VM image catalog.
 //
 //nolint:gocritic // rp is a request-scoped value
 func serveLocation(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	switch strings.ToLower(rp.SubResource) {
-	case "operationstatuses":
-		serveOperationStatus(w, r, rp)
-	case resultSegment:
-		serveOperationResult(w, rp.SubResourceName)
 	case "vmsizes":
 		serveLocationVMSizes(w, r)
 	case "publishers":
@@ -216,29 +213,6 @@ func catalogSegments(urlPath string) []string {
 	}
 
 	return nil
-}
-
-// serveOperationStatus answers the async-operation polling endpoint that the
-// Azure SDK hits after we 202-Accepted a long-running op. Since our backing
-// driver is synchronous, we always return Succeeded, and the operation ended
-// when it was issued. The issue time comes from the operation registry; a poll
-// that did not go through it carries no times.
-//
-//nolint:gocritic // rp is a request-scoped value
-func serveOperationStatus(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	if r.Method != http.MethodGet {
-		writeNotImplemented(w, r.Method+" "+r.URL.Path)
-		return
-	}
-
-	body := map[string]string{"name": rp.SubResourceName, "status": provisioningSucceeded}
-
-	if start, ok := azurearm.OperationStart(r.Context()); ok {
-		body["startTime"] = start.UTC().Format(time.RFC3339)
-		body["endTime"] = body["startTime"]
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, body)
 }
 
 //nolint:gocritic // rp travels through the dispatch chain once per request

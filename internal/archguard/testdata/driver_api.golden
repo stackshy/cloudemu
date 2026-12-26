@@ -2440,6 +2440,24 @@ services/kms/driver.Management.PutKeyPolicy(context.Context, string, string, str
 services/kms/driver.Management.RetireGrant(context.Context, string, string, string) error
 services/kms/driver.Management.RevokeGrant(context.Context, string, string) error
 services/kms/driver.Management.RotateKeyOnDemand(context.Context, string) error
+services/kusto/driver.Clusters.CreateOrUpdateCluster(context.Context, ClusterRef, ClusterInput) (*Cluster, bool, error)
+services/kusto/driver.Clusters.DeleteCluster(context.Context, ClusterRef) (bool, error)
+services/kusto/driver.Clusters.GetCluster(context.Context, ClusterRef) (*Cluster, error)
+services/kusto/driver.Clusters.ListClusters(context.Context, string, string) ([]Cluster, error)
+services/kusto/driver.Clusters.PurgeResourceGroup(context.Context, string, string) error
+services/kusto/driver.Clusters.StartCluster(context.Context, ClusterRef) error
+services/kusto/driver.Clusters.StopCluster(context.Context, ClusterRef) error
+services/kusto/driver.Clusters.UpdateCluster(context.Context, ClusterRef, ClusterInput) (*Cluster, error)
+services/kusto/driver.Databases.CreateOrUpdateDatabase(context.Context, ClusterRef, string, DatabaseInput) (*Database, bool, error)
+services/kusto/driver.Databases.DeleteDatabase(context.Context, ClusterRef, string) (bool, error)
+services/kusto/driver.Databases.GetDatabase(context.Context, ClusterRef, string) (*Database, error)
+services/kusto/driver.Databases.ListDatabases(context.Context, ClusterRef) ([]Database, error)
+services/kusto/driver.Databases.UpdateDatabase(context.Context, ClusterRef, string, DatabaseInput) (*Database, error)
+services/kusto/driver.Kusto embeds Clusters
+services/kusto/driver.Kusto embeds Databases
+services/kusto/driver.Kusto embeds Tables
+services/kusto/driver.Tables.RunControlCommand(context.Context, QueryDatabase, string) ([]Table, error)
+services/kusto/driver.Tables.RunQuery(context.Context, QueryDatabase, string) (*Table, error)
 services/loadbalancer/driver.AccountLimitsDescriber.DescribeAccountLimits(context.Context) ([]AccountLimit, error)
 services/loadbalancer/driver.AzureLoadBalancers.CreateOrUpdateAzureLoadBalancer(context.Context, string, string, AzureLoadBalancer) (*AzureLoadBalancer, error)
 services/loadbalancer/driver.AzureLoadBalancers.DeleteAzureLBBackendPool(context.Context, string, string, string) error

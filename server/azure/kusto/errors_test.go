@@ -39,20 +39,15 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeMgmtError", func(w http.ResponseWriter, r *http.Request, err error) { writeMgmtError(w, err) })
+	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)
 	})
 	pair("azurearm.WriteError 400 InvalidRequestContent", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, 400, "InvalidRequestContent", servetest.ErrorGoldenMessage)
 	})
-	pair("azurearm.WriteError 404 ResourceNotFound", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 404, "ResourceNotFound", servetest.ErrorGoldenMessage)
-	})
 	pair("azurearm.WriteError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
-	})
-	pair("azurearm.WriteError 409 Conflict", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 409, "Conflict", servetest.ErrorGoldenMessage)
 	})
 	pair("azurearm.WriteError 409 InvalidResourceLocation", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, 409, "InvalidResourceLocation", servetest.ErrorGoldenMessage)
@@ -60,8 +55,6 @@ func TestErrorsGolden(t *testing.T) {
 	pair("azurearm.WriteError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, 501, "NotImplemented", servetest.ErrorGoldenMessage)
 	})
-	pair("serveQueryNotImplemented", func(w http.ResponseWriter, r *http.Request) { serveQueryNotImplemented(w) })
-	pair("writeClusterNotFound", func(w http.ResponseWriter, r *http.Request) { writeClusterNotFound(w, "name") })
 	pair("writeDataError 400 BadRequest", func(w http.ResponseWriter, r *http.Request) {
 		writeDataError(w, 400, "BadRequest", servetest.ErrorGoldenMessage)
 	})
@@ -77,7 +70,6 @@ func TestErrorsGolden(t *testing.T) {
 	pair("writeDataError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
 		writeDataError(w, 501, "NotImplemented", servetest.ErrorGoldenMessage)
 	})
-	pair("writeDatabaseNotFound", func(w http.ResponseWriter, r *http.Request) { writeDatabaseNotFound(w, "name") })
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }

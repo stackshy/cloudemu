@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/synapse/driver"
 )
 
@@ -31,10 +32,13 @@ func (a *API) CreateOrUpdateBigDataPool(ctx context.Context, ws driver.Workspace
 		return a.Mock.CreateOrUpdateBigDataPool(ctx, ws, name, in)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "CreateOrUpdateBigDataPool", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "CreateOrUpdateBigDataPool", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ws": ws, "name": name, "in": in} },
 		func(ctx context.Context) (*driver.BigDataPool, error) {
 			return a.Mock.CreateOrUpdateBigDataPool(ctx, ws, name, in)
+		},
+		func(ctx context.Context, out *driver.BigDataPool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateBigDataPoolOperation(ctx, ws, name, in, out)
 		})
 }
 
@@ -43,10 +47,13 @@ func (a *API) CreateOrUpdateIntegrationRuntime(ctx context.Context, ws driver.Wo
 		return a.Mock.CreateOrUpdateIntegrationRuntime(ctx, ws, name, properties)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "CreateOrUpdateIntegrationRuntime", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "CreateOrUpdateIntegrationRuntime", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ws": ws, "name": name, "properties": properties} },
 		func(ctx context.Context) (*driver.IntegrationRuntime, error) {
 			return a.Mock.CreateOrUpdateIntegrationRuntime(ctx, ws, name, properties)
+		},
+		func(ctx context.Context, out *driver.IntegrationRuntime) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateIntegrationRuntimeOperation(ctx, ws, name, properties, out)
 		})
 }
 
@@ -55,10 +62,13 @@ func (a *API) CreateOrUpdateSQLPool(ctx context.Context, ws driver.WorkspaceRef,
 		return a.Mock.CreateOrUpdateSQLPool(ctx, ws, name, in)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "CreateOrUpdateSQLPool", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "CreateOrUpdateSQLPool", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ws": ws, "name": name, "in": in} },
 		func(ctx context.Context) (*driver.SQLPool, error) {
 			return a.Mock.CreateOrUpdateSQLPool(ctx, ws, name, in)
+		},
+		func(ctx context.Context, out *driver.SQLPool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateSQLPoolOperation(ctx, ws, name, in, out)
 		})
 }
 
@@ -67,10 +77,13 @@ func (a *API) CreateOrUpdateWorkspace(ctx context.Context, ref driver.WorkspaceR
 		return a.Mock.CreateOrUpdateWorkspace(ctx, ref, in)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "CreateOrUpdateWorkspace", CanFail: true},
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "CreateOrUpdateWorkspace", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ref": ref, "in": in} },
 		func(ctx context.Context) (*driver.Workspace, bool, error) {
 			return a.Mock.CreateOrUpdateWorkspace(ctx, ref, in)
+		},
+		func(ctx context.Context, out *driver.Workspace, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateWorkspaceOperation(ctx, ref, in, out, out2)
 		})
 }
 
@@ -79,9 +92,12 @@ func (a *API) DeleteBigDataPool(ctx context.Context, ws driver.WorkspaceRef, nam
 		return a.Mock.DeleteBigDataPool(ctx, ws, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "DeleteBigDataPool", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "DeleteBigDataPool", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ws": ws, "name": name} },
-		func(ctx context.Context) (bool, error) { return a.Mock.DeleteBigDataPool(ctx, ws, name) })
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteBigDataPool(ctx, ws, name) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteBigDataPoolOperation(ctx, ws, name, out)
+		})
 }
 
 func (a *API) DeleteIntegrationRuntime(ctx context.Context, ws driver.WorkspaceRef, name string) (bool, error) {
@@ -89,9 +105,12 @@ func (a *API) DeleteIntegrationRuntime(ctx context.Context, ws driver.WorkspaceR
 		return a.Mock.DeleteIntegrationRuntime(ctx, ws, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "DeleteIntegrationRuntime", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "DeleteIntegrationRuntime", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ws": ws, "name": name} },
-		func(ctx context.Context) (bool, error) { return a.Mock.DeleteIntegrationRuntime(ctx, ws, name) })
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteIntegrationRuntime(ctx, ws, name) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteIntegrationRuntimeOperation(ctx, ws, name, out)
+		})
 }
 
 func (a *API) DeleteSQLPool(ctx context.Context, ws driver.WorkspaceRef, name string) (bool, error) {
@@ -99,9 +118,12 @@ func (a *API) DeleteSQLPool(ctx context.Context, ws driver.WorkspaceRef, name st
 		return a.Mock.DeleteSQLPool(ctx, ws, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "DeleteSQLPool", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "DeleteSQLPool", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ws": ws, "name": name} },
-		func(ctx context.Context) (bool, error) { return a.Mock.DeleteSQLPool(ctx, ws, name) })
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteSQLPool(ctx, ws, name) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteSQLPoolOperation(ctx, ws, name, out)
+		})
 }
 
 func (a *API) DeleteWorkspace(ctx context.Context, ref driver.WorkspaceRef) (bool, error) {
@@ -109,9 +131,12 @@ func (a *API) DeleteWorkspace(ctx context.Context, ref driver.WorkspaceRef) (boo
 		return a.Mock.DeleteWorkspace(ctx, ref)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "DeleteWorkspace", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "DeleteWorkspace", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ref": ref} },
-		func(ctx context.Context) (bool, error) { return a.Mock.DeleteWorkspace(ctx, ref) })
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteWorkspace(ctx, ref) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteWorkspaceOperation(ctx, ref, out)
+		})
 }
 
 func (a *API) GetBigDataPool(ctx context.Context, ws driver.WorkspaceRef, name string) (*driver.BigDataPool, error) {
@@ -207,9 +232,12 @@ func (a *API) PauseSQLPool(ctx context.Context, ws driver.WorkspaceRef, name str
 		return a.Mock.PauseSQLPool(ctx, ws, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "PauseSQLPool", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "PauseSQLPool", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ws": ws, "name": name} },
-		func(ctx context.Context) (*driver.SQLPool, error) { return a.Mock.PauseSQLPool(ctx, ws, name) })
+		func(ctx context.Context) (*driver.SQLPool, error) { return a.Mock.PauseSQLPool(ctx, ws, name) },
+		func(ctx context.Context, out *driver.SQLPool) (opdriver.Start, bool) {
+			return a.Mock.pauseSQLPoolOperation(ctx, ws, name, out)
+		})
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
@@ -229,9 +257,12 @@ func (a *API) ResumeSQLPool(ctx context.Context, ws driver.WorkspaceRef, name st
 		return a.Mock.ResumeSQLPool(ctx, ws, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "ResumeSQLPool", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "ResumeSQLPool", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ws": ws, "name": name} },
-		func(ctx context.Context) (*driver.SQLPool, error) { return a.Mock.ResumeSQLPool(ctx, ws, name) })
+		func(ctx context.Context) (*driver.SQLPool, error) { return a.Mock.ResumeSQLPool(ctx, ws, name) },
+		func(ctx context.Context, out *driver.SQLPool) (opdriver.Start, bool) {
+			return a.Mock.resumeSQLPoolOperation(ctx, ws, name, out)
+		})
 }
 
 func (a *API) StartIntegrationRuntime(ctx context.Context, ws driver.WorkspaceRef, name string) (*driver.IntegrationRuntimeStatus, error) {
@@ -239,10 +270,13 @@ func (a *API) StartIntegrationRuntime(ctx context.Context, ws driver.WorkspaceRe
 		return a.Mock.StartIntegrationRuntime(ctx, ws, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "StartIntegrationRuntime", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "StartIntegrationRuntime", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ws": ws, "name": name} },
 		func(ctx context.Context) (*driver.IntegrationRuntimeStatus, error) {
 			return a.Mock.StartIntegrationRuntime(ctx, ws, name)
+		},
+		func(ctx context.Context, out *driver.IntegrationRuntimeStatus) (opdriver.Start, bool) {
+			return a.Mock.startIntegrationRuntimeOperation(ctx, ws, name, out)
 		})
 }
 
@@ -251,9 +285,12 @@ func (a *API) StopIntegrationRuntime(ctx context.Context, ws driver.WorkspaceRef
 		return a.Mock.StopIntegrationRuntime(ctx, ws, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "StopIntegrationRuntime", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "StopIntegrationRuntime", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ws": ws, "name": name} },
-		func(ctx context.Context) error { return a.Mock.StopIntegrationRuntime(ctx, ws, name) })
+		func(ctx context.Context) error { return a.Mock.StopIntegrationRuntime(ctx, ws, name) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.stopIntegrationRuntimeOperation(ctx, ws, name)
+		})
 }
 
 func (a *API) UpdateSQLPool(ctx context.Context, ws driver.WorkspaceRef, name string, in *driver.SQLPoolInput) (*driver.SQLPool, error) {
@@ -271,7 +308,10 @@ func (a *API) UpdateWorkspace(ctx context.Context, ref driver.WorkspaceRef, in *
 		return a.Mock.UpdateWorkspace(ctx, ref, in)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "UpdateWorkspace", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "UpdateWorkspace", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ref": ref, "in": in} },
-		func(ctx context.Context) (*driver.Workspace, error) { return a.Mock.UpdateWorkspace(ctx, ref, in) })
+		func(ctx context.Context) (*driver.Workspace, error) { return a.Mock.UpdateWorkspace(ctx, ref, in) },
+		func(ctx context.Context, out *driver.Workspace) (opdriver.Start, bool) {
+			return a.Mock.updateWorkspaceOperation(ctx, ref, in, out)
+		})
 }

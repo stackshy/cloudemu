@@ -112,7 +112,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `kinesisvideo` | [KinesisVideo](./aws/kinesisvideo.md) | - | - | - | 17 |
 | `kms` | [KMS](./aws/kms.md) | - | - | - | 54 |
 | `kms-gcp` | - | - | [KMS](./gcp/kms.md) | - | 22 |
-| `kusto` | - | [Kusto](./azure/kusto.md) | - | - | 14 |
+| `kusto` | - | [Kusto](./azure/kusto.md) | - | - | 15 |
 | `loadbalancer` | [ELB](./aws/elb.md) | [LB](./azure/lb.md) | [LB](./gcp/lb.md) | - | 19 |
 | `loadtesting` | - | [LoadTesting](./azure/loadtesting.md) | - | - | 8 |
 | `location` | [Location](./aws/location.md) | - | - | - | 28 |
@@ -139,6 +139,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `oauth` | - | - | [OAuth](./gcp/oauth.md) | - | 1 |
 | `opensearch` | [OpenSearch](./aws/opensearch.md) | - | - | - | 96 |
 | `operations` | - | - | - | - | 4 |
+| `operations-azure` | - | [Operations](./azure/operations.md) | - | - | 0 |
 | `parameterstore` | [SSM](./aws/ssm.md) | - | - | - | 9 |
 | `postgresflex` | - | [PostgresFlex](./azure/postgresflex.md) | - | - | 21 |
 | `privateca` | - | - | [PrivateCA](./gcp/privateca.md) | - | 26 |

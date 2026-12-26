@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -40,12 +41,15 @@ func (a *API) CreateOrUpdateService(ctx context.Context, sub string, rg string, 
 		return a.Mock.CreateOrUpdateService(ctx, sub, rg, name, location, in)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "CreateOrUpdateService", CanFail: true},
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "CreateOrUpdateService", CanFail: true, OpKind: "arm"},
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "location": location, "in": in}
 		},
 		func(ctx context.Context) (Service, bool, error) {
 			return a.Mock.CreateOrUpdateService(ctx, sub, rg, name, location, in)
+		},
+		func(ctx context.Context, out Service, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateServiceOperation(ctx, sub, rg, name, location, in, out, out2)
 		})
 }
 
@@ -114,9 +118,12 @@ func (a *API) DeleteService(ctx context.Context, sub string, rg string, name str
 		return a.Mock.DeleteService(ctx, sub, rg, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "DeleteService", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "DeleteService", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (bool, error) { return a.Mock.DeleteService(ctx, sub, rg, name) })
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteService(ctx, sub, rg, name) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteServiceOperation(ctx, sub, rg, name, out)
+		})
 }
 
 func (a *API) DeleteServiceIfMatch(ctx context.Context, sub string, rg string, name string, ifMatch string) (bool, error) {
@@ -124,10 +131,13 @@ func (a *API) DeleteServiceIfMatch(ctx context.Context, sub string, rg string, n
 		return a.Mock.DeleteServiceIfMatch(ctx, sub, rg, name, ifMatch)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "DeleteServiceIfMatch", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "DeleteServiceIfMatch", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "ifMatch": ifMatch} },
 		func(ctx context.Context) (bool, error) {
 			return a.Mock.DeleteServiceIfMatch(ctx, sub, rg, name, ifMatch)
+		},
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteServiceIfMatchOperation(ctx, sub, rg, name, ifMatch, out)
 		})
 }
 
@@ -300,10 +310,13 @@ func (a *API) PurgeDeletedService(ctx context.Context, sub string, location stri
 		return a.Mock.PurgeDeletedService(ctx, sub, location, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "PurgeDeletedService", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "PurgeDeletedService", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"sub": sub, "location": location, "name": name} },
 		func(ctx context.Context) (DeletedService, error) {
 			return a.Mock.PurgeDeletedService(ctx, sub, location, name)
+		},
+		func(ctx context.Context, out DeletedService) (opdriver.Start, bool) {
+			return a.Mock.purgeDeletedServiceOperation(ctx, sub, location, name, out)
 		})
 }
 
@@ -378,9 +391,12 @@ func (a *API) UpdateService(ctx context.Context, sub string, rg string, name str
 		return a.Mock.UpdateService(ctx, sub, rg, name, in)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "UpdateService", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "UpdateService", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "in": in} },
-		func(ctx context.Context) (Service, error) { return a.Mock.UpdateService(ctx, sub, rg, name, in) })
+		func(ctx context.Context) (Service, error) { return a.Mock.UpdateService(ctx, sub, rg, name, in) },
+		func(ctx context.Context, out Service) (opdriver.Start, bool) {
+			return a.Mock.updateServiceOperation(ctx, sub, rg, name, in, out)
+		})
 }
 
 func (a *API) UpdateTenantAccess(ctx context.Context, sub string, rg string, svc string, name string, enabled *bool, ifMatch string) (TenantAccess, error) {
