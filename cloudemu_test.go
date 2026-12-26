@@ -21,6 +21,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpcompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	assetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/cost"
@@ -31,6 +32,7 @@ import (
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
+	sndriver "github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 
@@ -9630,7 +9632,7 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p, "projects/p/locations/l")
+				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p)
 			},
 			want: `"name":"projects/p/locations/l/services/web"`,
 		},
@@ -9647,7 +9649,7 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p, "projects/p/locations/l")
+				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p)
 			},
 			want: `"name":"projects/p/locations/l/functions/f"`,
 		},
@@ -9661,7 +9663,7 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p, "projects/p")
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
 			},
 			want: `"operationType":"CREATE","status":"DONE"`,
 		},
@@ -9677,7 +9679,7 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				return gcpserver.NewFromProvider(p), "/compute/v1/" + onlyOperation(t, p, "projects/p/zones/us-east1-b")
+				return gcpserver.NewFromProvider(p), "/compute/v1/" + onlyOperation(t, p)
 			},
 			want: `/compute/v1/projects/p/zones/us-east1-b/disks/d1"`,
 		},
@@ -9691,9 +9693,43 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p, "projects/p/databases/db")
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
 			},
 			want: `"name":"projects/p/databases/db"`,
+		},
+		{
+			name: "servicenetworking",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				if _, err := p.ServiceNetworking.Connect(t.Context(), sndriver.ConnectionConfig{
+					Service: "servicenetworking.googleapis.com", Network: "projects/p/global/networks/n",
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"network":"projects/p/global/networks/n"`,
+		},
+		{
+			name: "cloudasset",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				if err := p.GCS.CreateBucket(t.Context(), "exported"); err != nil {
+					t.Fatal(err)
+				}
+
+				if _, err := p.CloudAsset.ExportAssets(t.Context(), &assetdriver.ExportRequest{Parent: "projects/p"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"id":"exported"`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -9709,11 +9745,11 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 	}
 }
 
-// onlyOperation is the name of the one operation the calls on p left in parent.
-func onlyOperation(t *testing.T, p *gcp.Provider, parent string) string {
+// onlyOperation is the name of the one operation the calls on p left.
+func onlyOperation(t *testing.T, p *gcp.Provider) string {
 	t.Helper()
 
-	ops, err := p.Operations.ListOperations(t.Context(), parent, opdriver.Filter{})
+	ops, err := p.Operations.ListOperations(t.Context(), "projects/p", opdriver.Filter{ParentPrefix: true})
 	if err != nil || len(ops) != 1 {
 		t.Fatalf("operations = %+v, %v; want one", ops, err)
 	}

@@ -14,7 +14,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [Bigtable](./bigtable.md) | `bigtable` | 38 |
 | [BinaryAuthorization](./binaryauthorization.md) | `binaryauthorization` | 10 |
 | [CertificateManager](./certificatemanager.md) | `certificatemanager` | 21 |
-| [CloudAsset](./cloudasset.md) | (provider-native) | 11 |
+| [CloudAsset](./cloudasset.md) | `cloudasset` | 6 |
 | [CloudBilling](./cloudbilling.md) | (provider-native) | 14 |
 | [CloudDNS](./clouddns.md) | `dns` | 16 |
 | [CloudDeploy](./clouddeploy.md) | `clouddeploy` | 11 |
@@ -57,7 +57,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [SecretManager](./secretmanager.md) | `secrets` | 7 |
 | [SecureSourceManager](./securesourcemanager.md) | `securesourcemanager` | 15 |
 | [ServiceDirectory](./servicedirectory.md) | `servicedirectory` | 15 |
-| [ServiceNetworking](./servicenetworking.md) | (provider-native) | 3 |
+| [ServiceNetworking](./servicenetworking.md) | `servicenetworking` | 4 |
 | [Spanner](./spanner.md) | `spanner` | 25 |
 | [VPC](./vpc.md) | `networking` | 57 |
 | [VPCAccess](./vpcaccess.md) | `vpcaccess` | 6 |

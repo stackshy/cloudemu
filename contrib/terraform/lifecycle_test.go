@@ -126,7 +126,7 @@ func lifecycleRows() []lifecycleRow {
 
 	return []lifecycleRow{
 		{Name: "aws-compute-messaging", Leg: legAWS, Backends: both},
-		{Name: "aws-lambda-layer", Leg: legAWS, Backends: both, Steps: layerSteps()},
+		{Name: "aws-lambda-layer", Leg: legAWS, Backends: both, Steps: stepsWithoutImport()},
 		{Name: "aws-resourceexplorer", Leg: legAWS, Backends: both},
 		{Name: "aws-security-management", Leg: legAWS, Backends: both},
 		{Name: "azure-aro", Leg: legAzure, Backends: serve},
@@ -140,6 +140,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "core-services", Leg: legAWS, Backends: both},
 		{Name: "databricks-core", Leg: legAzure, Backends: serve},
 		{Name: "ecr", Leg: legAWS, Backends: both},
+		{Name: "gcp-cloudasset", Leg: legGCP, Backends: serve, Steps: stepsWithoutImport()},
 		{Name: "gcp-compute", Leg: legGCP, Backends: serve},
 		{Name: "gcp-core", Leg: legGCP, Backends: serve},
 		{Name: "gcp-filestore", Leg: legGCP, Backends: serve},
@@ -154,10 +155,11 @@ func lifecycleRows() []lifecycleRow {
 	}
 }
 
-// layerSteps are the steps of the aws-lambda-layer row. An import cannot read
-// back a layer version's filename, which forces a new layer version, so the
-// plan after an import is never empty, on real AWS too.
-func layerSteps() []step {
+// stepsWithoutImport are the steps of a row whose resource has an argument
+// that an import cannot read back and that forces a new resource, so the plan
+// after an import is never empty, on the real cloud too: the filename of a
+// Lambda layer version, the feed_id and billing_project of an asset feed.
+func stepsWithoutImport() []step {
 	return slices.DeleteFunc(allSteps(), func(s step) bool { return s == stepImport })
 }
 
