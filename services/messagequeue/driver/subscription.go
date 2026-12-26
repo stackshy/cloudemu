@@ -168,8 +168,8 @@ type PubSubPushTarget struct {
 	Trigger  string
 }
 
-// PubSubTriggerLease names a message that is being delivered to a trigger. A
-// lease of a state that was reset or restored since is void.
+// PubSubTriggerLease names a message that is being delivered to a trigger or a
+// push endpoint. A lease of a state that was reset or restored since is void.
 type PubSubTriggerLease struct {
 	Project      string
 	Subscription string
@@ -177,13 +177,29 @@ type PubSubTriggerLease struct {
 	Token        uint64
 }
 
-// PubSubTriggerDelivery is what the delivery of a leased message needs. Topic
-// and Subscription are full names.
+// PubSubTriggerDelivery is what the delivery of a leased message needs: the
+// trigger or the push endpoint it goes to. Topic and Subscription are full names.
 type PubSubTriggerDelivery struct {
 	Trigger      string
+	Endpoint     string
 	Topic        string
 	Subscription string
 	Message      PubSubMessage
+}
+
+// PubSubTriggerDeliverer receives the messages of the subscriptions Eventarc
+// manages, reporting whether the trigger's destination accepted the message.
+// message is the PubsubMessage JSON. routed is set for an event Eventarc itself
+// put on the transport topic; any other message is a publisher's.
+type PubSubTriggerDeliverer interface {
+	DeliverPubSub(ctx context.Context, trigger, topic, subscription string, message []byte, routed bool) bool
+}
+
+// PubSubFunctionInvoker delivers a published message to every Cloud Function
+// whose event trigger names the topic. event is the PubsubMessage JSON. A
+// failing function does not fail the publish.
+type PubSubFunctionInvoker interface {
+	InvokeForTopic(ctx context.Context, project, topic string, event []byte)
 }
 
 // PubSubDeliveries hands messages to push endpoints and Eventarc triggers and
@@ -210,4 +226,9 @@ type PubSubDeliveries interface {
 	SettleTriggerDelivery(ctx context.Context, lease PubSubTriggerLease, accepted bool) (retryAt time.Time, pending bool)
 	// ReleaseTriggerLeases voids every lease.
 	ReleaseTriggerLeases()
+
+	// SetTriggerDeliverer wires Eventarc.
+	SetTriggerDeliverer(d PubSubTriggerDeliverer)
+	// SetFunctionInvoker wires Cloud Functions.
+	SetFunctionInvoker(f PubSubFunctionInvoker)
 }

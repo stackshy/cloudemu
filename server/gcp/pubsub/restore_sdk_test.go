@@ -3,6 +3,7 @@ package pubsub_test
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -315,5 +316,53 @@ func TestPubSubDeadLetterAfterRestore(t *testing.T) {
 
 	if left := pull(t, svc, subRes, 10).ReceivedMessages; len(left) != 0 {
 		t.Errorf("source still has %d messages", len(left))
+	}
+}
+
+// TestPubSubPushAfterRestore publishes with the SDK on a restored provider: its
+// push subscription delivers to the endpoint.
+func TestPubSubPushAfterRestore(t *testing.T) {
+	const topicRes = "projects/demo/topics/orders"
+
+	ctx := context.Background()
+	src := cloudemu.NewGCP()
+	svc := sdkServiceFor(t, src)
+
+	got := make(chan string, 1)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var body pushBody
+
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		got <- body.Message.Data
+	}))
+	t.Cleanup(endpoint.Close)
+
+	mustTopic(t, svc, topicRes)
+	mustSub(t, svc, "projects/demo/subscriptions/push", &pubsubv1.Subscription{
+		Topic: topicRes, PushConfig: &pubsubv1.PushConfig{PushEndpoint: endpoint.URL},
+	})
+
+	seg, err := snapshottest.Take(ctx, src.PubSub, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	dst := cloudemu.NewGCP()
+	t.Cleanup(func() { _ = dst.Close() })
+
+	if err := dst.PubSub.Restore(ctx, seg); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	msg := text("restored")
+	publish(t, sdkServiceFor(t, dst), topicRes, msg)
+
+	select {
+	case data := <-got:
+		if data != msg.Data {
+			t.Fatalf("pushed data = %q, want %q", data, msg.Data)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no push after the restore")
 	}
 }

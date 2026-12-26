@@ -2785,9 +2785,12 @@ services/messagequeue/driver.PubSubDeliveries.AddTriggerSubscription(string, str
 services/messagequeue/driver.PubSubDeliveries.LeaseTriggerMessages(string, string, time.Time, int) ([]PubSubTriggerLease, time.Time)
 services/messagequeue/driver.PubSubDeliveries.PushTargets(string, string, int) []PubSubPushTarget
 services/messagequeue/driver.PubSubDeliveries.ReleaseTriggerLeases()
+services/messagequeue/driver.PubSubDeliveries.SetFunctionInvoker(PubSubFunctionInvoker)
+services/messagequeue/driver.PubSubDeliveries.SetTriggerDeliverer(PubSubTriggerDeliverer)
 services/messagequeue/driver.PubSubDeliveries.SettleTriggerDelivery(context.Context, PubSubTriggerLease, bool) (time.Time, bool)
 services/messagequeue/driver.PubSubDeliveries.TriggerDelivery(PubSubTriggerLease) (*PubSubTriggerDelivery, bool)
 services/messagequeue/driver.PubSubDeliveries.TriggerSubscriptions() []PubSubPushTarget
+services/messagequeue/driver.PubSubFunctionInvoker.InvokeForTopic(context.Context, string, string, []byte)
 services/messagequeue/driver.PubSubSchemas.CommitSchema(context.Context, string, PubSubSchemaDefinition) (*PubSubSchema, error)
 services/messagequeue/driver.PubSubSchemas.CreateSchema(context.Context, string, PubSubSchemaDefinition) (*PubSubSchema, error)
 services/messagequeue/driver.PubSubSchemas.DeleteSchema(context.Context, string) error
@@ -2821,6 +2824,7 @@ services/messagequeue/driver.PubSubSubscriptions.Pull(context.Context, string, i
 services/messagequeue/driver.PubSubSubscriptions.SetSubscriptionIAMPolicy(context.Context, string, *PubSubIAMPolicy) (*PubSubIAMPolicy, error)
 services/messagequeue/driver.PubSubSubscriptions.UpdateSubscription(context.Context, string, *PubSubSubscriptionSettings, []string) (*PubSubSubscription, error)
 services/messagequeue/driver.PubSubTopicLogs.AppendMessages(string, string, []PubSubMessage) PubSubTopicLog
+services/messagequeue/driver.PubSubTopicLogs.PublishEvent(context.Context, string, string, *PubSubMessage) PubSubMessage
 services/messagequeue/driver.PubSubTopicLogs.TopicLog(string, string) PubSubTopicLog
 services/messagequeue/driver.PubSubTopicLogs.TrimTopicLog(string, string, int)
 services/messagequeue/driver.PubSubTopics.CreateTopic(context.Context, string, *PubSubTopicSettings) (*PubSubTopic, error)
@@ -2831,6 +2835,7 @@ services/messagequeue/driver.PubSubTopics.ListTopics(context.Context) ([]PubSubT
 services/messagequeue/driver.PubSubTopics.PublishMessages(context.Context, string, []PubSubMessage) (PubSubTopicLog, error)
 services/messagequeue/driver.PubSubTopics.SetTopicIAMPolicy(context.Context, string, *PubSubIAMPolicy) (*PubSubIAMPolicy, error)
 services/messagequeue/driver.PubSubTopics.UpdateTopic(context.Context, string, *PubSubTopicSettings, []string) (*PubSubTopic, error)
+services/messagequeue/driver.PubSubTriggerDeliverer.DeliverPubSub(context.Context, string, string, string, []byte, bool) bool
 services/metastore/driver.Metastore.CreateService(context.Context, *Config) (*Resource, *Operation, error)
 services/metastore/driver.Metastore.DeleteService(context.Context, string, string, string) (*Operation, error)
 services/metastore/driver.Metastore.GetOperation(context.Context, string) (*Operation, error)

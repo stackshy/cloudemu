@@ -65,7 +65,6 @@ func TestServeWorkers(t *testing.T) {
 		},
 		{
 			Name: "gcp/pubsub/push-after-reset", Leg: servetest.LegGCP,
-			Gap: &servetest.Gap{Issues: []string{"I1"}, Symptom: "delivery after reset"},
 			Run: pubsubPushAfterReset,
 		},
 	})

@@ -156,7 +156,7 @@ func (s *subscriptions) forgetBelow(logKey string, before int) {
 		deleteBelow(sub.Acked, before)
 		deleteBelow(sub.DeliveryAttempts, before)
 		deleteBelow(sub.NotBefore, before)
-		deleteBelow(sub.Triggering, before)
+		deleteBelow(sub.Delivering, before)
 
 		maps.DeleteFunc(sub.Outstanding, func(_ string, l *lease) bool { return l.Index < before })
 	}

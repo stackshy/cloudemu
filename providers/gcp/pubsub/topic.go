@@ -10,6 +10,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -197,7 +198,7 @@ func currentPolicy(p *driver.PubSubIAMPolicy) *driver.PubSubIAMPolicy {
 }
 
 // PublishMessages adds messages to a topic's log once they are within the
-// publish limits and conform to the topic's schema.
+// publish limits and conform to the topic's schema, and delivers them.
 func (m *Mock) PublishMessages(ctx context.Context, topic string, msgs []driver.PubSubMessage) (driver.PubSubTopicLog, error) {
 	qd, err := m.topic(ctx, topic)
 	if err != nil {
@@ -213,13 +214,29 @@ func (m *Mock) PublishMessages(ctx context.Context, topic string, msgs []driver.
 		return driver.PubSubTopicLog{}, err
 	}
 
-	return m.AppendMessages(t.Project, topic, msgs), nil
+	added := m.AppendMessages(t.Project, topic, msgs)
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { m.deliverAdded(ctx, t.Project, topic, &added) })
+
+	return added, nil
+}
+
+// PublishEvent publishes a message of another service or a dead letter,
+// without the checks of a client publish, and returns it with its id.
+//
+//cloudemu:nointercept other services publish through it; the client publish is PublishMessages
+func (m *Mock) PublishEvent(ctx context.Context, project, topic string, msg *driver.PubSubMessage) driver.PubSubMessage {
+	added := m.AppendMessages(project, topic, []driver.PubSubMessage{*msg})
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { m.deliverAdded(ctx, project, topic, &added) })
+
+	return added.Messages[0]
 }
 
 // AppendMessages adds messages to a topic's log, stamped with an id and the
-// publish time.
+// publish time. It delivers nothing.
 //
-//cloudemu:nointercept the deliveries of other services and dead-letter topics; the client publish is PublishMessages
+//cloudemu:nointercept a building block of both publishes; the client publish is PublishMessages
 func (m *Mock) AppendMessages(project, topic string, msgs []driver.PubSubMessage) driver.PubSubTopicLog {
 	added := slices.Clone(msgs)
 	now := m.opts.Clock.Now().UTC()
