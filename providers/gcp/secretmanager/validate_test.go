@@ -189,3 +189,43 @@ func TestIAMMemberValidation(t *testing.T) {
 		assert.NoError(t, set(good), good)
 	}
 }
+
+// TestIAMPolicyValidation covers the version and role rules of
+// https://cloud.google.com/iam/docs/reference/rest/v1/Policy (GCP-226).
+func TestIAMPolicyValidation(t *testing.T) {
+	m, _ := newClockMock()
+	ctx := context.Background()
+	_, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "s"}, nil)
+	require.NoError(t, err)
+
+	set := func(version int, role string) error {
+		_, err := m.SetSecretIAMPolicy(ctx, "s", driver.GCPIAMPolicy{
+			Version:  version,
+			Bindings: []driver.GCPIAMBinding{{Role: role, Members: []string{"user:a@example.com"}}},
+		})
+
+		return err
+	}
+
+	for _, version := range []int{-1, 2, 4, 99} {
+		err := set(version, "roles/viewer")
+		assert.True(t, cerrors.IsInvalidArgument(err), "version %d: %v", version, err)
+	}
+
+	for _, role := range []string{"", "viewer", "roles/", "projects/p/roles/", "folders/1/roles/r"} {
+		err := set(1, role)
+		assert.True(t, cerrors.IsInvalidArgument(err), "role %q: %v", role, err)
+	}
+
+	got, err := m.GetSecretIAMPolicy(ctx, "s")
+	require.NoError(t, err)
+	assert.Empty(t, got.Bindings, "a rejected policy is not stored")
+
+	for _, version := range []int{0, 1, 3} {
+		assert.NoError(t, set(version, "roles/secretmanager.secretAccessor"), "version %d", version)
+	}
+
+	for _, role := range []string{"projects/p/roles/custom", "organizations/123/roles/custom"} {
+		assert.NoError(t, set(1, role), role)
+	}
+}
