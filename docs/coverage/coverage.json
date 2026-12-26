@@ -18557,31 +18557,38 @@
   },
   {
     "service": "resourceexplorer2",
-    "interface": "provider-native",
+    "interface": "ResourceExplorer",
     "operations": [
       {
-        "name": "AssociateDefaultView"
+        "name": "AssociateDefaultView",
+        "doc": "AssociateDefaultView makes a view the default of the region."
       },
       {
-        "name": "CreateIndex"
+        "name": "CreateIndex",
+        "doc": "CreateIndex returns the index of the region, making it when it is"
       },
       {
-        "name": "CreateView"
+        "name": "CreateView",
+        "doc": "CreateView saves a view. A name is taken once per region"
       },
       {
-        "name": "DeleteIndex"
+        "name": "DeleteIndex",
+        "doc": "DeleteIndex deletes an index with every view of its region, and returns"
       },
       {
-        "name": "DeleteView"
+        "name": "DeleteView",
+        "doc": "DeleteView deletes a view. Deleting the default view leaves the region"
       },
       {
         "name": "DisassociateDefaultView"
       },
       {
-        "name": "GetDefaultView"
+        "name": "GetDefaultView",
+        "doc": "GetDefaultView returns the ARN of the default view, \"\" when the region"
       },
       {
-        "name": "GetIndex"
+        "name": "GetIndex",
+        "doc": "GetIndex returns the index of the region, NotFound when it was deleted."
       },
       {
         "name": "GetView"
@@ -18590,25 +18597,95 @@
         "name": "ListIndexes"
       },
       {
-        "name": "ListResources"
-      },
-      {
         "name": "ListTagsForResource"
       },
       {
-        "name": "ListViews"
+        "name": "ListViews",
+        "doc": "ListViews returns the ARNs of the views, sorted."
       },
       {
-        "name": "Search"
-      },
-      {
-        "name": "TagResource"
+        "name": "TagResource",
+        "doc": "TagResource adds tags, replacing the value of a key that exists."
       },
       {
         "name": "UntagResource"
       },
       {
         "name": "UpdateView"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Indexes",
+        "doc": "Indexes manages the index of the region.",
+        "operations": [
+          {
+            "name": "CreateIndex",
+            "doc": "CreateIndex returns the index of the region, making it when it is"
+          },
+          {
+            "name": "DeleteIndex",
+            "doc": "DeleteIndex deletes an index with every view of its region, and returns"
+          },
+          {
+            "name": "GetIndex",
+            "doc": "GetIndex returns the index of the region, NotFound when it was deleted."
+          },
+          {
+            "name": "ListIndexes"
+          }
+        ]
+      },
+      {
+        "name": "Tags",
+        "doc": "Tags manages the tags of views and indexes, named by ARN. An ARN of neither",
+        "operations": [
+          {
+            "name": "ListTagsForResource"
+          },
+          {
+            "name": "TagResource",
+            "doc": "TagResource adds tags, replacing the value of a key that exists."
+          },
+          {
+            "name": "UntagResource"
+          }
+        ]
+      },
+      {
+        "name": "Views",
+        "doc": "Views manages the views of the region. An unknown view ARN is NotFound.",
+        "operations": [
+          {
+            "name": "AssociateDefaultView",
+            "doc": "AssociateDefaultView makes a view the default of the region."
+          },
+          {
+            "name": "CreateView",
+            "doc": "CreateView saves a view. A name is taken once per region"
+          },
+          {
+            "name": "DeleteView",
+            "doc": "DeleteView deletes a view. Deleting the default view leaves the region"
+          },
+          {
+            "name": "DisassociateDefaultView"
+          },
+          {
+            "name": "GetDefaultView",
+            "doc": "GetDefaultView returns the ARN of the default view, \"\" when the region"
+          },
+          {
+            "name": "GetView"
+          },
+          {
+            "name": "ListViews",
+            "doc": "ListViews returns the ARNs of the views, sorted."
+          },
+          {
+            "name": "UpdateView"
+          }
+        ]
       }
     ],
     "providers": {

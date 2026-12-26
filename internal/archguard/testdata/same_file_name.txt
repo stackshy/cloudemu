@@ -284,7 +284,6 @@ providers/aws/kendra/children.go	drift	-	predates the rule; docs/STRUCTURE.md se
 providers/aws/kendra/experience.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/kendra/faq.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/kendra/featured.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/aws/kendra/index.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/kendra/metrics.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/kendra/source_file.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/kendra/suggestions.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
