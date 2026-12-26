@@ -32,7 +32,7 @@ func newCDNServer(t *testing.T, buckets ...string) *httptest.Server {
 		}
 	}
 
-	srv := gcpserver.New(gcpserver.Drivers{LB: cloudP.LB, Compute: cloudP.GCE, Storage: cloudP.GCS})
+	srv := gcpserver.New(gcpserver.Drivers{LB: cloudP.LB, Compute: cloudP.GCE, Storage: cloudP.GCS, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

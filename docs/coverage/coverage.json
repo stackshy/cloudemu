@@ -4688,40 +4688,29 @@
   },
   {
     "service": "cloudasset",
-    "interface": "provider-native",
+    "interface": "CloudAsset",
     "operations": [
       {
-        "name": "BatchGetAssetsHistory"
-      },
-      {
-        "name": "CreateFeed"
+        "name": "CreateFeed",
+        "doc": "CreateFeed stores feed under its Name (\"{parent}/feeds/{id}\")."
       },
       {
         "name": "DeleteFeed"
       },
       {
-        "name": "ExportAssets"
+        "name": "ExportAssets",
+        "doc": "ExportAssets returns the assets that match the request. CloudEmu writes"
       },
       {
         "name": "GetFeed"
       },
       {
-        "name": "GetOperation"
+        "name": "ListFeeds",
+        "doc": "ListFeeds returns the feeds of parent sorted by name."
       },
       {
-        "name": "ListAssets"
-      },
-      {
-        "name": "ListFeeds"
-      },
-      {
-        "name": "SearchAllIamPolicies"
-      },
-      {
-        "name": "SearchAllResources"
-      },
-      {
-        "name": "UpdateFeed"
+        "name": "UpdateFeed",
+        "doc": "UpdateFeed sets the fields of patch that are set."
       }
     ],
     "providers": {
@@ -5075,7 +5064,14 @@
         "doc": "GetOperation resolves a (done) long-running operation by name, for a"
       },
       {
+        "name": "HasEndpoints"
+      },
+      {
         "name": "ListEndpoints"
+      },
+      {
+        "name": "OwnsEndpoint",
+        "doc": "OwnsEndpoint reports whether the named endpoint exists and HasEndpoints"
       },
       {
         "name": "PatchEndpoint"
@@ -5116,6 +5112,10 @@
       {
         "name": "DeleteRevision",
         "doc": "DeleteRevision removes a single revision of a service."
+      },
+      {
+        "name": "DeleteRevisionWithOptions",
+        "doc": "DeleteRevisionWithOptions is DeleteRevision with an etag precondition and"
       },
       {
         "name": "DeleteService",
@@ -5168,6 +5168,13 @@
       {
         "name": "ListTasks",
         "doc": "ListTasks returns the tasks of the named execution."
+      },
+      {
+        "name": "OwnsJob",
+        "doc": "OwnsJob and OwnsService report whether the project and location hold the"
+      },
+      {
+        "name": "OwnsService"
       },
       {
         "name": "RegisterHandler",
@@ -7771,6 +7778,58 @@
         ]
       },
       {
+        "name": "FirestoreAdmin",
+        "doc": "FirestoreAdmin is the Firestore Admin API: databases, composite indexes and",
+        "operations": [
+          {
+            "name": "CreateFirestoreDatabase",
+            "doc": "CreateFirestoreDatabase stores db with its UID, etag and times, and"
+          },
+          {
+            "name": "CreateFirestoreIndex",
+            "doc": "CreateFirestoreIndex stores index under a new IndexID and returns it."
+          },
+          {
+            "name": "DeleteFirestoreDatabase",
+            "doc": "DeleteFirestoreDatabase removes the database with its documents, indexes"
+          },
+          {
+            "name": "DeleteFirestoreIndex"
+          },
+          {
+            "name": "FinishFirestoreTransfer",
+            "doc": "FinishFirestoreTransfer is the last step of an export or import, after the"
+          },
+          {
+            "name": "GetFirestoreDatabase"
+          },
+          {
+            "name": "GetFirestoreField",
+            "doc": "GetFirestoreField returns the configuration of a field, the inherited one"
+          },
+          {
+            "name": "GetFirestoreIndex"
+          },
+          {
+            "name": "ListFirestoreDatabases"
+          },
+          {
+            "name": "ListFirestoreFields",
+            "doc": "ListFirestoreFields lists the configured fields of a collection group."
+          },
+          {
+            "name": "ListFirestoreIndexes",
+            "doc": "ListFirestoreIndexes lists the indexes of a collection group, or of every"
+          },
+          {
+            "name": "UpdateFirestoreDatabase"
+          },
+          {
+            "name": "UpdateFirestoreField"
+          }
+        ]
+      },
+      {
         "name": "GlobalTabler",
         "doc": "GlobalTabler is an OPTIONAL capability, discovered by type assertion (like",
         "operations": [
@@ -8259,7 +8318,14 @@
         "name": "GetRepository"
       },
       {
+        "name": "HasRepositories"
+      },
+      {
         "name": "ListRepositories"
+      },
+      {
+        "name": "OwnsRepository",
+        "doc": "OwnsRepository reports whether the named repository exists and"
       },
       {
         "name": "PatchRepository"
@@ -9871,6 +9937,12 @@
         "name": "GetOperation"
       },
       {
+        "name": "HasClusterNamed"
+      },
+      {
+        "name": "HasClusters"
+      },
+      {
         "name": "HasOperation"
       },
       {
@@ -9881,6 +9953,9 @@
       },
       {
         "name": "ListOperations"
+      },
+      {
+        "name": "OwnsCluster"
       },
       {
         "name": "RollbackNodePool"
@@ -12989,49 +13064,147 @@
   },
   {
     "service": "kusto",
-    "interface": "provider-native",
+    "interface": "Kusto",
     "operations": [
       {
-        "name": "CreateMergeTable"
+        "name": "CreateOrUpdateCluster",
+        "doc": "CreateOrUpdateCluster creates a cluster, or replaces the settings of an"
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "CreateOrUpdateDatabase",
+        "doc": "CreateOrUpdateDatabase creates or replaces a database."
       },
       {
-        "name": "CreateTable"
+        "name": "DeleteCluster",
+        "doc": "DeleteCluster deletes a cluster with its databases."
       },
       {
-        "name": "Delete"
+        "name": "DeleteDatabase",
+        "doc": "DeleteDatabase deletes a database."
       },
       {
-        "name": "DropTable"
+        "name": "GetCluster",
+        "doc": "GetCluster returns one cluster."
       },
       {
-        "name": "Get"
+        "name": "GetDatabase",
+        "doc": "GetDatabase returns one database."
       },
       {
-        "name": "List"
+        "name": "ListClusters",
+        "doc": "ListClusters returns the clusters of a subscription, or of one resource"
       },
       {
-        "name": "ListByCluster"
+        "name": "ListDatabases",
+        "doc": "ListDatabases returns the databases of a cluster, ordered by name."
       },
       {
-        "name": "ListByResourceGroup"
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every cluster of a resource group."
       },
       {
-        "name": "ShowDatabaseSchema"
+        "name": "RunControlCommand",
+        "doc": "RunControlCommand runs a control command, such as .create table or"
       },
       {
-        "name": "ShowTableSchema"
+        "name": "RunQuery",
+        "doc": "RunQuery runs a query on a database. A query the emulator cannot run is"
       },
       {
-        "name": "ShowTables"
+        "name": "StartCluster",
+        "doc": "StartCluster sets a cluster to Running."
       },
       {
-        "name": "Start"
+        "name": "StopCluster",
+        "doc": "StopCluster sets a cluster to Stopped."
       },
       {
-        "name": "Stop"
+        "name": "UpdateCluster",
+        "doc": "UpdateCluster replaces the settings in given and keeps the others."
+      },
+      {
+        "name": "UpdateDatabase",
+        "doc": "UpdateDatabase replaces the settings in given and keeps the others."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Clusters",
+        "doc": "Clusters manages Kusto clusters.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateCluster",
+            "doc": "CreateOrUpdateCluster creates a cluster, or replaces the settings of an"
+          },
+          {
+            "name": "DeleteCluster",
+            "doc": "DeleteCluster deletes a cluster with its databases."
+          },
+          {
+            "name": "GetCluster",
+            "doc": "GetCluster returns one cluster."
+          },
+          {
+            "name": "ListClusters",
+            "doc": "ListClusters returns the clusters of a subscription, or of one resource"
+          },
+          {
+            "name": "PurgeResourceGroup",
+            "doc": "PurgeResourceGroup deletes every cluster of a resource group."
+          },
+          {
+            "name": "StartCluster",
+            "doc": "StartCluster sets a cluster to Running."
+          },
+          {
+            "name": "StopCluster",
+            "doc": "StopCluster sets a cluster to Stopped."
+          },
+          {
+            "name": "UpdateCluster",
+            "doc": "UpdateCluster replaces the settings in given and keeps the others."
+          }
+        ]
+      },
+      {
+        "name": "Databases",
+        "doc": "Databases manages the databases of a cluster.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateDatabase",
+            "doc": "CreateOrUpdateDatabase creates or replaces a database."
+          },
+          {
+            "name": "DeleteDatabase",
+            "doc": "DeleteDatabase deletes a database."
+          },
+          {
+            "name": "GetDatabase",
+            "doc": "GetDatabase returns one database."
+          },
+          {
+            "name": "ListDatabases",
+            "doc": "ListDatabases returns the databases of a cluster, ordered by name."
+          },
+          {
+            "name": "UpdateDatabase",
+            "doc": "UpdateDatabase replaces the settings in given and keeps the others."
+          }
+        ]
+      },
+      {
+        "name": "Tables",
+        "doc": "Tables is the query data plane.",
+        "operations": [
+          {
+            "name": "RunControlCommand",
+            "doc": "RunControlCommand runs a control command, such as .create table or"
+          },
+          {
+            "name": "RunQuery",
+            "doc": "RunQuery runs a query on a database. A query the emulator cannot run is"
+          }
+        ]
       }
     ],
     "providers": {
@@ -14119,10 +14292,17 @@
         "name": "GetTopic"
       },
       {
+        "name": "HasClusters"
+      },
+      {
         "name": "ListClusters"
       },
       {
         "name": "ListTopics"
+      },
+      {
+        "name": "OwnsCluster",
+        "doc": "OwnsCluster reports whether the named cluster exists and HasClusters whether"
       },
       {
         "name": "UpdateCluster",
@@ -14727,6 +14907,10 @@
       },
       {
         "name": "ListServices"
+      },
+      {
+        "name": "OwnsService",
+        "doc": "OwnsService reports whether the named service exists. The server routes the"
       },
       {
         "name": "PatchService"
@@ -17040,6 +17224,49 @@
     }
   },
   {
+    "service": "operations",
+    "interface": "Operations",
+    "operations": [
+      {
+        "name": "CancelOperation",
+        "doc": "CancelOperation marks the record canceled, or returns a NotFound error."
+      },
+      {
+        "name": "DeleteOperation",
+        "doc": "DeleteOperation removes the record, or returns a NotFound error."
+      },
+      {
+        "name": "GetOperation",
+        "doc": "GetOperation returns the record named name, or a NotFound error."
+      },
+      {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the records of parent in creation order."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Recorder",
+        "doc": "Recorder is the write side. The operation stage of the interceptor chain",
+        "operations": [
+          {
+            "name": "Record",
+            "doc": "Record stores the operation s describes and returns the record. A record"
+          }
+        ]
+      }
+    ],
+    "providers": {}
+  },
+  {
+    "service": "operations-azure",
+    "interface": "provider-native",
+    "operations": [],
+    "providers": {
+      "azure": "Operations"
+    }
+  },
+  {
     "service": "parameterstore",
     "interface": "ParameterStore",
     "operations": [
@@ -17804,6 +18031,13 @@
             "name": "FailoverInstance"
           },
           {
+            "name": "HasClusters"
+          },
+          {
+            "name": "OwnsCluster",
+            "doc": "OwnsCluster reports whether the named cluster exists and HasClusters whether"
+          },
+          {
             "name": "PromoteCluster"
           },
           {
@@ -18090,6 +18324,15 @@
         ]
       },
       {
+        "name": "InstanceBackups",
+        "doc": "InstanceBackups deletes a backup run through the instance it belongs to. A",
+        "operations": [
+          {
+            "name": "DeleteBackupRun"
+          }
+        ]
+      },
+      {
         "name": "ManagedInstances",
         "doc": "ManagedInstances is an OPTIONAL Azure SQL capability covering SQL Managed",
         "operations": [
@@ -18245,6 +18488,18 @@
         "operations": [
           {
             "name": "PromoteReplica"
+          }
+        ]
+      },
+      {
+        "name": "ReplicaReplication",
+        "doc": "ReplicaReplication starts and stops replication on a read replica. The",
+        "operations": [
+          {
+            "name": "StartReplica"
+          },
+          {
+            "name": "StopReplica"
           }
         ]
       },
@@ -20816,6 +21071,12 @@
         "doc": "GetRepository returns a repository by identity."
       },
       {
+        "name": "HasInstances"
+      },
+      {
+        "name": "HasRepositories"
+      },
+      {
         "name": "ListBranchRules",
         "doc": "ListBranchRules returns the branch rules of one repository."
       },
@@ -20826,6 +21087,13 @@
       {
         "name": "ListRepositories",
         "doc": "ListRepositories returns every repository in a project+location."
+      },
+      {
+        "name": "OwnsInstance",
+        "doc": "The Owns methods report whether the named resource exists and the Has"
+      },
+      {
+        "name": "OwnsRepository"
       },
       {
         "name": "PatchBranchRule",
@@ -20933,6 +21201,28 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "FunctionDocuments",
+        "doc": "FunctionDocuments is an optional capability of a Cloud Functions backend. It",
+        "operations": [
+          {
+            "name": "DeleteFunctionDocument",
+            "doc": "DeleteFunctionDocument removes the document of a function. A function"
+          },
+          {
+            "name": "Document",
+            "doc": "Document returns the document stored under key (DocumentKey)."
+          },
+          {
+            "name": "DocumentKeys",
+            "doc": "DocumentKeys returns the keys that start with prefix, in order."
+          },
+          {
+            "name": "WriteFunctionDocument",
+            "doc": "WriteFunctionDocument stores the document of a function, replacing any"
+          }
+        ]
+      },
+      {
         "name": "LayerContents",
         "doc": "LayerContents reads back the zip a layer version was published with.",
         "operations": [
@@ -21023,16 +21313,23 @@
   },
   {
     "service": "servicenetworking",
-    "interface": "provider-native",
+    "interface": "ServiceNetworking",
     "operations": [
       {
-        "name": "CreateConnection"
+        "name": "Connect",
+        "doc": "Connect peers a network with a service, replacing the network's"
       },
       {
-        "name": "DeleteConnection"
+        "name": "DeleteConnection",
+        "doc": "DeleteConnection removes the connection of a network. A network without"
       },
       {
-        "name": "ListConnections"
+        "name": "ListConnections",
+        "doc": "ListConnections returns the connection of a network, or every connection"
+      },
+      {
+        "name": "UpdateConnection",
+        "doc": "UpdateConnection sets the allocated ranges of a connection. It creates"
       }
     ],
     "providers": {
@@ -21688,6 +21985,9 @@
         "doc": "GetOperation resolves a (done) long-running operation by name."
       },
       {
+        "name": "HasInstances"
+      },
+      {
         "name": "ListBackups",
         "doc": "ListBackups returns every backup under an instance (parent)."
       },
@@ -21710,6 +22010,10 @@
       {
         "name": "ListOperations",
         "doc": "ListOperations returns every operation on the resource named parent or"
+      },
+      {
+        "name": "OwnsInstance",
+        "doc": "OwnsInstance reports whether the instance with the full resource name exists"
       },
       {
         "name": "RestoreDatabase",

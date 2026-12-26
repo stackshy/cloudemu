@@ -85,6 +85,7 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		EventGrid:          p.EventGrid,
 		EventHub:           p.EventHub,
 		Synapse:            p.Synapse,
+		Kusto:              p.Kusto,
 		LogAnalytics:       p.LogAnalytics,
 		Cache:              p.Cache,
 
@@ -114,6 +115,7 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		K8sAPI: nil, // injected by the caller when a shared cluster is desired
 
 		ResourceGroups:    p.ResourceGroups,
+		Operations:        p.Operations,
 		PropertyOverlay:   p.PropertyOverlay,
 		ResourceDiscovery: p.ResourceDiscovery,
 		SubscriptionID:    p.SubscriptionID,

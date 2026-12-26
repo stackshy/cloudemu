@@ -11,7 +11,6 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	armdeployprov "github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	"github.com/stackshy/cloudemu/v2/providers/azure/handlerstate"
 	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
 	aiprov "github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
@@ -88,6 +87,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/azure/monitor"
 	"github.com/stackshy/cloudemu/v2/server/azure/mysqlflex"
 	notificationhubssrv "github.com/stackshy/cloudemu/v2/server/azure/notificationhubs"
+	operationssrv "github.com/stackshy/cloudemu/v2/server/azure/operations"
 	"github.com/stackshy/cloudemu/v2/server/azure/postgresflex"
 	privatednssrv "github.com/stackshy/cloudemu/v2/server/azure/privatedns"
 	providerssrv "github.com/stackshy/cloudemu/v2/server/azure/providers"
@@ -134,6 +134,7 @@ import (
 	ehdriver "github.com/stackshy/cloudemu/v2/services/eventhub/driver"
 	fddriver "github.com/stackshy/cloudemu/v2/services/frontdoor/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	kustodriver "github.com/stackshy/cloudemu/v2/services/kusto/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mcdriver "github.com/stackshy/cloudemu/v2/services/managedcassandra/driver"
@@ -141,6 +142,7 @@ import (
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
@@ -218,12 +220,15 @@ type Drivers struct {
 	// state. Nil gives the providers handler a private store.
 	RPRegistration *rpregistration.Mock
 	// HandlerState persists the state of the handlers with no driver of their own
-	// (Kusto, diagnostic settings, Event Grid system topics and domains, alerts).
+	// (diagnostic settings, Event Grid system topics and domains, alerts).
 	// Nil leaves that state in memory only.
 	HandlerState *handlerstate.Mock
 	// ARMDeployments holds Microsoft.Resources/deployments records; nil gives the
 	// deployments handler a private, unpersisted store.
-	ARMDeployments *armdeployprov.Mock
+	ARMDeployments deploymentssrv.Store
+	// Operations are the records of the long-running operations the drivers
+	// started. Without them every poll reports success and no result.
+	Operations opdriver.Operations
 	// DevCenter serves Microsoft.DevCenter/devcenters.
 	DevCenter devcentersrv.Store
 	// Purview serves Microsoft.Purview/accounts.
@@ -317,6 +322,9 @@ type Drivers struct {
 	// Synapse serves Microsoft.Synapse/workspaces and their SQL pools, Spark
 	// pools and integration runtimes.
 	Synapse syndriver.Synapse
+	// Kusto serves Azure Data Explorer: the clusters and databases of
+	// Microsoft.Kusto and the query endpoint of each cluster.
+	Kusto kustodriver.Kusto
 	// LogAnalytics serves the Log Analytics
 	// (Microsoft.OperationalInsights/workspaces) ARM API against the logging
 	// driver. The workspace lifecycle maps onto the driver's log-group
@@ -462,7 +470,7 @@ func assemble(d Drivers) http.Handler {
 	})
 	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(d.Clock),
 		newRegistrationGate(providersHandler), newResourceGroupGate(rgHandler),
-		newLockGate(locksHandler)))
+		newLockGate(locksHandler), stampSubscription))
 
 	// When the monitoring backend can record Activity Log events, observe every
 	// served ARM request and log a management event so the Activity Log API
@@ -475,9 +483,6 @@ func assemble(d Drivers) http.Handler {
 	rgHandler.SetPurgers(resourcegroups.SortPurgers(wired.purgers))
 	rgHandler.SetMovers(wired.movers)
 	rgHandler.SetLockChecker(locksHandler)
-
-	ops := newAsyncOps(srv, d.Clock)
-	persistHandlerState(d.HandlerState, "azure/asyncops", ops)
 
 	overlay := newPropertyOverlay(d.PropertyOverlay)
 
@@ -492,7 +497,7 @@ func assemble(d Drivers) http.Handler {
 		}
 	})
 
-	router := echoUnmodeledProperties(ops, overlay,
+	router := echoUnmodeledProperties(srv, overlay,
 		append([]treeEvicter{scopeTags}, wired.evicters...), wired.observers)
 
 	// The Tags API reads and writes resource and resource-group tags on the
@@ -962,8 +967,14 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// the purgers (complete once every handler is listed) cascade a group
 	// delete into its resources.
 	rgHandler := resourcegroups.NewWithStore(d.ResourceGroups, d.ResourceDiscovery)
-	persistHandlerState(d.HandlerState, "azure/resourcegroup-operations", rgHandler)
 	hs = append(hs, rgHandler)
+
+	// The poll URLs of every service's operations.
+	hs = append(hs, operationssrv.New(d.Operations, map[string]azurearm.ResultRenderer{
+		"Microsoft.Compute":    virtualmachines.OperationResults{},
+		"Microsoft.DocumentDB": managedcassandra.OperationResults{},
+		"Microsoft.Resources":  deploymentssrv.OperationResults{},
+	}))
 
 	// Tags resource provider (Microsoft.Resources/tags/default). Resource-group
 	// and resource scopes read and write the resource's own tags through the
@@ -1195,22 +1206,11 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		hs = append(hs, joined.purging(eventhubsrv.New(d.EventHub)))
 	}
 
-	// Kusto (Azure Data Explorer) claims Microsoft.Kusto/clusters (and their
-	// databases): a distinct ARM provider name from every other Azure handler,
-	// so registration order is unconstrained. It is a self-contained control-plane
-	// handler with no backing driver (its state is cluster-scoped ARM containers),
-	// so it is always registered.
-	kustoHandler := kustosrv.New()
-	persistHandlerState(d.HandlerState, "azure/kusto", kustoHandler)
-	hs = append(hs, joined.purging(kustoHandler))
-
-	// Kusto query data plane serves the globally-unique /v1|v2/rest/{mgmt,query}
-	// paths clients POST to the cluster host. The paths collide with no other
-	// handler, so registration order is unconstrained; like the control plane it
-	// is driverless, holding the ingested tables in memory. This increment serves
-	// the control commands (.create/.show/.drop table); the KQL query evaluator
-	// arrives in a later increment.
-	hs = append(hs, kustosrv.NewDataPlane())
+	// Kusto claims Microsoft.Kusto and the query endpoint's /v1|v2/rest paths.
+	// No other handler serves them, so their registration order does not matter.
+	if d.Kusto != nil {
+		hs = append(hs, joined.purging(kustosrv.New(d.Kusto)), kustosrv.NewDataPlane(d.Kusto))
+	}
 
 	// Synapse claims Microsoft.Synapse, which no other handler serves, so its
 	// registration order does not matter.

@@ -33,11 +33,15 @@
 package loadbalancer
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -62,11 +66,6 @@ const reasonResourceInUse = "resourceInUseByAnotherResource"
 // Handler serves the GCP load-balancing REST surface.
 type Handler struct {
 	lb lbdriver.LoadBalancer
-	// ops records the compute#operation names this handler mints so the compute
-	// handler's shared /operations route (which serves LB operation polls)
-	// resolves a real operation and 404s a bogus one. Nil in a package-level
-	// server (every operation poll answered DONE, legacy behavior).
-	ops *gcprest.OperationRegistry
 	// buckets, when set, lets backendBuckets reject a bucketName that names no
 	// existing Cloud Storage bucket.
 	buckets BucketLister
@@ -83,19 +82,19 @@ func New(lb lbdriver.LoadBalancer) *Handler {
 	return &Handler{lb: lb, iam: resourceiam.New()}
 }
 
-// SetOperationRegistry wires the shared compute-operation registry so the
-// operations this handler mints are resolvable (and unknown names 404) through
-// the compute handler's /operations poll route.
-func (h *Handler) SetOperationRegistry(reg *gcprest.OperationRegistry) { h.ops = reg }
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
 
-// Matches returns true for the load-balancing resource types: backendServices,
+// claims returns true for the load-balancing resource types: backendServices,
 // backendBuckets (Cloud CDN),
 // forwardingRules, healthChecks, targetPools, urlMaps, the L7 front-end chain
 // (targetHttpProxies, targetHttpsProxies, sslCertificates) and instanceGroups /
 // regionInstanceGroups. Disjoint from the compute (instances/operations/disks/…)
 // and networks (networks/subnetworks/firewalls) handlers, so registration order
 // is unconstrained.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := parseLBPath(r.URL.Path)
 	if !ok {
 		return false
@@ -116,6 +115,13 @@ func (*Handler) Matches(r *http.Request) bool {
 	return ok
 }
 
+// Routes declares the load balancing resource types.
+func (h *Handler) Routes() []server.Route {
+	types := append(slices.Sorted(maps.Keys(resourceKind)), resourceBackendServices, resourceForwardingRules)
+
+	return sharedpath.ComputeRoutes(h.claims, types...)
+}
+
 // ServeHTTP routes the request based on resource type and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w = gcprest.Legacy(w)
@@ -127,6 +133,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	r = r.WithContext(scope.WithProject(r.Context(), rp.Project))
+	r = gcprest.WithComputeChange(r, &rp)
 
 	if rp.Scope == gcprest.ScopeAggregated {
 		h.serveAggregated(w, r, rp)

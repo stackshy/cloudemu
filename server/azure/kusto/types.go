@@ -2,6 +2,20 @@ package kusto
 
 import "time"
 
+const (
+	// provisioningSucceeded is the final provisioningState. Every response
+	// carries it, so an SDK poller ends on the first one.
+	provisioningSucceeded = "Succeeded"
+
+	// kindReadWrite is the only database kind served.
+	kindReadWrite = "ReadWrite"
+
+	// ARM spells these segments capitalized in ids and types, and lower-case
+	// in request paths.
+	idSegClusters  = "Clusters"
+	idSegDatabases = "Databases"
+)
+
 // clusterResource is the ARM JSON shape for Microsoft.Kusto/clusters.
 type clusterResource struct {
 	ID         string            `json:"id"`
@@ -23,6 +37,8 @@ type clusterProperties struct {
 	StateReason            string `json:"stateReason,omitempty"`
 	EngineType             string `json:"engineType,omitempty"`
 	PublicNetworkAccess    string `json:"publicNetworkAccess,omitempty"`
+	PublicIPType           string `json:"publicIPType,omitempty"`
+	RestrictOutbound       string `json:"restrictOutboundNetworkAccess,omitempty"`
 	EnableStreamingIngest  *bool  `json:"enableStreamingIngest,omitempty"`
 	EnableDiskEncryption   *bool  `json:"enableDiskEncryption,omitempty"`
 	EnableDoubleEncryption *bool  `json:"enableDoubleEncryption,omitempty"`
@@ -67,9 +83,8 @@ type listResponse struct {
 	NextLink string `json:"nextLink,omitempty"`
 }
 
-// Request bodies decoded from PUT payloads.
-
-type createClusterRequest struct {
+// clusterRequest is the body of a cluster PUT or PATCH.
+type clusterRequest struct {
 	Location   string            `json:"location"`
 	Tags       map[string]string `json:"tags,omitempty"`
 	SKU        *kustoSKU         `json:"sku,omitempty"`
@@ -77,28 +92,8 @@ type createClusterRequest struct {
 	Properties clusterProperties `json:"properties"`
 }
 
-type createDatabaseRequest struct {
-	Kind       string             `json:"kind"`
-	Location   string             `json:"location"`
-	Properties databaseProperties `json:"properties"`
-}
-
-// Request bodies decoded from PATCH payloads. Properties is a pointer on the
-// cluster update so an omitted properties block is distinguishable from an
-// explicit empty one and leaves the stored properties untouched.
-
-type updateClusterRequest struct {
-	Location   string             `json:"location"`
-	Tags       map[string]string  `json:"tags,omitempty"`
-	SKU        *kustoSKU          `json:"sku,omitempty"`
-	Zones      []string           `json:"zones,omitempty"`
-	Properties *clusterProperties `json:"properties,omitempty"`
-}
-
-type updateDatabaseRequest struct {
-	// Kind is decoded but never applied: a database's kind is immutable in real
-	// Azure, so a PATCH cannot change it. It is kept so the field round-trips.
-	Kind       string             `json:"kind"`
+// databaseRequest is the body of a database PUT or PATCH.
+type databaseRequest struct {
 	Location   string             `json:"location"`
 	Properties databaseProperties `json:"properties"`
 }

@@ -33,6 +33,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ctdriver "github.com/stackshy/cloudemu/v2/services/cloudtasks/driver"
 )
@@ -135,13 +137,25 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 }
 
-// Matches claims /v2/projects/{p}/locations/{l}/queues[/…] paths. The queues
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v2/projects/{p}/locations/{l}/queues[/…] paths. The queues
 // resource-type guard keeps it disjoint from Cloud Run (jobs|services on the
 // same /v2/ prefix) and every other handler, so registration order is
 // unconstrained.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	return ok && rt.project != "" && rt.location != ""
+}
+
+// Routes declares the queues with their tasks.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.Routes("cloudtasks", h.claims,
+		pathPrefix+"{project}/locations/{location}/"+queuesSeg+"/**",
+	)
 }
 
 // ServeHTTP routes on the parsed path and method.

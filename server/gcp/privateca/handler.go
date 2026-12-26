@@ -39,7 +39,9 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	pcadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
@@ -255,12 +257,20 @@ func splitVerb(seg string) (name, verb string) {
 	return seg, ""
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{caPools|certificateTemplates|
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "privateca"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/locations/{l}/{caPools|certificateTemplates|
 // operations}[/…] paths. The resource-segment guard keeps it disjoint from every
 // other /v1/projects/ handler. An operations path is claimed only when this
 // handler has no shared LRO registry (a standalone package server); in an
 // assembled server the shared poller owns it.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
@@ -271,6 +281,14 @@ func (h *Handler) Matches(r *http.Request) bool {
 	}
 
 	return true
+}
+
+// Routes declares the CA pools and certificate templates and, shared, the
+// operations.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.LocationRoutes(serviceLabel, h.claims, caPoolsColl, templatesColl),
+		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+	)
 }
 
 // ServeHTTP routes on the parsed path, verb, and method.

@@ -145,7 +145,7 @@ func (h *Handler) listModelVersions(w http.ResponseWriter, r *http.Request, name
 		out = append(out, modelJSON(&models[i]))
 	}
 
-	writeJSON(w, map[string]any{"models": out})
+	writeJSON(w, map[string]any{modelsColl: out})
 }
 
 func (h *Handler) uploadModel(w http.ResponseWriter, r *http.Request, location string) {
@@ -206,7 +206,7 @@ func (h *Handler) listModels(w http.ResponseWriter, r *http.Request, location st
 		out = append(out, modelJSON(&models[i]))
 	}
 
-	writeJSON(w, map[string]any{"models": out})
+	writeJSON(w, map[string]any{modelsColl: out})
 }
 
 func (h *Handler) deleteModel(w http.ResponseWriter, r *http.Request, name string) {

@@ -11,14 +11,12 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	cloudassetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
 	cloudbillingprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudbilling"
 	filestoreprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
 	kmsprov "github.com/stackshy/cloudemu/v2/providers/gcp/kms"
 	gcpmon "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	resourcemanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
-	servicenetworkingprov "github.com/stackshy/cloudemu/v2/providers/gcp/servicenetworking"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/gcp/accesscontextmanager"
@@ -90,6 +88,7 @@ import (
 	badriver "github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	certmanagerdriver "github.com/stackshy/cloudemu/v2/services/certificatemanager/driver"
+	cloudassetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	clouddeploydriver "github.com/stackshy/cloudemu/v2/services/clouddeploy/driver"
 	cloudidsdriver "github.com/stackshy/cloudemu/v2/services/cloudids/driver"
 	cloudrundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
@@ -117,6 +116,7 @@ import (
 	nccdriver "github.com/stackshy/cloudemu/v2/services/networkconnectivity/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	privatecadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
@@ -125,6 +125,7 @@ import (
 	securesourcemanagerdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	sddriver "github.com/stackshy/cloudemu/v2/services/servicedirectory/driver"
+	sndriver "github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 	spannerdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 	vertexaidriver "github.com/stackshy/cloudemu/v2/services/vertexai/driver"
@@ -162,6 +163,9 @@ type Drivers struct {
 	// Matches disambiguates by content and instance ownership, and it registers
 	// ahead of Cloud SQL (see New).
 	Spanner spannerdriver.Spanner
+	// Operations holds the long-running operation records of the provider. The
+	// shared location-operations poller reads them.
+	Operations opdriver.Operations
 	// ResourceIAM keeps the resource policies the BigQuery, Spanner, Cloud DNS,
 	// Compute, VPC and load-balancing handlers serve. Nil gets a fresh
 	// in-memory store.
@@ -395,13 +399,13 @@ type Drivers struct {
 	// empty the engine's own AccountID (GCP project ID for GCP engines)
 	// is used as the fallback.
 	ResourceDiscovery *resourcediscovery.Engine
-	// CloudAsset holds the Cloud Asset feeds. Leave nil to omit the handler.
-	CloudAsset *cloudassetprov.Mock
+	// CloudAsset holds the Cloud Asset feeds and exports. Leave nil to omit the handler.
+	CloudAsset cloudassetdriver.CloudAsset
 	// Filestore, CloudBilling and ServiceNetworking hold those services'
 	// state. Leave one nil to omit its handler.
 	Filestore         *filestoreprov.Mock
 	CloudBilling      *cloudbillingprov.Mock
-	ServiceNetworking *servicenetworkingprov.Mock
+	ServiceNetworking sndriver.ServiceNetworking
 	ProjectID         string
 	// Clock is the provider's clock: the auth gate, the token store and the
 	// time-stamped request observers (the Cloud Audit Log recorder) follow it.
@@ -499,10 +503,10 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	// Functions and Access Context Manager, which claim /v1/operations/ too, and
 	// because its single-segment /v1/projects/{p} claim must precede Firestore.
 	// It has no driver (a self-contained store), so it is always registered.
-	crmH := resourcemanager.New()
+	crmH := resourcemanager.New(d.Clock)
 	crmH.SetIAMStore(iamStore)
 	crmH.SetProjects(d.ResourceManager)
-	crmH.SetClock(d.Clock)
+	crmH.SetOperations(d.Operations)
 	hs = append(hs, crmH)
 
 	// Managed Kafka shares the exact /v1/projects/{p}/locations/{l}/clusters[/…]
@@ -521,11 +525,11 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 
 		switch {
 		case d.GKE != nil && d.AlloyDB != nil:
-			kafkaH.SetClusterSibling(kafkaSibling{gke: gkeClusterSibling{m: d.GKE}, alloy: alloyDBClusterSibling{db: d.AlloyDB}})
+			kafkaH.SetClusterSibling(kafkaSibling{gke: gkeClusterSibling{m: d.GKE}, alloy: newAlloyDBClusterSibling(d.AlloyDB)})
 		case d.GKE != nil:
 			kafkaH.SetClusterSibling(gkeClusterSibling{m: d.GKE})
 		case d.AlloyDB != nil:
-			kafkaH.SetClusterSibling(alloyDBClusterSibling{db: d.AlloyDB})
+			kafkaH.SetClusterSibling(newAlloyDBClusterSibling(d.AlloyDB))
 		}
 
 		hs = append(hs, kafkaH)
@@ -547,7 +551,7 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		}
 
 		if d.AlloyDB != nil {
-			gkeH.SetAlloyDBOwner(alloyDBClusterSibling{db: d.AlloyDB})
+			gkeH.SetAlloyDBOwner(newAlloyDBClusterSibling(d.AlloyDB))
 		}
 
 		hs = append(hs, gkeH)
@@ -557,23 +561,27 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	// service handlers so it owns every GET /v1/projects/{p}/locations/{l}/
 	// operations/{op} uniformly, instead of alloydb greedily claiming (and
 	// 404ing) operations created by artifactregistry, eventarc, memorystore,
-	// etc. Each service registers the operations it creates into opsReg so the
-	// poller replays their typed response and 404s an operation name that was
-	// never created (as real GCP does).
+	// etc. It reads the provider's operation records; a service that does not
+	// write them yet registers the operations it creates into opsReg. Either way
+	// the poller replays their typed response and 404s an operation name that
+	// was never created (as real GCP does).
 	opsReg := lro.NewRegistry()
-	hs = append(hs, lro.New(opsReg))
+	lroH := lro.New(d.Operations, map[string]gcprest.ResultRenderer{
+		sdrv.FunctionOperationService:   cloudfunctions.OperationRenderer{},
+		cloudrundriver.OperationService: cloudrunsrv.OperationRenderer{},
+	})
+	lroH.SetOperationRegistry(opsReg)
+	hs = append(hs, lroH)
 
 	if kafkaH != nil {
 		kafkaH.SetOperationRegistry(opsReg)
 	}
 
-	// Shared compute-operation registry. The compute handler's /operations route
-	// serves every compute#operation poll (its own, plus the networks and load-
-	// balancing handlers', which mint compute operations but have no operations
-	// route of their own). Sharing one registry lets an Insert/Delete poll resolve
-	// a real operation and 404 a name that was never issued, uniformly across the
-	// three handlers.
-	computeOps := gcprest.NewOperationRegistry()
+	// The compute, networking and load balancing providers record compute
+	// operations in one place, and one handler serves their polls.
+	if d.Operations != nil {
+		hs = append(hs, compute.NewOperations(d.Operations))
+	}
 
 	var computeH *compute.Handler
 
@@ -583,7 +591,6 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		// d.Networking (may be nil) lets insert allocate the instance's private
 		// networkIP from the referenced subnetwork's CIDR.
 		computeH = compute.New(d.Compute, d.Networking)
-		computeH.SetOperationRegistry(computeOps)
 		computeH.SetIAMStore(iamStore)
 		hs = append(hs, computeH)
 	}
@@ -592,7 +599,6 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		// d.Compute (may be nil) lets the subnetwork delete guard reject removing a
 		// subnet that still has instances.
 		netH = vpc.New(d.Networking, d.Compute)
-		netH.SetOperationRegistry(computeOps)
 		netH.SetIAMStore(iamStore)
 		hs = append(hs, netH)
 	}
@@ -600,9 +606,11 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	// Service Networking: a private-services connection is a provider record,
 	// and nothing in the emulator routes the peering it stands for.
 	if d.ServiceNetworking != nil {
-		snH := servicenetworking.New(d.ServiceNetworking)
-		snH.SetOperationRegistry(opsReg)
-		hs = append(hs, snH)
+		hs = append(hs, servicenetworking.New(d.ServiceNetworking))
+
+		if d.Operations != nil {
+			hs = append(hs, servicenetworking.NewOperations(d.Operations))
+		}
 	}
 
 	// Cloud Load Balancing shares the /compute/v1/projects/… URL space with the
@@ -611,12 +619,9 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	// instances / operations / disks / snapshots / images and networks claims
 	// networks / subnetworks / firewalls. gcprest.ParsePath keys dispatch on the
 	// resource-type segment, so first-match-wins routing is unambiguous and
-	// registration order relative to those two is unconstrained. Mutating LB ops
-	// return operation envelopes the SDK polls via the compute handler's
-	// /global/operations route.
+	// registration order relative to those two is unconstrained.
 	if d.LB != nil {
 		lbH := lbsrv.New(d.LB)
-		lbH.SetOperationRegistry(computeOps)
 		lbH.SetIAMStore(iamStore)
 		lbH.SetNetworking(d.Networking)
 
@@ -664,7 +669,6 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		}
 
 		cfHandler = cloudfunctions.New(d.CloudFunctions, cfOpts...)
-		cfHandler.SetOperationRegistry(opsReg)
 		cfHandler.SetIAMStore(iamStore)
 
 		if d.CloudRun != nil {
@@ -673,26 +677,30 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		}
 
 		hs = append(hs, cfHandler)
+
+		if d.Operations != nil {
+			hs = append(hs, cloudfunctions.NewOperations(d.Operations))
+		}
 	}
 
-	// Cloud Run matches /v2/projects/{p}/locations/{l}/{jobs|operations}[/…].
+	// Cloud Run matches /v2/projects/{p}/locations/{l}/{jobs|services}[/…], and
+	// its operations handler the operations Cloud Functions did not claim above.
 	// Its locations+jobs guard keeps it disjoint from Cloud Logging's
 	// /v2/projects/{p}/logs paths, so registration order between the two is
 	// unconstrained; registered here alongside the other /v2 handlers.
 	if d.CloudRun != nil {
 		crH := cloudrunsrv.New(d.CloudRun)
-		crH.SetOperationRegistry(opsReg)
 		crH.SetIAMStore(iamStore)
 
 		if ms := d.Metastore; ms != nil {
-			crH.SetServiceIAMRival(func(ctx context.Context, project, location, id string) bool {
-				_, err := ms.GetService(ctx, project, location, id)
-
-				return err == nil
-			})
+			crH.SetServiceIAMRival(ms.OwnsService)
 		}
 
 		hs = append(hs, crH)
+
+		if d.Operations != nil {
+			hs = append(hs, cloudrunsrv.NewOperations(d.Operations))
+		}
 	}
 
 	// PubSub matches /v1/projects/{p}/{topics|subscriptions}/...; register
@@ -754,8 +762,18 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		hs = append(hs, spannerH)
 	}
 
+	// The polls of Cloud Asset exports, /v1/{scope}/operations/cloudemu-export-{id}.
+	// Cloud SQL below serves every other operation of a project.
+	if d.CloudAsset != nil && d.Operations != nil {
+		hs = append(hs, cloudasset.NewOperations(d.Operations))
+	}
+
 	if d.CloudSQL != nil {
 		hs = append(hs, cloudsql.New(d.CloudSQL))
+
+		if d.Operations != nil {
+			hs = append(hs, cloudsql.NewOperations(d.Operations))
+		}
 	}
 
 	// Dataproc matches /v1/projects/{p}/regions/{r}/{clusters|operations}[/…]. Its
@@ -1055,7 +1073,7 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		alloyH.SetOperationRegistry(opsReg)
 
 		if d.GKE != nil {
-			alloyH.SetSharedPath(gkeNamer{m: d.GKE})
+			alloyH.SetSharedPath(d.GKE)
 		}
 
 		hs = append(hs, alloyH)
@@ -1276,6 +1294,10 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		// and defers .../documents to the data plane. First-match-wins keeps the
 		// two disjoint on one server (google_firestore_database provisions via the
 		// admin handler; app document reads/writes hit the data plane).
+		if d.Operations != nil {
+			hs = append(hs, firestore.NewOperations(d.Operations))
+		}
+
 		data := firestore.New(d.Firestore, firestore.WithClock(d.Clock))
 		hs = append(hs, firestore.NewAdmin(firestore.WithData(data), firestore.WithObjectStore(d.Storage)))
 		hs = append(hs, data)

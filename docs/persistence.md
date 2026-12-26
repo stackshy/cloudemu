@@ -113,6 +113,15 @@ Details:
   `--persist-metadata-only` to leave bodies out of every save for a smaller, faster
   snapshot; restored objects then come back empty until re-uploaded.
 
+### Long-running operations
+
+A snapshot keeps the operations of the GCP services that record them in the
+provider: Compute Engine (with its networks and load balancers), Cloud Run,
+Cloud Functions, Cloud SQL, Resource Manager, the Firestore Admin API, Service
+Networking and Cloud Asset exports so far.
+A client that started one before a restart can still poll it afterwards, and
+list it where the API has a list.
+
 ### A state file serve cannot read or write
 
 serve never replaces a state file it cannot read. If the file is not valid JSON,

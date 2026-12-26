@@ -34,6 +34,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -90,7 +91,12 @@ func New(db rdsdriver.RelationalDB) *Handler {
 // resolvable (with their response) through the full server's operations host.
 func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{clusters|backups|operations}
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/locations/{l}/{clusters|backups|operations}
 // paths. Everything else under /v1/projects/ falls through to other GCP
 // handlers.
 //
@@ -101,7 +107,7 @@ func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 // wins first-match-wins routing for every verb (GET/cancel/DELETE) on every
 // operation name, known or not. This handler never needs to (and, per this
 // guard, no longer does) answer for operations it didn't create.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
 		return false
 	}
@@ -125,6 +131,15 @@ func (h *Handler) Matches(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+// Routes declares the backups and, shared, the clusters with their verbs and the operations.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.LocationRoutes(sharedpath.AlloyDB, h.claims, collectionBackups),
+		sharedpath.Shared(collectionClusters).Choose(sharedpath.AlloyDB, h.claims),
+		sharedpath.CollectionVerbs().Choose(sharedpath.AlloyDB, h.claims),
+		sharedpath.LocationOperations().Choose(sharedpath.AlloyDB, h.claims),
+	)
 }
 
 // alloyPath is the parsed AlloyDB request path.

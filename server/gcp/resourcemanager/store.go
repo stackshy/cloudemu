@@ -8,11 +8,21 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rm "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const (
 	stateActive          = rm.StateActive
 	stateDeleteRequested = rm.StateDeleteRequested
+
+	opService   = rm.OperationService
+	noOperation = rm.NoOperation
+	opV1Create  = rm.OperationV1Create
+	opCreate    = rm.OperationCreate
+	opUpdate    = rm.OperationUpdate
+	opDelete    = rm.OperationDelete
+	opUndelete  = rm.OperationUndelete
+	opMove      = rm.OperationMove
 
 	minProjectIDLen = 6
 	maxProjectIDLen = 30
@@ -28,7 +38,7 @@ var projectIDRe = regexp.MustCompile(`^[a-z][a-z0-9-]*[a-z0-9]$`)
 type (
 	parentRef = rm.Parent
 	project   = rm.Project
-	opRecord  = rm.Op
+	operation = opdriver.Operation
 )
 
 // store adapts the provider-level project store (which persist snapshots) to
@@ -85,31 +95,31 @@ func validateName(n string) *apiError {
 
 func (s *store) get(id string) *project { return s.m.Get(id) }
 
-func (s *store) create(in *project) (*project, *apiError) {
-	p, err := s.m.Create(in)
+func (s *store) create(in *project, op string) (*operation, *apiError) {
+	_, rec, err := s.m.Create(in, op)
 
-	return p, wireErr(err)
+	return rec, wireErr(err)
 }
 
-func (s *store) update(id string, apply func(*project)) (*project, *apiError) {
-	p, err := s.m.Update(id, apply)
+func (s *store) update(id, op string, apply func(*project)) (p *project, rec *operation, apiErr *apiError) {
+	p, rec, err := s.m.Update(id, op, apply)
 
-	return p, wireErr(err)
+	return p, rec, wireErr(err)
 }
 
-func (s *store) remove(id string) *project { return s.m.Remove(id) }
+func (s *store) remove(id, op string) (*operation, *apiError) {
+	_, rec, err := s.m.Remove(id, op)
 
-func (s *store) undelete(id string) (*project, *apiError) {
-	p, err := s.m.Undelete(id)
+	return rec, wireErr(err)
+}
 
-	return p, wireErr(err)
+func (s *store) undelete(id, op string) (*operation, *apiError) {
+	_, rec, err := s.m.Undelete(id, op)
+
+	return rec, wireErr(err)
 }
 
 func (s *store) list(keep func(*project) bool) []*project { return s.m.List(keep) }
-
-func (s *store) record(rec opRecord) string { return s.m.Record(rec) }
-
-func (s *store) operation(name string) (opRecord, bool) { return s.m.Operation(name) }
 
 // wireErr maps a provider error to its HTTP status and canonical reason.
 func wireErr(err error) *apiError {

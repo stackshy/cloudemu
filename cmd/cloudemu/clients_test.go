@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/storage"
+	"github.com/Azure/azure-kusto-go/kusto"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -143,6 +144,16 @@ const databricksToken = "dapi-servetest"
 // instance's Azure listener, trusting the chain it presents now.
 func databricksClient(inst *servetest.Instance, host string) (*databricks.WorkspaceClient, error) {
 	return databricks.NewWorkspaceClient(sdkconfig.Databricks(inst.URL[servetest.Azure], host, databricksToken, []byte(inst.AzureCA)))
+}
+
+// kustoClient is a Kusto data-plane client of the cluster at host
+// (<cluster>.<region>.kusto.windows.net) through the instance's Azure
+// listener.
+func kustoClient(inst *servetest.Instance, host string) (*kusto.Client, error) {
+	token := azureJWT("https://kusto.kusto.windows.net", time.Now().Add(time.Hour))
+
+	return kusto.New(kusto.NewConnectionStringBuilder("https://"+host).WitAadUserToken(token),
+		kusto.WithHttpClient(sdkconfig.Kusto(inst.URL[servetest.Azure], host, []byte(inst.AzureCA))))
 }
 
 // ociNoRetry makes the OCI SDK return the first answer, so a 404 after a

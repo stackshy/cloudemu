@@ -1,26 +1,40 @@
 package compute
 
 import (
+	"fmt"
 	"net/http"
-	"path"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/computeop"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
+
+// orgOperationsPath holds the operations of hierarchical firewall policies,
+// which belong to no project.
+const orgOperationsPath = gcprest.BasePrefix + computeop.ScopeOrganization + "/" + resourceOperations + "/"
+
+// operationItem is a listed operation. seq keeps the creation order.
+type operationItem struct {
+	gcprest.Operation
+	seq uint64
+}
 
 // operationList is the compute#operationList wire shape.
 type operationList struct {
-	Kind          string               `json:"kind"`
-	ID            string               `json:"id"`
-	Items         []*gcprest.Operation `json:"items"`
-	NextPageToken string               `json:"nextPageToken,omitempty"`
-	SelfLink      string               `json:"selfLink"`
+	Kind          string          `json:"kind"`
+	ID            string          `json:"id"`
+	Items         []operationItem `json:"items"`
+	NextPageToken string          `json:"nextPageToken,omitempty"`
+	SelfLink      string          `json:"selfLink"`
 }
 
 // operationScopedList is one scope's entry in an aggregated operation list.
 type operationScopedList struct {
-	Operations []*gcprest.Operation `json:"operations"`
+	Operations []operationItem `json:"operations"`
 }
 
 // operationAggregatedList is the compute#operationAggregatedList wire shape.
@@ -32,97 +46,140 @@ type operationAggregatedList struct {
 	SelfLink      string                         `json:"selfLink"`
 }
 
-// serveOperations handles the zone/region/global operations collection: get,
-// the POST wait verb, list and delete. The mock runs synchronously, so every
-// stored operation is DONE and wait returns it at once. gcloud and the typed
-// google clients confirm a mutation with wait, and Terraform polls get and
-// reads targetLink, so both return the operation exactly as it was minted. A
-// name that was never issued, or was deleted, is 404 as on real GCP.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) serveOperations(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	verb := r.Method
-	if rp.Action != "" {
-		verb += " " + strings.ToLower(rp.Action)
+// OperationsHandler serves the zone, region, global, organization and
+// aggregated operations of the Compute API: get, the POST wait verb, list and
+// delete. The compute, networking and load balancing providers record them.
+// Every record is DONE, so wait returns at once. gcloud and the typed google
+// clients confirm a change with wait, and Terraform polls get and reads
+// targetLink.
+type OperationsHandler struct {
+	ops opdriver.Operations
+}
+
+// NewOperations returns the compute operations handler over ops.
+func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
+
+// Matches reports whether the handler serves r.
+func (h *OperationsHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the operations collections below /compute/v1/.
+func (*OperationsHandler) claims(r *http.Request) bool {
+	if strings.HasPrefix(r.URL.Path, orgOperationsPath) {
+		return true
+	}
+
+	rp, ok := gcprest.ParsePath(r.URL.Path)
+
+	return ok && rp.ResourceType == resourceOperations
+}
+
+// Routes declares the operations of every scope and of an organization.
+func (h *OperationsHandler) Routes() []server.Route {
+	return append(sharedpath.ComputeRoutes(h.claims, resourceOperations), server.Route{
+		Service: sharedpath.Compute, Match: server.Match{PathPrefix: orgOperationsPath}, Owns: h.claims,
+	})
+}
+
+// ServeHTTP answers one operations call. A name that was never issued, or was
+// deleted, is 404 as on real GCP.
+func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if rest, ok := strings.CutPrefix(r.URL.Path, orgOperationsPath); ok {
+		name, action, _ := strings.Cut(rest, "/")
+		h.serveOperation(w, r, computeop.ScopeOrganization, name, action)
+
+		return
+	}
+
+	rp, _ := gcprest.ParsePath(r.URL.Path)
+	parent := "projects/" + rp.Project + "/" + strings.TrimSuffix(rp.Scope+"/"+rp.ScopeName, "/")
+
+	switch {
+	case rp.ResourceName != "" && rp.Scope != gcprest.ScopeAggregated:
+		h.serveOperation(w, r, parent, rp.ResourceName, rp.Action)
+	case r.Method != http.MethodGet || rp.ResourceName != "":
+		writeNotImplemented(w, r.Method+" "+r.URL.Path)
+	case rp.Scope == gcprest.ScopeAggregated:
+		h.aggregatedList(w, r, rp.Project)
+	default:
+		h.list(w, r, parent)
+	}
+}
+
+func (h *OperationsHandler) serveOperation(w http.ResponseWriter, r *http.Request, parent, name, action string) {
+	full := parent + "/" + resourceOperations + "/" + name
+
+	op, err := h.ops.GetOperation(r.Context(), full)
+	if err != nil || op.Kind != opdriver.KindCompute {
+		writeOperationNotFound(w, name)
+		return
 	}
 
 	switch {
-	case rp.ResourceName == "" && verb == http.MethodGet:
-		h.listOperations(w, r, rp)
-	case rp.ResourceName != "" && verb == http.MethodDelete:
-		h.deleteOperation(w, rp)
-	case rp.ResourceName != "" && (verb == http.MethodGet || verb == http.MethodPost+" wait"):
-		h.getOperation(w, rp)
+	case action == "" && r.Method == http.MethodGet, strings.EqualFold(action, "wait") && r.Method == http.MethodPost:
+		gcprest.WriteJSON(w, http.StatusOK, gcprest.ComputeOperation(op, hostFromRequest(r)))
+	case action == "" && r.Method == http.MethodDelete:
+		if err := h.ops.DeleteOperation(r.Context(), full); err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+
+		// Real GCP answers with an empty body.
+		gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 	}
 }
 
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) getOperation(w http.ResponseWriter, rp gcprest.ResourcePath) {
-	op, ok := h.ops.Get(rp.Project, rp.Scope, rp.ScopeName, rp.ResourceName)
-	if !ok {
-		writeOperationNotFound(w, rp.ResourceName)
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
-}
-
-// deleteOperation removes a stored operation. Real GCP answers with an empty
-// body.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) deleteOperation(w http.ResponseWriter, rp gcprest.ResourcePath) {
-	if !h.ops.Delete(rp.Project, rp.Scope, rp.ScopeName, rp.ResourceName) {
-		writeOperationNotFound(w, rp.ResourceName)
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
-}
-
+// writeOperationNotFound answers a name that was never issued, or was deleted.
 func writeOperationNotFound(w http.ResponseWriter, name string) {
-	gcprest.WriteError(w, http.StatusNotFound, "notFound",
-		"The resource 'operations/"+name+"' was not found")
+	gcprest.WriteError(w, http.StatusNotFound, "notFound", "The resource 'operations/"+name+"' was not found")
 }
 
-// listOperations handles GET .../{scope}/operations: the operations stored for
-// this project and scope, filtered and paged in creation order.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) listOperations(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	page, next, ok := gcplist.FilterPage(w, r, operationPtrs(h.ops.List(rp.Project, rp.Scope, rp.ScopeName)), operationOrder)
-	if !ok {
+// list answers GET .../{scope}/operations, filtered and paged in creation order.
+func (h *OperationsHandler) list(w http.ResponseWriter, r *http.Request, parent string) {
+	recs, err := h.ops.ListOperations(r.Context(), parent, opdriver.Filter{Kind: opdriver.KindCompute})
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	id := "projects/" + rp.Project + "/" + rp.Scope
-	if rp.ScopeName != "" {
-		id += "/" + rp.ScopeName
+	items := make([]operationItem, len(recs))
+	for i := range recs {
+		items[i] = toOperationItem(&recs[i], hostFromRequest(r))
+	}
+
+	page, next, ok := gcplist.FilterPage(w, r, items, operationOrder)
+	if !ok {
+		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, operationList{
 		Kind:          "compute#operationList",
-		ID:            id + "/operations",
+		ID:            parent + "/" + resourceOperations,
 		Items:         page,
 		NextPageToken: next,
-		SelfLink: strings.TrimSuffix(
-			gcprest.SelfLink(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName, resourceOperations, ""), "/"),
+		SelfLink:      hostFromRequest(r) + gcprest.BasePrefix + parent + "/" + resourceOperations,
 	})
 }
 
-// aggregatedListOperations handles GET .../aggregated/operations: every
-// operation in the project grouped under "zones/{z}", "regions/{r}" or
-// "global".
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) aggregatedListOperations(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	ops := operationPtrs(h.ops.List(rp.Project, "", ""))
-	all := make([]gcplist.Scoped[*gcprest.Operation], 0, len(ops))
+// aggregatedList answers GET .../aggregated/operations: every operation of the
+// project grouped under "zones/{z}", "regions/{r}" or "global".
+func (h *OperationsHandler) aggregatedList(w http.ResponseWriter, r *http.Request, project string) {
+	parent := "projects/" + project
 
-	for _, op := range ops {
-		all = append(all, gcplist.Scoped[*gcprest.Operation]{Scope: operationScopeKey(op), Item: op})
+	recs, err := h.ops.ListOperations(r.Context(), parent, opdriver.Filter{Kind: opdriver.KindCompute, ParentPrefix: true})
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	all := make([]gcplist.Scoped[operationItem], len(recs))
+	for i := range recs {
+		all[i] = gcplist.Scoped[operationItem]{
+			Scope: strings.TrimPrefix(recs[i].Parent, parent+"/"), Item: toOperationItem(&recs[i], hostFromRequest(r)),
+		}
 	}
 
 	grouped, next, ok := gcplist.AggregatedPage(w, r, all, operationOrder)
@@ -137,42 +194,19 @@ func (h *Handler) aggregatedListOperations(w http.ResponseWriter, r *http.Reques
 
 	gcprest.WriteJSON(w, http.StatusOK, operationAggregatedList{
 		Kind:          "compute#operationAggregatedList",
-		ID:            "projects/" + rp.Project + "/aggregated/operations",
+		ID:            parent + "/aggregated/" + resourceOperations,
 		Items:         items,
 		NextPageToken: next,
-		SelfLink: strings.TrimSuffix(hostFromRequest(r), "/") +
-			"/compute/v1/projects/" + rp.Project + "/aggregated/operations",
+		SelfLink:      hostFromRequest(r) + gcprest.BasePrefix + parent + "/aggregated/" + resourceOperations,
 	})
 }
 
-func operationPtrs(ops []gcprest.Operation) []*gcprest.Operation {
-	out := make([]*gcprest.Operation, len(ops))
-	for i := range ops {
-		out[i] = &ops[i]
-	}
-
-	return out
+func toOperationItem(op *opdriver.Operation, host string) operationItem {
+	return operationItem{Operation: gcprest.ComputeOperation(op, host), seq: op.Seq}
 }
 
-// operationOrder keys an operation by its id (the mint time in nanoseconds,
-// zero-padded so it sorts as a string) and then its name, so lists and their
-// page tokens follow creation order.
-func operationOrder(op *gcprest.Operation) string {
-	return strings.Repeat("0", max(0, opIDWidth-len(op.ID))) + op.ID + "\x00" + op.Name
-}
-
-// opIDWidth is the decimal width of the largest uint64 operation id.
-const opIDWidth = 20
-
-// operationScopeKey is the aggregated-list key of op: its zone, its region, or
-// global.
-func operationScopeKey(op *gcprest.Operation) string {
-	switch {
-	case op.Zone != "":
-		return gcprest.ScopeZones + "/" + path.Base(op.Zone)
-	case op.Region != "":
-		return gcprest.ScopeRegions + "/" + path.Base(op.Region)
-	default:
-		return gcprest.ScopeGlobal
-	}
-}
+// operationOrder keys an operation so lists and their page tokens follow
+// creation order.
+//
+//nolint:gocritic // the key function gcplist takes
+func operationOrder(op operationItem) string { return fmt.Sprintf("%020d", op.seq) }

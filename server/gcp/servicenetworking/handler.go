@@ -7,21 +7,18 @@
 // removes it while tearing the network down, so an unimplemented API blocks
 // the teardown rather than just the feature.
 //
-// The connections live in the provider (providers/gcp/servicenetworking),
-// keyed by consumer network; this handler only translates the protocol.
+// The connections live behind the Service Networking driver, keyed by consumer
+// network; this handler only translates the protocol.
 package servicenetworking
 
 import (
 	"encoding/json"
 	"net/http"
 	"strings"
-	"time"
 
-	snprov "github.com/stackshy/cloudemu/v2/providers/gcp/servicenetworking"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 )
 
 // basePrefix identifies a Service Networking request.
@@ -30,51 +27,35 @@ const basePrefix = "/v1/services/"
 // connectionsSegment is the sub-collection this handler serves.
 const connectionsSegment = "/connections"
 
-// opPrefix starts every operation path this handler mints. Cloud Functions
-// gen1 also serves /v1/operations/{op}, so the "sn-" id prefix is what lets
-// this handler claim only its own polls.
-const opPrefix = "/v1/operations/sn-"
-
-// connectionTypeURL is the Any type of a create or patch operation's response.
-const connectionTypeURL = "type.googleapis.com/google.cloud.servicenetworking.v1.Connection"
-
 // deleteVerb is an accepted alias suffix on a deleteConnection call.
 const deleteVerb = ":deleteConnection"
 
 // Handler serves the Service Networking REST surface.
-type Handler struct {
-	sn *snprov.Mock
-	// ops records every operation this handler mints so a poll replays it and
-	// an unknown name is 404 NOT_FOUND.
-	ops *lro.Registry
+type Handler struct{ sn driver.ServiceNetworking }
+
+// New returns a Service Networking handler over sn.
+func New(sn driver.ServiceNetworking) *Handler { return &Handler{sn: sn} }
+
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "servicenetworking"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
 }
 
-// New returns a Service Networking handler over the provider's connections.
-func New(sn *snprov.Mock) *Handler {
-	return &Handler{sn: sn, ops: lro.NewRegistry()}
-}
-
-// SetOperationRegistry records this handler's operations in the server-wide
-// registry instead of its own.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
-
-// Matches claims /v1/services/{service}/connections... requests and GET polls
-// of the operations this handler mints.
-func (*Handler) Matches(r *http.Request) bool {
-	if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, opPrefix) {
-		return true
-	}
-
+// claims accepts /v1/services/{service}/connections... requests.
+func (*Handler) claims(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, basePrefix) &&
 		strings.Contains(r.URL.Path, connectionsSegment)
 }
 
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, opPrefix) {
-		lro.ServeGet(w, h.ops, strings.TrimPrefix(r.URL.Path, "/v1/"))
-		return
-	}
+// Routes declares the connections of a service producer.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{Service: serviceLabel, Match: server.Match{PathPrefix: basePrefix}, Owns: h.claims}}
+}
 
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		h.list(w, r)
@@ -85,129 +66,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 	}
-}
-
-// network reads the network a request refers to. Callers pass it as a query
-// parameter; "-" in the path means "whichever connections exist", which is how
-// a teardown addresses a connection it did not record the name of.
-func network(r *http.Request) string {
-	if n := r.URL.Query().Get("network"); n != "" {
-		return n
-	}
-
-	return snprov.AllNetworks
-}
-
-func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"connections": h.sn.List(network(r))})
-}
-
-func (h *Handler) upsert(w http.ResponseWriter, r *http.Request) {
-	// Capped like every sibling handler. The decode stays tolerant, a
-	// connection removal legitimately sends no body, but an unbounded read
-	// is not the way to accept that.
-	r.Body = http.MaxBytesReader(w, r.Body, gcprest.MaxBodyBytes)
-
-	var body json.RawMessage
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		// A connection removal sends no body; that is not an error.
-		body = json.RawMessage(`{}`)
-	}
-
-	key := bodyNetwork(r, body)
-
-	if isDeleteConnection(r) {
-		h.sn.Disconnect(key)
-		h.writeDoneOperation(w, opmeta.Empty())
-
-		return
-	}
-
-	stored := h.sn.Connect(serviceName(r), key, body)
-	h.writeDoneOperation(w, opmeta.Response(stored, connectionTypeURL))
-}
-
-// isDeleteConnection reports a connections.deleteConnection call: a POST to a
-// single connection, POST /v1/services/{s}/connections/{id}. Real clients send
-// it without a verb, since the API maps it to POST /v1/{name=services/*/connections/*};
-// a trailing :deleteConnection is accepted as an alias. A POST to the
-// collection is a create and a PATCH is an update, whatever their body holds.
-func isDeleteConnection(r *http.Request) bool {
-	if r.Method != http.MethodPost {
-		return false
-	}
-
-	i := strings.Index(r.URL.Path, connectionsSegment+"/")
-	if i < 0 {
-		return false
-	}
-
-	id := strings.TrimSuffix(r.URL.Path[i+len(connectionsSegment)+1:], deleteVerb)
-
-	return id != "" && !strings.Contains(id, "/")
-}
-
-// bodyNetwork picks the network a create, patch or deleteConnection names: the
-// body's network (a Connection) or consumerNetwork (a DeleteConnectionRequest),
-// otherwise the network query parameter, so a later list filtered by that
-// network finds the connection.
-func bodyNetwork(r *http.Request, body json.RawMessage) string {
-	var named struct {
-		Network         string `json:"network"`
-		ConsumerNetwork string `json:"consumerNetwork"`
-	}
-
-	_ = json.Unmarshal(body, &named)
-
-	switch {
-	case named.Network != "":
-		return named.Network
-	case named.ConsumerNetwork != "":
-		return named.ConsumerNetwork
-	default:
-		return network(r)
-	}
-}
-
-// serviceName is the {service} segment of the request path.
-func serviceName(r *http.Request) string {
-	service := strings.TrimPrefix(r.URL.Path, basePrefix)
-	if i := strings.Index(service, "/"); i >= 0 {
-		service = service[:i]
-	}
-
-	return service
-}
-
-func (h *Handler) remove(w http.ResponseWriter, r *http.Request) {
-	// A delete has to name the network it targets. Treating an absent
-	// parameter as "all of them" means a request with no query string destroys
-	// every connection in the process, including ones belonging to networks
-	// the caller has nothing to do with.
-	n := r.URL.Query().Get("network")
-	if n == "" || n == snprov.AllNetworks {
-		writeError(w, http.StatusBadRequest, "required",
-			"the network query parameter is required to delete a connection")
-
-		return
-	}
-
-	h.sn.Disconnect(n)
-	h.writeDoneOperation(w, opmeta.Empty())
-}
-
-// writeDoneOperation answers with an already-finished long-running operation
-// carrying response, recorded under a unique name so a poll replays it.
-func (h *Handler) writeDoneOperation(w http.ResponseWriter, response json.RawMessage) {
-	name := "operations/sn-" + opmeta.NewID(time.Now())
-	h.ops.Register(name, response)
-
-	op := map[string]any{"name": name, "done": true}
-	if response != nil {
-		op["response"] = response
-	}
-
-	writeJSON(w, http.StatusOK, op)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

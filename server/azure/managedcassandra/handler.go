@@ -13,8 +13,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"sync"
-	"sync/atomic"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -25,11 +23,6 @@ import (
 // Handler serves Microsoft.DocumentDB/cassandraClusters ARM requests.
 type Handler struct {
 	db mcdriver.ManagedCassandra
-
-	// invokeResults holds InvokeCommand outputs keyed by a synthetic operation
-	// id, consumed by the operationStatuses poll the SDK LRO issues.
-	invokeResults sync.Map // map[string]string
-	opCounter     atomic.Uint64
 }
 
 // New returns a Managed Cassandra handler backed by db.
@@ -63,8 +56,7 @@ func (h *Handler) Matches(r *http.Request) bool {
 	return h.claims(r)
 }
 
-// claims accepts ARM Microsoft.DocumentDB/cassandraClusters paths, plus the
-// locations/operationStatuses paths its long-running actions poll.
+// claims accepts ARM Microsoft.DocumentDB/cassandraClusters paths.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
@@ -75,13 +67,12 @@ func (*Handler) claims(r *http.Request) bool {
 		return false
 	}
 
-	return rp.ResourceType == resourceType ||
-		(rp.ResourceType == resourceLocations && rp.SubResource == subOperationStatuses)
+	return rp.ResourceType == resourceType
 }
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, resourceType, resourceLocations+"/"+subOperationStatuses)
+	return server.ARMRoutes(providerName, h.claims, resourceType)
 }
 
 // ServeHTTP routes the request based on path shape and method.
@@ -89,12 +80,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
-		return
-	}
-
-	// LRO status poll: .../locations/{loc}/operationStatuses/{id}.
-	if rp.ResourceType == resourceLocations {
-		h.operationStatus(w, r)
 		return
 	}
 

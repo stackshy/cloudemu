@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	"net/http"
+	"net/http/httptest"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +18,12 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
+	"github.com/stackshy/cloudemu/v2/providers/gcp"
+	gcpcompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
+	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	assetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
+	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -24,6 +33,7 @@ import (
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
+	sndriver "github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -34,6 +44,8 @@ import (
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	loggingdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	sagemakerdriver "github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -9566,3 +9578,192 @@ func TestSageMakerEndpointLifecycle(t *testing.T) {
 
 // weightPtr returns a pointer to a variant weight (the driver field is a pointer: nil means "omitted").
 func weightPtr(v float64) *float64 { return &v }
+
+// libraryOperation is one row of TestLibraryOperationsMatchServe.
+type libraryOperation struct {
+	name string
+	// start makes a long-running call through the Go library and returns the
+	// wire server of the same provider and the URL a client polls.
+	start func(t *testing.T) (srv http.Handler, poll string)
+	// want is part of the poll's answer.
+	want string
+}
+
+// TestLibraryOperationsMatchServe: a long-running call made through the
+// library leaves the operation a wire client polls, as the same call over the
+// wire does. Every service whose operations are records has a row.
+func TestLibraryOperationsMatchServe(t *testing.T) {
+	const gcpOp = "projects/p/locations/l/operations/op-1"
+
+	for _, tc := range []libraryOperation{
+		{
+			name: "gcp-registry",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				if _, err := p.Operations.Record(opdriver.Start{Name: gcpOp, Kind: opdriver.KindLRO, Parent: "projects/p/locations/l"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + gcpOp
+			},
+			want: `"done":true,"name":"` + gcpOp + `"`,
+		},
+		{
+			name: "run",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithContainerEngine(nil))
+				if _, err := p.CloudRun.CreateService(t.Context(), rundriver.ServiceConfig{
+					Name: "web", Project: "p", Location: "l", Containers: []rundriver.Container{{Image: "img"}},
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/services/web"`,
+		},
+		{
+			name: "functions",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				if err := p.CloudFunctions.WriteFunctionDocument(t.Context(), serverlessdriver.FunctionDocumentWrite{
+					Generation: serverlessdriver.FunctionGen2, Name: "projects/p/locations/l/functions/f", Verb: "create",
+					Document: []byte(`{"function":{"name":"projects/p/locations/l/functions/f"}}`),
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/functions/f"`,
+		},
+		{
+			name: "cloudsql",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithProjectID("p"))
+				if _, err := p.CloudSQL.CreateInstance(t.Context(), rdsdriver.InstanceConfig{ID: "db1", Engine: "POSTGRES_15"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"operationType":"CREATE","status":"DONE"`,
+		},
+		{
+			name: "compute",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithProjectID("p"))
+				if _, err := p.GCE.CreateVolume(t.Context(), computedriver.VolumeConfig{
+					Size: 10, AvailabilityZone: "us-east1-b", Tags: map[string]string{gcpcompute.DiskNameTag: "d1"},
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/compute/v1/" + onlyOperation(t, p)
+			},
+			want: `/compute/v1/projects/p/zones/us-east1-b/disks/d1"`,
+		},
+		{
+			name: "firestore",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				if _, err := p.Firestore.CreateFirestoreDatabase(t.Context(), driver.FirestoreDatabase{Project: "p", DatabaseID: "db"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/databases/db"`,
+		},
+		{
+			name: "servicenetworking",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				if _, err := p.ServiceNetworking.Connect(t.Context(), sndriver.ConnectionConfig{
+					Service: "servicenetworking.googleapis.com", Network: "projects/p/global/networks/n",
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"network":"projects/p/global/networks/n"`,
+		},
+		{
+			name: "cloudasset",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				if err := p.GCS.CreateBucket(t.Context(), "exported"); err != nil {
+					t.Fatal(err)
+				}
+
+				if _, err := p.CloudAsset.ExportAssets(t.Context(), &assetdriver.ExportRequest{Parent: "projects/p"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"id":"exported"`,
+		},
+		{
+			name: "azure-disk",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewAzure()
+				ctx := scope.WithSubscription(t.Context(), "sub-1")
+
+				if _, err := p.VirtualMachines.CreateVolume(ctx, computedriver.VolumeConfig{Size: 8}); err != nil {
+					t.Fatal(err)
+				}
+
+				ops, err := p.Operations.ListOperations(ctx, "sub-1", opdriver.Filter{})
+				if err != nil || len(ops) != 1 {
+					t.Fatalf("operations = %+v, %v; want one", ops, err)
+				}
+
+				return azureserver.NewFromProvider(p), ops[0].ResultPath
+			},
+			want: `"status":"Succeeded"`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, poll := tc.start(t)
+
+			w := httptest.NewRecorder()
+			srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, poll, nil))
+
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tc.want) {
+				t.Errorf("GET %s = %d %s, want 200 with %s", poll, w.Code, w.Body, tc.want)
+			}
+		})
+	}
+}
+
+// onlyOperation is the name of the one operation the calls on p left.
+func onlyOperation(t *testing.T, p *gcp.Provider) string {
+	t.Helper()
+
+	ops, err := p.Operations.ListOperations(t.Context(), "projects/p", opdriver.Filter{ParentPrefix: true})
+	if err != nil || len(ops) != 1 {
+		t.Fatalf("operations = %+v, %v; want one", ops, err)
+	}
+
+	return ops[0].Name
+}

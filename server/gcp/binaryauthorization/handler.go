@@ -33,6 +33,8 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	badriver "github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver"
 )
@@ -114,13 +116,23 @@ func classifyResource(rt route, parts []string) (route, bool) {
 	}
 }
 
-// Matches claims only /v1/projects/{p}/policy and /v1/projects/{p}/attestors[/…]
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts only /v1/projects/{p}/policy and /v1/projects/{p}/attestors[/…]
 // paths. It never claims operations or any sibling grammar, so registration
 // order is unconstrained relative to other resource-type-guarded handlers (but
 // it must register before Firestore's permissive /v1/projects/ prefix).
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 	return ok
+}
+
+// Routes declares the policy and the attestors.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.ProjectRoutes("binaryauthorization", h.claims, policySeg, attestorsSeg)
 }
 
 // ServeHTTP routes on the parsed path and method.

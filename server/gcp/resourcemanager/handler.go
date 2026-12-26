@@ -34,8 +34,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	rm "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const (
@@ -48,16 +51,15 @@ const (
 type Handler struct {
 	iam gcpiam.Store
 	st  *store
+	ops opdriver.Operations
 }
 
-// New returns a handler with its own policy store. The assembled server swaps
-// in the shared store with SetIAMStore.
-func New() *Handler {
-	return &Handler{iam: resourceiam.New(), st: &store{m: rm.New()}}
+// New returns a handler with its own policy store and a project store on clock
+// that keeps no operations. The assembled server swaps in the shared policy
+// store with SetIAMStore and the provider's projects with SetProjects.
+func New(clock config.Clock) *Handler {
+	return &Handler{iam: resourceiam.New(), st: &store{m: rm.New(clock, nil)}}
 }
-
-// SetClock makes project timestamps follow clk (a FakeClock in tests).
-func (h *Handler) SetClock(clk config.Clock) { h.st.m.SetClock(clk) }
 
 // SetProjects wires the provider-level project store, which persist snapshots.
 func (h *Handler) SetProjects(m *rm.Mock) {
@@ -65,6 +67,9 @@ func (h *Handler) SetProjects(m *rm.Mock) {
 		h.st = &store{m: m}
 	}
 }
+
+// SetOperations wires the operation records the project store writes.
+func (h *Handler) SetOperations(ops opdriver.Operations) { h.ops = ops }
 
 // SetIAMStore wires the shared resource IAM store.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
@@ -129,16 +134,39 @@ func parseTail(version, coll, tail string) (route, bool) {
 	return rt, rt.id != ""
 }
 
-// Matches claims the project lifecycle, project number lookups, the operation
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "cloudresourcemanager"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the project lifecycle, project number lookups, the operation
 // names this handler mints, and the IAM verbs on a single project or
 // organization segment. The no-'/' guard keeps it disjoint from the iam
 // handler (serviceAccounts, roles, organization roles), Monitoring, Firestore
 // and every other /v1/projects/ handler, but it must register ahead of the
 // handlers that claim /v1/operations/ by prefix and ahead of Firestore.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parse(r.URL.Path)
 
 	return ok && rt.served(r.Method)
+}
+
+// Routes declares the projects, the policy verbs of an organization and the
+// operations.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.Routes(serviceLabel, h.claims,
+		v1Projects,
+		v1Projects+"/{project}",
+		v3Projects,
+		v3Projects+":"+searchVerb,
+		v3Projects+"/{project}",
+		orgsPrefix+"{organization}",
+	),
+		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
+	)
 }
 
 // served reports whether this handler serves method on the route.
@@ -180,7 +208,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case gcpiam.IsVerb(rt.verb):
 		gcpiam.Serve(w, r, rt.verb, rt.coll+"/"+rt.id, h.iam)
 	case rt.coll == opsColl:
-		h.getOperation(w, rt)
+		h.getOperation(w, r, rt)
 	case rt.version == versionV1:
 		h.serveV1(w, r, rt)
 	default:

@@ -3,7 +3,7 @@
 
 GCP's `spanner` service · portable interface `driver.Spanner` · [GCP index](./README.md)
 
-## Operations (25)
+## Operations (27)
 
 | Operation | Description |
 | --- | --- |
@@ -21,12 +21,14 @@ GCP's `spanner` service · portable interface `driver.Spanner` · [GCP index](./
 | `GetInstance` | GetInstance returns an instance by full resource name. |
 | `GetInstanceConfig` | GetInstanceConfig returns one instance configuration by full name. |
 | `GetOperation` | GetOperation resolves a (done) long-running operation by name. |
+| `HasInstances` |  |
 | `ListBackups` | ListBackups returns every backup under an instance (parent). |
 | `ListDatabaseRoles` | ListDatabaseRoles returns the role names of a database. |
 | `ListDatabases` | ListDatabases returns every database under an instance (parent). |
 | `ListInstanceConfigs` | ListInstanceConfigs returns the built-in instance configurations. |
 | `ListInstances` | ListInstances returns every instance in a project. |
 | `ListOperations` | ListOperations returns every operation on the resource named parent or |
+| `OwnsInstance` | OwnsInstance reports whether the instance with the full resource name exists |
 | `RestoreDatabase` | RestoreDatabase creates a database from a backup (returns a completed LRO). |
 | `UpdateBackupExpireTime` | UpdateBackupExpireTime moves a backup's expiration. |
 | `UpdateDatabase` | UpdateDatabase updates database settings (returns a completed LRO). |

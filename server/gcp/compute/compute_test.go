@@ -26,7 +26,7 @@ func newGCPTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
 	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Operations: cloud.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

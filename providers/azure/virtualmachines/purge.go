@@ -29,6 +29,8 @@ const (
 // deprovision) and is then dropped from the store, because Azure has no
 // terminated state: a deleted VM must not stay listed. A VM that is already
 // terminated (by the portable TerminateInstances) is simply dropped.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteInstances(ctx context.Context, instanceIDs []string) error {
 	live := make([]string, 0, len(instanceIDs))
 

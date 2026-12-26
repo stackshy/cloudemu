@@ -4,19 +4,19 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	assetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -46,49 +46,40 @@ var customMethods = map[string]struct{}{
 	methodBatchGetAssetsHistory: {},
 }
 
-// Sentinel feed error so handler tests can match exactly without %w wrap.
-var errFeedNotFound = errors.New("feed not found")
-
 // Handler serves Cloud Asset Inventory v1 REST requests.
 type Handler struct {
 	engine    *resourcediscovery.Engine
 	projectID string
-	// clock stamps the readTime of a list.
+	// clock stamps the readTime of a list and the window of a history.
 	clock config.Clock
 
-	feeds *assetprov.Mock // the provider's feeds
-
-	mu         sync.RWMutex
-	operations map[string]map[string]any // keyed by op name; caches completed export results
+	assets driver.CloudAsset // feeds and exports
 }
 
-// New returns a Cloud Asset handler backed by engine. projectID is used
-// for feed-name validation and asset scoping; if empty, the engine's own
-// AccountID (which holds the GCP project ID for GCP engines) is used so
-// callers don't have to repeat it. clock stamps list read times.
-func New(engine *resourcediscovery.Engine, feeds *assetprov.Mock, projectID string, clock config.Clock) *Handler {
+// New returns a Cloud Asset handler over assets (feeds and exports) and engine
+// (search, list and history). projectID is used for asset scoping; if empty,
+// the engine's own AccountID (which holds the GCP project ID for GCP engines)
+// is used so callers don't have to repeat it. clock stamps read times.
+func New(engine *resourcediscovery.Engine, assets driver.CloudAsset, projectID string, clock config.Clock) *Handler {
 	if projectID == "" && engine != nil {
 		projectID = engine.AccountID()
 	}
 
-	return &Handler{
-		engine:     engine,
-		projectID:  projectID,
-		clock:      clock,
-		feeds:      feeds,
-		operations: make(map[string]map[string]any),
-	}
+	return &Handler{engine: engine, projectID: projectID, clock: clock, assets: assets}
 }
 
-// operationNamePrefix tags operation IDs we own so the Operations.Get
-// path matcher (very broadly /v1/.../operations/...) only claims ours and
-// not the GCE/compute operations served by other handlers.
-const operationNamePrefix = "cloudemu-export-"
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "cloudasset"
 
-// Matches accepts paths that are unambiguously Cloud Asset. We match
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts paths that are unambiguously Cloud Asset. We match
 // narrowly to avoid shadowing other GCP REST handlers (firestore claims
 // /v1/projects/ broadly), so registration order is forgiving.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	p := r.URL.Path
 	if !strings.HasPrefix(p, apiPrefix) {
 		return false
@@ -101,15 +92,17 @@ func (*Handler) Matches(r *http.Request) bool {
 		}
 	}
 
-	// /v1/{parent}/operations/cloudemu-export-...: claim only operation
-	// names this package creates; other handlers (compute, networks)
-	// serve their own /operations/ paths.
-	if strings.Contains(p, "/operations/"+operationNamePrefix) {
-		return true
-	}
-
 	// /v1/{parent}/assets or /v1/{parent}/feeds[/{id}]
 	return pathHasSegment(p, "assets") || pathHasSegment(p, "feeds")
+}
+
+// Routes declares the assets, the feeds and the custom methods on a scope.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.Routes(serviceLabel, h.claims,
+		apiPrefix+"{scopeType}/{scope}",
+		apiPrefix+"{scopeType}/{scope}/assets/**",
+		apiPrefix+"{scopeType}/{scope}/feeds/**",
+	)
 }
 
 func pathHasSegment(p, seg string) bool {
@@ -140,13 +133,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if endsWith, parent := segmentSuffix(p, "/feeds"); endsWith {
 		h.serveFeedsCollection(w, r, stripAPIPrefix(parent))
-		return
-	}
-
-	// /v1/{parent}/operations/cloudemu-export-...: the result of an
-	// earlier exportAssets call. Cached in h.operations.
-	if before, id, ok := segmentBeforeLast(p, "/operations/"); ok && strings.HasPrefix(id, operationNamePrefix) {
-		h.getOperation(w, r, stripAPIPrefix(before)+"/operations/"+id)
 		return
 	}
 
@@ -304,135 +290,6 @@ func (*Handler) searchAllIamPolicies(w http.ResponseWriter, _ *http.Request, _ s
 	writeJSON(w, http.StatusOK, map[string]any{"results": []any{}})
 }
 
-// ----- exportAssets -----
-
-func (h *Handler) exportAssets(w http.ResponseWriter, r *http.Request, scope string) {
-	body := readJSONBody(r)
-
-	parsed := parseFilter(strOrEmpty(body["filter"]))
-
-	var results []resourcediscovery.Resource
-
-	if !parsed.ForceEmpty {
-		var err error
-
-		results, err = h.engine.List(r.Context(), parsed.Query)
-		if err != nil {
-			writeCErr(w, err)
-			return
-		}
-	}
-
-	outputConfig, _ := body["outputConfig"].(map[string]any)
-
-	op := h.buildAndCacheExportOperation(scope, results, outputConfig)
-	writeJSON(w, http.StatusOK, op)
-}
-
-// buildAndCacheExportOperation creates the LRO response and caches it under
-// its name so a subsequent Operations.Get can find it. The operation is
-// scope-prefixed (projects/X/operations/cloudemu-export-...) so the path
-// matcher in ServeHTTP routes the poll back to this handler.
-func (h *Handler) buildAndCacheExportOperation(
-	scope string, results []resourcediscovery.Resource, outputConfig map[string]any,
-) map[string]any {
-	if scope == "" {
-		scope = "projects/" + h.projectID
-	}
-
-	name := scope + "/operations/" + operationNamePrefix + strconv.FormatInt(time.Now().UnixNano(), 10)
-	op := completedExportOperation(name, results, outputConfig)
-
-	h.mu.Lock()
-	h.operations[name] = op
-	h.mu.Unlock()
-
-	return op
-}
-
-// completedExportOperation builds the synchronous LRO response shape.
-// Real Cloud Asset is async. It returns an operation name that the
-// caller polls via Operations.Get. The mock returns done=true with the
-// asset list inline so most callers (which call .Do() and check Done)
-// work without polling, AND caches the response under name so callers
-// that DO poll via Operations.Get find a matching entry.
-func completedExportOperation(
-	name string, results []resourcediscovery.Resource, outputConfig map[string]any,
-) map[string]any {
-	assets := make([]map[string]any, 0, len(results))
-	for i := range results {
-		assets = append(assets, resourceToAsset(&results[i]))
-	}
-
-	response := map[string]any{
-		"@type":    "type.googleapis.com/google.cloud.asset.v1.ExportAssetsResponse",
-		"readTime": time.Now().UTC().Format(time.RFC3339Nano),
-		"assets":   assets,
-	}
-
-	// Reflect the caller's requested destination instead of a fixed
-	// placeholder: real Cloud Asset echoes the outputConfig and reports the
-	// written location in outputResult.
-	if outputConfig != nil {
-		response["outputConfig"] = outputConfig
-
-		if res := exportOutputResult(outputConfig); res != nil {
-			response["outputResult"] = res
-		}
-	}
-
-	return map[string]any{
-		"name": name,
-		"done": true,
-		"metadata": map[string]any{
-			"@type": "type.googleapis.com/google.cloud.asset.v1.ExportAssetsRequest",
-		},
-		"response": response,
-	}
-}
-
-// exportOutputResult derives the ExportAssetsResponse.outputResult from the
-// requested outputConfig: a GCS destination reports the written object uri(s),
-// a BigQuery destination reports the target dataset.
-func exportOutputResult(outputConfig map[string]any) map[string]any {
-	if gcs, ok := outputConfig["gcsDestination"].(map[string]any); ok {
-		uri := strOrEmpty(gcs["uri"])
-		if uri == "" {
-			// A uriPrefix destination lands one object per asset type; report
-			// the prefix as the written location.
-			uri = strOrEmpty(gcs["uriPrefix"])
-		}
-
-		if uri != "" {
-			return map[string]any{"gcsResult": map[string]any{"uriList": []string{uri}}}
-		}
-	}
-
-	if bq, ok := outputConfig["bigqueryDestination"].(map[string]any); ok {
-		if dataset := strOrEmpty(bq["dataset"]); dataset != "" {
-			return map[string]any{"bigqueryResult": map[string]any{"dataset": dataset}}
-		}
-	}
-
-	return nil
-}
-
-// getOperation serves Operations.Get for export operations cached by an
-// earlier exportAssets call. Method is implicitly GET; we don't enforce
-// because the dispatch already routed here for any verb on this path.
-func (h *Handler) getOperation(w http.ResponseWriter, _ *http.Request, name string) {
-	h.mu.RLock()
-	op, ok := h.operations[name]
-	h.mu.RUnlock()
-
-	if !ok {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "operation not found: "+name)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, op)
-}
-
 // ----- batchGetAssetsHistory -----
 
 func (h *Handler) batchGetAssetsHistory(w http.ResponseWriter, r *http.Request, _ string) {
@@ -453,7 +310,7 @@ func (h *Handler) batchGetAssetsHistory(w http.ResponseWriter, r *http.Request, 
 	// Real API returns TemporalAsset entries with window timestamps; the
 	// mock has no time-travel, so each asset gets a single window starting
 	// at the read time.
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := h.clock.Now().UTC().Format(time.RFC3339Nano)
 
 	out := make([]map[string]any, 0, len(results))
 	for i := range results {
@@ -544,112 +401,7 @@ func (h *Handler) collectAssetsForTypes(ctx context.Context, assetTypes []string
 	return all, nil
 }
 
-// ----- Feeds collection (POST create, GET list) -----
-
-func (h *Handler) serveFeedsCollection(w http.ResponseWriter, r *http.Request, parent string) {
-	switch r.Method {
-	case http.MethodPost:
-		h.createFeed(w, r, parent)
-	case http.MethodGet:
-		h.listFeeds(w, r, parent)
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED",
-			"only POST and GET are supported on the feeds collection")
-	}
-}
-
-func (h *Handler) createFeed(w http.ResponseWriter, r *http.Request, parent string) {
-	body := readJSONBody(r)
-
-	feedID := strOrEmpty(body["feedId"])
-	if feedID == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "feedId is required")
-		return
-	}
-
-	feedBody, _ := body["feed"].(map[string]any)
-	name := parent + "/feeds/" + feedID
-
-	f := feedFromBody(feedBody)
-	f.Name = name
-
-	created, err := h.feeds.CreateFeed(f)
-	if err != nil {
-		writeError(w, http.StatusConflict, "ALREADY_EXISTS", "feed already exists: "+name)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, feedToWire(created))
-}
-
-func (h *Handler) listFeeds(w http.ResponseWriter, _ *http.Request, parent string) {
-	feeds := h.feeds.ListFeeds(parent)
-
-	out := make([]map[string]any, 0, len(feeds))
-	for _, f := range feeds {
-		out = append(out, feedToWire(f))
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"feeds": out})
-}
-
-// ----- Feed item (GET, PATCH, DELETE) -----
-
-func (h *Handler) serveFeedItem(w http.ResponseWriter, r *http.Request, name string) {
-	switch r.Method {
-	case http.MethodGet:
-		h.getFeed(w, name)
-	case http.MethodPatch:
-		h.patchFeed(w, r, name)
-	case http.MethodDelete:
-		h.deleteFeed(w, name)
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED",
-			"only GET, PATCH, DELETE are supported on a feed item")
-	}
-}
-
-func (h *Handler) getFeed(w http.ResponseWriter, name string) {
-	f, err := h.feeds.GetFeed(name)
-	if err != nil {
-		writeNotFound(w, name)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, feedToWire(f))
-}
-
-func (h *Handler) patchFeed(w http.ResponseWriter, r *http.Request, name string) {
-	body := readJSONBody(r)
-
-	// The PATCH body is an UpdateFeedRequest: { "feed": {...}, "updateMask": ... }.
-	// Unwrap the inner feed before merging so partial updates land on the
-	// right fields.
-	feedBody, _ := body["feed"].(map[string]any)
-
-	f, err := h.feeds.UpdateFeed(name, func(f *assetprov.Feed) { mergeFeed(f, feedBody) })
-	if err != nil {
-		writeNotFound(w, name)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, feedToWire(f))
-}
-
-func (h *Handler) deleteFeed(w http.ResponseWriter, name string) {
-	if err := h.feeds.DeleteFeed(name); err != nil {
-		writeNotFound(w, name)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{})
-}
-
 // ----- helpers -----
-
-func writeNotFound(w http.ResponseWriter, name string) {
-	writeError(w, http.StatusNotFound, "NOT_FOUND", errFeedNotFound.Error()+": "+name)
-}
 
 // segmentSuffix reports whether p ends with the given /segment.
 // Returns ok and the path before the suffix.
@@ -870,99 +622,6 @@ func labelsOrEmpty(t map[string]string) map[string]string {
 	}
 
 	return t
-}
-
-func feedFromBody(body map[string]any) *assetprov.Feed {
-	f := &assetprov.Feed{}
-	if body == nil {
-		return f
-	}
-
-	mergeFeed(f, body)
-
-	return f
-}
-
-func mergeFeed(f *assetprov.Feed, body map[string]any) {
-	if v, ok := body["assetNames"].([]any); ok {
-		f.AssetNames = toStringSlice(v)
-	}
-
-	if v, ok := body["assetTypes"].([]any); ok {
-		f.AssetTypes = toStringSlice(v)
-	}
-
-	if v, ok := body["contentType"].(string); ok {
-		f.ContentType = v
-	}
-
-	if v, ok := body["labels"].(map[string]any); ok {
-		f.Labels = toStringMap(v)
-	}
-
-	if v, ok := body["feedOutputConfig"].(map[string]any); ok {
-		f.FeedOutput = v
-	}
-
-	if v, ok := body["condition"].(map[string]any); ok {
-		f.Condition = v
-	}
-}
-
-func toStringSlice(in []any) []string {
-	out := make([]string, 0, len(in))
-
-	for _, v := range in {
-		if s, ok := v.(string); ok {
-			out = append(out, s)
-		}
-	}
-
-	return out
-}
-
-func toStringMap(in map[string]any) map[string]string {
-	out := make(map[string]string, len(in))
-
-	for k, v := range in {
-		if s, ok := v.(string); ok {
-			out[k] = s
-		}
-	}
-
-	return out
-}
-
-func feedToWire(f *assetprov.Feed) map[string]any {
-	out := map[string]any{
-		"name": f.Name,
-	}
-
-	if len(f.AssetNames) > 0 {
-		out["assetNames"] = f.AssetNames
-	}
-
-	if len(f.AssetTypes) > 0 {
-		out["assetTypes"] = f.AssetTypes
-	}
-
-	if f.ContentType != "" {
-		out["contentType"] = f.ContentType
-	}
-
-	if f.Labels != nil {
-		out["labels"] = f.Labels
-	}
-
-	if f.FeedOutput != nil {
-		out["feedOutputConfig"] = f.FeedOutput
-	}
-
-	if f.Condition != nil {
-		out["condition"] = f.Condition
-	}
-
-	return out
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

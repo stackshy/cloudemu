@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	operationssrv "github.com/stackshy/cloudemu/v2/server/azure/operations"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -77,19 +78,11 @@ func validAPIVersion(version string, now time.Time) bool {
 // Microsoft.Authorization/locks: the resource group collection and items, the
 // generic resource listings, tagNames, the provider registration API and any
 // path under /providers/Microsoft.Resources or
-// /providers/Microsoft.Authorization/locks. Poll URLs (operationresults,
-// operationStatuses, whatIfOperationResults) are left alone.
+// /providers/Microsoft.Authorization/locks. Poll URLs are left alone.
 func isResourceManagerPath(urlPath string) bool {
 	p := strings.Split(strings.Trim(strings.ToLower(urlPath), "/"), "/")
-	if len(p) < 3 || p[0] != "subscriptions" {
+	if len(p) < 3 || p[0] != "subscriptions" || operationssrv.IsPollPath(urlPath) {
 		return false
-	}
-
-	for _, s := range p {
-		if strings.HasPrefix(s, "operationresults") || strings.HasPrefix(s, "operationstatuses") ||
-			s == "whatifoperationresults" {
-			return false
-		}
 	}
 
 	lower := strings.ToLower(urlPath)

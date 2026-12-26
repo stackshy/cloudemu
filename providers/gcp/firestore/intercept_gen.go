@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -45,6 +46,36 @@ func (a *API) BatchPutItems(ctx context.Context, table string, items []map[strin
 		func(ctx context.Context) error { return a.Mock.BatchPutItems(ctx, table, items) })
 }
 
+func (a *API) CreateFirestoreDatabase(ctx context.Context, db driver.FirestoreDatabase) (*driver.FirestoreDatabase, error) {
+	if a.chain == nil {
+		return a.Mock.CreateFirestoreDatabase(ctx, db)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "CreateFirestoreDatabase", CanFail: true, OpKind: "lro"},
+		func() map[string]any { return map[string]any{"db": db} },
+		func(ctx context.Context) (*driver.FirestoreDatabase, error) {
+			return a.Mock.CreateFirestoreDatabase(ctx, db)
+		},
+		func(ctx context.Context, out *driver.FirestoreDatabase) (opdriver.Start, bool) {
+			return a.Mock.createFirestoreDatabaseOperation(ctx, db, out)
+		})
+}
+
+func (a *API) CreateFirestoreIndex(ctx context.Context, index driver.FirestoreIndex) (*driver.FirestoreIndex, error) {
+	if a.chain == nil {
+		return a.Mock.CreateFirestoreIndex(ctx, index)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "CreateFirestoreIndex", CanFail: true, OpKind: "lro"},
+		func() map[string]any { return map[string]any{"index": index} },
+		func(ctx context.Context) (*driver.FirestoreIndex, error) {
+			return a.Mock.CreateFirestoreIndex(ctx, index)
+		},
+		func(ctx context.Context, out *driver.FirestoreIndex) (opdriver.Start, bool) {
+			return a.Mock.createFirestoreIndexOperation(ctx, index, out)
+		})
+}
+
 func (a *API) CreateIndex(ctx context.Context, table string, cfg driver.GSIConfig) (*driver.IndexInfo, error) {
 	if a.chain == nil {
 		return a.Mock.CreateIndex(ctx, table, cfg)
@@ -63,6 +94,31 @@ func (a *API) CreateTable(ctx context.Context, cfg driver.TableConfig) error {
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "CreateTable", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
 		func(ctx context.Context) error { return a.Mock.CreateTable(ctx, cfg) })
+}
+
+func (a *API) DeleteFirestoreDatabase(ctx context.Context, project string, database string, etag string) (*driver.FirestoreDatabase, error) {
+	if a.chain == nil {
+		return a.Mock.DeleteFirestoreDatabase(ctx, project, database, etag)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "DeleteFirestoreDatabase", CanFail: true, OpKind: "lro"},
+		func() map[string]any { return map[string]any{"project": project, "database": database, "etag": etag} },
+		func(ctx context.Context) (*driver.FirestoreDatabase, error) {
+			return a.Mock.DeleteFirestoreDatabase(ctx, project, database, etag)
+		},
+		func(ctx context.Context, out *driver.FirestoreDatabase) (opdriver.Start, bool) {
+			return a.Mock.deleteFirestoreDatabaseOperation(ctx, project, database, etag, out)
+		})
+}
+
+func (a *API) DeleteFirestoreIndex(ctx context.Context, name string) error {
+	if a.chain == nil {
+		return a.Mock.DeleteFirestoreIndex(ctx, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "DeleteFirestoreIndex", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteFirestoreIndex(ctx, name) })
 }
 
 func (a *API) DeleteIndex(ctx context.Context, table string, indexName string) error {
@@ -127,6 +183,51 @@ func (a *API) DescribeTable(ctx context.Context, name string) (*driver.TableConf
 		func(ctx context.Context) (*driver.TableConfig, error) { return a.Mock.DescribeTable(ctx, name) })
 }
 
+func (a *API) FinishFirestoreTransfer(ctx context.Context, t driver.FirestoreTransfer) error {
+	if a.chain == nil {
+		return a.Mock.FinishFirestoreTransfer(ctx, t)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "FinishFirestoreTransfer", CanFail: true, OpKind: "lro"},
+		func() map[string]any { return map[string]any{"t": t} },
+		func(ctx context.Context) error { return a.Mock.FinishFirestoreTransfer(ctx, t) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.finishFirestoreTransferOperation(ctx, t)
+		})
+}
+
+func (a *API) GetFirestoreDatabase(ctx context.Context, project string, database string) (*driver.FirestoreDatabase, error) {
+	if a.chain == nil {
+		return a.Mock.GetFirestoreDatabase(ctx, project, database)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "GetFirestoreDatabase", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "database": database} },
+		func(ctx context.Context) (*driver.FirestoreDatabase, error) {
+			return a.Mock.GetFirestoreDatabase(ctx, project, database)
+		})
+}
+
+func (a *API) GetFirestoreField(ctx context.Context, ref driver.FirestoreFieldRef) (*driver.FirestoreField, error) {
+	if a.chain == nil {
+		return a.Mock.GetFirestoreField(ctx, ref)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "GetFirestoreField", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": ref} },
+		func(ctx context.Context) (*driver.FirestoreField, error) { return a.Mock.GetFirestoreField(ctx, ref) })
+}
+
+func (a *API) GetFirestoreIndex(ctx context.Context, name string) (*driver.FirestoreIndex, error) {
+	if a.chain == nil {
+		return a.Mock.GetFirestoreIndex(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "GetFirestoreIndex", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.FirestoreIndex, error) { return a.Mock.GetFirestoreIndex(ctx, name) })
+}
+
 func (a *API) GetItem(ctx context.Context, table string, key map[string]any) (map[string]any, error) {
 	if a.chain == nil {
 		return a.Mock.GetItem(ctx, table, key)
@@ -146,6 +247,46 @@ func (a *API) GetStreamRecords(ctx context.Context, table string, limit int, tok
 		func() map[string]any { return map[string]any{"table": table, "limit": limit, "token": token} },
 		func(ctx context.Context) (*driver.StreamIterator, error) {
 			return a.Mock.GetStreamRecords(ctx, table, limit, token)
+		})
+}
+
+func (a *API) ListFirestoreDatabases(ctx context.Context, project string) ([]driver.FirestoreDatabase, error) {
+	if a.chain == nil {
+		return a.Mock.ListFirestoreDatabases(ctx, project)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "ListFirestoreDatabases", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project} },
+		func(ctx context.Context) ([]driver.FirestoreDatabase, error) {
+			return a.Mock.ListFirestoreDatabases(ctx, project)
+		})
+}
+
+func (a *API) ListFirestoreFields(ctx context.Context, project string, database string, collectionGroup string) ([]driver.FirestoreField, error) {
+	if a.chain == nil {
+		return a.Mock.ListFirestoreFields(ctx, project, database, collectionGroup)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "ListFirestoreFields", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"project": project, "database": database, "collectionGroup": collectionGroup}
+		},
+		func(ctx context.Context) ([]driver.FirestoreField, error) {
+			return a.Mock.ListFirestoreFields(ctx, project, database, collectionGroup)
+		})
+}
+
+func (a *API) ListFirestoreIndexes(ctx context.Context, project string, database string, collectionGroup string) ([]driver.FirestoreIndex, error) {
+	if a.chain == nil {
+		return a.Mock.ListFirestoreIndexes(ctx, project, database, collectionGroup)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "ListFirestoreIndexes", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"project": project, "database": database, "collectionGroup": collectionGroup}
+		},
+		func(ctx context.Context) ([]driver.FirestoreIndex, error) {
+			return a.Mock.ListFirestoreIndexes(ctx, project, database, collectionGroup)
 		})
 }
 
@@ -237,6 +378,36 @@ func (a *API) UntagResource(ctx context.Context, table string, tagKeys []string)
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "UntagResource", CanFail: true},
 		func() map[string]any { return map[string]any{"table": table, "tagKeys": tagKeys} },
 		func(ctx context.Context) error { return a.Mock.UntagResource(ctx, table, tagKeys) })
+}
+
+func (a *API) UpdateFirestoreDatabase(ctx context.Context, project string, database string, u driver.FirestoreDatabaseUpdate) (*driver.FirestoreDatabase, error) {
+	if a.chain == nil {
+		return a.Mock.UpdateFirestoreDatabase(ctx, project, database, u)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "UpdateFirestoreDatabase", CanFail: true, OpKind: "lro"},
+		func() map[string]any { return map[string]any{"project": project, "database": database, "u": u} },
+		func(ctx context.Context) (*driver.FirestoreDatabase, error) {
+			return a.Mock.UpdateFirestoreDatabase(ctx, project, database, u)
+		},
+		func(ctx context.Context, out *driver.FirestoreDatabase) (opdriver.Start, bool) {
+			return a.Mock.updateFirestoreDatabaseOperation(ctx, project, database, u, out)
+		})
+}
+
+func (a *API) UpdateFirestoreField(ctx context.Context, ref driver.FirestoreFieldRef, u driver.FirestoreFieldUpdate) (*driver.FirestoreField, error) {
+	if a.chain == nil {
+		return a.Mock.UpdateFirestoreField(ctx, ref, u)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "UpdateFirestoreField", CanFail: true, OpKind: "lro"},
+		func() map[string]any { return map[string]any{"ref": ref, "u": u} },
+		func(ctx context.Context) (*driver.FirestoreField, error) {
+			return a.Mock.UpdateFirestoreField(ctx, ref, u)
+		},
+		func(ctx context.Context, out *driver.FirestoreField) (opdriver.Start, bool) {
+			return a.Mock.updateFirestoreFieldOperation(ctx, ref, u, out)
+		})
 }
 
 func (a *API) UpdateItem(ctx context.Context, input driver.UpdateItemInput) (map[string]any, error) {

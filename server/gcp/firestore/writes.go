@@ -315,19 +315,20 @@ func checkWriteNames(scope firestorePath, writes []writeOp) *apiError {
 // databaseRegistry is implemented by a backing store that tracks which named
 // databases exist.
 type databaseRegistry interface {
-	RegisterDatabase(project, database string)
-	DropDatabase(project, database string)
 	DatabaseExists(project, database string) bool
+}
+
+// databaseExists reports whether calls may target a database. A backing store
+// that does not track databases serves every one.
+func (h *Handler) databaseExists(project, database string) bool {
+	reg, ok := h.db.(databaseRegistry)
+
+	return !ok || reg.DatabaseExists(project, database)
 }
 
 // checkDatabase rejects a data-plane request against a database that was never
 // created.
 func (h *Handler) checkDatabase(w http.ResponseWriter, path string) bool {
-	reg, ok := h.db.(databaseRegistry)
-	if !ok {
-		return true
-	}
-
 	parts := strings.Split(strings.TrimPrefix(path, "/v1/"), "/")
 
 	const minParts = 4 // projects/{p}/databases/{db}
@@ -336,7 +337,7 @@ func (h *Handler) checkDatabase(w http.ResponseWriter, path string) bool {
 	}
 
 	database, _, _ := strings.Cut(parts[3], ":")
-	if reg.DatabaseExists(parts[1], database) {
+	if h.databaseExists(parts[1], database) {
 		return true
 	}
 

@@ -41,6 +41,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -106,9 +107,14 @@ func trimParts(urlPath string) []string {
 	return strings.Split(strings.TrimPrefix(urlPath, pathPrefix), "/")
 }
 
-// Matches claims the Spanner slice of /v1/projects/{p}/instances traffic while
-// leaving Cloud SQL's untouched (see the package doc for the disambiguation).
+// Matches reports whether the handler serves r.
 func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the Spanner slice of /v1/projects/{p}/instances traffic while
+// leaving Cloud SQL's untouched (see the package doc for the disambiguation).
+func (h *Handler) claims(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
 		return false
 	}
@@ -136,6 +142,14 @@ func (h *Handler) Matches(r *http.Request) bool {
 	return h.matchesItem(r, parts)
 }
 
+// Routes declares the instance configurations and, shared with Cloud SQL, the
+// instances.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.ProjectRoutes(sharedpath.Spanner, h.claims, segInstanceConfigs, segConfigOperations),
+		sharedpath.ProjectInstances().Choose(sharedpath.Spanner, h.claims),
+	)
+}
+
 // matchesItem claims an instance or sub-resource path only when this Spanner
 // store owns the instance, so Cloud SQL's own instance traffic falls through.
 func (h *Handler) matchesItem(r *http.Request, parts []string) bool {
@@ -146,7 +160,7 @@ func (h *Handler) matchesItem(r *http.Request, parts []string) bool {
 		return false
 	}
 
-	return h.ownsInstance(r, parts[0], instanceID) ||
+	return h.db.OwnsInstance(instanceName(parts[0], instanceID)) ||
 		(h.shared && (sharedpath.Is(r, sharedpath.Spanner) || spannerOnlySub(r, parts)))
 }
 
@@ -166,13 +180,6 @@ func (h *Handler) matchesCollection(r *http.Request, project string) bool {
 	default:
 		return false
 	}
-}
-
-// ownsInstance reports whether this Spanner store holds the named instance.
-func (h *Handler) ownsInstance(r *http.Request, project, instanceID string) bool {
-	_, err := h.db.GetInstance(r.Context(), instanceName(project, instanceID))
-
-	return err == nil
 }
 
 // bodyLooksLikeSpanner reports whether a POST /instances body is a Spanner

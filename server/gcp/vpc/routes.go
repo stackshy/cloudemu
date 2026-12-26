@@ -74,13 +74,12 @@ func (h *Handler) insertRoute(w http.ResponseWriter, r *http.Request, rp gcprest
 		return
 	}
 
-	if err := h.routes.put(rp.Project, gcprest.ScopeGlobal, name, enrichRoute(raw, rp, hostOf(r), name)); err != nil {
+	if err := h.routes.put(r.Context(), rp.Project, gcprest.ScopeGlobal, name, enrichRoute(raw, rp, hostOf(r), name)); err != nil {
 		writeNetError(w, err, false)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostOf(r), rp.Project,
-		gcprest.ScopeGlobal, "", resourceRoutes, name, "insert"))
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -118,7 +117,7 @@ func (h *Handler) listRoutes(w http.ResponseWriter, r *http.Request, rp gcprest.
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if err := h.routes.delete(rp.Project, gcprest.ScopeGlobal, rp.ResourceName); err != nil {
+	if err := h.routes.delete(r.Context(), rp.Project, gcprest.ScopeGlobal, rp.ResourceName); err != nil {
 		if sr, found := h.findSystemRoute(r.Context(), rp, hostOf(r)); found {
 			h.deleteSystemRoute(w, r, rp, sr)
 			return
@@ -129,8 +128,7 @@ func (h *Handler) deleteRoute(w http.ResponseWriter, r *http.Request, rp gcprest
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostOf(r), rp.Project,
-		gcprest.ScopeGlobal, "", resourceRoutes, rp.ResourceName, "delete"))
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // enrichRoute stamps the server-assigned fields (kind, id, selfLink,

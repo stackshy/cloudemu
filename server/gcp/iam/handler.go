@@ -46,7 +46,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -95,8 +97,13 @@ func (h *Handler) store(w http.ResponseWriter) (iamdriver.GCPExtras, bool) {
 	return s, ok
 }
 
-// Matches recognizes IAM resources and public keys addressed by account email.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims recognizes IAM resources and public keys addressed by account email.
+func (*Handler) claims(r *http.Request) bool {
 	if isGlobalPath(r.URL.Path) || IsPublicKeyPath(r.URL.Path) {
 		return true
 	}
@@ -119,6 +126,21 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return parts[1] == serviceAccountsSeg || parts[1] == rolesSeg
+}
+
+// Routes declares the roles, the service accounts and the public keys of an
+// account.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.Routes("iam", h.claims,
+		globalRolesPath+"/**",
+		queryGrantablePath,
+		queryTestablePath,
+		orgPathPrefix+"{organization}/"+rolesSeg+"/**",
+		pathPrefix+"{project}/"+rolesSeg+"/**",
+		pathPrefix+"{project}/"+serviceAccountsSeg+"/**",
+		"/service_accounts/v1/**",
+		"/robot/v1/**",
+	)
 }
 
 // route is the parsed shape of an IAM URL after the /v1/projects/{p}/ prefix.
