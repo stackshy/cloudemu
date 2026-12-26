@@ -80,7 +80,6 @@ gcp/clouddns T1
 gcp/cloudrun T1
 gcp/datastream T1
 gcp/memorystore T1
-oci/compute T1
 oci/logging T1
 oci/nosql T1
 oci/notifications T1

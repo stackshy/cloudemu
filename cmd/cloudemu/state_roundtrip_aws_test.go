@@ -44,6 +44,10 @@ func awsRows() []servetest.Case {
 		{Name: "aws/iam/role", Create: iamRoleCreate, Read: iamRoleRead, Want: iamRoleWant()},
 		{Name: "aws/ec2/vpc", Create: ec2VPCCreate, Read: ec2VPCRead, Want: ec2VPCWant()},
 		{Name: "aws/dynamodb/table", Create: dynamoTableCreate, Read: dynamoTableRead, Want: dynamoTableWant()},
+		{
+			Name: "aws/dynamodb/transact-token", Create: transactTokenCreate, Read: transactTokenRead, Check: transactTokenCheck,
+			Want: transactTokenWant(), Gap: &servetest.Gap{Issues: []string{"A2"}, Symptom: "second write"},
+		},
 		{Name: "aws/sqs/queue", Create: sqsQueueCreate, Read: sqsQueueRead, Check: sqsQueueCheck, Want: sqsQueueWant()},
 		{Name: "aws/ocm/cluster", Create: ocmClusterCreate, Read: ocmClusterRead, Want: ocmClusterWant()},
 		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead, Want: riWant()},
@@ -470,7 +474,76 @@ func dynamoTableRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (se
 	return obs, nil
 }
 
-// dynamoValue renders the scalar attribute types the row writes.
+const (
+	transactRowTable = "rt-transact"
+	transactRowToken = "rt-transact-token-1"
+)
+
+func transactTokenCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsDynamoDB(e.Inst)
+
+	if _, err := c.CreateTable(ctx, &dynamodb.CreateTableInput{
+		TableName:            aws.String(transactRowTable),
+		AttributeDefinitions: []ddbtypes.AttributeDefinition{{AttributeName: aws.String("pk"), AttributeType: ddbtypes.ScalarAttributeTypeS}},
+		KeySchema:            []ddbtypes.KeySchemaElement{{AttributeName: aws.String("pk"), KeyType: ddbtypes.KeyTypeHash}},
+		BillingMode:          ddbtypes.BillingModePayPerRequest,
+	}); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{}, transactAddOne(ctx, c)
+}
+
+// transactAddOne adds one to the row's counter in a transaction that always
+// has the same client request token.
+func transactAddOne(ctx context.Context, c *dynamodb.Client) error {
+	_, err := c.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		ClientRequestToken: aws.String(transactRowToken),
+		TransactItems: []ddbtypes.TransactWriteItem{{Update: &ddbtypes.Update{
+			TableName: aws.String(transactRowTable), UpdateExpression: aws.String("ADD hits :one"),
+			Key:                       map[string]ddbtypes.AttributeValue{"pk": &ddbtypes.AttributeValueMemberS{Value: "counter"}},
+			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":one": &ddbtypes.AttributeValueMemberN{Value: "1"}},
+		}}},
+	})
+
+	return err
+}
+
+// transactTokenWant is what transactTokenCreate wrote, as transactTokenRead reports it.
+func transactTokenWant() servetest.Observed { return servetest.Observed{"hits": "N:1"} }
+
+func transactTokenRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	out, err := awsDynamoDB(e.Inst).GetItem(ctx, &dynamodb.GetItemInput{
+		TableName: aws.String(transactRowTable), ConsistentRead: aws.Bool(true),
+		Key: map[string]ddbtypes.AttributeValue{"pk": &ddbtypes.AttributeValueMemberS{Value: "counter"}},
+	})
+	if err != nil {
+		return nil, notFound(err, "ResourceNotFoundException")
+	}
+
+	return servetest.Observed{"hits": dynamoValue(out.Item["hits"])}, nil
+}
+
+// transactTokenCheck retries the transaction after the round trip, well
+// inside the 10 minutes a token counts: nothing is written.
+func transactTokenCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	if err := transactAddOne(ctx, awsDynamoDB(e.Inst)); err != nil {
+		return err
+	}
+
+	got, err := transactTokenRead(ctx, e, r)
+	if err != nil {
+		return err
+	}
+
+	if got["hits"] != transactTokenWant()["hits"] {
+		return fmt.Errorf("%w: hits %s after a retry with the same token: a second write", errMismatch, got["hits"])
+	}
+
+	return nil
+}
+
+// dynamoValue renders the scalar attribute types the rows write.
 func dynamoValue(v ddbtypes.AttributeValue) string {
 	switch x := v.(type) {
 	case *ddbtypes.AttributeValueMemberS:

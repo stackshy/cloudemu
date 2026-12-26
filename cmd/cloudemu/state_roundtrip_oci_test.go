@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/oracle/oci-go-sdk/v65/objectstorage"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
@@ -27,6 +29,10 @@ func ociRows() []servetest.Case {
 		{Name: "oci/vcn", Create: ociVCNCreate, Read: ociVCNRead, Want: ociVCNWant()},
 		{Name: "oci/compartment", Create: ociCompartmentCreate, Read: ociCompartmentRead, Want: ociCompartmentWant()},
 		{Name: "oci/objectstorage/bucket+object", Create: ociObjectStorageCreate, Read: ociObjectStorageRead, Want: ociObjectStorageWant()},
+		{
+			Name: "oci/compute/iscsi-attachment", Create: iscsiCreate, Read: iscsiRead, Check: iscsiCheck, Want: iscsiWant(),
+			Gap: &servetest.Gap{Issues: []string{"A3"}, Symptom: "same portal"},
+		},
 	}
 }
 
@@ -261,4 +267,176 @@ func ociObjectStorageRead(ctx context.Context, e *servetest.Env, r servetest.Ref
 	}
 
 	return obs, nil
+}
+
+const (
+	iscsiRowAD    = "cloudemu:US-ASHBURN-1-AD-1"
+	iscsiRowShape = "VM.Standard.E4.Flex"
+)
+
+// ociCompute returns the compute and block volume clients of inst.
+func ociCompute(inst *servetest.Instance) (c core.ComputeClient, v core.BlockstorageClient, err error) {
+	cfg, err := sdkconfig.OCI()
+	if err != nil {
+		return c, v, err
+	}
+
+	if c, err = core.NewComputeClientWithConfigurationProvider(cfg); err != nil {
+		return c, v, err
+	}
+
+	v, err = core.NewBlockstorageClientWithConfigurationProvider(cfg)
+	c.Host, v.Host = inst.URL[servetest.OCI], inst.URL[servetest.OCI]
+
+	return c, v, err
+}
+
+// iscsiCreate launches an instance and attaches a volume to it over iSCSI.
+func iscsiCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	n, err := ociNetwork(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	tenancy := common.String(config.DefaultTenancyOCID)
+
+	vcn, err := n.CreateVcn(ctx, core.CreateVcnRequest{
+		CreateVcnDetails: core.CreateVcnDetails{CompartmentId: tenancy, CidrBlock: common.String("10.94.0.0/16")},
+		RequestMetadata:  ociNoRetry(),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	subnet, err := n.CreateSubnet(ctx, core.CreateSubnetRequest{
+		CreateSubnetDetails: core.CreateSubnetDetails{CompartmentId: tenancy, VcnId: vcn.Id, CidrBlock: common.String("10.94.1.0/24")},
+		RequestMetadata:     ociNoRetry(),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	c, _, err := ociCompute(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	images, err := c.ListImages(ctx, core.ListImagesRequest{CompartmentId: tenancy, RequestMetadata: ociNoRetry()})
+	if err != nil {
+		return nil, err
+	}
+
+	vm, err := c.LaunchInstance(ctx, core.LaunchInstanceRequest{
+		LaunchInstanceDetails: core.LaunchInstanceDetails{
+			CompartmentId: tenancy, AvailabilityDomain: common.String(iscsiRowAD), DisplayName: common.String("rt-iscsi-vm"),
+			Shape:             common.String(iscsiRowShape),
+			ShapeConfig:       &core.LaunchInstanceShapeConfigDetails{Ocpus: common.Float32(1), MemoryInGBs: common.Float32(16)},
+			SourceDetails:     core.InstanceSourceViaImageDetails{ImageId: images.Items[0].Id},
+			CreateVnicDetails: &core.CreateVnicDetails{SubnetId: subnet.Id},
+		},
+		RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	att, err := iscsiAttach(ctx, e.Inst, *vm.Id, "rt-iscsi-1")
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"vm": *vm.Id, "attachment": deref(att.Id)}, nil
+}
+
+// iscsiAttach creates a volume and attaches it to instance vm over iSCSI.
+func iscsiAttach(ctx context.Context, inst *servetest.Instance, vm, name string) (*core.IScsiVolumeAttachment, error) {
+	c, v, err := ociCompute(inst)
+	if err != nil {
+		return nil, err
+	}
+
+	vol, err := v.CreateVolume(ctx, core.CreateVolumeRequest{
+		CreateVolumeDetails: core.CreateVolumeDetails{
+			CompartmentId: common.String(config.DefaultTenancyOCID), AvailabilityDomain: common.String(iscsiRowAD),
+			DisplayName: common.String(name), SizeInGBs: common.Int64(50),
+		},
+		RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := c.AttachVolume(ctx, core.AttachVolumeRequest{
+		AttachVolumeDetails: core.AttachIScsiVolumeDetails{
+			InstanceId: common.String(vm), VolumeId: vol.Id, DisplayName: common.String(name),
+		},
+		RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	att, ok := out.VolumeAttachment.(core.IScsiVolumeAttachment)
+	if !ok {
+		return nil, fmt.Errorf("%w: attachment is a %T, want an iSCSI one", errMismatch, out.VolumeAttachment)
+	}
+
+	return &att, nil
+}
+
+// iscsiWant is what iscsiCreate wrote, as iscsiRead reports it.
+func iscsiWant() servetest.Observed {
+	return servetest.Observed{
+		"displayName": "rt-iscsi-1", "port": "3260", "state": "ATTACHED", "vm.name": "rt-iscsi-vm", "vm.shape": iscsiRowShape,
+	}
+}
+
+func iscsiRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c, _, err := ociCompute(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	vm, err := c.GetInstance(ctx, core.GetInstanceRequest{InstanceId: common.String(r["vm"]), RequestMetadata: ociNoRetry()})
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	out, err := c.GetVolumeAttachment(ctx, core.GetVolumeAttachmentRequest{
+		VolumeAttachmentId: common.String(r["attachment"]), RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	att, ok := out.VolumeAttachment.(core.IScsiVolumeAttachment)
+	if !ok {
+		return nil, fmt.Errorf("%w: attachment is a %T, want an iSCSI one", errMismatch, out.VolumeAttachment)
+	}
+
+	return servetest.Observed{
+		"vm.name": deref(vm.DisplayName), "vm.shape": deref(vm.Shape), "vm.state": string(vm.LifecycleState),
+		"displayName": deref(att.DisplayName), "state": string(att.LifecycleState), "volume": deref(att.VolumeId),
+		"portal": deref(att.Ipv4), "iqn": deref(att.Iqn), "port": strconv.Itoa(*att.Port),
+	}, nil
+}
+
+// iscsiCheck attaches another volume after the round trip: the guest logs in
+// to a portal of its own.
+func iscsiCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	first, err := iscsiRead(ctx, e, r)
+	if err != nil {
+		return err
+	}
+
+	next, err := iscsiAttach(ctx, e.Inst, r["vm"], "rt-iscsi-2")
+	if err != nil {
+		return err
+	}
+
+	if deref(next.Ipv4) == first["portal"] {
+		return fmt.Errorf("%w: both attachments have the same portal %s", errMismatch, first["portal"])
+	}
+
+	return nil
 }

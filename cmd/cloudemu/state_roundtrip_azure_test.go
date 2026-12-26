@@ -76,6 +76,10 @@ func azureRows() []servetest.Case {
 		{Name: "azure/keyvault/vault+secret", Create: azKeyVaultCreate, Read: azKeyVaultRead, Want: azKeyVaultWant()},
 		{Name: "azure/monitor/diagnostic-setting", Create: azDiagnosticCreate, Read: azDiagnosticRead, Want: azDiagnosticWant()},
 		{Name: "azure/monitor/metric-alert+action-group+autoscale", Create: azAlertsCreate, Read: azAlertsRead, Want: azAlertsWant()},
+		{
+			Name: "azure/monitor/activity-log", Create: azActivityCreate, Read: azActivityRead, Want: azActivityWant(),
+			Gap: &servetest.Gap{Issues: []string{"A2"}, Symptom: "not found"},
+		},
 		{Name: "azure/monitor/notification-ids", Create: azNotifyCreate, Read: azNotifyRead, Check: azNotifyCheck, Want: azNotifyWant()},
 		{
 			Name:   "azure/eventhub/namespace+hub+consumer-group+rules",
@@ -1966,4 +1970,69 @@ func azKeyVaultRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (ser
 	}
 
 	return obs, nil
+}
+
+const (
+	s53Group    = "rt-rg-activity"
+	s53Identity = "rt-activity-identity"
+)
+
+// azActivityCreate writes one resource, which the Activity Log records.
+func azActivityCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, s53Group, nil); err != nil {
+		return nil, err
+	}
+
+	c, err := armmsi.NewUserAssignedIdentitiesClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.CreateOrUpdate(ctx, s53Group, s53Identity, armmsi.Identity{Location: to.Ptr(azLocation)}, nil); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"since": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)}, nil
+}
+
+// azActivityWant is the event of azActivityCreate, as azActivityRead reports it.
+func azActivityWant() servetest.Observed {
+	return servetest.Observed{
+		"events":    "1",
+		"operation": "Microsoft.ManagedIdentity/userAssignedIdentities/write",
+		"resource": "/subscriptions/" + azureSubscription + "/resourceGroups/" + s53Group +
+			"/providers/Microsoft.ManagedIdentity/userAssignedIdentities/" + s53Identity,
+		"status": "Succeeded",
+	}
+}
+
+func azActivityRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c, err := armmonitor.NewActivityLogsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	var events []*armmonitor.EventData
+
+	filter := fmt.Sprintf("eventTimestamp ge '%s' and resourceGroupName eq '%s'", r["since"], s53Group)
+	for pager := c.NewListPager(filter, nil); pager.More(); {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		events = append(events, page.Value...)
+	}
+
+	if len(events) == 0 {
+		return nil, fmt.Errorf("activity log of %s: %w", s53Group, servetest.ErrNotFound)
+	}
+
+	ev := events[0]
+
+	return servetest.Observed{
+		"events": strconv.Itoa(len(events)), "operation": deref(ev.OperationName.Value), "resource": deref(ev.ResourceID),
+		"status": deref(ev.Status.Value), "id": deref(ev.EventDataID), "caller": deref(ev.Caller),
+		"time": ev.EventTimestamp.UTC().Format(time.RFC3339Nano),
+	}, nil
 }

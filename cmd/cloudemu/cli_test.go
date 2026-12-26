@@ -75,7 +75,49 @@ func TestCLIRestart(t *testing.T) {
 			}},
 			want: `(?m)^t3\.medium\s+active\s+2$`,
 		},
+		{
+			name: "az-activity-log", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{
+				{"az", "group", "create", "-n", "cli-activity-rg", "-l", "eastus"},
+				{"az", "network", "vnet", "create", "-g", "cli-activity-rg", "-n", "cli-activity-vnet"},
+			},
+			after: [][]string{{
+				"az", "monitor", "activity-log", "list", "-g", "cli-activity-rg", "--offset", "1h",
+				"--query", "[?ends_with(resourceId, 'cli-activity-vnet')].operationName.value", "-o", "tsv",
+			}},
+			want: `(?m)^Microsoft\.Network/virtualNetworks/write$`,
+			gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: `printed "(\\n)*"`},
+		},
+		{
+			name: "aws-transact-token", leg: servetest.LegAWS, tools: []string{"aws"},
+			before: [][]string{
+				{
+					"aws", "dynamodb", "create-table", "--table-name", "cli-transact", "--billing-mode", "PAY_PER_REQUEST",
+					"--attribute-definitions", "AttributeName=pk,AttributeType=S", "--key-schema", "AttributeName=pk,KeyType=HASH",
+				},
+				cliTransactAddOne(),
+			},
+			after: [][]string{
+				cliTransactAddOne(),
+				{
+					"aws", "dynamodb", "get-item", "--table-name", "cli-transact", "--key", `{"pk":{"S":"counter"}}`,
+					"--query", "Item.hits.N", "--output", "text",
+				},
+			},
+			want: `(?m)^1$`,
+			gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: `printed "2`},
+		},
 	})
+}
+
+// cliTransactAddOne adds one to a counter in a transaction that always has
+// the same client request token, so only the first call writes.
+func cliTransactAddOne() []string {
+	return []string{
+		"aws", "dynamodb", "transact-write-items", "--client-request-token", "cli-transact-token-1", "--transact-items",
+		`[{"Update":{"TableName":"cli-transact","Key":{"pk":{"S":"counter"}},` +
+			`"UpdateExpression":"ADD hits :one","ExpressionAttributeValues":{":one":{"N":"1"}}}}]`,
+	}
 }
 
 // cliRestartBudget bounds one TestCLIRestart row.
