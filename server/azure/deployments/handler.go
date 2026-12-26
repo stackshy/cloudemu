@@ -35,9 +35,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 )
 
 const (
@@ -52,9 +53,16 @@ const (
 	pageSize = 100
 )
 
+// Backend is what the handler needs of the deployment provider: the deployment
+// operations, and the lookups the engine makes while it runs one.
+type Backend interface {
+	driver.Deployments
+	driver.History
+}
+
 // Handler serves resource-group deployments.
 type Handler struct {
-	store  *armdeployments.Mock
+	store  Backend
 	tenant string
 	router http.Handler
 	now    func() time.Time
@@ -68,13 +76,9 @@ type Handler struct {
 	whatIfKeys []string
 }
 
-// New returns a deployments handler over store. A nil store gives the handler a
-// private one. tenantID is what subscription().tenantId evaluates to.
-func New(store *armdeployments.Mock, tenantID string) *Handler {
-	if store == nil {
-		store = armdeployments.New()
-	}
-
+// New returns a deployments handler over store. tenantID is what
+// subscription().tenantId evaluates to.
+func New(store Backend, tenantID string) *Handler {
 	return &Handler{store: store, tenant: tenantID, now: time.Now, whatIf: map[string]whatIfResult{}}
 }
 
@@ -92,9 +96,8 @@ func (h *Handler) SetLockCheck(fn func(resourceID string) bool) { h.locked = fn 
 
 // PurgeResourceGroup removes a resource group's deployment history, so deleting
 // the group does not leave its deployments readable.
-func (h *Handler) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
-	h.store.DeleteGroup(subscription, resourceGroup)
-	return nil
+func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // route is a parsed deployments request path. rg is empty for a deployment at
@@ -250,7 +253,7 @@ func (h *Handler) serveItem(w http.ResponseWriter, r *http.Request, rt *route) {
 	case http.MethodGet:
 		h.get(w, r, rt)
 	case http.MethodHead:
-		h.head(w, rt)
+		h.head(w, r, rt)
 	case http.MethodDelete:
 		h.remove(w, r, rt)
 	default:
@@ -296,23 +299,30 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rt *route)
 	a.serve(h, w, r, rt)
 }
 
-func (h *Handler) get(w http.ResponseWriter, _ *http.Request, rt *route) {
-	d, ok := h.store.Get(rt.sub, rt.rg, rt.name)
+func (h *Handler) get(w http.ResponseWriter, r *http.Request, rt *route) {
+	d, ok := h.stored(w, r, rt)
 	if !ok {
-		notFound(w, rt)
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, render(&d))
+	azurearm.WriteJSON(w, http.StatusOK, render(d))
 }
 
-func (h *Handler) head(w http.ResponseWriter, rt *route) {
-	if _, ok := h.store.Get(rt.sub, rt.rg, rt.name); !ok {
-		w.WriteHeader(http.StatusNotFound)
-		return
+// stored reads the deployment the route names. When it cannot, it writes the
+// error and reports false.
+func (h *Handler) stored(w http.ResponseWriter, r *http.Request, rt *route) (*driver.Deployment, bool) {
+	d, err := h.store.GetDeployment(r.Context(), rt.sub, rt.rg, rt.name)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		notFound(w, rt)
+		return nil, false
+	case err != nil:
+		azurearm.WriteCErr(w, err)
+		return nil, false
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return d, true
 }
 
 func notFound(w http.ResponseWriter, rt *route) {
@@ -320,11 +330,30 @@ func notFound(w http.ResponseWriter, rt *route) {
 		"Deployment '"+rt.name+"' could not be found.")
 }
 
+func (h *Handler) head(w http.ResponseWriter, r *http.Request, rt *route) {
+	_, err := h.store.GetDeployment(r.Context(), rt.sub, rt.rg, rt.name)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		w.WriteHeader(http.StatusNotFound)
+	case err != nil:
+		azurearm.WriteCErr(w, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 // remove deletes a deployment record (never the resources it created). It
 // answers 202 with a Location the SDK polls, and 204 when there is nothing to
 // delete.
 func (h *Handler) remove(w http.ResponseWriter, r *http.Request, rt *route) {
-	if !h.store.Delete(rt.sub, rt.rg, rt.name) {
+	existed, err := h.store.DeleteDeployment(r.Context(), rt.sub, rt.rg, rt.name)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	if !existed {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -335,7 +364,11 @@ func (h *Handler) remove(w http.ResponseWriter, r *http.Request, rt *route) {
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rt *route) {
-	all := h.store.List(rt.sub, rt.rg)
+	all, err := h.store.ListDeployments(r.Context(), rt.sub, rt.rg)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
 	if state := provisioningStateFilter(r.URL.Query().Get("$filter")); state != "" {
 		kept := all[:0]

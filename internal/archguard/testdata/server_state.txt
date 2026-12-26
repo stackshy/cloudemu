@@ -6,9 +6,6 @@ features/inject.Injector.mu	interceptor	-	runtime state of an interceptor featur
 features/inject.Injector.rules	interceptor	-	runtime state of an interceptor feature, cleared by reset
 features/metrics.Collector.metrics	interceptor	-	runtime state of an interceptor feature, cleared by reset
 features/metrics.Collector.mu	interceptor	-	runtime state of an interceptor feature, cleared by reset
-features/quota.Registry.history	debt	A2	WS2-54
-features/quota.Registry.mu	debt	A2	WS2-54
-features/quota.Registry.seq	debt	A2	WS2-54
 features/ratelimit.Limiter.lastRefill	interceptor	-	runtime state of an interceptor feature, cleared by reset
 features/ratelimit.Limiter.mu	interceptor	-	runtime state of an interceptor feature, cleared by reset
 features/ratelimit.Limiter.tokens	interceptor	-	runtime state of an interceptor feature, cleared by reset
@@ -60,7 +57,6 @@ server/aws.RegionMux.mu	process	-	cache of per-region servers, rebuilt from the 
 server/aws.regionHolder.once	process	-	cache of per-region servers, rebuilt from the providers
 server/aws/aoss.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/apprunner.Handler.routes	static	-	route table built once when the handler is assembled
-server/aws/aws.go:DriversFrom:quota.NewAWSDefaults	debt	A2	WS2-54
 server/aws/codeartifact.Handler.paths	static	-	route table built once when the handler is assembled
 server/aws/codeartifact.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/globalaccelerator.Handler.routes	static	-	route table built once when the handler is assembled
@@ -143,7 +139,6 @@ server/gcp/cloudfunctions.Handler.mu	lock	G1	WS2-64
 server/gcp/cloudsql.Handler.mu	debt	C1	WS2-13
 server/gcp/cloudsql.Handler.opSeq	debt	C1	WS2-13
 server/gcp/cloudsql.Handler.ops	debt	C1	WS2-13
-server/gcp/eventarc.Handler.createMu	lock	G1	WS2-59
 server/gcp/firestore.AdminHandler.databases	debt	A1	WS2-47
 server/gcp/firestore.AdminHandler.fields	debt	A1	WS2-47
 server/gcp/firestore.AdminHandler.indexes	debt	A1	WS2-47
@@ -157,8 +152,6 @@ server/gcp/firestore.transactionRegistry.state	debt	G1	WS2-63
 server/gcp/firestore/admin.go:NewAdmin:memstore.New	debt	A1	WS2-47	4
 server/gcp/lro.Registry.mu	debt	C1	WS2-09
 server/gcp/lro.Registry.ops	debt	C1	WS2-09
-server/gcp/oauth.Store.mu	debt	A7	WS2-40
-server/gcp/oauth.Store.tokens	debt	A7	WS2-40
 server/gcp/pubsub.Handler.closed	debt	I1	WS2-52
 server/gcp/pubsub.Handler.mu	debt	I1	WS2-52
 server/gcp/pubsub.Handler.retryAt	debt	I1	WS2-52
@@ -190,6 +183,8 @@ server/serverkit.flusher.wg	process	-	serve process: listeners, persistence sche
 server/serverkit.scheduler.cancel	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.scheduler.entries	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.scheduler.wg	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit/serverkit.go:New:chaos.New	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit/serverkit.go:New:inject.NewInjector	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:snapshot.NewGate	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:timetravel.New	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/wire/gcprest.OperationRegistry.buckets	debt	C1	WS2-12

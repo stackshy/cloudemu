@@ -82,7 +82,7 @@ func (s *ClusterState) collectEndpointsLocked(namespace string) []corev1.Endpoin
 	return items
 }
 
-func (s *ClusterState) getEndpoints(req *Request, namespace, name string) (*Result, error) {
+func (s *ClusterState) getEndpoints(_ *Request, namespace, name string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 

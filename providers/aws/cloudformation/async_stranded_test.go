@@ -5,7 +5,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
@@ -45,33 +44,52 @@ func TestInProgressStatusWithoutOperationDoesNotBlockDelete(t *testing.T) {
 	requireNoError(t, m.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"}))
 }
 
-// Snapshot waits for a phase that is still running instead of capturing it
-// halfway.
-func TestSnapshotWaitsForARunningPhase(t *testing.T) {
-	ctx := context.Background()
-	m, _ := newSlowAsyncMock(newSlowProv())
+// stuckCreate holds the Create of the resource b halfway.
+type stuckCreate struct {
+	slowProv
+	entered, release chan struct{}
+}
 
-	_, err := m.CreateStack(ctx, &cfn.CreateStackInput{StackName: "s", TemplateBody: slowTemplate("a")})
-	requireNoError(t, err)
-
-	unlock := m.ref(m.mustData(t, "s")).lockOp()
-
-	done := make(chan struct{})
-
-	go func() {
-		_, _ = snapshottest.Take(ctx, m, snapshot.Options{})
-
-		close(done)
-	}()
-
-	select {
-	case <-done:
-		t.Fatal("Snapshot ran while the stack's phase held its lock")
-	case <-time.After(50 * time.Millisecond):
+func (p stuckCreate) Create(ctx context.Context, req cfn.ResourceRequest) (*cfn.ProvisionedResource, error) {
+	if cfn.PropString(req.Properties, "Name") == "b" {
+		close(p.entered)
+		<-p.release
 	}
 
-	unlock()
-	<-done
+	return p.slowProv.Create(ctx, req)
+}
+
+// A snapshot taken while a stack is created has the stack as a failed create
+// with the resources made so far, not in a status nothing will finish.
+func TestSnapshotDuringCreate(t *testing.T) {
+	ctx := context.Background()
+	p := stuckCreate{slowProv: newSlowProv(), entered: make(chan struct{}), release: make(chan struct{})}
+	m, _ := newSlowAsyncMock(p.slowProv)
+	m.SetRegistry(cfn.Registry{"Test::Slow": p})
+
+	created := make(chan error, 1)
+
+	go func() {
+		_, err := m.CreateStack(ctx, &cfn.CreateStackInput{StackName: "s", TemplateBody: slowTemplate("a", "b")})
+		created <- err
+	}()
+
+	<-p.entered
+
+	saved, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	requireNoError(t, err)
+
+	restored, fc := newSlowAsyncMock(p.slowProv)
+	requireNoError(t, restored.Restore(ctx, saved))
+	assertEqual(t, stackStatus(t, restored, "s").Status, cfn.StatusCreateFailed, "status after the restore")
+
+	requireNoError(t, restored.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"}))
+	fc.Advance(settled)
+	restored.Tick(ctx, fc.Now())
+	assertDeletedOnce(t, p.slowProv, "a")
+
+	close(p.release)
+	requireNoError(t, <-created)
 }
 
 // A provisioner that panics while a phase settles fails the stack instead

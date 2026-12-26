@@ -596,32 +596,26 @@ func libraryRows() []libraryRow {
 		{
 			name: "aws/s3/multipart-upload",
 			run:  awsLeg(multipartWrite(func(p *aws.Provider) storagedriver.Bucket { return p.S3 })),
-			gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "NoSuchUpload|not found"},
 		},
 		{
 			name: "azure/blob/staged-blocks",
 			run:  azureLeg(stagedBlocksWrite),
-			gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "NoSuchUpload|not found"},
 		},
 		{
 			name: "gcp/gcs/xml-multipart",
 			run:  gcpLeg(multipartWrite(func(p *gcp.Provider) storagedriver.Bucket { return p.GCS })),
-			gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "NoSuchUpload|not found"},
 		},
 		{
 			name: "oci/objectstorage/multipart",
 			run:  ociLeg(multipartWrite(func(p *oci.Provider) storagedriver.Bucket { return p.ObjectStorage })),
-			gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "NoSuchUpload|not found"},
 		},
 		{
 			name: "aws/ecr/layer-upload",
 			run:  awsLeg(ecrLayerWrite),
-			gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "NoSuchUpload|not found"},
 		},
 		{
 			name: "aws/kms/import-token",
 			run:  awsLeg(kmsImportWrite),
-			gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "invalid or expired import token"},
 		},
 		{
 			// The shared router polls only operations its handler registered,
@@ -728,8 +722,13 @@ func activityLogWrite(_ *testing.T, src *azure.Provider) (libraryRead[*azure.Pro
 	}
 	src.Monitor.RecordActivityLogEvent(ev)
 
-	return func(_ *testing.T, p *azure.Provider) error {
-		for _, e := range p.Monitor.ListActivityLogEvents(mondriver.ActivityLogQuery{ResourceID: rg}) {
+	return func(t *testing.T, p *azure.Provider) error {
+		events, err := p.Monitor.ListActivityLogEvents(t.Context(), mondriver.ActivityLogQuery{ResourceID: rg})
+		if err != nil {
+			return err
+		}
+
+		for _, e := range events {
 			if e.EventID == ev.EventID && e.OperationName == ev.OperationName {
 				return nil
 			}

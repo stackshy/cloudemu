@@ -4,21 +4,11 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/insightscomponents/driver"
 )
 
-const (
-	// subBillingFeatures is the components/{c}/currentbillingfeatures child.
-	subBillingFeatures = "currentbillingfeatures"
-
-	// Documented defaults for a component's billing features: the Basic plan
-	// with a 100 GB daily cap, a warning at 90% and cap notifications on
-	// (azurerm daily_data_cap_in_gb defaults to 100 and
-	// daily_data_cap_notifications_enabled to true).
-	defaultDailyCapGB       = 100
-	defaultWarningThreshold = 90
-
-	billingResetTime = "ResetTime"
-)
+// subBillingFeatures is the components/{c}/currentbillingfeatures child.
+const subBillingFeatures = "currentbillingfeatures"
 
 // billingRequest is the writable shape of a currentbillingfeatures PUT.
 type billingRequest struct {
@@ -26,82 +16,42 @@ type billingRequest struct {
 	DataVolumeCap          map[string]any `json:"DataVolumeCap"`
 }
 
-// billingReadOnly are the DataVolumeCap fields Azure computes, so a PUT can
-// never change them.
-//
-//nolint:gochecknoglobals // read-only lookup set, not mutable state
-var billingReadOnly = map[string]bool{billingResetTime: true, "MaxHistoryCap": true}
-
 // serveBillingFeatures answers components/{c}/currentbillingfeatures, an
-// always-present singleton of an existing component. GET returns the stored
-// features (the documented default until the first write) and PUT replaces
-// them, as the real Get and Update operations do.
+// always-present singleton of an existing component.
 func (h *Handler) serveBillingFeatures(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if r.Method != http.MethodGet && r.Method != http.MethodPut {
+	switch r.Method {
+	case http.MethodGet:
+		h.getBillingFeatures(w, r, rp)
+	case http.MethodPut:
+		h.putBillingFeatures(w, r, rp)
+	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	}
+}
+
+func (h *Handler) getBillingFeatures(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	features, err := h.components.GetBillingFeatures(r.Context(), refOf(rp))
+	if err != nil {
+		writeComponentErr(w, rp, err)
 		return
 	}
 
-	existing, ok := h.store.Get(rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "component "+rp.ResourceName+" not found")
-		return
-	}
+	azurearm.WriteJSON(w, http.StatusOK, features)
+}
 
-	if r.Method == http.MethodGet {
-		azurearm.WriteJSON(w, http.StatusOK, billingOrDefault(existing.Billing))
-		return
-	}
-
+func (h *Handler) putBillingFeatures(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var req billingRequest
-	if !azurearm.DecodeJSON(w, r, &req) {
+	if !azurearm.DecodeJSONFor(w, r, &req, func() bool { return h.exists(w, r, rp, writeComponentErr) }) {
 		return
 	}
 
-	updated := *existing
-	updated.Billing = mergeBilling(&req)
-	h.store.Set(&updated)
-
-	azurearm.WriteJSON(w, http.StatusOK, updated.Billing)
-}
-
-// mergeBilling lays the writable fields of req over the defaults, so a PUT that
-// omits a field reads back with its default rather than a zero value.
-func mergeBilling(req *billingRequest) map[string]any {
-	out := defaultBillingFeatures()
-
-	if req.CurrentBillingFeatures != nil {
-		out["CurrentBillingFeatures"] = append([]string(nil), req.CurrentBillingFeatures...)
+	features, err := h.components.UpdateBillingFeatures(r.Context(), refOf(rp), &driver.BillingFeaturesInput{
+		CurrentBillingFeatures: req.CurrentBillingFeatures, DataVolumeCap: req.DataVolumeCap,
+	})
+	if err != nil {
+		writeComponentErr(w, rp, err)
+		return
 	}
 
-	capOut, _ := out["DataVolumeCap"].(map[string]any)
-
-	for k, v := range req.DataVolumeCap {
-		if !billingReadOnly[k] {
-			capOut[k] = v
-		}
-	}
-
-	return out
-}
-
-func billingOrDefault(stored map[string]any) map[string]any {
-	if stored == nil {
-		return defaultBillingFeatures()
-	}
-
-	return stored
-}
-
-func defaultBillingFeatures() map[string]any {
-	return map[string]any{
-		"CurrentBillingFeatures": []string{"Basic"},
-		"DataVolumeCap": map[string]any{
-			"Cap":                                  defaultDailyCapGB,
-			billingResetTime:                       0,
-			"WarningThreshold":                     defaultWarningThreshold,
-			"StopSendNotificationWhenHitCap":       false,
-			"StopSendNotificationWhenHitThreshold": false,
-		},
-	}
+	azurearm.WriteJSON(w, http.StatusOK, features)
 }

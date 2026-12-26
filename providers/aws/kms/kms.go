@@ -54,9 +54,11 @@ type keyData struct {
 	onDemandCount      int
 
 	// Import state (EXTERNAL-origin keys): the wrapping key pair and token
-	// minted by GetParametersForImport, used to unwrap ImportKeyMaterial.
+	// minted by GetParametersForImport, used to unwrap ImportKeyMaterial until
+	// importExpiresAt.
 	importWrappingKey *rsa.PrivateKey //clonegen:share
 	importToken       []byte
+	importExpiresAt   time.Time
 }
 
 // currentMaterial returns the newest symmetric/HMAC key version, or nil when

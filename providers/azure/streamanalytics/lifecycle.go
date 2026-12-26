@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/streamanalytics/driver"
 )
 
 // Valid outputStartMode values for a streaming-job start request.
@@ -41,23 +42,23 @@ func validateStartMode(mode, startTime string) error {
 // recorded on the job so a subsequent read reflects the start parameters.
 func (m *Mock) StartJob(
 	_ context.Context, sub, rg, name, outputStartMode, outputStartTime string,
-) (StreamingJob, error) {
+) (driver.StreamingJob, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if err := validateStartMode(outputStartMode, outputStartTime); err != nil {
-		return StreamingJob{}, err
+		return driver.StreamingJob{}, err
 	}
 
 	k := jobKey(sub, rg, name)
 
 	j, ok := m.jobs.Get(k)
 	if !ok {
-		return StreamingJob{}, cerrors.Newf(cerrors.NotFound, "streaming job %q not found", name)
+		return driver.StreamingJob{}, cerrors.Newf(cerrors.NotFound, "streaming job %q not found", name)
 	}
 
 	if !isStartable(j.JobState) {
-		return StreamingJob{}, cerrors.Newf(cerrors.FailedPrecondition,
+		return driver.StreamingJob{}, cerrors.Newf(cerrors.FailedPrecondition,
 			"streaming job %q cannot be started from state %q", name, j.JobState)
 	}
 
@@ -83,7 +84,7 @@ func (m *Mock) StartJob(
 // Running or Degraded; stopping a job that is already Stopped or still in
 // Created is rejected with a FailedPrecondition, which the wire layer maps to
 // the 409 real ARM returns.
-func (m *Mock) StopJob(_ context.Context, sub, rg, name string) (StreamingJob, error) {
+func (m *Mock) StopJob(_ context.Context, sub, rg, name string) (driver.StreamingJob, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -91,11 +92,11 @@ func (m *Mock) StopJob(_ context.Context, sub, rg, name string) (StreamingJob, e
 
 	j, ok := m.jobs.Get(k)
 	if !ok {
-		return StreamingJob{}, cerrors.Newf(cerrors.NotFound, "streaming job %q not found", name)
+		return driver.StreamingJob{}, cerrors.Newf(cerrors.NotFound, "streaming job %q not found", name)
 	}
 
 	if !isStoppable(j.JobState) {
-		return StreamingJob{}, cerrors.Newf(cerrors.FailedPrecondition,
+		return driver.StreamingJob{}, cerrors.Newf(cerrors.FailedPrecondition,
 			"streaming job %q cannot be stopped from state %q", name, j.JobState)
 	}
 
@@ -111,7 +112,7 @@ func (m *Mock) StopJob(_ context.Context, sub, rg, name string) (StreamingJob, e
 // immediately, leaving the job Running. Scaling is legal only from Running or
 // Degraded. A missing transformation is tolerated: the scale is a no-op on the
 // job's state and returns the job unchanged.
-func (m *Mock) ScaleJob(_ context.Context, sub, rg, name string, streamingUnits *int) (StreamingJob, error) {
+func (m *Mock) ScaleJob(_ context.Context, sub, rg, name string, streamingUnits *int) (driver.StreamingJob, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -119,11 +120,11 @@ func (m *Mock) ScaleJob(_ context.Context, sub, rg, name string, streamingUnits 
 
 	j, ok := m.jobs.Get(k)
 	if !ok {
-		return StreamingJob{}, cerrors.Newf(cerrors.NotFound, "streaming job %q not found", name)
+		return driver.StreamingJob{}, cerrors.Newf(cerrors.NotFound, "streaming job %q not found", name)
 	}
 
 	if !isStoppable(j.JobState) {
-		return StreamingJob{}, cerrors.Newf(cerrors.FailedPrecondition,
+		return driver.StreamingJob{}, cerrors.Newf(cerrors.FailedPrecondition,
 			"streaming job %q cannot be scaled from state %q", name, j.JobState)
 	}
 

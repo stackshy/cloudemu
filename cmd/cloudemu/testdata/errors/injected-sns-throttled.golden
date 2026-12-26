@@ -1,0 +1,6 @@
+# https://docs.aws.amazon.com/sns/latest/api/API_Publish.html
+status: 429
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Sender</Type><Code>Throttled</Code><Message>injected throttle</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>

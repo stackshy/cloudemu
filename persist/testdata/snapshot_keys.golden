@@ -62,6 +62,7 @@ aws@<region>/s3
 aws@<region>/sagemaker
 aws@<region>/scheduler
 aws@<region>/secretsmanager
+aws@<region>/servicequotas
 aws@<region>/sesv2
 aws@<region>/sfn
 aws@<region>/sns
@@ -187,6 +188,8 @@ gcp/managedkafka
 gcp/memorystore
 gcp/metastore
 gcp/networkconnectivity
+gcp/oauth
+gcp/operations
 gcp/privateca
 gcp/pubsub
 gcp/resourceiam

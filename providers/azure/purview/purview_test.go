@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/purview"
+	"github.com/stackshy/cloudemu/v2/services/purview/driver"
 )
 
 func newMock() *purview.Mock {
@@ -18,16 +19,16 @@ func newMock() *purview.Mock {
 
 func ptr(s string) *string { return &s }
 
-func standardInput() *purview.Input {
-	return &purview.Input{
+func standardInput() *driver.Input {
+	return &driver.Input{
 		Tags:                 map[string]string{"env": "dev"},
-		Identity:             &purview.Identity{Type: "SystemAssigned"},
+		Identity:             &driver.Identity{Type: "SystemAssigned"},
 		PublicNetworkAccess:  ptr("Enabled"),
 		ManagedEventHubState: ptr("Enabled"),
 	}
 }
 
-func createStd(t *testing.T, m *purview.Mock) purview.Account {
+func createStd(t *testing.T, m *purview.Mock) driver.Account {
 	t.Helper()
 
 	s, isNew, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "pv1", "East US", standardInput())
@@ -80,7 +81,7 @@ func TestCreateComputesStableFields(t *testing.T) {
 }
 
 func TestDefaults(t *testing.T) {
-	s, _, err := newMock().CreateOrUpdate(context.Background(), "sub", "rg", "pv0", "eastus", &purview.Input{})
+	s, _, err := newMock().CreateOrUpdate(context.Background(), "sub", "rg", "pv0", "eastus", &driver.Input{})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -99,7 +100,7 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestExplicitManagedResourceGroupName(t *testing.T) {
-	s, _, err := newMock().CreateOrUpdate(context.Background(), "sub", "rg", "pv9", "eastus", &purview.Input{
+	s, _, err := newMock().CreateOrUpdate(context.Background(), "sub", "rg", "pv9", "eastus", &driver.Input{
 		ManagedResourceGroupName: ptr("custom-mrg"),
 	})
 	if err != nil {
@@ -119,7 +120,7 @@ func TestManagedResourceGroupNameImmutableOnUpdate(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	created, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "pv1", "East US", &purview.Input{})
+	created, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "pv1", "East US", &driver.Input{})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -127,7 +128,7 @@ func TestManagedResourceGroupNameImmutableOnUpdate(t *testing.T) {
 	// A subsequent update supplying a different managed resource group name must
 	// be ignored (ForceNew in the real API); the computed managedResources must
 	// not shift.
-	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "pv1", "East US", &purview.Input{
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "pv1", "East US", &driver.Input{
 		ManagedResourceGroupName: ptr("HACKED-rg"),
 	})
 	if err != nil {
@@ -181,7 +182,7 @@ func TestGetStableAcrossReadsAndUpdates(t *testing.T) {
 	}
 
 	// A tag-only PATCH must not move any computed field.
-	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "pv1", "East US", &purview.Input{
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "pv1", "East US", &driver.Input{
 		Tags: map[string]string{"env": "prod"},
 	})
 	if err != nil {
@@ -224,7 +225,7 @@ func TestPatchMergesFields(t *testing.T) {
 	createStd(t, m)
 
 	// PATCH only the public-network toggle → managedEventHubState preserved.
-	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "pv1", "East US", &purview.Input{
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "pv1", "East US", &driver.Input{
 		PublicNetworkAccess: ptr("Disabled"),
 	})
 	if err != nil {
@@ -245,8 +246,8 @@ func TestExplicitNoneClearsIdentity(t *testing.T) {
 	m := newMock()
 	createStd(t, m)
 
-	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "pv1", "East US", &purview.Input{
-		Identity: &purview.Identity{Type: "None"},
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "pv1", "East US", &driver.Input{
+		Identity: &driver.Identity{Type: "None"},
 	})
 	if err != nil {
 		t.Fatalf("patch: %v", err)
@@ -262,10 +263,10 @@ func TestUserAssignedIdentity(t *testing.T) {
 	m := newMock()
 
 	uaID := "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/uai1"
-	s, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "pv2", "eastus", &purview.Input{
-		Identity: &purview.Identity{
+	s, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "pv2", "eastus", &driver.Input{
+		Identity: &driver.Identity{
 			Type:         "UserAssigned",
-			UserAssigned: map[string]purview.UserAssignedValue{uaID: {}},
+			UserAssigned: map[string]driver.UserAssignedValue{uaID: {}},
 		},
 	})
 	if err != nil {
@@ -310,12 +311,12 @@ func TestListAndPurge(t *testing.T) {
 	m := newMock()
 
 	for _, n := range []string{"a", "b"} {
-		if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", n, "eastus", &purview.Input{}); err != nil {
+		if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", n, "eastus", &driver.Input{}); err != nil {
 			t.Fatalf("create %s: %v", n, err)
 		}
 	}
 
-	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg2", "c", "eastus", &purview.Input{}); err != nil {
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg2", "c", "eastus", &driver.Input{}); err != nil {
 		t.Fatalf("create c: %v", err)
 	}
 
@@ -370,7 +371,7 @@ func TestValidation(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	if _, _, err := m.CreateOrUpdate(ctx, "", "rg", "n", "eastus", &purview.Input{}); !cerrors.IsInvalidArgument(err) {
+	if _, _, err := m.CreateOrUpdate(ctx, "", "rg", "n", "eastus", &driver.Input{}); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("empty sub err = %v, want InvalidArgument", err)
 	}
 }

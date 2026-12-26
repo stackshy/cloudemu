@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/recoveryservices"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/recoveryservices/driver"
 )
 
 // servePolicy routes the nested backupPolicies collection. A missing
@@ -145,11 +145,11 @@ func serveSingletonConfig[T any](
 }
 
 // writeVaultConfig writes the backup vault config ARM response.
-func writeVaultConfig(w http.ResponseWriter, c *recoveryservices.Config, status int) {
+func writeVaultConfig(w http.ResponseWriter, c *driver.Config, status int) {
 	azurearm.WriteJSON(w, status, toConfigResponse(c.ARMID(), vaultConfigName, configArmType, c.Etag, c.Properties))
 }
 
 // writeStorageConfig writes the backup storage config ARM response.
-func writeStorageConfig(w http.ResponseWriter, c *recoveryservices.Config, status int) {
+func writeStorageConfig(w http.ResponseWriter, c *driver.Config, status int) {
 	azurearm.WriteJSON(w, status, toConfigResponse(c.ARMID(), vaultStorageConfigName, storageConfigArmType, c.Etag, c.Properties))
 }

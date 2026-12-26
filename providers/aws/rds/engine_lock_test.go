@@ -2,10 +2,13 @@ package rds
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/enginetest"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -125,4 +128,70 @@ func TestRestoreProvisionFailureStoresNothing(t *testing.T) {
 	if got, err := m.DescribeInstances(ctx, []string{"new"}); err == nil {
 		t.Fatalf("the failed restore stored %+v", got)
 	}
+}
+
+// TestDeleteDespiteEngineFailure: a delete is accepted before the server is
+// gone, so an engine that cannot stop it fails no delete.
+func TestDeleteDespiteEngineFailure(t *testing.T) {
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		name   string
+		del    func(m *Mock) error
+		exists func(m *Mock) bool
+	}{
+		{
+			"instance",
+			func(m *Mock) error { return m.DeleteInstance(ctx, "db") },
+			func(m *Mock) bool { return m.instances.Has("db") },
+		},
+		{
+			"cluster",
+			func(m *Mock) error { return m.DeleteCluster(ctx, "cl") },
+			func(m *Mock) bool { return m.clusters.Has("cl") },
+		},
+	} {
+		rec := &enginetest.Recorder{}
+		m := New(config.NewOptions(config.WithDatabaseEngine(rec.Database())))
+		seedEngineInstances(t, m)
+
+		servetest.Expect(t, nil, tc.name, func() error {
+			return rec.DeleteDespiteFailure(t, func() error { return tc.del(m) }, func() bool { return tc.exists(m) })
+		})
+	}
+}
+
+// TestCreateRollsBackOnCommitFailure: a restore that replaces the state while
+// the engine starts the database leaves no record to commit. The create fails
+// and the database it started is stopped.
+func TestCreateRollsBackOnCommitFailure(t *testing.T) {
+	ctx := context.Background()
+	rec := &enginetest.Recorder{}
+	m := New(config.NewOptions(config.WithDatabaseEngine(rec.Database())))
+
+	var createErr error
+
+	rec.During(t, "database.Provision", func() error {
+		_, createErr = m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID: "db", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "secret",
+		})
+
+		return nil
+	}, func() error {
+		m.instances.Clear()
+
+		return nil
+	})
+
+	servetest.Expect(t, nil, "create without a record to commit", func() error {
+		if createErr == nil {
+			return errors.New("the create succeeded without a record")
+		}
+
+		if want := []string{"database.Provision", "database.Deprovision"}; !slices.Equal(rec.Calls(), want) {
+			t.Errorf("engine calls = %v, want %v", rec.Calls(), want)
+		}
+
+		return nil
+	})
 }

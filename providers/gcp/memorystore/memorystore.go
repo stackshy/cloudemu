@@ -267,16 +267,13 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 		return err
 	}
 
-	// Tear down the real cache server backing the instance, if any.
-	if err := cacheengine.Deprovision(ctx, m.opts.CacheEngine, &info); err != nil {
-		return err
-	}
-
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	m.caches.Delete(name)
 	m.instSettle.Clear(info.Name)
+	m.mu.Unlock()
+
+	// Tear down the real cache server backing the instance, if any.
+	cacheengine.Release(ctx, m.opts.CacheEngine, &info, m.opts.EngineTeardownFailed)
 
 	return nil
 }

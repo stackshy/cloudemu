@@ -2,15 +2,15 @@ package binaryauthorization_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 // TestAttestorIAMPolicyEtag: an unset policy reads with a stable etag, every
-// set mints a new one, a stale etag is ErrAborted and an empty etag is a blind
+// set mints a new one, a stale etag is Aborted and an empty etag is a blind
 // overwrite (T4-13).
 func TestAttestorIAMPolicyEtag(t *testing.T) {
 	m := newMock()
@@ -40,8 +40,8 @@ func TestAttestorIAMPolicyEtag(t *testing.T) {
 		t.Fatal("etag did not change on set")
 	}
 
-	if _, err := m.SetIamPolicy(ctx, a.Name, driver.IAMPolicy{Etag: first.Etag}); !errors.Is(err, resourceiam.ErrAborted) {
-		t.Fatalf("stale etag = %v, want ErrAborted", err)
+	if _, err := m.SetIamPolicy(ctx, a.Name, driver.IAMPolicy{Etag: first.Etag}); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("stale etag = %v, want Aborted", err)
 	}
 
 	blind, err := m.SetIamPolicy(ctx, a.Name, driver.IAMPolicy{})

@@ -1,21 +1,22 @@
 package kms
 
 import (
-	kmsprov "github.com/stackshy/cloudemu/v2/providers/gcp/kms"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
 // statePendingGeneration is the one version state with no key material yet.
 const statePendingGeneration = "PENDING_GENERATION"
 
-func toKeyRingJSON(kr *kmsprov.KeyRing) keyRingJSON {
-	return keyRingJSON{Name: kr.Name, CreateTime: kmsprov.RFC3339(kr.CreateTime)}
+func toKeyRingJSON(kr *kmsdriver.GCPKeyRing) keyRingJSON {
+	return keyRingJSON{Name: kr.Name, CreateTime: gcprest.FormatTime(kr.CreateTime)}
 }
 
-func toCryptoKeyJSON(ck *kmsprov.CryptoKey) cryptoKeyJSON {
+func toCryptoKeyJSON(ck *kmsdriver.GCPCryptoKey) cryptoKeyJSON {
 	out := cryptoKeyJSON{
 		Name:                     ck.Name,
 		Purpose:                  ck.Purpose,
-		CreateTime:               kmsprov.RFC3339(ck.CreateTime),
+		CreateTime:               gcprest.FormatTime(ck.CreateTime),
 		NextRotationTime:         ck.NextRotationTime,
 		RotationPeriod:           ck.RotationPeriod,
 		Labels:                   ck.Labels,
@@ -32,20 +33,20 @@ func toCryptoKeyJSON(ck *kmsprov.CryptoKey) cryptoKeyJSON {
 	}
 
 	if ck.Primary != nil {
-		p := toVersionJSON(ck.Name, ck.Primary)
+		p := toVersionJSON(ck.Primary)
 		out.Primary = &p
 	}
 
 	return out
 }
 
-func toVersionJSON(parentKeyName string, v *kmsprov.Version) versionJSON {
+func toVersionJSON(v *kmsdriver.GCPKeyVersion) versionJSON {
 	out := versionJSON{
-		Name:            parentKeyName + "/cryptoKeyVersions/" + v.ID,
+		Name:            v.Name,
 		State:           v.State,
 		ProtectionLevel: v.ProtectionLevel,
 		Algorithm:       v.Algorithm,
-		CreateTime:      kmsprov.RFC3339(v.CreateTime),
+		CreateTime:      gcprest.FormatTime(v.CreateTime),
 	}
 
 	// generateTime is present once key material exists; the emulator generates
@@ -54,11 +55,11 @@ func toVersionJSON(parentKeyName string, v *kmsprov.Version) versionJSON {
 		out.GenerateTime = out.CreateTime
 	}
 
-	if v.State == kmsprov.StateDestroyScheduled {
+	if v.State == kmsdriver.GCPStateDestroyScheduled {
 		out.DestroyTime = v.DestroyTime
 	}
 
-	if v.State == kmsprov.StateDestroyed {
+	if v.State == kmsdriver.GCPStateDestroyed {
 		out.DestroyEventTime = v.DestroyEventTime
 	}
 

@@ -22,7 +22,6 @@ import (
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
 	"github.com/stackshy/cloudemu/v2/providers/azure/functions"
-	"github.com/stackshy/cloudemu/v2/providers/azure/virtualmachines"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -130,7 +129,7 @@ func TestARGCostFields_Compute(t *testing.T) {
 	require.NoError(t, err)
 
 	// 5. VM Scale Set with SKU + per-VM profile.
-	_, err = cloudP.VirtualMachines.CreateScaleSet(ctx, virtualmachines.ScaleSet{
+	_, err = cloudP.VirtualMachines.CreateScaleSet(ctx, computedriver.ScaleSet{
 		Name: "vmss1", SKUName: "Standard_D4s_v3", Capacity: 5,
 		Priority: "Spot", LicenseType: "Windows_Server", OSType: "Linux",
 	})

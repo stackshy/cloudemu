@@ -31,6 +31,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/resourceexplorer2"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/savingsplans"
+	"github.com/aws/aws-sdk-go-v2/service/servicequotas"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
@@ -91,6 +92,10 @@ func awsResourceExplorer(inst *servetest.Instance) *resourceexplorer2.Client {
 // through more than one region.
 func awsSavingsPlans(inst *servetest.Instance, region string) *savingsplans.Client {
 	return savingsplans.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], region, "test", "test", ""))
+}
+
+func awsServiceQuotas(inst *servetest.Instance) *servicequotas.Client {
+	return servicequotas.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], awsRegion, "test", "test", ""))
 }
 
 func awsEKS(inst *servetest.Instance) *awseks.Client {

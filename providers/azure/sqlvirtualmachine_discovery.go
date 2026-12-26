@@ -5,6 +5,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/sqlvirtualmachine"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/sqlvirtualmachine/driver"
 )
 
 // sqlVirtualMachineDiscovery projects CRUD-created SQL virtual machines
@@ -31,7 +32,7 @@ func (d sqlVirtualMachineDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(recs, func(r *sqlvirtualmachine.Record) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(recs, func(r *driver.Record) resourcediscovery.DiscoveredResource {
 		return resourcediscovery.DiscoveredResource{
 			Service: resourcediscovery.ServiceCompute,
 			Type:    resourcediscovery.TypeSQLVirtualMachine,
@@ -48,7 +49,7 @@ func (d sqlVirtualMachineDiscovery) DiscoverResources(
 // inventory row's properties bag: the linked compute VM id and the SQL image
 // offer/edition/license a discoverer reads to describe or price the resource.
 // Returns nil when none are set, so an empty properties block is omitted.
-func sqlVMProps(r *sqlvirtualmachine.Record) map[string]any {
+func sqlVMProps(r *driver.Record) map[string]any {
 	props := map[string]any{}
 
 	if v := r.Properties.VirtualMachineResourceID; v != "" {

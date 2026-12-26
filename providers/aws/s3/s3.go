@@ -189,6 +189,8 @@ type versionState struct {
 	versionStatus string
 	// versions maps a key to its ordered (oldest-first) version chain.
 	versions map[string][]*s3Version
+	// keys orders the keys of versions for the listings.
+	keys *memstore.Store[struct{}] //clonegen:share
 	// removed keeps the seq of each permanently deleted version ID, so a listing
 	// can resume after it. versionSeq is the last seq handed out.
 	removed    map[string]map[string]uint64
@@ -204,7 +206,7 @@ func newBucket(name, region, createdAt string) *bucketMeta {
 		objects:    memstore.New[*s3Object](),
 		multiparts: memstore.New[*multipartUpload](),
 		config:     memstore.NewCell(bucketConfig{}),
-		vers:       memstore.NewCell(versionState{}),
+		vers:       memstore.NewCell(versionState{keys: memstore.New[struct{}]()}),
 	}
 }
 
@@ -766,6 +768,7 @@ func (vs *versionState) appendVersion(key string, v *s3Version) {
 
 	vs.number(v)
 	vs.versions[key] = append(vs.versions[key], v)
+	vs.keys.Set(key, struct{}{})
 }
 
 // number gives v the next place in the bucket's write order.
@@ -802,6 +805,7 @@ func (vs *versionState) replaceNullVersion(key string, v *s3Version) {
 
 	vs.number(v)
 	vs.versions[key] = append(kept, v)
+	vs.keys.Set(key, struct{}{})
 }
 
 func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Object, error) {
@@ -1921,6 +1925,7 @@ func (m *Mock) removeVersionLocked(
 
 	if len(vs.versions[key]) == 0 {
 		delete(vs.versions, key)
+		vs.keys.Delete(key)
 	}
 
 	recomputeCurrentLocked(bkt, vs, key)

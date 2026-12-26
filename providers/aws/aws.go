@@ -75,6 +75,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/sagemaker"
 	"github.com/stackshy/cloudemu/v2/providers/aws/savingsplans"
 	"github.com/stackshy/cloudemu/v2/providers/aws/secretsmanager"
+	"github.com/stackshy/cloudemu/v2/providers/aws/servicequotas"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sesv2"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sfn"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sns"
@@ -87,6 +88,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/vpclattice"
 	"github.com/stackshy/cloudemu/v2/providers/aws/wafv2"
 	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -97,6 +99,23 @@ type eksClusters interface {
 	ListClusters(ctx context.Context) ([]string, error)
 	DescribeCluster(ctx context.Context, name string) (*eksdriver.Cluster, error)
 	ListNodegroups(ctx context.Context, clusterName string) ([]string, error)
+}
+
+// ipamMetrics adapts the IPAM metrics of the VPC mock to a CloudWatch metric
+// source.
+type ipamMetrics struct{ vpc netdriver.IPAMMetrics }
+
+func (a ipamMetrics) Metrics(ctx context.Context) []cloudwatch.SourceMetric {
+	metrics := a.vpc.IpamMetrics(ctx)
+	out := make([]cloudwatch.SourceMetric, 0, len(metrics))
+
+	for _, m := range metrics {
+		out = append(out, cloudwatch.SourceMetric{
+			MetricName: m.MetricName, Value: m.Value, Unit: m.Unit, Dimensions: m.Dimensions,
+		})
+	}
+
+	return out
 }
 
 // eksDiscovery adapts the EKS mock to the resourcediscovery KubernetesClusters
@@ -233,6 +252,7 @@ type Provider struct {
 	WAFv2               *wafv2.API                `snapshot:"wafv2"`
 	Route53Resolver     *route53resolver.API      `snapshot:"route53resolver"`
 	SFN                 *sfn.API                  `snapshot:"sfn"`
+	ServiceQuotas       *servicequotas.API        `snapshot:"servicequotas"`
 	CloudTrail          *cloudtrail.API           `snapshot:"cloudtrail"`
 	Glue                *glue.API                 `snapshot:"glue"`
 	Athena              *athena.API               `snapshot:"athena"`
@@ -408,6 +428,7 @@ func newProviderMocks(o *config.Options, chain *intercept.Chain, g *GlobalServic
 		WAFv2:               wafv2.NewAPI(wafv2.New(o), chain, "wafv2"),
 		Route53Resolver:     route53resolver.NewAPI(route53resolver.New(o), chain, "route53resolver"),
 		SFN:                 sfn.NewAPI(sfn.New(o), chain, "sfn"),
+		ServiceQuotas:       servicequotas.NewAPI(servicequotas.New(o), chain, "servicequotas"),
 		CloudTrail:          cloudtrail.NewAPI(cloudtrail.New(o), chain, "cloudtrail"),
 		Glue:                glue.NewAPI(glue.New(o), chain, "glue"),
 		Athena:              athena.NewAPI(athena.New(o), chain, "athena"),
@@ -576,6 +597,8 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// CloudWatch alarm -> SNS: an alarm state transition fires its configured
 	// SNS-topic actions, fanning a notification out to the topic's subscribers.
 	p.CloudWatch.SetSNSPublisher(p.SNS.Mock)
+	// IPAM metrics are computed from the VPC state when CloudWatch reads them.
+	p.CloudWatch.SetMetricSource(netdriver.IpamMetricNamespace, ipamMetrics{p.VPC.Mock})
 	// SNS -> SQS fan-out: publishes deliver to SQS-protocol subscriptions.
 	p.SNS.SetSQSDeliverer(p.SQS.Mock)
 	p.SQS.SetPolicyEvaluator(p.IAM.Mock)

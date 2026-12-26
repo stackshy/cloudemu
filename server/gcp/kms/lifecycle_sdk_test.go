@@ -13,6 +13,7 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -30,7 +31,8 @@ func newKMSService(t *testing.T) (*cloudkms.Service, time.Time) {
 	t.Helper()
 
 	base := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
-	srv := gcpserver.New(gcpserver.Drivers{Clock: config.NewFakeClock(base)})
+	cloud := cloudemu.NewGCP(config.WithClock(config.NewFakeClock(base)))
+	srv := gcpserver.New(gcpserver.Drivers{KMS: cloud.KMS, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -206,7 +208,8 @@ func TestKMSListVersionsToleratesDoubledV1Prefix(t *testing.T) {
 	// request and assert the handler resolves it (200) rather than 501/404, so a
 	// real `terraform destroy` of a crypto key completes.
 	base := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
-	srv := gcpserver.New(gcpserver.Drivers{Clock: config.NewFakeClock(base)})
+	cloud := cloudemu.NewGCP(config.WithClock(config.NewFakeClock(base)))
+	srv := gcpserver.New(gcpserver.Drivers{KMS: cloud.KMS, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

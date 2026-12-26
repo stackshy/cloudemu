@@ -25,9 +25,7 @@ import (
 // administrator credentials on the fixed port 3306, run SQL, then delete, all
 // against CloudEmu backed by a real MySQL container (no cloud account).
 func TestAzureMySQLFlexE2E(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	// Default engine port (3306): the port Azure MySQL clients always use, so the
 	// FQDN alone is enough to connect.

@@ -1,11 +1,13 @@
 package insights
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
 
 const (
@@ -29,21 +31,21 @@ func metricAlertWindows() []string {
 }
 
 // validate applies the per-type rules.
-func validate(res *Resource) error {
+func validate(res *driver.Resource) error {
 	switch res.Type {
-	case TypeActionGroups:
+	case driver.TypeActionGroups:
 		return validateActionGroup(res.Properties)
-	case TypeMetricAlerts:
+	case driver.TypeMetricAlerts:
 		return validateMetricAlert(res.Properties)
-	case TypeAutoscaleSettings:
+	case driver.TypeAutoscaleSettings:
 		return validateAutoscale(res.Properties)
-	case TypeScheduledQueryRules:
+	case driver.TypeScheduledQueryRules:
 		return validateScheduledQueryRule(res.Properties)
-	case TypeDataCollectionRules:
+	case driver.TypeDataCollectionRules:
 		return validateDataCollectionRule(res.Properties)
-	case TypeWebTests:
+	case driver.TypeWebTests:
 		return validateWebTest(res.Properties)
-	case TypeSolutions:
+	case driver.TypeSolutions:
 		return validateSolution(res)
 	}
 
@@ -81,8 +83,8 @@ func validateMetricAlert(p map[string]any) error {
 	}
 
 	if freq != "" && window != "" {
-		f, _ := ParseDuration(freq)
-		w, _ := ParseDuration(window)
+		f, _ := driver.ParseDuration(freq)
+		w, _ := driver.ParseDuration(window)
 
 		if w < f {
 			return badRequest("Window size '%s' must be greater than or equal to the evaluation frequency '%s'.", window, freq)
@@ -171,7 +173,7 @@ func validateScheduledQueryRule(p map[string]any) error {
 func validateDurations(p map[string]any, fields ...string) error {
 	for _, f := range fields {
 		if v := str(p, f); v != "" {
-			if _, ok := ParseDuration(v); !ok {
+			if _, ok := driver.ParseDuration(v); !ok {
 				return badRequest("The %s '%s' is not a valid ISO 8601 duration.", f, v)
 			}
 		}
@@ -255,7 +257,7 @@ func validateWebTest(p map[string]any) error {
 	return nil
 }
 
-func validateSolution(res *Resource) error {
+func validateSolution(res *driver.Resource) error {
 	plan, _ := res.Extra["plan"].(map[string]any)
 	if str(plan, "name") == "" || str(plan, "publisher") == "" || str(plan, "product") == "" {
 		return cerrors.New(cerrors.InvalidArgument, "The solution plan must set name, publisher and product.")
@@ -312,48 +314,109 @@ func oneOf(v string, allowed []string) bool {
 	return false
 }
 
-// ParseDuration parses the ISO 8601 durations Azure Monitor uses
-// (P1D, PT5M, PT1H30M, PT30S). It reports false for anything else.
-func ParseDuration(s string) (time.Duration, bool) {
-	s = strings.ToUpper(s)
-	if !strings.HasPrefix(s, "P") || len(s) < 3 {
-		return 0, false
-	}
+// idProvider is the provider segment of the ids the alarm engine keys action
+// groups by. ARM ids match in any casing.
+const idProvider = "microsoft.insights"
 
-	datePart, timePart, _ := strings.Cut(s[1:], "T")
-
-	total, ok := sumUnits(datePart, map[byte]time.Duration{'D': 24 * time.Hour, 'W': 7 * 24 * time.Hour})
-	if !ok {
-		return 0, false
-	}
-
-	t, ok := sumUnits(timePart, map[byte]time.Duration{'H': time.Hour, 'M': time.Minute, 'S': time.Second})
-	if !ok {
-		return 0, false
-	}
-
-	return total + t, total+t > 0
+func resourceID(res *driver.Resource) string {
+	return idgen.AzureID(res.Subscription, res.ResourceGroup, idProvider, res.Type, res.Name)
 }
 
-func sumUnits(s string, units map[byte]time.Duration) (time.Duration, bool) {
-	var total time.Duration
+func actionGroupID(ref driver.ResourceRef) string {
+	return idgen.AzureID(ref.Subscription, ref.ResourceGroup, idProvider, driver.TypeActionGroups, ref.Name)
+}
 
-	start := 0
+// checkActionGroups refuses a metric alert that names an action group that does
+// not exist, the way Azure Monitor does, rather than failing at breach time.
+func (m *Mock) checkActionGroups(ids []string) error {
+	for _, id := range ids {
+		if !isActionGroupID(id) {
+			return cerrors.Newf(cerrors.InvalidArgument, "actionGroupId %q is not a valid action group resource id", id)
+		}
 
-	for i := 0; i < len(s); i++ {
-		unit, isUnit := units[s[i]]
-		if !isUnit {
+		if !m.actionGroupExists(id) {
+			return cerrors.Newf(cerrors.InvalidArgument, "action group %q not found", id)
+		}
+	}
+
+	return nil
+}
+
+// isActionGroupID reports whether id has the shape
+// /subscriptions/{sub}[/resourceGroups/{rg}]/providers/{ns}/actionGroups/{name}.
+func isActionGroupID(id string) bool {
+	parts := strings.Split(strings.Trim(id, "/"), "/")
+	if parts[0] != "subscriptions" {
+		return false
+	}
+
+	const pair = 2
+
+	rest := parts[min(pair, len(parts)):]
+	if len(rest) >= pair && strings.EqualFold(rest[0], "resourceGroups") {
+		rest = rest[pair:]
+	}
+
+	const tail = 4 // providers, namespace, type, name
+
+	return len(rest) >= tail && rest[0] == "providers" && strings.EqualFold(rest[2], driver.TypeActionGroups) && rest[3] != ""
+}
+
+func (m *Mock) actionGroupExists(id string) bool {
+	for _, res := range m.ofType(driver.TypeActionGroups) {
+		if strings.EqualFold(resourceID(&res), id) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// activityLogActionGroupIDs extracts properties.actions.actionGroups[].
+// actionGroupId from an activityLogAlert definition: the nested shape real
+// Microsoft.Insights/activityLogAlerts use to link action groups, distinct
+// from a metricAlert's flat properties.actions[].actionGroupId.
+func activityLogActionGroupIDs(props map[string]any) []string {
+	actions, ok := props["actions"].(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	groups, ok := actions["actionGroups"].([]any)
+	if !ok {
+		return nil
+	}
+
+	ids := make([]string, 0, len(groups))
+
+	for _, g := range groups {
+		item, ok := g.(map[string]any)
+		if !ok {
 			continue
 		}
 
-		n, err := strconv.Atoi(s[start:i])
-		if err != nil || n < 0 {
-			return 0, false
+		if id := str(item, "actionGroupId"); id != "" {
+			ids = append(ids, id)
 		}
-
-		total += time.Duration(n) * unit
-		start = i + 1
 	}
 
-	return total, start == len(s)
+	return ids
+}
+
+// actionGroupUser names the alert, in any resource group, that still references
+// the action group id, or returns "" when none does.
+func (m *Mock) actionGroupUser(id string) string {
+	for _, res := range m.ofType(driver.TypeMetricAlerts) {
+		if contains(actionGroupIDs(res.Properties), id) {
+			return fmt.Sprintf("metric alert %q", res.Name)
+		}
+	}
+
+	for _, res := range m.ofType(driver.TypeActivityLogAlerts) {
+		if contains(activityLogActionGroupIDs(res.Properties), id) {
+			return fmt.Sprintf("activity log alert %q", res.Name)
+		}
+	}
+
+	return ""
 }

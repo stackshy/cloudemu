@@ -1,39 +1,13 @@
 server/aws/elasticache/events.go:parseEventFilter:providers/aws/elasticache.NewFault	allow	-	builds a provider error value for request validation; it holds no state
 server/aws/elasticache/paging.go:paramValueError:providers/aws/elasticache.NewFault	allow	-	builds a provider error value for request validation; it holds no state
 server/aws/emr/handler.go:New:providers/aws/emr.New	debt	G1	G1-def-server-rules
-server/azure/azure.go:assemble:providers/azure/insightscomponents.New	debt	G1	G1-def-server-rules
 server/azure/azure.go:handlers:providers/azure/tagsatscope.New	debt	G1	G1-def-server-rules
 server/azure/cosmosaccount/handler.go:New:providers/azure/cosmosdb.NewMeta	debt	G1	G1-def-server-rules
 server/azure/cosmosdb/handler.go:New:providers/azure/cosmosdb.NewMeta	debt	G1	G1-def-server-rules
-server/azure/deployments/handler.go:New:providers/azure/armdeployments.New	debt	G1	G1-def-server-rules
 server/azure/echo_properties.go:newPropertyOverlay:providers/azure/armoverlay.New	debt	G1	G1-def-server-rules
-server/azure/locks/locks.go:New:providers/azure/managementlocks.New	debt	G1	G1-def-server-rules
 server/azure/loganalytics/handler.go:New:providers/azure/loganalytics.NewARMState	debt	G1	G1-def-server-rules
-server/azure/monitor/diagnostic_settings.go:NewDiagnosticSettingsHandler:providers/azure/insights.New	debt	G1	G1-def-server-rules
-server/azure/monitor/handler.go:New:providers/azure/insights.New	debt	G1	G1-def-server-rules
-server/azure/providers/handler.go:New:providers/azure/rpregistration.New	debt	G1	G1-def-server-rules
-server/azure/resourcegraph/resources.go:NewResources:providers/azure/predefinedtags.New	debt	G1	G1-def-server-rules
 server/azure/resourcegroups/handler.go:NewWithStore:providers/azure/resourcegroups.New	debt	G1	G1-def-server-rules
-server/azure/tags/handler.go:New:providers/azure/tagsatscope.New	debt	G1	G1-def-server-rules
-server/gcp/artifactregistry/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
-server/gcp/bigquery/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
-server/gcp/cloudbilling/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
-server/gcp/clouddns/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
 server/gcp/cloudfunctions/handler.go:New:providers/gcp/cloudfunctions.NewDocuments	debt	G1	G1-def-server-rules
-server/gcp/cloudfunctions/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
-server/gcp/cloudrun/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
-server/gcp/compute/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
-server/gcp/eventarc/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
-server/gcp/gcp.go:handlers:providers/gcp/kms.New	debt	G1	G1-def-server-rules
-server/gcp/gcp.go:handlers:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
-server/gcp/iam/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
-server/gcp/loadbalancer/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
-server/gcp/privateca/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
-server/gcp/resourcemanager/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
-server/gcp/resourcemanager/handler.go:New:providers/gcp/resourcemanager.New	debt	G1	G1-def-server-rules
-server/gcp/securesourcemanager/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
-server/gcp/spanner/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
-server/gcp/vpc/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
 server/serverkit/serverkit.go:App.buildAWSMux:providers/aws.NewRegional	allow	-	serve composition root: it builds the providers the listeners serve
 server/serverkit/serverkit.go:App.buildProvider:.Mock	allow	-	seed.Target takes the raw mocks, so seeding is never recorded, injected or throttled	17
 server/serverkit/serverkit.go:App.newDataPlane:providers/kubernetes.NewAPIServer	allow	-	serve composition root: it builds the providers the listeners serve

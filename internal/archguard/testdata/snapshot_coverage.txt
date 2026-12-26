@@ -37,8 +37,6 @@ providers/aws/ec2.Mock.volSettle	transient	-	settle window; a restored resource 
 providers/aws/ec2.instanceData.settle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/ecr.Mock.previewWindows	transient	-	settle window; a restored resource reports its settled state
 providers/aws/ecr.Mock.scanWindows	transient	-	settle window; a restored resource reports its settled state
-providers/aws/ecr.uploadSession.buf	debt	A6	WS2-42
-providers/aws/ecr.uploadSession.repository	debt	A6	WS2-42
 providers/aws/ecs.Mock.deploymentLock	transient	-	per-service lock table
 providers/aws/ecs.Mock.deploymentSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/ecs.Mock.reconcileLock	transient	-	per-service lock table
@@ -89,8 +87,6 @@ providers/aws/kinesis.Mock.lastConsumerUnix	transient	-	keeps consumer timestamp
 providers/aws/kinesis.streamData.createWin	transient	-	settle window; a restored resource reports its settled state
 providers/aws/kinesis.streamData.lastSubscribe	transient	-	SubscribeToShard rate window
 providers/aws/kinesis.streamData.updateWin	transient	-	settle window; a restored resource reports its settled state
-providers/aws/kms.keyData.importToken	debt	A6	WS2-42
-providers/aws/kms.keyData.importWrappingKey	debt	A6	WS2-42
 providers/aws/lambda.Mock.createSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/lambda.Mock.drains	transient	-	deployment removals waiting in this process
 providers/aws/lambda.Mock.engineOps	transient	-	engine calls in flight
@@ -111,7 +107,6 @@ providers/aws/redshift.Mock.clusterSettle	transient	-	settle window; a restored 
 providers/aws/resourceexplorer2.Mock.accountID	static	-	set from options at construction
 providers/aws/resourceexplorer2.Mock.region	static	-	set from options at construction
 providers/aws/route53resolver.Mock.fwDomSettle	transient	-	settle window; a restored resource reports its settled state
-providers/aws/s3.bucketMeta.multiparts	debt	A6	WS2-42
 providers/aws/s3.versionState.removed	transient	-	listing resume marks for versions deleted mid-listing
 providers/aws/sagemaker.Mock.clTrans	transient	-	cluster transitions in flight
 providers/aws/sagemaker.Mock.epDue	transient	-	endpoint transitions in flight
@@ -137,6 +132,7 @@ providers/aws/sfn.execData.running	transient	-	running execution goroutines
 providers/aws/sfn.execData.settle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/sns.httpState.disp	callback	-	delivery dispatcher wired by the factory
 providers/aws/sns.httpState.signer	transient	-	per-process signing key; the cert URL serves the current one
+providers/aws/sqs.Mock.active	derived	-	Restore marks each saved queue
 providers/aws/sqs.Mock.policyEval	callback	-	policy evaluator wired by the factory
 providers/aws/ssm.Mock.catalog	static	-	AWS-owned documents embedded in the binary
 providers/aws/ssm.docVersion.meta	derived	-	restoreDocuments parses the saved content
@@ -145,10 +141,7 @@ providers/aws/ssm.policy.offset	derived	-	restorePolicies parses the saved text
 providers/aws/ssm.policy.period	derived	-	restorePolicies parses the saved text
 providers/aws/vpclattice.Mock.statusSettle	transient	-	settle window; a restored resource reports its settled state
 providers/azure/appconfiguration.Mock.tenantID	static	-	set from options at construction
-providers/azure/blobstorage.blobObject.committedBlockData	debt	A6	WS2-42
 providers/azure/blobstorage.containerMeta.deleting	transient	-	container delete in flight
-providers/azure/blobstorage.containerMeta.multiparts	debt	A6	WS2-42
-providers/azure/blobstorage.containerMeta.staging	debt	A6	WS2-42
 providers/azure/chaosstudio.Mock.tenantID	static	-	set from options at construction
 providers/azure/communication.Mock.tenantID	static	-	set from options at construction
 providers/azure/devcenter.Mock.tenantID	static	-	set from options at construction
@@ -176,7 +169,6 @@ providers/azure/webpubsub.Mock.tenantID	static	-	set from options at constructio
 providers/gcp/cloudlogging.Mock.filters	transient	-	compiled filter cache
 providers/gcp/cloudsql.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
 providers/gcp/compute.Mock.sm	derived	-	restoreInstances sets each state
-providers/gcp/gcs.bucketMeta.multiparts	debt	A6	WS2-42
 providers/gcp/gcs.bucketMeta.softExpiry	derived	-	restoreBucket re-adds each soft-deleted generation
 providers/gcp/gke.Mock.clusterSettle	transient	-	settle window; a restored resource reports its settled state
 providers/gcp/gke.Mock.nodePoolSettle	transient	-	settle window; a restored resource reports its settled state
@@ -185,7 +177,6 @@ providers/gcp/gke.Mock.syncs	transient	-	node syncs in flight
 providers/gcp/managedkafka.Mock.creating	transient	-	settle window; a restored resource reports its settled state
 providers/gcp/memorystore.Mock.creating	transient	-	creates in flight
 providers/gcp/memorystore.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
-providers/gcp/monitoring.Mock.latest	transient	-	per-series write rate window
 providers/gcp/pubsub.Mock.pendingWire	transient	-	restored wire state held until the handler attaches
 providers/kubernetes.APIServer.admissionEnabled	static	-	config re-injected at registration
 providers/kubernetes.APIServer.baseURL	static	-	set by the server at registration
@@ -213,5 +204,4 @@ providers/kubernetes.ClusterState.watchFloor	derived	-	restoreClusterLocked star
 providers/kubernetes.registryStore.def	derived	-	restoreRegistryStores rebuilds defs from the restored CRDs
 providers/kubernetes.registryStore.watch	transient	-	watch fan-out
 providers/oci/identity.policy.parsed	derived	-	restorePolicies parses the saved statements
-providers/oci/objectstorage.bucketData.multiparts	debt	A6	WS2-42
 providers/oci/vault.Mock.keySettle	transient	-	settle window; a restored resource reports its settled state

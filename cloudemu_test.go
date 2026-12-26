@@ -6,7 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,6 +21,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/cost"
@@ -37,6 +42,7 @@ import (
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	loggingdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 	sagemakerdriver "github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -9571,6 +9577,51 @@ func TestSageMakerEndpointLifecycle(t *testing.T) {
 // weightPtr returns a pointer to a variant weight (the driver field is a pointer: nil means "omitted").
 func weightPtr(v float64) *float64 { return &v }
 
+// libraryOperation is one row of TestLibraryOperationsMatchServe.
+type libraryOperation struct {
+	name string
+	// start makes a long-running call through the Go library and returns the
+	// wire server of the same provider and the URL a client polls.
+	start func(t *testing.T) (srv http.Handler, poll string)
+	// want is part of the poll's answer.
+	want string
+}
+
+// TestLibraryOperationsMatchServe: a long-running call made through the
+// library leaves the operation a wire client polls, as the same call over the
+// wire does. Every service whose operations are records has a row.
+func TestLibraryOperationsMatchServe(t *testing.T) {
+	const gcpOp = "projects/p/locations/l/operations/op-1"
+
+	for _, tc := range []libraryOperation{
+		{
+			name: "gcp-registry",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				if _, err := p.Operations.Record(opdriver.Start{Name: gcpOp, Kind: opdriver.KindLRO, Parent: "projects/p/locations/l"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + gcpOp
+			},
+			want: `"done":true,"name":"` + gcpOp + `"`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, poll := tc.start(t)
+
+			w := httptest.NewRecorder()
+			srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, poll, nil))
+
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tc.want) {
+				t.Errorf("GET %s = %d %s, want 200 with %s", poll, w.Code, w.Body, tc.want)
+			}
+		})
+	}
+}
+
 // azureLinkRG is the resource group of the Azure network link tests below.
 const azureLinkRG = "rg-links"
 
@@ -9698,4 +9749,60 @@ func TestAzureNICRejectsMissingPoolFromLibrary(t *testing.T) {
 
 		return nil
 	})
+}
+
+// TestIPAMMetricsFromLibrary reads the AWS/IPAM metrics through the driver,
+// without a wire server, and puts an alarm on one.
+func TestIPAMMetricsFromLibrary(t *testing.T) {
+	ctx := t.Context()
+	clock := config.NewFakeClock(time.Date(2026, time.March, 4, 12, 0, 30, 0, time.UTC))
+	p := NewAWS(config.WithClock(clock))
+
+	v, err := p.VPC.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	if err != nil {
+		t.Fatalf("CreateVPC: %v", err)
+	}
+
+	if _, err := p.VPC.CreateSubnet(ctx, netdriver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.0.0/17"}); err != nil {
+		t.Fatalf("CreateSubnet: %v", err)
+	}
+
+	if _, err := p.VPC.CreateIpam(ctx, netdriver.IpamConfig{}); err != nil {
+		t.Fatalf("CreateIpam: %v", err)
+	}
+
+	names, err := p.CloudWatch.ListMetrics(ctx, netdriver.IpamMetricNamespace)
+	if err != nil {
+		t.Fatalf("ListMetrics: %v", err)
+	}
+
+	if !slices.Contains(names, "VpcIPUsage") || !slices.Contains(names, "TotalActiveIpCount") {
+		t.Errorf("ListMetrics = %v, want VpcIPUsage and TotalActiveIpCount", names)
+	}
+
+	dims := map[string]string{"VpcID": v.ID, "AddressFamily": "IPv4", "Region": "us-east-1"}
+
+	res, err := p.CloudWatch.GetMetricData(ctx, mondriver.GetMetricInput{
+		Namespace: netdriver.IpamMetricNamespace, MetricName: "VpcIPUsage", Dimensions: dims,
+		StartTime: clock.Now().Add(-time.Hour), EndTime: clock.Now(), Period: 60, Stat: "Average",
+	})
+	if err != nil {
+		t.Fatalf("GetMetricData: %v", err)
+	}
+
+	if len(res.Values) != 1 || res.Values[0] != 50 || res.Unit != "Percent" {
+		t.Errorf("GetMetricData = %+v, want one datapoint of 50 Percent", res)
+	}
+
+	if err := p.CloudWatch.CreateAlarm(ctx, mondriver.AlarmConfig{
+		Name: "vpc-full", Namespace: netdriver.IpamMetricNamespace, MetricName: "VpcIPUsage", Dimensions: dims,
+		ComparisonOperator: "GreaterThanThreshold", Threshold: 40, Period: 60, EvaluationPeriods: 2, Stat: "Average",
+	}); err != nil {
+		t.Fatalf("CreateAlarm: %v", err)
+	}
+
+	alarms, err := p.CloudWatch.DescribeAlarms(ctx, []string{"vpc-full"})
+	if err != nil || len(alarms) != 1 || alarms[0].State != "ALARM" {
+		t.Errorf("DescribeAlarms = %+v, %v, want vpc-full in ALARM", alarms, err)
+	}
 }

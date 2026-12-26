@@ -221,10 +221,11 @@ which `GET /n` returns.
 
 `ListBuckets` is the one collection OCI scopes by compartment, so it is the
 only route here that requires `compartmentId`; every other list is scoped by
-its bucket. Every list pages by `limit` and `page` (`start` for `ListObjects`)
-and returns the cursor as `opc-next-page`; an unspecified `limit` yields OCI's
-Object Storage page size of 1000, not the 100 the other OCI services default
-to. `copyObject` is asynchronous in real OCI, so it returns `202` with an
+its bucket. Every list pages by `limit` and `page` and returns the cursor as
+`opc-next-page`; `ListObjects` starts at the object name `start`, inclusive, and
+names the first object of the next page in `nextStartWith`. An unspecified
+`limit` yields OCI's Object Storage page size of 1000, not the 100 the other OCI
+services default to. `copyObject` is asynchronous in real OCI, so it returns `202` with an
 `opc-work-request-id` the shared work-request poller answers at
 `/workRequests/{id}`; every other mutation here is synchronous. A create into,
 or a move to, a compartment Identity does not know is `404
@@ -904,7 +905,7 @@ IPAM is fully covered (~69 operations). Cross-account/organization and live-netw
 
 ### IPAM metrics (`AWS/IPAM` CloudWatch namespace)
 
-IPAM publishes derived metrics through the CloudWatch service (ListMetrics / GetMetricStatistics): `TotalActiveIpCount`; pool `PercentAllocated`/`PercentAssigned`/`PercentAvailable`/`Compliant`/`NoncompliantResourceCidrs`; scope `Managed`/`Unmanaged`/`Overlapping`/`Compliant`/`NoncompliantResourceCidrs`; public-IP insight counts; and resource utilization `VpcIPUsage`/`SubnetIPUsage`. Values are computed live from IPAM + VPC/subnet/EIP state.
+IPAM publishes derived metrics through the CloudWatch service (ListMetrics, GetMetricStatistics, GetMetricData and alarms), on the wire and in the Go library: `TotalActiveIpCount`; pool `PercentAllocated`/`PercentAssigned`/`PercentAvailable`/`Compliant`/`NoncompliantResourceCidrs`; scope `Managed`/`Unmanaged`/`Overlapping`/`Compliant`/`NoncompliantResourceCidrs`; public-IP insight counts; and resource utilization `VpcIPUsage`/`SubnetIPUsage`. Values are computed live from IPAM + VPC/subnet/EIP state, so there is no history: a query returns one datapoint with the current value, and an alarm compares that value in every period.
 
 ---
 

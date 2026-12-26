@@ -353,3 +353,36 @@ func TestPoolJobsRunInWriteScopes(t *testing.T) {
 		t.Errorf("scopes left after the jobs: %+v", got)
 	}
 }
+
+// TestPoolCloseWaitsForReset closes a pool while a Reset still waits for a
+// job: Close returns only after that job.
+func TestPoolCloseWaitsForReset(t *testing.T) {
+	p := NewPool(config.NewOptions(), "test", 1, 0)
+	release := make(chan struct{})
+
+	var done atomic.Bool
+
+	p.Submit(func(context.Context) {
+		<-release
+		done.Store(true)
+	})
+
+	old := p.Context()
+
+	var wg sync.WaitGroup
+
+	wg.Go(p.Reset)
+	<-old.Done()
+
+	time.AfterFunc(20*time.Millisecond, func() { close(release) })
+
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if !done.Load() {
+		t.Error("Close returned while a job from before the reset ran")
+	}
+
+	wg.Wait()
+}

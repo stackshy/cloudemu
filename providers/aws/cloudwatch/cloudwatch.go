@@ -66,6 +66,8 @@ type Mock struct {
 	opts             *config.Options
 	sns              ActionPublisher
 	events           awsevents.Emitter
+	// sources hold the metrics of other services that are computed on read.
+	sources map[string]MetricSource
 }
 
 // SetSNSPublisher wires the SNS backend so an alarm state transition delivers
@@ -191,7 +193,7 @@ func (m *Mock) storeMetrics(ctx context.Context, data []driver.MetricDatum, orig
 // resolution data of that age is kept at, as GetMetricStatistics documents.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) GetMetricData(_ context.Context, input driver.GetMetricInput) (*driver.MetricDataResult, error) {
+func (m *Mock) GetMetricData(ctx context.Context, input driver.GetMetricInput) (*driver.MetricDataResult, error) {
 	// Zero keeps meaning the one-minute default. Any other value follows the
 	// AWS Period rule, so it cannot overflow the bucket step.
 	if input.Period != 0 {
@@ -200,24 +202,33 @@ func (m *Mock) GetMetricData(_ context.Context, input driver.GetMetricInput) (*d
 		}
 	}
 
-	input.StartTime = m.metrics.Align(input.StartTime)
+	input.StartTime = m.metrics.Align(input.Namespace, input.StartTime)
 
-	return m.readMetric(&input), nil
+	src := m.readSources(ctx, input.Namespace)
+
+	return m.readMetric(&input, &src), nil
 }
 
 // readMetric aggregates one metric over the input's periods.
-func (m *Mock) readMetric(input *driver.GetMetricInput) *driver.MetricDataResult {
-	data := m.metricDatums(input.Namespace, input.MetricName, input.Dimensions, input.Unit, input.StartTime, input.EndTime, input.Period)
+func (m *Mock) readMetric(input *driver.GetMetricInput, src *sourced) *driver.MetricDataResult {
+	data := m.metricDatums(src, input.Namespace, input.MetricName, input.Dimensions, input.Unit, input.StartTime, input.EndTime, input.Period)
 
 	return buildMetricResult(data, input.StartTime, periodOrDefault(input.Period), input.Stat)
 }
 
-// metricDatums reads the data of one series in [from, to) that a period of so
-// many seconds can use, oldest first, limited to a unit unless it is empty.
+// metricDatums reads the stored and sourced data of one series in [from, to)
+// that a period of so many seconds can use, oldest first, limited to a unit
+// unless it is empty.
 func (m *Mock) metricDatums(
-	namespace, name string, dims map[string]string, unit string, from, to time.Time, period int,
+	src *sourced, namespace, name string, dims map[string]string, unit string, from, to time.Time, period int,
 ) []driver.MetricDatum {
-	data := m.metrics.Query(metricstore.KeyOf(namespace, name, dims), from, to, time.Duration(periodOrDefault(period))*time.Second)
+	step := time.Duration(periodOrDefault(period)) * time.Second
+	data := m.metrics.Query(metricstore.KeyOf(namespace, name, dims), from, to, step)
+
+	if own := src.datums(namespace, name, dims, from, to, step); len(own) > 0 {
+		data = append(data, own...)
+		slices.SortStableFunc(data, func(a, b driver.MetricDatum) int { return a.Timestamp.Compare(b.Timestamp) })
+	}
 
 	return slices.DeleteFunc(data, func(d driver.MetricDatum) bool { return !alarmeval.MatchUnit(d.Unit, unit) })
 }
@@ -234,10 +245,11 @@ func periodOrDefault(period int) int {
 // read, with a unit-less datum counted as None. Unit in the query is ignored.
 // GetMetricStatistics uses it to return one datapoint per unit, as AWS does
 // when the caller omits Unit.
-func (m *Mock) MetricUnits(_ context.Context, in *driver.GetMetricInput) []string {
+func (m *Mock) MetricUnits(ctx context.Context, in *driver.GetMetricInput) []string {
 	units := []string{}
+	src := m.readSources(ctx, in.Namespace)
 
-	data := m.metricDatums(in.Namespace, in.MetricName, in.Dimensions, "", m.metrics.Align(in.StartTime), in.EndTime, in.Period)
+	data := m.metricDatums(&src, in.Namespace, in.MetricName, in.Dimensions, "", m.metrics.Align(in.Namespace, in.StartTime), in.EndTime, in.Period)
 	for i := range data {
 		if u := alarmeval.EffectiveUnit(data[i].Unit); !slices.Contains(units, u) {
 			units = append(units, u)
@@ -305,8 +317,9 @@ func unitOf(data []driver.MetricDatum) string {
 }
 
 // ListMetrics returns unique metric names for the given namespace.
-func (m *Mock) ListMetrics(_ context.Context, namespace string) ([]string, error) {
+func (m *Mock) ListMetrics(ctx context.Context, namespace string) ([]string, error) {
 	names := []string{}
+	src := m.readSources(ctx, namespace)
 
 	// The series come sorted, so equal names are next to each other.
 	for _, s := range m.metrics.Match(namespace, "", nil) {
@@ -315,26 +328,36 @@ func (m *Mock) ListMetrics(_ context.Context, namespace string) ([]string, error
 		}
 	}
 
+	if own := src.metrics[namespace]; len(own) > 0 {
+		for i := range own {
+			names = append(names, own[i].MetricName)
+		}
+
+		slices.Sort(names)
+	}
+
 	return slices.Compact(names), nil
 }
 
-// ListMetricsDetailed returns every stored series as a (namespace, name,
+// ListMetricsDetailed returns every stored and sourced series as a (namespace, name,
 // dimensions) entry. ListMetrics filters by an exact namespace, so a
 // namespace-less "list all" call needs this to return real metrics tagged with
 // their true namespace.
-func (m *Mock) ListMetricsDetailed(_ context.Context) ([]driver.MetricIdentifier, error) {
-	return m.listSeries(time.Time{}), nil
+func (m *Mock) ListMetricsDetailed(ctx context.Context) ([]driver.MetricIdentifier, error) {
+	return m.listSeries(ctx, time.Time{}), nil
 }
 
 // ListMetricsActive is ListMetricsDetailed limited to the series that had
 // data put within the last `within`. ListMetrics uses it for its two-week
 // visibility and for RecentlyActive.
-func (m *Mock) ListMetricsActive(_ context.Context, within time.Duration) ([]driver.MetricIdentifier, error) {
-	return m.listSeries(m.opts.Clock.Now().Add(-within)), nil
+func (m *Mock) ListMetricsActive(ctx context.Context, within time.Duration) ([]driver.MetricIdentifier, error) {
+	return m.listSeries(ctx, m.opts.Clock.Now().Add(-within)), nil
 }
 
-// listSeries lists the series that had data put at or after cutoff.
-func (m *Mock) listSeries(cutoff time.Time) []driver.MetricIdentifier {
+// listSeries lists the series that had data put at or after cutoff, and the
+// sourced ones, which always have current data.
+func (m *Mock) listSeries(ctx context.Context, cutoff time.Time) []driver.MetricIdentifier {
+	src := m.readSources(ctx, slices.Collect(maps.Keys(m.sources))...)
 	all := m.metrics.Match("", "", nil)
 	out := make([]driver.MetricIdentifier, 0, len(all))
 
@@ -346,7 +369,7 @@ func (m *Mock) listSeries(cutoff time.Time) []driver.MetricIdentifier {
 		}
 	}
 
-	return out
+	return append(out, src.identifiers(out)...)
 }
 
 func copyDims(dims map[string]string) map[string]string {

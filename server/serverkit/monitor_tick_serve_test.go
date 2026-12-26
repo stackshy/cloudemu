@@ -113,11 +113,12 @@ func (s *tickServe) call(t *testing.T, method, path, body string) string {
 }
 
 // putFutureDatum stores a breaching datum dated ahead of the fake clock, so
-// the alert created next cannot see it yet.
+// the alert created next cannot see it yet. The monitors keep data by the
+// minute, so it is dated in the next one.
 func (s *tickServe) putFutureDatum(t *testing.T, d mondriver.MetricDatum) {
 	t.Helper()
 
-	d.Timestamp = s.clock.Now().Add(30 * time.Second)
+	d.Timestamp = s.clock.Now().Add(time.Minute)
 
 	if err := s.metrics.PutMetricData(context.Background(), []mondriver.MetricDatum{d}); err != nil {
 		t.Fatalf("PutMetricData: %v", err)

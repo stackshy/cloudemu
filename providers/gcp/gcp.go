@@ -52,6 +52,7 @@ import (
 	metastoreprov "github.com/stackshy/cloudemu/v2/providers/gcp/metastore"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/networkconnectivity"
+	oauthprov "github.com/stackshy/cloudemu/v2/providers/gcp/oauth"
 	privatecaprov "github.com/stackshy/cloudemu/v2/providers/gcp/privateca"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/pubsub"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
@@ -66,6 +67,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
 	vpcaccessprov "github.com/stackshy/cloudemu/v2/providers/gcp/vpcaccess"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/workflows"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -129,7 +131,7 @@ type Provider struct {
 	CertificateManager   *certmanagerprov.API         `snapshot:"certificatemanager"`
 	AccessContextManager *acmprov.API                 `snapshot:"accesscontextmanager"`
 	PrivateCA            *privatecaprov.API           `snapshot:"privateca"`
-	KMS                  *kmsprov.Mock                `snapshot:"kms"`
+	KMS                  *kmsprov.API                 `snapshot:"kms"`
 	Dataplex             *dataplexprov.API            `snapshot:"dataplex"`
 	Metastore            *metastoreprov.API           `snapshot:"metastore"`
 	VPCAccess            *vpcaccessprov.API           `snapshot:"vpcaccess"`
@@ -153,16 +155,20 @@ type Provider struct {
 	DataFusion           *datafusionprov.API          `snapshot:"datafusion"`
 	Filestore            *filestoreprov.Mock          `snapshot:"filestore"`
 	CloudBilling         *cloudbillingprov.API        `snapshot:"cloudbilling"`
+	OAuth                *oauthprov.API               `snapshot:"oauth"`
 	ServiceNetworking    *servicenetworkingprov.Mock  `snapshot:"servicenetworking"`
 	// CloudAsset holds the Cloud Asset Inventory feeds; asset search reads
 	// the other services through ResourceDiscovery.
 	CloudAsset *cloudassetprov.Mock `snapshot:"cloudasset"`
 	// ResourceIAM holds the getIamPolicy/setIamPolicy policies of resources
 	// with no IAM model of their own (BigQuery, Spanner, Cloud DNS, ...).
-	ResourceIAM *resourceiam.Mock `snapshot:"resourceiam"`
+	ResourceIAM *resourceiam.API `snapshot:"resourceiam"`
 	// ResourceManager holds Cloud Resource Manager projects and their
 	// operations.
-	ResourceManager *resourcemanagerprov.Mock `snapshot:"resourcemanager"`
+	ResourceManager *resourcemanagerprov.API `snapshot:"resourcemanager"`
+	// Operations holds the records of the long-running operations the services
+	// started, which a client polls.
+	Operations *operations.API `snapshot:"operations"`
 
 	ResourceDiscovery *resourcediscovery.Engine
 
@@ -184,7 +190,8 @@ type Provider struct {
 // New creates a new GCP provider with all mock services.
 func New(opts ...config.Option) *Provider {
 	o := config.NewOptions(opts...)
-	chain := intercept.New(o, "gcp")
+	ops := operations.New(o.Clock, operations.Limits{})
+	chain := intercept.New(o, "gcp", intercept.WithOperations(ops))
 	p := &Provider{
 		GCS:                  gcs.NewAPI(gcs.New(o), chain, "gcs"),
 		GCE:                  compute.NewAPI(compute.New(o), chain, "compute"),
@@ -215,7 +222,7 @@ func New(opts ...config.Option) *Provider {
 		CertificateManager:   certmanagerprov.NewAPI(certmanagerprov.New(o), chain, "certificatemanager"),
 		AccessContextManager: acmprov.NewAPI(acmprov.New(o), chain, "accesscontextmanager"),
 		PrivateCA:            privatecaprov.NewAPI(privatecaprov.New(o), chain, "privateca"),
-		KMS:                  kmsprov.New(o),
+		KMS:                  kmsprov.NewAPI(kmsprov.New(o), chain, "kms"),
 		Dataplex:             dataplexprov.NewAPI(dataplexprov.New(o), chain, "dataplex"),
 		Metastore:            metastoreprov.NewAPI(metastoreprov.New(o), chain, "metastore"),
 		VPCAccess:            vpcaccessprov.NewAPI(vpcaccessprov.New(o), chain, "vpcaccess"),
@@ -239,36 +246,38 @@ func New(opts ...config.Option) *Provider {
 		DataFusion:           datafusionprov.NewAPI(datafusionprov.New(o), chain, "datafusion"),
 		Filestore:            filestoreprov.New(o),
 		CloudBilling:         cloudbillingprov.NewAPI(cloudbillingprov.New(), chain, "cloudbilling"),
+		OAuth:                oauthprov.NewAPI(oauthprov.New(o), chain, "oauth"),
 		ServiceNetworking:    servicenetworkingprov.New(),
 		CloudAsset:           cloudassetprov.New(),
-		ResourceIAM:          resourceiam.New(),
-		ResourceManager:      resourcemanagerprov.New(),
+		ResourceIAM:          resourceiam.NewAPI(resourceiam.New(), chain, "resourceiam"),
+		ResourceManager:      resourcemanagerprov.NewAPI(resourcemanagerprov.New(), chain, "resourcemanager"),
+		Operations:           operations.NewAPI(ops, chain, "operations"),
 		ProjectID:            o.ProjectID,
 		Region:               o.Region,
 		Clock:                o.Clock,
 		EnforceAuth:          o.EnforceAuth,
 	}
 	p.ResourceManager.SetClock(o.Clock)
-	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.IDForNumber)
-	p.GCE.SetMonitoring(p.CloudMonitoring.Mock)
+	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
+	p.GCE.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	// Instances and internal forwarding rules lease their IPs in the VPC's
 	// subnetworks, the same store internal addresses lease from.
 	p.GCE.SetSubnetIPs(p.VPC.Mock)
 	p.LB.SetSubnetIPs(p.VPC.Mock)
-	p.GCS.SetMonitoring(p.CloudMonitoring.Mock)
-	p.Firestore.SetMonitoring(p.CloudMonitoring.Mock)
-	p.CloudFunctions.SetMonitoring(p.CloudMonitoring.Mock)
+	p.GCS.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.Firestore.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.CloudFunctions.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	// Cloud Functions invocations write execution logs (and captured stdout/
 	// stderr on the real-engine path) to Cloud Logging.
 	p.CloudFunctions.SetLogSink(p.CloudLogging.Mock)
-	p.PubSub.SetMonitoring(p.CloudMonitoring.Mock)
-	p.Memorystore.SetMonitoring(p.CloudMonitoring.Mock)
+	p.PubSub.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.Memorystore.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.Memorystore.SetStorage(p.GCS.Mock)
-	p.CloudLogging.SetMonitoring(p.CloudMonitoring.Mock)
-	p.CloudLogging.SetProjectNumbers(func(project string) string { return p.ResourceManager.Get(project).Number })
-	p.FCM.SetMonitoring(p.CloudMonitoring.Mock)
-	p.ArtifactRegistry.SetMonitoring(p.CloudMonitoring.Mock)
-	p.Eventarc.SetMonitoring(p.CloudMonitoring.Mock)
+	p.CloudLogging.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.CloudLogging.SetProjectNumbers(p.ResourceManager.Mock.NumberForID)
+	p.FCM.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.ArtifactRegistry.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.Eventarc.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	// Eventarc -> destinations: a matching published event fires the trigger's
 	// Cloud Function (in-process Invoke) or Cloud Run service (HTTP delivery at
 	// the service URL), mirroring the Pub/Sub -> Cloud Functions wiring.
@@ -278,10 +287,10 @@ func New(opts ...config.Option) *Provider {
 	// A 2nd gen function is served by a Cloud Run service of its own, so a
 	// request to that service runs the function.
 	p.CloudRun.SetFunctionInvoker(p.CloudFunctions.Mock)
-	p.CloudSQL.SetMonitoring(p.CloudMonitoring.Mock)
-	p.AlloyDB.SetMonitoring(p.CloudMonitoring.Mock)
-	p.GKE.SetMonitoring(p.CloudMonitoring.Mock)
-	p.VertexAI.SetMonitoring(p.CloudMonitoring.Mock)
+	p.CloudSQL.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.AlloyDB.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.GKE.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.VertexAI.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 
 	p.ResourceDiscovery = resourcediscovery.New(
 		resourcediscovery.ProviderGCP, o.ProjectID, o.Region,

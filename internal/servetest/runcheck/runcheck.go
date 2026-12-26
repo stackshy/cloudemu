@@ -4,19 +4,30 @@
 //   - no test and no package failed;
 //   - every skip printed a servetest marker (servetest-skip(<reason>)), and
 //     the only markers are other-leg and other-mode: a test another job runs;
-//   - at least the step's minimum number of rows passed. A row is a test with
-//     no subtests. The minimums are in rows.txt, one line per step and leg.
-//     The Terraform steps count only the rows of TestTerraformLifecycle, so
-//     the guard and unit tests of contrib/terraform cannot stand in for a
-//     fixture that lost its lifecycle steps.
+//   - exactly the rows listed for the step and leg passed. A row is a test
+//     with no subtests; rows/<step>/<leg>.txt lists them by name, so a new row
+//     cannot stand in for a lost one. In the nightly steps, which pull requests
+//     do not run, an unlisted row is only a warning;
+//   - at least the step's minimum number of rows passed. The minimums are in
+//     rows.txt, one line per step and leg. The Terraform steps count and list
+//     only the rows of TestTerraformLifecycle, so the guard and unit tests of
+//     contrib/terraform cannot stand in for a fixture that lost its lifecycle
+//     steps.
 //
 // The CI steps run it right after go test, as a plain command line:
 //
 //	go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows <step>/<leg> "$RUNNER_TEMP/<file>.json"
 //
+// To add the rows of a CI run to the lists, download its artifacts and run it
+// from the repository root:
+//
+//	gh run download <run id> -D <dir>
+//	go run ./internal/servetest/runcheck -update <dir>
+//
 // TestGuardRealUserLegs keeps every go test -json step of the Real-user,
-// Terraform and nightly jobs on it, and TestGuardRowFloorsOnlyRise keeps the
-// minimums from going down.
+// Terraform and nightly jobs on it, TestGuardEveryModuleChecked every contrib
+// module, and TestGuardRowFloorsOnlyRise keeps the minimums from going down and
+// the lists from losing a row.
 package main
 
 import (
@@ -29,6 +40,8 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -106,6 +119,7 @@ type testKey struct{ pkg, test string }
 
 // report is what one run did.
 type report struct {
+	final    map[testKey]string
 	passed   int            // rows (tests without subtests) that passed
 	skipped  map[string]int // skipped rows by marker
 	problems []string
@@ -121,8 +135,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	key := fs.String("rows", "", "the step and leg whose minimum applies, as in rows.txt (for example realuser-binary/aws)")
 
-	if err := fs.Parse(args); err != nil || *key == "" || fs.NArg() != 1 {
-		fmt.Fprintln(stderr, "usage: runcheck -rows <step>/<leg> <go test -json file>")
+	update := fs.String("update", "", "add the rows that passed in the CI artifacts under this directory to the row lists")
+
+	if err := fs.Parse(args); err != nil || (*key == "") == (*update == "") || (*update == "" && fs.NArg() != 1) {
+		fmt.Fprintln(stderr, "usage: runcheck -rows <step>/<leg> <go test -json file>\n       runcheck -update <gh run download directory>")
 
 		return exitUsage
 	}
@@ -134,6 +150,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
+	if *update != "" {
+		if err = updateRows(*update, filepath.FromSlash(path.Dir(rowsDir)), floors, stdout); err != nil {
+			fmt.Fprintf(stderr, "runcheck: %v\n", err)
+
+			return exitUsage
+		}
+
+		return exitOK
+	}
+
 	minimum, ok := floors[*key]
 	if !ok {
 		fmt.Fprintf(stderr, "runcheck: rows.txt has no minimum for %s\n", *key)
@@ -141,7 +167,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	f, err := os.Open(fs.Arg(0))
+	listed, err := listedRows(rowLists, *key)
+	if err != nil {
+		fmt.Fprintf(stderr, "runcheck: %v\n", err)
+
+		return exitUsage
+	}
+
+	return checkFile(fs.Arg(0), *key, minimum, listed, stdout, stderr)
+}
+
+// checkFile checks the go test -json output in file against the minimum and
+// the listed rows of key.
+func checkFile(file, key string, minimum int, listed []string, stdout, stderr io.Writer) int {
+	f, err := os.Open(file)
 	if err != nil {
 		fmt.Fprintf(stderr, "runcheck: %v\n", err)
 
@@ -149,18 +188,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	defer f.Close()
 
-	step, _, _ := strings.Cut(*key, "/")
+	step, _, _ := strings.Cut(key, "/")
 	counted := countedTests()[step]
 
 	rep, err := check(f, minimum, counted)
 	if err != nil {
-		fmt.Fprintf(stderr, "runcheck: %s: %v\n", fs.Arg(0), err)
+		fmt.Fprintf(stderr, "runcheck: %s: %v\n", file, err)
 
 		return exitUsage
 	}
 
-	summary := fmt.Sprintf("runcheck %s: %d %s passed (minimum %d), skipped %s", *key, rep.passed, rowsLabel(counted), minimum,
-		skipSummary(rep.skipped))
+	missing, unlisted := compareRows(rep.final, counted, listed)
+	rep.problems = append(rep.problems, reportRows(stdout, key, missing, unlisted)...)
+
+	summary := fmt.Sprintf("runcheck %s: %d %s passed (%d listed, minimum %d), skipped %s", key, rep.passed, rowsLabel(counted),
+		len(listed), minimum, skipSummary(rep.skipped))
 	fmt.Fprintln(stdout, summary)
 	writeStepSummary(summary)
 
@@ -244,7 +286,7 @@ func readEvents(r io.Reader) (final map[testKey]string, markers map[testKey][]st
 // judge counts the rows that passed (of counted, when set) and the allowed
 // skips, and reports failures and skips without a marker.
 func judge(final map[testKey]string, markers map[testKey][]string, counted string) report {
-	rep := report{skipped: map[string]int{}}
+	rep := report{final: final, skipped: map[string]int{}}
 	rows := leaves(final)
 
 	for _, k := range slices.SortedFunc(maps.Keys(final), compareKeys) {

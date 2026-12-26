@@ -131,7 +131,8 @@ type httpDelivery struct {
 // error, 5xx or 429); every other non-2xx status is a permanent failure.
 func (m *Mock) post(ctx context.Context, d *httpDelivery) (retry, ok bool) {
 	// The subscriber may take its time, and the call changes no state.
-	defer snapshot.Park(ctx)()
+	unpark := snapshot.Park(ctx)
+	defer unpark()
 
 	ctx, cancel := context.WithTimeout(ctx, httpDeliveryTimeout)
 	defer cancel()

@@ -856,7 +856,7 @@ func TestConcurrentExecuteOfTwoChangeSets(t *testing.T) {
 		createCS(t, m, &cfn.CreateChangeSetInput{StackName: "s", ChangeSetName: n, TemplateBody: csV2})
 	}
 
-	unlock := m.ref(m.mustData(t, "s")).lockOp()
+	unlock := m.ref(m.mustData(t, "s")).lockOp(ctx)
 	errs := make(chan error, len(names))
 
 	for _, n := range names {

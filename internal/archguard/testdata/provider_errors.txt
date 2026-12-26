@@ -22,7 +22,6 @@ providers/azure/blobstorage/pageblob.go:Mock.CreatePageBlob	debt	F3	WS3-10	2
 providers/azure/blobstorage/pageblob.go:Mock.PutPage	debt	F3	WS3-10
 providers/azure/blobstorage/pageblob.go:Mock.pageBlob	debt	F3	WS3-10
 providers/azure/blobstorage/pageblob.go:validatePageRange	debt	F3	WS3-10
-providers/azure/insights/errors.go:CodedError	debt	F3	WS3-10
 providers/gcp/gcs/iamconfig.go:papError	debt	F3	WS3-10
 providers/gcp/gcs/object_retention.go:forbiddenRetention	debt	F3	WS3-10
 providers/gcp/gcs/softdelete.go:softDeleteError	debt	F3	WS3-10

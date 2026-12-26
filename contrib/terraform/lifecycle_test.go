@@ -126,9 +126,11 @@ func lifecycleRows() []lifecycleRow {
 
 	return []lifecycleRow{
 		{Name: "aws-compute-messaging", Leg: legAWS, Backends: both},
+		{Name: "aws-kms-external", Leg: legAWS, Backends: both, Steps: externalKeySteps()},
 		{Name: "aws-lambda-layer", Leg: legAWS, Backends: both, Steps: layerSteps()},
 		{Name: "aws-resourceexplorer", Leg: legAWS, Backends: both},
 		{Name: "aws-security-management", Leg: legAWS, Backends: both},
+		{Name: "aws-servicequotas", Leg: legAWS, Backends: both, Steps: quotaSteps()},
 		{Name: "azure-aro", Leg: legAzure, Backends: serve},
 		{Name: "azure-containers-events", Leg: legAzure, Backends: serve},
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
@@ -159,6 +161,22 @@ func lifecycleRows() []lifecycleRow {
 // plan after an import is never empty, on real AWS too.
 func layerSteps() []step {
 	return slices.DeleteFunc(allSteps(), func(s step) bool { return s == stepImport })
+}
+
+// externalKeySteps are the steps of the aws-kms-external row. An import cannot
+// read back key material, which forces a new key, so the plan after an import
+// is never empty, on real AWS too.
+func externalKeySteps() []step {
+	return slices.DeleteFunc(allSteps(), func(s step) bool { return s == stepImport })
+}
+
+// quotaSteps are the steps of the aws-servicequotas row. While a request is
+// open AWS takes no second one for the quota, so there is no in-place update.
+// An import has no request id, so it reads the applied value and not the
+// requested one, and a destroy leaves the quota and its history in place, so
+// an import after it finds the quota. All three are the same on real AWS.
+func quotaSteps() []step {
+	return []step{stepInit, stepApply, stepPlan, stepSnapshotRestore, stepPersistRestart, stepDestroy}
 }
 
 // caChangesOnRestart is A12: serve makes a new Kubernetes serving CA on every
@@ -861,8 +879,8 @@ func importIgnore() map[string][]string {
 		"aws_redshift_cluster":             {"apply_immediately", "final_snapshot_identifier", "master_password", "skip_final_snapshot"},
 		"aws_secretsmanager_secret":        {"force_overwrite_replica_secret", "recovery_window_in_days"},
 		"azurerm_redhat_openshift_cluster": {"service_principal.0.client_secret"},
+		"google_container_cluster":         {"deletion_protection", "resource_labels"}, // its labels argument has another name
 		"azurerm_synapse_workspace":        {"sql_administrator_login_password"},
-		"google_container_cluster":         {"deletion_protection"},
 		"google_project":                   {"auto_create_network", "deletion_policy"},
 		"google_sql_database_instance":     {"deletion_protection"},
 		"google_storage_bucket":            {"force_destroy"},
@@ -1090,6 +1108,9 @@ func importMissingErrors() map[string]string {
 		// The databricks provider drops a missing object on a refresh only; an
 		// import reports the API's error, "job 1 not found".
 		"databricks_job": "not found",
+		// The importer reads the cluster's SKU first and reports the API's
+		// error. The resource group is destroyed too, and ARM checks it first.
+		"azurerm_kubernetes_cluster": "unexpected status 404 (404 Not Found) with error: ResourceGroupNotFound",
 	}
 }
 

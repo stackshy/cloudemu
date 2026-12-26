@@ -15,6 +15,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/pricing"
+	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
 // allClouds are the clouds serve can run.
@@ -49,6 +51,8 @@ func TestBackendCapabilitiesPerCloud(t *testing.T) {
 		backendK8s:    {ticks: true},
 	}
 
+	diskSKU := map[string]string{providerAWS: "gp3", providerAzure: "Premium_LRS", providerGCP: "pd-ssd"}
+
 	app := newAllCloudsApp(t, Config{K8sPort: "0"})
 	seen := map[string]bool{}
 
@@ -61,6 +65,20 @@ func TestBackendCapabilitiesPerCloud(t *testing.T) {
 		}
 		if w, ok := want[b.Name]; !ok || got != w {
 			t.Errorf("%s capabilities = %+v, want %+v (declared: %v)", b.Name, got, w, ok)
+		}
+
+		// A backend with an inventory needs a price table, or cost reads 0.
+		if b.Inventory != nil {
+			for _, r := range []*resourcediscovery.Resource{
+				{Service: "storage", Type: "Bucket", StoredBytes: map[string]int64{"": 1 << 30}},
+				{Service: "compute", Type: "Volume", SKU: diskSKU[b.Name], Properties: map[string]any{"diskSizeGB": 1}},
+				{Service: "loadbalancer", Type: "LoadBalancer"},
+			} {
+				r.Provider = b.Name
+				if pricing.MonthlyResource(r) <= 0 {
+					t.Errorf("services/pricing has no %s/%s price for %s", r.Service, r.Type, b.Name)
+				}
+			}
 		}
 
 		if b.Handler == nil {

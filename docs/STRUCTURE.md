@@ -26,7 +26,9 @@ server/<cloud>/<service>/        # SDK-compat wire handler for one cloud
   EKS, AKS, GKE, OKE, ARO and ROSA clusters all register with it. It speaks no HTTP:
   `server/kubernetes` owns the routes, media types, watch and exec streams, the discovery and
   OpenAPI documents and the OpenShift OAuth endpoints. `providers/operations` is
-  the one registry of long-running operation records that every cloud renders in its own wire shape.
+  the one registry of long-running operation records that every cloud renders in its own wire shape;
+  its contract is `services/operations/driver`, and `server/wire/{azurearm,gcprest,ocirest}/operation.go`
+  render the records.
 - Not every service has all three layers. A product-specific mock (e.g. `bedrock`)
   may have no cross-cloud `services/` abstraction, and some services have no wire
   handler yet. The naming rules below still apply to whichever layers exist.
@@ -176,7 +178,8 @@ subpackage. These are not portable-API services, so they have no `driver/`:
 - `services/resourcediscovery`: a cross-service engine that consumes other drivers.
 - `services/azureidentity`, `services/cost`, `services/pricing`, `services/scope`: cross-cutting utilities, not a cloud capability (`azureidentity` is the managed identity block of Azure resources, `pricing` is the rate-table lookup that feeds the `cost` estimate model).
 
-A new portable-API service must have `driver/`.
+A new portable-API service must have `driver/`. `services/operations` has only its `driver/`:
+providers start operations and handlers read them, so there is no portable API to wrap.
 
 Code that several providers share but that is not a driver contract lives in
 `internal/`, not under `services/`. The alarm evaluation, alarm rule and metric-math
@@ -184,8 +187,8 @@ code of the monitoring providers is `internal/monitoring/{alarmeval,alarmrule,me
 
 Cross-cutting behaviors (not capabilities) live under `features/` instead:
 `recorder`, `metrics`, `ratelimit`, `inject`, `chaos`, `topology`, plus `vcr`
-(wire record/replay), `timetravel` (named state save/rewind/fork) and `quota`
-(per-service quota registry). These have no `driver/` either.
+(wire record/replay) and `timetravel` (named state save/rewind/fork). These have
+no `driver/` either.
 
 ---
 
@@ -266,7 +269,7 @@ shrink, so a rename removes its line and no line is added.
 | Kind | Where |
 |---|---|
 | Serve harness: start the binary or the image, ports, TLS, admin client, CLI environment, gaps, issue parser, listeners, legs and skip markers, round-trip runner | `internal/servetest/` (standard library only, so `contrib/terraform` can import it) |
-| CI row check: fails a real-user `go test -json` step on a failure, an unexpected skip or too few rows, with the minimum rows per step and leg | `internal/servetest/runcheck/` (`runcheck.go`, `rows.txt`) |
+| CI row check: fails a real-user `go test -json` step on a failure, an unexpected skip, a lost or unlisted row or too few rows, with the names and the minimum of the rows per step and leg | `internal/servetest/runcheck/` (`runcheck.go`, `rows.go`, `rows/<step>/<leg>.txt`, `rows.txt`) |
 | SDK client builders, `EnsureGCPProject`, `EnsureAzureSubscription` | `internal/sdkconfig/` |
 | Real-user tests against serve and the image | `cmd/cloudemu/<feature>_test.go`, one file per feature, named like the feature's source file where it has one (`snapshot.go` and `snapshot_test.go`) |
 | Thin client wrappers for rows | `cmd/cloudemu/clients_test.go` (calls `internal/sdkconfig` only) |

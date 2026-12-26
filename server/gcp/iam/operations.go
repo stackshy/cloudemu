@@ -84,7 +84,7 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 	// A created account is always a new identity, so the email-scoped tokens
 	// of an earlier account with this email stop working.
 	if h.tokens != nil {
-		h.tokens.Revoke(email)
+		h.tokens.RevokeAccountTokens(r.Context(), email)
 	}
 
 	sa := saFromUser(user)

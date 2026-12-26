@@ -282,17 +282,21 @@ cloudemu cost --json   # machine-readable, for CI budgets
 It walks the current inventory (via the cross-cloud resource-discovery engine)
 and prices the always-on resources: compute instances (by instance type/SKU),
 relational-DB instances (by class), Kubernetes control planes, idle public IPs,
-and block volumes on AWS/Azure/GCP (by disk type × size). The price is per-SKU
+block volumes (by disk type × size) and the bytes in object storage (S3, Blob,
+GCS and OCI, by storage class). The price of the hourly resources is per-SKU
 hourly rate × a per-region multiplier × 730h, grouped by provider and service.
 SKU and region come from each resource's own attributes, so an `m5.4xlarge` in
 `sa-east-1` costs more than a `t3.micro` in `us-east-1`. Load balancers and NAT
 gateways have flat rates and are priced once they appear in the inventory.
 
-The rate tables are representative on-demand prices (AWS/Azure/GCP compute, DB,
-disk and networking), not a live pricing API, and are accurate to about two
-significant figures. Usage-based charges are not estimated: object storage (billed
-per GB stored, which the inventory can't see), NoSQL throughput, data transfer and
-per-request charges. Use it to spot unexpectedly expensive setups early, not to
+OCI instances cost their OCPUs and memory at the rates of their shape series, and
+OCI block volumes their size and performance units. Object storage is priced per
+GB-month, with every version and soft-deleted object the bucket still keeps.
+
+The rate tables are representative on-demand prices (compute, DB, disk, object
+storage and networking), not a live pricing API, and are accurate to about two
+significant figures. Other usage-based charges are not estimated: NoSQL throughput,
+data transfer and per-request charges. Free tiers are not subtracted. Use it to spot unexpectedly expensive setups early, not to
 reconcile invoices. A live pricing-API integration is planned.
 
 ## Preflight check (`cloudemu doctor`)
@@ -571,6 +575,12 @@ depending on which port you POST it to:
 }
 ```
 
+### Making calls fail
+
+`/_cloudemu/inject` and `/_cloudemu/chaos` (or `cloudemu inject` and `cloudemu
+chaos`) make chosen API calls fail or slow down. `reset` clears them. See
+[Chaos](chaos.md#on-a-running-server).
+
 ### Under `--enforce-auth`
 
 With `--enforce-auth` every `/_cloudemu` endpoint except `health` needs the
@@ -578,8 +588,8 @@ admin token as `Authorization: Bearer <token>` and returns `401` without it, so
 nobody can dump state (IAM secret keys included) or replace it anonymously.
 Set the token with `--admin-token` or `CLOUDEMU_ADMIN_TOKEN`; otherwise serve
 generates one and prints it once on stderr. `cloudemu start` writes it to
-`~/.cloudemu/admin-token`, where `cloudemu snapshot`, `net` and `cost` pick it
-up (`CLOUDEMU_ADMIN_TOKEN` overrides the file).
+`~/.cloudemu/admin-token`, where `cloudemu snapshot`, `net`, `cost`, `inject` and `chaos`
+pick it up (`CLOUDEMU_ADMIN_TOKEN` overrides the file).
 
 ```sh
 curl -X POST http://127.0.0.1:4566/_cloudemu/reset -H "Authorization: Bearer $CLOUDEMU_ADMIN_TOKEN"

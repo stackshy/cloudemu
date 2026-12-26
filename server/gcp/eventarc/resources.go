@@ -305,7 +305,7 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 	}
 
 	if !validateOnly {
-		h.iam.Delete(rt.ref().Name())
+		gcpiam.DeletePolicies(r.Context(), h.iam, rt.ref().Name())
 
 		if res.PubsubTopic != "" && h.transport != nil {
 			h.transport.DeleteManagedTopic(r.Context(), res.PubsubTopic)

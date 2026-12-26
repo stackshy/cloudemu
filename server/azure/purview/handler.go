@@ -12,9 +12,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/purview"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/purview/driver"
 )
 
 const (
@@ -23,27 +23,13 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal Purview backend the handler needs.
-// *purview.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(
-		ctx context.Context, sub, rg, name, location string, in *purview.Input,
-	) (purview.Account, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (purview.Account, error)
-	ListKeys(ctx context.Context, sub, rg, name string) (purview.Keys, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]purview.Account, error)
-	ListBySubscription(ctx context.Context, sub string) ([]purview.Account, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.Purview/accounts ARM requests.
 type Handler struct {
-	store Store
+	store driver.Purview
 }
 
 // New returns a Purview handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.Purview) *Handler {
 	return &Handler{store: store}
 }
 
@@ -226,7 +212,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		items []purview.Account
+		items []driver.Account
 		err   error
 	)
 

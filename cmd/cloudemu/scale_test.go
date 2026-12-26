@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -43,6 +44,14 @@ const (
 	j05SampleBudget = 100
 	j05SampleWait   = 60 * time.Second
 	j05Gauges       = 3
+
+	// j06Small is the smaller bucket of J06, j06Lists how often each is
+	// listed, and j06MaxRatio how much longer a page of the larger may take.
+	j06Small    = 500
+	j06Lists    = 101
+	j06Page     = 10
+	j06MaxRatio = 3.0
+	j06Writers  = 8
 )
 
 // TestServeScale holds the scale rows: what serve keeps, and how fast it
@@ -56,6 +65,8 @@ func TestServeScale(t *testing.T) {
 			Opts: []servetest.Option{servetest.WithFlags("--tick-interval", j05Tick)},
 		},
 		{Name: "J04-blob", Leg: servetest.LegAzure, Run: scaleBlobMetricState},
+		{Name: "J04-gcs", Leg: servetest.LegGCP, Run: scaleGCSMetricState},
+		{Name: "J06", Leg: servetest.LegAWS, Run: scaleListPage},
 	})
 }
 
@@ -129,6 +140,41 @@ func scaleBlobMetricState(t *testing.T, inst *servetest.Instance) error {
 	}
 
 	return monitoringWithinBudget(t, inst, azureMonitorSegment, gets)
+}
+
+// scaleGCSMetricState is the GCS part of J04: every object GET sends request
+// metrics, and the Cloud Monitoring segment of a snapshot keeps a bounded size.
+func scaleGCSMetricState(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	bucket := gcpStorage(t, inst).Bucket(scaleBucket)
+
+	if err := bucket.Create(ctx, defaultProject, nil); err != nil {
+		return fmt.Errorf("create the bucket: %w", err)
+	}
+
+	w := bucket.Object(scaleObjectKey).NewWriter(ctx)
+	if _, err := io.WriteString(w, "body"); err != nil {
+		return fmt.Errorf("write the object: %w", err)
+	}
+
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("write the object: %w", err)
+	}
+
+	gets := servetest.Size(2_000, 20_000)
+
+	for range gets {
+		r, err := bucket.Object(scaleObjectKey).NewReader(ctx)
+		if err != nil {
+			return fmt.Errorf("read the object: %w", err)
+		}
+
+		if err := drain(r); err != nil {
+			return err
+		}
+	}
+
+	return monitoringWithinBudget(t, inst, cloudMonitoringSegment, gets)
 }
 
 // drain reads body to its end and closes it.
@@ -269,6 +315,101 @@ func scaleIdleQueues(t *testing.T, inst *servetest.Instance) error {
 	return nil
 }
 
+// scaleListPage is J06: a page of ListObjectsV2 takes as long in a large
+// bucket as in a small one.
+func scaleListPage(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	c := awsS3(inst)
+	small, large := servetest.Size(j06Small, 2*j06Small), servetest.Size(40*j06Small, 100*j06Small)
+
+	took := make([]time.Duration, 0, 2)
+
+	for _, n := range []int{small, large} {
+		bucket := fmt.Sprintf("scale-list-%d", n)
+		if err := fillBucket(ctx, c, bucket, n); err != nil {
+			return err
+		}
+
+		d, err := timedPages(ctx, c, bucket, n)
+		if err != nil {
+			return err
+		}
+
+		took = append(took, d)
+	}
+
+	ratio := float64(took[1]) / float64(took[0])
+
+	t.Logf("p50 of a page of %d objects: %v in a bucket of %d, %v in one of %d, ratio %.1f", j06Page, took[0], small, took[1], large, ratio)
+
+	if ratio > j06MaxRatio {
+		return fmt.Errorf("%w: over budget: a page takes %v among %d objects and %v among %d, ratio %.1f, want at most %.1f",
+			errUnexpected, took[1], large, took[0], small, ratio, j06MaxRatio)
+	}
+
+	return nil
+}
+
+func listKey(i int) string { return fmt.Sprintf("logs/region=us-east-1/service=checkout/part-%06d", i) }
+
+// fillBucket creates the bucket with n empty objects.
+func fillBucket(ctx context.Context, c *s3.Client, bucket string, n int) error {
+	if _, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
+		return fmt.Errorf("CreateBucket: %w", err)
+	}
+
+	errs := make(chan error, j06Writers)
+
+	for w := range j06Writers {
+		go func() {
+			for i := w; i < n; i += j06Writers {
+				in := &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(listKey(i)), Body: strings.NewReader("")}
+				if _, err := c.PutObject(ctx, in); err != nil {
+					errs <- fmt.Errorf("PutObject: %w", err)
+
+					return
+				}
+			}
+
+			errs <- nil
+		}()
+	}
+
+	var err error
+	for range j06Writers {
+		err = errors.Join(err, <-errs)
+	}
+
+	return err
+}
+
+// timedPages lists the last page of a bucket of n objects j06Lists times and
+// returns the median time.
+func timedPages(ctx context.Context, c *s3.Client, bucket string, n int) (time.Duration, error) {
+	took := make([]time.Duration, 0, j06Lists)
+
+	for range j06Lists {
+		start := time.Now()
+
+		out, err := c.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
+			Bucket: aws.String(bucket), MaxKeys: aws.Int32(j06Page), StartAfter: aws.String(listKey(n - j06Page - 1)),
+		})
+		if err != nil {
+			return 0, fmt.Errorf("ListObjectsV2: %w", err)
+		}
+
+		if len(out.Contents) != j06Page {
+			return 0, fmt.Errorf("%w: a page holds %d objects, want %d", errUnexpected, len(out.Contents), j06Page)
+		}
+
+		took = append(took, time.Since(start))
+	}
+
+	slices.Sort(took)
+
+	return took[len(took)/2], nil
+}
+
 func restoreState(ctx context.Context, inst *servetest.Instance, state []byte) error {
 	code, body, err := inst.Admin().Restore(ctx, state)
 	if err != nil {
@@ -353,6 +494,10 @@ func cloudWatchSegment(ctx context.Context, inst *servetest.Instance) (string, e
 
 func azureMonitorSegment(ctx context.Context, inst *servetest.Instance) (string, error) {
 	return exportSegment(ctx, inst, "azure", "monitor")
+}
+
+func cloudMonitoringSegment(ctx context.Context, inst *servetest.Instance) (string, error) {
+	return exportSegment(ctx, inst, "gcp", "cloudmonitoring")
 }
 
 // exportSegment is the section of one service of a cloud in an export, without

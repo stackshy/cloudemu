@@ -41,6 +41,14 @@ EventarcResources serves GCP Eventarc's channels and Advanced resources.
 | `ListEventarcResources` | ListEventarcResources lists one kind in a project and location. |
 | `UpdateEventarcResource` | UpdateEventarcResource applies a field-masked update. |
 
+### EventarcTriggers
+
+EventarcTriggers creates GCP Eventarc triggers.
+
+| Operation | Description |
+| --- | --- |
+| `CreateEventarcTrigger` | CreateEventarcTrigger stores a trigger whose name is free on its bus. |
+
 ## Not in scope
 
 - AWS: API destination targets are called in the background after `PutEvents` returns, at most 64 deliveries at a time per emulator. A failed call is retried 2 times by default (AWS retries up to 185 times over 24 hours); an explicit `RetryPolicy.MaximumRetryAttempts` is honored. A `Retry-After` from the endpoint delays the next attempt by at most 5 seconds, and one delivery stops retrying after 30 seconds, whatever `MaximumEventAgeInSeconds` says. Then the event goes to the target's dead-letter queue.

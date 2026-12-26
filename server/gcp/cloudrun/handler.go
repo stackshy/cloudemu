@@ -49,7 +49,6 @@ package cloudrun
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -58,7 +57,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -105,7 +103,7 @@ type Handler struct {
 
 // New returns a Cloud Run handler backed by cr.
 func New(cr driver.CloudRun) *Handler {
-	return &Handler{cr: cr, iam: resourceiam.New(), ops: lro.NewRegistry()}
+	return &Handler{cr: cr, ops: lro.NewRegistry()}
 }
 
 // SetIAMStore wires the shared resource IAM store.
@@ -789,7 +787,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	msg := cerrors.Message(err)
 
 	switch {
-	case errors.Is(err, driver.ErrAborted):
+	case cerrors.GetCode(err) == cerrors.Aborted:
 		writeError(w, http.StatusConflict, "ABORTED", msg)
 	case cerrors.IsNotFound(err):
 		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)

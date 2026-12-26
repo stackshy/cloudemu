@@ -262,6 +262,10 @@ github.com/stackshy/cloudemu/v2/services/apprunner/driver.ObservabilityConfigura
 github.com/stackshy/cloudemu/v2/services/apprunner/driver.Service
 github.com/stackshy/cloudemu/v2/services/apprunner/driver.VpcConnector
 github.com/stackshy/cloudemu/v2/services/apprunner/driver.VpcIngressConnection
+github.com/stackshy/cloudemu/v2/services/armdeployments/driver.Dependency
+github.com/stackshy/cloudemu/v2/services/armdeployments/driver.Deployment
+github.com/stackshy/cloudemu/v2/services/armdeployments/driver.Output
+github.com/stackshy/cloudemu/v2/services/armdeployments/driver.Parameter
 github.com/stackshy/cloudemu/v2/services/backupdr/driver.*EncryptionConfig
 github.com/stackshy/cloudemu/v2/services/backupdr/driver.BackupVault
 github.com/stackshy/cloudemu/v2/services/batch/driver.ComputeEnvironment
@@ -353,6 +357,11 @@ github.com/stackshy/cloudemu/v2/services/frontdoor/driver.AzureFrontDoorProfile
 github.com/stackshy/cloudemu/v2/services/gkebackup/driver.Resource
 github.com/stackshy/cloudemu/v2/services/gkehub/driver.Resource
 github.com/stackshy/cloudemu/v2/services/iam/driver.*InstanceProfileInfo
+github.com/stackshy/cloudemu/v2/services/insights/driver.DiagnosticSetting
+github.com/stackshy/cloudemu/v2/services/insights/driver.Resource
+github.com/stackshy/cloudemu/v2/services/insights/driver.TestNotification
+github.com/stackshy/cloudemu/v2/services/insightscomponents/driver.APIKey
+github.com/stackshy/cloudemu/v2/services/insightscomponents/driver.Component
 github.com/stackshy/cloudemu/v2/services/kusto/driver.Cluster
 github.com/stackshy/cloudemu/v2/services/kusto/driver.ClusterSettings
 github.com/stackshy/cloudemu/v2/services/kusto/driver.Database
@@ -419,6 +428,8 @@ github.com/stackshy/cloudemu/v2/services/networking/driver.*VPCBlockPublicAccess
 github.com/stackshy/cloudemu/v2/services/networking/driver.*VPCEndpoint
 github.com/stackshy/cloudemu/v2/services/networking/driver.*VPNConnection
 github.com/stackshy/cloudemu/v2/services/networking/driver.*VPNGateway
+github.com/stackshy/cloudemu/v2/services/predefinedtags/driver.Name
+github.com/stackshy/cloudemu/v2/services/operations/driver.Operation
 github.com/stackshy/cloudemu/v2/services/privateca/driver.Resource
 github.com/stackshy/cloudemu/v2/services/privatedns/driver.PrivateZone
 github.com/stackshy/cloudemu/v2/services/privatedns/driver.RecordSet

@@ -121,9 +121,15 @@ func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 
 	var data []mondriver.MetricDatum
 
-	for _, qd := range m.queues.SortedValues() {
-		data = append(data, dueGauges(qd, now)...)
-	}
+	m.active.RangeFrom("", 0, func(url string, _ struct{}) bool {
+		if qd, ok := m.queues.Get(url); ok && qd.active(now) {
+			data = append(data, dueGauges(qd, now)...)
+		} else {
+			m.dropInactive(url, now)
+		}
+
+		return true
+	})
 
 	if len(data) == 0 {
 		return false
@@ -144,7 +150,7 @@ func dueGauges(qd *queueData, now time.Time) []mondriver.MetricDatum {
 			return nil
 		}
 
-		if len(r.messages) == 0 && now.Sub(r.lastAccessed) >= activeWindow {
+		if !r.active(now) {
 			return nil
 		}
 
@@ -185,6 +191,37 @@ func gaugeData(queue string, fifo bool, g queueGauges, now time.Time) []mondrive
 	return data
 }
 
+// active reports whether the queue publishes its gauges at now: it holds
+// messages, or an action accessed it within activeWindow.
+func (r *queueRuntime) active(now time.Time) bool {
+	return len(r.messages) > 0 || now.Sub(r.lastAccessed) < activeWindow
+}
+
+func (qd *queueData) active(now time.Time) bool {
+	rt := qd.rt.Load()
+
+	return rt.active(now)
+}
+
+// markActive puts the queue at url into the set Tick samples. The caller has
+// already stored what makes the queue active, so a dropInactive that runs at
+// the same time either sees it or comes first.
+func (m *Mock) markActive(url string) {
+	if !m.active.Has(url) {
+		m.active.Set(url, struct{}{})
+	}
+}
+
+// dropInactive takes the queue at url out of the set Tick samples unless it
+// is active at now. It decides under the set's lock (see markActive).
+func (m *Mock) dropInactive(url string, now time.Time) {
+	m.active.UpdateOrDelete(url, func(struct{}) (struct{}, bool) {
+		qd, ok := m.queues.Get(url)
+
+		return struct{}{}, ok && qd.active(now)
+	})
+}
+
 // touch records an action on the queue at now.
 func (qd *queueData) touch(now time.Time) {
 	_ = qd.rt.Mutate(func(r *queueRuntime) error {
@@ -200,6 +237,7 @@ func (m *Mock) accessQueue(ctx context.Context, url string) (*queueData, bool) {
 	qd, ok := m.queues.Get(m.storedURL(ctx, url))
 	if ok {
 		qd.touch(m.opts.Clock.Now())
+		m.markActive(qd.info.URL)
 	}
 
 	return qd, ok

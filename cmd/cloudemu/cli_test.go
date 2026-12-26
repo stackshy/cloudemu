@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -30,8 +31,11 @@ import (
 func TestCLI(t *testing.T) {
 	runServeRows(t, []serveRow{
 		{Name: "CL1", Leg: servetest.LegAWS, Run: cliAWS},
+		{Name: "CL1/ec2-missing-vpc", Leg: servetest.LegAWS, Run: cliAWSError("InvalidVpcID.NotFound", "ec2", "describe-vpcs", "--vpc-ids", "vpc-nope")},
+		{Name: "CL1/iam-missing-user", Leg: servetest.LegAWS, Run: cliAWSError("NoSuchEntity", "iam", "get-user", "--user-name", "nope")},
 		{Name: "CL2", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: cliKubectl},
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
+		{Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable},
 		{Name: "CL5", Leg: servetest.LegGCP, Run: cliGcloud},
 	})
 }
@@ -50,12 +54,16 @@ type cliRestartRow struct {
 	gap    *servetest.Gap
 
 	// enforceAuth starts serve with --enforce-auth; the aws CLI then signs
-	// with seededAWSKey.
+	// with seededAWSKey, and gcloud sends an access token of a service account.
 	enforceAuth bool
 	// handOver may change the tools for the after calls, given the output of
 	// the last before call.
 	handOver func(out string, tools map[string]cli) error
 }
+
+// cliBeforeOutput in an after call stands for what the last before call
+// printed, such as the id of an upload.
+const cliBeforeOutput = "{before}"
 
 // TestCLIRestart holds the rows that use a real CLI, restart serve with
 // --persist, and use the CLI again. Each row runs on its own instance.
@@ -96,6 +104,15 @@ func TestCLIRestart(t *testing.T) {
 			},
 			after: [][]string{cliSavingsPlansInOtherRegion()},
 			want:  `(?m)^Compute\s+active\s+1\.25$`,
+		},
+		{
+			name: "aws-quota-request", leg: servetest.LegAWS, tools: []string{"aws"},
+			before: [][]string{{
+				"aws", "service-quotas", "request-service-quota-increase",
+				"--service-code", "lambda", "--quota-code", "L-B99A9384", "--desired-value", "2500",
+			}},
+			after: [][]string{{"aws", "service-quotas", "list-requested-service-quota-change-history", "--service-code", "lambda"}},
+			want:  `"DesiredValue": 2500\b`,
 		},
 		{
 			name: "az-activity-log", leg: servetest.LegAzure, tools: []string{"az"},
@@ -189,10 +206,17 @@ func TestCLIRestart(t *testing.T) {
 					"aws", "resource-explorer-2", "create-view", "--view-name", "cli-default",
 					"--query", "View.ViewArn", "--output", "text",
 				},
-				{"aws", "resource-explorer-2", "associate-default-view", "--view-arn", cliPreviousOutput},
+				{"aws", "resource-explorer-2", "associate-default-view", "--view-arn", cliOutput},
 			},
 			after: [][]string{{"aws", "resource-explorer-2", "get-default-view", "--query", "ViewArn", "--output", "text"}},
 			want:  `(?m)^arn:aws:resource-explorer-2:[^:]+:[0-9]{12}:view/cli-default/`,
+		},
+		cliMultipartRow(t),
+		{
+			name: "gcloud-access-token", leg: servetest.LegGCP, tools: []string{"gcloud"}, enforceAuth: true,
+			before: [][]string{{"gcloud", "storage", "buckets", "create", "gs://cli-token-bucket"}},
+			after:  [][]string{{"gcloud", "storage", "ls"}},
+			want:   `(?m)^gs://cli-token-bucket/$`,
 		},
 	})
 }
@@ -321,6 +345,39 @@ func cliPubSubPull() []string {
 	}
 }
 
+// cliMultipartRow starts a multipart upload, restarts, then sends the part and
+// completes the upload.
+func cliMultipartRow(t *testing.T) cliRestartRow {
+	t.Helper()
+
+	const body = "one part sent after the restart"
+
+	file := filepath.Join(t.TempDir(), "part.bin")
+	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	obj := []string{"--bucket", "cli-multipart", "--key", "big.bin"}
+	s3api := func(op string, args ...string) []string {
+		return slices.Concat([]string{"aws", "s3api", op}, obj, args)
+	}
+
+	return cliRestartRow{
+		name: "aws-s3-multipart", leg: servetest.LegAWS, tools: []string{"aws"},
+		before: [][]string{
+			{"aws", "s3api", "create-bucket", "--bucket", "cli-multipart"},
+			s3api("create-multipart-upload", "--query", "UploadId", "--output", "text"),
+		},
+		after: [][]string{
+			s3api("upload-part", "--upload-id", cliBeforeOutput, "--part-number", "1", "--body", file),
+			s3api("complete-multipart-upload", "--upload-id", cliBeforeOutput, "--multipart-upload",
+				fmt.Sprintf(`{"Parts":[{"PartNumber":1,"ETag":"%x"}]}`, md5.Sum([]byte(body)))),
+			s3api("head-object", "--query", "ContentLength", "--output", "text"),
+		},
+		want: `(?m)^` + strconv.Itoa(len(body)) + `$`,
+	}
+}
+
 // cliTransactAddOne adds one to a counter in a transaction that always has
 // the same client request token, so only the first call writes.
 func cliTransactAddOne() []string {
@@ -393,7 +450,16 @@ func cliRestartTools() map[string]cliTool {
 		"curl": {cloud: servetest.AWS, setup: func(_ context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
 			return cli{path: servetest.RequireTool(t, "curl"), env: servetest.CLIEnv(t, inst, servetest.AWS)}, nil
 		}},
-		"gcloud": {cloud: servetest.GCP, setup: gcloudCLI},
+		"gcloud": {cloud: servetest.GCP, setup: func(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
+			c, err := gcloudCLI(ctx, t, inst)
+			if err != nil || inst.AdminToken == "" {
+				return c, err
+			}
+
+			token, err := gcpAccessToken(ctx, inst, "cli-token")
+
+			return c.withEnv("CLOUDSDK_AUTH_ACCESS_TOKEN=" + token), err
+		}},
 	}
 }
 
@@ -443,20 +509,28 @@ func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) erro
 		return err
 	}
 
-	out, err := runCLISteps(ctx, tools, r.before)
+	started, err := runCLISteps(ctx, tools, r.before)
 	if err != nil {
 		return err
 	}
 
 	if r.handOver != nil {
-		if err := r.handOver(out, tools); err != nil {
+		if err := r.handOver(started, tools); err != nil {
 			return err
 		}
 	}
 
 	inst.Restart(servetest.StopGraceful)
 
-	out, err = runCLISteps(ctx, tools, r.after)
+	after := make([][]string, len(r.after))
+	for i, step := range r.after {
+		after[i] = slices.Clone(step)
+		for j, arg := range step {
+			after[i][j] = strings.ReplaceAll(arg, cliBeforeOutput, strings.TrimSpace(started))
+		}
+	}
+
+	out, err := runCLISteps(ctx, tools, after)
 	if err != nil {
 		return fmt.Errorf("after the restart: %w", err)
 	}
@@ -468,13 +542,9 @@ func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) erro
 	return nil
 }
 
-// cliOutput, as an argument of a step, is replaced by the output of the step
-// before it.
+// cliOutput, in an argument of a step, is replaced by the output of the step
+// before it, for an id the server makes up.
 const cliOutput = "{output}"
-
-// cliPreviousOutput stands for the output of the call before it, for an id the
-// server makes up.
-const cliPreviousOutput = "{previous output}"
 
 // runCLISteps runs the calls in order and returns the output of the last.
 func runCLISteps(ctx context.Context, tools map[string]cli, steps [][]string) (string, error) {
@@ -488,14 +558,7 @@ func runCLISteps(ctx context.Context, tools map[string]cli, steps [][]string) (s
 
 		args := slices.Clone(step[1:])
 		for i := range args {
-			if args[i] == cliOutput {
-				args[i] = strings.TrimSpace(out)
-			}
-		}
-
-		args := slices.Clone(step[1:])
-		for i := range args {
-			args[i] = strings.ReplaceAll(args[i], cliPreviousOutput, strings.TrimSpace(out))
+			args[i] = strings.ReplaceAll(args[i], cliOutput, strings.TrimSpace(out))
 		}
 
 		var err error
@@ -618,6 +681,22 @@ func cliAWS(t *testing.T, inst *servetest.Instance) error {
 	}
 
 	return nil
+}
+
+// cliAWSError is an aws CLI call that fails with the service error code.
+func cliAWSError(code string, args ...string) func(t *testing.T, inst *servetest.Instance) error {
+	return func(t *testing.T, inst *servetest.Instance) error {
+		r, err := awsCLI(t, inst).fails(t.Context(), args...)
+		if err != nil {
+			return err
+		}
+
+		if r.code != 254 || !strings.Contains(r.errOut, "("+code+")") {
+			return fmt.Errorf("%w: aws %s exited %d: %s", errUnexpected, strings.Join(args, " "), r.code, r.errOut)
+		}
+
+		return nil
+	}
 }
 
 func cliS3(ctx context.Context, t *testing.T, aws cli) error {
@@ -975,6 +1054,46 @@ func cliAz(t *testing.T, inst *servetest.Instance) error {
 
 	if !strings.Contains(r.errOut, "ResourceGroupNotFound") {
 		return fmt.Errorf("%w: group show after delete: %s", errUnexpected, r.errOut)
+	}
+
+	return nil
+}
+
+// cliAzVNetUnavailable shows a virtual network while the VNet service is
+// down. It goes through az rest because the command group's client retries a
+// 5xx ten times with a growing wait, seven minutes in all.
+func cliAzVNetUnavailable(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
+		return err
+	}
+
+	az, err := azCLI(ctx, t, inst)
+	if err != nil {
+		return err
+	}
+
+	for _, args := range [][]string{
+		{"group", "create", "-n", "cl4-down-rg", "-l", "eastus"},
+		{"network", "vnet", "create", "-n", "cl4-down", "-g", "cl4-down-rg", "--address-prefix", "10.81.0.0/16"},
+	} {
+		if _, err := az.ok(ctx, args...); err != nil {
+			return err
+		}
+	}
+
+	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "vnet", Code: "Unavailable", Message: "injected outage"}); err != nil {
+		return err
+	}
+
+	r, err := az.fails(ctx, "rest", "--method", "get", "--url", "/subscriptions/"+azureSub+
+		"/resourceGroups/cl4-down-rg/providers/Microsoft.Network/virtualNetworks/cl4-down?api-version=2024-05-01")
+	if err != nil {
+		return err
+	}
+
+	if !strings.Contains(r.errOut, `"ServiceUnavailable"`) || !strings.Contains(r.errOut, "injected outage") {
+		return fmt.Errorf("%w: az rest of the vnet: %s", errUnexpected, r.errOut)
 	}
 
 	return nil

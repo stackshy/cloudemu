@@ -82,6 +82,9 @@ func (g *Group) reset(swap func()) {
 	if !g.ifOpen(func(cur *generation) {
 		old, g.cur = cur, newGeneration()
 
+		// A Close during this reset waits for the old goroutines too.
+		g.cur.start(func(context.Context) { old.stop() })
+
 		swap()
 	}) {
 		return

@@ -40,7 +40,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -95,7 +94,7 @@ type Handler struct {
 }
 
 // New returns a Spanner admin handler backed by db.
-func New(db spdriver.Spanner) *Handler { return &Handler{db: db, iam: resourceiam.New()} }
+func New(db spdriver.Spanner) *Handler { return &Handler{db: db} }
 
 // SetIAMStore makes the handler keep instance and database policies in s, the
 // store shared with the other GCP handlers.

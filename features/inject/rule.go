@@ -13,3 +13,9 @@ type Rule struct {
 func (r Rule) matches(c *config.Call) bool {
 	return c.Matches(r.Cloud, r.Service, r.Native, r.Operation)
 }
+
+// covers reports whether every field set in r equals the one of other.
+func (r Rule) covers(other Rule) bool {
+	return (r.Cloud == "" || r.Cloud == other.Cloud) && (r.Service == "" || r.Service == other.Service) &&
+		(r.Native == "" || r.Native == other.Native) && (r.Operation == "" || r.Operation == other.Operation)
+}

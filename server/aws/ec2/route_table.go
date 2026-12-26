@@ -229,7 +229,7 @@ func (h *Handler) replaceRoute(w http.ResponseWriter, r *http.Request) {
 	// existing table is InvalidRoute.NotFound. DeleteRoute conflates the two, so
 	// resolve the table first.
 	if rts, _ := h.vpc.DescribeRouteTables(r.Context(), []string{routeTableID}); len(rts) == 0 {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidRouteTableID.NotFound",
+		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidRouteTableID.NotFound",
 			"The route table ID '"+routeTableID+"' does not exist")
 
 		return
@@ -490,12 +490,12 @@ func writeRouteTableErr(w http.ResponseWriter, err error) {
 // still falls through to InvalidRouteTableID.NotFound.
 func writeCreateRouteErr(w http.ResponseWriter, err error) {
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "RouteAlreadyExists", cerrors.Message(err))
+		awsquery.WriteEC2Error(w, http.StatusBadRequest, "RouteAlreadyExists", cerrors.Message(err))
 		return
 	}
 
 	if code, ok := routeTargetNotFoundCode(err); ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, code, cerrors.Message(err))
+		awsquery.WriteEC2Error(w, http.StatusBadRequest, code, cerrors.Message(err))
 		return
 	}
 
@@ -508,7 +508,7 @@ func writeCreateRouteErr(w http.ResponseWriter, err error) {
 // disambiguates the two ("not found in route table" is the route miss).
 func writeDeleteRouteErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) && strings.Contains(err.Error(), "not found in route table") {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidRoute.NotFound", cerrors.Message(err))
+		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidRoute.NotFound", cerrors.Message(err))
 		return
 	}
 
@@ -521,7 +521,7 @@ func writeDeleteRouteErr(w http.ResponseWriter, err error) {
 // re-create pointing at a nonexistent target still maps to that target's code.
 func writeReplaceRouteErr(w http.ResponseWriter, err error) {
 	if code, ok := routeTargetNotFoundCode(err); ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, code, cerrors.Message(err))
+		awsquery.WriteEC2Error(w, http.StatusBadRequest, code, cerrors.Message(err))
 		return
 	}
 

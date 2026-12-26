@@ -10,9 +10,11 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	eaprov "github.com/stackshy/cloudemu/v2/providers/gcp/eventarc"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -76,13 +78,10 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, rt *route, body
 		return
 	}
 
-	// The existence check and the store are one step, so of two concurrent
-	// creates of one id only the first succeeds.
-	h.createMu.Lock()
-	defer h.createMu.Unlock()
-
+	// The provider decides a race between two creates. This check gives an
+	// existing trigger precedence over a bad transport, also with validateOnly.
 	if _, getErr := h.rule(ctx, rt); getErr == nil {
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists", name))
+		gcprest.WriteCErr(w, triggerExists(name))
 		return
 	}
 
@@ -112,29 +111,49 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, rt *route, body
 		typedResponse(triggerTypeURL, toTriggerJSON(rt.project, rt.location, rule))))
 }
 
-// store persists a new trigger and creates its transport, undoing the rule if
-// any step fails so a failed Create leaves nothing behind.
+func triggerExists(name string) error {
+	return cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists", name)
+}
+
+// store persists a new trigger. The provider creates its transport once the
+// name is taken and removes the trigger when that fails, so a failed Create
+// leaves nothing behind.
 func (h *Handler) store(ctx context.Context, rt *route, rule *ebdriver.Rule, meta *triggerMeta) (*ebdriver.Rule, error) {
+	if h.triggers == nil {
+		return nil, cerrors.New(cerrors.Unimplemented, "this backend does not serve triggers")
+	}
+
 	bus := h.busFor(ctx, rt.project, rt.location)
 	if err := h.ensureBus(ctx, rt.project, bus); err != nil {
 		return nil, err
 	}
 
-	if _, err := h.bus.PutRule(ctx, &ebdriver.RuleConfig{
-		Name: rt.id, EventBus: bus, EventPattern: rule.EventPattern, Description: rule.Description,
-	}); err != nil {
+	var transportErr error
+
+	// The boundary is set here, so the transport is there, or has failed, when
+	// done returns.
+	scoped, done := lifecycle.Boundary(ctx)
+	_, err := h.triggers.CreateEventarcTrigger(scoped, &ebdriver.EventarcTriggerConfig{
+		Rule: ebdriver.RuleConfig{
+			Name: rt.id, EventBus: bus, EventPattern: rule.EventPattern, Description: rule.Description,
+		},
+		Targets: rule.Targets,
+		Transport: func(ctx context.Context) error {
+			transportErr = h.createTransport(ctx, rt, meta)
+
+			return transportErr
+		},
+	})
+
+	done()
+
+	switch {
+	case cerrors.IsAlreadyExists(err):
+		return nil, triggerExists(triggerResourceName(rt.project, rt.location, rt.id))
+	case err != nil:
 		return nil, err
-	}
-
-	err := h.bus.PutTargets(ctx, bus, rt.id, rule.Targets)
-	if err == nil {
-		err = h.createTransport(ctx, rt, meta)
-	}
-
-	if err != nil {
-		_ = h.bus.DeleteRule(ctx, bus, rt.id)
-
-		return nil, err
+	case transportErr != nil:
+		return nil, transportErr
 	}
 
 	return h.rule(ctx, rt)
@@ -362,7 +381,7 @@ func (h *Handler) remove(ctx context.Context, rt *route, rule *ebdriver.Rule) er
 		return err
 	}
 
-	h.iam.Delete(triggerResourceName(rt.project, rt.location, rt.id))
+	gcpiam.DeletePolicies(ctx, h.iam, triggerResourceName(rt.project, rt.location, rt.id))
 
 	meta := decodeTriggerMeta(rule.Description)
 	if h.transport == nil || meta.Subscription == "" {

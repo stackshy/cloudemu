@@ -15,6 +15,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	btadminpb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 	gcpfirestore "cloud.google.com/go/firestore"
@@ -31,11 +32,15 @@ import (
 	"google.golang.org/api/container/v1"
 	file "google.golang.org/api/file/v1"
 	"google.golang.org/api/googleapi"
+	monitoring "google.golang.org/api/monitoring/v3"
+	gcpiam "google.golang.org/api/iam/v1"
+	"google.golang.org/api/iamcredentials/v1"
 	"google.golang.org/api/option"
 	"google.golang.org/api/pubsub/v1"
 	servicenetworking "google.golang.org/api/servicenetworking/v1"
 	spanner "google.golang.org/api/spanner/v1"
 	"google.golang.org/api/sqladmin/v1"
+	storagev1 "google.golang.org/api/storage/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -60,6 +65,10 @@ func gcpRows() []servetest.Case {
 			// Its own project, so its own instance: Check restores the server.
 			Name: "gcp/pubsub/ack-id-after-restore", Flags: []string{"--project-id", ackProject},
 			Create: ackIDCreate, Read: ackIDRead, Check: ackIDCheck, Want: ackIDWant(),
+		},
+		{
+			Name: "gcp/monitoring/timeseries", Create: timeSeriesCreate, Read: timeSeriesRead, Check: timeSeriesCheck,
+			Want: timeSeriesWant(),
 		},
 		{Name: "gcp/firestore/database+document", Create: firestoreCreate, Read: firestoreRead, Want: firestoreWant()},
 		{Name: "gcp/sql/instance", Create: sqlCreate, Read: sqlRead, Want: sqlWant()},
@@ -99,6 +108,10 @@ func gcpRows() []servetest.Case {
 		{
 			Name: "gcp/gcs/resumable-session", Create: resumableCreate, Read: resumableRead, Check: resumableCheck,
 			Want: resumableWant(),
+		},
+		{
+			Name: "gcp/oauth/token", EnforceAuth: true, Create: accessTokenCreate, Read: accessTokenRead, Check: accessTokenCheck,
+			Want: servetest.Observed{"bucket": s81Bucket},
 		},
 	}
 }
@@ -1884,4 +1897,250 @@ func resumablePut(ctx context.Context, inst *servetest.Instance, session, conten
 
 	return rawCall(ctx, inst, http.MethodPut, inst.URL[servetest.GCP]+u.RequestURI(), body,
 		map[string]string{"Content-Range": contentRange})
+}
+
+const timeSeriesRowBucket = "rt-metrics-gcs"
+
+// timeSeriesCreate reads an object twice, which sends request metrics, and
+// writes a point of a custom metric.
+func timeSeriesCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c, err := gcsClient(ctx, e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	defer c.Close()
+
+	b := c.Bucket(timeSeriesRowBucket)
+	if err := b.Create(ctx, defaultProject, nil); err != nil {
+		return nil, err
+	}
+
+	w := b.Object("k").NewWriter(ctx)
+	if _, err := io.WriteString(w, "metric body"); err != nil {
+		return nil, err
+	}
+
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+
+	for range 2 {
+		if err := timeSeriesGet(ctx, b); err != nil {
+			return nil, err
+		}
+	}
+
+	mon, err := monitoring.NewService(ctx, sdkconfig.GCP(e.Inst.URL[servetest.GCP]+"/", nil, "")...)
+	if err != nil {
+		return nil, err
+	}
+
+	at := time.Now().UTC().Truncate(time.Second)
+
+	return servetest.Ref{"at": at.Format(time.RFC3339)}, gcpWritePoint(mon, "custom.googleapis.com/rt/depth", 7, at)
+}
+
+func timeSeriesGet(ctx context.Context, b *storage.BucketHandle) error {
+	r, err := b.Object("k").NewReader(ctx)
+	if err != nil {
+		return err
+	}
+
+	return drain(r)
+}
+
+func timeSeriesWant() servetest.Observed {
+	return servetest.Observed{"sent": "22 By", "custom": "7 at the written time"}
+}
+
+func timeSeriesRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	mon, err := monitoring.NewService(ctx, sdkconfig.GCP(e.Inst.URL[servetest.GCP]+"/", nil, "")...)
+	if err != nil {
+		return nil, err
+	}
+
+	list := func(filter string) (*monitoring.TimeSeries, error) {
+		now := time.Now().UTC()
+
+		res, err := mon.Projects.TimeSeries.List("projects/" + defaultProject).Filter(filter).
+			IntervalStartTime(now.Add(-24 * time.Hour).Format(time.RFC3339)).
+			IntervalEndTime(now.Add(time.Minute).Format(time.RFC3339)).Do()
+		if err != nil {
+			return nil, err
+		}
+
+		if len(res.TimeSeries) != 1 {
+			return nil, fmt.Errorf("%d time series for %s: %w", len(res.TimeSeries), filter, servetest.ErrNotFound)
+		}
+
+		return res.TimeSeries[0], nil
+	}
+
+	sent, err := list(`metric.type="storage.googleapis.com/network/sent_bytes_count" AND resource.labels.bucket_name="` +
+		timeSeriesRowBucket + `"`)
+	if err != nil {
+		return nil, err
+	}
+
+	total := 0.0
+	for _, p := range sent.Points {
+		total += *p.Value.DoubleValue
+	}
+
+	custom, err := list(`metric.type="custom.googleapis.com/rt/depth"`)
+	if err != nil {
+		return nil, err
+	}
+
+	when := "another time"
+	if len(custom.Points) == 1 && custom.Points[0].Interval.EndTime == r["at"] {
+		when = "the written time"
+	}
+
+	return servetest.Observed{
+		"sent": fmt.Sprintf("%v %s", total, sent.Unit), "custom": fmt.Sprintf("%v at %s", *custom.Points[0].Value.DoubleValue, when),
+	}, nil
+}
+
+// timeSeriesCheck reads the object once more, so the restored series goes on,
+// and writes the custom series too soon after its restored point.
+func timeSeriesCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	c, err := gcsClient(ctx, e.Inst)
+	if err != nil {
+		return err
+	}
+
+	defer c.Close()
+
+	if err := timeSeriesGet(ctx, c.Bucket(timeSeriesRowBucket)); err != nil {
+		return err
+	}
+
+	got, err := timeSeriesRead(ctx, e, r)
+	if err != nil {
+		return err
+	}
+
+	if got["sent"] != "33 By" {
+		return fmt.Errorf("%w: sent bytes are %q after one more read, want 33 By", errMismatch, got["sent"])
+	}
+
+	mon, err := monitoring.NewService(ctx, sdkconfig.GCP(e.Inst.URL[servetest.GCP]+"/", nil, "")...)
+	if err != nil {
+		return err
+	}
+
+	at, err := time.Parse(time.RFC3339, r["at"])
+	if err != nil {
+		return err
+	}
+
+	if err := gcpWritePoint(mon, "custom.googleapis.com/rt/depth", 8, at.Add(time.Second)); err == nil {
+		return fmt.Errorf("%w: a point one second after the restored one was accepted", errMismatch)
+	}
+
+	return nil
+}
+
+const s81Bucket = "rt-token-bucket"
+
+// gcpAccessToken creates service account id in the default project with the
+// admin token and returns an access token that iamcredentials generated for it.
+func gcpAccessToken(ctx context.Context, inst *servetest.Instance, id string) (string, error) {
+	admin := sdkconfig.GCP(inst.URL[servetest.GCP]+"/", inst.HTTPClient(), inst.AdminToken)
+
+	accounts, err := gcpiam.NewService(ctx, admin...)
+	if err != nil {
+		return "", err
+	}
+
+	sa, err := accounts.Projects.ServiceAccounts.Create("projects/"+gcpProject, &gcpiam.CreateServiceAccountRequest{AccountId: id}).
+		Context(ctx).Do()
+	if err != nil {
+		return "", err
+	}
+
+	creds, err := iamcredentials.NewService(ctx, admin...)
+	if err != nil {
+		return "", err
+	}
+
+	out, err := creds.Projects.ServiceAccounts.GenerateAccessToken("projects/-/serviceAccounts/"+sa.Email,
+		&iamcredentials.GenerateAccessTokenRequest{Scope: []string{"https://www.googleapis.com/auth/cloud-platform"}}).Context(ctx).Do()
+	if err != nil {
+		return "", err
+	}
+
+	return out.AccessToken, nil
+}
+
+// tokenStorage is a Cloud Storage client that sends token.
+func tokenStorage(ctx context.Context, e *servetest.Env, token string) (*storagev1.Service, error) {
+	return storagev1.NewService(ctx, sdkconfig.GCP(e.Inst.URL[servetest.GCP]+"/storage/v1/", e.Inst.HTTPClient(), token)...)
+}
+
+// accessTokenCreate gets an access token for a new service account and creates
+// a bucket with it.
+func accessTokenCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	token, err := gcpAccessToken(ctx, e.Inst, "rt-token")
+	if err != nil {
+		return nil, err
+	}
+
+	svc, err := tokenStorage(ctx, e, token)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := svc.Buckets.Insert(gcpProject, &storagev1.Bucket{Name: s81Bucket}).Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"token": token}, nil
+}
+
+// accessTokenRead lists the project's buckets with the token.
+func accessTokenRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := tokenStorage(ctx, e, r["token"])
+	if err != nil {
+		return nil, err
+	}
+
+	list, err := svc.Buckets.List(gcpProject).Prefix(s81Bucket).Context(ctx).Do()
+	if httpStatusOf(err) == http.StatusUnauthorized {
+		return nil, fmt.Errorf("%w: %w", servetest.ErrNotFound, err)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	if len(list.Items) != 1 {
+		return nil, fmt.Errorf("%w: %d buckets listed, want 1", errMismatch, len(list.Items))
+	}
+
+	return servetest.Observed{"bucket": list.Items[0].Name}, nil
+}
+
+// accessTokenCheck deletes the account of the token, which ends the token, and
+// sends a token nobody issued.
+func accessTokenCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	accounts, err := gcpiam.NewService(ctx, sdkconfig.GCP(e.Inst.URL[servetest.GCP]+"/", e.Inst.HTTPClient(), r["token"])...)
+	if err != nil {
+		return err
+	}
+
+	name := "projects/" + gcpProject + "/serviceAccounts/rt-token@" + gcpProject + ".iam.gserviceaccount.com"
+	if _, err := accounts.Projects.ServiceAccounts.Delete(name).Context(ctx).Do(); err != nil {
+		return err
+	}
+
+	for what, token := range map[string]string{"the token of a deleted account": r["token"], "an unknown token": "ya29.c.unknown"} {
+		if _, err := accessTokenRead(ctx, e, servetest.Ref{"token": token}); !errors.Is(err, servetest.ErrNotFound) {
+			return fmt.Errorf("%w: list with %s: %v, want a 401", errMismatch, what, err)
+		}
+	}
+
+	return nil
 }

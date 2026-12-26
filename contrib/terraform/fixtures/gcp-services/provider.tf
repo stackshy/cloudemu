@@ -28,5 +28,7 @@ provider "google" {
   pubsub_custom_endpoint    = "${var.endpoint}/v1/"
   compute_custom_endpoint   = "${var.endpoint}/compute/v1/"
   sql_custom_endpoint       = "${var.endpoint}/"
-  container_custom_endpoint = "${var.endpoint}/container.googleapis.com/v1/" # GKE and Managed Kafka share a path
+  # GKE and Managed Kafka share a path, so the endpoint names the API. It has no
+  # version: the provider's GKE client adds v1/ and strips one only from https.
+  container_custom_endpoint = "${var.endpoint}/container.googleapis.com/"
 }

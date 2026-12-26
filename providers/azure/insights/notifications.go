@@ -1,10 +1,14 @@
 package insights
 
 import (
+	"context"
 	"sort"
+	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
 
 // Test notification states and receiver delivery results.
@@ -17,26 +21,6 @@ const (
 	// readable after it was sent.
 	notificationRetention = 24 * time.Hour
 )
-
-// TestNotification is one test-notification run of an action group, as Action
-// Groups - Get Test Notifications reports it.
-type TestNotification struct {
-	ID            string         `json:"id"`
-	ActionGroupID string         `json:"actionGroupId"`
-	State         string         `json:"state"`
-	CreatedTime   time.Time      `json:"createdTime"`
-	CompletedTime time.Time      `json:"completedTime"`
-	Details       []ActionDetail `json:"details,omitempty"`
-}
-
-// ActionDetail is the delivery result for one receiver.
-type ActionDetail struct {
-	MechanismType string    `json:"mechanismType"`
-	Name          string    `json:"name"`
-	Status        string    `json:"status"`
-	SubState      string    `json:"subState"`
-	SendTime      time.Time `json:"sendTime"`
-}
 
 // receiverMechanisms maps a NotificationRequestBody receiver list to the
 // mechanism type Azure reports for it.
@@ -57,10 +41,16 @@ func receiverMechanisms() map[string]string {
 	}
 }
 
-// CreateTestNotification records a test notification for the action group
-// agID from a NotificationRequestBody. The run completes at once with every
+// CreateTestNotification records a test notification for an action group from a
+// NotificationRequestBody. The run completes at once with every
 // receiver reported delivered. alertType is required.
-func (m *Mock) CreateTestNotification(agID string, body map[string]any) (*TestNotification, error) {
+func (m *Mock) CreateTestNotification(
+	_ context.Context, actionGroup driver.ResourceRef, body map[string]any,
+) (*driver.TestNotification, error) {
+	if _, ok := m.resources.Get(refKey(actionGroup)); !ok {
+		return nil, notFound(actionGroup)
+	}
+
 	if str(body, "alertType") == "" {
 		return nil, badRequest("The notification request alertType is required.")
 	}
@@ -72,9 +62,9 @@ func (m *Mock) CreateTestNotification(agID string, body map[string]any) (*TestNo
 		return nil, badRequest("The notification request must name at least one receiver.")
 	}
 
-	n := &TestNotification{
+	n := driver.TestNotification{
 		ID:            idgen.NumericID(),
-		ActionGroupID: agID,
+		ActionGroupID: actionGroupID(actionGroup),
 		State:         notificationComplete,
 		CreatedTime:   now,
 		CompletedTime: now,
@@ -84,7 +74,9 @@ func (m *Mock) CreateTestNotification(agID string, body map[string]any) (*TestNo
 	m.purgeNotifications(now)
 	m.notifications.Set(n.ID, n)
 
-	return n, nil
+	out := n.Clone()
+
+	return &out, nil
 }
 
 // purgeNotifications drops notifications past their retention.
@@ -96,13 +88,13 @@ func (m *Mock) purgeNotifications(now time.Time) {
 	}
 }
 
-func receiverDetails(body map[string]any, now time.Time) []ActionDetail {
-	var out []ActionDetail
+func receiverDetails(body map[string]any, now time.Time) []driver.ActionDetail {
+	var out []driver.ActionDetail
 
 	for field, mechanism := range receiverMechanisms() {
 		for _, raw := range list(body, field) {
 			rcv, _ := raw.(map[string]any)
-			out = append(out, ActionDetail{
+			out = append(out, driver.ActionDetail{
 				MechanismType: mechanism, Name: str(rcv, "name"),
 				Status: deliverySucceeded, SubState: deliverySubState, SendTime: now,
 			})
@@ -120,12 +112,15 @@ func receiverDetails(body map[string]any, now time.Time) []ActionDetail {
 	return out
 }
 
-// TestNotificationByID returns a recorded test notification.
-func (m *Mock) TestNotificationByID(id string) (*TestNotification, bool) {
+// GetTestNotification returns a test notification of an action group.
+func (m *Mock) GetTestNotification(_ context.Context, actionGroup driver.ResourceRef, id string) (*driver.TestNotification, error) {
 	n, ok := m.notifications.Get(id)
-	if !ok || m.opts.Clock.Now().Sub(n.CreatedTime) > notificationRetention {
-		return nil, false
+	if !ok || m.opts.Clock.Now().Sub(n.CreatedTime) > notificationRetention ||
+		!strings.EqualFold(n.ActionGroupID, actionGroupID(actionGroup)) {
+		return nil, cerrors.Newf(cerrors.NotFound, "The notification '%s' was not found.", id)
 	}
 
-	return n, true
+	out := n.Clone()
+
+	return &out, nil
 }

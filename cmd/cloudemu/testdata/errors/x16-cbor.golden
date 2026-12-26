@@ -1,0 +1,8 @@
+# https://docs.aws.amazon.com/AmazonCloudWatch/latest/APIReference/CommonErrors.html
+status: 400
+Content-Type: application/cbor
+
+{
+  "__type": "ThrottlingException",
+  "message": "injected x16"
+}

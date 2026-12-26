@@ -40,11 +40,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"GetCostAndUsage", "GetCostForecast", "GetDimensionValues", "GetSavingsPlansCoverage", "GetSavingsPlansUtilization",
 		"GetSavingsPlansUtilizationDetails", "GetTags",
 	},
-	"aws/servicequotas": {
-		"GetAWSDefaultServiceQuota", "GetServiceQuota", "ListAWSDefaultServiceQuotas",
-		"ListRequestedServiceQuotaChangeHistory", "ListServiceQuotas",
-		"RequestServiceQuotaIncrease",
-	},
 	"aws/s3control": {
 		opListTagsForResource, opTagResource, opUntagResource,
 	},
@@ -73,9 +68,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	"azure/sshpublickeys": {
 		"Create", "Delete", "GenerateKeyPair", "Get", "List", "ListByResourceGroup", "Update",
 	},
-	"azure/resourcegroups": {
-		"CheckExistence", "CreateOrUpdate", "Delete", "ExportTemplate", "Get", "List", "Update",
-	},
 	"azure/subscriptions": {
 		"Get", "List", "ListLocations",
 	},
@@ -101,9 +93,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"Cancel", "CheckExistence", "CreateOrUpdate", "Delete", "ExportTemplate", "Get",
 		"GetDeploymentOperation", "List", "ListDeploymentOperations", "Validate", "WhatIf",
 	},
-	"azure/appinsights": {
-		"CreateOrUpdate", "Delete", "Get", "List", "ListByResourceGroup", "UpdateTags",
-	},
 	"azure/queue": {
 		"Create", "Delete", "DeleteMessage", "DequeueMessages", "EnqueueMessage", "List",
 	},
@@ -124,11 +113,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	},
 	"gcp/servicenetworking": {
 		"CreateConnection", "DeleteConnection", "ListConnections",
-	},
-	"gcp/resourcemanager": {
-		"CreateProject", "DeleteProject", "GetAncestry", "GetIamPolicy", "GetOperation", "GetProject",
-		"ListProjects", "MoveProject", "SearchProjects", "SetIamPolicy", "TestIamPermissions",
-		"UndeleteProject", "UpdateProject",
 	},
 
 	// OCI: REST work-request envelope.

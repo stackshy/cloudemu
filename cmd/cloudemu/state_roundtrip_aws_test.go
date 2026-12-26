@@ -7,7 +7,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -26,8 +29,12 @@ import (
 	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/aws/aws-sdk-go-v2/service/ecr"
+	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
+	"github.com/aws/aws-sdk-go-v2/service/kms"
+	kmstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/aws/aws-sdk-go-v2/service/resourceexplorer2"
@@ -35,6 +42,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/savingsplans"
+	"github.com/aws/aws-sdk-go-v2/service/servicequotas"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
@@ -55,10 +63,18 @@ func awsRows() []servetest.Case {
 			Want: transactTokenWant(),
 		},
 		{Name: "aws/sqs/queue", Create: sqsQueueCreate, Read: sqsQueueRead, Check: sqsQueueCheck, Want: sqsQueueWant()},
+		{
+			Name: "aws/sqs/active-queues", Create: activeQueuesCreate, Read: activeQueuesRead, Check: activeQueuesCheck,
+			Want: activeQueuesWant(), Flags: []string{"--tick-interval", "200ms"},
+		},
 		{Name: "aws/cloudwatch/metrics", Create: metricsCreate, Read: metricsRead, Check: metricsCheck, Want: metricsWant()},
 		{Name: "aws/ocm/cluster", Create: ocmClusterCreate, Read: ocmClusterRead, Want: ocmClusterWant()},
 		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead, Want: riWant()},
 		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Want: spWant()},
+		{
+			Name: "aws/servicequotas/request-history", Create: quotaRequestCreate, Read: quotaRequestRead, Check: quotaRequestCheck,
+			Want: quotaRequestWant(),
+		},
 		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead, Want: rxWant()},
 		{
 			Name: "aws/resourceexplorer2/default-view", Create: rxDefaultViewCreate, Read: rxDefaultViewRead,
@@ -72,6 +88,18 @@ func awsRows() []servetest.Case {
 		{
 			Name: "aws/lambda/layer-download", Create: layerDownloadCreate, Read: layerDownloadRead, Check: layerDownloadCheck,
 			Want: layerDownloadWant(),
+		},
+		{
+			Name: "aws/s3/multipart-upload", Create: s3MultipartCreate, Read: s3MultipartRead, Check: s3MultipartCheck,
+			Want: s3MultipartWant(),
+		},
+		{
+			Name: "aws/ecr/layer-upload", Create: ecrUploadCreate, Read: ecrUploadRead, Check: ecrUploadCheck,
+			Want: ecrUploadWant(),
+		},
+		{
+			Name: "aws/kms/import-token", Create: kmsImportCreate, Read: kmsImportRead, Check: kmsImportCheck,
+			Want: kmsImportWant(),
 		},
 	}
 }
@@ -667,6 +695,118 @@ func sqsQueueCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error
 	return nil
 }
 
+const (
+	activeRowQueue = "rt-active-queue"
+	activeRowWait  = 30 * time.Second
+)
+
+// activeQueuesCreate sends a message to a queue and waits for the first
+// sample of its CloudWatch gauges, which only an active queue publishes.
+func activeQueuesCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsSQS(e.Inst)
+
+	q, err := c.CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String(activeRowQueue)})
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.SendMessage(ctx, &sqs.SendMessageInput{QueueUrl: q.QueueUrl, MessageBody: aws.String(sqsRowBody)}); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"queue": activeRowQueue}, awaitGaugeSamples(ctx, e, 0)
+}
+
+func activeQueuesWant() servetest.Observed { return servetest.Observed{"visible": "Maximum=1 Count"} }
+
+// activeQueuesRead reads the gauge from CloudWatch only: an action on the
+// queue would make it active.
+func activeQueuesRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	points, err := visibleGauge(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(points) == 0 {
+		return nil, servetest.ErrNotFound
+	}
+
+	last := points[len(points)-1]
+
+	return servetest.Observed{"visible": fmt.Sprintf("Maximum=%v %s", aws.ToFloat64(last.Maximum), last.Unit)}, nil
+}
+
+// activeQueuesCheck restores the state as if it were a minute old, when the
+// next sample is due: the queue publishes it without any action on it.
+func activeQueuesCheck(ctx context.Context, e *servetest.Env, _ servetest.Ref) error {
+	before, err := visibleGauge(ctx, e)
+	if err != nil {
+		return err
+	}
+
+	state, err := e.Inst.Admin().Export(ctx)
+	if err != nil {
+		return err
+	}
+
+	now := time.Now()
+
+	if state, err = servetest.ShiftTimes(state, now, now.Add(-time.Minute-time.Second)); err != nil {
+		return err
+	}
+
+	if err := restoreState(ctx, e.Inst, state); err != nil {
+		return err
+	}
+
+	return awaitGaugeSamples(ctx, e, gaugeSamples(before))
+}
+
+// awaitGaugeSamples waits for more than n samples of the row's gauge.
+func awaitGaugeSamples(ctx context.Context, e *servetest.Env, n float64) error {
+	for deadline := time.Now().Add(activeRowWait); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		points, err := visibleGauge(ctx, e)
+		if err != nil {
+			return err
+		}
+
+		if gaugeSamples(points) > n {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("%w: queue %s published no new gauge sample within %v", errMismatch, activeRowQueue, activeRowWait)
+}
+
+func gaugeSamples(points []cwtypes.Datapoint) float64 {
+	n := 0.0
+	for i := range points {
+		n += aws.ToFloat64(points[i].SampleCount)
+	}
+
+	return n
+}
+
+// visibleGauge reads the minutes of ApproximateNumberOfMessagesVisible of the
+// row's queue, oldest first.
+func visibleGauge(ctx context.Context, e *servetest.Env) ([]cwtypes.Datapoint, error) {
+	now := time.Now().UTC()
+
+	out, err := awsCloudWatch(e.Inst).GetMetricStatistics(ctx, &cloudwatch.GetMetricStatisticsInput{
+		Namespace: aws.String("AWS/SQS"), MetricName: aws.String("ApproximateNumberOfMessagesVisible"),
+		Dimensions: []cwtypes.Dimension{{Name: aws.String("QueueName"), Value: aws.String(activeRowQueue)}},
+		StartTime:  aws.Time(now.Add(-time.Hour)), EndTime: aws.Time(now.Add(time.Minute)), Period: aws.Int32(60),
+		Statistics: []cwtypes.Statistic{cwtypes.StatisticMaximum, cwtypes.StatisticSampleCount},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	slices.SortFunc(out.Datapoints, func(a, b cwtypes.Datapoint) int { return a.Timestamp.Compare(*b.Timestamp) })
+
+	return out.Datapoints, nil
+}
+
 const ocmClustersPath = "/api/clusters_mgmt/v1/clusters"
 
 const (
@@ -969,6 +1109,80 @@ func spCheckOtherRegion(ctx context.Context, e *servetest.Env, r servetest.Ref) 
 	if home["plan.savingsPlanArn"] != other["plan.savingsPlanArn"] {
 		return fmt.Errorf("%w: plan ARN %s in eu-west-1, %s in %s", errMismatch,
 			other["plan.savingsPlanArn"], home["plan.savingsPlanArn"], awsRegion)
+	}
+
+	return nil
+}
+
+const (
+	quotaRowService = "vpc"
+	quotaRowCode    = "L-F678F1CE" // VPCs per Region
+)
+
+func requestQuota(ctx context.Context, e *servetest.Env, code string, desired float64) (string, error) {
+	out, err := awsServiceQuotas(e.Inst).RequestServiceQuotaIncrease(ctx, &servicequotas.RequestServiceQuotaIncreaseInput{
+		ServiceCode: aws.String(quotaRowService), QuotaCode: aws.String(code), DesiredValue: aws.Float64(desired),
+	})
+	if err != nil {
+		return "", err
+	}
+
+	return aws.ToString(out.RequestedQuota.Id), nil
+}
+
+func quotaRequestCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	id, err := requestQuota(ctx, e, quotaRowCode, 42)
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"id": id}, nil
+}
+
+// quotaRequestWant is what quotaRequestCreate wrote, as quotaRequestRead
+// reports it.
+func quotaRequestWant() servetest.Observed {
+	return servetest.Observed{
+		"request.DesiredValue": "42",
+		"request.QuotaCode":    `"L-F678F1CE"`,
+		"request.ServiceCode":  `"vpc"`,
+		"request.Status":       `"PENDING"`,
+	}
+}
+
+func quotaRequestRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	out, err := awsServiceQuotas(e.Inst).ListRequestedServiceQuotaChangeHistory(ctx,
+		&servicequotas.ListRequestedServiceQuotaChangeHistoryInput{ServiceCode: aws.String(quotaRowService)})
+	if err != nil {
+		return nil, err
+	}
+
+	ids := make([]string, 0, len(out.RequestedQuotas))
+
+	for i := range out.RequestedQuotas {
+		q := out.RequestedQuotas[i]
+		if aws.ToString(q.Id) == r["id"] && aws.ToString(q.QuotaCode) == quotaRowCode {
+			obs := servetest.Observed{}
+
+			return obs, observe(obs, "request", q)
+		}
+
+		ids = append(ids, aws.ToString(q.Id))
+	}
+
+	return nil, fmt.Errorf("%w: quota request %s: RequestedQuotas %v", servetest.ErrNotFound, r["id"], ids)
+}
+
+// quotaRequestCheck asks for another increase after the round trip: it must
+// not reuse the id of a request made before it.
+func quotaRequestCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	id, err := requestQuota(ctx, e, "L-407747CB", 300)
+	if err != nil {
+		return err
+	}
+
+	if id == r["id"] {
+		return fmt.Errorf("%w: a new quota request got id %s, which an earlier request has", errMismatch, id)
 	}
 
 	return nil
@@ -1383,4 +1597,290 @@ func stsSessionCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) err
 	_, err = stsCallerIdentity(ctx, e, awsRegion, r["id"], r["secret"], "not-the-token")
 
 	return wantAPIError("GetCallerIdentity with a wrong session token", err, http.StatusForbidden, "InvalidClientTokenId")
+}
+
+const (
+	s3UploadBucket = "rt-s3-multipart"
+	s3UploadKey    = "big/object.bin"
+	s3UploadPart   = "the one part sent before the round trip"
+)
+
+// s3MultipartCreate starts a multipart upload and sends one part.
+func s3MultipartCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsS3(e.Inst)
+	b, k := aws.String(s3UploadBucket), aws.String(s3UploadKey)
+
+	if _, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: b}); err != nil {
+		return nil, err
+	}
+
+	up, err := c.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
+		Bucket: b, Key: k, ContentType: aws.String("text/plain"), Tagging: aws.String("env=prod"),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.UploadPart(ctx, &s3.UploadPartInput{
+		Bucket: b, Key: k, UploadId: up.UploadId, PartNumber: aws.Int32(1), Body: strings.NewReader(s3UploadPart),
+	}); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"upload": aws.ToString(up.UploadId)}, nil
+}
+
+// s3MultipartWant is what s3MultipartCreate wrote, as s3MultipartRead reports it.
+func s3MultipartWant() servetest.Observed {
+	return servetest.Observed{
+		"part.1.etag": fmt.Sprintf(`"%x"`, md5.Sum([]byte(s3UploadPart))),
+		"part.1.size": strconv.Itoa(len(s3UploadPart)),
+		"upload.key":  s3UploadKey,
+	}
+}
+
+func s3MultipartRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c := awsS3(e.Inst)
+	b := aws.String(s3UploadBucket)
+
+	parts, err := c.ListParts(ctx, &s3.ListPartsInput{Bucket: b, Key: aws.String(s3UploadKey), UploadId: aws.String(r["upload"])})
+	if err != nil {
+		return nil, notFound(err, "NoSuchUpload")
+	}
+
+	obs := servetest.Observed{}
+
+	for _, p := range parts.Parts {
+		pre := fmt.Sprintf("part.%d.", aws.ToInt32(p.PartNumber))
+		obs[pre+"etag"], obs[pre+"size"] = aws.ToString(p.ETag), strconv.FormatInt(aws.ToInt64(p.Size), 10)
+	}
+
+	ups, err := c.ListMultipartUploads(ctx, &s3.ListMultipartUploadsInput{Bucket: b})
+	if err != nil {
+		return nil, err
+	}
+
+	for _, u := range ups.Uploads {
+		if aws.ToString(u.UploadId) == r["upload"] {
+			obs["upload.key"], obs["upload.initiated"] = aws.ToString(u.Key), fmtTime(u.Initiated)
+		}
+	}
+
+	return obs, nil
+}
+
+// s3MultipartCheck completes the upload and reads the object, which has the
+// content type and tags given when the upload started.
+func s3MultipartCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	c := awsS3(e.Inst)
+	b, k := aws.String(s3UploadBucket), aws.String(s3UploadKey)
+
+	if _, err := c.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{
+		Bucket: b, Key: k, UploadId: aws.String(r["upload"]),
+		MultipartUpload: &s3types.CompletedMultipartUpload{Parts: []s3types.CompletedPart{
+			{PartNumber: aws.Int32(1), ETag: aws.String(s3MultipartWant()["part.1.etag"])},
+		}},
+	}); err != nil {
+		return err
+	}
+
+	out, err := c.GetObject(ctx, &s3.GetObjectInput{Bucket: b, Key: k})
+	if err != nil {
+		return err
+	}
+	defer out.Body.Close()
+
+	body, err := io.ReadAll(out.Body)
+	if err != nil {
+		return err
+	}
+
+	tags, err := c.GetObjectTagging(ctx, &s3.GetObjectTaggingInput{Bucket: b, Key: k})
+	if err != nil {
+		return err
+	}
+
+	got := fmt.Sprintf("%s, type %s", body, aws.ToString(out.ContentType))
+	for _, tg := range tags.TagSet {
+		got += fmt.Sprintf(", tag %s=%s", aws.ToString(tg.Key), aws.ToString(tg.Value))
+	}
+
+	if want := s3UploadPart + ", type text/plain, tag env=prod"; got != want {
+		return fmt.Errorf("%w: object %q, want %q", errMismatch, got, want)
+	}
+
+	return nil
+}
+
+const (
+	ecrUploadRepo  = "rt/layer-upload"
+	ecrUploadFirst = "first half of a layer, "
+	ecrUploadLast  = "second half"
+)
+
+func awsECR(inst *servetest.Instance) *ecr.Client {
+	return ecr.NewFromConfig(awsConfig(inst, awsRegion, fakeAWSKey))
+}
+
+func ecrLayerPart(ctx context.Context, e *servetest.Env, uploadID, part string, first int) error {
+	_, err := awsECR(e.Inst).UploadLayerPart(ctx, &ecr.UploadLayerPartInput{
+		RepositoryName: aws.String(ecrUploadRepo), UploadId: aws.String(uploadID), LayerPartBlob: []byte(part),
+		PartFirstByte: aws.Int64(int64(first)), PartLastByte: aws.Int64(int64(first + len(part) - 1)),
+	})
+
+	return err
+}
+
+// ecrUploadCreate opens a layer upload and sends the first of its two parts.
+func ecrUploadCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsECR(e.Inst)
+
+	if _, err := c.CreateRepository(ctx, &ecr.CreateRepositoryInput{
+		RepositoryName: aws.String(ecrUploadRepo), ImageTagMutability: ecrtypes.ImageTagMutabilityImmutable,
+	}); err != nil {
+		return nil, err
+	}
+
+	up, err := c.InitiateLayerUpload(ctx, &ecr.InitiateLayerUploadInput{RepositoryName: aws.String(ecrUploadRepo)})
+	if err != nil {
+		return nil, err
+	}
+
+	id := aws.ToString(up.UploadId)
+
+	return servetest.Ref{"upload": id}, ecrLayerPart(ctx, e, id, ecrUploadFirst, 0)
+}
+
+// ecrUploadWant is what ecrUploadCreate wrote, as ecrUploadRead reports it.
+func ecrUploadWant() servetest.Observed {
+	return servetest.Observed{"repo.RepositoryName": strconv.Quote(ecrUploadRepo), "repo.ImageTagMutability": `"IMMUTABLE"`}
+}
+
+// ecrUploadRead reads the repository: no ECR operation reads an open upload.
+func ecrUploadRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	out, err := awsECR(e.Inst).DescribeRepositories(ctx, &ecr.DescribeRepositoriesInput{RepositoryNames: []string{ecrUploadRepo}})
+	if err != nil {
+		return nil, notFound(err, "RepositoryNotFoundException")
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "repo", out.Repositories[0])
+}
+
+// ecrUploadCheck sends the last part and completes the upload with the digest
+// of the whole layer.
+func ecrUploadCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	if err := ecrLayerPart(ctx, e, r["upload"], ecrUploadLast, len(ecrUploadFirst)); err != nil {
+		return err
+	}
+
+	c := awsECR(e.Inst)
+	digest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(ecrUploadFirst+ecrUploadLast)))
+
+	if _, err := c.CompleteLayerUpload(ctx, &ecr.CompleteLayerUploadInput{
+		RepositoryName: aws.String(ecrUploadRepo), UploadId: aws.String(r["upload"]), LayerDigests: []string{digest},
+	}); err != nil {
+		return err
+	}
+
+	out, err := c.BatchCheckLayerAvailability(ctx, &ecr.BatchCheckLayerAvailabilityInput{
+		RepositoryName: aws.String(ecrUploadRepo), LayerDigests: []string{digest},
+	})
+	if err != nil {
+		return err
+	}
+
+	if len(out.Layers) != 1 || out.Layers[0].LayerAvailability != ecrtypes.LayerAvailabilityAvailable {
+		return fmt.Errorf("%w: layers %+v, want %s available", errMismatch, out.Layers, digest)
+	}
+
+	return nil
+}
+
+func awsKMS(inst *servetest.Instance) *kms.Client {
+	return kms.NewFromConfig(awsConfig(inst, awsRegion, fakeAWSKey))
+}
+
+// kmsImportCreate gets import parameters for an EXTERNAL key and wraps 32
+// bytes of key material with them.
+func kmsImportCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsKMS(e.Inst)
+
+	key, err := c.CreateKey(ctx, &kms.CreateKeyInput{Origin: kmstypes.OriginTypeExternal, Description: aws.String("rt import")})
+	if err != nil {
+		return nil, err
+	}
+
+	params, err := c.GetParametersForImport(ctx, &kms.GetParametersForImportInput{
+		KeyId: key.KeyMetadata.KeyId, WrappingAlgorithm: kmstypes.AlgorithmSpecRsaesOaepSha256,
+		WrappingKeySpec: kmstypes.WrappingKeySpecRsa2048,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	pub, err := x509.ParsePKIXPublicKey(params.PublicKey)
+	if err != nil {
+		return nil, err
+	}
+
+	rsaPub, ok := pub.(*rsa.PublicKey)
+	if !ok {
+		return nil, fmt.Errorf("%w: wrapping key is a %T, want RSA", errUnexpected, pub)
+	}
+
+	wrapped, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, rsaPub, bytes.Repeat([]byte("k"), 32), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{
+		"key": aws.ToString(key.KeyMetadata.KeyId), "token": base64.StdEncoding.EncodeToString(params.ImportToken),
+		"wrapped": base64.StdEncoding.EncodeToString(wrapped),
+	}, nil
+}
+
+// kmsImportWant is what kmsImportCreate wrote, as kmsImportRead reports it.
+func kmsImportWant() servetest.Observed {
+	return servetest.Observed{
+		"key.Description": `"rt import"`, "key.KeyState": `"PendingImport"`, "key.Origin": `"EXTERNAL"`,
+	}
+}
+
+func kmsImportRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	out, err := awsKMS(e.Inst).DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(r["key"])})
+	if err != nil {
+		return nil, notFound(err, "NotFoundException")
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "key", out.KeyMetadata)
+}
+
+// kmsImportCheck imports the wrapped material with the token and uses the key.
+func kmsImportCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	c := awsKMS(e.Inst)
+
+	token, err := base64.StdEncoding.DecodeString(r["token"])
+	if err != nil {
+		return err
+	}
+
+	wrapped, err := base64.StdEncoding.DecodeString(r["wrapped"])
+	if err != nil {
+		return err
+	}
+
+	if _, err := c.ImportKeyMaterial(ctx, &kms.ImportKeyMaterialInput{
+		KeyId: aws.String(r["key"]), ImportToken: token, EncryptedKeyMaterial: wrapped,
+		ExpirationModel: kmstypes.ExpirationModelTypeKeyMaterialDoesNotExpire,
+	}); err != nil {
+		return err
+	}
+
+	_, err = c.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(r["key"]), Plaintext: []byte("imported")})
+
+	return err
 }
