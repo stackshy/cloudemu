@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"sort"
@@ -42,7 +43,10 @@ func templateScopeLabel(region, name string) string {
 }
 
 // CreateInstanceTemplateGCP stores a template, rejecting a duplicate name.
-func (m *Mock) CreateInstanceTemplateGCP(t InstanceTemplate) error {
+//
+//cloudemu:operation compute
+//nolint:gocritic // hugeParam: value struct is the natural record shape here.
+func (m *Mock) CreateInstanceTemplateGCP(_ context.Context, t InstanceTemplate) error {
 	if t.Name == "" {
 		return cerrors.New(cerrors.InvalidArgument, "instance template name is required")
 	}
@@ -120,7 +124,9 @@ func (m *Mock) AllInstanceTemplatesGCP(project string) []InstanceTemplate {
 
 // DeleteInstanceTemplateGCP removes a template. A template a managed instance
 // group still uses cannot be deleted, as in GCP.
-func (m *Mock) DeleteInstanceTemplateGCP(project, region, name string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) DeleteInstanceTemplateGCP(_ context.Context, project, region, name string) error {
 	m.templateUse.Lock()
 	defer m.templateUse.Unlock()
 

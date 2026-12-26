@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -34,9 +35,12 @@ func (a *API) AddGCPSecurityPolicyRule(ctx context.Context, scope string, policy
 		return a.Mock.AddGCPSecurityPolicyRule(ctx, scope, policy, rule)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "AddGCPSecurityPolicyRule", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "AddGCPSecurityPolicyRule", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"scope": scope, "policy": policy, "rule": rule} },
-		func(ctx context.Context) error { return a.Mock.AddGCPSecurityPolicyRule(ctx, scope, policy, rule) })
+		func(ctx context.Context) error { return a.Mock.AddGCPSecurityPolicyRule(ctx, scope, policy, rule) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.addGCPSecurityPolicyRuleOperation(ctx, scope, policy, rule)
+		})
 }
 
 func (a *API) AttachGCPNetworkEndpoints(ctx context.Context, scope string, group string, endpoints []map[string]any) error {
@@ -47,9 +51,12 @@ func (a *API) AttachGCPNetworkEndpoints(ctx context.Context, scope string, group
 		return a.Mock.AttachGCPNetworkEndpoints(ctx, scope, group, endpoints)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "AttachGCPNetworkEndpoints", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "AttachGCPNetworkEndpoints", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"scope": scope, "group": group, "endpoints": endpoints} },
-		func(ctx context.Context) error { return a.Mock.AttachGCPNetworkEndpoints(ctx, scope, group, endpoints) })
+		func(ctx context.Context) error { return a.Mock.AttachGCPNetworkEndpoints(ctx, scope, group, endpoints) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.attachGCPNetworkEndpointsOperation(ctx, scope, group, endpoints)
+		})
 }
 
 func (a *API) ConnectGCPServiceAttachment(ctx context.Context, region string, name string, ep driver.GCPPSCEndpoint) (string, error) {
@@ -88,9 +95,12 @@ func (a *API) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dri
 		return a.Mock.CreateLoadBalancer(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CreateLoadBalancer", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CreateLoadBalancer", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.LBInfo, error) { return a.Mock.CreateLoadBalancer(ctx, cfg) })
+		func(ctx context.Context) (*driver.LBInfo, error) { return a.Mock.CreateLoadBalancer(ctx, cfg) },
+		func(ctx context.Context, out *driver.LBInfo) (opdriver.Start, bool) {
+			return a.Mock.createLoadBalancerOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) CreateRule(ctx context.Context, cfg driver.RuleConfig) (*driver.RuleInfo, error) {
@@ -114,9 +124,12 @@ func (a *API) CreateTargetGroup(ctx context.Context, cfg driver.TargetGroupConfi
 		return a.Mock.CreateTargetGroup(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CreateTargetGroup", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CreateTargetGroup", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.TargetGroupInfo, error) { return a.Mock.CreateTargetGroup(ctx, cfg) })
+		func(ctx context.Context) (*driver.TargetGroupInfo, error) { return a.Mock.CreateTargetGroup(ctx, cfg) },
+		func(ctx context.Context, out *driver.TargetGroupInfo) (opdriver.Start, bool) {
+			return a.Mock.createTargetGroupOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) DeleteGCPBackendBucket(ctx context.Context, name string) error {
@@ -127,9 +140,12 @@ func (a *API) DeleteGCPBackendBucket(ctx context.Context, name string) error {
 		return a.Mock.DeleteGCPBackendBucket(ctx, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "DeleteGCPBackendBucket", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "DeleteGCPBackendBucket", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"name": name} },
-		func(ctx context.Context) error { return a.Mock.DeleteGCPBackendBucket(ctx, name) })
+		func(ctx context.Context) error { return a.Mock.DeleteGCPBackendBucket(ctx, name) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteGCPBackendBucketOperation(ctx, name)
+		})
 }
 
 func (a *API) DeleteGCPResource(ctx context.Context, collection string, scope string, name string) error {
@@ -140,9 +156,12 @@ func (a *API) DeleteGCPResource(ctx context.Context, collection string, scope st
 		return a.Mock.DeleteGCPResource(ctx, collection, scope, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "DeleteGCPResource", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "DeleteGCPResource", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"collection": collection, "scope": scope, "name": name} },
-		func(ctx context.Context) error { return a.Mock.DeleteGCPResource(ctx, collection, scope, name) })
+		func(ctx context.Context) error { return a.Mock.DeleteGCPResource(ctx, collection, scope, name) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteGCPResourceOperation(ctx, collection, scope, name)
+		})
 }
 
 func (a *API) DeleteGCPServiceAttachment(ctx context.Context, region string, name string) error {
@@ -153,9 +172,12 @@ func (a *API) DeleteGCPServiceAttachment(ctx context.Context, region string, nam
 		return a.Mock.DeleteGCPServiceAttachment(ctx, region, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "DeleteGCPServiceAttachment", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "DeleteGCPServiceAttachment", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"region": region, "name": name} },
-		func(ctx context.Context) error { return a.Mock.DeleteGCPServiceAttachment(ctx, region, name) })
+		func(ctx context.Context) error { return a.Mock.DeleteGCPServiceAttachment(ctx, region, name) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteGCPServiceAttachmentOperation(ctx, region, name)
+		})
 }
 
 func (a *API) DeleteListener(ctx context.Context, arn string) error {
@@ -179,9 +201,10 @@ func (a *API) DeleteLoadBalancer(ctx context.Context, arn string) error {
 		return a.Mock.DeleteLoadBalancer(ctx, arn)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "DeleteLoadBalancer", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "DeleteLoadBalancer", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"arn": arn} },
-		func(ctx context.Context) error { return a.Mock.DeleteLoadBalancer(ctx, arn) })
+		func(ctx context.Context) error { return a.Mock.DeleteLoadBalancer(ctx, arn) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteLoadBalancerOperation(ctx, arn) })
 }
 
 func (a *API) DeleteRule(ctx context.Context, ruleARN string) error {
@@ -205,9 +228,10 @@ func (a *API) DeleteTargetGroup(ctx context.Context, arn string) error {
 		return a.Mock.DeleteTargetGroup(ctx, arn)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "DeleteTargetGroup", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "DeleteTargetGroup", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"arn": arn} },
-		func(ctx context.Context) error { return a.Mock.DeleteTargetGroup(ctx, arn) })
+		func(ctx context.Context) error { return a.Mock.DeleteTargetGroup(ctx, arn) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteTargetGroupOperation(ctx, arn) })
 }
 
 func (a *API) DeregisterTargets(ctx context.Context, targetGroupARN string, targets []driver.Target) error {
@@ -300,9 +324,12 @@ func (a *API) DetachGCPNetworkEndpoints(ctx context.Context, scope string, group
 		return a.Mock.DetachGCPNetworkEndpoints(ctx, scope, group, endpoints)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "DetachGCPNetworkEndpoints", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "DetachGCPNetworkEndpoints", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"scope": scope, "group": group, "endpoints": endpoints} },
-		func(ctx context.Context) error { return a.Mock.DetachGCPNetworkEndpoints(ctx, scope, group, endpoints) })
+		func(ctx context.Context) error { return a.Mock.DetachGCPNetworkEndpoints(ctx, scope, group, endpoints) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.detachGCPNetworkEndpointsOperation(ctx, scope, group, endpoints)
+		})
 }
 
 func (a *API) DisconnectGCPServiceAttachment(ctx context.Context, region string, name string, pscConnectionID string) error {
@@ -418,9 +445,12 @@ func (a *API) InsertGCPBackendBucket(ctx context.Context, res driver.GCPResource
 		return a.Mock.InsertGCPBackendBucket(ctx, res)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "InsertGCPBackendBucket", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "InsertGCPBackendBucket", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"res": res} },
-		func(ctx context.Context) error { return a.Mock.InsertGCPBackendBucket(ctx, res) })
+		func(ctx context.Context) error { return a.Mock.InsertGCPBackendBucket(ctx, res) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.insertGCPBackendBucketOperation(ctx, res)
+		})
 }
 
 func (a *API) InsertGCPServiceAttachment(ctx context.Context, res driver.GCPResource) error {
@@ -431,9 +461,12 @@ func (a *API) InsertGCPServiceAttachment(ctx context.Context, res driver.GCPReso
 		return a.Mock.InsertGCPServiceAttachment(ctx, res)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "InsertGCPServiceAttachment", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "InsertGCPServiceAttachment", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"res": res} },
-		func(ctx context.Context) error { return a.Mock.InsertGCPServiceAttachment(ctx, res) })
+		func(ctx context.Context) error { return a.Mock.InsertGCPServiceAttachment(ctx, res) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.insertGCPServiceAttachmentOperation(ctx, res)
+		})
 }
 
 func (a *API) ListGCPBackendBuckets(ctx context.Context) ([]driver.GCPResource, error) {
@@ -515,9 +548,12 @@ func (a *API) PatchGCPBackendService(ctx context.Context, name string, mutate fu
 		return a.Mock.PatchGCPBackendService(ctx, name, mutate)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "PatchGCPBackendService", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "PatchGCPBackendService", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"name": name, "mutate": mutate} },
-		func(ctx context.Context) error { return a.Mock.PatchGCPBackendService(ctx, name, mutate) })
+		func(ctx context.Context) error { return a.Mock.PatchGCPBackendService(ctx, name, mutate) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.patchGCPBackendServiceOperation(ctx, name, mutate)
+		})
 }
 
 func (a *API) PatchGCPForwardingRule(ctx context.Context, name string, mutate func(*driver.LBInfo) error) error {
@@ -528,9 +564,12 @@ func (a *API) PatchGCPForwardingRule(ctx context.Context, name string, mutate fu
 		return a.Mock.PatchGCPForwardingRule(ctx, name, mutate)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "PatchGCPForwardingRule", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "PatchGCPForwardingRule", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"name": name, "mutate": mutate} },
-		func(ctx context.Context) error { return a.Mock.PatchGCPForwardingRule(ctx, name, mutate) })
+		func(ctx context.Context) error { return a.Mock.PatchGCPForwardingRule(ctx, name, mutate) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.patchGCPForwardingRuleOperation(ctx, name, mutate)
+		})
 }
 
 func (a *API) PatchGCPSecurityPolicyRule(ctx context.Context, scope string, policy string, priority int, rule map[string]any) error {
@@ -541,12 +580,15 @@ func (a *API) PatchGCPSecurityPolicyRule(ctx context.Context, scope string, poli
 		return a.Mock.PatchGCPSecurityPolicyRule(ctx, scope, policy, priority, rule)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "PatchGCPSecurityPolicyRule", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "PatchGCPSecurityPolicyRule", CanFail: true, OpKind: "compute"},
 		func() map[string]any {
 			return map[string]any{"scope": scope, "policy": policy, "priority": priority, "rule": rule}
 		},
 		func(ctx context.Context) error {
 			return a.Mock.PatchGCPSecurityPolicyRule(ctx, scope, policy, priority, rule)
+		},
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.patchGCPSecurityPolicyRuleOperation(ctx, scope, policy, priority, rule)
 		})
 }
 
@@ -558,9 +600,10 @@ func (a *API) PutGCPResource(ctx context.Context, res driver.GCPResource) error 
 		return a.Mock.PutGCPResource(ctx, res)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "PutGCPResource", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "PutGCPResource", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"res": res} },
-		func(ctx context.Context) error { return a.Mock.PutGCPResource(ctx, res) })
+		func(ctx context.Context) error { return a.Mock.PutGCPResource(ctx, res) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.putGCPResourceOperation(ctx, res) })
 }
 
 func (a *API) PutLBAttributes(ctx context.Context, lbARN string, attrs driver.LBAttributes) error {
@@ -597,10 +640,13 @@ func (a *API) RemoveGCPSecurityPolicyRule(ctx context.Context, scope string, pol
 		return a.Mock.RemoveGCPSecurityPolicyRule(ctx, scope, policy, priority)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "RemoveGCPSecurityPolicyRule", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "RemoveGCPSecurityPolicyRule", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"scope": scope, "policy": policy, "priority": priority} },
 		func(ctx context.Context) error {
 			return a.Mock.RemoveGCPSecurityPolicyRule(ctx, scope, policy, priority)
+		},
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.removeGCPSecurityPolicyRuleOperation(ctx, scope, policy, priority)
 		})
 }
 
@@ -627,9 +673,12 @@ func (a *API) UpdateGCPBackendBucket(ctx context.Context, name string, mutate fu
 		return a.Mock.UpdateGCPBackendBucket(ctx, name, mutate)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "UpdateGCPBackendBucket", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "UpdateGCPBackendBucket", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"name": name, "mutate": mutate} },
-		func(ctx context.Context) error { return a.Mock.UpdateGCPBackendBucket(ctx, name, mutate) })
+		func(ctx context.Context) error { return a.Mock.UpdateGCPBackendBucket(ctx, name, mutate) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.updateGCPBackendBucketOperation(ctx, name, mutate)
+		})
 }
 
 func (a *API) UpdateGCPResource(ctx context.Context, collection string, scope string, name string, mutate func(*driver.GCPResource)) error {
@@ -640,11 +689,14 @@ func (a *API) UpdateGCPResource(ctx context.Context, collection string, scope st
 		return a.Mock.UpdateGCPResource(ctx, collection, scope, name, mutate)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "UpdateGCPResource", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "UpdateGCPResource", CanFail: true, OpKind: "compute"},
 		func() map[string]any {
 			return map[string]any{"collection": collection, "scope": scope, "name": name, "mutate": mutate}
 		},
-		func(ctx context.Context) error { return a.Mock.UpdateGCPResource(ctx, collection, scope, name, mutate) })
+		func(ctx context.Context) error { return a.Mock.UpdateGCPResource(ctx, collection, scope, name, mutate) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.updateGCPResourceOperation(ctx, collection, scope, name, mutate)
+		})
 }
 
 func (a *API) UpdateGCPServiceAttachment(ctx context.Context, region string, name string, mutate func(*driver.GCPResource) error) error {
@@ -655,9 +707,12 @@ func (a *API) UpdateGCPServiceAttachment(ctx context.Context, region string, nam
 		return a.Mock.UpdateGCPServiceAttachment(ctx, region, name, mutate)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "UpdateGCPServiceAttachment", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "UpdateGCPServiceAttachment", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"region": region, "name": name, "mutate": mutate} },
-		func(ctx context.Context) error { return a.Mock.UpdateGCPServiceAttachment(ctx, region, name, mutate) })
+		func(ctx context.Context) error { return a.Mock.UpdateGCPServiceAttachment(ctx, region, name, mutate) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.updateGCPServiceAttachmentOperation(ctx, region, name, mutate)
+		})
 }
 
 func (a *API) ValidateGCPBody(ctx context.Context, collection string, body map[string]any, insert bool) error {

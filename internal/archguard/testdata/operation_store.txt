@@ -38,4 +38,3 @@ server/gcp/firestore/handler.go:var.fieldOpNames	allow	-	names of Firestore quer
 server/gcp/firestore/handler.go:var.unaryOpNames	allow	-	names of Firestore query operators
 server/gcp/lro/handler.go:Registry.ops	debt	C1	WS2-09
 server/oci/workrequest/workrequest.go:Store.requests	debt	C1	WS2-14
-server/wire/gcprest/gcprest.go:OperationRegistry.ops	debt	C1	WS2-12

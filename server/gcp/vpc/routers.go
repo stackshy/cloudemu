@@ -89,16 +89,13 @@ func (h *Handler) insertRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	if err := h.routers.put(rp.Project, rp.ScopeName, req.Name,
+	if err := h.routers.put(r.Context(), rp.Project, rp.ScopeName, req.Name,
 		enrichRouter(body, rp, hostOf(r), req.Name)); err != nil {
 		writeNetError(w, err, false)
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
-		resourceRouters, req.Name, "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -154,16 +151,13 @@ func (h *Handler) patchRouter(w http.ResponseWriter, r *http.Request, rp gcprest
 		return
 	}
 
-	if err := h.routers.put(rp.Project, rp.ScopeName, rp.ResourceName,
+	if err := h.routers.put(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName,
 		enrichRouter(mergeRouterPatch(prior, body), rp, hostOf(r), rp.ResourceName)); err != nil {
 		writeNetError(w, err, false)
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
-		resourceRouters, rp.ResourceName, "patch")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // updateRouter serves routers.update (PUT): the body replaces the stored
@@ -182,16 +176,13 @@ func (h *Handler) updateRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	if err := h.routers.put(rp.Project, rp.ScopeName, rp.ResourceName,
+	if err := h.routers.put(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName,
 		enrichRouter(body, rp, hostOf(r), rp.ResourceName)); err != nil {
 		writeNetError(w, err, false)
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
-		resourceRouters, rp.ResourceName, "update")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // checkRouterNetwork requires the router's network and that it exists.
@@ -217,7 +208,7 @@ func (h *Handler) checkRouterNetwork(w http.ResponseWriter, r *http.Request, bod
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteRouter(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if err := h.routers.delete(rp.Project, rp.ScopeName, rp.ResourceName); err != nil {
+	if err := h.routers.delete(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName); err != nil {
 		if cerrors.IsNotFound(err) {
 			gcprest.WriteError(w, http.StatusNotFound, "notFound",
 				"router "+rp.ResourceName+" not found")
@@ -230,10 +221,7 @@ func (h *Handler) deleteRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
-		resourceRouters, rp.ResourceName, "delete")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // NAT idle-timeout defaults real Compute stamps on every nat block that omits

@@ -263,6 +263,7 @@ func (m *Mock) canonicalTargets(rule map[string]any, project string) error {
 // AddGCPPolicyRule adds a rule at a free priority.
 //
 //nolint:gocritic // the ref is a value key, as in the driver interface
+//cloudemu:operation compute
 func (m *Mock) AddGCPPolicyRule(_ context.Context, ref driver.GCPPolicyRuleRef, body json.RawMessage) error {
 	rule, err := decodeObject(body)
 	if err != nil {
@@ -335,6 +336,7 @@ func (m *Mock) GetGCPPolicyRule(_ context.Context, ref driver.GCPPolicyRuleRef) 
 // PatchGCPPolicyRule merges patch into the rule at ref's priority.
 //
 //nolint:gocritic // the ref is a value key, as in the driver interface
+//cloudemu:operation compute
 func (m *Mock) PatchGCPPolicyRule(_ context.Context, ref driver.GCPPolicyRuleRef, body json.RawMessage) error {
 	patch, err := decodeObject(body)
 	if err != nil {
@@ -378,6 +380,7 @@ func (m *Mock) PatchGCPPolicyRule(_ context.Context, ref driver.GCPPolicyRuleRef
 // RemoveGCPPolicyRule removes a rule other than the predefined ones.
 //
 //nolint:gocritic // the ref is a value key, as in the driver interface
+//cloudemu:operation compute
 func (m *Mock) RemoveGCPPolicyRule(_ context.Context, ref driver.GCPPolicyRuleRef) error {
 	return m.mutatePolicy(ref.Policy, func(obj map[string]any) error {
 		field := ruleField(ref.Mirroring)
@@ -399,6 +402,8 @@ func (m *Mock) RemoveGCPPolicyRule(_ context.Context, ref driver.GCPPolicyRuleRe
 }
 
 // CloneGCPPolicyRules replaces dst's rules with those of src.
+//
+//cloudemu:operation compute
 func (m *Mock) CloneGCPPolicyRules(_ context.Context, dst, src driver.GCPNetKey) error {
 	from, err := m.policyObject(src)
 	if err != nil {
@@ -425,6 +430,8 @@ func findAssociation(assocs []any, name string) int {
 // AddGCPPolicyAssociation attaches a policy to a network, or to an
 // organization or folder for a hierarchical policy. A target takes one policy
 // per scope; replace detaches the one it has.
+//
+//cloudemu:operation compute
 func (m *Mock) AddGCPPolicyAssociation(_ context.Context, key driver.GCPNetKey, body json.RawMessage,
 	replace bool,
 ) error {
@@ -559,6 +566,8 @@ func (m *Mock) GetGCPPolicyAssociation(_ context.Context, key driver.GCPNetKey, 
 }
 
 // RemoveGCPPolicyAssociation detaches one association.
+//
+//cloudemu:operation compute
 func (m *Mock) RemoveGCPPolicyAssociation(_ context.Context, key driver.GCPNetKey, name string) error {
 	return m.mutatePolicy(key, func(obj map[string]any) error {
 		assocs := list(obj, fieldAssociations)
@@ -608,6 +617,8 @@ func (m *Mock) ListGCPPolicyAssociations(ctx context.Context, target string) ([]
 }
 
 // MoveGCPFirewallPolicy moves a hierarchical policy under another parent.
+//
+//cloudemu:operation compute
 func (m *Mock) MoveGCPFirewallPolicy(_ context.Context, key driver.GCPNetKey, parent string) error {
 	if key.Scope != driver.GCPScopeOrganization {
 		return netNotFound(key)
