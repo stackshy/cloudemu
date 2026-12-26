@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	"github.com/stackshy/cloudemu/v2/server/azure/deployments/template"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 )
 
 // validate checks a deployment without creating anything: the request, the
@@ -29,9 +29,9 @@ func (h *Handler) validate(w http.ResponseWriter, r *http.Request, rt *route) {
 	// deployment is not refused for a missing registration.
 	h.registerProviders(h.flatten(r, p, 0))
 
-	params := map[string]armdeployments.Parameter{}
+	params := map[string]driver.Parameter{}
 	for name, prm := range p.session.Parameters() {
-		params[name] = armdeployments.Parameter{Type: prm.Type, Value: prm.Value, Secure: prm.Secure}
+		params[name] = driver.Parameter{Type: prm.Type, Value: prm.Value, Secure: prm.Secure}
 	}
 
 	validated := make([]idBody, 0, len(p.plan))
@@ -56,10 +56,9 @@ func (h *Handler) validate(w http.ResponseWriter, r *http.Request, rt *route) {
 }
 
 // exportTemplate returns the template a deployment was created from.
-func (h *Handler) exportTemplate(w http.ResponseWriter, _ *http.Request, rt *route) {
-	d, ok := h.store.Get(rt.sub, rt.rg, rt.name)
+func (h *Handler) exportTemplate(w http.ResponseWriter, r *http.Request, rt *route) {
+	d, ok := h.stored(w, r, rt)
 	if !ok {
-		notFound(w, rt)
 		return
 	}
 
@@ -77,10 +76,9 @@ func (h *Handler) exportTemplate(w http.ResponseWriter, _ *http.Request, rt *rou
 // cancel refuses to cancel a deployment: deployments here finish inside the
 // PUT, so every stored deployment is already in a terminal state, which real
 // ARM will not cancel.
-func (h *Handler) cancel(w http.ResponseWriter, _ *http.Request, rt *route) {
-	d, ok := h.store.Get(rt.sub, rt.rg, rt.name)
+func (h *Handler) cancel(w http.ResponseWriter, r *http.Request, rt *route) {
+	d, ok := h.stored(w, r, rt)
 	if !ok {
-		notFound(w, rt)
 		return
 	}
 
@@ -90,16 +88,15 @@ func (h *Handler) cancel(w http.ResponseWriter, _ *http.Request, rt *route) {
 
 // operations lists the deployment operations, or returns one by id.
 func (h *Handler) operations(w http.ResponseWriter, r *http.Request, rt *route) {
-	d, ok := h.store.Get(rt.sub, rt.rg, rt.name)
+	d, ok := h.stored(w, r, rt)
 	if !ok {
-		notFound(w, rt)
 		return
 	}
 
 	if rt.id != "" {
 		for i := range d.Operations {
 			if strings.EqualFold(d.Operations[i].OperationID, rt.id) {
-				azurearm.WriteJSON(w, http.StatusOK, renderOperation(&d, &d.Operations[i]))
+				azurearm.WriteJSON(w, http.StatusOK, renderOperation(d, &d.Operations[i]))
 				return
 			}
 		}
@@ -114,7 +111,7 @@ func (h *Handler) operations(w http.ResponseWriter, r *http.Request, rt *route) 
 	out := page[operationBody]{Value: make([]operationBody, 0, len(items)), NextLink: next}
 
 	for i := range items {
-		out.Value = append(out.Value, renderOperation(&d, &items[i]))
+		out.Value = append(out.Value, renderOperation(d, &items[i]))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
@@ -129,15 +126,14 @@ type statusBody struct {
 // operationStatus answers the Azure-AsyncOperation poll. A deployment runs to
 // completion inside its PUT, so the status is always terminal; a delete
 // operation (id "del-...") reports Succeeded whether or not the record is gone.
-func (h *Handler) operationStatus(w http.ResponseWriter, _ *http.Request, rt *route) {
+func (h *Handler) operationStatus(w http.ResponseWriter, r *http.Request, rt *route) {
 	if strings.HasPrefix(rt.id, "del-") {
 		azurearm.WriteJSON(w, http.StatusOK, statusBody{Status: stateSucceeded})
 		return
 	}
 
-	d, ok := h.store.Get(rt.sub, rt.rg, rt.name)
+	d, ok := h.stored(w, r, rt)
 	if !ok {
-		notFound(w, rt)
 		return
 	}
 
