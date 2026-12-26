@@ -7,6 +7,8 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -34,11 +36,23 @@ type OperationsHandler struct {
 // before the document handler, which claims every /v1/projects/ path.
 func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
 
-// Matches claims the operation paths of a database.
-func (*OperationsHandler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *OperationsHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the operation paths of a database.
+func (*OperationsHandler) claims(r *http.Request) bool {
 	_, ok := operationName(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the operations of a database.
+func (h *OperationsHandler) Routes() []server.Route {
+	return sharedpath.Routes(serviceLabel, h.claims,
+		databasesTemplate+"/{database}/"+segOperations+"/{operation}",
+	)
 }
 
 // operationName is the name of the operation a poll path addresses.

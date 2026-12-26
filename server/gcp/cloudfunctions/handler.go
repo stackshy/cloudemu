@@ -32,6 +32,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -159,11 +160,19 @@ func New(fn sdrv.Serverless, opts ...Option) *Handler {
 	return h
 }
 
-// Matches accepts /v1/projects/{p}/locations/{l}/functions[/...] paths and
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "cloudfunctions"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/locations/{l}/functions[/...] paths and
 // their v2 counterparts; OperationsHandler serves the operation polls. The
 // locations+functions segment guards us from shadowing Firestore's
 // /v1/projects/{p}/databases/... URLs.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	path := canonicalPath(r.URL.Path)
 
 	if strings.HasPrefix(path, v2PathPrefix) {
@@ -206,6 +215,18 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return typePart == functionsSeg
+}
+
+// Routes declares the functions and runtimes on every API version and,
+// shared, the collection verbs and the locations.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.Routes(serviceLabel, h.claims,
+		"/{version}/projects/{project}/locations/{location}/"+functionsSeg+"/**",
+		"/{version}/projects/{project}/locations/{location}/"+runtimesSeg,
+	),
+		sharedpath.CollectionVerbs().Choose(serviceLabel, h.claims),
+		sharedpath.Locations().Choose(serviceLabel, h.claims),
+	)
 }
 
 // canonicalPath maps the preview API versions onto the version whose resource

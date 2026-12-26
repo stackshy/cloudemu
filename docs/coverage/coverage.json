@@ -5064,7 +5064,14 @@
         "doc": "GetOperation resolves a (done) long-running operation by name, for a"
       },
       {
+        "name": "HasEndpoints"
+      },
+      {
         "name": "ListEndpoints"
+      },
+      {
+        "name": "OwnsEndpoint",
+        "doc": "OwnsEndpoint reports whether the named endpoint exists and HasEndpoints"
       },
       {
         "name": "PatchEndpoint"
@@ -5161,6 +5168,13 @@
       {
         "name": "ListTasks",
         "doc": "ListTasks returns the tasks of the named execution."
+      },
+      {
+        "name": "OwnsJob",
+        "doc": "OwnsJob and OwnsService report whether the project and location hold the"
+      },
+      {
+        "name": "OwnsService"
       },
       {
         "name": "RegisterHandler",
@@ -8304,7 +8318,14 @@
         "name": "GetRepository"
       },
       {
+        "name": "HasRepositories"
+      },
+      {
         "name": "ListRepositories"
+      },
+      {
+        "name": "OwnsRepository",
+        "doc": "OwnsRepository reports whether the named repository exists and"
       },
       {
         "name": "PatchRepository"
@@ -9916,6 +9937,12 @@
         "name": "GetOperation"
       },
       {
+        "name": "HasClusterNamed"
+      },
+      {
+        "name": "HasClusters"
+      },
+      {
         "name": "HasOperation"
       },
       {
@@ -9926,6 +9953,9 @@
       },
       {
         "name": "ListOperations"
+      },
+      {
+        "name": "OwnsCluster"
       },
       {
         "name": "RollbackNodePool"
@@ -14164,10 +14194,17 @@
         "name": "GetTopic"
       },
       {
+        "name": "HasClusters"
+      },
+      {
         "name": "ListClusters"
       },
       {
         "name": "ListTopics"
+      },
+      {
+        "name": "OwnsCluster",
+        "doc": "OwnsCluster reports whether the named cluster exists and HasClusters whether"
       },
       {
         "name": "UpdateCluster",
@@ -14772,6 +14809,10 @@
       },
       {
         "name": "ListServices"
+      },
+      {
+        "name": "OwnsService",
+        "doc": "OwnsService reports whether the named service exists. The server routes the"
       },
       {
         "name": "PatchService"
@@ -17884,6 +17925,13 @@
             "name": "FailoverInstance"
           },
           {
+            "name": "HasClusters"
+          },
+          {
+            "name": "OwnsCluster",
+            "doc": "OwnsCluster reports whether the named cluster exists and HasClusters whether"
+          },
+          {
             "name": "PromoteCluster"
           },
           {
@@ -20913,6 +20961,12 @@
         "doc": "GetRepository returns a repository by identity."
       },
       {
+        "name": "HasInstances"
+      },
+      {
+        "name": "HasRepositories"
+      },
+      {
         "name": "ListBranchRules",
         "doc": "ListBranchRules returns the branch rules of one repository."
       },
@@ -20923,6 +20977,13 @@
       {
         "name": "ListRepositories",
         "doc": "ListRepositories returns every repository in a project+location."
+      },
+      {
+        "name": "OwnsInstance",
+        "doc": "The Owns methods report whether the named resource exists and the Has"
+      },
+      {
+        "name": "OwnsRepository"
       },
       {
         "name": "PatchBranchRule",
@@ -21814,6 +21875,9 @@
         "doc": "GetOperation resolves a (done) long-running operation by name."
       },
       {
+        "name": "HasInstances"
+      },
+      {
         "name": "ListBackups",
         "doc": "ListBackups returns every backup under an instance (parent)."
       },
@@ -21836,6 +21900,10 @@
       {
         "name": "ListOperations",
         "doc": "ListOperations returns every operation on the resource named parent or"
+      },
+      {
+        "name": "OwnsInstance",
+        "doc": "OwnsInstance reports whether the instance with the full resource name exists"
       },
       {
         "name": "RestoreDatabase",

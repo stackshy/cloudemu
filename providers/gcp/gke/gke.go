@@ -1639,17 +1639,6 @@ func (m *Mock) GetOperation(_ context.Context, _, name string) (*Operation, erro
 	return &out, nil
 }
 
-// HasOperation reports whether an operation with the given name was recorded by
-// this GKE mock. The handler uses it to claim only its own operation polls,
-// letting foreign location operations (artifactregistry, eventarc, …) fall
-// through to the shared LRO handler.
-func (m *Mock) HasOperation(name string) bool {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	return m.operations.Has(name)
-}
-
 // ListOperations returns all operations in a location ("-" for all).
 func (m *Mock) ListOperations(_ context.Context, location string) ([]Operation, error) {
 	m.mu.RLock()

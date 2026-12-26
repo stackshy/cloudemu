@@ -27,6 +27,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/dataform/driver"
 )
@@ -98,16 +100,28 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 }
 
-// Matches claims the Dataform repositories hierarchy. The repositories
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the Dataform repositories hierarchy. The repositories
 // resource-segment guard keeps it disjoint from every other /v1beta1/projects/
 // handler.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return !rt.v1 || h.matchesV1(r, &rt)
+}
+
+// Routes declares the repositories, shared with other services on v1.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		sharedpath.Shared(repositoriesSeg).Choose(sharedpath.Dataform, h.claims),
+	}
 }
 
 // ServeHTTP routes on whether the path addresses a collection or an item, then

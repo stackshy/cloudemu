@@ -38,6 +38,8 @@ import (
 
 	billingprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudbilling"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -182,13 +184,29 @@ func parseServicesRoute(parts []string) (route, bool) {
 	}
 }
 
-// Matches claims the Cloud Billing / Budget paths. The /v1/projects/{p}/
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the Cloud Billing / Budget paths. The /v1/projects/{p}/
 // billingInfo shape overlaps the /v1/projects/ family (Firestore, IAM, …), so
 // this handler must register before them; its billingInfo-suffix guard keeps it
 // disjoint from their paths.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 	return ok
+}
+
+// Routes declares the billing accounts with their budgets, the billing
+// info of a project and the service catalog.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.Routes("cloudbilling", h.claims,
+		pathPrefix+billingAccountsSeg+"/**",
+		pathPrefix+"projects/{project}/"+billingInfoSeg,
+		pathPrefix+servicesSeg,
+		pathPrefix+servicesSeg+"/{service}/"+skusSeg,
+	)
 }
 
 // ServeHTTP dispatches on the parsed route.

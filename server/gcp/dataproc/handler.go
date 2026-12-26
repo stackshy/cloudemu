@@ -34,6 +34,8 @@ import (
 	dp "google.golang.org/api/dataproc/v1"
 	"google.golang.org/api/googleapi"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataproc/driver"
 )
@@ -74,12 +76,17 @@ func trimParts(urlPath string) []string {
 	return strings.Split(strings.TrimPrefix(urlPath, pathPrefix), "/")
 }
 
-// Matches claims only /v1/projects/{p}/regions/{r}/{clusters|operations}[/…]
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts only /v1/projects/{p}/regions/{r}/{clusters|operations}[/…]
 // paths. The 4th-segment narrowing keeps every other /v1/projects/ handler
 // (Firestore, Cloud SQL, Spanner, …) and any other region-scoped resource
 // untouched, and the /compute/v1/ Compute handler is on a different prefix
 // entirely.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
 		return false
 	}
@@ -95,6 +102,14 @@ func (*Handler) Matches(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+// Routes declares the clusters and operations of a region.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.Routes("dataproc", h.claims,
+		pathPrefix+"{project}/"+segRegions+"/{region}/"+segClusters+"/**",
+		pathPrefix+"{project}/"+segRegions+"/{region}/"+segOperations+"/**",
+	)
 }
 
 // ServeHTTP routes a matched Dataproc request.

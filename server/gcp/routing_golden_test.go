@@ -13,7 +13,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
-	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 )
 
 var updateRoutingGolden = flag.Bool("update", false, "rewrite testdata/routing_golden.txt rows without an expected-after value")
@@ -91,10 +90,44 @@ func TestRoutingGolden(t *testing.T) {
 			t.Fatalf("%s: unknown scenario %q", row.Name(), row.Section)
 		}
 
-		req, _ := sharedpath.Rewrite(nil, row.Request())
-
-		return fmt.Sprintf("%T", srv.Match(req))
+		return fmt.Sprintf("%T", srv.Match(gcpserver.NormalizeAlias(row.Request())))
 	})
 
 	servetest.CheckRoutingCoverage(t, rows, gcpserver.Handlers(goldenDrivers()))
+}
+
+// TestDeclaredRoutesMatchGolden resolves every golden row with a router built
+// from the routes the GCP handlers declare, on an empty set of drivers and on
+// a seeded one. It must pick the golden winner, or the row's expected-after
+// route.
+func TestDeclaredRoutesMatchGolden(t *testing.T) {
+	routers := map[string]*server.Router{}
+
+	for _, section := range []string{"empty", "seeded"} {
+		d := goldenDrivers()
+		if section == "seeded" {
+			goldenSeed(t, gcpserver.New(d))
+		}
+
+		rt, err := server.NewRouter(gcpserver.Handlers(d), gcpserver.NormalizeAlias)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		routers[section] = rt
+	}
+
+	rows, err := servetest.ReadRoutingGolden("testdata/routing_golden.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range rows {
+		row := &rows[i]
+
+		_, _, h := routers[row.Section].Resolve(row.Request())
+		if got := fmt.Sprintf("%T", h); got != row.DeclaredWinner() {
+			t.Errorf("%s: declared winner %s, want %s", row.Name(), got, row.DeclaredWinner())
+		}
+	}
 }

@@ -40,6 +40,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dcdriver "github.com/stackshy/cloudemu/v2/services/datacatalog/driver"
 )
@@ -208,13 +210,23 @@ func parseTagTemplateTree(rt *route, rest []string) bool {
 	return len(rest) == 0 // field item, else trailing junk
 }
 
-// Matches claims the Data Catalog entryGroups/tagTemplates hierarchies. The
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the Data Catalog entryGroups/tagTemplates hierarchies. The
 // resource-segment guard keeps it disjoint from every other /v1/projects/
 // handler.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the entry groups and tag templates.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.LocationRoutes("datacatalog", h.claims, entryGroupsSeg, tagTemplatesSeg)
 }
 
 // rpcSet bundles the collection/item handlers for one resource level so a single

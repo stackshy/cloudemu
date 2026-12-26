@@ -29,6 +29,8 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
@@ -143,9 +145,27 @@ func New(db dbdriver.Database, opts ...Option) *Handler {
 	return h
 }
 
-// Matches returns true for /v1/projects/.../databases/.../documents paths.
-func (*Handler) Matches(r *http.Request) bool {
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "firestore"
+
+// databasesTemplate is the path template of a project's databases.
+const databasesTemplate = "/v1/projects/{project}/" + segDatabases
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for /v1/projects/.../databases/.../documents paths.
+func (*Handler) claims(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, "/v1/projects/")
+}
+
+// Routes declares the data plane, which lives below a database.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.Routes(serviceLabel, h.claims,
+		databasesTemplate+"/**",
+	)
 }
 
 // ServeHTTP routes the request based on URL path shape.

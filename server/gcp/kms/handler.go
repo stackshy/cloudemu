@@ -50,6 +50,8 @@ import (
 	"strings"
 
 	kmsprov "github.com/stackshy/cloudemu/v2/providers/gcp/kms"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -213,15 +215,35 @@ func fillRoute(rt *route, rest []string) bool {
 	return true
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/keyRings[...] paths. Its
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "cloudkms"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/locations/{l}/keyRings[...] paths. Its
 // keyRings resource-type guard is disjoint from every other /v1/projects/
 // handler (memorystore's instances, GKE's clusters, cloudfunctions' functions,
 // eventarc's triggers, scheduler's jobs, vertexai, artifactregistry's
 // repositories), so registration order among them is unconstrained, but it
 // must precede Firestore's permissive /v1/projects/ prefix.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	return ok && rt.project != "" && rt.location != ""
+}
+
+// Routes declares the key rings, also under the doubled version the Terraform
+// provider sends, and the verbs on a location.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.Routes(serviceLabel, h.claims,
+		pathPrefix+"{project}/locations/{location}/"+keyRingsSeg+"/**",
+		"/v1"+pathPrefix+"{project}/locations/{location}/"+keyRingsSeg+"/**",
+		"/v1"+pathPrefix+"{project}/locations/{location}",
+	),
+		sharedpath.Locations().Choose(serviceLabel, h.claims),
+	)
 }
 
 // ServeHTTP routes on the parsed endpoint kind.

@@ -34,6 +34,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	rm "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -132,16 +134,39 @@ func parseTail(version, coll, tail string) (route, bool) {
 	return rt, rt.id != ""
 }
 
-// Matches claims the project lifecycle, project number lookups, the operation
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "cloudresourcemanager"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the project lifecycle, project number lookups, the operation
 // names this handler mints, and the IAM verbs on a single project or
 // organization segment. The no-'/' guard keeps it disjoint from the iam
 // handler (serviceAccounts, roles, organization roles), Monitoring, Firestore
 // and every other /v1/projects/ handler, but it must register ahead of the
 // handlers that claim /v1/operations/ by prefix and ahead of Firestore.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parse(r.URL.Path)
 
 	return ok && rt.served(r.Method)
+}
+
+// Routes declares the projects, the policy verbs of an organization and the
+// operations.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.Routes(serviceLabel, h.claims,
+		v1Projects,
+		v1Projects+"/{project}",
+		v3Projects,
+		v3Projects+":"+searchVerb,
+		v3Projects+"/{project}",
+		orgsPrefix+"{organization}",
+	),
+		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
+	)
 }
 
 // served reports whether this handler serves method on the route.

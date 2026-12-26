@@ -39,7 +39,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/accesscontextmanager/driver"
 )
@@ -188,10 +190,18 @@ func isChildColl(seg string) bool {
 	return seg == accessLevelsColl || seg == servicePerimetersColl
 }
 
-// Matches claims /v1/accessPolicies[/…] paths (always this handler's) and a
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "accesscontextmanager"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/accessPolicies[/…] paths (always this handler's) and a
 // root /v1/operations/{id} path only when this backend minted that operation,
 // so Cloud Functions gen1's root operations fall through to it.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
@@ -202,6 +212,15 @@ func (h *Handler) Matches(r *http.Request) bool {
 	}
 
 	return true
+}
+
+// Routes declares the access policies and, shared, the operations this service started.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.Routes(serviceLabel, h.claims,
+		"/v1/"+accessPoliciesSeg+"/**",
+	),
+		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
+	)
 }
 
 // ServeHTTP routes on the parsed path and method.

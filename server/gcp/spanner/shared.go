@@ -35,9 +35,7 @@ func (h *Handler) matchesSharedList(r *http.Request, project string) bool {
 		return false
 	}
 
-	all, err := h.db.ListInstances(r.Context(), project)
-
-	return err == nil && len(all) > 0
+	return h.db.HasInstances(project)
 }
 
 // spannerOnlySub reports whether the path below instances/{i} exists only on

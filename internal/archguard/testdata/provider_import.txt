@@ -195,7 +195,6 @@ server/gcp/gke/handler.go:import providers/gcp/gke	debt	H1	WS4-02c
 server/gcp/gke/instancegroupmanager.go:import providers/gcp/compute	debt	H1	DEF-driver-partial-ops
 server/gcp/gke/instancegroupmanager.go:import providers/gcp/gke	debt	H1	WS4-02c
 server/gcp/gke/operations.go:import providers/gcp/gke	debt	H1	WS4-02c
-server/gcp/gke/shared.go:import providers/gcp/gke	debt	H1	WS4-02c
 server/gcp/gke/types.go:import providers/gcp/gke	debt	H1	WS4-02c
 server/gcp/gke/update_fields.go:import providers/gcp/gke	debt	H1	WS4-02c
 server/gcp/gke_token.go:import providers/kubernetes	debt	H1	WS4-02c

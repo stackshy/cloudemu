@@ -24,6 +24,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -57,8 +59,13 @@ const (
 	partsNested   = 4 // /v1/projects/{p}/{type}/{name}/{subtype}
 )
 
-// Matches accepts /v1/projects/{p}/{topics|subscriptions|snapshots}[...].
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/{topics|subscriptions|snapshots}[...].
+func (*Handler) claims(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
 		return false
 	}
@@ -71,6 +78,12 @@ func (*Handler) Matches(r *http.Request) bool {
 	t, _ := splitColon(parts[1])
 
 	return t == resTopics || t == resSubscriptions || t == resSnapshots || t == resSchemas
+}
+
+// Routes declares the topics, subscriptions, snapshots and schemas.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.ProjectRoutes("pubsub", h.claims, resTopics, resSubscriptions, resSnapshots, resSchemas,
+		resSchemas+":"+verbValidate, resSchemas+":validateMessage")
 }
 
 // ServeHTTP routes by URL shape.

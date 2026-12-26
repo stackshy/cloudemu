@@ -38,6 +38,8 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -150,8 +152,13 @@ func New(n netdriver.Networking, compute instanceLister) *Handler {
 // shared with the other GCP handlers.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
-// Matches returns true for the compute networking URLs.
+// Matches reports whether the handler serves r.
 func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for the compute networking URLs.
+func (h *Handler) claims(r *http.Request) bool {
 	if h.netRes != nil && isOrgPath(r.URL.Path) {
 		return true
 	}
@@ -176,6 +183,26 @@ func (h *Handler) Matches(r *http.Request) bool {
 	}
 
 	return h.netRes != nil && isNetCollection(rp.ResourceType)
+}
+
+// Routes declares the networking resource types and the firewall policies of an
+// organization.
+func (h *Handler) Routes() []server.Route {
+	own := []string{
+		resourceNetworks, resourceSubnetworks, resourceFirewalls, resourceRouters, resourceAddresses, resourceRoutes,
+	}
+	collections := netCollections()
+
+	types := make([]string, 0, len(own)+len(collections))
+	types = append(types, own...)
+
+	for _, k := range collections {
+		types = append(types, k[0])
+	}
+
+	return append(sharedpath.ComputeRoutes(h.claims, types...), server.Route{
+		Service: sharedpath.Compute, Match: server.Match{PathPrefix: orgPrefix}, Owns: h.claims,
+	})
 }
 
 // ServeHTTP routes the request based on resource type and method.

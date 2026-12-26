@@ -57,6 +57,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 )
 
@@ -92,10 +93,9 @@ const (
 )
 
 // Backend is the GKE provider surface the handler calls. The provider's
-// *gke.API satisfies it, so every call runs the interceptor chain.
+// *gke.API satisfies it, so every call but the
+// route probes runs the interceptor chain.
 type Backend interface {
-	ClusterLister
-
 	CreateCluster(ctx context.Context, input *gke.CreateClusterInput) (*gke.Cluster, *gke.Operation, error)
 	GetCluster(ctx context.Context, location, name string) (*gke.Cluster, error)
 	UpdateCluster(ctx context.Context, location, name string, req *gke.UpdateClusterInput) (*gke.Operation, error)
@@ -132,7 +132,13 @@ type Backend interface {
 	GetOperation(ctx context.Context, location, name string) (*gke.Operation, error)
 	ListOperations(ctx context.Context, location string) ([]gke.Operation, error)
 	CancelOperation(ctx context.Context, location, name string) error
+	ListClusters(ctx context.Context, location string) ([]gke.Cluster, error)
+
+	// Route probes: they pick the service that answers a shared path.
 	HasOperation(name string) bool
+	HasClusters(location string) bool
+	OwnsCluster(location, name string) bool
+	HasClusterNamed(name string) bool
 }
 
 // Handler serves GKE container-API REST requests against a GKE backend.
@@ -151,7 +157,12 @@ func New(m Backend) *Handler {
 	return &Handler{gke: m}
 }
 
-// Matches accepts /v1/projects/{p}/locations/{l}/{clusters|operations|
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/locations/{l}/{clusters|operations|
 // serverConfig}/... paths. Anything else (functions, instances, databases)
 // belongs to a different handler and falls through.
 //
@@ -160,7 +171,7 @@ func New(m Backend) *Handler {
 // (artifactregistry, eventarc, memorystore, …). This lets the handler register
 // ahead of the LRO poller and return GKE's richer operation shape for its own
 // ops without shadowing everyone else's.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) && !strings.HasPrefix(r.URL.Path, betaPathPrefix) {
 		return false
 	}
@@ -195,6 +206,33 @@ func (h *Handler) Matches(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+// isZonalPath reports whether r has the zonal form of a path GKE serves. No other
+// service shares that form.
+func isZonalPath(r *http.Request) bool {
+	p, ok := parsePath(r.URL.Path)
+
+	return ok && p.legacy
+}
+
+// Routes declares the server config and the zonal paths and, shared, the
+// clusters and operations.
+func (h *Handler) Routes() []server.Route {
+	routes := sharedpath.Routes(sharedpath.Container, h.claims,
+		pathPrefix+"{project}/locations/{location}/"+resourceServerConfig,
+		betaPathPrefix+"{project}/locations/{location}/"+resourceServerConfig,
+	)
+	zonal := sharedpath.Routes(sharedpath.Container, isZonalPath,
+		pathPrefix+"{project}/"+zonesSeg+"/**",
+		betaPathPrefix+"{project}/"+zonesSeg+"/**",
+	)
+
+	return append(append(routes, zonal...),
+		sharedpath.Shared(resourceClusters).Choose(sharedpath.Container, h.claims),
+		sharedpath.CollectionVerbs().Choose(sharedpath.Container, h.claims),
+		sharedpath.LocationOperations().Choose(sharedpath.Container, h.claims),
+	)
 }
 
 // gkePath holds the parsed components of a GKE URL.
