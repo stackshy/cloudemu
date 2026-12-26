@@ -111,11 +111,11 @@ func brokenBodyFiles(t *testing.T) (missing, damaged []byte) {
 	app := newTestApp(t, Config{Providers: []string{"aws"}, Host: "127.0.0.1", Ports: map[string]string{"aws": "0"}})
 
 	ctx := t.Context()
-	if err := app.targets["aws"].Storage.CreateBucket(ctx, "b"); err != nil {
+	if err := app.seedTargets()["aws"].Storage.CreateBucket(ctx, "b"); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := app.targets["aws"].Storage.PutObject(ctx, "b", "k", []byte("bytes"), "text/plain", nil); err != nil {
+	if err := app.seedTargets()["aws"].Storage.PutObject(ctx, "b", "k", []byte("bytes"), "text/plain", nil); err != nil {
 		t.Fatal(err)
 	}
 
