@@ -22023,16 +22023,23 @@
   },
   {
     "service": "servicenetworking",
-    "interface": "provider-native",
+    "interface": "ServiceNetworking",
     "operations": [
       {
-        "name": "CreateConnection"
+        "name": "Connect",
+        "doc": "Connect peers a network with a service, replacing the network's"
       },
       {
-        "name": "DeleteConnection"
+        "name": "DeleteConnection",
+        "doc": "DeleteConnection removes the connection of a network. A network without"
       },
       {
-        "name": "ListConnections"
+        "name": "ListConnections",
+        "doc": "ListConnections returns the connection of a network, or every connection"
+      },
+      {
+        "name": "UpdateConnection",
+        "doc": "UpdateConnection sets the allocated ranges of a connection. It creates"
       }
     ],
     "providers": {

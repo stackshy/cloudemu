@@ -111,9 +111,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	"gcp/oauth": {
 		"Token",
 	},
-	"gcp/servicenetworking": {
-		"CreateConnection", "DeleteConnection", "ListConnections",
-	},
 
 	// OCI: REST work-request envelope.
 	"oci/workrequest": {
