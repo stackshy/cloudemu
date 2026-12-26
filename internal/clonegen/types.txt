@@ -426,6 +426,8 @@ github.com/stackshy/cloudemu/v2/services/privatedns/driver.RecordSet
 github.com/stackshy/cloudemu/v2/services/privatedns/driver.VirtualNetworkLink
 github.com/stackshy/cloudemu/v2/services/relationaldb/driver.Cluster
 github.com/stackshy/cloudemu/v2/services/relationaldb/driver.Instance
+github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver.Index
+github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver.View
 github.com/stackshy/cloudemu/v2/services/route53resolver/driver.*FirewallConfig
 github.com/stackshy/cloudemu/v2/services/route53resolver/driver.*FirewallDomainList
 github.com/stackshy/cloudemu/v2/services/route53resolver/driver.*FirewallRule

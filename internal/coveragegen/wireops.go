@@ -36,11 +36,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	"aws/resourcegroupstaggingapi": {
 		"GetResources", "GetTagKeys", "GetTagValues", "TagResources", "UntagResources",
 	},
-	"aws/resourceexplorer2": {
-		"AssociateDefaultView", "CreateIndex", "CreateView", "DeleteIndex", "DeleteView", "DisassociateDefaultView",
-		"GetDefaultView", "GetIndex", opListTagsForResource, opTagResource, opUntagResource, "UpdateView",
-		"GetView", "ListIndexes", "ListResources", "ListViews", "Search",
-	},
 	"aws/costexplorer": {
 		"GetCostAndUsage", "GetCostForecast", "GetDimensionValues", "GetSavingsPlansCoverage", "GetSavingsPlansUtilization",
 		"GetSavingsPlansUtilizationDetails", "GetTags",
