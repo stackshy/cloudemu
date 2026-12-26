@@ -1,6 +1,6 @@
 set -x
 go generate ./... ; echo "generate exit $?"
-go test -count=1 -run 'TestGuardDriverAPI' ./internal/archguard -update 2>&1 | tail -3
+go test -count=1 -run 'TestGuardDriverMethodsOnlyGrow' ./internal/archguard -update 2>&1 | tail -3
 go test -count=1 -run TestMarkersGolden ./internal/interceptgen -update 2>&1 | tail -3
 go run ./internal/compatgen; echo "compatgen exit $?"
 go vet ./cmd/cloudemu ./persist || exit 1
