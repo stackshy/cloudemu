@@ -225,10 +225,10 @@ GET - /v1/projects/demo/databases/(default)/documents/c -> *firestore.Handler
 GET - /v1/projects/demo/databases -> *firestore.AdminHandler
 GET - /v1/projects/demo -> *resourcemanager.Handler
 GET - /v1/operations/sn-x -> *servicenetworking.Handler
-GET - /v1/operations/x -> *cloudfunctions.Handler
+GET - /v1/operations/x -> *cloudfunctions.OperationsHandler
 GET - /v1/operations/pc.1000000001 -> *resourcemanager.Handler
-GET - /v1/operations/pcx -> *cloudfunctions.Handler
-GET - /v1/operations/operation-1 -> *cloudfunctions.Handler
+GET - /v1/operations/pcx -> *cloudfunctions.OperationsHandler
+GET - /v1/operations/operation-1 -> *cloudfunctions.OperationsHandler
 GET - /v3/operations/cp.1000000001 -> *resourcemanager.Handler
 GET - /v3/operations/nope -> <nil>
 GET - /v1/projects -> *resourcemanager.Handler
@@ -252,6 +252,9 @@ GET - /v1/billingAccounts -> *cloudbilling.Handler
 # Non-/v1 roots.
 [empty]
 GET - /v2/projects/demo/locations/us-central1/services -> *cloudrun.Handler
+GET - /v2/projects/demo/locations/us-central1/operations -> *cloudrun.OperationsHandler
+GET - /v2/projects/demo/locations/us-central1/operations/nope -> *cloudrun.OperationsHandler
+GET - /v2/projects/demo/locations/us-central1/operations/cf2-nope -> *cloudfunctions.OperationsHandler
 GET - /v3/projects/demo -> *resourcemanager.Handler
 GET - /v3/projects/demo/timeSeries -> *monitoring.Handler
 GET - /bigquery/v2/projects/demo/datasets -> *bigquery.Handler

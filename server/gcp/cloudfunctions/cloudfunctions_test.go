@@ -255,7 +255,7 @@ func TestCallInvokesHandler(t *testing.T) {
 // real Cloud Functions answers.
 func TestOperationPoll(t *testing.T) {
 	cloud := cloudemu.NewGCP()
-	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions}))
+	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions, Operations: cloud.Operations}))
 	t.Cleanup(srv.Close)
 
 	createResp, err := http.Post(srv.URL+functionsURL(), "application/json",

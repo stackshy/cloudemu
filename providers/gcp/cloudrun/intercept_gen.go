@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -30,9 +31,12 @@ func (a *API) CancelExecution(ctx context.Context, name string) (*driver.Executi
 		return a.Mock.CancelExecution(ctx, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "CancelExecution", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "CancelExecution", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"name": name} },
-		func(ctx context.Context) (*driver.Execution, error) { return a.Mock.CancelExecution(ctx, name) })
+		func(ctx context.Context) (*driver.Execution, error) { return a.Mock.CancelExecution(ctx, name) },
+		func(ctx context.Context, out *driver.Execution) (opdriver.Start, bool) {
+			return a.Mock.cancelExecutionOperation(ctx, name, out)
+		})
 }
 
 func (a *API) CreateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job, error) {
@@ -40,9 +44,12 @@ func (a *API) CreateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job,
 		return a.Mock.CreateJob(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "CreateJob", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "CreateJob", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.Job, error) { return a.Mock.CreateJob(ctx, cfg) })
+		func(ctx context.Context) (*driver.Job, error) { return a.Mock.CreateJob(ctx, cfg) },
+		func(ctx context.Context, out *driver.Job) (opdriver.Start, bool) {
+			return a.Mock.createJobOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*driver.Service, error) {
@@ -50,9 +57,12 @@ func (a *API) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*dri
 		return a.Mock.CreateService(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "CreateService", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "CreateService", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.Service, error) { return a.Mock.CreateService(ctx, cfg) })
+		func(ctx context.Context) (*driver.Service, error) { return a.Mock.CreateService(ctx, cfg) },
+		func(ctx context.Context, out *driver.Service) (opdriver.Start, bool) {
+			return a.Mock.createServiceOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) DeleteExecution(ctx context.Context, name string) (*driver.Execution, error) {
@@ -60,9 +70,12 @@ func (a *API) DeleteExecution(ctx context.Context, name string) (*driver.Executi
 		return a.Mock.DeleteExecution(ctx, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "DeleteExecution", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "DeleteExecution", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"name": name} },
-		func(ctx context.Context) (*driver.Execution, error) { return a.Mock.DeleteExecution(ctx, name) })
+		func(ctx context.Context) (*driver.Execution, error) { return a.Mock.DeleteExecution(ctx, name) },
+		func(ctx context.Context, out *driver.Execution) (opdriver.Start, bool) {
+			return a.Mock.deleteExecutionOperation(ctx, name, out)
+		})
 }
 
 func (a *API) DeleteJob(ctx context.Context, name string) error {
@@ -80,9 +93,12 @@ func (a *API) DeleteJobWithOptions(ctx context.Context, name string, opts driver
 		return a.Mock.DeleteJobWithOptions(ctx, name, opts)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "DeleteJobWithOptions", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "DeleteJobWithOptions", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"name": name, "opts": opts} },
-		func(ctx context.Context) (*driver.Job, error) { return a.Mock.DeleteJobWithOptions(ctx, name, opts) })
+		func(ctx context.Context) (*driver.Job, error) { return a.Mock.DeleteJobWithOptions(ctx, name, opts) },
+		func(ctx context.Context, out *driver.Job) (opdriver.Start, bool) {
+			return a.Mock.deleteJobWithOptionsOperation(ctx, name, opts, out)
+		})
 }
 
 func (a *API) DeleteRevision(ctx context.Context, name string) error {
@@ -93,6 +109,21 @@ func (a *API) DeleteRevision(ctx context.Context, name string) error {
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "DeleteRevision", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) error { return a.Mock.DeleteRevision(ctx, name) })
+}
+
+func (a *API) DeleteRevisionWithOptions(ctx context.Context, name string, opts driver.DeleteOptions) (*driver.Revision, error) {
+	if a.chain == nil {
+		return a.Mock.DeleteRevisionWithOptions(ctx, name, opts)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "DeleteRevisionWithOptions", CanFail: true, OpKind: "lro"},
+		func() map[string]any { return map[string]any{"name": name, "opts": opts} },
+		func(ctx context.Context) (*driver.Revision, error) {
+			return a.Mock.DeleteRevisionWithOptions(ctx, name, opts)
+		},
+		func(ctx context.Context, out *driver.Revision) (opdriver.Start, bool) {
+			return a.Mock.deleteRevisionWithOptionsOperation(ctx, name, opts, out)
+		})
 }
 
 func (a *API) DeleteService(ctx context.Context, name string) error {
@@ -110,10 +141,13 @@ func (a *API) DeleteServiceWithOptions(ctx context.Context, name string, opts dr
 		return a.Mock.DeleteServiceWithOptions(ctx, name, opts)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "DeleteServiceWithOptions", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "DeleteServiceWithOptions", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"name": name, "opts": opts} },
 		func(ctx context.Context) (*driver.Service, error) {
 			return a.Mock.DeleteServiceWithOptions(ctx, name, opts)
+		},
+		func(ctx context.Context, out *driver.Service) (opdriver.Start, bool) {
+			return a.Mock.deleteServiceWithOptionsOperation(ctx, name, opts, out)
 		})
 }
 
@@ -232,9 +266,12 @@ func (a *API) RunJob(ctx context.Context, name string) (*driver.Execution, error
 		return a.Mock.RunJob(ctx, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "RunJob", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "RunJob", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"name": name} },
-		func(ctx context.Context) (*driver.Execution, error) { return a.Mock.RunJob(ctx, name) })
+		func(ctx context.Context) (*driver.Execution, error) { return a.Mock.RunJob(ctx, name) },
+		func(ctx context.Context, out *driver.Execution) (opdriver.Start, bool) {
+			return a.Mock.runJobOperation(ctx, name, out)
+		})
 }
 
 func (a *API) RunJobWithOptions(ctx context.Context, name string, opts driver.RunOptions) (*driver.Execution, error) {
@@ -242,9 +279,12 @@ func (a *API) RunJobWithOptions(ctx context.Context, name string, opts driver.Ru
 		return a.Mock.RunJobWithOptions(ctx, name, opts)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "RunJobWithOptions", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "RunJobWithOptions", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"name": name, "opts": opts} },
-		func(ctx context.Context) (*driver.Execution, error) { return a.Mock.RunJobWithOptions(ctx, name, opts) })
+		func(ctx context.Context) (*driver.Execution, error) { return a.Mock.RunJobWithOptions(ctx, name, opts) },
+		func(ctx context.Context, out *driver.Execution) (opdriver.Start, bool) {
+			return a.Mock.runJobWithOptionsOperation(ctx, name, opts, out)
+		})
 }
 
 func (a *API) UpdateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job, error) {
@@ -252,9 +292,12 @@ func (a *API) UpdateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job,
 		return a.Mock.UpdateJob(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "UpdateJob", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "UpdateJob", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.Job, error) { return a.Mock.UpdateJob(ctx, cfg) })
+		func(ctx context.Context) (*driver.Job, error) { return a.Mock.UpdateJob(ctx, cfg) },
+		func(ctx context.Context, out *driver.Job) (opdriver.Start, bool) {
+			return a.Mock.updateJobOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) UpdateService(ctx context.Context, cfg driver.ServiceConfig) (*driver.Service, error) {
@@ -262,7 +305,10 @@ func (a *API) UpdateService(ctx context.Context, cfg driver.ServiceConfig) (*dri
 		return a.Mock.UpdateService(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "UpdateService", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "UpdateService", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.Service, error) { return a.Mock.UpdateService(ctx, cfg) })
+		func(ctx context.Context) (*driver.Service, error) { return a.Mock.UpdateService(ctx, cfg) },
+		func(ctx context.Context, out *driver.Service) (opdriver.Start, bool) {
+			return a.Mock.updateServiceOperation(ctx, cfg, out)
+		})
 }

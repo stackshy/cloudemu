@@ -135,23 +135,6 @@ type listExecutionsResponse struct {
 	NextPageToken string              `json:"nextPageToken,omitempty"`
 }
 
-// operation is the google.longrunning.Operation envelope every mutating
-// endpoint returns. Real Cloud Run returns done=false and clients poll; the
-// emulator completes synchronously and returns done=true with the result
-// inlined in response.
-type operation struct {
-	Name     string         `json:"name"`
-	Metadata map[string]any `json:"metadata,omitempty"`
-	Done     bool           `json:"done"`
-	Response map[string]any `json:"response,omitempty"`
-	Error    *opError       `json:"error,omitempty"`
-}
-
-type opError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
 // runRequest is the jobs:run body.
 type runRequest struct {
 	ValidateOnly bool          `json:"validateOnly,omitempty"`
