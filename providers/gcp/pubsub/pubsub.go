@@ -3,7 +3,6 @@ package pubsub
 
 import (
 	"context"
-	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -26,6 +25,9 @@ const (
 	defaultVisibilityTimeout = 30
 	maxReceiveMessages       = 10
 	deduplicationWindow      = 5 * time.Minute
+
+	// subscriptionLabel is the metric label that names the subscription.
+	subscriptionLabel = "subscription_id"
 )
 
 // pubsubMessage represents an internal message stored in a topic/subscription.
@@ -99,40 +101,16 @@ type Mock struct {
 	triggers   map[string]FunctionTrigger // subscriptionURL -> trigger
 	monitoring mondriver.Monitoring
 
-	deliverer deliverer
+	deliveries deliveries
 }
 
-// deliverer is the REST handler, which sends messages to push endpoints and
-// Eventarc triggers. It holds no state of Pub/Sub, only deliveries on their way.
-type deliverer = interface {
-	// DropDeliveries drops the trigger deliveries of a state that was replaced.
-	DropDeliveries()
-	// DeliverAdded delivers messages the provider added to a topic's log to the
-	// topic's push subscriptions, triggers and functions.
-	DeliverAdded(ctx context.Context, project, topic string, added *driver.PubSubTopicLog)
-}
-
-// Close stops the background work of the deliverer, such as Eventarc
-// trigger deliveries, when this state is replaced or shut down.
+// Close stops the deliveries to push endpoints and Eventarc triggers: it
+// cancels the ones in flight and drops the queued ones.
 func (m *Mock) Close() error {
-	m.mu.RLock()
-	c, ok := m.deliverer.(io.Closer)
-	m.mu.RUnlock()
+	err := m.deliveries.pool.Close()
+	m.ReleaseTriggerLeases()
 
-	if !ok {
-		return nil
-	}
-
-	return c.Close()
-}
-
-// SetDeliverer sets what delivers the messages the provider adds to a topic,
-// such as dead letters.
-func (m *Mock) SetDeliverer(d deliverer) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	m.deliverer = d
+	return err
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -170,12 +148,13 @@ func metricUnit(name string) string {
 // New creates a new Pub/Sub mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		queues:   memstore.New[*queueData](),
-		logs:     topicLogs{logs: make(map[string]*topicLog)},
-		subs:     subscriptions{byKey: make(map[string]*subscriptionState), snapshots: make(map[string]*snapshotState)},
-		schemas:  memstore.New[*schemaState](),
-		opts:     opts,
-		triggers: make(map[string]FunctionTrigger),
+		queues:     memstore.New[*queueData](),
+		logs:       topicLogs{logs: make(map[string]*topicLog)},
+		subs:       subscriptions{byKey: make(map[string]*subscriptionState), snapshots: make(map[string]*snapshotState)},
+		schemas:    memstore.New[*schemaState](),
+		opts:       opts,
+		triggers:   make(map[string]FunctionTrigger),
+		deliveries: newDeliveries(opts),
 	}
 }
 
@@ -496,7 +475,7 @@ func (m *Mock) receive(ctx context.Context, url string, maxMessages, visibilityT
 
 	m.moveToDLQ(qd, toDLQ)
 
-	dims := map[string]string{"subscription_id": qd.info.Name}
+	dims := map[string]string{subscriptionLabel: qd.info.Name}
 	m.emitMetric(ctx, "subscription/pull_message_operation_count", 1, dims)
 	m.emitMetric(ctx, "subscription/delivered_message_count", float64(len(results)), dims)
 
@@ -608,7 +587,7 @@ func (m *Mock) DeleteMessage(ctx context.Context, queueURL, receiptHandle string
 		return err
 	}
 
-	m.emitMetric(ctx, "subscription/ack_message_operation_count", 1, map[string]string{"subscription_id": name})
+	m.emitMetric(ctx, "subscription/ack_message_operation_count", 1, map[string]string{subscriptionLabel: name})
 
 	return nil
 }
@@ -810,20 +789,10 @@ func countMessages(messages []*pubsubMessage, now time.Time) (visible, notVisibl
 	return visible, notVisible
 }
 
-// Clock is the configured time source. The REST handler shares it for the
-// lifetime of snapshots and the retries of triggers.
-func (m *Mock) Clock() config.Clock {
-	return m.opts.Clock
-}
-
 // Tick forwards the messages whose last delivery attempt lapsed by now to their
-// dead letter topics, and runs the deliverer's trigger retries.
+// dead letter topics, and queues the trigger deliveries that are due.
 func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
 	lapsed := m.expireLeases(ctx, now)
 
-	m.mu.RLock()
-	t, ok := m.deliverer.(config.Tickable)
-	m.mu.RUnlock()
-
-	return (ok && t.Tick(ctx, now)) || lapsed
+	return m.queueTriggers(ctx, m.TriggerSubscriptions(), now, maxRedeliveriesPerTick) || lapsed
 }

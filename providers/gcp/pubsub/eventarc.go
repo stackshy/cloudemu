@@ -2,8 +2,10 @@ package pubsub
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -15,6 +17,111 @@ const (
 	triggerMaximumBackoff = "600s"
 	triggerRetention      = "86400s"
 )
+
+const (
+	// maxRedeliveriesPerTick is how many messages of a subscription one Tick
+	// queues.
+	maxRedeliveriesPerTick = 100
+	// minRetryDelay spaces the retries of a subscription that has no backoff.
+	minRetryDelay = time.Second
+)
+
+// triggerDeliverer is the Eventarc handler. It reports whether the trigger's
+// destination accepted the message.
+type triggerDeliverer = interface {
+	DeliverPubSub(ctx context.Context, trigger, topic, subscription string, message []byte, routed bool) bool
+}
+
+// SetTriggerDeliverer wires Eventarc, so a publish reaches the triggers
+// subscribed to the topic.
+func (m *Mock) SetTriggerDeliverer(d triggerDeliverer) {
+	m.deliveries.mu.Lock()
+	defer m.deliveries.mu.Unlock()
+
+	m.deliveries.triggers = d
+}
+
+// queueTriggers queues up to limit messages of each trigger subscription that
+// are due by now, and arms the retry for the next one it left out. It reports
+// whether it queued any.
+//
+// A message is acked only when the trigger's destination accepts it. Otherwise
+// it is retried after the subscription's backoff until it is accepted, dead
+// lettered or expires.
+func (m *Mock) queueTriggers(ctx context.Context, subs []driver.PubSubPushTarget, now time.Time, limit int) bool {
+	to, _ := m.deliveries.receivers()
+	if to == nil || m.deliveries.closed() {
+		return false
+	}
+
+	queued := false
+
+	for i := range subs {
+		leases, next := m.LeaseTriggerMessages(subs[i].Project, subs[i].Name, now, limit)
+
+		for j, l := range leases {
+			if !m.deliveries.pool.Submit(func(ctx context.Context) { m.deliverToTrigger(ctx, to, l) }) {
+				// The messages stay due, so the retry finds them again.
+				m.refused(ctx, leases[j:])
+
+				next = now
+
+				break
+			}
+
+			queued = true
+		}
+
+		if !next.IsZero() {
+			m.scheduleRetry(next)
+		}
+	}
+
+	return queued
+}
+
+func (m *Mock) deliverToTrigger(ctx context.Context, to triggerDeliverer, l driver.PubSubTriggerLease) {
+	d, ok := m.TriggerDelivery(l)
+	if !ok {
+		return
+	}
+
+	event, err := json.Marshal(newPushedMessage(&d.Message))
+	if err != nil {
+		return
+	}
+
+	accepted := to.DeliverPubSub(recursionguard.WithDepth(ctx, d.Message.Depth), d.Trigger, d.Topic, d.Subscription, event, d.Message.Routed)
+
+	// The state that owns the message is gone.
+	if ctx.Err() != nil {
+		return
+	}
+
+	if retryAt, pending := m.SettleTriggerDelivery(ctx, l, accepted); pending {
+		m.scheduleRetry(retryAt)
+	}
+}
+
+// scheduleRetry arms the retry of a delivery that is due at, so retries also
+// happen where nothing calls Tick (the Go library, or serve with
+// --tick-interval 0). Only the earliest one is armed: it queues everything due
+// by then.
+func (m *Mock) scheduleRetry(at time.Time) {
+	now := m.now()
+	if first := now.Add(minRetryDelay); at.Before(first) {
+		at = first
+	}
+
+	if !m.deliveries.armRetry(at) {
+		return
+	}
+
+	m.deliveries.pool.After(at.Sub(now), func() {
+		m.deliveries.retryFired(at)
+		m.queueTriggers(m.deliveries.pool.Context(), m.TriggerSubscriptions(), m.now(), maxRedeliveriesPerTick)
+	})
+}
 
 // AddTriggerSubscription subscribes an Eventarc trigger to a topic.
 //
@@ -56,12 +163,7 @@ func (m *Mock) LeaseTriggerMessages(
 		due, next = s.dueForTrigger(m.topicLog(s.LogKey), now, limit)
 
 		for _, idx := range due {
-			m.subs.lastToken++
-			s.Triggering[idx] = m.subs.lastToken
-
-			leases = append(leases, driver.PubSubTriggerLease{
-				Project: project, Subscription: subscription, Index: idx, Token: m.subs.lastToken,
-			})
+			leases = append(leases, m.subs.leaseDelivery(s, idx))
 		}
 
 		return nil
@@ -74,7 +176,7 @@ func (s *subscriptionState) dueForTrigger(log topicView, now time.Time, limit in
 	leased := s.leased()
 
 	for idx := log.Base; idx < min(log.end(), s.endOr()); idx++ {
-		if s.Acked[idx] || s.Triggering[idx] != 0 || leased[idx] {
+		if s.Acked[idx] || s.Delivering[idx] != 0 || leased[idx] {
 			continue
 		}
 
@@ -115,19 +217,19 @@ func (m *Mock) TriggerDelivery(l driver.PubSubTriggerLease) (*driver.PubSubTrigg
 	var out *driver.PubSubTriggerDelivery
 
 	_ = m.subs.with(m.logKey(l.Project, l.Subscription), func(s *subscriptionState) error {
-		if s.Triggering[l.Index] != l.Token {
+		if s.Delivering[l.Index] != l.Token {
 			return nil
 		}
 
 		log := m.topicLog(s.LogKey)
 		if s.Acked[l.Index] || l.Index < log.Base || l.Index >= log.end() {
-			delete(s.Triggering, l.Index)
+			delete(s.Delivering, l.Index)
 
 			return nil
 		}
 
 		out = &driver.PubSubTriggerDelivery{
-			Trigger: s.Trigger, Topic: s.Settings.Topic,
+			Trigger: s.Trigger, Endpoint: pushEndpoint(s.Settings.PushConfig), Topic: s.Settings.Topic,
 			Subscription: subscriptionName(s.Project, s.Name), Message: *log.at(l.Index),
 		}
 
@@ -145,11 +247,11 @@ func (m *Mock) SettleTriggerDelivery(ctx context.Context, l driver.PubSubTrigger
 	var dead []deadLetter
 
 	_ = m.subs.with(m.logKey(l.Project, l.Subscription), func(s *subscriptionState) error {
-		if s.Triggering[l.Index] != l.Token {
+		if s.Delivering[l.Index] != l.Token {
 			return nil
 		}
 
-		delete(s.Triggering, l.Index)
+		delete(s.Delivering, l.Index)
 
 		if accepted {
 			s.ack(l.Index)
@@ -178,6 +280,6 @@ func (m *Mock) ReleaseTriggerLeases() {
 	defer m.subs.mu.Unlock()
 
 	for _, s := range m.subs.byKey {
-		clear(s.Triggering)
+		clear(s.Delivering)
 	}
 }

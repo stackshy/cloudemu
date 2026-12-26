@@ -120,7 +120,7 @@ func (m *Mock) deliver(s *subscriptionState, maxMessages int, now time.Time, dea
 			continue
 		}
 
-		if leased[idx] || now.Before(s.NotBefore[idx]) {
+		if leased[idx] || s.delayed(idx, now) {
 			hold(msg.OrderingKey)
 			continue
 		}
@@ -137,6 +137,12 @@ func (m *Mock) deliver(s *subscriptionState, maxMessages int, now time.Time, dea
 	}
 
 	return out
+}
+
+// delayed reports whether message idx is on its way to an endpoint or trigger,
+// or waits for its retry.
+func (s *subscriptionState) delayed(idx int, now time.Time) bool {
+	return s.Delivering[idx] != 0 || now.Before(s.NotBefore[idx])
 }
 
 // wants reports whether message idx is still to be delivered. One that is no
@@ -369,23 +375,9 @@ func (m *Mock) expireLeases(ctx context.Context, now time.Time) bool {
 	return swept
 }
 
-// forward publishes dead letters. The deliverer sends them to the
-// push subscriptions and triggers of their topics. The caller holds no lock.
+// forward publishes dead letters to their topics. The caller holds no lock.
 func (m *Mock) forward(ctx context.Context, dead []deadLetter) {
-	if len(dead) == 0 {
-		return
-	}
-
-	m.mu.RLock()
-	to := m.deliverer
-	m.mu.RUnlock()
-
 	for i := range dead {
-		d := &dead[i]
-		added := m.AppendMessages(d.project, d.topic, []driver.PubSubMessage{d.msg})
-
-		if to != nil {
-			to.DeliverAdded(ctx, d.project, d.topic, &added)
-		}
+		m.PublishEvent(ctx, dead[i].project, dead[i].topic, &dead[i].msg)
 	}
 }

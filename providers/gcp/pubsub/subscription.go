@@ -71,7 +71,7 @@ type subscriptionState struct {
 	// The leases are not saved: after a restore an unacknowledged message is
 	// delivered again, as after a lapsed deadline.
 	Outstanding map[string]*lease `json:"-"` // by ack id
-	Triggering  map[int]uint64    `json:"-"` // tokens of the trigger leases
+	Delivering  map[int]uint64    `json:"-"` // tokens of the messages on their way to an endpoint or trigger
 
 	filter filterExpr
 }
@@ -482,7 +482,7 @@ func (s *subscriptions) load(snap *pubsubSnapshot) error {
 
 func (s *subscriptionState) fillMaps() {
 	s.Acked, s.DeliveryAttempts, s.NotBefore = orEmpty(s.Acked), orEmpty(s.DeliveryAttempts), orEmpty(s.NotBefore)
-	s.Outstanding, s.Triggering = map[string]*lease{}, map[int]uint64{}
+	s.Outstanding, s.Delivering = map[string]*lease{}, map[int]uint64{}
 }
 
 func orEmpty[V any](m map[int]V) map[int]V {

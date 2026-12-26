@@ -24,7 +24,7 @@ func TestGuardProvidersCloseWorkers(t *testing.T) {
 
 	// The services known to run background work. The guard sees through the
 	// generated APIs only while it finds them.
-	want := map[string][]string{"aws": {"CloudWatchLogs", "EventBridge", "Lambda", "SFN", "SNS"}, "azure": {"EventGrid"}}
+	want := map[string][]string{"aws": {"CloudWatchLogs", "EventBridge", "Lambda", "SFN", "SNS"}, "azure": {"EventGrid"}, "gcp": {"PubSub"}}
 
 	for name, p := range providers {
 		t.Run(name, func(t *testing.T) {

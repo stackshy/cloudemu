@@ -113,6 +113,7 @@ PubSubTopicLogs reads and grows topic logs for the delivery of messages to
 | Operation | Description |
 | --- | --- |
 | `AppendMessages` | AppendMessages adds messages without checks, for the services that |
+| `PublishEvent` | PublishEvent adds a message like AppendMessages and delivers it like |
 | `TopicLog` |  |
 | `TrimTopicLog` | TrimTopicLog drops the messages below index before. |
 
@@ -127,7 +128,7 @@ PubSubTopics is the GCP Pub/Sub topic surface. A topic is the queue of the
 | `GetTopic` |  |
 | `GetTopicIAMPolicy` |  |
 | `ListTopics` |  |
-| `PublishMessages` | PublishMessages checks the messages against the topic's schema and adds |
+| `PublishMessages` | PublishMessages checks the messages against the topic's schema, adds them |
 | `SetTopicIAMPolicy` | SetTopicIAMPolicy replaces the policy. A non-empty etag must match the |
 | `UpdateTopic` | UpdateTopic applies the named fields of settings. |
 

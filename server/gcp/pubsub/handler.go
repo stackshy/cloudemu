@@ -110,7 +110,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch bareType {
 	case resTopics:
-		h.serveTopic(w, r, project, name, action)
+		h.serveTopic(w, r, name, action)
 	case resSubscriptions:
 		h.serveSubscription(w, r, name, action)
 	case resSnapshots:

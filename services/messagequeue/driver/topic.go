@@ -134,8 +134,9 @@ type PubSubTopics interface {
 	UpdateTopic(ctx context.Context, name string, settings *PubSubTopicSettings, fields []string) (*PubSubTopic, error)
 	ListTopics(ctx context.Context) ([]PubSubTopic, error)
 	DeleteTopic(ctx context.Context, name string) error
-	// PublishMessages checks the messages against the topic's schema and adds
-	// them to its log, returning them with their ids and publish times.
+	// PublishMessages checks the messages against the topic's schema, adds them
+	// to its log and delivers them to the topic's push subscriptions, triggers
+	// and functions. It returns them with their ids and publish times.
 	PublishMessages(ctx context.Context, topic string, msgs []PubSubMessage) (PubSubTopicLog, error)
 	GetTopicIAMPolicy(ctx context.Context, name string) (*PubSubIAMPolicy, error)
 	// SetTopicIAMPolicy replaces the policy. A non-empty etag must match the
@@ -151,6 +152,9 @@ type PubSubTopicLogs interface {
 	// AppendMessages adds messages without checks, for the services that
 	// publish through a topic. It returns them with their ids.
 	AppendMessages(project, topic string, msgs []PubSubMessage) PubSubTopicLog
+	// PublishEvent adds a message like AppendMessages and delivers it like
+	// PublishMessages.
+	PublishEvent(ctx context.Context, project, topic string, msg *PubSubMessage) PubSubMessage
 	// TrimTopicLog drops the messages below index before.
 	TrimTopicLog(project, topic string, before int)
 }

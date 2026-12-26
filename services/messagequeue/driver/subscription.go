@@ -168,8 +168,8 @@ type PubSubPushTarget struct {
 	Trigger  string
 }
 
-// PubSubTriggerLease names a message that is being delivered to a trigger. A
-// lease of a state that was reset or restored since is void.
+// PubSubTriggerLease names a message that is being delivered to a trigger or a
+// push endpoint. A lease of a state that was reset or restored since is void.
 type PubSubTriggerLease struct {
 	Project      string
 	Subscription string
@@ -177,10 +177,11 @@ type PubSubTriggerLease struct {
 	Token        uint64
 }
 
-// PubSubTriggerDelivery is what the delivery of a leased message needs. Topic
-// and Subscription are full names.
+// PubSubTriggerDelivery is what the delivery of a leased message needs: the
+// trigger or the push endpoint it goes to. Topic and Subscription are full names.
 type PubSubTriggerDelivery struct {
 	Trigger      string
+	Endpoint     string
 	Topic        string
 	Subscription string
 	Message      PubSubMessage
