@@ -9605,11 +9605,19 @@
       },
       {
         "name": "EventarcTriggers",
-        "doc": "EventarcTriggers creates GCP Eventarc triggers.",
+        "doc": "EventarcTriggers is the optional capability behind the triggers of GCP",
         "operations": [
           {
             "name": "CreateEventarcTrigger",
             "doc": "CreateEventarcTrigger stores a trigger whose name is free on its bus."
+          },
+          {
+            "name": "DeleteEventarcTrigger",
+            "doc": "DeleteEventarcTrigger removes a trigger and returns it."
+          },
+          {
+            "name": "PutEventarcTrigger",
+            "doc": "PutEventarcTrigger stores a trigger, replacing any previous one, and"
           }
         ]
       }
