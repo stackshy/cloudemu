@@ -87,12 +87,7 @@ server/gcp/gcs.resumableSession	debt	A6	WS2-41	8
 server/gcp/lro.entry	debt	C1	WS2-09	3
 server/gcp/oauth.tokenEntry	debt	A7	WS2-40	2
 server/gcp/pubsub.deadLetter	debt	I1	WS2-52	3
-server/gcp/pubsub.iamBinding	debt	A1	WS2-50	3
-server/gcp/pubsub.iamPolicy	debt	A1	WS2-50	3
 server/gcp/pubsub.lease	debt	A1	WS2-49	2
-server/gcp/pubsub.schemaRevision	debt	A1	WS2-48	4
-server/gcp/pubsub.schemaState	debt	A1	WS2-48	2
-server/gcp/pubsub.snapState	debt	A1	WS2-50	6
 server/gcp/pubsub.storedMessage	debt	A1	WS2-48	7
 server/gcp/pubsub.subState	debt	A1	WS2-49	13
 server/gcp/pubsub.subscription	debt	A1	WS2-49	19

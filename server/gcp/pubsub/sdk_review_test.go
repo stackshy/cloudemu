@@ -356,7 +356,7 @@ func TestSDKPubSubDeletedRevisionNarrowsRange(t *testing.T) {
 		topic = "projects/p-a/topics/ranged"
 	)
 
-	svc, h := newScopedService(t)
+	svc, backend := newScopedBackend(t)
 
 	commit := func(def string) string {
 		rev, err := svc.Projects.Schemas.Commit(name, &pubsubv1.CommitSchemaRequest{
@@ -407,12 +407,12 @@ func TestSDKPubSubDeletedRevisionNarrowsRange(t *testing.T) {
 	remove(last)
 	commit(`"string"`)
 
-	state, err := h.ExportWire()
+	state, err := backend.Snapshot(context.Background(), false)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
-	if err = h.ImportWire(state); err != nil {
+	if err = backend.Restore(context.Background(), state); err != nil {
 		t.Fatalf("import: %v", err)
 	}
 

@@ -12,15 +12,17 @@ import (
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // pubsubSnapshot is the full serialized state of the Pub/Sub mock: every
-// topic+subscription queue keyed by its URL, plus the attached handler's
-// native wire state. queueData is built from unexported
+// topic+subscription queue keyed by its URL, the schemas and the Pub/Sub
+// snapshots, plus the attached handler's native wire state. queueData is built from unexported
 // fields, so it is promoted to an exported snapshot form (its message elements,
 // pubsubMessage, are already all-exported and serialize directly). The mutexes,
 // the wired function triggers, the monitoring backend, and *config.Options are
 // intentionally not captured.
 type pubsubSnapshot struct {
-	Queues map[string]*queueSnapshot `json:"queues,omitempty"`
-	Wire   json.RawMessage           `json:"wire,omitempty"`
+	Queues    map[string]*queueSnapshot `json:"queues,omitempty"`
+	Schemas   map[string]schemaRecord   `json:"schemas,omitempty"`
+	Snapshots map[string]snapshotRecord `json:"snapshots,omitempty"`
+	Wire      json.RawMessage           `json:"wire,omitempty"`
 }
 
 // queueSnapshot mirrors queueData, promoting its unexported attribute fields,
@@ -41,7 +43,11 @@ type queueSnapshot struct {
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused:
 // Pub/Sub message bodies are the queue state, not bulk object assets.
 func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
-	snap := pubsubSnapshot{Queues: make(map[string]*queueSnapshot, m.queues.Len())}
+	snap := pubsubSnapshot{
+		Queues:    make(map[string]*queueSnapshot, m.queues.Len()),
+		Schemas:   m.schemas.All(),
+		Snapshots: m.snapshots.All(),
+	}
 
 	for url, qd := range m.queues.All() {
 		snap.Queues[url] = snapshotQueue(qd)
@@ -87,7 +93,8 @@ func snapshotQueue(qd *queueData) *queueSnapshot {
 }
 
 // Restore rebuilds every queue under its original URL with its messages,
-// attributes, and dedup state intact.
+// attributes, and dedup state intact, and replaces the schemas and the Pub/Sub
+// snapshots.
 func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	var snap pubsubSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
@@ -96,6 +103,22 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	for url, qs := range snap.Queues {
 		m.queues.Set(url, restoreQueue(qs))
+	}
+
+	if err := snap.adoptWire(); err != nil {
+		return err
+	}
+
+	m.schemas.Clear()
+
+	for key, rec := range restoredSchemas(snap.Schemas) {
+		m.schemas.Set(key, rec)
+	}
+
+	m.snapshots.Clear()
+
+	for key, rec := range snap.Snapshots {
+		m.snapshots.Set(key, rec)
 	}
 
 	if len(snap.Wire) == 0 {
@@ -115,6 +138,33 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	return ws.ImportWire(snap.Wire)
+}
+
+// adoptWire takes over the schemas and snapshots of state saved while the REST
+// handler still kept them.
+func (s *pubsubSnapshot) adoptWire() error {
+	if len(s.Wire) == 0 {
+		return nil
+	}
+
+	var old struct {
+		Schemas   map[string]schemaRecord   `json:"schemas"`
+		Snapshots map[string]snapshotRecord `json:"snapshots"`
+	}
+
+	if err := json.Unmarshal(s.Wire, &old); err != nil {
+		return err
+	}
+
+	if len(s.Schemas) == 0 {
+		s.Schemas = old.Schemas
+	}
+
+	if len(s.Snapshots) == 0 {
+		s.Snapshots = old.Snapshots
+	}
+
+	return nil
 }
 
 func restoreQueue(qs *queueSnapshot) *queueData {

@@ -161,7 +161,7 @@ func (h *Handler) patchSubscription(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
-	masks, err := maskFromRequest(r, req.UpdateMask, "Subscription", isSubscriptionField)
+	masks, err := h.maskFromRequest(r, req.UpdateMask, "Subscription")
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -345,20 +345,6 @@ func subMaskSetters() map[string]func(dst, src *subscription) {
 			d.EnableExactlyOnceDelivery = s.EnableExactlyOnceDelivery
 		},
 	}
-}
-
-// isSubscriptionField reports whether name is a field of the Subscription
-// resource, modeled here or not.
-func isSubscriptionField(name string) bool {
-	switch name {
-	case maskName, maskTopic, maskFilter, maskMessageOrdering, maskDetached, maskState, maskTags, maskMessageTransforms,
-		"topicMessageRetentionDuration", "analyticsHubSubscriptionInfo":
-		return true
-	}
-
-	_, ok := subMaskSetters()[name]
-
-	return ok
 }
 
 func (h *Handler) getSubscription(w http.ResponseWriter, project, name string) {

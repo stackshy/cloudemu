@@ -68,8 +68,12 @@ type Mock struct {
 	triggers   map[string]FunctionTrigger // subscriptionURL -> trigger
 	monitoring mondriver.Monitoring
 
+	// schemas and snapshots are keyed by projectctx.Key(project, name).
+	schemas   *memstore.Store[schemaRecord]
+	snapshots *memstore.Store[snapshotRecord]
+
 	// wire is the Pub/Sub-native state the REST handler keeps (subscriptions,
-	// topic config, snapshots, message logs), which the SQS-style driver cannot
+	// topic config, message logs), which the SQS-style driver cannot
 	// express. Snapshot and Restore carry it so serve --persist keeps it.
 	// pendingWire holds restored wire state until a handler attaches.
 	wire        WireState
@@ -148,9 +152,11 @@ func metricUnit(name string) string {
 // New creates a new Pub/Sub mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		queues:   memstore.New[*queueData](),
-		opts:     opts,
-		triggers: make(map[string]FunctionTrigger),
+		queues:    memstore.New[*queueData](),
+		opts:      opts,
+		triggers:  make(map[string]FunctionTrigger),
+		schemas:   memstore.New[schemaRecord](),
+		snapshots: memstore.New[snapshotRecord](),
 	}
 }
 

@@ -33,20 +33,16 @@ const (
 	// after the topic it was attached to is deleted.
 	deletedTopicName = "_deleted-topic_"
 
-	maskName              = "name"
-	maskTopic             = "topic"
-	maskFilter            = "filter"
-	maskMessageOrdering   = "enableMessageOrdering"
-	maskDetached          = "detached"
-	maskState             = "state"
-	maskTags              = "tags"
-	maskLabels            = "labels"
-	maskExpireTime        = "expireTime"
-	maskMessageTransforms = "messageTransforms"
-	maskMessageRetention  = "messageRetentionDuration"
-	maskSchemaSettings    = "schemaSettings"
-	maskKmsKeyName        = "kmsKeyName"
-	maskStoragePolicy     = "messageStoragePolicy"
+	maskName             = "name"
+	maskTopic            = "topic"
+	maskFilter           = "filter"
+	maskMessageOrdering  = "enableMessageOrdering"
+	maskDetached         = "detached"
+	maskLabels           = "labels"
+	maskMessageRetention = "messageRetentionDuration"
+	maskSchemaSettings   = "schemaSettings"
+	maskKmsKeyName       = "kmsKeyName"
+	maskStoragePolicy    = "messageStoragePolicy"
 )
 
 // storedMessage is one message in a topic's append-only log. Every subscription
@@ -72,7 +68,7 @@ type storedMessage struct {
 type topicState struct {
 	base     int // index of messages[0]; see retention.go
 	messages []storedMessage
-	iam      *iamPolicy
+	iam      *mqdriver.GCPPolicy
 
 	// labels overrides the messagequeue driver's tags once a topic is created or
 	// patched through this handler, so topics.patch on labels is reflected on
@@ -109,7 +105,7 @@ type subState struct {
 	notBefore        map[int]time.Time // retry-policy backoff per index
 	start            int               // first index published after the subscription was created
 	end              *int              // set when the topic is deleted: no later index is delivered
-	iam              *iamPolicy
+	iam              *mqdriver.GCPPolicy
 
 	// trigger names the Eventarc trigger that owns this subscription.
 	trigger string
@@ -121,21 +117,10 @@ type subState struct {
 	filter filterExpr
 }
 
-// snapState captures a subscription's ack cursor for later seek/replay.
-type snapState struct {
-	topic      string // projectctx key of the snapshotted topic
-	end        *int   // set when that topic is deleted, as in subState
-	acked      map[int]bool
-	labels     map[string]string
-	createTime time.Time
-	expireTime time.Time
-	iam        *iamPolicy
-}
-
 // Handler serves Pub/Sub v1 REST requests. Topic existence + labels are backed
 // by the messagequeue driver (mq); Pub/Sub-native state (per-topic message log,
-// per-subscription delivery cursors, snapshots, IAM) lives here because those
-// semantics do not map onto the shared SQS-style driver.
+// per-subscription delivery cursors, IAM) lives here because those semantics do
+// not map onto the shared SQS-style driver. Schemas and snapshots live in mq.
 type Handler struct {
 	mq mqdriver.MessageQueue
 
@@ -143,11 +128,9 @@ type Handler struct {
 	// project. Every map below is keyed by projectctx.Key(project, name).
 	defaultProject string
 
-	mu        sync.RWMutex
-	topics    map[string]*topicState
-	subs      map[string]*subState
-	snapshots map[string]*snapState
-	schemas   map[string]*schemaState
+	mu     sync.RWMutex
+	topics map[string]*topicState
+	subs   map[string]*subState
 
 	// pushDeliverer POSTs the push envelope to a push subscription's endpoint on
 	// publish; defaulted to a real-HTTP deliverer so push works in production.
@@ -195,8 +178,6 @@ func New(mq mqdriver.MessageQueue, defaultProject string) *Handler {
 		defaultProject: defaultProject,
 		topics:         make(map[string]*topicState),
 		subs:           make(map[string]*subState),
-		snapshots:      make(map[string]*snapState),
-		schemas:        make(map[string]*schemaState),
 		pushDeliverer:  newHTTPPushDeliverer(),
 		now:            func() time.Time { return time.Now().UTC() },
 	}

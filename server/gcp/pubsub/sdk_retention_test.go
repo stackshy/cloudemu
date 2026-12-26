@@ -212,7 +212,7 @@ func TestSDKPubSubRecreatedTopicHasNoSnapshots(t *testing.T) {
 		fresh  = "projects/p-a/snapshots/fresh"
 	)
 
-	svc, h := newScopedService(t)
+	svc, backend := newScopedBackend(t)
 
 	snapshot := func(name, sub string) {
 		if _, err := svc.Projects.Snapshots.Create(name, &pubsubv1.CreateSnapshotRequest{Subscription: sub}).Do(); err != nil {
@@ -239,12 +239,12 @@ func TestSDKPubSubRecreatedTopicHasNoSnapshots(t *testing.T) {
 	snapshot(after, oldSub)
 	snapshot(fresh, newSub)
 
-	state, err := h.ExportWire()
+	state, err := backend.Snapshot(context.Background(), false)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
-	if err = h.ImportWire(state); err != nil {
+	if err = backend.Restore(context.Background(), state); err != nil {
 		t.Fatalf("import: %v", err)
 	}
 

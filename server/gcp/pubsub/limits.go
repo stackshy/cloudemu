@@ -5,8 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -14,9 +12,8 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
-// Limits from https://cloud.google.com/pubsub/quotas,
-// https://cloud.google.com/pubsub/docs/subscription-properties and
-// https://cloud.google.com/pubsub/docs/labels.
+// Limits from https://cloud.google.com/pubsub/quotas and
+// https://cloud.google.com/pubsub/docs/subscription-properties.
 const (
 	day = 24 * time.Hour
 
@@ -32,9 +29,6 @@ const (
 	maxDeliveryAttempts = 100
 
 	maxFilterBytes = 256
-
-	maxLabels    = 64
-	maxLabelRune = 63
 
 	maxAttributes      = 100
 	maxAttrKeyBytes    = 256
@@ -77,44 +71,6 @@ func checkRetention(s string) error {
 	}
 
 	return nil
-}
-
-func checkLabels(labels map[string]string) error {
-	if len(labels) > maxLabels {
-		return invalidArg("a resource can have at most %d labels, got %d", maxLabels, len(labels))
-	}
-
-	for k, v := range labels {
-		first, _ := utf8.DecodeRuneInString(k)
-		if k == "" || !isLabelLetter(first) || !validLabelText(k) {
-			return invalidArg("invalid label key %q: it must start with a lowercase letter and contain "+
-				"at most 63 lowercase letters, digits, underscores or dashes", k)
-		}
-
-		if !validLabelText(v) {
-			return invalidArg("invalid value for label %q: at most 63 lowercase letters, digits, underscores or dashes", k)
-		}
-	}
-
-	return nil
-}
-
-func isLabelLetter(r rune) bool {
-	return unicode.IsLetter(r) && !unicode.IsUpper(r)
-}
-
-func validLabelText(s string) bool {
-	if utf8.RuneCountInString(s) > maxLabelRune {
-		return false
-	}
-
-	for _, r := range s {
-		if !isLabelLetter(r) && !unicode.IsDigit(r) && r != '_' && r != '-' {
-			return false
-		}
-	}
-
-	return true
 }
 
 // checkMessageLimits enforces the per-message attribute and ordering key limits

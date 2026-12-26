@@ -135,6 +135,14 @@ func TestWrapMessageQueueKeepsPubSubExtras(t *testing.T) {
 		t.Error("two delivery configs passed through the wrapper")
 	}
 
+	if err := x.ValidateSchema("XML", "x"); err == nil {
+		t.Error("an unknown schema type passed through the wrapper")
+	}
+
+	if _, err := x.CreateSnapshot(context.Background(), &mqdriver.GCPSnapshotConfig{Name: "snap"}); err == nil {
+		t.Error("a snapshot without a subscription passed through the wrapper")
+	}
+
 	if _, ok := chaos.WrapMessageQueue(cloudemu.NewAWS().SQS, e).(mqdriver.GCPExtras); ok {
 		t.Error("wrapped SQS backend claims GCPExtras")
 	}

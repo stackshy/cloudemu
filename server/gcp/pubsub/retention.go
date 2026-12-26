@@ -8,14 +8,8 @@ import (
 // A topic keeps one append-only log. Indices are stable sequence numbers:
 // messages[i] has index base+i, so pruning the head does not move cursors.
 
-const (
-	// noEnd marks a subscription whose topic has not been deleted.
-	noEnd = math.MaxInt
-
-	// minSnapshotLifetime is the shortest lifetime a new snapshot may have
-	// (https://cloud.google.com/pubsub/docs/replay-overview).
-	minSnapshotLifetime = time.Hour
-)
+// noEnd marks a subscription whose topic has not been deleted.
+const noEnd = math.MaxInt
 
 func (ts *topicState) end() int { return ts.base + len(ts.messages) }
 
@@ -36,15 +30,12 @@ func (s *subState) retention() time.Duration {
 
 // endOr is the first index this subscription will never receive: the log length
 // at the time its topic was deleted.
-func (s *subState) endOr() int { return endOr(s.end) }
-
-// endOr is the log length at which a topic was deleted, or noEnd while it exists.
-func endOr(end *int) int {
-	if end == nil {
+func (s *subState) endOr() int {
+	if s.end == nil {
 		return noEnd
 	}
 
-	return *end
+	return *s.end
 }
 
 // holds reports whether a message of this age is still in the backlog: within
@@ -83,15 +74,20 @@ func (h *Handler) pruneLocked(topicKey string) {
 		return
 	}
 
-	now := h.now()
-	h.sweepSnapshotsLocked(now)
+	x, err := h.gcpExtras()
+	if err != nil || x.SnapshotsHold(topicRef(topicKey), ts.base) {
+		return
+	}
 
-	subs, snaps := h.consumersLocked(topicKey)
+	now := h.now()
+	subs := h.consumersLocked(topicKey)
 	n := 0
 
-	for n < len(ts.messages) && !needed(ts, subs, snaps, ts.base+n, now.Sub(ts.messages[n].publishTime)) {
+	for n < len(ts.messages) && !needed(ts, subs, ts.base+n, now.Sub(ts.messages[n].publishTime)) {
 		n++
 	}
+
+	n = x.ReleaseMessages(topicRef(topicKey), ts.base, ts.base+n) - ts.base
 
 	if n == 0 {
 		return
@@ -103,29 +99,27 @@ func (h *Handler) pruneLocked(topicKey string) {
 	ts.messages = ts.messages[n:]
 	ts.base += n
 
-	forget(ts.base-n, ts.base, subs, snaps)
+	forget(ts.base-n, ts.base, subs)
 }
 
-// consumersLocked returns the attached subscriptions and the snapshots of a
-// topic. The caller holds h.mu.
-func (h *Handler) consumersLocked(topicKey string) (subs []*subState, snaps []*snapState) {
+// consumersLocked returns the attached subscriptions of a topic. The caller
+// holds h.mu.
+func (h *Handler) consumersLocked(topicKey string) []*subState {
+	var subs []*subState
+
 	for _, s := range h.subs {
 		if s.topic == topicKey && !s.cfg.Detached {
 			subs = append(subs, s)
 		}
 	}
 
-	for _, s := range h.snapshots {
-		if s.topic == topicKey {
-			snaps = append(snaps, s)
-		}
-	}
-
-	return subs, snaps
+	return subs
 }
 
-func needed(ts *topicState, subs []*subState, snaps []*snapState, idx int, age time.Duration) bool {
-	if ts.retains(age) || heldBySnapshot(snaps, idx) {
+// needed reports whether topic retention or a subscription still needs a
+// message. The snapshots are the provider's to check.
+func needed(ts *topicState, subs []*subState, idx int, age time.Duration) bool {
+	if ts.retains(age) {
 		return true
 	}
 
@@ -138,19 +132,9 @@ func needed(ts *topicState, subs []*subState, snaps []*snapState, idx int, age t
 	return false
 }
 
-func heldBySnapshot(snaps []*snapState, idx int) bool {
-	for _, s := range snaps {
-		if !s.acked[idx] {
-			return true
-		}
-	}
-
-	return false
-}
-
 // forget deletes the cursor entries of the pruned range [from, to) so ack maps
 // stay bounded.
-func forget(from, to int, subs []*subState, snaps []*snapState) {
+func forget(from, to int, subs []*subState) {
 	for _, s := range subs {
 		for idx := from; idx < to; idx++ {
 			delete(s.acked, idx)
@@ -162,21 +146,6 @@ func forget(from, to int, subs []*subState, snaps []*snapState) {
 			if l.msgIdx < to {
 				delete(s.outstanding, id)
 			}
-		}
-	}
-
-	for _, s := range snaps {
-		for idx := from; idx < to; idx++ {
-			delete(s.acked, idx)
-		}
-	}
-}
-
-// sweepSnapshotsLocked removes expired snapshots. The caller holds h.mu.
-func (h *Handler) sweepSnapshotsLocked(now time.Time) {
-	for key, s := range h.snapshots {
-		if now.After(s.expireTime) {
-			delete(h.snapshots, key)
 		}
 	}
 }

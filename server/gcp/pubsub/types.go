@@ -1,6 +1,10 @@
 package pubsub
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+)
 
 // topic is the GCP Pub/Sub Topic resource shape. Extended fields
 // (schemaSettings/messageStoragePolicy) are kept as raw JSON so they round-trip
@@ -174,21 +178,8 @@ type listSnapshotsResponse struct {
 	NextPageToken string     `json:"nextPageToken,omitempty"`
 }
 
-// iamPolicy is the shared google.iam.v1.Policy shape.
-type iamPolicy struct {
-	Version  int          `json:"version,omitempty"`
-	Bindings []iamBinding `json:"bindings,omitempty"`
-	Etag     string       `json:"etag,omitempty"`
-}
-
-type iamBinding struct {
-	Role      string          `json:"role"`
-	Members   []string        `json:"members"`
-	Condition json.RawMessage `json:"condition,omitempty"`
-}
-
 type setIamPolicyRequest struct {
-	Policy iamPolicy `json:"policy"`
+	Policy mqdriver.GCPPolicy `json:"policy"`
 }
 
 type testIamPermissionsRequest struct {

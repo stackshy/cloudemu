@@ -291,7 +291,7 @@ func TestSDKPubSubTopicIAMPolicyConcurrentSetIsAtomic(t *testing.T) {
 // empty, a set one is returned with its etag checked and survives an export,
 // and a missing schema is NOT_FOUND.
 func TestSDKPubSubSchemaIAM(t *testing.T) {
-	svc, h := newScopedService(t)
+	svc, backend := newScopedBackend(t)
 	schemas := svc.Projects.Schemas
 
 	const res = "projects/" + projA + "/schemas/guarded"
@@ -328,13 +328,13 @@ func TestSDKPubSubSchemaIAM(t *testing.T) {
 	_, err = schemas.GetIamPolicy("projects/" + projA + "/schemas/missing").Do()
 	requireStatus(t, err, http.StatusNotFound, "policy of a missing schema")
 
-	state, err := h.ExportWire()
+	state, err := backend.Snapshot(context.Background(), false)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
-	restored, h2 := newScopedService(t)
-	if err := h2.ImportWire(state); err != nil {
+	restored, backend2 := newScopedBackend(t)
+	if err := backend2.Restore(context.Background(), state); err != nil {
 		t.Fatalf("import: %v", err)
 	}
 

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	gcppubsub "github.com/stackshy/cloudemu/v2/providers/gcp/pubsub"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 var _ gcppubsub.WireState = (*Handler)(nil)
@@ -19,11 +20,9 @@ type wireAttacher interface {
 // not kept: after a restart an unacked message is redelivered, the same
 // at-least-once outcome as a lapsed ack deadline.
 type wireState struct {
-	Topics    map[string]*wireTopic  `json:"topics,omitempty"`
-	Subs      map[string]*wireSub    `json:"subscriptions,omitempty"`
-	Snapshots map[string]*wireSnap   `json:"snapshots,omitempty"`
-	Schemas   map[string]*wireSchema `json:"schemas,omitempty"`
-	Counter   uint64                 `json:"counter,omitempty"`
+	Topics  map[string]*wireTopic `json:"topics,omitempty"`
+	Subs    map[string]*wireSub   `json:"subscriptions,omitempty"`
+	Counter uint64                `json:"counter,omitempty"`
 }
 
 type wireMessage struct {
@@ -36,25 +35,25 @@ type wireMessage struct {
 }
 
 type wireTopic struct {
-	Base                 int               `json:"base,omitempty"`
-	Messages             []wireMessage     `json:"messages,omitempty"`
-	IAM                  *iamPolicy        `json:"iam,omitempty"`
-	Labels               map[string]string `json:"labels,omitempty"`
-	LabelsSet            bool              `json:"labelsSet,omitempty"`
-	MsgRetentionDuration string            `json:"messageRetentionDuration,omitempty"`
-	SchemaSettings       json.RawMessage   `json:"schemaSettings,omitempty"`
-	KmsKeyName           string            `json:"kmsKeyName,omitempty"`
-	MessageStoragePolicy json.RawMessage   `json:"messageStoragePolicy,omitempty"`
-	SatisfiesPzs         bool              `json:"satisfiesPzs,omitempty"`
+	Base                 int                 `json:"base,omitempty"`
+	Messages             []wireMessage       `json:"messages,omitempty"`
+	IAM                  *mqdriver.GCPPolicy `json:"iam,omitempty"`
+	Labels               map[string]string   `json:"labels,omitempty"`
+	LabelsSet            bool                `json:"labelsSet,omitempty"`
+	MsgRetentionDuration string              `json:"messageRetentionDuration,omitempty"`
+	SchemaSettings       json.RawMessage     `json:"schemaSettings,omitempty"`
+	KmsKeyName           string              `json:"kmsKeyName,omitempty"`
+	MessageStoragePolicy json.RawMessage     `json:"messageStoragePolicy,omitempty"`
+	SatisfiesPzs         bool                `json:"satisfiesPzs,omitempty"`
 }
 
 type wireSub struct {
-	Config           subscription `json:"config"`
-	Topic            string       `json:"topic"`
-	CreateTime       time.Time    `json:"createTime"`
-	Acked            map[int]bool `json:"acked,omitempty"`
-	DeliveryAttempts map[int]int  `json:"deliveryAttempts,omitempty"`
-	IAM              *iamPolicy   `json:"iam,omitempty"`
+	Config           subscription        `json:"config"`
+	Topic            string              `json:"topic"`
+	CreateTime       time.Time           `json:"createTime"`
+	Acked            map[int]bool        `json:"acked,omitempty"`
+	DeliveryAttempts map[int]int         `json:"deliveryAttempts,omitempty"`
+	IAM              *mqdriver.GCPPolicy `json:"iam,omitempty"`
 
 	NotBefore map[int]time.Time `json:"notBefore,omitempty"`
 	Start     int               `json:"start,omitempty"`
@@ -62,28 +61,15 @@ type wireSub struct {
 	Trigger   string            `json:"trigger,omitempty"`
 }
 
-type wireSnap struct {
-	Topic      string            `json:"topic"`
-	End        *int              `json:"end,omitempty"`
-	Acked      map[int]bool      `json:"acked,omitempty"`
-	Labels     map[string]string `json:"labels,omitempty"`
-	CreateTime time.Time         `json:"createTime"`
-	ExpireTime time.Time         `json:"expireTime"`
-	IAM        *iamPolicy        `json:"iam,omitempty"`
-}
-
-// ExportWire serializes the topics, subscriptions and snapshots this handler
-// holds.
+// ExportWire serializes the topics and subscriptions this handler holds.
 func (h *Handler) ExportWire() (json.RawMessage, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
 	ws := wireState{
-		Topics:    make(map[string]*wireTopic, len(h.topics)),
-		Subs:      make(map[string]*wireSub, len(h.subs)),
-		Snapshots: make(map[string]*wireSnap, len(h.snapshots)),
-		Counter:   h.ackCounter.Load(),
-		Schemas:   exportSchemas(h.schemas),
+		Topics:  make(map[string]*wireTopic, len(h.topics)),
+		Subs:    make(map[string]*wireSub, len(h.subs)),
+		Counter: h.ackCounter.Load(),
 	}
 
 	for k, ts := range h.topics {
@@ -109,13 +95,6 @@ func (h *Handler) ExportWire() (json.RawMessage, error) {
 			Config: s.cfg, Topic: s.topic, CreateTime: s.createTime,
 			Acked: s.acked, DeliveryAttempts: s.deliveryAttempts, IAM: s.iam,
 			NotBefore: s.notBefore, Start: s.start, End: s.end, Trigger: s.trigger,
-		}
-	}
-
-	for k, s := range h.snapshots {
-		ws.Snapshots[k] = &wireSnap{
-			Topic: s.topic, End: s.end, Acked: s.acked, Labels: s.labels,
-			CreateTime: s.createTime, ExpireTime: s.expireTime, IAM: s.iam,
 		}
 	}
 
@@ -162,19 +141,9 @@ func (h *Handler) ImportWire(data json.RawMessage) error {
 		}
 	}
 
-	snaps := make(map[string]*snapState, len(ws.Snapshots))
-
-	for k, s := range ws.Snapshots {
-		snaps[k] = &snapState{
-			topic: s.Topic, end: s.End, acked: orEmpty(s.Acked), labels: s.Labels,
-			createTime: s.CreateTime, expireTime: s.ExpireTime, iam: s.IAM,
-		}
-	}
-
 	h.mu.Lock()
 	h.stopTriggersLocked()
-	h.topics, h.subs, h.snapshots = topics, subs, snaps
-	h.schemas = importSchemas(ws.Schemas)
+	h.topics, h.subs = topics, subs
 	h.ackCounter.Store(ws.Counter)
 	h.mu.Unlock()
 

@@ -15,8 +15,9 @@
 //
 // Topic existence and labels are backed by the portable messagequeue driver;
 // Pub/Sub-native delivery (independent fan-out per subscription, publish-time
-// stamping, ordering keys, snapshots, seek, IAM) is modeled in this handler
-// because that behavior does not map onto the SQS-style driver.
+// stamping, ordering keys, seek, IAM) is modeled in this handler because that
+// behavior does not map onto the SQS-style driver. Schemas and snapshots live in
+// the provider, behind the driver's GCPExtras.
 package pubsub
 
 import (
@@ -145,7 +146,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, projec
 	case resSubscriptions:
 		h.listSubscriptions(w, r, project)
 	case resSnapshots:
-		h.listSnapshots(w, r, project)
+		h.listSnapshots(w, r)
 	default:
 		writeError(w, http.StatusNotFound, reasonNotFound, "unknown collection type")
 	}
@@ -205,7 +206,7 @@ func (h *Handler) createTopic(w http.ResponseWriter, r *http.Request, project, n
 		return
 	}
 
-	if err := h.checkTopic(project, &body); err != nil {
+	if err := h.checkTopic(r.Context(), &body); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -254,13 +255,13 @@ func (h *Handler) patchTopic(w http.ResponseWriter, r *http.Request, project, na
 		return
 	}
 
-	masks, err := maskFromRequest(r, req.UpdateMask, "Topic", isTopicField)
+	masks, err := h.maskFromRequest(r, req.UpdateMask, "Topic")
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if err := h.checkTopicPatch(project, &req.Topic, masks); err != nil {
+	if err := h.checkTopicPatch(r.Context(), &req.Topic, masks); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -334,10 +335,8 @@ func (h *Handler) orphanSubscriptions(topicKey string) {
 		}
 	}
 
-	for _, snap := range h.snapshots {
-		if snap.topic == topicKey && snap.end == nil {
-			snap.end = &end
-		}
+	if x, err := h.gcpExtras(); err == nil {
+		x.EndTopicSnapshots(topicRef(topicKey), end)
 	}
 }
 
@@ -392,7 +391,7 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name 
 	// push auto-ack) and wire shape (for push / function delivery).
 	topicKey := h.key(r, name)
 
-	if err := h.checkSchema(project, topicKey, req.Messages); err != nil {
+	if err := h.checkSchema(r.Context(), topicKey, req.Messages); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -482,6 +481,13 @@ func topicName(project, name string) string {
 	return "projects/" + project + "/topics/" + name
 }
 
+// topicRef is the full resource name of the topic with the given store key.
+func topicRef(key string) string {
+	project, name, _ := projectctx.Split(key)
+
+	return topicName(project, name)
+}
+
 func subscriptionName(project, name string) string {
 	return "projects/" + project + "/subscriptions/" + name
 }
@@ -519,63 +525,20 @@ func (h *Handler) topicView(project, name string, fallbackTags map[string]string
 
 // maskFromRequest resolves the patch field mask, preferring the JSON body
 // updateMask (Go SDK path) and falling back to the ?updateMask= query parameter
-// that terraform and gcloud send. GCP field masks are comma-separated. The paths
-// are returned in lowerCamelCase, whichever spelling the client used. An empty
-// mask, or a path that isField does not know as a field of the resource, is
-// INVALID_ARGUMENT.
-func maskFromRequest(r *http.Request, bodyMask, resource string, isField func(name string) bool) ([]string, error) {
+// that terraform and gcloud send. The backend splits it into lowerCamelCase
+// paths and refuses one that names no field of the resource.
+func (h *Handler) maskFromRequest(r *http.Request, bodyMask, resource string) ([]string, error) {
+	x, err := h.gcpExtras()
+	if err != nil {
+		return nil, err
+	}
+
 	mask := bodyMask
 	if mask == "" {
 		mask = r.URL.Query().Get("updateMask")
 	}
 
-	parts := strings.Split(mask, ",")
-	out := make([]string, 0, len(parts))
-
-	for _, raw := range parts {
-		raw = strings.TrimSpace(raw)
-		if raw == "" {
-			continue
-		}
-
-		path := camelCase(raw)
-		if field, _, _ := strings.Cut(path, "."); !isField(field) {
-			return nil, invalidArg("Invalid update_mask provided in the Update%sRequest: '%s' is not a known %s field.",
-				resource, raw, resource)
-		}
-
-		out = append(out, path)
-	}
-
-	if len(out) == 0 {
-		return nil, invalidArg("updateMask must be specified and non-empty")
-	}
-
-	return out, nil
-}
-
-// camelCase converts a snake_case field path to lowerCamelCase.
-func camelCase(path string) string {
-	parts := strings.Split(path, "_")
-	for i := 1; i < len(parts); i++ {
-		if parts[i] != "" {
-			parts[i] = strings.ToUpper(parts[i][:1]) + parts[i][1:]
-		}
-	}
-
-	return strings.Join(parts, "")
-}
-
-// isTopicField reports whether name is a field of the Topic resource, modeled
-// here or not.
-func isTopicField(name string) bool {
-	switch name {
-	case maskName, maskLabels, maskMessageRetention, maskSchemaSettings, maskKmsKeyName, maskStoragePolicy,
-		maskState, maskTags, maskMessageTransforms, "satisfiesPzs", "ingestionDataSourceSettings":
-		return true
-	}
-
-	return false
+	return x.ParseUpdateMask(resource, mask)
 }
 
 func copyLabels(src map[string]string) map[string]string {

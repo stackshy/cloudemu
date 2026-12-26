@@ -1,4 +1,4 @@
-package pubsub
+package pubsubschema
 
 import (
 	"errors"
@@ -22,10 +22,11 @@ const (
 
 var errProtoSchema = errors.New("invalid protocol buffer schema")
 
+// ParseProto returns the message a protocol buffer schema defines.
 // Pub/Sub accepts a single top-level type with no imports. Read the declarations
 // needed for decoding and let protodesc resolve references and check the fields.
 // https://cloud.google.com/pubsub/docs/schemas
-func parseProto(def string) (protoreflect.MessageDescriptor, error) {
+func ParseProto(def string) (protoreflect.MessageDescriptor, error) {
 	if len(def) > maxProtoDefinition {
 		return nil, errProtoSchema
 	}
@@ -373,7 +374,7 @@ func protoField(name, typ string, number *int32) *descriptorpb.FieldDescriptorPr
 func addMapEntry(m *descriptorpb.DescriptorProto, name, key, value string) string {
 	const valueNumber = 2
 
-	entry := camelCase("_"+name) + "Entry"
+	entry := CamelCase("_"+name) + "Entry"
 	m.NestedType = append(m.NestedType, &descriptorpb.DescriptorProto{
 		Name:    proto.String(entry),
 		Options: &descriptorpb.MessageOptions{MapEntry: proto.Bool(true)},

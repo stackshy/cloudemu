@@ -1,4 +1,4 @@
-package pubsub
+package pubsubschema
 
 import (
 	"bytes"
@@ -200,7 +200,7 @@ func (p *avroParser) parseNamed(kind string, o map[string]any, depth int) (*avro
 		return t, err
 	case avroFixed:
 		size, ok := o["size"].(float64)
-		if !ok || size < 0 || size > maxPublishBytes {
+		if !ok || size < 0 || size > maxMessageBytes {
 			return nil, errAvroSchema
 		}
 

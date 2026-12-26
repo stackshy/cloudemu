@@ -2642,8 +2642,39 @@ services/messagequeue/driver.AzureSessionQueue.GetSessionState(context.Context, 
 services/messagequeue/driver.AzureSessionQueue.ReceiveSession(context.Context, string, string, string, int, int, bool) (string, []Message, error)
 services/messagequeue/driver.AzureSessionQueue.RenewSessionLock(context.Context, string, string, string, int) error
 services/messagequeue/driver.AzureSessionQueue.SetSessionState(context.Context, string, string, string) error
+services/messagequeue/driver.GCPExtras embeds GCPSchemas
+services/messagequeue/driver.GCPExtras embeds GCPSnapshots
 services/messagequeue/driver.GCPExtras.CheckDelivery(GCPSubscription) error
+services/messagequeue/driver.GCPExtras.CheckLabels(map[string]string) error
 services/messagequeue/driver.GCPExtras.CheckPull(string, *GCPSubscription) error
+services/messagequeue/driver.GCPExtras.ParseUpdateMask(string, string) ([]string, error)
+services/messagequeue/driver.GCPSchemas.CheckSchemaSettings(context.Context, GCPSchemaSettings) error
+services/messagequeue/driver.GCPSchemas.CheckTopicMessages(GCPSchemaSettings, []GCPSchema, [][]byte) error
+services/messagequeue/driver.GCPSchemas.CommitSchema(context.Context, string, string, string) (*GCPSchema, error)
+services/messagequeue/driver.GCPSchemas.CreateSchema(context.Context, string, string, string) (*GCPSchema, error)
+services/messagequeue/driver.GCPSchemas.DeleteSchema(context.Context, string) error
+services/messagequeue/driver.GCPSchemas.DeleteSchemaRevision(context.Context, string, string) (*GCPSchema, error)
+services/messagequeue/driver.GCPSchemas.GetSchema(context.Context, string) (*GCPSchema, error)
+services/messagequeue/driver.GCPSchemas.GetSchemaPolicy(context.Context, string) (*GCPPolicy, error)
+services/messagequeue/driver.GCPSchemas.ListSchemaRevisions(context.Context, string) ([]GCPSchema, error)
+services/messagequeue/driver.GCPSchemas.ListSchemas(context.Context) ([]GCPSchema, error)
+services/messagequeue/driver.GCPSchemas.RollbackSchema(context.Context, string, string) (*GCPSchema, error)
+services/messagequeue/driver.GCPSchemas.SetSchemaPolicy(context.Context, string, *GCPPolicy) error
+services/messagequeue/driver.GCPSchemas.TopicSchemas(context.Context, GCPSchemaSettings) ([]GCPSchema, error)
+services/messagequeue/driver.GCPSchemas.ValidateSchema(string, string) error
+services/messagequeue/driver.GCPSchemas.ValidateSchemaMessage(context.Context, *GCPSchemaMessage) error
+services/messagequeue/driver.GCPSnapshots.CreateSnapshot(context.Context, *GCPSnapshotConfig) (*GCPSnapshot, error)
+services/messagequeue/driver.GCPSnapshots.DeleteSnapshot(context.Context, string) error
+services/messagequeue/driver.GCPSnapshots.EndTopicSnapshots(string, int)
+services/messagequeue/driver.GCPSnapshots.GetSnapshot(context.Context, string) (*GCPSnapshot, error)
+services/messagequeue/driver.GCPSnapshots.GetSnapshotPolicy(context.Context, string) (*GCPPolicy, error)
+services/messagequeue/driver.GCPSnapshots.ListSnapshots(context.Context) ([]GCPSnapshot, error)
+services/messagequeue/driver.GCPSnapshots.ListTopicSnapshots(string) ([]GCPSnapshot, error)
+services/messagequeue/driver.GCPSnapshots.ReleaseMessages(string, int, int) int
+services/messagequeue/driver.GCPSnapshots.ResolveSeek(context.Context, *GCPSeek) (*GCPSeekTarget, error)
+services/messagequeue/driver.GCPSnapshots.SetSnapshotPolicy(context.Context, string, *GCPPolicy) error
+services/messagequeue/driver.GCPSnapshots.SnapshotsHold(string, int) bool
+services/messagequeue/driver.GCPSnapshots.UpdateSnapshot(context.Context, string, *GCPSnapshotUpdate) (*GCPSnapshot, error)
 services/messagequeue/driver.MessageQueue.ChangeVisibility(context.Context, string, string, int) error
 services/messagequeue/driver.MessageQueue.CreateQueue(context.Context, QueueConfig) (*QueueInfo, error)
 services/messagequeue/driver.MessageQueue.DeleteMessage(context.Context, string, string) error

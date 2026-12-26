@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 // ---------- IAM ----------
@@ -50,11 +51,11 @@ func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, resType, 
 	}
 
 	h.mu.RLock()
-	pol := h.loadPolicy(resType, h.key(r, name))
+	pol := h.loadPolicy(r, resType, name)
 	h.mu.RUnlock()
 
 	if pol == nil {
-		pol = &iamPolicy{Version: 1, Etag: resourceiam.InitialEtag()}
+		pol = &mqdriver.GCPPolicy{Version: 1, Etag: resourceiam.InitialEtag()}
 	}
 
 	writeJSON(w, http.StatusOK, pol)
@@ -84,8 +85,7 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, resType, 
 	// CompareAndSetBucketIAMPolicy for bucket IAM (#1014).
 	h.mu.Lock()
 
-	key := h.key(r, name)
-	currentEtag := policyEtag(h.loadPolicy(resType, key))
+	currentEtag := policyEtag(h.loadPolicy(r, resType, name))
 	if req.Policy.Etag != "" && req.Policy.Etag != currentEtag {
 		h.mu.Unlock()
 		writeError(w, http.StatusConflict, reasonAborted,
@@ -96,9 +96,14 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, resType, 
 	}
 
 	pol.Etag = resourceiam.NextEtag(currentEtag)
-	h.storePolicy(resType, key, &pol)
+	err := h.storePolicy(r, resType, name, &pol)
 
 	h.mu.Unlock()
+
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, pol)
 }
@@ -132,69 +137,78 @@ func (h *Handler) resourceExists(r *http.Request, resType, name string) bool {
 		h.mu.RUnlock()
 
 		return ok
-	case resSnapshots:
-		h.mu.RLock()
-		_, ok := h.snapshots[h.key(r, name)]
-		h.mu.RUnlock()
-
-		return ok
-	case resSchemas:
-		h.mu.RLock()
-		_, ok := h.schemas[h.key(r, name)]
-		h.mu.RUnlock()
-
-		return ok
+	case resSnapshots, resSchemas:
+		_, err := h.backendPolicy(r, resType, name)
+		return err == nil
 	default:
 		return false
 	}
 }
 
-// loadPolicy returns the stored policy for the resource with store key name, or nil. The caller holds h.mu.
-func (h *Handler) loadPolicy(resType, name string) *iamPolicy {
+// backendPolicy returns the policy of a snapshot or a schema, which the backend
+// keeps, or nil when none was set.
+func (h *Handler) backendPolicy(r *http.Request, resType, name string) (*mqdriver.GCPPolicy, error) {
+	x, err := h.gcpExtras()
+	if err != nil {
+		return nil, err
+	}
+
+	if resType == resSchemas {
+		return x.GetSchemaPolicy(r.Context(), name)
+	}
+
+	return x.GetSnapshotPolicy(r.Context(), name)
+}
+
+// loadPolicy returns the stored policy of the resource, or nil. The caller
+// holds h.mu.
+func (h *Handler) loadPolicy(r *http.Request, resType, name string) *mqdriver.GCPPolicy {
 	switch resType {
 	case resTopics:
-		if ts, ok := h.topics[name]; ok {
+		if ts, ok := h.topics[h.key(r, name)]; ok {
 			return ts.iam
 		}
 	case resSubscriptions:
-		if s, ok := h.subs[name]; ok {
+		if s, ok := h.subs[h.key(r, name)]; ok {
 			return s.iam
 		}
-	case resSnapshots:
-		if s, ok := h.snapshots[name]; ok {
-			return s.iam
-		}
-	case resSchemas:
-		if s, ok := h.schemas[name]; ok {
-			return s.iam
+	case resSnapshots, resSchemas:
+		// A resource deleted since the caller looked it up has no policy.
+		if pol, err := h.backendPolicy(r, resType, name); err == nil {
+			return pol
 		}
 	}
 
 	return nil
 }
 
-// storePolicy persists the policy of the resource with store key name. The caller holds h.mu.
-func (h *Handler) storePolicy(resType, name string, pol *iamPolicy) {
+// storePolicy persists the policy of the resource. The caller holds h.mu.
+func (h *Handler) storePolicy(r *http.Request, resType, name string, pol *mqdriver.GCPPolicy) error {
 	switch resType {
 	case resTopics:
-		h.topicLog(name).iam = pol
+		h.topicLog(h.key(r, name)).iam = pol
 	case resSubscriptions:
-		if s, ok := h.subs[name]; ok {
+		if s, ok := h.subs[h.key(r, name)]; ok {
 			s.iam = pol
 		}
-	case resSnapshots:
-		if s, ok := h.snapshots[name]; ok {
-			s.iam = pol
+	case resSnapshots, resSchemas:
+		x, err := h.gcpExtras()
+		if err != nil {
+			return err
 		}
-	case resSchemas:
-		if s, ok := h.schemas[name]; ok {
-			s.iam = pol
+
+		if resType == resSchemas {
+			return x.SetSchemaPolicy(r.Context(), name, pol)
 		}
+
+		return x.SetSnapshotPolicy(r.Context(), name, pol)
 	}
+
+	return nil
 }
 
 // policyEtag returns pol's etag, or the initial etag when no policy was set.
-func policyEtag(pol *iamPolicy) string {
+func policyEtag(pol *mqdriver.GCPPolicy) string {
 	if pol != nil && pol.Etag != "" {
 		return pol.Etag
 	}

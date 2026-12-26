@@ -1,4 +1,4 @@
-package pubsub
+package pubsubschema
 
 import (
 	"encoding/binary"

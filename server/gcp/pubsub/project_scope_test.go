@@ -12,6 +12,7 @@ import (
 	pubsubv1 "google.golang.org/api/pubsub/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	gcppubsub "github.com/stackshy/cloudemu/v2/providers/gcp/pubsub"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/pubsub"
 )
@@ -27,8 +28,24 @@ const (
 func newScopedService(t *testing.T) (*pubsubv1.Service, *pubsub.Handler) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
-	h := pubsub.New(cloud.PubSub, projA)
+	return serveScoped(t, cloudemu.NewGCP().PubSub)
+}
+
+// newScopedBackend is newScopedService with the provider instead of the
+// handler, for tests that save and restore the state as serve --persist does.
+func newScopedBackend(t *testing.T) (*pubsubv1.Service, *gcppubsub.Mock) {
+	t.Helper()
+
+	backend := cloudemu.NewGCP().PubSub
+	svc, _ := serveScoped(t, backend)
+
+	return svc, backend
+}
+
+func serveScoped(t *testing.T, backend *gcppubsub.Mock) (*pubsubv1.Service, *pubsub.Handler) {
+	t.Helper()
+
+	h := pubsub.New(backend, projA)
 
 	ts := httptest.NewServer(server.New(h))
 	t.Cleanup(ts.Close)
