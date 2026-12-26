@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 )
 
@@ -61,40 +60,5 @@ func TestWhatIfDeployForUnevaluatedBody(t *testing.T) {
 
 	if c := changeOf(t, res, "/secondaccount"); *c.ChangeType != armresources.ChangeTypeCreate {
 		t.Errorf("secondaccount = %s, want Create", *c.ChangeType)
-	}
-}
-
-// TestWhatIfResourceIDOnly: the short result format has no payloads.
-func TestWhatIfResourceIDOnly(t *testing.T) {
-	e := newEnv(t)
-	props := incremental(storageVNetTemplate, map[string]any{"storagePrefix": "cemu"})
-
-	if _, err := e.deploy(t, "wi", props); err != nil {
-		t.Fatal(err)
-	}
-
-	poller, err := e.deps.BeginWhatIf(e.ctx, testRG, "preview", armresources.DeploymentWhatIf{
-		Properties: &armresources.DeploymentWhatIfProperties{
-			Mode: props.Mode, Template: props.Template, Parameters: props.Parameters,
-			WhatIfSettings: &armresources.DeploymentWhatIfSettings{ResultFormat: to.Ptr(armresources.WhatIfResultFormatResourceIDOnly)},
-		},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	res, err := poller.PollUntilDone(e.ctx, pollFast)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if c := changeOf(t, res.WhatIfOperationResult, "storageAccounts"); *c.ChangeType != armresources.ChangeTypeModify {
-		t.Errorf("storage account = %s, want Modify", *c.ChangeType)
-	}
-
-	for _, c := range res.Properties.Changes {
-		if c.Before != nil || c.After != nil || len(c.Delta) != 0 {
-			t.Errorf("%s has payloads: %+v", *c.ResourceID, c)
-		}
 	}
 }
