@@ -8,16 +8,15 @@ package metastore
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	msdriver "github.com/stackshy/cloudemu/v2/services/metastore/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 var _ msdriver.Metastore = (*Mock)(nil)
@@ -29,19 +28,20 @@ const servicesColl = "services"
 type Mock struct {
 	mu sync.RWMutex
 
-	services   *memstore.Store[msdriver.Resource]
-	operations *memstore.Store[msdriver.Operation]
+	services *memstore.Store[msdriver.Resource]
 
-	opSeq atomic.Uint64
-	opts  *config.Options
+	opts *config.Options
+	// ops holds the operations the mutating calls return.
+	ops opdriver.Store
 }
 
 // New creates a new Dataproc Metastore mock.
-func New(opts *config.Options) *Mock {
+// The operations it returns are recorded in ops and read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
 	return &Mock{
-		services:   memstore.New[msdriver.Resource](),
-		operations: memstore.New[msdriver.Operation](),
-		opts:       opts,
+		services: memstore.New[msdriver.Resource](),
+		opts:     opts,
+		ops:      ops,
 	}
 }
 
@@ -50,19 +50,22 @@ func resourceName(project, location, id string) string {
 	return "projects/" + project + "/locations/" + location + "/" + servicesColl + "/" + id
 }
 
-// newOp records a completed operation scoped to the project+location it acted in
-// and returns it. The caller holds the write lock.
-func (m *Mock) newOp(project, location, opType, target string) *msdriver.Operation {
-	scope := "projects/" + project + "/locations/" + location
-	op := msdriver.Operation{
-		Name:       fmt.Sprintf("%s/operations/operation-%d-%s", scope, m.opSeq.Add(1), idgen.UUID()),
-		Done:       true,
-		TargetName: target,
-		Type:       opType,
+// newOp records the completed operation that did opType on target and returns
+// it. res is the resource as the call left it, nil after a delete. The caller
+// holds the write lock.
+func (m *Mock) newOp(project, location, opType, target string, res *msdriver.Resource) (*msdriver.Operation, error) {
+	rec, err := operations.RecordResult(m.ops,
+		operations.LocationStart(m.opts.Clock, msdriver.OperationService, project, location, opType, target), res)
+	if err != nil {
+		return nil, err
 	}
-	m.operations.Set(op.Name, op)
 
-	return &op
+	return toOperation(&rec), nil
+}
+
+// toOperation is a record in the driver's shape.
+func toOperation(rec *opdriver.Operation) *msdriver.Operation {
+	return &msdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
 }
 
 // CreateService provisions a new metastore service with computed output fields
@@ -98,8 +101,12 @@ func (m *Mock) CreateService(_ context.Context, cfg *msdriver.Config) (
 	}
 	m.services.Set(key, res.Clone())
 
-	op := m.newOp(cfg.Project, cfg.Location, "create", key)
 	out := res.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, "create", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -160,8 +167,12 @@ func (m *Mock) PatchService(_ context.Context, cfg *msdriver.Config, mask []stri
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.services.Set(key, r)
 
-	op := m.newOp(cfg.Project, cfg.Location, "update", key)
 	out := r.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, "update", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -178,24 +189,18 @@ func (m *Mock) DeleteService(_ context.Context, project, location, id string) (*
 
 	m.services.Delete(key)
 
-	return m.newOp(project, location, "delete", key), nil
+	return m.newOp(project, location, "delete", key, nil)
 }
 
-// GetOperation returns a (done) long-running operation by name. An unknown name
-// is reported as a done operation: the mock completes synchronously, so any op
-// id an SDK or Terraform poll asks for has already finished.
-func (m *Mock) GetOperation(_ context.Context, name string) (*msdriver.Operation, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	op, ok := m.operations.Get(name)
-	if !ok {
-		return &msdriver.Operation{Name: name, Done: true}, nil
+// GetOperation returns an operation of this service by name, or a NotFound
+// error.
+func (m *Mock) GetOperation(ctx context.Context, name string) (*msdriver.Operation, error) {
+	rec, err := operations.Owned(ctx, m.ops, msdriver.OperationService, name)
+	if err != nil {
+		return nil, err
 	}
 
-	out := op
-
-	return &out, nil
+	return toOperation(rec), nil
 }
 
 // notFoundErr builds the NOT_FOUND error carrying the full resource name, as

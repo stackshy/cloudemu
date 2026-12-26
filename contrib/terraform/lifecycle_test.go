@@ -894,6 +894,7 @@ func importIgnore() map[string][]string {
 		"google_project":                   {"deletion_policy"},
 		"google_sql_database_instance":     {"deletion_protection"},
 		"google_storage_bucket":            {"force_destroy"},
+		"google_workflows_workflow":        {"deletion_protection"},
 		"kubernetes_deployment_v1":         {"wait_for_rollout"},
 		"oci_identity_compartment":         {"enable_delete"},
 	}

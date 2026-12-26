@@ -9,15 +9,14 @@ package securesourcemanager
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 )
 
@@ -38,20 +37,21 @@ type Mock struct {
 	instances    *memstore.Store[ssmdriver.Resource]
 	repositories *memstore.Store[ssmdriver.Resource]
 	branchRules  *memstore.Store[ssmdriver.Resource]
-	operations   *memstore.Store[ssmdriver.Operation]
 
-	opSeq atomic.Uint64
-	opts  *config.Options
+	opts *config.Options
+	// ops holds the operations the mutating calls return.
+	ops opdriver.Store
 }
 
 // New creates a new Secure Source Manager mock.
-func New(opts *config.Options) *Mock {
+// The operations it returns are recorded in ops and read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
 	return &Mock{
 		instances:    memstore.New[ssmdriver.Resource](),
 		repositories: memstore.New[ssmdriver.Resource](),
 		branchRules:  memstore.New[ssmdriver.Resource](),
-		operations:   memstore.New[ssmdriver.Operation](),
 		opts:         opts,
+		ops:          ops,
 	}
 }
 
@@ -60,19 +60,22 @@ func resourceName(coll, project, location, id string) string {
 	return "projects/" + project + "/locations/" + location + "/" + coll + "/" + id
 }
 
-// newOp records a completed operation scoped to the project+location it acted in
-// and returns it. The caller holds the write lock.
-func (m *Mock) newOp(project, location, opType, target string) *ssmdriver.Operation {
-	scope := "projects/" + project + "/locations/" + location
-	op := ssmdriver.Operation{
-		Name:       fmt.Sprintf("%s/operations/operation-%d-%s", scope, m.opSeq.Add(1), idgen.UUID()),
-		Done:       true,
-		TargetName: target,
-		Type:       opType,
+// newOp records the completed operation that did opType on target and returns
+// it. res is the resource as the call left it, nil after a delete. The caller
+// holds the write lock.
+func (m *Mock) newOp(project, location, opType, target string, res *ssmdriver.Resource) (*ssmdriver.Operation, error) {
+	rec, err := operations.RecordResult(m.ops,
+		operations.LocationStart(m.opts.Clock, ssmdriver.OperationService, project, location, opType, target), res)
+	if err != nil {
+		return nil, err
 	}
-	m.operations.Set(op.Name, op)
 
-	return &op
+	return toOperation(&rec), nil
+}
+
+// toOperation is a record in the driver's shape.
+func toOperation(rec *opdriver.Operation) *ssmdriver.Operation {
+	return &ssmdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
 }
 
 // create provisions a new resource in the given collection with computed output
@@ -113,8 +116,12 @@ func (m *Mock) create(store *memstore.Store[ssmdriver.Resource], coll string, cf
 	}
 	store.Set(key, res.Clone())
 
-	op := m.newOp(cfg.Project, cfg.Location, "create", key)
 	out := res.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, "create", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -178,8 +185,12 @@ func (m *Mock) patch(store *memstore.Store[ssmdriver.Resource], coll string, cfg
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	store.Set(key, r)
 
-	op := m.newOp(cfg.Project, cfg.Location, "update", key)
 	out := r.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, "update", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -198,7 +209,7 @@ func (m *Mock) del(store *memstore.Store[ssmdriver.Resource], coll, project, loc
 
 	store.Delete(key)
 
-	return m.newOp(project, location, "delete", key), nil
+	return m.newOp(project, location, "delete", key, nil)
 }
 
 // CreateInstance provisions a new instance.
@@ -242,7 +253,7 @@ func (m *Mock) DeleteInstance(_ context.Context, project, location, id string, f
 
 	m.instances.Delete(key)
 
-	return m.newOp(project, location, "delete", key), nil
+	return m.newOp(project, location, "delete", key, nil)
 }
 
 // CreateRepository provisions a new repository.
@@ -282,24 +293,18 @@ func (m *Mock) DeleteRepository(_ context.Context, project, location, id string)
 	m.repositories.Delete(key)
 	m.deleteRulesUnder(key)
 
-	return m.newOp(project, location, "delete", key), nil
+	return m.newOp(project, location, "delete", key, nil)
 }
 
-// GetOperation returns a (done) long-running operation by name. An unknown name
-// is reported as a done operation: the mock completes synchronously, so any op
-// id an SDK or Terraform poll asks for has already finished.
-func (m *Mock) GetOperation(_ context.Context, name string) (*ssmdriver.Operation, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	op, ok := m.operations.Get(name)
-	if !ok {
-		return &ssmdriver.Operation{Name: name, Done: true}, nil
+// GetOperation returns an operation of this service by name, or a NotFound
+// error.
+func (m *Mock) GetOperation(ctx context.Context, name string) (*ssmdriver.Operation, error) {
+	rec, err := operations.Owned(ctx, m.ops, ssmdriver.OperationService, name)
+	if err != nil {
+		return nil, err
 	}
 
-	out := op
-
-	return &out, nil
+	return toOperation(rec), nil
 }
 
 // notFoundErr builds the NOT_FOUND error carrying the full resource name, as

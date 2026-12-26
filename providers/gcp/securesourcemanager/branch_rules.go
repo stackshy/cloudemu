@@ -144,8 +144,12 @@ func (m *Mock) CreateBranchRule(_ context.Context, cfg *ssmdriver.Config) (
 	}
 	m.branchRules.Set(key, res.Clone())
 
-	op := m.newOp(cfg.Project, cfg.Location, "create", key)
 	out := res.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, "create", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -235,8 +239,12 @@ func (m *Mock) PatchBranchRule(_ context.Context, cfg *ssmdriver.Config, mask []
 		m.branchRules.Set(key, r.Clone())
 	}
 
-	op := m.newOp(cfg.Project, cfg.Location, "update", key)
 	out := r.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, "update", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -271,7 +279,7 @@ func (m *Mock) DeleteBranchRule(_ context.Context, project, location, repo, id s
 	key := branchRuleName(project, location, repo, id)
 	if !m.branchRules.Has(key) {
 		if allowMissing {
-			return m.newOp(project, location, "delete", key), nil
+			return m.newOp(project, location, "delete", key, nil)
 		}
 
 		return nil, branchRuleNotFound(project, location, repo, id)
@@ -279,7 +287,7 @@ func (m *Mock) DeleteBranchRule(_ context.Context, project, location, repo, id s
 
 	m.branchRules.Delete(key)
 
-	return m.newOp(project, location, "delete", key), nil
+	return m.newOp(project, location, "delete", key, nil)
 }
 
 // deleteRulesUnder removes every branch rule of the repository named repoKey.
