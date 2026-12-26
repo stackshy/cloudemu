@@ -227,7 +227,7 @@ func ociWorkRequestRead(ctx context.Context, e *servetest.Env, r servetest.Ref) 
 		WorkRequestId: common.String(r["workRequest"]), RequestMetadata: ociNoRetry(),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("work request %s: %w", r["workRequest"], err)
+		return nil, notFound(fmt.Errorf("work request %s: %w", r["workRequest"], err))
 	}
 
 	obs := servetest.Observed{

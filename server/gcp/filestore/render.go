@@ -28,7 +28,9 @@ func (OperationRenderer) RenderOperationResult(op *opdriver.Operation) (response
 	}
 
 	var inst driver.Instance
-	if err = json.Unmarshal(op.Result, &inst); err != nil {
+
+	err = json.Unmarshal(op.Result, &inst)
+	if err != nil {
 		return nil, nil, err
 	}
 
