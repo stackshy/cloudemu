@@ -959,6 +959,12 @@ services/certificatemanager/driver.CertificateManager.PatchCertificate(context.C
 services/certificatemanager/driver.CertificateManager.PatchCertificateMap(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/certificatemanager/driver.CertificateManager.PatchCertificateMapEntry(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/certificatemanager/driver.CertificateManager.PatchDNSAuthorization(context.Context, *Config, []string) (*Resource, *Operation, error)
+services/cloudasset/driver.CloudAsset.CreateFeed(context.Context, *Feed) (*Feed, error)
+services/cloudasset/driver.CloudAsset.DeleteFeed(context.Context, string) error
+services/cloudasset/driver.CloudAsset.ExportAssets(context.Context, *ExportRequest) (*ExportResult, error)
+services/cloudasset/driver.CloudAsset.GetFeed(context.Context, string) (*Feed, error)
+services/cloudasset/driver.CloudAsset.ListFeeds(context.Context, string) ([]Feed, error)
+services/cloudasset/driver.CloudAsset.UpdateFeed(context.Context, string, *FeedPatch) (*Feed, error)
 services/cloudbilling/driver.CloudBilling.CreateBillingAccount(context.Context, *BillingAccount) (*BillingAccount, error)
 services/cloudbilling/driver.CloudBilling.CreateBudget(context.Context, string, *Budget) (*Budget, error)
 services/cloudbilling/driver.CloudBilling.DeleteBudget(context.Context, string, string) error
@@ -3488,6 +3494,8 @@ services/operations/driver.Operations.DeleteOperation(context.Context, string) e
 services/operations/driver.Operations.GetOperation(context.Context, string) (*Operation, error)
 services/operations/driver.Operations.ListOperations(context.Context, string, Filter) ([]Operation, error)
 services/operations/driver.Recorder.Record(Start) (Operation, error)
+services/operations/driver.Store embeds Operations
+services/operations/driver.Store embeds Recorder
 services/parameterstore/driver.ParameterStore.DeleteParameter(context.Context, string) error
 services/parameterstore/driver.ParameterStore.DeleteParameters(context.Context, []string) ([]string, []string, error)
 services/parameterstore/driver.ParameterStore.DescribeParameters(context.Context) ([]ParameterMetadata, error)
@@ -4059,6 +4067,10 @@ services/servicedirectory/driver.ServiceDirectory.ListServices(context.Context, 
 services/servicedirectory/driver.ServiceDirectory.PatchEndpoint(context.Context, *EndpointConfig, []string) (*Endpoint, error)
 services/servicedirectory/driver.ServiceDirectory.PatchNamespace(context.Context, *NamespaceConfig, []string) (*Namespace, error)
 services/servicedirectory/driver.ServiceDirectory.PatchService(context.Context, *ServiceConfig, []string) (*Service, error)
+services/servicenetworking/driver.ServiceNetworking.Connect(context.Context, ConnectionConfig) (*Connection, error)
+services/servicenetworking/driver.ServiceNetworking.DeleteConnection(context.Context, string) error
+services/servicenetworking/driver.ServiceNetworking.ListConnections(context.Context, string) ([]Connection, error)
+services/servicenetworking/driver.ServiceNetworking.UpdateConnection(context.Context, ConnectionConfig) (*Connection, error)
 services/servicequotas/driver.ServiceQuotas.GetAWSDefaultServiceQuota(context.Context, string, string) (*Quota, error)
 services/servicequotas/driver.ServiceQuotas.GetRequestedServiceQuotaChange(context.Context, string) (*ChangeRequest, error)
 services/servicequotas/driver.ServiceQuotas.GetServiceQuota(context.Context, string, string) (*Quota, error)
