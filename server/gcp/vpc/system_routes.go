@@ -122,7 +122,7 @@ func internetRoute(v *netdriver.VPCInfo, rp gcprest.ResourcePath, host string) s
 	doc.DestRange = defaultInternetRange
 	doc.Priority = defaultRoutePriority
 	doc.NextHopGateway = gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "gateways", defaultInternetGateway)
-	doc.RouteType = "STATIC"
+	doc.RouteType = staticRouteType
 
 	return systemRoute{name: name, vpcID: v.ID, inet: true, body: mustJSON(doc)}
 }

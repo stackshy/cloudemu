@@ -16,6 +16,10 @@ import (
 // routeKind is the kind of every route body.
 const routeKind = "compute#route"
 
+// staticRouteType is the routeType of the default internet route and of every
+// route a caller creates.
+const staticRouteType = "STATIC"
+
 // Routes are custom static routes on a VPC network, the record that sends a
 // destination range to a next hop (gateway, IP, or instance). A caller
 // building a network with an internet or NAT route creates one here, so
@@ -134,8 +138,8 @@ func (h *Handler) deleteRoute(w http.ResponseWriter, r *http.Request, rp gcprest
 }
 
 // enrichRoute stamps the server-assigned fields (kind, id, selfLink,
-// creationTimestamp) onto a route while preserving the caller's routing spec
-// (destRange, priority). It also normalizes the reference fields (network and
+// creationTimestamp, routeType) onto a route while preserving the caller's
+// routing spec (destRange, priority). An omitted priority gets the default. It also normalizes the reference fields (network and
 // the global next-hop references) to fully-qualified self-link URLs, matching
 // real GCP's read shape so a caller (Terraform google_compute_route) that sends
 // a relative "global/networks/default" doesn't read back a value that never
@@ -153,6 +157,11 @@ func enrichRoute(raw json.RawMessage, rp gcprest.ResourcePath, host, name string
 	body["id"] = numericID(rp.Project + "/routes/" + name)
 	body["selfLink"] = gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", resourceRoutes, name)
 	body["creationTimestamp"] = nowRFC3339()
+	body["routeType"] = staticRouteType
+
+	if body["priority"] == nil {
+		body["priority"] = defaultRoutePriority
+	}
 
 	qualifyGlobalRef(body, "network", host, rp.Project, "networks")
 	qualifyGlobalRef(body, "nextHopNetwork", host, rp.Project, "networks")
