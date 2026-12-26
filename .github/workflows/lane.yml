@@ -1,0 +1,145 @@
+{
+ "name": "Lane check",
+ "on": {
+  "push": {
+   "branches": [
+    "lane/**"
+   ]
+  }
+ },
+ "permissions": {
+  "contents": "read",
+  "actions": "read"
+ },
+ "jobs": {
+  "mod": {
+   "name": "mod",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 75,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "fetch-depth": 0,
+      "persist-credentials": false
+     }
+    },
+    {
+     "uses": "actions/setup-go@v5",
+     "with": {
+      "go-version": "1.25",
+      "cache": false
+     }
+    },
+    {
+     "name": "make the tree equal to the lane",
+     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q c9004da58182796650bafc2c7f1247586acea8b0\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+    },
+    {
+     "name": "run",
+     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" lines \"$RUNNER_TEMP/lane/mod.sh\""
+    },
+    {
+     "name": "pack",
+     "run": "mkdir -p /tmp/out && tar -C ~ -c go/pkg/mod | zstd -q -T0 -3 -o /tmp/out/gomod.tar.zst && ls -la /tmp/out"
+    },
+    {
+     "uses": "actions/upload-artifact@v4",
+     "with": {
+      "name": "gomod",
+      "path": "/tmp/out/gomod.tar.zst",
+      "compression-level": 0,
+      "retention-days": 5,
+      "if-no-files-found": "error"
+     }
+    }
+   ]
+  },
+  "plain": {
+   "name": "plain",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 75,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "fetch-depth": 0,
+      "persist-credentials": false
+     }
+    },
+    {
+     "uses": "actions/setup-go@v5",
+     "with": {
+      "go-version": "1.25",
+      "cache": false
+     }
+    },
+    {
+     "name": "make the tree equal to the lane",
+     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q c9004da58182796650bafc2c7f1247586acea8b0\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+    },
+    {
+     "name": "run",
+     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" lines \"$RUNNER_TEMP/lane/plain.sh\""
+    },
+    {
+     "name": "pack",
+     "run": "mkdir -p /tmp/out && tar -C ~ -c .cache/go-build | zstd -q -T0 -3 -o /tmp/out/gocache.tar.zst && ls -la /tmp/out"
+    },
+    {
+     "uses": "actions/upload-artifact@v4",
+     "with": {
+      "name": "gocache",
+      "path": "/tmp/out/gocache.tar.zst",
+      "compression-level": 0,
+      "retention-days": 5,
+      "if-no-files-found": "error"
+     }
+    }
+   ]
+  },
+  "race": {
+   "name": "race",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 75,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "fetch-depth": 0,
+      "persist-credentials": false
+     }
+    },
+    {
+     "uses": "actions/setup-go@v5",
+     "with": {
+      "go-version": "1.25",
+      "cache": false
+     }
+    },
+    {
+     "name": "make the tree equal to the lane",
+     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q c9004da58182796650bafc2c7f1247586acea8b0\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+    },
+    {
+     "name": "run",
+     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" lines \"$RUNNER_TEMP/lane/race.sh\""
+    },
+    {
+     "name": "pack",
+     "run": "mkdir -p /tmp/out && tar -C ~ -c .cache/go-build | zstd -q -T0 -3 -o /tmp/out/gocache-race.tar.zst && ls -la /tmp/out"
+    },
+    {
+     "uses": "actions/upload-artifact@v4",
+     "with": {
+      "name": "gocache-race",
+      "path": "/tmp/out/gocache-race.tar.zst",
+      "compression-level": 0,
+      "retention-days": 5,
+      "if-no-files-found": "error"
+     }
+    }
+   ]
+  }
+ }
+}
