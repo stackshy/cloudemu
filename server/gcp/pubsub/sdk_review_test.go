@@ -491,3 +491,36 @@ func TestSDKPubSubDeleteRevisionByName(t *testing.T) {
 	_, err = svc.Projects.Schemas.DeleteRevision(name + "@" + revs[2]).Do()
 	requireStatus(t, err, http.StatusBadRequest, "delete the only revision")
 }
+
+// A rollback must name the revision to roll back to; without one nothing is
+// committed.
+func TestSDKPubSubRollbackRequiresRevision(t *testing.T) {
+	svc := newSDKService(t)
+
+	const name = "projects/demo/schemas/rolled"
+
+	first, err := svc.Projects.Schemas.Create("projects/demo",
+		&pubsubv1.Schema{Type: "AVRO", Definition: `{"type":"string"}`}).SchemaId("rolled").Do()
+	if err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+
+	_, err = svc.Projects.Schemas.Rollback(name, &pubsubv1.RollbackSchemaRequest{}).Do()
+	requireStatus(t, err, http.StatusBadRequest, "rollback without revisionId")
+
+	if !strings.Contains(err.Error(), "revisionId") {
+		t.Errorf("rollback error %v does not name revisionId", err)
+	}
+
+	_, err = svc.Projects.Schemas.Rollback(name, &pubsubv1.RollbackSchemaRequest{RevisionId: "00000000"}).Do()
+	requireStatus(t, err, http.StatusNotFound, "rollback to an unknown revision")
+
+	if revs, lErr := svc.Projects.Schemas.ListRevisions(name).Do(); lErr != nil || len(revs.Schemas) != 1 {
+		t.Fatalf("revisions after rejected rollbacks = %+v, %v; want 1", revs, lErr)
+	}
+
+	got, err := svc.Projects.Schemas.Rollback(name, &pubsubv1.RollbackSchemaRequest{RevisionId: first.RevisionId}).Do()
+	if err != nil || got.RevisionId == first.RevisionId || got.Definition != first.Definition {
+		t.Fatalf("rollback = %+v, %v; want a new revision of the same definition", got, err)
+	}
+}

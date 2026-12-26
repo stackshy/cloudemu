@@ -392,6 +392,13 @@ func (h *Handler) rollbackSchema(w http.ResponseWriter, r *http.Request, project
 		return
 	}
 
+	if req.RevisionID == "" {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument,
+			"revisionId is required: it must name the revision of schema "+name+" to roll back to")
+
+		return
+	}
+
 	key := h.keyFor(project, name)
 
 	h.mu.Lock()
