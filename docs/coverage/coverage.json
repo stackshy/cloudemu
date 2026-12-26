@@ -7794,6 +7794,24 @@
         ]
       },
       {
+        "name": "CosmosDocuments",
+        "doc": "CosmosDocuments is the Azure Cosmos DB document surface. Each call checks and",
+        "operations": [
+          {
+            "name": "DeleteDocument",
+            "doc": "DeleteDocument returns the document it deleted."
+          },
+          {
+            "name": "PatchDocument",
+            "doc": "PatchDocument applies the operations in order, or none when one fails."
+          },
+          {
+            "name": "WriteDocument",
+            "doc": "WriteDocument stores doc and returns it as stored. created reports that no"
+          }
+        ]
+      },
+      {
         "name": "GlobalTabler",
         "doc": "GlobalTabler is an OPTIONAL capability, discovered by type assertion (like",
         "operations": [

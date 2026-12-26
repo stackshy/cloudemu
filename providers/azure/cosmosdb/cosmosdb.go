@@ -52,6 +52,10 @@ const (
 var _ driver.Database = (*Mock)(nil)
 
 type tableData struct {
+	// mu serializes the writes of the container's documents and guards the
+	// stream. It is taken after Mock.mu, or without it. config and streamConfig
+	// change under both, so either one is enough to read them.
+	mu            sync.RWMutex
 	config        driver.TableConfig
 	items         *memstore.Store[map[string]any] // with a view for the container and each index, for Query and Scan
 	ttlConfig     driver.TTLConfig
@@ -212,7 +216,7 @@ func New(opts *config.Options) *Mock {
 	return &Mock{tables: make(map[string]*tableData), opts: opts, meta: NewMeta(opts.Clock)}
 }
 
-func itemKey(cfg driver.TableConfig, item map[string]any) string {
+func itemKey(cfg *driver.TableConfig, item map[string]any) string {
 	pk := fmt.Sprintf("%v", item[cfg.PartitionKey])
 	if cfg.SortKey != "" {
 		return pk + ":" + fmt.Sprintf("%v", item[cfg.SortKey])
@@ -314,26 +318,7 @@ func (m *Mock) ListTables(_ context.Context) ([]string, error) {
 
 // PutItem stores an item in a container.
 func (m *Mock) PutItem(ctx context.Context, table string, item map[string]any) error {
-	m.mu.Lock()
-
-	td, exists := m.tables[table]
-	if !exists {
-		m.mu.Unlock()
-		return cerrors.Newf(cerrors.NotFound, "container %s not found", table)
-	}
-
-	key := itemKey(td.config, item)
-	oldItem, hadOld := td.items.Get(key)
-	item = maps.Clone(item)
-	td.items.Set(key, item)
-	m.recordStreamEvent(td, oldItem, item, hadOld)
-	trigger := maps.Clone(item)
-	m.mu.Unlock()
-
-	m.emitMetric(table, map[string]float64{metricRequests: 1, metricRequestUnits: 1})
-	m.dispatchFunctionTrigger(ctx, table, trigger)
-
-	return nil
+	return m.BatchPutItems(ctx, table, []map[string]any{item})
 }
 
 // GetItem retrieves an item from a container by key.
@@ -346,7 +331,7 @@ func (m *Mock) GetItem(_ context.Context, table string, key map[string]any) (map
 		return nil, cerrors.Newf(cerrors.NotFound, "container %s not found", table)
 	}
 
-	k := itemKey(td.config, key)
+	k := itemKey(&td.config, key)
 	item, ok := td.items.Get(k)
 
 	if !ok {
@@ -367,94 +352,38 @@ func (m *Mock) GetItem(_ context.Context, table string, key map[string]any) (map
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpdateItem(ctx context.Context, input driver.UpdateItemInput) (map[string]any, error) {
-	m.mu.Lock()
+	var updated map[string]any
 
-	td, exists := m.tables[input.Table]
-	if !exists {
-		m.mu.Unlock()
-		return nil, cerrors.Newf(cerrors.NotFound, "container %s not found", input.Table)
-	}
+	err := m.write(ctx, input.Table, func(td *tableData) ([]docWrite, error) {
+		k := itemKey(&td.config, input.Key)
 
-	k := itemKey(td.config, input.Key)
-	item, ok := td.items.Get(k)
+		item, ok := td.items.Get(k)
+		if !ok {
+			return nil, cerrors.New(cerrors.NotFound, "item not found")
+		}
 
-	if !ok {
-		m.mu.Unlock()
-		return nil, cerrors.New(cerrors.NotFound, "item not found")
-	}
+		var err error
 
-	oldItem := copyItem(item)
+		updated, err = driver.ApplyUpdate(maps.Clone(item), input)
 
-	updated, err := driver.ApplyUpdate(copyItem(item), input)
+		return []docWrite{{key: k, doc: updated}}, err
+	})
 	if err != nil {
-		m.mu.Unlock()
 		return nil, err
 	}
-
-	td.items.Set(k, updated)
-	m.recordStreamEvent(td, oldItem, updated, true)
-	trigger := maps.Clone(updated)
-	m.mu.Unlock()
-
-	m.emitMetric(input.Table, map[string]float64{metricRequests: 1, metricRequestUnits: 1})
-	m.dispatchFunctionTrigger(ctx, input.Table, trigger)
 
 	return maps.Clone(updated), nil
 }
 
 // DeleteItem deletes an item from a container by key.
-func (m *Mock) DeleteItem(_ context.Context, table string, key map[string]any) error {
-	m.mu.Lock()
-
-	td, exists := m.tables[table]
-	if !exists {
-		m.mu.Unlock()
-		return cerrors.Newf(cerrors.NotFound, "container %s not found", table)
-	}
-
-	k := itemKey(td.config, key)
-	oldItem, hadOld := td.items.Get(k)
-	td.items.Delete(k)
-
-	if hadOld {
-		m.recordStreamRemove(td, oldItem)
-	}
-
-	m.mu.Unlock()
-
-	m.emitMetric(table, map[string]float64{metricRequests: 1, metricRequestUnits: 1})
-
-	return nil
+func (m *Mock) DeleteItem(ctx context.Context, table string, key map[string]any) error {
+	return m.TransactWriteItems(ctx, table, nil, []map[string]any{key})
 }
 
-// BatchPutItems stores multiple items in a container.
+// BatchPutItems stores multiple items in a container. When one breaks a unique
+// key, none is stored.
 func (m *Mock) BatchPutItems(ctx context.Context, table string, items []map[string]any) error {
-	m.mu.Lock()
-
-	td, exists := m.tables[table]
-	if !exists {
-		m.mu.Unlock()
-		return cerrors.Newf(cerrors.NotFound, "container %s not found", table)
-	}
-
-	triggers := make([]map[string]any, 0, len(items))
-
-	for _, item := range items {
-		key := itemKey(td.config, item)
-		oldItem, hadOld := td.items.Get(key)
-		item = maps.Clone(item)
-		td.items.Set(key, item)
-		m.recordStreamEvent(td, oldItem, item, hadOld)
-		triggers = append(triggers, maps.Clone(item))
-	}
-
-	m.mu.Unlock()
-
-	for _, trigger := range triggers {
-		m.dispatchFunctionTrigger(ctx, table, trigger)
-	}
-
-	return nil
+	return m.TransactWriteItems(ctx, table, items, nil)
 }
 
 // BatchGetItems retrieves multiple items from a container by keys.
@@ -470,7 +399,7 @@ func (m *Mock) BatchGetItems(_ context.Context, table string, keys []map[string]
 	var results []map[string]any
 
 	for _, key := range keys {
-		if item, ok := td.items.Get(itemKey(td.config, key)); ok {
+		if item, ok := td.items.Get(itemKey(&td.config, key)); ok {
 			results = append(results, maps.Clone(item))
 		}
 	}
@@ -603,6 +532,9 @@ func (m *Mock) UpdateStreamConfig(_ context.Context, table string, cfg driver.St
 		return cerrors.Newf(cerrors.NotFound, "container %s not found", table)
 	}
 
+	td.mu.Lock()
+	defer td.mu.Unlock()
+
 	td.streamConfig = cfg
 
 	return nil
@@ -619,6 +551,9 @@ func (m *Mock) GetStreamRecords(
 	if !exists {
 		return nil, cerrors.Newf(cerrors.NotFound, "container %s not found", table)
 	}
+
+	td.mu.RLock()
+	defer td.mu.RUnlock()
 
 	if !td.streamConfig.Enabled {
 		return nil, cerrors.New(cerrors.FailedPrecondition, "change feed not enabled")
@@ -663,43 +598,20 @@ func filterFeedRecords(records []driver.StreamRecord, limit int, token string) *
 }
 
 // TransactWriteItems executes puts and deletes atomically.
-func (m *Mock) TransactWriteItems(
-	_ context.Context, table string, puts []map[string]any, deletes []map[string]any,
-) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *Mock) TransactWriteItems(ctx context.Context, table string, puts, deletes []map[string]any) error {
+	return m.write(ctx, table, func(td *tableData) ([]docWrite, error) {
+		writes := make([]docWrite, 0, len(puts)+len(deletes))
 
-	td, exists := m.tables[table]
-	if !exists {
-		return cerrors.Newf(cerrors.NotFound, "container %s not found", table)
-	}
-
-	m.applyTransactPuts(td, puts)
-	m.applyTransactDeletes(td, deletes)
-
-	return nil
-}
-
-func (m *Mock) applyTransactPuts(td *tableData, puts []map[string]any) {
-	for _, item := range puts {
-		key := itemKey(td.config, item)
-		oldItem, hadOld := td.items.Get(key)
-		item = maps.Clone(item)
-		td.items.Set(key, item)
-		m.recordStreamEvent(td, oldItem, item, hadOld)
-	}
-}
-
-func (m *Mock) applyTransactDeletes(td *tableData, deletes []map[string]any) {
-	for _, key := range deletes {
-		k := itemKey(td.config, key)
-		oldItem, hadOld := td.items.Get(k)
-		td.items.Delete(k)
-
-		if hadOld {
-			m.recordStreamRemove(td, oldItem)
+		for _, item := range puts {
+			writes = append(writes, putWrite(td, item))
 		}
-	}
+
+		for _, key := range deletes {
+			writes = append(writes, docWrite{key: itemKey(&td.config, key)})
+		}
+
+		return writes, nil
+	})
 }
 
 // isItemExpired checks if an item has expired based on TTL config.
@@ -740,7 +652,7 @@ func toUnixTimestamp(val any) int64 {
 	}
 }
 
-// recordStreamEvent records an INSERT or MODIFY change feed event. Caller must hold m.mu.
+// recordStreamEvent records an INSERT or MODIFY change feed event. Caller must hold td.mu.
 func (m *Mock) recordStreamEvent(td *tableData, oldItem, newItem map[string]any, hadOld bool) {
 	if !td.streamConfig.Enabled {
 		return
@@ -755,7 +667,7 @@ func (m *Mock) recordStreamEvent(td *tableData, oldItem, newItem map[string]any,
 	td.streamRecords = appendFeedRecord(td.streamRecords, &rec)
 }
 
-// recordStreamRemove records a REMOVE change feed event. Caller must hold m.mu.
+// recordStreamRemove records a REMOVE change feed event. Caller must hold td.mu.
 func (m *Mock) recordStreamRemove(td *tableData, oldItem map[string]any) {
 	if !td.streamConfig.Enabled {
 		return
@@ -769,7 +681,7 @@ func (m *Mock) buildStreamRecord(
 	td *tableData, eventType string, oldItem, newItem map[string]any,
 ) driver.StreamRecord {
 	seq := td.seqCounter.Add(1)
-	keys := extractKeys(td.config, oldItem, newItem)
+	keys := extractKeys(&td.config, oldItem, newItem)
 
 	rec := driver.StreamRecord{
 		EventID:        fmt.Sprintf("event-%d", seq),
@@ -785,7 +697,7 @@ func (m *Mock) buildStreamRecord(
 	return rec
 }
 
-func extractKeys(cfg driver.TableConfig, oldItem, newItem map[string]any) map[string]any {
+func extractKeys(cfg *driver.TableConfig, oldItem, newItem map[string]any) map[string]any {
 	src := newItem
 	if src == nil {
 		src = oldItem
@@ -854,6 +766,9 @@ func (m *Mock) CreateIndex(_ context.Context, table string, cfg driver.GSIConfig
 		}
 	}
 
+	td.mu.Lock()
+	defer td.mu.Unlock()
+
 	td.config.GSIs = append(td.config.GSIs, cfg)
 	itemindex.Add(td.items, itemindex.Global(&td.config, &cfg))
 
@@ -874,6 +789,9 @@ func (m *Mock) DeleteIndex(_ context.Context, table, indexName string) error {
 	if !exists {
 		return cerrors.Newf(cerrors.NotFound, "container %s not found", table)
 	}
+
+	td.mu.Lock()
+	defer td.mu.Unlock()
 
 	for i, gsi := range td.config.GSIs {
 		if gsi.Name == indexName {
