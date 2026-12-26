@@ -47,18 +47,18 @@ func TestSDKMetricsAfterBlobGets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := blobs.CreateContainer(ctx, "c1", nil); err != nil {
+	if _, err := blobs.CreateContainer(ctx, "metrics", nil); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := blobs.UploadBuffer(ctx, "c1", "k", []byte(body), nil); err != nil {
+	if _, err := blobs.UploadBuffer(ctx, "metrics", "k", []byte(body), nil); err != nil {
 		t.Fatal(err)
 	}
 
 	fc.Advance(time.Minute)
 
 	for range gets {
-		out, err := blobs.DownloadStream(ctx, "c1", "k", nil)
+		out, err := blobs.DownloadStream(ctx, "metrics", "k", nil)
 		if err != nil {
 			t.Fatal(err)
 		}

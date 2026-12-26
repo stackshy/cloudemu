@@ -166,7 +166,8 @@ func (m *Mock) ListMetrics(_ context.Context, namespace string) ([]string, error
 // alarmMetrics lists the metrics an alert reads: its own and those of its
 // criteria.
 func alarmMetrics(a *alarmData) []metricstore.Metric {
-	out := []metricstore.Metric{{Namespace: a.Namespace, Name: a.MetricName}}
+	out := make([]metricstore.Metric, 0, 1+len(a.Criteria))
+	out = append(out, metricstore.Metric{Namespace: a.Namespace, Name: a.MetricName})
 
 	for i := range a.Criteria {
 		out = append(out, metricstore.Metric{Namespace: a.Criteria[i].Namespace, Name: a.Criteria[i].MetricName})
@@ -246,7 +247,7 @@ func resourceMatch(dataDims map[string]string, id string) bool {
 
 	want, name := path.Split(strings.ToLower(id))
 
-	return strings.HasSuffix(want, storageAccountType) && name == strings.ToLower(account)
+	return strings.HasSuffix(want, storageAccountType) && strings.EqualFold(name, account)
 }
 
 // resourceIDMatch compares two Azure ARM resource ids by their

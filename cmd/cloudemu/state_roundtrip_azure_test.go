@@ -2053,8 +2053,8 @@ func azMetricsRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (serv
 	for _, m := range res.Value {
 		for _, series := range m.Timeseries {
 			for _, p := range series.Data {
-				if p.Total != nil {
-					obs[deref(m.Name.Value)] = fmt.Sprintf("%v %s", *p.Total, deref(m.Unit))
+				if p.Total != nil && m.Unit != nil {
+					obs[deref(m.Name.Value)] = fmt.Sprintf("%v %s", *p.Total, *m.Unit)
 				}
 			}
 		}
