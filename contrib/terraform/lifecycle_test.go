@@ -143,6 +143,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "gcp-core", Leg: legGCP, Backends: serve},
 		{Name: "gcp-filestore", Leg: legGCP, Backends: serve},
 		{Name: "gcp-lro-services", Leg: legGCP, Backends: serve},
+		{Name: "gcp-project", Leg: legGCP, Backends: serve},
 		{Name: "gcp-services", Leg: legGCP, Backends: serve},
 		{Name: "gcp-servicenetworking", Leg: legGCP, Backends: serve},
 		{Name: "k8s-core", Leg: legK8s, Backends: serve, Gaps: caChangesOnRestart()},
