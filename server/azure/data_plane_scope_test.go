@@ -18,6 +18,9 @@ func TestDataPlaneKinds(t *testing.T) {
 	tests := []struct {
 		name, kind, host, header, want string
 	}{
+		{"cosmos host", scope.DataPlaneCosmos, "Acct.documents.azure.com:443", "", "acct"},
+		{"cosmos regional host", scope.DataPlaneCosmos, "acct-eastus.documents.azure.cn", "", "acct-eastus"},
+		{"cosmos default", scope.DataPlaneCosmos, "127.0.0.1:4568", "", ""},
 		{"databricks host", scope.DataPlaneDatabricks, "adb-123.4.azuredatabricks.net", "", "adb-123.4.azuredatabricks.net"},
 		{"databricks host with port", scope.DataPlaneDatabricks, "ADB-123.4.azuredatabricks.net:443", "", "adb-123.4.azuredatabricks.net"},
 		{"databricks header", scope.DataPlaneDatabricks, "127.0.0.1:4568", workspaceID, workspaceID},

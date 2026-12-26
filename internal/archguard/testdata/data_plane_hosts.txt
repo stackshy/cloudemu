@@ -5,9 +5,7 @@ server/azure/authgate.go:newAuthGate	allow	-	checks the audience of the bearer t
 server/azure/blobstorage/findblobs.go:serviceEndpoint	allow	-	writes the host into a URL of the response
 server/azure/blobstorage/handler.go:Handler.ServeHTTP	allow	-	reads the storage account with azurearm.StorageHost, the parser of the storage kind
 server/azure/cosmosaccount/handler.go:requestBaseURL	allow	-	writes the host into a URL of the response
-server/azure/cosmosdb/handler.go:Handler.ServeHTTP	debt	A5	WS2-28e
 server/azure/cosmosdb/handler.go:Handler.accountProperties	allow	-	writes the host into a URL of the response
-server/azure/cosmosdb/handler.go:Handler.claims	debt	A5	WS2-28e
 server/azure/databricks/hostmeta/hostmeta.go:Handler.ServeHTTP	allow	-	writes the host into a URL of the response
 server/azure/databricks/hostmeta/hostmeta.go:Handler.workspaceID	debt	A5	WS2-30
 server/azure/databricks/scim/scim_me.go:Handler.serveMe	debt	A5	WS2-30

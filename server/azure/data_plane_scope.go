@@ -29,6 +29,10 @@ func dataPlaneKinds() map[string]scope.DataPlaneKind {
 
 	for _, k := range []scope.DataPlaneKind{
 		{
+			Service: scope.DataPlaneCosmos, Parse: hostLabel,
+			HostSuffix: []string{".documents.azure.com", ".documents.azure.cn", ".documents.azure.us"},
+		},
+		{
 			Service: scope.DataPlaneDatabricks, HostSuffix: []string{databricksHostSuffix}, Header: databricksHeader,
 			Parse: databricksWorkspace,
 		},
