@@ -36,20 +36,20 @@ Content-Type: application/json
 }
 
 ## dpWriteErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
-  "error_code": "INTERNAL_ERROR",
+  "error_code": "PERMISSION_DENIED",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## dpWriteErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
 
 {
-  "error_code": "INTERNAL_ERROR",
+  "error_code": "REQUEST_LIMIT_EXCEEDED",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -63,47 +63,47 @@ Content-Type: application/json
 }
 
 ## dpWriteErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
-  "error_code": "INTERNAL_ERROR",
+  "error_code": "NOT_IMPLEMENTED",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## dpWriteErr ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
 
 {
-  "error_code": "INTERNAL_ERROR",
+  "error_code": "RESOURCE_EXHAUSTED",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## dpWriteErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
-  "error_code": "INTERNAL_ERROR",
+  "error_code": "TEMPORARILY_UNAVAILABLE",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## dpWriteErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
-  "error_code": "INTERNAL_ERROR",
+  "error_code": "UNAUTHENTICATED",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## dpWriteErr Aborted
-status: 500
+status: 409
 Content-Type: application/json
 
 {
-  "error_code": "INTERNAL_ERROR",
+  "error_code": "ABORTED",
   "message": "golden \"msg\" & <tag>"
 }
 

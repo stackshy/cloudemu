@@ -13,13 +13,13 @@ Content-Type: application/json
 }
 
 ## writeCErr AlreadyExists
-status: 500
+status: 409
 Content-Type: application/json
 
 {
   "errors": [
     {
-      "code": "INTERNAL",
+      "code": "DENIED",
       "message": "golden \"msg\" & <tag>"
     }
   ]
@@ -52,26 +52,26 @@ Content-Type: application/json
 }
 
 ## writeCErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "errors": [
     {
-      "code": "INTERNAL",
+      "code": "DENIED",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writeCErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "errors": [
     {
-      "code": "INTERNAL",
+      "code": "TOOMANYREQUESTS",
       "message": "golden \"msg\" & <tag>"
     }
   ]
@@ -91,65 +91,65 @@ Content-Type: application/json
 }
 
 ## writeCErr Unimplemented
-status: 500
+status: 405
 Content-Type: application/json
 
 {
   "errors": [
     {
-      "code": "INTERNAL",
+      "code": "UNSUPPORTED",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writeCErr ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "errors": [
     {
-      "code": "INTERNAL",
+      "code": "TOOMANYREQUESTS",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writeCErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "errors": [
     {
-      "code": "INTERNAL",
+      "code": "UNAVAILABLE",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writeCErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "errors": [
     {
-      "code": "INTERNAL",
+      "code": "UNAUTHORIZED",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writeCErr Aborted
-status: 500
+status: 409
 Content-Type: application/json
 
 {
   "errors": [
     {
-      "code": "INTERNAL",
+      "code": "DENIED",
       "message": "golden \"msg\" & <tag>"
     }
   ]

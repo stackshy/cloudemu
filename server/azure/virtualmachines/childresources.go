@@ -40,22 +40,6 @@ func writePutErr(w http.ResponseWriter, err error) {
 	azurearm.WriteCErr(w, err)
 }
 
-// writeDeleteResult answers a delete: 200 when it removed the resource, 204
-// when there was nothing to remove (ARM deletes are idempotent), and 409 with
-// conflictCode when the resource still has children.
-func writeDeleteResult(w http.ResponseWriter, err error, conflictCode string) {
-	switch {
-	case err == nil:
-		w.WriteHeader(http.StatusOK)
-	case cerrors.IsNotFound(err):
-		w.WriteHeader(http.StatusNoContent)
-	case cerrors.IsFailedPrecondition(err):
-		azurearm.WriteError(w, http.StatusConflict, conflictCode, cerrors.Message(err))
-	default:
-		azurearm.WriteCErr(w, err)
-	}
-}
-
 // writeAsyncPut answers a long-running PUT or PATCH the way ARM does: the
 // resource body with an Azure-AsyncOperation header the client polls to
 // completion.

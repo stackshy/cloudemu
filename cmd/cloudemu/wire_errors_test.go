@@ -108,9 +108,9 @@ func TestServeWireErrors(t *testing.T) {
 		{Label: "x11a", Name: "azure/error/keyvault-secret-not-found", Code: "SecretNotFound", Status: http.StatusNotFound,
 			Call: keyVaultSecretNotFound},
 		{Label: "injected-keyvault-throttled", Name: "azure/error/keyvault-throttled", Code: "Throttled",
-			Status: http.StatusTooManyRequests, Gap: f1Gap(`SDK code "InternalServerError"`), Call: keyVaultInjectedThrottled},
+			Status: http.StatusTooManyRequests, Call: keyVaultInjectedThrottled},
 		{Label: "injected-blob-throttled", Name: "azure/error/blob-throttled", Code: "ServerBusy",
-			Status: http.StatusServiceUnavailable, Gap: f1Gap(`SDK code "InternalError"`), Call: blobInjectedThrottled},
+			Status: http.StatusServiceUnavailable, Call: blobInjectedThrottled},
 		// azcosmos sets ResponseError.ErrorCode to the HTTP status line; the
 		// Cosmos code "NotFound" is in the body the golden holds.
 		{Label: "x11b", Name: "azure/error/cosmos-not-found", Code: "404 Not Found", Status: http.StatusNotFound, Call: cosmosNotFound},
@@ -140,11 +140,6 @@ func TestServeWireErrors(t *testing.T) {
 	}
 
 	runServeRows(t, serveRows)
-}
-
-// f1Gap marks a row whose codec does not answer as documented yet.
-func f1Gap(symptom string) *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"F1"}, Symptom: symptom}
 }
 
 func (r wireErrorRow) serveRow() serveRow {

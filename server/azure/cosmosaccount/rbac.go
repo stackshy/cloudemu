@@ -230,15 +230,3 @@ func writeRBACDelete(w http.ResponseWriter, err error) {
 
 	w.WriteHeader(http.StatusNoContent)
 }
-
-// writeRBACErr maps provider errors to the Cosmos resource provider's codes.
-func writeRBACErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", cerrors.Message(err))
-	default:
-		azurearm.WriteCErr(w, err)
-	}
-}

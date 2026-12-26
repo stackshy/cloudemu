@@ -36,20 +36,20 @@ Content-Type: application/json
 }
 
 ## writeErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
-  "code": "InternalServerError",
+  "code": "Forbidden",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
 
 {
-  "code": "InternalServerError",
+  "code": "TooManyRequests",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -63,47 +63,47 @@ Content-Type: application/json
 }
 
 ## writeErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
-  "code": "InternalServerError",
+  "code": "NotImplemented",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr ResourceExhausted
-status: 500
+status: 403
 Content-Type: application/json
 
 {
-  "code": "InternalServerError",
+  "code": "Forbidden",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
-  "code": "InternalServerError",
+  "code": "ServiceUnavailable",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
-  "code": "InternalServerError",
+  "code": "Unauthorized",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
-  "code": "InternalServerError",
+  "code": "PreconditionFailed",
   "message": "golden \"msg\" & <tag>"
 }
 

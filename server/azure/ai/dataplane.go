@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	csdriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
 )
 
@@ -352,14 +352,5 @@ func codeForStatus(status int) string {
 
 // dpCErr maps a typed cloud error to the OpenAI-style error envelope.
 func dpCErr(w http.ResponseWriter, err error) {
-	switch {
-	case errors.IsNotFound(err):
-		dpErr(w, http.StatusNotFound, errors.Message(err))
-	case errors.IsInvalidArgument(err):
-		dpErr(w, http.StatusBadRequest, errors.Message(err))
-	case errors.IsAlreadyExists(err), errors.IsFailedPrecondition(err):
-		dpErr(w, http.StatusConflict, errors.Message(err))
-	default:
-		dpErr(w, http.StatusInternalServerError, errors.Message(err))
-	}
+	azurearm.WriteDataPlaneCErr(w, azurearm.DataPlaneErrors(), err)
 }

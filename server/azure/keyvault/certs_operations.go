@@ -3,9 +3,7 @@ package keyvault
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -22,23 +20,6 @@ func writeJSONStatus(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
 
 	_ = json.NewEncoder(w).Encode(v)
-}
-
-// writeCertErr maps a canonical cloudemu error to a Key Vault certificate error
-// response.
-func writeCertErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeErr(w, http.StatusNotFound, "CertificateNotFound", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err) && strings.Contains(err.Error(), "deleted but recoverable"):
-		writeErrInner(w, http.StatusConflict, "Conflict", cerrors.Message(err), "ObjectIsDeletedButRecoverable")
-	case cerrors.IsAlreadyExists(err):
-		writeErr(w, http.StatusConflict, "Conflict", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeErr(w, http.StatusBadRequest, "BadParameter", cerrors.Message(err))
-	default:
-		writeErr(w, http.StatusInternalServerError, "InternalServerError", cerrors.Message(err))
-	}
 }
 
 func (h *CertsHandler) createCertificate(w http.ResponseWriter, r *http.Request, name string) {

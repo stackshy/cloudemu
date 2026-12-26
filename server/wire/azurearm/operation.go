@@ -132,7 +132,7 @@ func WriteOperationResult(w http.ResponseWriter, op *opdriver.Operation, rendere
 // operationError is the ARM status and code of a failed operation. The reason
 // the provider gave is the code ARM documents for it.
 func operationError(e *opdriver.Error) (status int, code string) {
-	entry := errorTable().Resolve(cerrors.New(e.Code, ""))
+	entry := Errors().Resolve(cerrors.New(e.Code, ""))
 
 	return entry.Status, cmp.Or(e.Reason, entry.Code)
 }

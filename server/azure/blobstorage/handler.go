@@ -25,7 +25,6 @@ package blobstorage
 import (
 	"crypto/sha256"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"hash/crc32"
 	"io"
@@ -1492,14 +1491,6 @@ func writeXML(w http.ResponseWriter, v any) {
 	_ = xml.NewEncoder(w).Encode(v)
 }
 
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", contentTypeXML)
-	w.Header().Set("X-Ms-Error-Code", code)
-	w.WriteHeader(status)
-	_, _ = w.Write([]byte(xml.Header))
-	_ = xml.NewEncoder(w).Encode(errorXML{Code: code, Message: msg})
-}
-
 // writeBlobErr is writeErr for an operation on a blob or container: a NotFound
 // is ContainerNotFound when the container itself is missing, and BlobNotFound
 // only when the container exists and the blob does not.
@@ -1512,26 +1503,4 @@ func (h *Handler) writeBlobErr(w http.ResponseWriter, r *http.Request, container
 	}
 
 	writeErr(w, err)
-}
-
-// writeErr maps CloudEmu canonical errors to Azure Blob HTTP errors.
-func writeErr(w http.ResponseWriter, err error) {
-	var opErr *storagedriver.BlobOpError
-	if errors.As(err, &opErr) {
-		writeError(w, opErr.Status, opErr.Code, opErr.Message)
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "BlobNotFound", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ContainerAlreadyExists", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "InvalidInput", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusConflict, "Conflict", cerrors.Message(err))
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
-	}
 }

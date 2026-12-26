@@ -150,7 +150,8 @@ func restoreBackupKey(ks *keyDataSnapshot) (*keyData, error) {
 func certNameTaken(vd *vaultData, name string) error {
 	if cd, ok := vd.certs.Get(name); ok {
 		if !cd.deletedAt.IsZero() {
-			return errors.Newf(errors.AlreadyExists, "certificate %q is in a deleted but recoverable state", name)
+			return errors.NewReasonf(errors.AlreadyExists, driver.AzureReasonDeletedButRecoverable,
+				"certificate %q is in a deleted but recoverable state", name)
 		}
 
 		return errors.Newf(errors.AlreadyExists, "certificate %q already exists", name)

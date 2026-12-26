@@ -28,11 +28,9 @@
 package keyvault
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -367,52 +365,4 @@ func bearerChallenge(w http.ResponseWriter, r *http.Request) bool {
 	writeErr(w, http.StatusUnauthorized, "Unauthorized", "bearer token required")
 
 	return true
-}
-
-// writeErr emits a Key Vault-style error body with the given HTTP status.
-func writeErr(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"error": map[string]string{"code": code, "message": msg},
-	})
-}
-
-// writeCErr maps a canonical cloudemu error to a Key Vault error response.
-func writeCErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeErr(w, http.StatusNotFound, "SecretNotFound", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err) && strings.Contains(err.Error(), "deleted but recoverable"):
-		// Real Key Vault answers a set/create against a soft-deleted name with
-		// 409 Conflict and inner error code ObjectIsDeletedButRecoverable.
-		writeErrInner(w, http.StatusConflict, "Conflict", cerrors.Message(err), "ObjectIsDeletedButRecoverable")
-	case cerrors.IsAlreadyExists(err):
-		writeErr(w, http.StatusConflict, "Conflict", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeErr(w, http.StatusBadRequest, "BadParameter", cerrors.Message(err))
-	case cerrors.IsPermissionDenied(err):
-		// A disabled, not-yet-valid or expired secret version: real Key Vault
-		// answers get with 403 Forbidden rather than falling back to an older
-		// usable version.
-		writeErr(w, http.StatusForbidden, "Forbidden", cerrors.Message(err))
-	default:
-		writeErr(w, http.StatusInternalServerError, "InternalServerError", cerrors.Message(err))
-	}
-}
-
-// writeErrInner emits a Key Vault-style error body carrying a nested inner
-// error code, matching the shape real vaults return for recoverable conflicts.
-func writeErrInner(w http.ResponseWriter, status int, code, msg, innerCode string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"innererror": map[string]string{"code": innerCode},
-		},
-	})
 }

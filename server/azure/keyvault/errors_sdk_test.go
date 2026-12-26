@@ -16,7 +16,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -27,24 +26,21 @@ var errInjectedShape = errors.New("wrong answer to an injected error")
 // https://learn.microsoft.com/en-us/rest/api/keyvault/general/authentication-requests-and-responses
 // and https://learn.microsoft.com/en-us/azure/key-vault/general/rest-error-codes.
 func TestErrorsInjected(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `status 500 InternalServerError`}
-
 	for _, tt := range []struct {
 		code   cerrors.Code
 		status int
 		want   string
-		gap    *servetest.Gap
 	}{
-		{cerrors.Throttled, http.StatusTooManyRequests, "Throttled", gap},
-		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable", gap},
-		{cerrors.Unauthenticated, http.StatusUnauthorized, "Unauthorized", gap},
-		{cerrors.PermissionDenied, http.StatusForbidden, "Forbidden", nil},
-		{cerrors.NotFound, http.StatusNotFound, "SecretNotFound", nil},
+		{cerrors.Throttled, http.StatusTooManyRequests, "Throttled"},
+		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable"},
+		{cerrors.Unauthenticated, http.StatusUnauthorized, "Unauthorized"},
+		{cerrors.PermissionDenied, http.StatusForbidden, "Forbidden"},
+		{cerrors.NotFound, http.StatusNotFound, "SecretNotFound"},
 	} {
 		t.Run(tt.code.String(), func(t *testing.T) {
-			servetest.Expect(t, tt.gap, tt.code.String(), func() error {
-				return injectedGetSecret(t, tt.code, tt.status, tt.want)
-			})
+			if err := injectedGetSecret(t, tt.code, tt.status, tt.want); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }
