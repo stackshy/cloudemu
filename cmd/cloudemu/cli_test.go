@@ -44,6 +44,9 @@ func TestCLI(t *testing.T) {
 // restart, then real CLI calls again. Each call starts with the name of its
 // tool, one of tools; the argument cliOutput stands for what the call before
 // it printed. want is a regexp the output of the last after call must match.
+//
+// cliBeforeOutput in an after call stands for what the last before call
+// printed, such as a generated name.
 type cliRestartRow struct {
 	name   string
 	leg    servetest.Leg
@@ -251,6 +254,19 @@ func TestCLIRestart(t *testing.T) {
 				"gcloud", "sql", "operations", "list", "--instance=cli-sql-ops", "--format=value(operationType,status)",
 			}},
 			want: `(?m)^CREATE\s+DONE$`,
+		},
+		{
+			name: "gcloud-compute-operation", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{
+				{"gcloud", "compute", "disks", "create", "cli-op-disk", "--zone=us-central1-a", "--size=10GB"},
+				{"gcloud", "compute", "operations", "list", "--format=value(name)"},
+			},
+			after: [][]string{{
+				"gcloud", "compute", "operations", "describe", cliBeforeOutput, "--zone=us-central1-a",
+				"--format=value(operationType,status,targetLink.basename())",
+			}},
+			want: `(?m)^insert\s+DONE\s+cli-op-disk$`,
+			gap:  &servetest.Gap{Issues: []string{"C1"}, Symptom: "was not found"},
 		},
 	})
 }
@@ -1200,6 +1216,7 @@ func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDASSET="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDRESOURCEMANAGER="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_SQL="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_COMPUTE="+gcp+"/compute/v1/",
 		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
 		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
 	gcloud.env = append(gcloud.env, servetest.GcloudProxyEnv(t, inst)...)
