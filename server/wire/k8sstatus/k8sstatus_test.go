@@ -44,10 +44,8 @@ func TestWriteHelpersStatusShapes(t *testing.T) {
 		reason metav1.StatusReason
 	}{
 		{"NotFound", func(w http.ResponseWriter) { k8sstatus.WriteNotFound(w, "msg") }, 404, metav1.StatusReasonNotFound},
-		{"AlreadyExists", func(w http.ResponseWriter) { k8sstatus.WriteAlreadyExists(w, "msg") }, 409, metav1.StatusReasonAlreadyExists},
 		{"BadRequest", func(w http.ResponseWriter) { k8sstatus.WriteBadRequest(w, "msg") }, 400, metav1.StatusReasonBadRequest},
 		{"MethodNotAllowed", func(w http.ResponseWriter) { k8sstatus.WriteMethodNotAllowed(w, "msg") }, 405, metav1.StatusReasonMethodNotAllowed},
-		{"Invalid", func(w http.ResponseWriter) { k8sstatus.WriteInvalid(w, "Pod", "p", "msg", nil) }, 422, metav1.StatusReasonInvalid},
 	}
 
 	for _, tt := range tests {
@@ -71,6 +69,8 @@ func TestWriteError(t *testing.T) {
 		reason metav1.StatusReason
 	}{
 		{"not found", cerrors.New(cerrors.NotFound, "k8s api: unknown cluster x"), 404, metav1.StatusReasonNotFound},
+		{"already exists", cerrors.New(cerrors.AlreadyExists, "msg"), 409, metav1.StatusReasonAlreadyExists},
+		{"invalid", cerrors.NewReason(cerrors.InvalidArgument, string(metav1.StatusReasonInvalid), "msg"), 422, metav1.StatusReasonInvalid},
 		{"internal", cerrors.New(cerrors.Internal, "k8s api: encode openapi: x"), 500, metav1.StatusReasonInternalError},
 		{"quota", cerrors.New(cerrors.ResourceExhausted, "exceeded quota"), 403, metav1.StatusReasonForbidden},
 		{"reason", cerrors.NewReason(cerrors.FailedPrecondition, string(metav1.StatusReasonExpired), "too old"), 410, metav1.StatusReasonExpired},

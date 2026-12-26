@@ -1,8 +1,6 @@
 package kubernetes
 
 import (
-	"net/http"
-
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -133,78 +131,48 @@ var openshiftConfigSingletonKinds = []struct{ kind, plural string }{
 	{"Scheduler", "schedulers"},
 }
 
-// ServeOpenShift handles the OpenShift-only pseudo-endpoints that have
-// no registry store or Route shape — `oc whoami` (GET users/~) and the POST-only
-// RPCs (project requests, build instantiate, processed templates, authorization
-// reviews). It returns true when it served the request. No-op (false) for
-// Kubernetes-flavored clusters.
-func (s *ClusterState) ServeOpenShift(w http.ResponseWriter, r *http.Request) bool {
-	s.settleVersion()
+// openShiftDo serves one of OpenShift's virtual resources.
+type openShiftDo func(req *Request) (*Result, error)
 
-	if s.flavor != FlavorOpenShift {
-		return false
+// openShiftCall identifies a request on one of OpenShift's virtual resources.
+type openShiftCall struct{ verb, group, resource, name, subresource string }
+
+// openShiftVirtual returns the handler of a request on a resource OpenShift
+// serves without storing it: `oc whoami` (a get of users/~) and the RPCs that
+// are a create (project requests, build instantiate, processed templates,
+// reviews). It is nil for a stored resource, and on a Kubernetes-flavored
+// cluster.
+func (s *ClusterState) openShiftVirtual(req *Request) openShiftDo {
+	if s.flavor != FlavorOpenShift || req.Version != apiVersionV1 {
+		return nil
 	}
 
-	switch r.Method {
-	case http.MethodGet:
-		if isWhoamiPath(r.URL.Path) {
-			s.serveWhoami(w, r)
-
-			return true
-		}
+	switch (openShiftCall{req.Verb, req.Group, req.Resource, req.Name, req.Subresource}) {
+	case openShiftCall{verb: VerbGet, group: apiGroupOSUser, resource: resourceUsers, name: whoamiName}:
+		return s.whoami
+	case openShiftCall{verb: VerbList, group: apiGroupOSProject, resource: resourceProjectRequests}:
 		// `oc new-project` GETs the projectrequests collection before POSTing
 		// (its "can I request projects?" probe). projectrequests is a virtual
-		// verb, not a stored kind, so answer the GET with an empty list — without
-		// it the GET falls through to the registry and 404s, aborting the command.
-		if r.URL.Path == projectRequestPath {
-			serveProjectRequestList(w)
-
-			return true
-		}
-	case http.MethodPost:
-		return s.serveOpenShiftPost(w, r)
+		// verb, not a stored kind, so without an answer here the GET would 404,
+		// aborting the command.
+		return mayRequestProject
+	case openShiftCall{verb: VerbCreate, group: apiGroupOSProject, resource: resourceProjectRequests}:
+		return s.requestProject
+	case openShiftCall{verb: VerbCreate, group: apiGroupOSTemplate, resource: resourceProcessedTemplates}:
+		return processTemplate
+	case openShiftCall{verb: VerbCreate, group: apiGroupAuthentication, resource: "selfsubjectreviews"}:
+		return selfSubjectReview
+	case openShiftCall{
+		verb: VerbCreate, group: apiGroupOSBuild, resource: resourceBuildConfigs, name: req.Name, subresource: subresourceInstantiate,
+	}:
+		return s.instantiateBuild
 	}
 
-	return false
-}
-
-// serveOpenShiftPost dispatches the POST-only OpenShift RPCs. Returns true when
-// it served the request.
-func (s *ClusterState) serveOpenShiftPost(w http.ResponseWriter, r *http.Request) bool {
-	switch r.URL.Path {
-	case projectRequestPath:
-		s.serveProjectRequest(w, r)
-	case selfSubjectReviewPath:
-		s.serveSelfSubjectReview(w, r)
-	default:
-		return s.serveOpenShiftPostByShape(w, r)
+	if isOpenShiftReview(req) {
+		return openShiftReview
 	}
 
-	return true
-}
-
-// serveOpenShiftPostByShape handles the POST RPCs whose target is encoded in the
-// path shape (build instantiate, processed templates, authorization reviews).
-func (s *ClusterState) serveOpenShiftPostByShape(w http.ResponseWriter, r *http.Request) bool {
-	if ns, bc, ok := buildInstantiateTarget(r.URL.Path); ok {
-		s.serveBuildInstantiate(w, ns, bc)
-
-		return true
-	}
-
-	if _, ok := processedTemplateTarget(r.URL.Path); ok {
-		s.serveProcessedTemplate(w, r)
-
-		return true
-	}
-
-	if plural := openShiftReviewKind(r.URL.Path); plural != "" {
-		s.serveOpenShiftReview(w, r, plural)
-
-		return true
-	}
-
-	return false
+	return nil
 }
 
 // seedOpenShiftSingletonsLocked populates an OpenShift-flavored cluster's

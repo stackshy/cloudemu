@@ -227,7 +227,7 @@ func publicPath(method, rest string, cluster k8s.ClusterCredentials) bool {
 		return true
 	}
 
-	return cluster.Flavor == k8s.FlavorOpenShift && k8s.IsOpenShiftOAuthPath(rest)
+	return cluster.Flavor == k8s.FlavorOpenShift && isOAuthPath(rest)
 }
 
 // bearerToken returns the token of an "Authorization: Bearer <token>" header.
@@ -256,9 +256,12 @@ func writeStatus(w http.ResponseWriter, code int, reason metav1.StatusReason, me
 	})
 }
 
+// kindStatus is the kind of an apiserver's answer about a request.
+const kindStatus = "Status"
+
 // writeStatusOf writes st as the Status object an apiserver sends.
 func writeStatusOf(w http.ResponseWriter, st *metav1.Status) {
-	st.TypeMeta = metav1.TypeMeta{Kind: "Status", APIVersion: "v1"}
+	st.TypeMeta = metav1.TypeMeta{Kind: kindStatus, APIVersion: coreVersion}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(int(st.Code))

@@ -6,8 +6,6 @@ package kubernetes
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -116,9 +114,11 @@ func TestStartBuildPublishesBuildConfigUpdate(t *testing.T) {
 
 	defer close(sub.done)
 
-	r := httptest.NewRequest(http.MethodPost, "/apis/build.openshift.io/v1/namespaces/default/buildconfigs/api/instantiate", strings.NewReader(`{}`))
-	if !cs.ServeOpenShift(httptest.NewRecorder(), r) {
-		t.Fatal("instantiate was not served")
+	if _, err := api.Do(context.Background(), uid, Request{
+		Verb: VerbCreate, Group: apiGroupOSBuild, Version: "v1", Resource: "buildconfigs", Namespace: "default",
+		Name: "api", Subresource: "instantiate", Body: []byte(`{}`),
+	}); err != nil {
+		t.Fatalf("instantiate: %v", err)
 	}
 
 	select {

@@ -1,17 +1,13 @@
 package kubernetes
 
 import (
-	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // reconcileBuild drives a Build to completion the way the emulator drives a Job:
@@ -72,49 +68,31 @@ func buildPodTemplate(buildName string) corev1.PodTemplateSpec {
 	}
 }
 
-// buildInstantiateSuffix is the `oc start-build` subresource verb.
-const buildInstantiateSuffix = "/instantiate"
+const (
+	resourceBuildConfigs = "buildconfigs"
+	// subresourceInstantiate is the `oc start-build` subresource verb.
+	subresourceInstantiate = "instantiate"
+)
 
-// buildInstantiateTarget returns the (namespace, buildConfig) a `oc start-build`
-// POST targets, or ok=false when the path is not a buildconfig instantiate.
-func buildInstantiateTarget(path string) (namespace, name string, ok bool) {
-	const marker = "/apis/build.openshift.io/v1/namespaces/"
-	if !strings.HasPrefix(path, marker) || !strings.HasSuffix(path, buildInstantiateSuffix) {
-		return "", "", false
-	}
-
-	// <ns>/buildconfigs/<name>/instantiate
-	rest := strings.TrimSuffix(strings.TrimPrefix(path, marker), buildInstantiateSuffix)
-
-	parts := strings.Split(rest, "/")
-	if len(parts) != 3 || parts[1] != "buildconfigs" {
-		return "", "", false
-	}
-
-	return parts[0], parts[2], true
-}
-
-// serveBuildInstantiate implements `oc start-build`: it mints a Build from a
+// instantiateBuild implements `oc start-build`: it mints a Build from a
 // BuildConfig (copying its spec, bumping the config's lastVersion), drives it to
 // completion via reconcileBuild, and returns the Build.
-func (s *ClusterState) serveBuildInstantiate(w http.ResponseWriter, namespace, bcName string) {
+func (s *ClusterState) instantiateBuild(req *Request) (*Result, error) {
+	namespace, bcName := req.Namespace, req.Name
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	bcStore := s.reg.getStore(apiGroupOSBuild, "v1", "buildconfigs")
+	bcStore := s.reg.getStore(apiGroupOSBuild, "v1", resourceBuildConfigs)
 	buildStore := s.reg.getStore(apiGroupOSBuild, "v1", "builds")
 
 	if bcStore == nil || buildStore == nil {
-		k8sstatus.WriteNotFound(w, "openshift: build stores unavailable")
-
-		return
+		return nil, notFound("openshift: build stores unavailable")
 	}
 
 	bc, ok := bcStore.items[objKey(namespace, bcName)]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "openshift: buildconfig not found: "+objKey(namespace, bcName))
-
-		return
+		return nil, notFound("openshift: buildconfig not found: " + objKey(namespace, bcName))
 	}
 
 	version, _, _ := unstructured.NestedInt64(bc.Object, "status", "lastVersion")
@@ -144,7 +122,7 @@ func (s *ClusterState) serveBuildInstantiate(w http.ResponseWriter, namespace, b
 
 	buildStore.watch.publish(EventAdded, namespace, *build.DeepCopy())
 
-	k8sstatus.WriteJSON(w, http.StatusCreated, build)
+	return &Result{Object: build.DeepCopy(), Created: true}, nil
 }
 
 // newBuildFromConfig builds a Build object seeded from a BuildConfig's spec,

@@ -38,6 +38,9 @@ type Request struct {
 	PatchType string
 	// Body is the object in JSON, or the patch.
 	Body []byte
+	// User is the caller's username, which OpenShift's whoami and reviews
+	// answer with; "" is OAuthDefaultUser.
+	User string
 }
 
 // Options are the query and body options a request states.
@@ -74,8 +77,9 @@ type Options struct {
 }
 
 // Result is the answer to a request: a typed object, an unstructured object
-// or list, a Scale, a Status, or a string for a plain-text answer such as a
-// container log. Created marks a new object.
+// or list, a Scale, a Status, a map for an OpenShift virtual resource, or a
+// string for a plain-text answer such as a container log. Created marks a new
+// object.
 type Result struct {
 	Object  any
 	Created bool
@@ -161,6 +165,12 @@ func (a *APIServer) cluster(uid string) (*ClusterState, error) {
 // dependents are gone, complete before the request reads and after it writes.
 func (s *ClusterState) do(req *Request) (*Result, error) {
 	s.settleVersion()
+
+	// OpenShift's virtual resources store nothing of their own kind, so they
+	// are answered before any check on a resource request.
+	if do := s.openShiftVirtual(req); do != nil {
+		return do(req)
+	}
 
 	if err := validateWriteDryRun(req.Verb, req.Options.DryRun); err != nil {
 		return nil, err

@@ -1,19 +1,17 @@
 package kubernetes
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"math/big"
-	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // `oc process` server-side: POST a Template to
@@ -24,45 +22,31 @@ import (
 // objects — that is what a client then pipes into `oc apply`. This matches the
 // real processedtemplates endpoint's contract.
 
-// processedTemplateTarget returns the namespace a processedtemplates POST
-// targets, or ok=false when the path is not that endpoint.
-func processedTemplateTarget(path string) (namespace string, ok bool) {
-	const marker = "/apis/template.openshift.io/v1/namespaces/"
-	if !strings.HasPrefix(path, marker) || !strings.HasSuffix(path, "/processedtemplates") {
-		return "", false
+// resourceProcessedTemplates is the namespaced, create-only resource of
+// `oc process`.
+const resourceProcessedTemplates = "processedtemplates"
+
+// processTemplate resolves a Template's parameters and substitutes them into
+// its objects, returning the processed Template.
+func processTemplate(req *Request) (*Result, error) {
+	if req.Namespace == "" {
+		return nil, notFound("k8s api: resource not implemented: " + req.Resource)
 	}
 
-	rest := strings.TrimSuffix(strings.TrimPrefix(path, marker), "/processedtemplates")
-	if rest == "" || strings.Contains(rest, "/") {
-		return "", false
-	}
-
-	return rest, true
-}
-
-// serveProcessedTemplate resolves a Template's parameters and substitutes them
-// into its objects, returning the processed Template.
-func (*ClusterState) serveProcessedTemplate(w http.ResponseWriter, r *http.Request) {
 	var tmpl map[string]any
-	if err := json.NewDecoder(r.Body).Decode(&tmpl); err != nil {
-		k8sstatus.WriteBadRequest(w, "openshift: processedtemplate: invalid body: "+err.Error())
-
-		return
+	if err := json.NewDecoder(bytes.NewReader(req.Body)).Decode(&tmpl); err != nil {
+		return nil, badRequest("openshift: processedtemplate: invalid body: " + err.Error())
 	}
 
 	values, missing := resolveTemplateParameters(tmpl)
 	if missing != nil {
-		writeMissingParameter(w, tmpl, missing)
-
-		return
+		return nil, missingParameterError(tmpl, missing)
 	}
 
 	if objs, ok := tmpl["objects"].([]any); ok {
 		substituted, err := substituteTemplateObjects(objs, values)
 		if err != nil {
-			k8sstatus.WriteBadRequest(w, "openshift: processedtemplate: "+err.Error())
-
-			return
+			return nil, badRequest("openshift: processedtemplate: " + err.Error())
 		}
 
 		stampTemplateLabels(tmpl, substituted)
@@ -73,7 +57,7 @@ func (*ClusterState) serveProcessedTemplate(w http.ResponseWriter, r *http.Reque
 	tmpl["apiVersion"] = apiGroupOSTemplate + "/v1"
 	tmpl["kind"] = "Template"
 
-	k8sstatus.WriteJSON(w, http.StatusOK, tmpl)
+	return &Result{Object: tmpl}, nil
 }
 
 // resolveTemplateParameters fills each parameter's value in place (using the
@@ -130,10 +114,10 @@ func (m *missingParameter) field() string {
 	return "template.parameters[" + strconv.Itoa(m.index) + "]"
 }
 
-// writeMissingParameter answers a template with a required parameter that has
+// missingParameterError answers a template with a required parameter that has
 // no value the way the processedtemplates endpoint does: 422 Invalid with a
 // FieldValueRequired cause.
-func writeMissingParameter(w http.ResponseWriter, tmpl map[string]any, missing []missingParameter) {
+func missingParameterError(tmpl map[string]any, missing []missingParameter) error {
 	meta, _ := tmpl["metadata"].(map[string]any)
 	name, _ := meta["name"].(string)
 
@@ -153,7 +137,8 @@ func writeMissingParameter(w http.ResponseWriter, tmpl map[string]any, missing [
 	}
 
 	message := "Template.template.openshift.io " + strconv.Quote(name) + " is invalid: " + detail
-	k8sstatus.WriteInvalid(w, "Template", name, message, causes)
+
+	return invalid("Template", name, message, causes)
 }
 
 // templateRefRe matches a whole-string ${{PARAM}} reference.

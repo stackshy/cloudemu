@@ -29,12 +29,5 @@ providers/gcp/gcs/validation.go	debt	F3	WS3-10
 providers/gcp/monitoring/incidentdelivery.go	debt	F3	WS1-P10
 providers/kubernetes/admission.go	debt	F3	WS1-P10
 providers/kubernetes/apiserver.go	debt	F3	WS1-P10
-providers/kubernetes/openshift.go	debt	F3	WS3-K1..K5
-providers/kubernetes/openshift_authz.go	debt	F3	WS3-K1..K5
-providers/kubernetes/openshift_build.go	debt	F3	WS3-K1..K5
-providers/kubernetes/openshift_oauth.go	debt	F3	WS3-K1..K5
-providers/kubernetes/openshift_project.go	debt	F3	WS3-K1..K5
-providers/kubernetes/openshift_template.go	debt	F3	WS3-K1..K5
-providers/kubernetes/pod_exec.go	debt	F3	WS3-K1..K5
 providers/kubernetes/state.go	debt	F3	WS1-P10
 providers/oci/objectstorage/par.go	debt	F3	WS3-10

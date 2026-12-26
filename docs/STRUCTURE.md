@@ -22,9 +22,10 @@ server/<cloud>/<service>/        # SDK-compat wire handler for one cloud
 
 - `<cloud>` is one of `aws`, `azure`, `gcp`, `oci`, `openshift`.
 - Cloud-neutral providers: `kubernetes`, `operations`. They belong to no single cloud.
-  `providers/kubernetes` is the in-memory Kubernetes data plane (API server and its state);
-  EKS, AKS, GKE, OKE, ARO and ROSA clusters all register with it. `server/kubernetes`
-  serves its HTTP API. `providers/operations` is
+  `providers/kubernetes` is the in-memory Kubernetes data plane (the API engine and its state);
+  EKS, AKS, GKE, OKE, ARO and ROSA clusters all register with it. It speaks no HTTP:
+  `server/kubernetes` owns the routes, media types, watch and exec streams, the discovery and
+  OpenAPI documents and the OpenShift OAuth endpoints. `providers/operations` is
   the one registry of long-running operation records that every cloud renders in its own wire shape.
 - Not every service has all three layers. A product-specific mock (e.g. `bedrock`)
   may have no cross-cloud `services/` abstraction, and some services have no wire

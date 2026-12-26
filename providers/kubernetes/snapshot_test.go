@@ -415,8 +415,8 @@ func TestSnapshotRoundTripOAuthTokens(t *testing.T) {
 	src := NewAPIServer()
 	src.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
 
-	uid, cs := src.RegisterClusterWithFlavor(FlavorOpenShift)
-	token := cs.mintOAuthToken("alice")
+	uid, _ := src.RegisterClusterWithFlavor(FlavorOpenShift)
+	token := src.MintOAuthToken(uid, "alice")
 
 	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
@@ -430,7 +430,7 @@ func TestSnapshotRoundTripOAuthTokens(t *testing.T) {
 		t.Fatalf("Restore: %v", err)
 	}
 
-	if got := dst.Lookup(uid).userForToken(token); got != "alice" {
+	if got := dst.OAuthTokenUser(uid, token); got != "alice" {
 		t.Errorf("restored token resolves to %q, want alice", got)
 	}
 }
@@ -440,14 +440,14 @@ func TestSnapshotRoundTripOAuthTokens(t *testing.T) {
 // other create, so a client that lists and then watches users does not miss it.
 func TestMintOAuthTokenPublishesUser(t *testing.T) {
 	api := NewAPIServer()
-	_, cs := api.RegisterClusterWithFlavor(FlavorOpenShift)
+	uid, cs := api.RegisterClusterWithFlavor(FlavorOpenShift)
 
 	users := cs.reg.getStore(apiGroupOSUser, "v1", "users")
 	sub := users.watch.subscribe("")
 
 	defer close(sub.done)
 
-	cs.mintOAuthToken("bob")
+	api.MintOAuthToken(uid, "bob")
 
 	cs.mu.RLock()
 	u := users.items[objKey("", "bob")]

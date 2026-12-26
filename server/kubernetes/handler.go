@@ -1,8 +1,9 @@
 // Package kubernetes serves the HTTP API of the shared Kubernetes data plane.
-// The clusters and their state live in providers/kubernetes. This package
-// takes the cluster UID off the URL, answers the OpenAPI documents, parses
-// the generic registry verbs into engine requests and hands the rest of the
-// request to the cluster. Under --enforce-auth the listeners put the
+// The clusters and their state live in providers/kubernetes, an engine that
+// speaks no HTTP. This package takes the cluster UID off the URL, answers the
+// OpenAPI documents and OpenShift's OAuth server, parses every other request
+// for the engine and writes its answer: an object, a Table, a watch stream or
+// an exec session. Under --enforce-auth the listeners put the
 // authenticate stage (Gate) in front of it.
 package kubernetes
 
@@ -90,24 +91,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	state := h.api.Lookup(uid)
-	if state == nil {
+	cluster, known := h.api.Credentials(uid)
+	if !known {
 		k8sstatus.WriteError(w, cerrors.New(cerrors.NotFound, "k8s api: unknown cluster "+uid))
 
 		return
 	}
 
-	// The OpenShift OAuth server (oc login) advertises the cluster's absolute
-	// URL, which only this layer knows: the host and the UID.
-	base := wire.RequestScheme(r) + "://" + r.Host + k8s.PathPrefix + uid
-
 	// The cluster sees the standard Kubernetes paths (/api/v1/...,
 	// /apis/apps/v1/...) without the cluster prefix.
 	r.URL.Path = rest
 
-	if state.ServeOAuth(w, r, base) {
+	if cluster.Flavor == k8s.FlavorOpenShift && isOAuthPath(rest) {
+		h.serveOAuth(w, r, uid, wire.RequestScheme(r)+"://"+r.Host+k8s.PathPrefix+uid)
+
 		return
 	}
 
-	h.serveCluster(w, r, uid, state)
+	h.serveCluster(w, r, uid)
 }

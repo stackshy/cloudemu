@@ -12,48 +12,36 @@ import (
 // subresourceEviction is the Pod subresource whose body carries DeleteOptions.
 const subresourceEviction = "eviction"
 
-// serveCluster answers a request on one cluster. Resource requests go to the
-// engine; the exec and attach streams and OpenShift's RPC endpoints still go
-// through the cluster's own HTTP front.
-func (h *Handler) serveCluster(w http.ResponseWriter, r *http.Request, uid string, state *k8s.ClusterState) {
+// serveCluster answers a request on one cluster: its health, a discovery
+// document, or a resource. The path is already stripped of the cluster prefix.
+func (h *Handler) serveCluster(w http.ResponseWriter, r *http.Request, uid string) {
 	if serveHealth(w, r) {
 		return
 	}
 
 	route := parseRoute(r.URL.Path)
 
-	del := &deleteOptions{}
-	if route != nil && (r.Method == http.MethodDelete || route.Subresource == subresourceEviction) {
-		del.opts, del.err = readDeleteOptions(r, route)
-		r.Body = http.NoBody
-	}
-
-	if state.ServeOpenShift(w, r) {
-		return
-	}
-
-	if route == nil {
+	switch {
+	case route == nil:
 		h.serveNonResource(w, r, uid)
-
-		return
+	case asksExec(r, route):
+		h.serveExec(w, r, uid, route)
+	default:
+		h.serveResource(w, r, uid, route)
 	}
-
-	h.serveResource(w, r, uid, state, route, del)
 }
 
 // serveResource answers a request on a resource or one of its subresources.
-func (h *Handler) serveResource(
-	w http.ResponseWriter, r *http.Request, uid string, state *k8s.ClusterState, route *resourceRoute, del *deleteOptions,
-) {
-	req, err := newRequest(r, route, del)
+func (h *Handler) serveResource(w http.ResponseWriter, r *http.Request, uid string, route *resourceRoute) {
+	req, err := newRequest(r, route)
 	if err != nil {
 		k8sstatus.WriteError(w, err)
 
 		return
 	}
 
-	if state.ServeExec(w, r, &req) {
-		return
+	if token, ok := bearerToken(r); ok {
+		req.User = h.api.OAuthTokenUser(uid, token)
 	}
 
 	if asksWatch(r) && route.Subresource == "" && h.serveWatch(w, r, uid, &req) {
@@ -93,7 +81,7 @@ func writeResult(w http.ResponseWriter, r *http.Request, res *k8s.Result) {
 }
 
 // newRequest is the engine request for r on route.
-func newRequest(r *http.Request, route *resourceRoute, del *deleteOptions) (k8s.Request, error) {
+func newRequest(r *http.Request, route *resourceRoute) (k8s.Request, error) {
 	req := k8s.Request{
 		Verb:        verbOf(r.Method, route.Name),
 		Group:       route.APIGroup,
@@ -105,9 +93,12 @@ func newRequest(r *http.Request, route *resourceRoute, del *deleteOptions) (k8s.
 		Options:     queryOptions(r),
 	}
 
-	// The engine answers a parse error of the options where the apiserver
-	// checks them, so it travels with the request.
-	req.Options.Delete, req.Options.DeleteInvalid = del.opts, del.err
+	if r.Method == http.MethodDelete || route.Subresource == subresourceEviction {
+		// The engine answers a parse error of the options where the apiserver
+		// checks them, so it travels with the request.
+		req.Options.Delete, req.Options.DeleteInvalid = readDeleteOptions(r, route)
+		r.Body = http.NoBody
+	}
 
 	if err := readBody(r, &req); err != nil {
 		return k8s.Request{}, err

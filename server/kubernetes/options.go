@@ -15,12 +15,6 @@ import (
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
-// deleteOptions is the parse of a delete's DeleteOptions.
-type deleteOptions struct {
-	opts metav1.DeleteOptions
-	err  error
-}
-
 // queryOptions reads the options a request states in its query and headers.
 func queryOptions(r *http.Request) k8s.Options {
 	q := r.URL.Query()

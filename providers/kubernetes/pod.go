@@ -439,9 +439,10 @@ func (s *ClusterState) doPodSubresource(req *Request) (*Result, error) {
 	case subresourcePodLog:
 		return podLog(req, container)
 	case subresourcePodExec, subresourcePodAttach:
-		// The streams are served on the connection; a request that reaches the
-		// engine is no WebSocket upgrade.
-		return nil, badRequest(execNeedsWebSocket(req.Subresource))
+		// A client that can stream gets its session from Exec. Only a client
+		// without a WebSocket (SPDY-only) or a delete is a plain request.
+		return nil, badRequest("k8s api: pods/" + req.Subresource +
+			" requires a WebSocket streaming upgrade (v5.channel.k8s.io); the SPDY protocol is not supported")
 	case subresourcePodPortForward:
 		return nil, cerrors.NewReason(cerrors.Unimplemented, reasonNotImplemented,
 			"k8s api: pods/"+req.Subresource+" requires a streaming connection upgrade cloudemu does not implement")

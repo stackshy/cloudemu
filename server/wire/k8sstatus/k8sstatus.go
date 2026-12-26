@@ -114,34 +114,9 @@ func WriteNotFound(w http.ResponseWriter, message string) {
 	WriteStatus(w, http.StatusNotFound, metav1.StatusReasonNotFound, message)
 }
 
-// WriteAlreadyExists emits a 409 Status response.
-func WriteAlreadyExists(w http.ResponseWriter, message string) {
-	WriteStatus(w, http.StatusConflict, metav1.StatusReasonAlreadyExists, message)
-}
-
 // WriteBadRequest emits a 400 Status response.
 func WriteBadRequest(w http.ResponseWriter, message string) {
 	WriteStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, message)
-}
-
-// WriteInvalid emits a 422 Status response with field-level causes, matching
-// what a real apiserver returns when a request fails validation (e.g. changing
-// an immutable field). client-go decodes it as a typed error (kerrors.IsInvalid)
-// and exposes the causes.
-func WriteInvalid(w http.ResponseWriter, kind, name, message string, causes []metav1.StatusCause) {
-	wire.NoteError(w, string(metav1.StatusReasonInvalid), message)
-	WriteJSON(w, http.StatusUnprocessableEntity, &metav1.Status{
-		TypeMeta: statusMeta(),
-		Status:   metav1.StatusFailure,
-		Code:     http.StatusUnprocessableEntity,
-		Reason:   metav1.StatusReasonInvalid,
-		Message:  message,
-		Details: &metav1.StatusDetails{
-			Kind:   kind,
-			Name:   name,
-			Causes: causes,
-		},
-	})
 }
 
 // WriteMethodNotAllowed emits a 405 Status response.

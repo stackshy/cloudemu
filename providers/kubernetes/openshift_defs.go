@@ -45,7 +45,7 @@ func openshiftBuildDefs() []*resourceDef {
 	return []*resourceDef{
 		{
 			group: apiGroupOSBuild, version: "v1", kind: "BuildConfig", listKind: "BuildConfigList",
-			plural: "buildconfigs", namespaced: true, hasStatus: true,
+			plural: resourceBuildConfigs, namespaced: true, hasStatus: true,
 		},
 		{
 			group: apiGroupOSBuild, version: "v1", kind: "Build", listKind: "BuildList",
@@ -92,7 +92,7 @@ func openshiftUserDefs() []*resourceDef {
 	return []*resourceDef{
 		{
 			group: apiGroupOSUser, version: "v1", kind: "User", listKind: "UserList",
-			plural: "users", namespaced: false,
+			plural: resourceUsers, namespaced: false,
 		},
 		{
 			group: apiGroupOSUser, version: "v1", kind: "Group", listKind: "GroupList",
