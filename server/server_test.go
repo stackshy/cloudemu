@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 type pathHandler string
@@ -121,5 +123,63 @@ func TestRouterDecidesBeforeMatches(t *testing.T) {
 
 	if got := srv.Match(httptest.NewRequest(http.MethodGet, "/x?route=none", nil)); got != Handler(claimed) {
 		t.Fatalf("after SetRouter(nil): Match = %v, want the claiming handler", got)
+	}
+}
+
+// funcHandler serves the path /f.
+type funcHandler func(w http.ResponseWriter, r *http.Request)
+
+func (funcHandler) Matches(r *http.Request) bool { return r.URL.Path == "/f" }
+
+func (f funcHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) { f(w, r) }
+
+// TestServeHTTPInstallsSlot: the handler and the pre-dispatch hook of a
+// request share one empty operation slot, and a request dispatched inside it
+// gets its own, whose operation does not reach the outer reply.
+func TestServeHTTPInstallsSlot(t *testing.T) {
+	var (
+		srv   *Server
+		slots []*opdriver.Slot
+	)
+
+	srv = MustNew(Gates{Cloud: "azure"}, funcHandler(func(w http.ResponseWriter, r *http.Request) {
+		slot := opdriver.SlotFrom(r.Context())
+		slots = append(slots, slot)
+
+		if r.Method == http.MethodPut {
+			slot.Fill(opdriver.Operation{Name: "inner"})
+			return
+		}
+
+		inner := httptest.NewRequest(http.MethodPut, "/f", nil).WithContext(r.Context())
+		srv.ServeHTTP(httptest.NewRecorder(), inner)
+
+		if op, ok := slot.Operation(); ok {
+			t.Errorf("the inner request filled the outer slot with %q", op.Name)
+		}
+	}))
+
+	var gate *opdriver.Slot
+
+	srv.SetPreDispatch(func(_ http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+		if r.Method == http.MethodGet {
+			gate = opdriver.SlotFrom(r.Context())
+		}
+
+		return r, true
+	})
+
+	srv.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/f", nil))
+
+	if len(slots) != 2 || slots[0] == nil || slots[1] == nil || slots[0] == slots[1] {
+		t.Fatalf("slots = %v, want one for each of the two requests", slots)
+	}
+
+	if gate != slots[0] {
+		t.Error("the pre-dispatch hook and the handler have different slots")
+	}
+
+	if op, ok := slots[1].Operation(); !ok || op.Name != "inner" {
+		t.Errorf("inner slot = %q, %v, want the inner operation", op.Name, ok)
 	}
 }
