@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -108,8 +109,8 @@ func inboundDepth(r *http.Request) int {
 	return d
 }
 
-// resolveServiceByHost finds the stored service whose generated URL host
-// matches host, or a NotFound error when none does, the shape a real Cloud
+// resolveServiceByHost finds the stored service whose generated URL host, or
+// the host of one of its traffic tags ({tag}---{service host}), matches host, or a NotFound error when none does, the shape a real Cloud
 // Run host that addresses no deployed service would 404 as.
 func (h *Handler) resolveServiceByHost(r *http.Request, host string) (*driver.Service, error) {
 	svcs, err := h.cr.ListServices(r.Context())
@@ -118,12 +119,20 @@ func (h *Handler) resolveServiceByHost(r *http.Request, host string) (*driver.Se
 	}
 
 	for i := range svcs {
-		if uriHost(svcs[i].URI) == host {
+		if servesHost(&svcs[i], host) {
 			return &svcs[i], nil
 		}
 	}
 
 	return nil, cerrors.Newf(cerrors.NotFound, "no Cloud Run service found for host %q", host)
+}
+
+// servesHost reports whether host is that of the service's own URL or of a
+// tagged traffic target's URL.
+func servesHost(svc *driver.Service, host string) bool {
+	return uriHost(svc.URI) == host || slices.ContainsFunc(svc.TrafficStatuses, func(t driver.TrafficTarget) bool {
+		return t.Tag != "" && uriHost(t.URI) == host
+	})
 }
 
 // uriHost extracts and lower-cases the host of a service's serving URL.
