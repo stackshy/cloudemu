@@ -35,7 +35,10 @@ func TestCLI(t *testing.T) {
 		{Name: "CL1/lambda-missing-function", Leg: servetest.LegAWS,
 			Run: cliAWSError("ResourceNotFoundException", "lambda", "get-function", "--function-name", "nope")},
 		{Name: "CL1/sqs-throttled", Leg: servetest.LegAWS, Run: cliSQSThrottled},
+		{Name: "CL1/s3-head-missing", Leg: servetest.LegAWS, Run: cliS3HeadMissing},
 		{Name: "CL2", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: cliKubectl},
+		{Name: "CL2/get-missing-configmap", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)},
+			Run: cliKubectlMissingConfigMap},
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
 		{Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable},
 		{Name: "CL4/keyvault-secret-missing", Leg: servetest.LegAzure, Run: cliAzKeyVaultSecretMissing},
@@ -420,6 +423,25 @@ func cliAWS(t *testing.T, inst *servetest.Instance) error {
 	return nil
 }
 
+// cliS3HeadMissing: a HEAD answer has no body, so the aws CLI prints the status
+// and its reason instead of an error code.
+func cliS3HeadMissing(t *testing.T, inst *servetest.Instance) error {
+	if _, err := awsCLI(t, inst).ok(t.Context(), "s3api", "create-bucket", "--bucket", "head-missing"); err != nil {
+		return err
+	}
+
+	r, err := awsCLI(t, inst).fails(t.Context(), "s3api", "head-object", "--bucket", "head-missing", "--key", "nope")
+	if err != nil {
+		return err
+	}
+
+	if r.code != 254 || !strings.Contains(r.errOut, "(404)") || !strings.Contains(r.errOut, "Not Found") {
+		return fmt.Errorf("%w: head-object of a missing key exited %d: %s", errUnexpected, r.code, r.errOut)
+	}
+
+	return nil
+}
+
 // cliAWSError is an aws CLI call that fails with the service error code.
 func cliAWSError(code string, args ...string) func(t *testing.T, inst *servetest.Instance) error {
 	return func(t *testing.T, inst *servetest.Instance) error {
@@ -612,16 +634,8 @@ spec:
 // command. An explain sub-case waits for def-kubectl-explain in
 // docs/architecture.md.
 func cliKubectl(t *testing.T, inst *servetest.Instance) error {
-	ctx := t.Context()
-	aws := awsCLI(t, inst)
-	kubectl := cli{path: servetest.RequireTool(t, "kubectl"), env: aws.env}
-
-	if _, err := aws.ok(ctx, "eks", "create-cluster", "--name", "cl2", "--role-arn", "arn:aws:iam::000000000000:role/eks-cluster",
-		"--resources-vpc-config", "subnetIds=subnet-1"); err != nil {
-		return err
-	}
-
-	if _, err := aws.ok(ctx, "eks", "update-kubeconfig", "--name", "cl2"); err != nil {
+	kubectl, err := kubectlCLI(t, inst, "cl2")
+	if err != nil {
 		return err
 	}
 
@@ -644,6 +658,42 @@ func cliKubectl(t *testing.T, inst *servetest.Instance) error {
 
 	if len(failed) > 0 {
 		return fmt.Errorf("%w: CL2 sub-cases failed: %s", errUnexpected, strings.Join(failed, ", "))
+	}
+
+	return nil
+}
+
+// kubectlCLI creates an EKS cluster with the aws CLI and returns kubectl with
+// the kubeconfig aws writes for it.
+func kubectlCLI(t *testing.T, inst *servetest.Instance, cluster string) (cli, error) {
+	ctx := t.Context()
+	aws := awsCLI(t, inst)
+	kubectl := cli{path: servetest.RequireTool(t, "kubectl"), env: aws.env}
+
+	if _, err := aws.ok(ctx, "eks", "create-cluster", "--name", cluster, "--role-arn", "arn:aws:iam::000000000000:role/eks-cluster",
+		"--resources-vpc-config", "subnetIds=subnet-1"); err != nil {
+		return cli{}, err
+	}
+
+	_, err := aws.ok(ctx, "eks", "update-kubeconfig", "--name", cluster)
+
+	return kubectl, err
+}
+
+// cliKubectlMissingConfigMap: kubectl prints the Status message as it is.
+func cliKubectlMissingConfigMap(t *testing.T, inst *servetest.Instance) error {
+	kubectl, err := kubectlCLI(t, inst, "cl2-missing")
+	if err != nil {
+		return err
+	}
+
+	r, err := kubectl.fails(t.Context(), "get", "cm", "nope")
+	if err != nil {
+		return err
+	}
+
+	if want := `Error from server (NotFound): configmaps "nope" not found`; strings.TrimSpace(r.errOut) != want {
+		return fmt.Errorf("%w: kubectl get cm nope printed %q, want %q", errUnexpected, r.errOut, want)
 	}
 
 	return nil

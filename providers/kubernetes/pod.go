@@ -42,7 +42,7 @@ func (s *ClusterState) createPod(req *Request, namespace string) (*Result, error
 // server-side apply to a Pod that does not exist yet. Callers hold s.mu.
 func (s *ClusterState) createPodLocked(req *Request, namespace string, in *corev1.Pod) (*Result, error) {
 	if in.Name == "" {
-		return nil, badRequest("k8s api: pod: metadata.name is required")
+		return nil, badRequest("pod: metadata.name is required")
 	}
 
 	if err := urlMismatch("", in.Namespace, "", namespace); err != nil {
@@ -54,7 +54,7 @@ func (s *ClusterState) createPodLocked(req *Request, namespace string, in *corev
 	key := podKey(namespace, in.Name)
 
 	if _, ok := s.pods[key]; ok {
-		return nil, alreadyExists("k8s api: pod already exists: " + key)
+		return nil, objectAlreadyExists("", resourcePods, in.Name)
 	}
 
 	// LimitRange defaulting/validation runs before dry-run so the echoed object
@@ -160,7 +160,7 @@ func (s *ClusterState) getPod(req *Request, namespace, name string) (*Result, er
 
 	pod, ok := s.pods[podKey(namespace, name)]
 	if !ok {
-		return nil, notFound("k8s api: pod not found: " + namespace + "/" + name)
+		return nil, objectNotFound("", resourcePods, name)
 	}
 
 	return typedObject(pod.DeepCopy()), nil
@@ -185,7 +185,7 @@ func (s *ClusterState) updatePod(req *Request, namespace, name string) (*Result,
 
 	cur, ok := s.pods[key]
 	if !ok {
-		return nil, notFound("k8s api: pod not found: " + key)
+		return nil, objectNotFound("", resourcePods, name)
 	}
 
 	if err := enforcePodNodeNameImmutable(cur, &in); err != nil {
@@ -340,7 +340,7 @@ func (s *ClusterState) patchPod(req *Request, namespace, name string) (*Result, 
 // a 404. Callers hold s.mu.
 func (s *ClusterState) patchMissingPodLocked(req *Request, namespace, name string) (*Result, error) {
 	if req.PatchType != contentTypeApplyPatch {
-		return nil, notFound("k8s api: pod not found: " + podKey(namespace, name))
+		return nil, objectNotFound("", resourcePods, name)
 	}
 
 	in, err := applyTypedObject(s, req, apiVersionV1,
@@ -362,7 +362,7 @@ func (s *ClusterState) deletePod(req *Request, namespace, name string) (*Result,
 
 	pod, ok := s.pods[key]
 	if !ok {
-		return nil, notFound("k8s api: pod not found: " + key)
+		return nil, objectNotFound("", resourcePods, name)
 	}
 
 	if err := preconditionsError(&req.Options.Delete, req.Group, "Pod", pod); err != nil {
@@ -432,7 +432,7 @@ func (s *ClusterState) doPodSubresource(req *Request) (*Result, error) {
 	s.mu.RUnlock()
 
 	if !ok {
-		return nil, notFound("k8s api: pod not found: " + podKey(req.Namespace, req.Name))
+		return nil, objectNotFound("", resourcePods, req.Name)
 	}
 
 	switch req.Subresource {
@@ -441,15 +441,15 @@ func (s *ClusterState) doPodSubresource(req *Request) (*Result, error) {
 	case subresourcePodExec, subresourcePodAttach:
 		// A client that can stream gets its session from Exec. Only a client
 		// without a WebSocket (SPDY-only) or a delete is a plain request.
-		return nil, badRequest("k8s api: pods/" + req.Subresource +
+		return nil, badRequest("pods/" + req.Subresource +
 			" requires a WebSocket streaming upgrade (v5.channel.k8s.io); the SPDY protocol is not supported")
 	case subresourcePodPortForward:
 		return nil, cerrors.NewReason(cerrors.Unimplemented, reasonNotImplemented,
-			"k8s api: pods/"+req.Subresource+" requires a streaming connection upgrade cloudemu does not implement")
+			"pods/"+req.Subresource+" requires a streaming connection upgrade cloudemu does not implement")
 	case subresourceEviction:
 		return s.evictPod(req)
 	default:
-		return nil, notFound("k8s api: subresource not implemented: pods/" + req.Name + "/" + req.Subresource)
+		return nil, notFound("subresource not implemented: pods/" + req.Name + "/" + req.Subresource)
 	}
 }
 
@@ -462,7 +462,7 @@ const reasonNotImplemented = "NotImplemented"
 // ignored; the answer is a single flush, which kubectl handles fine.
 func podLog(req *Request, defaultContainer string) (*Result, error) {
 	if !req.reads() {
-		return nil, methodNotAllowed("k8s api: pods/log: method not allowed: " + req.method())
+		return nil, methodNotAllowed("pods/log: method not allowed: " + req.method())
 	}
 
 	container := req.Options.Container

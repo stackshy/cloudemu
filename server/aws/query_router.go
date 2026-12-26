@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
@@ -202,7 +203,7 @@ func (a *queryAPI) hostLabel() string {
 // queryShaped reports whether r has the shape of a query request: an Action
 // in the URL query, or a form POST, and no JSON or CBOR protocol header.
 func queryShaped(r *http.Request) bool {
-	if r.Header.Get("X-Amz-Target") != "" || r.Header.Get(smithyProtocolHeader) != "" {
+	if r.Header.Get("X-Amz-Target") != "" || r.Header.Get(awscbor.ProtocolHeader) != "" {
 		return false
 	}
 

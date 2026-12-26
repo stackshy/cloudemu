@@ -13,15 +13,19 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcsxml"
 	"github.com/stackshy/cloudemu/v2/server/wire/grpcstatus"
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocmrest"
 )
 
 // TestGuardCodecCoversEveryCode: every codec answers every cerrors code as its
@@ -37,11 +41,20 @@ func TestGuardCodecCoversEveryCode(t *testing.T) {
 			awsjson.WriteRESTCErr(w, awsjson.RESTErrors(), err)
 		}},
 		{"awsjson", func(w http.ResponseWriter, _ *http.Request, err error) { awsjson.WriteCErr(w, awsjson.Errors(), err) }},
+		{"awscbor", func(w http.ResponseWriter, _ *http.Request, err error) {
+			awscbor.WriteCErr(w, awscbor.Errors(), err)
+		}},
 		{"awsquery", func(w http.ResponseWriter, _ *http.Request, err error) {
 			awsquery.WriteQueryCErr(w, "http://sns.amazonaws.com/doc/2010-03-31/", awsquery.QueryErrors(), err)
 		}},
 		{"awsquery-ec2", func(w http.ResponseWriter, _ *http.Request, err error) {
 			awsquery.WriteEC2CErr(w, awsquery.EC2Errors(), err)
+		}},
+		{"awsrestxml", func(w http.ResponseWriter, _ *http.Request, err error) {
+			awsrestxml.WriteErrorResponseCErr(w, "https://route53.amazonaws.com/doc/2013-04-01/", awsrestxml.ErrorResponseErrors(), err)
+		}},
+		{"awsrestxml-s3", func(w http.ResponseWriter, _ *http.Request, err error) {
+			awsrestxml.WriteS3CErr(w, awsrestxml.S3Errors(), err)
 		}},
 		{"azurearm", func(w http.ResponseWriter, _ *http.Request, err error) { azurearm.WriteCErr(w, err) }},
 		{"azurearm-dataplane", func(w http.ResponseWriter, _ *http.Request, err error) {
@@ -66,7 +79,9 @@ func TestGuardCodecCoversEveryCode(t *testing.T) {
 		{"gcprest-legacy", func(w http.ResponseWriter, _ *http.Request, err error) { gcprest.WriteCErr(gcprest.Legacy(w), err) }},
 		{"gcsxml", func(w http.ResponseWriter, _ *http.Request, err error) { gcsxml.WriteCErr(w, err) }},
 		{"grpcstatus", writeGRPCStatus},
+		{"k8sstatus", func(w http.ResponseWriter, _ *http.Request, err error) { k8sstatus.WriteError(w, err) }},
 		{"ocirest", ocirest.WriteDriverError},
+		{"ocmrest", func(w http.ResponseWriter, _ *http.Request, err error) { ocmrest.WriteCErr(w, err) }},
 	}
 
 	for _, codec := range codecs {

@@ -1,10 +1,1 @@
-server/aws/cloudwatch/handler.go:writeDriverErr	debt	F1	WS3-06
-server/aws/cloudwatch/metric_streams.go:writeMetricStreamDriverErr	debt	F1	WS3-06
-server/aws/route53/health_check.go:writeHealthCheckErr	debt	F1	WS3-06
-server/aws/route53/operations.go:writeChangeErr	debt	F1	WS3-06
-server/aws/route53/operations.go:writeErr	debt	F1	WS3-06
-server/aws/s3/handler.go:writeCompleteMultipartErr	debt	F1	WS3-06
-server/aws/s3/handler.go:writeErr	debt	F1	WS3-06
-server/aws/s3control/handler.go:writeErr	debt	F1	WS3-06
-server/openshift/ocm/operations.go:writeCErr	debt	F1	WS3-09
 server/serverkit/timetravel.go:statusForError	debt	F1	WS3-14, the closer

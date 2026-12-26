@@ -109,6 +109,10 @@ func TestServeWireErrors(t *testing.T) {
 		{Label: "x05", Name: "aws/error/s3-nosuchkey", Code: "NoSuchKey", Status: http.StatusNotFound, Call: s3NoSuchKey},
 		{Label: "x06a", Name: "aws/error/s3-bucket-already-owned", Code: "BucketAlreadyOwnedByYou", Status: http.StatusConflict,
 			Call: s3BucketAlreadyOwned},
+		{Label: "injected-s3-unavailable", Name: "aws/error/s3-unavailable", Code: "ServiceUnavailable",
+			Status: http.StatusServiceUnavailable, Call: s3InjectedUnavailable},
+		{Label: "injected-cloudwatch-throttled", Name: "aws/error/cloudwatch-throttled", Code: "ThrottlingException",
+			Status: http.StatusBadRequest, Call: cloudWatchInjectedThrottled},
 		{Label: "x09a", Name: "azure/error/arm-not-found", Code: "ResourceNotFound", Status: http.StatusNotFound, Call: armNotFound},
 		// Real ARM answers StorageAccountInAnotherResourceGroup when the name
 		// is taken in the same subscription (StorageAccountAlreadyTaken when
@@ -148,6 +152,10 @@ func TestServeWireErrors(t *testing.T) {
 		{Label: "injected-unauthenticated", Name: "oci/error/injected-unauthenticated", Code: "NotAuthenticated",
 			Status: http.StatusUnauthorized,
 			Opts:   []servetest.Option{servetest.WithProviders(servetest.OCI)}, Call: ociInjectedUnauthenticated},
+		{Label: "x14", Name: "k8s/error/not-found-message", Leg: servetest.LegOther, Code: "NotFound", Status: http.StatusNotFound,
+			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Call: k8sConfigMapNotFound},
+		{Label: "x15", Name: "aws/error/ocm-not-found", Code: "CLUSTERS-MGMT-404", Status: http.StatusNotFound,
+			Call: ocmClusterNotFound},
 	}
 
 	serveRows := make([]serveRow, 0, len(rows))
@@ -263,11 +271,8 @@ func faultCells() []faultCell {
 		{Codec: "sns-query", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "sns", Operation: "Publish"}, Call: snsPublish},
 		{Codec: "lambda-restjson", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "lambda", Operation: "ListFunctions"},
 			Call: lambdaListFunctions},
-		// The error arrives, but as an InternalServiceFault, whose text the SDK
-		// reads from "Message" while the codec sends "message".
 		{Codec: "cbor", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "cloudwatch", Operation: "PutMetricData"},
-			Call:    cloudWatchPutMetricData,
-			Reached: &servetest.Gap{Issues: []string{"F1"}, Symptom: `failed without the injected message .*InternalServiceError`}},
+			Call: cloudWatchPutMetricData},
 		// Resource groups have no driver API a rule can select, so the ARM
 		// cell lists virtual networks.
 		{Codec: "azure-arm", Leg: servetest.LegAzure, Clouds: onAzure, Fault: servetest.Fault{Native: "vnet", Operation: "DescribeVPCs"},
@@ -283,7 +288,7 @@ func faultCells() []faultCell {
 	// code has no cell.
 	answers := map[string]struct{ throttled, denied wireAnswer }{
 		"s3": {
-			wireAnswer{"SlowDown", http.StatusServiceUnavailable, `SDK code "InternalError"`},
+			wireAnswer{"SlowDown", http.StatusServiceUnavailable, ""},
 			wireAnswer{"AccessDenied", http.StatusForbidden, ""},
 		},
 		"dynamodb": {
@@ -298,7 +303,7 @@ func faultCells() []faultCell {
 			throttled: wireAnswer{"TooManyRequestsException", http.StatusTooManyRequests, ""},
 		},
 		"cbor": {
-			throttled: wireAnswer{"ThrottlingException", http.StatusBadRequest, `SDK code "InternalServiceError"`},
+			throttled: wireAnswer{"ThrottlingException", http.StatusBadRequest, ""},
 		},
 		"azure-arm": {
 			wireAnswer{"TooManyRequests", http.StatusTooManyRequests, ""},
@@ -339,7 +344,7 @@ func faultCells() []faultCell {
 
 			switch {
 			case c.Codec == "k8s":
-				c.Reached, c.Shape = k8sNotInjectable(), &servetest.Gap{Issues: []string{"H1", "F1"}, Symptom: `the call succeeded`}
+				c.Reached, c.Shape = k8sNotInjectable(), &servetest.Gap{Issues: []string{"H1"}, Symptom: `the call succeeded`}
 			case v.want.gap != "":
 				c.Shape = &servetest.Gap{Issues: []string{"F1"}, Symptom: v.want.gap}
 			default:
@@ -469,7 +474,8 @@ func (c *capture) lastResponse() *rawResponse {
 
 // wireCodeOf is the error code the SDK parsed: the AWS error code, the Azure
 // error code, the google.rpc status name (or the GCS reason) of a REST error,
-// the gRPC code name, the OCI service code, or the Kubernetes Status reason.
+// the gRPC code name, the OCI service code, the Kubernetes Status reason or the
+// OCM code.
 func wireCodeOf(err error) string {
 	var (
 		api  smithy.APIError
@@ -477,6 +483,7 @@ func wireCodeOf(err error) string {
 		gapi *googleapi.Error
 		oci  common.ServiceError
 		k8s  kerrors.APIStatus
+		ocm  *ocmError
 	)
 
 	switch {
@@ -504,6 +511,8 @@ func wireCodeOf(err error) string {
 		return oci.GetCode()
 	case errors.As(err, &k8s):
 		return string(k8s.Status().Reason)
+	case errors.As(err, &ocm):
+		return ocm.Code
 	}
 
 	if s, ok := status.FromError(err); ok {
@@ -543,7 +552,7 @@ func wireMessageOf(err error, resp *rawResponse) string {
 		return string(m[1])
 	}
 
-	for _, path := range []string{"error.message", "message", "Message"} {
+	for _, path := range []string{"error.message", "message", "Message", "reason"} {
 		if m, ok := resp.jsonField(path).(string); ok {
 			return m
 		}
@@ -621,6 +630,18 @@ func s3NoSuchKey(ctx context.Context, inst *servetest.Instance, c *capture) erro
 	}
 
 	_, err := s3c.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String("x05-bucket"), Key: aws.String("missing")})
+
+	return err
+}
+
+func s3InjectedUnavailable(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	s3c := s3.NewFromConfig(awsCaptured(inst, awsRegion, c), func(o *s3.Options) { o.UsePathStyle = true })
+
+	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "s3", Code: "Unavailable", Message: "injected outage"}); err != nil {
+		return err
+	}
+
+	_, err := s3c.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String("fault-bucket"), Key: aws.String("k")})
 
 	return err
 }
@@ -1241,6 +1262,19 @@ func cloudWatchPutMetricData(ctx context.Context, inst *servetest.Instance, c *c
 	}, nil
 }
 
+func cloudWatchInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	call, err := cloudWatchPutMetricData(ctx, inst, c)
+	if err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "cloudwatch", Code: "Throttled", Message: "injected throttle"}); err != nil {
+		return err
+	}
+
+	return call()
+}
+
 func armListVNets(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
 	if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
 		return nil, err
@@ -1296,7 +1330,35 @@ func ociListBuckets(ctx context.Context, inst *servetest.Instance, c *capture) (
 }
 
 func k8sGetConfigMap(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
-	endpoint, err := eksCluster(ctx, inst, "fault-eks")
+	cs, err := k8sCaptured(ctx, inst, "fault-eks", c)
+	if err != nil {
+		return nil, err
+	}
+
+	configMaps := cs.CoreV1().ConfigMaps("default")
+	_, err = configMaps.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "fault-config"}}, metav1.CreateOptions{})
+
+	return func() error {
+		_, err := configMaps.Get(ctx, "fault-config", metav1.GetOptions{})
+
+		return err
+	}, err
+}
+
+func k8sConfigMapNotFound(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	cs, err := k8sCaptured(ctx, inst, "x14-eks", c)
+	if err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	_, err = cs.CoreV1().ConfigMaps("default").Get(ctx, "x", metav1.GetOptions{})
+
+	return err
+}
+
+// k8sCaptured is client-go for a new EKS cluster, with c on the wire.
+func k8sCaptured(ctx context.Context, inst *servetest.Instance, cluster string, c *capture) (*kubernetes.Clientset, error) {
+	endpoint, err := eksCluster(ctx, inst, cluster)
 	if err != nil {
 		return nil, err
 	}
@@ -1312,17 +1374,34 @@ func k8sGetConfigMap(ctx context.Context, inst *servetest.Instance, c *capture) 
 		return c
 	})
 
-	cs, err := kubernetes.NewForConfig(cfg)
+	return kubernetes.NewForConfig(cfg)
+}
+
+// ocmError is the error body of the OCM API. ocm-sdk-go is not in go.mod, so
+// the OCM row speaks plain HTTP.
+type ocmError struct {
+	Code   string `json:"code"`
+	Reason string `json:"reason"`
+}
+
+func (e *ocmError) Error() string { return e.Code + ": " + e.Reason }
+
+func ocmClusterNotFound(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, inst.URL[servetest.AWS]+ocmClustersPath+"/nope", http.NoBody)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	configMaps := cs.CoreV1().ConfigMaps("default")
-	_, err = configMaps.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "fault-config"}}, metav1.CreateOptions{})
-
-	return func() error {
-		_, err := configMaps.Get(ctx, "fault-config", metav1.GetOptions{})
-
+	resp, err := c.Do(req)
+	if err != nil {
 		return err
-	}, err
+	}
+	defer resp.Body.Close()
+
+	answer := new(ocmError)
+	if err := json.NewDecoder(resp.Body).Decode(answer); err != nil {
+		return err
+	}
+
+	return answer
 }
