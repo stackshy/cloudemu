@@ -245,3 +245,32 @@ func TestNotFoundNamesTheResource(t *testing.T) {
 		assert.Equal(t, want, cerrors.Message(err))
 	}
 }
+
+// TestVersionAliasRules: "latest" and "new" are reserved in any letter case,
+// and a target is a plain version number (GCP-220).
+func TestVersionAliasRules(t *testing.T) {
+	m, _ := newClockMock()
+	ctx := context.Background()
+	_, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "s"}, nil)
+	require.NoError(t, err)
+
+	set := func(alias, version string) error {
+		_, err := m.PatchSecret(ctx, "s", driver.GCPSecretPatch{
+			SetVersionAliases: true, VersionAliases: map[string]string{alias: version},
+		})
+
+		return err
+	}
+
+	for _, alias := range []string{"latest", "Latest", "LATEST", "new", "New", "NEW"} {
+		assert.True(t, cerrors.IsInvalidArgument(set(alias, "1")), alias)
+	}
+
+	for _, version := range []string{"01", "+1", "0", "-1", ""} {
+		assert.True(t, cerrors.IsInvalidArgument(set("prod", version)), version)
+	}
+
+	for _, alias := range []string{"prod", "newest", "latest-1"} {
+		assert.NoError(t, set(alias, "10"), alias)
+	}
+}
