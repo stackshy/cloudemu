@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -16,12 +15,12 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // monitorSnapshot is the full serialized state of the Azure Monitor mock. The
 // alarm, channel, and action-group stores hold value types whose fields are all
 // exported, so they round-trip through the generic memstore helper. The metric
-// buffer is keyed by a struct (metricKey), which json cannot serialize as a map
-// key, so it is promoted to a deterministically-ordered slice. The alarm-history,
-// action-group-delivery and activity logs are captured in order. The mutex, the wired
-// webhook deliverer, and *config.Options are intentionally not captured.
+// store saves its own series. The alarm-history, action-group-delivery and
+// activity logs are captured in order. The mutex, the wired webhook deliverer,
+// and *config.Options are intentionally not captured, and Restore tells the
+// metric store which metrics the alerts read.
 type monitorSnapshot struct {
-	Metrics      []metricEntrySnapshot      `json:"metrics,omitempty"`
+	Metrics      json.RawMessage            `json:"metrics,omitempty"`
 	Alarms       json.RawMessage            `json:"alarms,omitempty"`
 	Channels     json.RawMessage            `json:"channels,omitempty"`
 	ActionGroups json.RawMessage            `json:"actionGroups,omitempty"`
@@ -30,22 +29,12 @@ type monitorSnapshot struct {
 	ActivityLog  []driver.ActivityLogEvent  `json:"activityLog,omitempty"`
 }
 
-// metricEntrySnapshot promotes one (metricKey -> datapoints) entry to an
-// exported form. metricKey's fields are already exported, so it serializes as a
-// value here even though it cannot serve as a JSON map key.
-type metricEntrySnapshot struct {
-	Key  metricKey            `json:"key"`
-	Data []driver.MetricDatum `json:"data,omitempty"`
-}
-
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Azure Monitor holds no bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap monitorSnapshot
 
 	m.mu.RLock()
-	snap.Metrics = snapshotMetrics(m.metrics)
-
 	if len(m.history) > 0 {
 		snap.History = make([]driver.AlarmHistoryEntry, len(m.history))
 		copy(snap.History, m.history)
@@ -69,34 +58,11 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		return nil, err
 	}
 
+	if snap.Metrics, err = m.metrics.Snapshot(); err != nil {
+		return nil, fmt.Errorf("azure monitor: snapshot metrics: %w", err)
+	}
+
 	return snapshot.Encoded(snap)
-}
-
-// snapshotMetrics promotes the struct-keyed metric buffer to a slice sorted by
-// (namespace, metricName) so a snapshot->restore->snapshot round-trip is
-// byte-stable despite Go's random map iteration order.
-func snapshotMetrics(metrics map[metricKey][]driver.MetricDatum) []metricEntrySnapshot {
-	if len(metrics) == 0 {
-		return nil
-	}
-
-	out := make([]metricEntrySnapshot, 0, len(metrics))
-
-	for k, data := range metrics {
-		cp := make([]driver.MetricDatum, len(data))
-		copy(cp, data)
-		out = append(out, metricEntrySnapshot{Key: k, Data: cp})
-	}
-
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Key.Namespace != out[j].Key.Namespace {
-			return out[i].Key.Namespace < out[j].Key.Namespace
-		}
-
-		return out[i].Key.MetricName < out[j].Key.MetricName
-	})
-
-	return out
 }
 
 func (m *Mock) snapshotStores(snap *monitorSnapshot) error {
@@ -122,19 +88,21 @@ func (m *Mock) snapshotStores(snap *monitorSnapshot) error {
 }
 
 // Restore rebuilds the mock's state under the original identities: alarms,
-// channels, and action groups come back under their keys, and the metric buffer
-// is reindexed under its original (namespace, metricName) keys.
+// channels, and action groups come back under their keys, and metric series under
+// their namespace, name and dimensions.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap monitorSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("azure monitor: parse snapshot: %w", err)
 	}
 
-	m.mu.Lock()
-	for _, e := range snap.Metrics {
-		m.metrics[e.Key] = e.Data
+	if len(snap.Metrics) > 0 {
+		if err := m.metrics.Restore(snap.Metrics); err != nil {
+			return fmt.Errorf("azure monitor: %w", err)
+		}
 	}
 
+	m.mu.Lock()
 	if len(snap.History) > 0 {
 		m.history = append(m.history, snap.History...)
 	}
@@ -151,7 +119,15 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.alarmMu.Lock()
 	defer m.alarmMu.Unlock()
 
-	return m.restoreStores(&snap)
+	if err := m.restoreStores(&snap); err != nil {
+		return err
+	}
+
+	for name, a := range m.alarms.All() {
+		m.metrics.Watch(name, alarmMetrics(a))
+	}
+
+	return nil
 }
 
 func (m *Mock) restoreStores(snap *monitorSnapshot) error {
