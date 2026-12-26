@@ -667,7 +667,7 @@ func (h *Handler) validateGen1Create(body *cloudFunction) error {
 // v1 PATCH. Partial eventTrigger masks (such as eventTrigger.failurePolicy)
 // are merged with the stored trigger so omitted fields are not rejected.
 func (h *Handler) validateGen1Update(p functionPath, body *cloudFunction, mask updateMask) error {
-	if body.Runtime != "" {
+	if body.Runtime != "" || mask.names(fieldRuntime) {
 		if err := h.validateRuntimeForEnv("function.runtime", body.Runtime, cfprov.EnvironmentGen1); err != nil {
 			return err
 		}
@@ -824,6 +824,8 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 	}
 
 	mask := parseUpdateMask(r.URL.Query())
+	maskGen1Patch(&body, mask, p)
+
 	if err := h.validateGen1Update(p, &body, mask); err != nil {
 		writeErr(w, err)
 		return
@@ -859,6 +861,11 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 	// Functions, and applies the gen1 metadata carried in the PATCH body under the
 	// request's update mask (so a masked field can be cleared).
 	h.bumpGen1Meta(p.fullName(), &body, p.project, mask)
+
+	// The archive of the previous source is not the one of a repository source.
+	if body.SourceRepository != nil && len(cfg.Code) == 0 {
+		h.dropSource(p.name)
+	}
 
 	resource := h.toCloudFunction(info, p)
 	h.writeGen1Op(w, resourceAsResponse(resource, "CloudFunction"))

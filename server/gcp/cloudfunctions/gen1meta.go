@@ -106,8 +106,8 @@ func (h *Handler) bumpGen1Meta(name string, body *cloudFunction, project string,
 		applyGen1Defaults(m, project)
 	}
 
-	// serviceAccountEmail/ingressSettings/dockerRegistry are always server-defaulted
-	// in real gen1, so they are set when supplied but never cleared.
+	// serviceAccountEmail/ingressSettings/dockerRegistry always have a value in real
+	// gen1: maskGen1Patch turned a cleared one into its default.
 	if body.ServiceAccountEmail != "" {
 		m.serviceAccountEmail = body.ServiceAccountEmail
 	}
@@ -139,19 +139,7 @@ func applyGen1PatchFields(m *gen1Meta, body *cloudFunction, mask updateMask) {
 
 	m.eventTrigger = mergeGen1EventTrigger(m.eventTrigger, body.EventTrigger, mask)
 
-	if mask.covers("sourceRepository") && (mask.explicit() || body.SourceRepository != nil) {
-		m.sourceRepository = body.SourceRepository
-	}
-
-	// A redeploy that carries a fresh source records it so Get echoes the current
-	// deploy source.
-	if body.SourceArchiveURL != "" {
-		m.sourceArchiveURL = body.SourceArchiveURL
-	}
-
-	if body.SourceUploadURL != "" {
-		m.sourceUploadURL = body.SourceUploadURL
-	}
+	applyGen1Source(m, body, mask)
 }
 
 const (

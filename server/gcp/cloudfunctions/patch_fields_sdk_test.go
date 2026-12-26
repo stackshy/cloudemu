@@ -447,3 +447,118 @@ func TestSDKGen2PatchWithoutMask(t *testing.T) {
 		t.Error("a rejected patch changed the function")
 	}
 }
+
+// TestSDKGen1PatchWritesOnlyMaskedFields checks that a v1 patch writes the
+// fields its updateMask names and no other, and that a named field the body
+// leaves out goes back to its default.
+func TestSDKGen1PatchWritesOnlyMaskedFields(t *testing.T) {
+	v1, _ := newBothGenerations(t)
+	fns := v1.Projects.Locations.Functions
+	name := runParent + "/functions/masked"
+
+	createGen1(t, v1, "masked", &cloudfunctions.CloudFunction{
+		HttpsTrigger: &cloudfunctions.HttpsTrigger{}, AvailableMemoryMb: 512, Timeout: "90s",
+		ServiceAccountEmail: "own@x.iam.gserviceaccount.com", IngressSettings: "ALLOW_INTERNAL_ONLY",
+		DockerRegistry: "CONTAINER_REGISTRY",
+		Labels:         map[string]string{"a": "b"}, EnvironmentVariables: map[string]string{"X": "1"},
+		SourceRepository: &cloudfunctions.SourceRepository{Url: "https://source.developers.google.com/projects/p/repos/r"},
+	})
+
+	patch := func(mask string, body *cloudfunctions.CloudFunction) *cloudfunctions.CloudFunction {
+		t.Helper()
+
+		if _, err := fns.Patch(name, body).UpdateMask(mask).Do(); err != nil {
+			t.Fatalf("patch %s: %v", mask, err)
+		}
+
+		got, err := fns.Get(name).Do()
+		if err != nil {
+			t.Fatalf("get: %v", err)
+		}
+
+		return got
+	}
+
+	got := patch("description", &cloudfunctions.CloudFunction{
+		Description: "new", Runtime: "python312", EntryPoint: "other", AvailableMemoryMb: 1024, Timeout: "10s",
+		ServiceAccountEmail: "other@x.iam.gserviceaccount.com", IngressSettings: "ALLOW_ALL", DockerRegistry: "ARTIFACT_REGISTRY",
+		Labels: map[string]string{"z": "z"}, EnvironmentVariables: map[string]string{"Z": "2"},
+		SourceArchiveUrl: "gs://none/none.zip",
+	})
+	if got.Description != "new" || got.Runtime != "nodejs22" || got.EntryPoint != "h" || got.AvailableMemoryMb != 512 ||
+		got.Timeout != "90s" || got.ServiceAccountEmail != "own@x.iam.gserviceaccount.com" ||
+		got.IngressSettings != "ALLOW_INTERNAL_ONLY" || got.DockerRegistry != "CONTAINER_REGISTRY" ||
+		got.Labels["a"] != "b" || got.EnvironmentVariables["X"] != "1" || got.SourceArchiveUrl != "" ||
+		got.SourceRepository == nil {
+		t.Errorf("after a patch of description = %+v", got)
+	}
+
+	got = patch("runtime,entryPoint,available_memory_mb,labels", &cloudfunctions.CloudFunction{
+		Runtime: "python312", EntryPoint: "g", AvailableMemoryMb: 1024, Labels: map[string]string{"z": "z"},
+	})
+	if got.Runtime != "python312" || got.EntryPoint != "g" || got.AvailableMemoryMb != 1024 ||
+		len(got.Labels) != 1 || got.Labels["z"] != "z" || got.Timeout != "90s" {
+		t.Errorf("after a patch with values = %+v", got)
+	}
+
+	got = patch("labels,environmentVariables,availableMemoryMb,timeout,entryPoint,"+
+		"serviceAccountEmail,ingressSettings,dockerRegistry", &cloudfunctions.CloudFunction{})
+	if len(got.Labels) != 0 || len(got.EnvironmentVariables) != 0 || got.AvailableMemoryMb != 256 || got.Timeout != "60s" ||
+		got.EntryPoint != "masked" || got.ServiceAccountEmail != "demo@appspot.gserviceaccount.com" ||
+		got.IngressSettings != "ALLOW_ALL" || got.DockerRegistry != "ARTIFACT_REGISTRY" ||
+		got.Description != "new" || got.Runtime != "python312" {
+		t.Errorf("after a patch that clears = %+v", got)
+	}
+
+	_, err := fns.Patch(name, &cloudfunctions.CloudFunction{}).UpdateMask("runtime").Do()
+	wantAPIError(t, err, http.StatusBadRequest)
+}
+
+// TestGen1PatchReplacesSource checks that a masked source is deployed and takes
+// the place of the previous one, since a function has a single source.
+func TestGen1PatchReplacesSource(t *testing.T) {
+	ts, eng, cloud := newArchiveServer(t)
+	ctx := context.Background()
+
+	if err := cloud.GCS.CreateBucket(ctx, "src"); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, object := range []string{"a.zip", "b.zip"} {
+		if err := cloud.GCS.PutObject(ctx, "src", object, []byte(object), "application/zip", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	uploadURL := genUploadURL(t, ts)
+	put(t, uploadURL, []byte("uploaded"))
+
+	if code := createFn(t, ts, "src-fn", "hello", uploadURL); code != http.StatusOK {
+		t.Fatalf("create = %d", code)
+	}
+
+	url := ts.URL + functionsPath + "/src-fn?updateMask="
+	if code, reply := send(t, http.MethodPatch, url+"description", `{"sourceArchiveUrl":"gs://src/a.zip"}`); code != http.StatusOK {
+		t.Fatalf("patch = %d %s", code, reply)
+	}
+
+	if got := string(eng.deployed["src-fn"]); got != "uploaded" {
+		t.Errorf("deployed after a patch of description = %q", got)
+	}
+
+	if code, reply := send(t, http.MethodPatch, url+"sourceArchiveUrl", `{"sourceArchiveUrl":"gs://src/b.zip"}`); code != http.StatusOK {
+		t.Fatalf("patch = %d %s", code, reply)
+	}
+
+	if got := string(eng.deployed["src-fn"]); got != "b.zip" {
+		t.Errorf("deployed after a patch of the source = %q", got)
+	}
+
+	var fn struct{ SourceArchiveURL, SourceUploadURL string }
+
+	getJSON(t, ts.URL+functionsPath+"/src-fn", &fn)
+
+	if fn.SourceArchiveURL != "gs://src/b.zip" || fn.SourceUploadURL != "" {
+		t.Errorf("source = %+v", fn)
+	}
+}
