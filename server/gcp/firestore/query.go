@@ -70,23 +70,34 @@ func notEqualNode(path *expr.PathOperand, val *expr.ValueOperand) expr.Node {
 }
 
 // listFilterNode handles the array-operand operators IN, NOT_IN and
-// ARRAY_CONTAINS_ANY, whose value is a (non-empty) array.
+// ARRAY_CONTAINS_ANY, whose value is a (non-empty) array. It rejects any other
+// operator before looking at the value.
 func listFilterNode(path *expr.PathOperand, ff *fieldFilter) (expr.Node, error) {
+	var build func(*expr.PathOperand, []any) expr.Node
+
+	switch ff.Op {
+	case opIn:
+		build = inNode
+	case opNotIn:
+		build = notInNode
+	case opArrayContainsAny:
+		build = arrayContainsAnyNode
+	default:
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "unsupported op %q in the filter on field %q", ff.Op, ff.Field.FieldPath)
+	}
+
 	members, err := arrayMembers(ff.Value)
 	if err != nil {
 		return nil, err
 	}
 
-	switch ff.Op {
-	case "IN":
-		return inNode(path, members), nil
-	case "NOT_IN":
-		return notInNode(path, members), nil
-	case "ARRAY_CONTAINS_ANY":
-		return arrayContainsNode(path, orContains(path, members)), nil
-	default:
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "unsupported filter op %q", ff.Op)
-	}
+	return build(path, members), nil
+}
+
+// arrayContainsAnyNode matches documents whose field is an array holding any of
+// the members.
+func arrayContainsAnyNode(path *expr.PathOperand, members []any) expr.Node {
+	return arrayContainsNode(path, orContains(path, members))
 }
 
 // notInNode matches documents whose field is present, non-null, and not equal

@@ -811,7 +811,14 @@ func (o *fieldOp) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &n); err != nil {
 		return err
 	}
-	*o = fieldOpNames[n] // unknown numbers stay "" and fail downstream
+
+	name, ok := fieldOpNames[n]
+	if !ok {
+		name = fieldOp(strconv.Itoa(n)) // kept so the error can name it
+	}
+
+	*o = name
+
 	return nil
 }
 
