@@ -3394,6 +3394,7 @@ services/relationaldb/driver.AlloyDB.DeleteAlloyDBCluster(context.Context, strin
 services/relationaldb/driver.AlloyDB.FailoverInstance(context.Context, string, string) (*Instance, error)
 services/relationaldb/driver.AlloyDB.PromoteCluster(context.Context, string) (*Cluster, error)
 services/relationaldb/driver.AlloyDB.RestartInstance(context.Context, string, string) (*Instance, error)
+services/relationaldb/driver.AlloyDB.UpdateAlloyDBBackup(context.Context, string, AlloyDBBackupUpdate) (*ClusterSnapshot, error)
 services/relationaldb/driver.BackupRestorer.RestoreBackup(context.Context, string, string) (*Instance, error)
 services/relationaldb/driver.BatchConfigurations.BatchSetConfigurations(context.Context, string, []ConfigurationConfig) ([]Configuration, error)
 services/relationaldb/driver.Clonable.CloneInstance(context.Context, string, string) (*Instance, error)

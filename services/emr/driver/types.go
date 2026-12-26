@@ -95,6 +95,10 @@ type InstanceGroup struct {
 	State        string
 	Created      time.Time
 	Instances    []*Instance
+	// Configurations are the group's own application configurations.
+	// ConfigurationsVersion counts its reconfigurations.
+	Configurations        []Configuration
+	ConfigurationsVersion int64
 }
 
 // Instance is one EC2 node belonging to an instance group.
@@ -169,6 +173,8 @@ type InstanceGroupConfigInput struct {
 	InstanceCount *int32  `json:"InstanceCount"`
 	Market        string  `json:"Market"`
 	BidPrice      *string `json:"BidPrice"`
+
+	Configurations []Configuration `json:"Configurations"`
 }
 
 // BootstrapActionConfigInput models BootstrapActionConfig.
@@ -218,10 +224,13 @@ type KeyValueWire struct {
 }
 
 // InstanceGroupModifyInput models
-// InstanceGroupModifyConfig.
+// InstanceGroupModifyConfig. Nil Configurations leave the group's
+// configurations alone; an empty list deletes them.
 type InstanceGroupModifyInput struct {
-	InstanceGroupID *string `json:"InstanceGroupId"`
-	InstanceCount   *int32  `json:"InstanceCount"`
+	InstanceGroupID     *string         `json:"InstanceGroupId"`
+	InstanceCount       *int32          `json:"InstanceCount"`
+	Configurations      []Configuration `json:"Configurations"`
+	ReconfigurationType string          `json:"ReconfigurationType"` // MERGE or OVERWRITE (the default)
 }
 
 // AutoTerminationPolicy models AutoTerminationPolicy.
