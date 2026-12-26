@@ -503,10 +503,10 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	// Functions and Access Context Manager, which claim /v1/operations/ too, and
 	// because its single-segment /v1/projects/{p} claim must precede Firestore.
 	// It has no driver (a self-contained store), so it is always registered.
-	crmH := resourcemanager.New()
+	crmH := resourcemanager.New(d.Clock)
 	crmH.SetIAMStore(iamStore)
 	crmH.SetProjects(d.ResourceManager)
-	crmH.SetClock(d.Clock)
+	crmH.SetOperations(d.Operations)
 	hs = append(hs, crmH)
 
 	// Managed Kafka shares the exact /v1/projects/{p}/locations/{l}/clusters[/…]
@@ -773,6 +773,10 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 
 	if d.CloudSQL != nil {
 		hs = append(hs, cloudsql.New(d.CloudSQL))
+
+		if d.Operations != nil {
+			hs = append(hs, cloudsql.NewOperations(d.Operations))
+		}
 	}
 
 	// Dataproc matches /v1/projects/{p}/regions/{r}/{clusters|operations}[/…]. Its

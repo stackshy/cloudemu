@@ -42,6 +42,7 @@ import (
 	loggingdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	sagemakerdriver "github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -9628,7 +9629,7 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p)
+				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p, "projects/p/locations/l")
 			},
 			want: `"name":"projects/p/locations/l/services/web"`,
 		},
@@ -9645,9 +9646,23 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p)
+				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p, "projects/p/locations/l")
 			},
 			want: `"name":"projects/p/locations/l/functions/f"`,
+		},
+		{
+			name: "cloudsql",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithProjectID("p"))
+				if _, err := p.CloudSQL.CreateInstance(t.Context(), rdsdriver.InstanceConfig{ID: "db1", Engine: "POSTGRES_15"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p, "projects/p")
+			},
+			want: `"operationType":"CREATE","status":"DONE"`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -9663,11 +9678,11 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 	}
 }
 
-// onlyOperation is the name of the one operation the calls on p left.
-func onlyOperation(t *testing.T, p *gcp.Provider) string {
+// onlyOperation is the name of the one operation the calls on p left in parent.
+func onlyOperation(t *testing.T, p *gcp.Provider, parent string) string {
 	t.Helper()
 
-	ops, err := p.Operations.ListOperations(t.Context(), "projects/p/locations/l", opdriver.Filter{})
+	ops, err := p.Operations.ListOperations(t.Context(), parent, opdriver.Filter{})
 	if err != nil || len(ops) != 1 {
 		t.Fatalf("operations = %+v, %v; want one", ops, err)
 	}

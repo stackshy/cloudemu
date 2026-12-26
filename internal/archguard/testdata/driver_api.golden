@@ -3457,6 +3457,7 @@ services/relationaldb/driver.GlobalClusters.DeleteGlobalCluster(context.Context,
 services/relationaldb/driver.GlobalClusters.DescribeGlobalClusters(context.Context, []string) ([]GlobalCluster, error)
 services/relationaldb/driver.GlobalClusters.ModifyGlobalCluster(context.Context, string, string, string) (*GlobalCluster, error)
 services/relationaldb/driver.GlobalClusters.RemoveFromGlobalCluster(context.Context, string, string) (*GlobalCluster, error)
+services/relationaldb/driver.InstanceBackups.DeleteBackupRun(context.Context, string, string) error
 services/relationaldb/driver.ManagedInstances.CreateManagedDatabase(context.Context, ManagedDatabaseConfig) (*ManagedDatabase, error)
 services/relationaldb/driver.ManagedInstances.CreateManagedInstance(context.Context, ManagedInstanceConfig) (*ManagedInstance, error)
 services/relationaldb/driver.ManagedInstances.DeleteManagedDatabase(context.Context, string, string) error
@@ -3517,6 +3518,8 @@ services/relationaldb/driver.RelationalDB.StartInstance(context.Context, string)
 services/relationaldb/driver.RelationalDB.StopCluster(context.Context, string) error
 services/relationaldb/driver.RelationalDB.StopInstance(context.Context, string) error
 services/relationaldb/driver.ReplicaPromotion.PromoteReplica(context.Context, string) error
+services/relationaldb/driver.ReplicaReplication.StartReplica(context.Context, string) error
+services/relationaldb/driver.ReplicaReplication.StopReplica(context.Context, string) error
 services/relationaldb/driver.ScopedDelete.DeleteInstanceInScope(context.Context, string, scope.Scope) error
 services/relationaldb/driver.ServerConnectionPolicies.GetConnectionPolicy(context.Context, string) (string, error)
 services/relationaldb/driver.ServerConnectionPolicies.SetConnectionPolicy(context.Context, string, string) (string, error)
