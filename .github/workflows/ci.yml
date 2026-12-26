@@ -10,8 +10,8 @@ name: CI
 # Pipeline-time controls (see #837):
 #   * Test is split into a 4-way package-sharded matrix; a "Test" gate job
 #     aggregates the shards so the required-check name is preserved.
-#   * Race runs a fast subset on PRs and the full `-race ./...` tree nightly and
-#     on manual dispatch.
+#   * Race runs a fast subset and the load rows on a race-built serve on PRs,
+#     and the full `-race ./...` tree nightly and on manual dispatch.
 #   * Nightly and on manual dispatch, "Real-user nightly" adds the large scale
 #     sizes, every round-trip mode on the image and the load rows on a
 #     race-built serve. The owner dispatches it on a branch head before merge.
@@ -1353,15 +1353,16 @@ jobs:
       # (Contrib (terraform) runs those), plus a fast race
       # signal over the concurrency-heavy Bedrock packages (guardrail versions,
       # evaluation-job stop, etc.), the real-user harness (internal/servetest),
-      # the static guards and the interceptor chain (features/intercept).
+      # the static guards, the interceptor chain (features/intercept) and the
+      # chaos engine that runs in it (features/chaos).
       # TestGuardRaceOnChangedPackages runs this script
       # on a sample diff. Nightly (schedule) and on
       # manual dispatch: the whole-tree race detector. Stored values are never
       # written in place (memstore.Mutate/Update/Cell, never Get+Set), which
       # keeps the tree race-clean; -race is 2-10x slower, hence the timeout.
       # As in the Test job, serve starts only for guards and harness
-      # self-tests: the real-user rows run in Real-user nightly, which runs the
-      # load rows on a race-built serve.
+      # self-tests. The load rows are the exception: on PRs they run here on a
+      # serve the harness builds with -race, nightly in Real-user nightly.
       - name: race (changed packages and a fast subset on PRs, full tree nightly)
         env:
           CLOUDEMU_SERVE: guards
@@ -1405,22 +1406,24 @@ jobs:
               go -C "contrib/$m" test -race -count=1 -timeout 40m -skip '^TestTerraformLifecycle$' $mpkgs
             done
           fi
-          echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence, memstore, pagination, metric store, CloudWatch, Azure Monitor and Cloud Monitoring, Azure VMs, GCP compute, background workers, interceptor chain)"
+          echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence, memstore, pagination, metric store, CloudWatch, Azure Monitor and Cloud Monitoring, Azure VMs, GCP compute, background workers, interceptor chain and chaos)"
           go test -race -count=1 ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard ./internal/memstore ./internal/pagination ./internal/monitoring/metricstore ./providers/aws/cloudwatch ./providers/azure/monitor ./providers/gcp/monitoring ./providers/azure/virtualmachines ./providers/gcp/compute ./server/azure/virtualmachines ./server/gcp/compute
-          go test -race -count=1 ./features/intercept
+          go test -race -count=1 ./features/intercept ./features/chaos
           echo "PR: concurrent writers on the migrated AWS stores (A10)"
-          go test -race -count=1 -run TestConcurrent ./providers/aws/ec2 ./providers/aws/ecs ./providers/aws/eks ./providers/aws/lambda ./providers/aws/batch ./providers/aws/apprunner ./providers/aws/s3 ./providers/aws/efs ./providers/aws/dynamodb ./providers/aws/sqs ./providers/aws/sns ./providers/aws/eventbridge ./providers/aws/kinesis ./providers/aws/sfn
+          go test -race -count=1 -run TestConcurrent ./providers/aws/ec2 ./providers/aws/ecs ./providers/aws/eks ./providers/aws/lambda ./providers/aws/batch ./providers/aws/apprunner ./providers/aws/s3 ./providers/aws/efs ./providers/aws/dynamodb ./providers/aws/sqs ./providers/aws/sns ./providers/aws/eventbridge ./providers/aws/kinesis ./providers/aws/sfn ./providers/aws/sesv2 ./providers/aws/route53resolver
           echo "PR: concurrent writers on the migrated AWS analytics, security and management stores (A10)"
           go test -race -count=1 -run TestConcurrent ./providers/aws/glue ./providers/aws/emr ./providers/aws/redshift ./providers/aws/kafka ./providers/aws/appflow ./providers/aws/iam ./providers/aws/kms ./providers/aws/secretsmanager ./providers/aws/cognito ./providers/aws/cloudtrail ./providers/aws/ssm ./providers/aws/cloudformation ./providers/aws/configservice ./providers/aws/acm ./providers/aws/cloudwatchlogs ./providers/aws/kendra ./providers/aws/rds ./providers/aws/opensearch ./providers/aws/wafv2 ./providers/aws/elasticache ./providers/aws/codeartifact ./providers/aws/cloudwatch ./providers/aws/guardduty ./providers/aws/appsync ./providers/aws/apigatewayv2 ./providers/aws/apigateway
           go test -race -count=1 -run 'TestCreateDeleteDataCatalogRaceLeavesNoTags|TestCatalogSeamReentrantConcurrent' ./providers/aws/athena
           echo "PR: concurrent writers on the migrated Azure stores (A10)"
           go test -race -count=1 -run TestConcurrent ./providers/azure/acr ./providers/azure/apimanagement ./providers/azure/blobstorage ./providers/azure/containerapps ./providers/azure/containerinstances ./providers/azure/cosmospostgresql ./providers/azure/eventgrid ./providers/azure/functions ./providers/azure/iam ./providers/azure/keyvault ./providers/azure/loganalytics ./providers/azure/monitor ./providers/azure/mysqlflex ./providers/azure/notificationhubs ./providers/azure/predefinedtags ./providers/azure/servicebus ./providers/azure/virtualmachines
           echo "PR: concurrent writers on the migrated GCP stores (A10)"
-          go test -race -count=1 -run TestConcurrent ./providers/gcp/artifactregistry ./providers/gcp/bigquery ./providers/gcp/cloudfunctions ./providers/gcp/cloudrun ./providers/gcp/compute ./providers/gcp/eventarc ./providers/gcp/fcm ./providers/gcp/gcs ./providers/gcp/iam ./providers/gcp/memorystore ./providers/gcp/monitoring ./providers/gcp/pubsub ./providers/gcp/secretmanager ./providers/gcp/vertexai ./providers/gcp/vpc
+          go test -race -count=1 -run TestConcurrent ./providers/gcp/artifactregistry ./providers/gcp/bigquery ./providers/gcp/cloudfunctions ./providers/gcp/cloudrun ./providers/gcp/compute ./providers/gcp/eventarc ./providers/gcp/fcm ./providers/gcp/gcs ./providers/gcp/iam ./providers/gcp/memorystore ./providers/gcp/monitoring ./providers/gcp/pubsub ./providers/gcp/secretmanager ./providers/gcp/vertexai ./providers/gcp/vpc ./providers/gcp/apigateway ./providers/gcp/binaryauthorization ./providers/gcp/certificatemanager ./providers/gcp/cloudids ./providers/gcp/cloudtasks ./providers/gcp/composer ./providers/gcp/datacatalog ./providers/gcp/datafusion ./providers/gcp/metastore ./providers/gcp/privateca ./providers/gcp/vpcaccess ./providers/gcp/workflows
           echo "PR: concurrent writers on the migrated OCI, Kubernetes and OpenShift stores (A10)"
           go test -race -count=1 -run TestConcurrent ./providers/oci/compute ./providers/oci/identity ./providers/oci/logging ./providers/oci/monitoring ./providers/oci/nosql ./providers/oci/notifications ./providers/oci/objectstorage ./providers/oci/vault ./providers/oci/vcn ./providers/kubernetes ./providers/openshift/ocm
           go test -race -count=1 ./internal/lifecycle ./seed ./providers/aws/eventbridge ./providers/aws/lambda ./providers/aws/sns ./providers/aws/cloudwatchlogs ./providers/azure/eventgrid ./server/aws/cloudwatchlogs
           go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestEnginesKeptOnResetAndRestore' ./server/serverkit
+          echo "PR: load rows on a race-built serve"
+          CLOUDEMU_SERVE="" CLOUDEMU_SERVE_RACE=1 go test -race -count=1 -timeout 20m -run '^TestServeLoad$' ./cmd/cloudemu
       - name: disk space left
         if: ${{ always() }}
         run: df -h /
