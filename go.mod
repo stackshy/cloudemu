@@ -159,7 +159,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/transfer v1.81.0
 	github.com/aws/aws-sdk-go-v2/service/vpclattice v1.25.5
 	github.com/aws/aws-sdk-go-v2/service/wafv2 v1.77.3
-	github.com/aws/smithy-go v1.28.1
+	github.com/aws/smithy-go v1.31.2
 	github.com/databricks/databricks-sdk-go v0.144.0
 	github.com/fxamacker/cbor/v2 v2.9.1
 	github.com/google/gnostic-models v0.6.8
