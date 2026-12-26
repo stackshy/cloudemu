@@ -18,7 +18,9 @@ func TestSpannerOperationsSharedStore(t *testing.T) {
 
 		return func(ctx context.Context) (*spdriver.Operation, string, error) {
 			name := "projects/p1/instances/main"
-			if _, _, err := m.CreateInstance(ctx, spdriver.CreateInstanceConfig{Name: name, Config: cfgURL, NodeCount: 1}); err != nil {
+			if _, _, err := m.CreateInstance(ctx, spdriver.CreateInstanceConfig{
+				Name: name, Config: cfgURL, DisplayName: "main", NodeCount: 1,
+			}); err != nil {
 				return nil, "", err
 			}
 
