@@ -121,8 +121,8 @@ func partialObjectMetadata(u *unstructured.Unstructured) *metav1.PartialObjectMe
 		TypeMeta: metav1.TypeMeta{Kind: "PartialObjectMetadata", APIVersion: tableAPIVersion},
 	}
 
-	if meta, ok := u.Object["metadata"]; ok {
-		if b, err := json.Marshal(map[string]any{"metadata": meta}); err == nil {
+	if meta, ok := u.Object[keyMetadata]; ok {
+		if b, err := json.Marshal(map[string]any{keyMetadata: meta}); err == nil {
 			_ = json.Unmarshal(b, pom)
 		}
 	}

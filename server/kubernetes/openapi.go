@@ -19,6 +19,16 @@ import (
 // openAPITitle is the info.title of the OpenAPI documents.
 const openAPITitle = "cloudemu-kubernetes"
 
+// swaggerVersion is the version field of the v2 documents.
+const swaggerVersion = "2.0"
+
+// JSON keys used in more than one document or object.
+const (
+	keyMetadata = "metadata"
+	keyPaths    = "paths"
+	keyVersion  = "version"
+)
+
 // openAPIDiscovery is what the documents describe: the addressed cluster, with
 // its CRDs, when the path names one, the built-in kinds otherwise.
 func (h *Handler) openAPIDiscovery(r *http.Request) k8s.Discovery {
@@ -105,7 +115,7 @@ func (h *Handler) serveOpenAPI(w http.ResponseWriter, r *http.Request) bool {
 func serveOpenAPIV2(w http.ResponseWriter, r *http.Request, version string) {
 	if strings.Contains(r.Header.Get("Accept"), "protobuf") {
 		doc := &openapiv2.Document{
-			Swagger:     "2.0",
+			Swagger:     swaggerVersion,
 			Info:        &openapiv2.Info{Title: openAPITitle, Version: version},
 			Paths:       &openapiv2.Paths{},
 			Definitions: &openapiv2.Definitions{},
@@ -128,7 +138,7 @@ func serveOpenAPIV2(w http.ResponseWriter, r *http.Request, version string) {
 	// helm and older tooling probe v2 as JSON; a minimal but valid Swagger 2.0
 	// envelope with no definitions means "nothing to contradict".
 	k8sstatus.WriteJSON(w, http.StatusOK, swaggerEnvelope{
-		Swagger:     "2.0",
+		Swagger:     swaggerVersion,
 		Info:        &openapiv2.Info{Title: openAPITitle, Version: version},
 		Paths:       map[string]any{},
 		Definitions: map[string]any{},
@@ -156,7 +166,7 @@ func openAPIV3Root(prefix string, d *k8s.Discovery) map[string]any {
 		}
 	}
 
-	return map[string]any{"paths": paths}
+	return map[string]any{keyPaths: paths}
 }
 
 // groupVersionRoot is the path of a group-version, without a leading slash.
@@ -199,8 +209,8 @@ func openAPIV3Doc(group, version string, resources []k8s.APIResource) map[string
 
 	return map[string]any{
 		"openapi":    "3.0.0",
-		"info":       map[string]any{"title": openAPITitle, "version": version},
-		"paths":      paths,
+		"info":       map[string]any{"title": openAPITitle, keyVersion: version},
+		keyPaths:     paths,
 		"components": map[string]any{"schemas": schemas},
 	}
 }
@@ -290,7 +300,7 @@ func kindOperation(gvk schema.GroupVersionKind) map[string]any {
 
 //nolint:goconst // OpenAPI keywords
 func gvkExtension(gvk schema.GroupVersionKind) map[string]any {
-	return map[string]any{"group": gvk.Group, "version": gvk.Version, "kind": gvk.Kind}
+	return map[string]any{"group": gvk.Group, keyVersion: gvk.Version, "kind": gvk.Kind}
 }
 
 // kindSchema describes the top-level fields of a kind and accepts any others.
@@ -310,7 +320,7 @@ func kindSchema(gvk schema.GroupVersionKind) map[string]any {
 		switch field {
 		case "apiVersion", "kind":
 			property["type"] = "string"
-		case "metadata", "spec", "status":
+		case keyMetadata, "spec", "status":
 			property["type"] = "object"
 		}
 
@@ -339,9 +349,9 @@ const apiConventions = "https://git.k8s.io/community/contributors/devel/sig-arch
 // OpenShift's) gets the fields the API conventions give every object.
 func kindDocs(gvk schema.GroupVersionKind) map[string]string {
 	docs := map[string]string{
-		"metadata": "Standard object's metadata. More info: " + apiConventions + "#metadata",
-		"spec":     "Specification of the desired behavior. More info: " + apiConventions + "#spec-and-status",
-		"status":   "Most recently observed status. More info: " + apiConventions + "#spec-and-status",
+		keyMetadata: "Standard object's metadata. More info: " + apiConventions + "#metadata",
+		"spec":      "Specification of the desired behavior. More info: " + apiConventions + "#spec-and-status",
+		"status":    "Most recently observed status. More info: " + apiConventions + "#spec-and-status",
 	}
 
 	if obj, err := clientgoscheme.Scheme.New(gvk); err == nil {
