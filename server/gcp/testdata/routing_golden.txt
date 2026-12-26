@@ -227,7 +227,8 @@ GET - /v1/projects/demo/databases -> *firestore.AdminHandler
 GET - /v1/projects/demo/databases/db/operations/op-1 -> *firestore.OperationsHandler
 GET - /compute/v1/projects/demo/global/operations/op-1 -> *compute.OperationsHandler
 GET - /v1/projects/demo -> *resourcemanager.Handler
-GET - /v1/operations/sn-x -> *servicenetworking.Handler
+GET - /v1/operations/sn-x -> *servicenetworking.OperationsHandler
+GET - /v1/services/servicenetworking.googleapis.com/connections -> *servicenetworking.Handler
 GET - /v1/operations/x -> *cloudfunctions.OperationsHandler
 GET - /v1/operations/pc.1000000001 -> *resourcemanager.Handler
 GET - /v1/operations/pcx -> *cloudfunctions.OperationsHandler
@@ -310,6 +311,7 @@ GET - /file.googleapis.com/v1/projects/demo/locations/us-central1/instances/r1 -
 GET - /v1/accessPolicies -> *accesscontextmanager.Handler
 GET - /v2/projects/demo/instances -> *bigtable.Handler
 GET - /v1/projects/demo/feeds -> *cloudasset.Handler
+GET - /v1/projects/demo/operations/cloudemu-export-x -> *cloudasset.OperationsHandler
 POST - /v1/projects/demo:exportAssets body={} -> *cloudasset.Handler
 POST - /v2/entries:write body={} -> *cloudlogging.Handler
 POST - /v2/entries:list body={} -> *cloudlogging.Handler

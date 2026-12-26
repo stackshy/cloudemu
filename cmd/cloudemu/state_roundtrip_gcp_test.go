@@ -61,6 +61,8 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/vpc/peering+range", Create: vpcPeeringCreate, Read: vpcPeeringRead, Want: vpcPeeringWant()},
 		{Name: "gcp/operation/gke", Create: gkeOpCreate, Read: gkeOpRead, Want: gkeOpWant()},
 		{Name: "gcp/operation/resourcemanager", Create: crmOpCreate, Read: crmOpRead, Want: crmOpWant()},
+		{Name: "gcp/operation/cloudasset-export", Create: exportOpCreate, Read: exportOpRead, Want: exportOpWant()},
+		{Name: "gcp/operation/servicenetworking", Create: snOpCreate, Read: snOpRead, Want: snOpWant()},
 		{
 			Name: "gcp/operation/compute", Create: computeOpCreate, Read: computeOpRead, Want: computeOpWant(),
 		},
@@ -1109,6 +1111,91 @@ func crmOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetes
 	op, err := svc.Operations.Get(r["operation"]).Context(ctx).Do()
 	if err != nil {
 		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "operation", op)
+}
+
+// snOpCreate connects a network and keeps the name of the connect operation.
+func snOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	svc, err := servicenetworking.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.Services.Connections.Create(snService, &servicenetworking.Connection{
+		Network: "projects/" + gcpProject + "/global/networks/rt-sn-op-net", ReservedPeeringRanges: []string{"rt-sn-op-range"},
+	}).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"operation": op.Name}, nil
+}
+
+func snOpWant() servetest.Observed {
+	return servetest.Observed{
+		"operation.done":                             "true",
+		"operation.response.network":                 `"projects/cloudemu-local/global/networks/rt-sn-op-net"`,
+		"operation.response.peering":                 `"servicenetworking-googleapis-com"`,
+		"operation.response.reservedPeeringRanges.0": `"rt-sn-op-range"`,
+		"operation.response.service":                 `"services/servicenetworking.googleapis.com"`,
+	}
+}
+
+func snOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := servicenetworking.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.Operations.Get(r["operation"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(fmt.Errorf("operation %s: %w", r["operation"], err))
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "operation", op)
+}
+
+// exportOpCreate exports the project to a bucket and keeps the name of the
+// export operation.
+func exportOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	svc, err := cloudasset.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.V1.ExportAssets("projects/"+gcpProject, &cloudasset.ExportAssetsRequest{
+		OutputConfig: &cloudasset.OutputConfig{GcsDestination: &cloudasset.GcsDestination{Uri: "gs://rt-export/assets.json"}},
+	}).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"operation": op.Name}, nil
+}
+
+func exportOpWant() servetest.Observed {
+	return servetest.Observed{
+		"operation.done": "true",
+		"operation.response.outputConfig.gcsDestination.uri":  `"gs://rt-export/assets.json"`,
+		"operation.response.outputResult.gcsResult.uriList.0": `"gs://rt-export/assets.json"`,
+	}
+}
+
+func exportOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := cloudasset.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.Operations.Get(r["operation"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(fmt.Errorf("operation %s: %w", r["operation"], err))
 	}
 
 	obs := servetest.Observed{}

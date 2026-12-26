@@ -137,6 +137,29 @@ func TestCLIRestart(t *testing.T) {
 			}},
 			want: `(?m)^insert\s+DONE\s+cli-op-disk$`,
 		},
+		{
+			name: "gcloud-vpc-peerings", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "services", "vpc-peerings", "connect", "--network=cli-peering", "--ranges=cli-range-a,cli-range-b",
+			}},
+			after: [][]string{{
+				"gcloud", "services", "vpc-peerings", "list", "--network=cli-peering",
+				"--format=value(peering,reservedPeeringRanges.list())",
+			}},
+			want: `(?m)^servicenetworking-googleapis-com\s+cli-range-a,cli-range-b$`,
+		},
+		{
+			name: "gcloud-asset-feed", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "asset", "feeds", "create", "cli-feed", "--project=cloudemu-local", "--content-type=resource",
+				"--asset-types=storage.googleapis.com/Bucket", "--pubsub-topic=projects/cloudemu-local/topics/cli-feed-topic",
+			}},
+			after: [][]string{{
+				"gcloud", "asset", "feeds", "describe", "cli-feed", "--project=cloudemu-local",
+				"--format=value(contentType,feedOutputConfig.pubsubDestination.topic)",
+			}},
+			want: `(?m)^RESOURCE\s+projects/cloudemu-local/topics/cli-feed-topic$`,
+		},
 	})
 }
 
@@ -798,9 +821,12 @@ func azCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, er
 	return az, nil
 }
 
-// gcloudCLI is gcloud pointed at inst: a private config dir, a fake token and
-// an endpoint override for every API the rows call.
+// gcloudCLI returns gcloud aimed at inst: a private config dir on every call,
+// a fake token and an endpoint override per API the rows use. An API without
+// an override goes through a proxy that ends at inst.
 func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
+	t.Helper()
+
 	gcp := inst.URL[servetest.GCP]
 	gcloud := cli{path: servetest.RequireTool(t, "gcloud"), env: append(servetest.CLIEnv(t, inst, servetest.GCP),
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
@@ -808,8 +834,11 @@ func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_SQL="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_COMPUTE="+gcp+"/compute/v1/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDASSET="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDRESOURCEMANAGER="+gcp+"/",
 		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
 		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
+	gcloud.env = append(gcloud.env, servetest.GcloudProxyEnv(t, inst)...)
 
 	// The config dir is private, so it holds no account; stop if it does.
 	account, err := gcloud.ok(ctx, "config", "list", "--format=value(core.account)")
@@ -824,12 +853,10 @@ func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli
 	return gcloud, nil
 }
 
-// cliGcloud is CL5: gcloud with a private config dir on every call, a fake
-// token and endpoint overrides creates and lists Pub/Sub topics and Cloud
-// Storage buckets in the default project, and updates a custom IAM role.
+// cliGcloud is CL5: gcloud creates and lists Pub/Sub topics and Cloud Storage
+// buckets in the default project, and updates a custom IAM role.
 func cliGcloud(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
-	gcp := inst.URL[servetest.GCP]
 
 	gcloud, err := gcloudCLI(ctx, t, inst)
 	if err != nil {
@@ -863,7 +890,7 @@ func cliGcloud(t *testing.T, inst *servetest.Instance) error {
 		return fmt.Errorf("%w: storage ls = %q", errUnexpected, buckets)
 	}
 
-	if err := gcloudUpdatesRole(ctx, gcloud, gcp); err != nil {
+	if err := gcloudUpdatesRole(ctx, gcloud, inst.URL[servetest.GCP]); err != nil {
 		return err
 	}
 
