@@ -55,11 +55,7 @@ func TestServeScale(t *testing.T) {
 			Name: "J05", Leg: servetest.LegAWS, Run: scaleIdleQueues,
 			Opts: []servetest.Option{servetest.WithFlags("--tick-interval", j05Tick)},
 		},
-		{
-			Name: "J04-blob", Leg: servetest.LegAzure, Run: scaleBlobMetricState,
-			// Azure Monitor keeps every datapoint for ever.
-			Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: "over budget"},
-		},
+		{Name: "J04-blob", Leg: servetest.LegAzure, Run: scaleBlobMetricState},
 	})
 }
 
