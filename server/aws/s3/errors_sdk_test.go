@@ -17,7 +17,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -27,27 +26,24 @@ var errInjectedShape = errors.New("wrong answer to an injected error")
 // as the status and code of
 // https://docs.aws.amazon.com/AmazonS3/latest/API/ErrorResponses.html.
 func TestErrorsInjected(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `status 500 Internal`}
-
 	for _, tt := range []struct {
 		code   cerrors.Code
 		status int
 		want   string
-		gap    *servetest.Gap
 	}{
-		{cerrors.Throttled, http.StatusServiceUnavailable, "SlowDown", gap},
-		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable", gap},
-		{cerrors.Unauthenticated, http.StatusForbidden, "InvalidAccessKeyId", gap},
-		{cerrors.Unimplemented, http.StatusNotImplemented, "NotImplemented", gap},
-		{cerrors.Aborted, http.StatusConflict, "OperationAborted", gap},
-		{cerrors.ResourceExhausted, http.StatusBadRequest, "TooManyBuckets", gap},
-		{cerrors.PermissionDenied, http.StatusForbidden, "AccessDenied", nil},
-		{cerrors.Internal, http.StatusInternalServerError, "InternalError", nil},
+		{cerrors.Throttled, http.StatusServiceUnavailable, "SlowDown"},
+		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable"},
+		{cerrors.Unauthenticated, http.StatusForbidden, "InvalidAccessKeyId"},
+		{cerrors.Unimplemented, http.StatusNotImplemented, "NotImplemented"},
+		{cerrors.Aborted, http.StatusConflict, "OperationAborted"},
+		{cerrors.ResourceExhausted, http.StatusBadRequest, "TooManyBuckets"},
+		{cerrors.PermissionDenied, http.StatusForbidden, "AccessDenied"},
+		{cerrors.Internal, http.StatusInternalServerError, "InternalError"},
 	} {
 		t.Run(tt.code.String(), func(t *testing.T) {
-			servetest.Expect(t, tt.gap, tt.code.String(), func() error {
-				return injectedGetObject(t, tt.code, tt.status, tt.want)
-			})
+			if err := injectedGetObject(t, tt.code, tt.status, tt.want); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }

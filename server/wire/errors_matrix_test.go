@@ -9,8 +9,10 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
@@ -28,11 +30,20 @@ func TestGuardCodecCoversEveryCode(t *testing.T) {
 		write func(w http.ResponseWriter, r *http.Request, err error)
 	}{
 		{"awsjson", func(w http.ResponseWriter, _ *http.Request, err error) { awsjson.WriteCErr(w, awsjson.Errors(), err) }},
+		{"awscbor", func(w http.ResponseWriter, _ *http.Request, err error) {
+			awscbor.WriteCErr(w, awscbor.Errors(), err)
+		}},
 		{"awsquery", func(w http.ResponseWriter, _ *http.Request, err error) {
 			awsquery.WriteQueryCErr(w, "http://sns.amazonaws.com/doc/2010-03-31/", awsquery.QueryErrors(), err)
 		}},
 		{"awsquery-ec2", func(w http.ResponseWriter, _ *http.Request, err error) {
 			awsquery.WriteEC2CErr(w, awsquery.EC2Errors(), err)
+		}},
+		{"awsrestxml", func(w http.ResponseWriter, _ *http.Request, err error) {
+			awsrestxml.WriteErrorResponseCErr(w, "https://route53.amazonaws.com/doc/2013-04-01/", awsrestxml.ErrorResponseErrors(), err)
+		}},
+		{"awsrestxml-s3", func(w http.ResponseWriter, _ *http.Request, err error) {
+			awsrestxml.WriteS3CErr(w, awsrestxml.S3Errors(), err)
 		}},
 		{"azurearm", func(w http.ResponseWriter, _ *http.Request, err error) { azurearm.WriteCErr(w, err) }},
 		{"azurearm-dataplane", func(w http.ResponseWriter, _ *http.Request, err error) {
