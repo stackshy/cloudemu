@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // DHCP option discriminators.
@@ -43,13 +44,12 @@ func (h *Handler) createDHCPOptions(w http.ResponseWriter, r *http.Request) {
 
 	serverType, customDNS, searchDomains := splitOptions(req.Options)
 
-	info, err := h.extras.CreateDHCPOptions(r.Context(), req.VCNID, req.DisplayName, serverType, customDNS, searchDomains)
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	info, err := h.extras.CreateDHCPOptions(ctx, req.VCNID, req.DisplayName, serverType, customDNS, searchDomains)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
-
-	h.place(info.ID, req.CompartmentID)
 
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toDHCPResponse(info))
 }

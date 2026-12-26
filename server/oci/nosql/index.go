@@ -5,7 +5,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	nosqlprovider "github.com/stackshy/cloudemu/v2/providers/oci/nosql"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 )
 
@@ -35,10 +34,6 @@ func (h *Handler) serveIndexes(w http.ResponseWriter, r *http.Request, rt route)
 }
 
 func (h *Handler) createIndex(w http.ResponseWriter, r *http.Request, tableID string) {
-	if !h.requireWorkRequests(w, r) {
-		return
-	}
-
 	var req createIndexRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
@@ -60,8 +55,7 @@ func (h *Handler) createIndex(w http.ResponseWriter, r *http.Request, tableID st
 
 	compartmentID := compartmentOf(r, req.CompartmentID)
 
-	table, err := h.findTable(r, compartmentID, tableID)
-	if err != nil {
+	if _, err := h.findTable(r, compartmentID, tableID); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
@@ -71,11 +65,7 @@ func (h *Handler) createIndex(w http.ResponseWriter, r *http.Request, tableID st
 		return
 	}
 
-	h.accepted(w, r, opUpdateTable, table.CompartmentID, workrequest.Resource{
-		EntityType: entityIndex,
-		ActionType: workrequest.ActionCreated,
-		Identifier: table.ID,
-	})
+	accepted(w, r)
 }
 
 // listIndexes returns a table's indexes. Real OCI marks compartmentId
@@ -125,14 +115,9 @@ func (h *Handler) getIndex(w http.ResponseWriter, r *http.Request, tableID, name
 }
 
 func (h *Handler) deleteIndex(w http.ResponseWriter, r *http.Request, tableID, name string) {
-	if !h.requireWorkRequests(w, r) {
-		return
-	}
-
 	compartmentID := ocirest.CompartmentID(r)
 
-	table, err := h.findTable(r, compartmentID, tableID)
-	if err != nil {
+	if _, err := h.findTable(r, compartmentID, tableID); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
@@ -144,11 +129,7 @@ func (h *Handler) deleteIndex(w http.ResponseWriter, r *http.Request, tableID, n
 		return
 	}
 
-	h.accepted(w, r, opUpdateTable, table.CompartmentID, workrequest.Resource{
-		EntityType: entityIndex,
-		ActionType: workrequest.ActionDeleted,
-		Identifier: table.ID,
-	})
+	accepted(w, r)
 }
 
 // notFound is the error a table hidden by a compartment filter reports, which

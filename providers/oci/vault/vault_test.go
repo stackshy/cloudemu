@@ -34,10 +34,10 @@ func errCode(_ string, err error) cerrors.Code { return cerrors.GetCode(err) }
 func newVaultAndKey(t *testing.T, m *Mock, compartmentID string) (vaultID, keyID string) {
 	t.Helper()
 
-	v, err := m.CreateVault(&VaultSpec{CompartmentID: compartmentID, DisplayName: "v"})
+	v, err := m.CreateVault(t.Context(), &VaultSpec{CompartmentID: compartmentID, DisplayName: "v"})
 	require.NoError(t, err)
 
-	k, err := m.CreateKey(&KeySpec{
+	k, err := m.CreateKey(t.Context(), &KeySpec{
 		CompartmentID: compartmentID,
 		VaultID:       v.ID,
 		DisplayName:   "k",
@@ -53,7 +53,7 @@ func newSecret(t *testing.T, m *Mock, compartmentID, name, value string) *Secret
 
 	vaultID, keyID := newVaultAndKey(t, m, compartmentID)
 
-	s, err := m.CreateOCISecret(&SecretSpec{
+	s, err := m.CreateOCISecret(t.Context(), &SecretSpec{
 		CompartmentID: compartmentID,
 		VaultID:       vaultID,
 		KeyID:         keyID,
@@ -98,7 +98,7 @@ func TestCreateVault(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newTestMock()
 
-			info, err := m.CreateVault(tc.spec)
+			info, err := m.CreateVault(t.Context(), tc.spec)
 			if tc.expectErr != cerrors.OK {
 				require.Error(t, err)
 				assert.Equal(t, tc.expectErr, cerrors.GetCode(err))
@@ -128,10 +128,10 @@ func TestVaultNotFound(t *testing.T) {
 func TestListVaultsFiltersByCompartment(t *testing.T) {
 	m := newTestMock()
 
-	_, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "mine"})
+	_, err := m.CreateVault(t.Context(), &VaultSpec{CompartmentID: testCompartment, DisplayName: "mine"})
 	require.NoError(t, err)
 
-	_, err = m.CreateVault(&VaultSpec{CompartmentID: otherCompart, DisplayName: "theirs"})
+	_, err = m.CreateVault(t.Context(), &VaultSpec{CompartmentID: otherCompart, DisplayName: "theirs"})
 	require.NoError(t, err)
 
 	mine, err := m.ListVaults(testCompartment)
@@ -152,27 +152,27 @@ func TestListVaultsFiltersByCompartment(t *testing.T) {
 func TestUpdateVault(t *testing.T) {
 	m := newTestMock()
 
-	v, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "before"})
+	v, err := m.CreateVault(t.Context(), &VaultSpec{CompartmentID: testCompartment, DisplayName: "before"})
 	require.NoError(t, err)
 
 	name := "after"
 
-	got, err := m.UpdateVault(v.ID, Update{DisplayName: &name, FreeformTags: map[string]string{"env": "test"}})
+	got, err := m.UpdateVault(t.Context(), v.ID, Update{DisplayName: &name, FreeformTags: map[string]string{"env": "test"}})
 	require.NoError(t, err)
 	assert.Equal(t, "after", got.DisplayName)
 	assert.Equal(t, "test", got.FreeformTags["env"])
 
-	_, err = m.UpdateVault("ocid1.vault.oc1.iad.missing", Update{})
+	_, err = m.UpdateVault(t.Context(), "ocid1.vault.oc1.iad.missing", Update{})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 }
 
 func TestVaultScheduledDeletionAndCancellation(t *testing.T) {
 	m := newTestMock()
 
-	v, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
+	v, err := m.CreateVault(t.Context(), &VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
 	require.NoError(t, err)
 
-	scheduled, err := m.ScheduleVaultDeletion(v.ID, "", "")
+	scheduled, err := m.ScheduleVaultDeletion(t.Context(), v.ID, "", "")
 	require.NoError(t, err)
 	assert.Equal(t, StatePendingDeletion, scheduled.LifecycleState)
 	assert.Equal(t, "2026-01-31T00:00:00Z", scheduled.TimeOfDeletion)
@@ -182,15 +182,15 @@ func TestVaultScheduledDeletionAndCancellation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, StatePendingDeletion, got.LifecycleState)
 
-	_, err = m.ScheduleVaultDeletion(v.ID, "", "")
+	_, err = m.ScheduleVaultDeletion(t.Context(), v.ID, "", "")
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-	restored, err := m.CancelVaultDeletion(v.ID, "")
+	restored, err := m.CancelVaultDeletion(t.Context(), v.ID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateActive, restored.LifecycleState)
 	assert.Empty(t, restored.TimeOfDeletion)
 
-	_, err = m.CancelVaultDeletion(v.ID, "")
+	_, err = m.CancelVaultDeletion(t.Context(), v.ID, "")
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 }
 
@@ -200,18 +200,18 @@ func TestVaultDeletionCascadesToItsKeys(t *testing.T) {
 	m := newTestMock()
 	vaultID, moved := newVaultAndKey(t, m, testCompartment)
 
-	own, err := m.CreateKey(&KeySpec{
+	own, err := m.CreateKey(t.Context(), &KeySpec{
 		CompartmentID: testCompartment, VaultID: vaultID, DisplayName: "own",
 		Shape: KeyShape{Algorithm: AlgorithmAES, Length: 32},
 	})
 	require.NoError(t, err)
 
-	_, err = m.ScheduleKeyDeletion(own.ID, "2026-01-10T00:00:00Z", "")
+	_, err = m.ScheduleKeyDeletion(t.Context(), own.ID, "2026-01-10T00:00:00Z", "")
 	require.NoError(t, err)
 
 	_, untouched := newVaultAndKey(t, m, testCompartment)
 
-	_, err = m.ScheduleVaultDeletion(vaultID, "2026-01-20T00:00:00Z", "")
+	_, err = m.ScheduleVaultDeletion(t.Context(), vaultID, "2026-01-20T00:00:00Z", "")
 	require.NoError(t, err)
 
 	k, err := m.GetKey(moved)
@@ -227,7 +227,7 @@ func TestVaultDeletionCascadesToItsKeys(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, StateEnabled, k.LifecycleState)
 
-	_, err = m.CancelVaultDeletion(vaultID, "")
+	_, err = m.CancelVaultDeletion(t.Context(), vaultID, "")
 	require.NoError(t, err)
 
 	k, err = m.GetKey(moved)
@@ -245,10 +245,10 @@ func TestVaultDeletionRefusesAKeyDueLater(t *testing.T) {
 	m := newTestMock()
 	vaultID, keyID := newVaultAndKey(t, m, testCompartment)
 
-	_, err := m.ScheduleKeyDeletion(keyID, "2026-01-25T00:00:00Z", "")
+	_, err := m.ScheduleKeyDeletion(t.Context(), keyID, "2026-01-25T00:00:00Z", "")
 	require.NoError(t, err)
 
-	_, err = m.ScheduleVaultDeletion(vaultID, "2026-01-20T00:00:00Z", "")
+	_, err = m.ScheduleVaultDeletion(t.Context(), vaultID, "2026-01-20T00:00:00Z", "")
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
 	v, err := m.GetVault(vaultID)
@@ -272,10 +272,10 @@ func TestVaultDeletionWindow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newTestMock()
 
-			v, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
+			v, err := m.CreateVault(t.Context(), &VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
 			require.NoError(t, err)
 
-			got, err := m.ScheduleVaultDeletion(v.ID, tc.at, "")
+			got, err := m.ScheduleVaultDeletion(t.Context(), v.ID, tc.at, "")
 			if tc.expectErr {
 				require.Error(t, err)
 				assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
@@ -292,10 +292,10 @@ func TestVaultDeletionWindow(t *testing.T) {
 func TestChangeVaultCompartment(t *testing.T) {
 	m := newTestMock()
 
-	v, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
+	v, err := m.CreateVault(t.Context(), &VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
 	require.NoError(t, err)
 
-	_, err = m.ChangeVaultCompartment(v.ID, otherCompart, "")
+	_, err = m.ChangeVaultCompartment(t.Context(), v.ID, otherCompart, "")
 	require.NoError(t, err)
 
 	movedVault, err := m.GetVault(v.ID)
@@ -310,6 +310,6 @@ func TestChangeVaultCompartment(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, left)
 
-	assert.Equal(t, cerrors.InvalidArgument, errCode(m.ChangeVaultCompartment(v.ID, "", "")))
-	assert.Equal(t, cerrors.NotFound, errCode(m.ChangeVaultCompartment("ocid1.vault.oc1.iad.x", otherCompart, "")))
+	assert.Equal(t, cerrors.InvalidArgument, errCode(m.ChangeVaultCompartment(t.Context(), v.ID, "", "")))
+	assert.Equal(t, cerrors.NotFound, errCode(m.ChangeVaultCompartment(t.Context(), "ocid1.vault.oc1.iad.x", otherCompart, "")))
 }

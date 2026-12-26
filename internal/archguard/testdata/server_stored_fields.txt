@@ -34,5 +34,3 @@ server/gcp/pubsub.iamBinding	debt	A1	WS2-50	3
 server/gcp/pubsub.iamPolicy	debt	A1	WS2-50	3
 server/gcp/pubsub.snapState	debt	A1	WS2-50	6
 server/gcp/pubsub.triggerJob	debt	I1	WS2-52	2
-server/oci/workrequest.Resource	debt	C1	WS2-14	4
-server/oci/workrequest.WorkRequest	debt	C1	WS2-14	9

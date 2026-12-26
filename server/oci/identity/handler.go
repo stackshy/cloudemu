@@ -51,7 +51,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	identityprovider "github.com/stackshy/cloudemu/v2/providers/oci/identity"
 	"github.com/stackshy/cloudemu/v2/server"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -101,7 +100,7 @@ type Compartments interface {
 	ListCompartments(ctx context.Context, parentID string, inSubtree bool) ([]identityprovider.CompartmentInfo, error)
 	UpdateCompartment(ctx context.Context, id string, upd identityprovider.Update) (
 		*identityprovider.CompartmentInfo, error)
-	DeleteCompartment(ctx context.Context, id string) error
+	DeleteCompartment(ctx context.Context, id string) (*identityprovider.CompartmentInfo, error)
 }
 
 // OCIIdentity is the OCI-shaped user and group surface. The portable interface
@@ -176,13 +175,12 @@ type Handler struct {
 	compartments  Compartments
 	policies      StatementPolicies
 	apiKeys       iamdriver.OCIAPIKeys
-	work          *workrequest.Store
 }
 
 // New returns an Identity handler backed by drv, discovering the OCI-shaped
 // capabilities by type assertion.
-func New(drv iamdriver.IAM, work *workrequest.Store) *Handler {
-	h := &Handler{work: work}
+func New(drv iamdriver.IAM) *Handler {
+	h := &Handler{}
 	h.identity, _ = drv.(OCIIdentity)
 	h.dynamicGroups, _ = drv.(DynamicGroups)
 	h.compartments, _ = drv.(Compartments)

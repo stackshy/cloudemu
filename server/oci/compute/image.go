@@ -4,9 +4,9 @@ import (
 	"net/http"
 
 	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func (h *Handler) imageOps() crud {
@@ -42,7 +42,8 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.compute.CreateImage(r.Context(), computedriver.ImageConfig{
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	info, err := h.compute.CreateImage(ctx, computedriver.ImageConfig{
 		InstanceID:  req.InstanceID,
 		Name:        req.DisplayName,
 		Description: req.DisplayName,
@@ -53,15 +54,13 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.place(info.ID, req.CompartmentID)
-
 	img, err := h.extras.GetImage(r.Context(), info.ID)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "CREATE_IMAGE", req.CompartmentID, "image", workrequest.ActionCreated, info.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, toImageResponse(img))
 }
 
@@ -110,14 +109,14 @@ func (h *Handler) updateImage(w http.ResponseWriter, r *http.Request, id string)
 }
 
 func (h *Handler) deleteImage(w http.ResponseWriter, r *http.Request, id string) {
-	compartmentID := h.compartmentOf(id)
+	ctx := scope.WithCompartment(r.Context(), h.compartmentOf(id))
 
-	if err := h.compute.DeregisterImage(r.Context(), id); err != nil {
+	if err := h.compute.DeregisterImage(ctx, id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "DELETE_IMAGE", compartmentID, "image", workrequest.ActionDeleted, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 

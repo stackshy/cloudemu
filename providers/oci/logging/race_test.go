@@ -102,8 +102,8 @@ func TestConcurrentCreateAndDelete(t *testing.T) {
 			}
 
 			_ = m.MoveGroup(ctx, created.ID, compartmentB)
-			_ = m.DeleteLog(ctx, created.ID, l.ID)
-			_ = m.DeleteGroup(ctx, created.ID)
+			_, _ = m.DeleteLog(ctx, created.ID, l.ID)
+			_, _ = m.DeleteGroup(ctx, created.ID)
 		}(i)
 	}
 

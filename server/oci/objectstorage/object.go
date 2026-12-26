@@ -11,7 +11,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	osprovider "github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -384,11 +383,6 @@ func (h *Handler) renameObject(w http.ResponseWriter, r *http.Request, bucket st
 // copyObject serves the copy action. OCI runs a copy asynchronously, so the
 // response is a 202 carrying the work request the caller polls.
 func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket string) {
-	if h.work == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, "work requests are not configured")
-		return
-	}
-
 	var req copyObjectBody
 
 	if !ocirest.DecodeJSON(w, r, &req) {
@@ -417,13 +411,7 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket stri
 		return
 	}
 
-	id := h.work.AcceptAs(workrequest.StatusCompleted, operationCopy, h.extras.Scope(req.DestinationBucket).Compartment, workrequest.Resource{
-		EntityType: "object",
-		ActionType: workrequest.ActionCreated,
-		Identifier: req.DestinationBucket + "/" + req.DestinationObjectName,
-	})
-
-	ocirest.SetWorkRequestID(w, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
 }
 

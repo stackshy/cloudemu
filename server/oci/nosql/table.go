@@ -5,19 +5,13 @@ import (
 	"slices"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	nosqlprovider "github.com/stackshy/cloudemu/v2/providers/oci/nosql"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 )
 
 // createTable creates a table from its DDL statement. Real OCI runs it
 // asynchronously, so the response is a 202 carrying the work request.
 func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
-	if !h.requireWorkRequests(w, r) {
-		return
-	}
-
 	var req createTableRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
@@ -52,17 +46,12 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
 		FreeformTags:      req.FreeformTags,
 	}
 
-	table, err := h.extras.CreateOCITable(r.Context(), spec)
-	if err != nil {
+	if _, err := h.extras.CreateOCITable(r.Context(), spec); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accepted(w, r, opCreateTable, table.CompartmentID, workrequest.Resource{
-		EntityType: entityTable,
-		ActionType: workrequest.ActionCreated,
-		Identifier: table.ID,
-	})
+	accepted(w, r)
 }
 
 // listTables returns the tables in a compartment. compartmentId is required,
@@ -152,10 +141,6 @@ func (h *Handler) getTable(w http.ResponseWriter, r *http.Request, id string) {
 
 // updateTable applies an ALTER TABLE statement, new limits and new tags.
 func (h *Handler) updateTable(w http.ResponseWriter, r *http.Request, id string) {
-	if !h.requireWorkRequests(w, r) {
-		return
-	}
-
 	var req updateTableRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
@@ -180,61 +165,26 @@ func (h *Handler) updateTable(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 
-	table, err := h.extras.UpdateOCITable(r.Context(), compartmentID, id, upd)
-	if err != nil {
+	if _, err := h.extras.UpdateOCITable(r.Context(), compartmentID, id, upd); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accepted(w, r, opUpdateTable, table.CompartmentID, workrequest.Resource{
-		EntityType: entityTable,
-		ActionType: workrequest.ActionUpdated,
-		Identifier: table.ID,
-	})
+	accepted(w, r)
 }
 
 func (h *Handler) deleteTable(w http.ResponseWriter, r *http.Request, id string) {
-	if !h.requireWorkRequests(w, r) {
-		return
-	}
-
 	compartmentID := ocirest.CompartmentID(r)
 
-	table, err := h.findTable(r, compartmentID, id)
-	if err != nil {
-		// isIfExists turns a missing table into a no-op delete.
-		if cerrors.IsNotFound(err) && isIfExists(r) {
-			h.accepted(w, r, opDeleteTable, compartmentID, workrequest.Resource{
-				EntityType: entityTable,
-				ActionType: workrequest.ActionDeleted,
-				Identifier: id,
-			})
-
-			return
-		}
-
-		ocirest.WriteDriverError(w, r, err)
-
-		return
-	}
-
-	if err := h.extras.DeleteOCITable(r.Context(), compartmentID, id); err != nil {
+	if _, err := h.extras.DeleteOCITable(r.Context(), compartmentID, id, isIfExists(r)); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accepted(w, r, opDeleteTable, table.CompartmentID, workrequest.Resource{
-		EntityType: entityTable,
-		ActionType: workrequest.ActionDeleted,
-		Identifier: table.ID,
-	})
+	accepted(w, r)
 }
 
 func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, id string) {
-	if !h.requireWorkRequests(w, r) {
-		return
-	}
-
 	var req changeCompartmentRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
@@ -252,22 +202,17 @@ func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, id s
 
 	compartmentID := compartmentOf(r, req.FromCompartmentID)
 
-	table, err := h.findTable(r, compartmentID, id)
-	if err != nil {
+	if _, err := h.findTable(r, compartmentID, id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	if err := h.extras.ChangeOCITableCompartment(r.Context(), compartmentID, id, req.ToCompartmentID); err != nil {
+	if _, err := h.extras.ChangeOCITableCompartment(r.Context(), compartmentID, id, req.ToCompartmentID); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accepted(w, r, opUpdateTable, req.ToCompartmentID, workrequest.Resource{
-		EntityType: entityTable,
-		ActionType: workrequest.ActionUpdated,
-		Identifier: table.ID,
-	})
+	accepted(w, r)
 }
 
 // findTable resolves a table by name or OCID within the caller's compartment,
