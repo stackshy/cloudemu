@@ -9493,53 +9493,221 @@
   },
   {
     "service": "eventhub",
-    "interface": "provider-native",
+    "interface": "EventHub",
     "operations": [
       {
-        "name": "CheckNameAvailability"
+        "name": "CheckNamespaceName",
+        "doc": "CheckNamespaceName reports whether a namespace name is free. Names are global."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "CreateOrUpdateAuthorizationRule",
+        "doc": "CreateOrUpdateAuthorizationRule creates a rule with new keys, or replaces the rights of an existing one."
       },
       {
-        "name": "CreateOrUpdateAuthorizationRule"
+        "name": "CreateOrUpdateConsumerGroup",
+        "doc": "CreateOrUpdateConsumerGroup creates a consumer group or replaces its metadata."
       },
       {
-        "name": "Delete"
+        "name": "CreateOrUpdateEventHub",
+        "doc": "CreateOrUpdateEventHub creates or replaces an event hub."
       },
       {
-        "name": "DeleteAuthorizationRule"
+        "name": "CreateOrUpdateNamespace",
+        "doc": "CreateOrUpdateNamespace creates or replaces a namespace; created is false on a replace."
       },
       {
-        "name": "Get"
+        "name": "DeleteAuthorizationRule",
+        "doc": "DeleteAuthorizationRule deletes a rule."
       },
       {
-        "name": "GetAuthorizationRule"
+        "name": "DeleteConsumerGroup",
+        "doc": "DeleteConsumerGroup deletes a consumer group; $Default returns InvalidArgument."
       },
       {
-        "name": "List"
+        "name": "DeleteEventHub",
+        "doc": "DeleteEventHub deletes an event hub with its consumer groups and rules."
       },
       {
-        "name": "ListAuthorizationRules"
+        "name": "DeleteNamespace",
+        "doc": "DeleteNamespace deletes a namespace with everything in it."
       },
       {
-        "name": "ListByEventHub"
+        "name": "GetAuthorizationRule",
+        "doc": "GetAuthorizationRule returns one rule."
       },
       {
-        "name": "ListByNamespace"
+        "name": "GetConsumerGroup",
+        "doc": "GetConsumerGroup returns one consumer group."
       },
       {
-        "name": "ListByResourceGroup"
+        "name": "GetEventHub",
+        "doc": "GetEventHub returns one event hub."
       },
       {
-        "name": "ListKeys"
+        "name": "GetNamespace",
+        "doc": "GetNamespace returns one namespace."
       },
       {
-        "name": "RegenerateKeys"
+        "name": "GetNetworkRuleSet",
+        "doc": "GetNetworkRuleSet returns the network rule set of a namespace."
+      },
+      {
+        "name": "ListAuthorizationRules",
+        "doc": "ListAuthorizationRules returns the rules of a namespace or event hub, ordered by name."
+      },
+      {
+        "name": "ListConsumerGroups",
+        "doc": "ListConsumerGroups returns the consumer groups of an event hub, ordered by name."
+      },
+      {
+        "name": "ListEventHubs",
+        "doc": "ListEventHubs returns the event hubs of a namespace, ordered by name."
+      },
+      {
+        "name": "ListKeys",
+        "doc": "ListKeys returns the keys and connection strings of a rule."
+      },
+      {
+        "name": "ListNamespaces",
+        "doc": "ListNamespaces returns a resource group's namespaces, or a subscription's when resourceGroup is empty."
+      },
+      {
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every namespace of a resource group."
+      },
+      {
+        "name": "PutNetworkRuleSet",
+        "doc": "PutNetworkRuleSet replaces the network rule set of a namespace."
+      },
+      {
+        "name": "RegenerateKeys",
+        "doc": "RegenerateKeys replaces one key of a rule, with key or with a random one when key is empty."
+      },
+      {
+        "name": "UpdateNamespace",
+        "doc": "UpdateNamespace changes only the fields the input sets."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "AuthorizationRules",
+        "doc": "AuthorizationRules manages the authorization rules of a namespace or of an",
+        "operations": [
+          {
+            "name": "CreateOrUpdateAuthorizationRule",
+            "doc": "CreateOrUpdateAuthorizationRule creates a rule with new keys, or replaces the rights of an existing one."
+          },
+          {
+            "name": "DeleteAuthorizationRule",
+            "doc": "DeleteAuthorizationRule deletes a rule."
+          },
+          {
+            "name": "GetAuthorizationRule",
+            "doc": "GetAuthorizationRule returns one rule."
+          },
+          {
+            "name": "ListAuthorizationRules",
+            "doc": "ListAuthorizationRules returns the rules of a namespace or event hub, ordered by name."
+          },
+          {
+            "name": "ListKeys",
+            "doc": "ListKeys returns the keys and connection strings of a rule."
+          },
+          {
+            "name": "RegenerateKeys",
+            "doc": "RegenerateKeys replaces one key of a rule, with key or with a random one when key is empty."
+          }
+        ]
+      },
+      {
+        "name": "ConsumerGroups",
+        "doc": "ConsumerGroups manages the consumer groups of an event hub.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateConsumerGroup",
+            "doc": "CreateOrUpdateConsumerGroup creates a consumer group or replaces its metadata."
+          },
+          {
+            "name": "DeleteConsumerGroup",
+            "doc": "DeleteConsumerGroup deletes a consumer group; $Default returns InvalidArgument."
+          },
+          {
+            "name": "GetConsumerGroup",
+            "doc": "GetConsumerGroup returns one consumer group."
+          },
+          {
+            "name": "ListConsumerGroups",
+            "doc": "ListConsumerGroups returns the consumer groups of an event hub, ordered by name."
+          }
+        ]
+      },
+      {
+        "name": "Hubs",
+        "doc": "Hubs manages the event hubs of a namespace.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateEventHub",
+            "doc": "CreateOrUpdateEventHub creates or replaces an event hub."
+          },
+          {
+            "name": "DeleteEventHub",
+            "doc": "DeleteEventHub deletes an event hub with its consumer groups and rules."
+          },
+          {
+            "name": "GetEventHub",
+            "doc": "GetEventHub returns one event hub."
+          },
+          {
+            "name": "ListEventHubs",
+            "doc": "ListEventHubs returns the event hubs of a namespace, ordered by name."
+          }
+        ]
+      },
+      {
+        "name": "Namespaces",
+        "doc": "Namespaces manages the namespaces and their network rule sets.",
+        "operations": [
+          {
+            "name": "CheckNamespaceName",
+            "doc": "CheckNamespaceName reports whether a namespace name is free. Names are global."
+          },
+          {
+            "name": "CreateOrUpdateNamespace",
+            "doc": "CreateOrUpdateNamespace creates or replaces a namespace; created is false on a replace."
+          },
+          {
+            "name": "DeleteNamespace",
+            "doc": "DeleteNamespace deletes a namespace with everything in it."
+          },
+          {
+            "name": "GetNamespace",
+            "doc": "GetNamespace returns one namespace."
+          },
+          {
+            "name": "GetNetworkRuleSet",
+            "doc": "GetNetworkRuleSet returns the network rule set of a namespace."
+          },
+          {
+            "name": "ListNamespaces",
+            "doc": "ListNamespaces returns a resource group's namespaces, or a subscription's when resourceGroup is empty."
+          },
+          {
+            "name": "PurgeResourceGroup",
+            "doc": "PurgeResourceGroup deletes every namespace of a resource group."
+          },
+          {
+            "name": "PutNetworkRuleSet",
+            "doc": "PutNetworkRuleSet replaces the network rule set of a namespace."
+          },
+          {
+            "name": "UpdateNamespace",
+            "doc": "UpdateNamespace changes only the fields the input sets."
+          }
+        ]
       }
     ],
     "providers": {
-      "azure": "Eventhub"
+      "azure": "EventHub"
     }
   },
   {

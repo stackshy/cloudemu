@@ -50,10 +50,6 @@ server/azure/databricks/ucstorage/volumes.go:Handler.updateVolume	debt	G1	WS2-30
 server/azure/deployments/handler.go:New	debt	G1	WS2-65
 server/azure/eventgrid/namespace_dataplane.go:NamespaceDataPlaneHandler.ServeHTTP	debt	G1	WS3-33
 server/azure/eventgrid/publish.go:PublishHandler.ServeHTTP	debt	G1	WS3-33
-server/azure/eventhub/consumergroup.go:Handler.createConsumerGroup	debt	G1	WS2-17
-server/azure/eventhub/eventhub.go:Handler.createEventHub	debt	G1	WS2-17
-server/azure/eventhub/namespace.go:Handler.createNamespace	debt	G1	WS2-17
-server/azure/eventhub/namespace.go:Handler.updateNamespace	debt	G1	WS2-17
 server/azure/kusto/cluster.go:Handler.createCluster	debt	G1	WS2-19
 server/azure/kusto/cluster.go:Handler.setClusterState	debt	G1	WS2-19
 server/azure/kusto/cluster.go:Handler.updateCluster	debt	G1	WS2-19

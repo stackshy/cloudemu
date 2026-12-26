@@ -1866,6 +1866,33 @@ services/eventbus/driver.EventarcResources.EventarcProviders(context.Context) []
 services/eventbus/driver.EventarcResources.GetEventarcResource(context.Context, EventarcRef) (*EventarcResource, error)
 services/eventbus/driver.EventarcResources.ListEventarcResources(context.Context, EventarcRef) ([]EventarcResource, error)
 services/eventbus/driver.EventarcResources.UpdateEventarcResource(context.Context, EventarcRef, map[string]any, []string, bool) (*EventarcResource, error)
+services/eventhub/driver.AuthorizationRules.CreateOrUpdateAuthorizationRule(context.Context, RuleOwner, string, []string) (*AuthorizationRule, error)
+services/eventhub/driver.AuthorizationRules.DeleteAuthorizationRule(context.Context, RuleOwner, string) (bool, error)
+services/eventhub/driver.AuthorizationRules.GetAuthorizationRule(context.Context, RuleOwner, string) (*AuthorizationRule, error)
+services/eventhub/driver.AuthorizationRules.ListAuthorizationRules(context.Context, RuleOwner) ([]AuthorizationRule, error)
+services/eventhub/driver.AuthorizationRules.ListKeys(context.Context, RuleOwner, string) (*AccessKeys, error)
+services/eventhub/driver.AuthorizationRules.RegenerateKeys(context.Context, RuleOwner, string, string, string) (*AccessKeys, error)
+services/eventhub/driver.ConsumerGroups.CreateOrUpdateConsumerGroup(context.Context, HubRef, string, string) (*ConsumerGroup, error)
+services/eventhub/driver.ConsumerGroups.DeleteConsumerGroup(context.Context, HubRef, string) (bool, error)
+services/eventhub/driver.ConsumerGroups.GetConsumerGroup(context.Context, HubRef, string) (*ConsumerGroup, error)
+services/eventhub/driver.ConsumerGroups.ListConsumerGroups(context.Context, HubRef) ([]ConsumerGroup, error)
+services/eventhub/driver.EventHub embeds AuthorizationRules
+services/eventhub/driver.EventHub embeds ConsumerGroups
+services/eventhub/driver.EventHub embeds Hubs
+services/eventhub/driver.EventHub embeds Namespaces
+services/eventhub/driver.Hubs.CreateOrUpdateEventHub(context.Context, NamespaceRef, string, HubInput) (*Hub, error)
+services/eventhub/driver.Hubs.DeleteEventHub(context.Context, NamespaceRef, string) (bool, error)
+services/eventhub/driver.Hubs.GetEventHub(context.Context, NamespaceRef, string) (*Hub, error)
+services/eventhub/driver.Hubs.ListEventHubs(context.Context, NamespaceRef) ([]Hub, error)
+services/eventhub/driver.Namespaces.CheckNamespaceName(context.Context, string) (bool, error)
+services/eventhub/driver.Namespaces.CreateOrUpdateNamespace(context.Context, NamespaceRef, NamespaceInput) (*Namespace, bool, error)
+services/eventhub/driver.Namespaces.DeleteNamespace(context.Context, NamespaceRef) (bool, error)
+services/eventhub/driver.Namespaces.GetNamespace(context.Context, NamespaceRef) (*Namespace, error)
+services/eventhub/driver.Namespaces.GetNetworkRuleSet(context.Context, NamespaceRef) (*NetworkRuleSet, error)
+services/eventhub/driver.Namespaces.ListNamespaces(context.Context, string, string) ([]Namespace, error)
+services/eventhub/driver.Namespaces.PurgeResourceGroup(context.Context, string, string) error
+services/eventhub/driver.Namespaces.PutNetworkRuleSet(context.Context, NamespaceRef, *NetworkRuleSet) (*NetworkRuleSet, error)
+services/eventhub/driver.Namespaces.UpdateNamespace(context.Context, NamespaceRef, NamespaceInput) (*Namespace, error)
 services/fis/driver.FIS.CreateExperimentTemplate(context.Context, *CreateExperimentTemplateInput) (*ExperimentTemplate, error)
 services/fis/driver.FIS.DeleteExperimentTemplate(context.Context, string) (*ExperimentTemplate, error)
 services/fis/driver.FIS.GetExperiment(context.Context, string) (*Experiment, error)

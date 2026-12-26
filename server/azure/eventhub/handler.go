@@ -16,15 +16,15 @@
 package eventhub
 
 import (
+	"context"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/eventhub/driver"
 )
 
 const (
@@ -43,17 +43,21 @@ const (
 	// namePairLen is the length of a {keyword}/{value} pair such as
 	// namespaces/{ns}.
 	namePairLen = 2
+
+	// listPageSize is how many entities a list returns before it emits a
+	// nextLink, which resumes at the offset in the $skip query parameter.
+	listPageSize = 100
+	skipParam    = "$skip"
 )
 
 // Handler serves ARM Event Hubs requests.
 type Handler struct {
-	mu         sync.RWMutex
-	namespaces *memstore.Store[*namespaceState]
+	hubs driver.EventHub
 }
 
-// New returns an Event Hubs control-plane handler.
-func New() *Handler {
-	return &Handler{namespaces: memstore.New[*namespaceState]()}
+// New returns an Event Hubs control-plane handler backed by hubs.
+func New(hubs driver.EventHub) *Handler {
+	return &Handler{hubs: hubs}
 }
 
 // ehPath is a parsed Event Hubs ARM URL. segs holds the path segments that
@@ -64,6 +68,11 @@ type ehPath struct {
 	rg        string
 	namespace string
 	segs      []string
+}
+
+// ref names the namespace of the path.
+func (ep ehPath) ref() driver.NamespaceRef {
+	return driver.NamespaceRef{Subscription: ep.sub, ResourceGroup: ep.rg, Name: ep.namespace}
 }
 
 // pathKind classifies a parsed Event Hubs path.
@@ -187,7 +196,7 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, ep ehPath) 
 	case eq(ep.segs[0], segEventHubs):
 		h.serveEventHubTree(w, r, ep)
 	case eq(ep.segs[0], segAuthRules):
-		h.authRuleDispatch(w, r, ep.segs[1:], func() (authTarget, bool) { return h.nsAuthTargetLocked(ep) })
+		h.authRuleDispatch(w, r, ep.segs[1:], namespaceRules(ep))
 	case eq(ep.segs[0], segNetworkRuleSets):
 		h.serveNetworkRuleSet(w, r, ep)
 	default:
@@ -201,47 +210,34 @@ func notImplemented(w http.ResponseWriter) {
 
 func eq(a, b string) bool { return strings.EqualFold(a, b) }
 
-// nsKey normalizes a namespace name to its store key; real Azure treats
-// namespace names (which map 1:1 to a DNS host) case-insensitively.
-func nsKey(name string) string { return strings.ToLower(name) }
-
-// getNS returns the namespace state if it exists and matches the request scope.
-// Callers hold h.mu.
-func (h *Handler) getNS(ep ehPath) (*namespaceState, bool) {
-	ns, ok := h.namespaces.Get(nsKey(ep.namespace))
-	if !ok {
-		return nil, false
-	}
-
-	if !strings.EqualFold(ns.Subscription, ep.sub) || !strings.EqualFold(ns.ResourceGroup, ep.rg) {
-		return nil, false
-	}
-
-	return ns, true
+// PurgeResourceGroup deletes the resource group's namespaces, backing the
+// resource-group cascade.
+func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+	return h.hubs.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
-func writeNSNotFound(w http.ResponseWriter, name string) {
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "namespace not found: "+name)
-}
-
-// writeNamespaceNameTaken answers a PUT for a namespace name another resource
-// group or subscription already owns. Namespace names are global DNS labels,
-// so real Azure rejects the PUT with 409 Conflict instead of touching the
-// existing namespace.
-func writeNamespaceNameTaken(w http.ResponseWriter, name string) {
-	azurearm.WriteError(w, http.StatusConflict, "Conflict",
-		"Namespace name '"+name+"' is not available. The specified name is already in use.")
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
+// writeErr answers a driver error. Event Hubs reports a rejected value as
+// BadRequest, not the InvalidParameter of the shared mapping.
+func writeErr(w http.ResponseWriter, err error) {
+	if cerrors.IsInvalidArgument(err) {
+		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", cerrors.Message(err))
+		return
 	}
 
-	sort.Strings(keys)
+	azurearm.WriteCErr(w, err)
+}
 
-	return keys
+// writeDeleted answers a delete: 200 when the resource existed, 204 when it
+// was already absent.
+func writeDeleted(w http.ResponseWriter, existed bool, err error) {
+	switch {
+	case err != nil:
+		writeErr(w, err)
+	case existed:
+		w.WriteHeader(http.StatusOK)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // paginate returns the listPageSize-sized window of resources that starts at the

@@ -89,7 +89,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `emr` | [EMR](./aws/emr.md) | - | - | - | 26 |
 | `eventbridgescheduler` | [Scheduler](./aws/scheduler.md) | - | - | - | 12 |
 | `eventbus` | [EventBridge](./aws/eventbridge.md) | [EventGrid](./azure/eventgrid.md) | [Eventarc](./gcp/eventarc.md) | - | 16 |
-| `eventhub` | - | [Eventhub](./azure/eventhub.md) | - | - | 14 |
+| `eventhub` | - | [EventHub](./azure/eventhub.md) | - | - | 23 |
 | `filestore` | - | - | [Filestore](./gcp/filestore.md) | - | 5 |
 | `fis` | [FIS](./aws/fis.md) | - | - | - | 12 |
 | `frontdoor` | - | [FrontDoor](./azure/frontdoor.md) | - | - | 12 |
