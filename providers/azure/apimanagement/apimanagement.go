@@ -69,9 +69,9 @@ const (
 type Mock struct {
 	mu       sync.RWMutex
 	clock    config.Clock
-	services *memstore.Store[*Service]
-	children *memstore.Store[*Children]
-	deleted  *memstore.Store[*DeletedService]
+	services *memstore.Store[*driver.Service]
+	children *memstore.Store[*driver.Children]
+	deleted  *memstore.Store[*driver.DeletedService]
 }
 
 // New creates an empty API Management mock. It falls back to the real clock

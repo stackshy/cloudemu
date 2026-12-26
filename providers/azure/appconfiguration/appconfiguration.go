@@ -51,7 +51,7 @@ const (
 // Mock is the in-memory backend for configuration stores.
 type Mock struct {
 	mu    sync.RWMutex
-	store *memstore.Store[*ConfigurationStore]
+	store *memstore.Store[*driver.ConfigurationStore]
 
 	// tenantID is the single AAD tenant this estate belongs to; every
 	// system-assigned identity reports it. Deterministic, so it survives a

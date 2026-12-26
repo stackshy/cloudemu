@@ -88,7 +88,7 @@ func (h *Handler) serveRoleDefinitions(w http.ResponseWriter, r *http.Request, r
 
 	switch {
 	case id == "" && r.Method == http.MethodGet:
-		defs := h.meta.ListRoleDefinitions(account, accountID)
+		defs := h.db.Meta().ListRoleDefinitions(account, accountID)
 		out := make([]armRoleDefinition, 0, len(defs))
 
 		for i := range defs {
@@ -101,7 +101,7 @@ func (h *Handler) serveRoleDefinitions(w http.ResponseWriter, r *http.Request, r
 	case r.Method == http.MethodPut:
 		h.putRoleDefinition(w, r, account, accountID, id)
 	case r.Method == http.MethodGet:
-		def, err := h.meta.GetRoleDefinition(account, accountID, id)
+		def, err := h.db.Meta().GetRoleDefinition(account, accountID, id)
 		if err != nil {
 			writeRBACErr(w, err)
 			return
@@ -109,7 +109,7 @@ func (h *Handler) serveRoleDefinitions(w http.ResponseWriter, r *http.Request, r
 
 		azurearm.WriteJSON(w, http.StatusOK, renderRoleDefinition(accountID, &def))
 	case r.Method == http.MethodDelete:
-		writeRBACDelete(w, h.meta.DeleteRoleDefinition(account, accountID, id))
+		writeRBACDelete(w, h.db.Meta().DeleteRoleDefinition(account, accountID, id))
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -126,7 +126,7 @@ func (h *Handler) putRoleDefinition(w http.ResponseWriter, r *http.Request, acco
 		def.RoleName, def.Type, def.AssignableScopes, def.Permissions = p.RoleName, p.Type, p.AssignableScopes, p.Permissions
 	}
 
-	stored, _, err := h.meta.PutRoleDefinition(account, accountID, &def)
+	stored, _, err := h.db.Meta().PutRoleDefinition(account, accountID, &def)
 	if err != nil {
 		writeRBACErr(w, err)
 		return
@@ -140,7 +140,7 @@ func (h *Handler) serveRoleAssignments(w http.ResponseWriter, r *http.Request, r
 
 	switch {
 	case id == "" && r.Method == http.MethodGet:
-		list := h.meta.ListRoleAssignments(account)
+		list := h.db.Meta().ListRoleAssignments(account)
 		out := make([]armRoleAssignment, 0, len(list))
 
 		for i := range list {
@@ -153,7 +153,7 @@ func (h *Handler) serveRoleAssignments(w http.ResponseWriter, r *http.Request, r
 	case r.Method == http.MethodPut:
 		h.putRoleAssignment(w, r, account, accountID, id)
 	case r.Method == http.MethodGet:
-		ra, err := h.meta.GetRoleAssignment(account, id)
+		ra, err := h.db.Meta().GetRoleAssignment(account, id)
 		if err != nil {
 			writeRBACErr(w, err)
 			return
@@ -161,7 +161,7 @@ func (h *Handler) serveRoleAssignments(w http.ResponseWriter, r *http.Request, r
 
 		azurearm.WriteJSON(w, http.StatusOK, renderRoleAssignment(accountID, &ra))
 	case r.Method == http.MethodDelete:
-		writeRBACDelete(w, h.meta.DeleteRoleAssignment(account, id))
+		writeRBACDelete(w, h.db.Meta().DeleteRoleAssignment(account, id))
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -178,7 +178,7 @@ func (h *Handler) putRoleAssignment(w http.ResponseWriter, r *http.Request, acco
 		ra.RoleDefinitionID, ra.Scope, ra.PrincipalID = p.RoleDefinitionID, p.Scope, p.PrincipalID
 	}
 
-	stored, _, err := h.meta.PutRoleAssignment(account, accountID, &ra)
+	stored, _, err := h.db.Meta().PutRoleAssignment(account, accountID, &ra)
 	if err != nil {
 		writeRBACErr(w, err)
 		return

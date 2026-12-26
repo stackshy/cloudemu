@@ -47,7 +47,7 @@ func emptyArray() json.RawMessage { return json.RawMessage("[]") }
 // Mock is the in-memory backend for experiment resources.
 type Mock struct {
 	mu    sync.RWMutex
-	store *memstore.Store[*Experiment]
+	store *memstore.Store[*driver.Experiment]
 
 	// tenantID is the single AAD tenant this estate belongs to; every
 	// system-assigned identity reports it. Deterministic, so it survives a

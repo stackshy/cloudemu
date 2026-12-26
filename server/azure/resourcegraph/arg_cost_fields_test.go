@@ -18,11 +18,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	"github.com/stackshy/cloudemu/v2/providers/azure/functions"
 	"github.com/stackshy/cloudemu/v2/providers/azure/virtualmachines"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
-	"github.com/stackshy/cloudemu/v2/services/aks/driver"
+	aksdriver "github.com/stackshy/cloudemu/v2/services/aks/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
@@ -362,12 +363,12 @@ func TestARGCostFields_AKS(t *testing.T) {
 	ctx := context.Background()
 	cloudP := cloudemu.NewAzure()
 
-	_, err := cloudP.AKS.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+	_, err := cloudP.AKS.CreateOrUpdateCluster(ctx, aksdriver.ClusterInput{
 		ResourceGroup: "rg-1",
 		Name:          "aks-cost",
 		Location:      "eastus",
 		Tier:          "Standard",
-		AgentPools: []driver.AgentPoolInput{
+		AgentPools: []aksdriver.AgentPoolInput{
 			{
 				Name:             "spotpool",
 				Count:            to.Ptr[int32](2),

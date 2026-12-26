@@ -81,7 +81,7 @@ func (a *ARMHandler) serveScripts(w http.ResponseWriter, r *http.Request, rp *az
 			return
 		}
 
-		scripts := a.h.meta.ListScripts(table, fam.kind)
+		scripts := a.h.db.Meta().ListScripts(table, fam.kind)
 		out := make([]armScriptResults, 0, len(scripts))
 
 		for i := range scripts {
@@ -97,7 +97,7 @@ func (a *ARMHandler) serveScripts(w http.ResponseWriter, r *http.Request, rp *az
 	case http.MethodPut:
 		a.putScript(w, r, rp, t, fam)
 	case http.MethodGet:
-		sc, err := a.h.meta.GetScript(table, fam.kind, t.script)
+		sc, err := a.h.db.Meta().GetScript(table, fam.kind, t.script)
 		if err != nil {
 			azurearm.WriteError(w, http.StatusNotFound, "NotFound", fam.segment+" "+t.script+" not found")
 			return
@@ -105,7 +105,7 @@ func (a *ARMHandler) serveScripts(w http.ResponseWriter, r *http.Request, rp *az
 
 		azurearm.WriteJSON(w, http.StatusOK, a.renderScript(rp, t, fam, &sc))
 	case http.MethodDelete:
-		_ = a.h.meta.DeleteScript(table, fam.kind, t.script)
+		_ = a.h.db.Meta().DeleteScript(table, fam.kind, t.script)
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
@@ -132,7 +132,7 @@ func (a *ARMHandler) putScript(w http.ResponseWriter, r *http.Request, rp *azure
 		return
 	}
 
-	sc, _, err := a.h.meta.PutScript(qualify(rp.ResourceName, t.db, t.container), fam.kind, &dbdriver.CosmosScript{
+	sc, _, err := a.h.db.Meta().PutScript(qualify(rp.ResourceName, t.db, t.container), fam.kind, &dbdriver.CosmosScript{
 		ID: res.ID, Body: res.Body, TriggerType: res.TriggerType, TriggerOperation: res.TriggerOperation,
 	}, dbdriver.CosmosScriptUpsert)
 	if err != nil {

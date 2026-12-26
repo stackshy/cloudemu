@@ -310,11 +310,11 @@ func TestChildResources(t *testing.T) {
 		t.Errorf("missing portal setting: %v", err)
 	}
 
-	if _, err := m.PutPortalSetting(ctx, sub, rg, "apim1", apimanagement.PortalSignIn, json.RawMessage(`[]`), ""); !cerrors.IsInvalidArgument(err) {
+	if _, err := m.PutPortalSetting(ctx, sub, rg, "apim1", driver.PortalSignIn, json.RawMessage(`[]`), ""); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("non-object portal setting: %v", err)
 	}
 
-	if _, err := m.PutPortalSetting(ctx, sub, rg, "apim1", apimanagement.PortalSignIn, json.RawMessage(`{"enabled":true}`), `"x"`); !cerrors.IsFailedPrecondition(err) {
+	if _, err := m.PutPortalSetting(ctx, sub, rg, "apim1", driver.PortalSignIn, json.RawMessage(`{"enabled":true}`), `"x"`); !cerrors.IsFailedPrecondition(err) {
 		t.Errorf("stale portal setting: %v", err)
 	}
 

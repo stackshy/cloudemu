@@ -73,13 +73,13 @@ func (m *Mock) ListAppSecrets(_ context.Context, sub, rg, name string) ([]driver
 type Mock struct {
 	mu    sync.RWMutex
 	clock config.Clock
-	envs  *memstore.Store[Environment]
-	apps  *memstore.Store[ContainerApp]
+	envs  *memstore.Store[driver.Environment]
+	apps  *memstore.Store[driver.ContainerApp]
 	// dapr and storages hold the environments' daprComponents and storages
 	// children, keyed by the environment key plus "/" and the child name.
-	dapr     *memstore.Store[envChildRecord[DaprComponent]]
-	storages *memstore.Store[envChildRecord[EnvStorage]]
-	jobs     *memstore.Store[Job]
+	dapr     *memstore.Store[envChildRecord[driver.DaprComponent]]
+	storages *memstore.Store[envChildRecord[driver.EnvStorage]]
+	jobs     *memstore.Store[driver.Job]
 	// executions holds the jobs' executions, keyed by the job key plus "/" and
 	// the execution name.
 	executions *memstore.Store[executionRecord]

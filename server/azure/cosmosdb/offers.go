@@ -38,7 +38,7 @@ func (h *Handler) recordOffer(key string, r *http.Request) {
 		return
 	}
 
-	h.meta.SetOffer(key, st.toOffer())
+	h.db.Meta().SetOffer(key, st.toOffer())
 }
 
 // setOffer stores the provisioned throughput for the resource named by key (a
@@ -47,13 +47,13 @@ func (h *Handler) recordOffer(key string, r *http.Request) {
 // versa: both planes share the one offer store. It returns the offer as stored,
 // with its write time.
 func (h *Handler) setOffer(key string, st offerState) offerState {
-	return fromOffer(h.meta.SetOffer(key, st.toOffer()))
+	return fromOffer(h.db.Meta().SetOffer(key, st.toOffer()))
 }
 
 // getOffer returns the provisioned throughput for the resource named by key, or
 // ok=false when none is provisioned (a shared/serverless resource).
 func (h *Handler) getOffer(key string) (offerState, bool) {
-	o, ok := h.meta.Offer(key)
+	o, ok := h.db.Meta().Offer(key)
 
 	return fromOffer(o), ok
 }
@@ -64,7 +64,7 @@ func fromOffer(o dbdriver.CosmosOffer) offerState {
 
 // offerKeyByRID resolves an offer's resource id back to the resource key.
 func (h *Handler) offerKeyByRID(rid string) (string, bool) {
-	for _, key := range h.meta.OfferKeys() {
+	for _, key := range h.db.Meta().OfferKeys() {
 		if resourceRID(key) == rid {
 			return key, true
 		}

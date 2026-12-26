@@ -56,7 +56,7 @@ func (h *Handler) serveScripts(w http.ResponseWriter, r *http.Request, table, se
 
 	switch r.Method {
 	case http.MethodGet:
-		sc, err := h.meta.GetScript(table, fam.kind, id)
+		sc, err := h.db.Meta().GetScript(table, fam.kind, id)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -66,7 +66,7 @@ func (h *Handler) serveScripts(w http.ResponseWriter, r *http.Request, table, se
 	case http.MethodPut:
 		h.writeScriptRequest(w, r, table, seg, fam, id)
 	case http.MethodDelete:
-		if err := h.meta.DeleteScript(table, fam.kind, id); err != nil {
+		if err := h.db.Meta().DeleteScript(table, fam.kind, id); err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -87,7 +87,7 @@ func (h *Handler) scriptCollection(w http.ResponseWriter, r *http.Request, table
 			_, _ = decodeQueryBody(w, r)
 		}
 
-		scripts := h.meta.ListScripts(table, fam.kind)
+		scripts := h.db.Meta().ListScripts(table, fam.kind)
 		out := make([]map[string]any, 0, len(scripts))
 
 		for i := range scripts {
@@ -126,7 +126,7 @@ func (h *Handler) writeScriptRequest(
 		}
 	}
 
-	sc, created, err := h.meta.PutScript(table, fam.kind, &dbdriver.CosmosScript{
+	sc, created, err := h.db.Meta().PutScript(table, fam.kind, &dbdriver.CosmosScript{
 		ID: body.ID, Body: body.Body, TriggerType: body.TriggerType, TriggerOperation: body.TriggerOperation,
 	}, mode)
 	if err != nil {

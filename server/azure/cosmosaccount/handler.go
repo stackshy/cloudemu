@@ -86,10 +86,9 @@ type AccountPurger interface {
 // Handler serves Microsoft.DocumentDB/databaseAccounts ARM requests against a
 // database driver.
 type Handler struct {
-	db     dbdriver.Database
+	db     Store
 	attrs  attrBackend   // nil when the driver doesn't expose account attributes
 	purger AccountPurger // tears down an account's data-plane footprint on delete
-	meta   dbdriver.CosmosMeta
 }
 
 // Store is the Cosmos backend the handler needs: the accounts' tables and the
@@ -103,7 +102,7 @@ type Store interface {
 // data-plane handler, to which account DELETE is delegated so an account is torn
 // down fully (tables, attributes and data-plane bookkeeping), not shallowly.
 func New(db Store, purger AccountPurger) *Handler {
-	h := &Handler{db: db, purger: purger, meta: db.Meta()}
+	h := &Handler{db: db, purger: purger}
 	if a, ok := db.(attrBackend); ok {
 		h.attrs = a
 	}

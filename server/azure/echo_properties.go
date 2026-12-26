@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/internal/armoverlay"
+	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -26,7 +26,7 @@ type propertyOverlay struct {
 }
 
 // PropertyStore holds the overlay entries by resource id.
-// internal/armoverlay.Mock implements it.
+// providers/azure/armoverlay.Mock implements it.
 type PropertyStore interface {
 	Capture(id string, props map[string]any)
 	Lookup(id string) map[string]any
@@ -38,7 +38,7 @@ type PropertyStore interface {
 // in-memory one.
 func newPropertyOverlay(store PropertyStore) *propertyOverlay {
 	if store == nil {
-		store = armoverlay.New(nil)
+		store = azureprovider.NewPropertyOverlay()
 	}
 
 	return &propertyOverlay{store: store}

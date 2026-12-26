@@ -77,8 +77,8 @@ const (
 // Mock is the in-memory backend for batch accounts and their pools.
 type Mock struct {
 	mu       sync.RWMutex
-	accounts *memstore.Store[*Account]
-	pools    *memstore.Store[*Pool]
+	accounts *memstore.Store[*driver.Account]
+	pools    *memstore.Store[*driver.Pool]
 }
 
 // New creates an empty batch mock.

@@ -8,7 +8,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
-	"github.com/stackshy/cloudemu/v2/internal/armoverlay"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/azure/acr"
@@ -18,6 +17,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/appconfiguration"
 	"github.com/stackshy/cloudemu/v2/providers/azure/applicationgateway"
 	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
+	"github.com/stackshy/cloudemu/v2/providers/azure/armoverlay"
 	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
 	"github.com/stackshy/cloudemu/v2/providers/azure/bastion"
 	"github.com/stackshy/cloudemu/v2/providers/azure/batch"
@@ -80,7 +80,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/virtualmachines"
 	"github.com/stackshy/cloudemu/v2/providers/azure/vnet"
 	"github.com/stackshy/cloudemu/v2/providers/azure/webpubsub"
-	"github.com/stackshy/cloudemu/v2/services/aks/driver"
+	aksdriver "github.com/stackshy/cloudemu/v2/services/aks/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
@@ -131,10 +131,17 @@ func (a aksDiscovery) DiscoverClusters(ctx context.Context) ([]resourcediscovery
 	return out, nil
 }
 
+// NewPropertyOverlay returns an empty store for the ARM properties no handler
+// models, for a server built from a driver set that carries none. It is in no
+// snapshot; Provider.PropertyOverlay is.
+func NewPropertyOverlay() *armoverlay.Mock {
+	return armoverlay.New(nil)
+}
+
 // aksNodeGroups projects each agent pool's cost signals (vmSize as sku,
 // scaleSetPriority for Spot detection, count, mode, osType) onto the
 // per-node-group Attributes the walker emits.
-func aksNodeGroups(pools []driver.AgentPool) []resourcediscovery.DiscoveredNodeGroup {
+func aksNodeGroups(pools []aksdriver.AgentPool) []resourcediscovery.DiscoveredNodeGroup {
 	out := make([]resourcediscovery.DiscoveredNodeGroup, 0, len(pools))
 
 	for i := range pools {

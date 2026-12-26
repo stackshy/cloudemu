@@ -81,11 +81,11 @@ type Mock struct {
 	mu sync.RWMutex
 
 	// clusters key = "{rg}/{name}"
-	clusters *memstore.Store[ManagedCluster]
+	clusters *memstore.Store[driver.ManagedCluster]
 	// pools key = "{rg}/{cluster}/{pool}"
-	pools *memstore.Store[AgentPool]
+	pools *memstore.Store[driver.AgentPool]
 	// maintenance key = "{rg}/{cluster}/{config}"
-	maintenance *memstore.Store[MaintenanceConfig]
+	maintenance *memstore.Store[driver.MaintenanceConfig]
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring

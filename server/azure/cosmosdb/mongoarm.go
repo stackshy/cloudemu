@@ -78,14 +78,14 @@ func (h *Handler) setMongoAttrs(table string, a *mongoCollAttrs) {
 		indexes, _ = json.Marshal(a.indexes)
 	}
 
-	h.meta.SetMongoSettings(table, dbdriver.CosmosMongoCollectionSettings{
+	h.db.Meta().SetMongoSettings(table, dbdriver.CosmosMongoCollectionSettings{
 		ShardKey: a.shardKey, Indexes: indexes, AnalyticalStorageTTL: a.analyticalStorageTTL,
 	})
 }
 
 // mongoAttrs returns a collection's recorded attrs.
 func (h *Handler) mongoAttrs(table string) mongoCollAttrs {
-	st, ok := h.meta.MongoSettings(table)
+	st, ok := h.db.Meta().MongoSettings(table)
 	if !ok {
 		return mongoCollAttrs{}
 	}
@@ -266,7 +266,7 @@ func (m *MongoARMHandler) renderCollection(
 				Indexes:              attrs.indexes,
 				AnalyticalStorageTTL: attrs.analyticalStorageTTL,
 				RID:                  resourceRID(table),
-				TS:                   tsOf(m.h.meta.ContainerUpdatedAt(table)),
+				TS:                   tsOf(m.h.db.Meta().ContainerUpdatedAt(table)),
 				ETag:                 azurearm.ETag(id),
 			},
 		},

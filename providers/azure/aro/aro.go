@@ -53,7 +53,7 @@ type Mock struct {
 	mu sync.RWMutex
 
 	// clusters key = "{subscription}/{rg}/{name}".
-	clusters *memstore.Store[OpenShiftCluster]
+	clusters *memstore.Store[driver.OpenShiftCluster]
 
 	opts *config.Options
 

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
