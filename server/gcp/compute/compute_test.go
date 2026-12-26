@@ -143,8 +143,8 @@ func TestGetInstanceNotFound(t *testing.T) {
 	_ = json.NewDecoder(resp.Body).Decode(&env)
 
 	body, _ := env["error"].(map[string]any)
-	if body["status"] != "NOT_FOUND" {
-		t.Errorf("status=%v want NOT_FOUND", body["status"])
+	if _, ok := body["status"]; ok || body["code"] != float64(http.StatusNotFound) {
+		t.Errorf("error=%v, want code 404 and no google.rpc status", body)
 	}
 }
 

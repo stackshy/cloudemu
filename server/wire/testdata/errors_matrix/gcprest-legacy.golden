@@ -1,0 +1,217 @@
+[codes]
+## NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notFound"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "alreadyExists"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "invalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "conditionNotMet"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## PermissionDenied
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 403,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "forbidden"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## Throttled
+status: 429
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 429,
+    "errors": [
+      {
+        "domain": "usageLimits",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "rateLimitExceeded"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "internalError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## Unimplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 501,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notImplemented"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## ResourceExhausted
+status: 429
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 429,
+    "errors": [
+      {
+        "domain": "usageLimits",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "rateLimitExceeded"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## Unavailable
+status: 503
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 503,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "backendError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## Unauthenticated
+status: 401
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 401,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "authError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## Aborted
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "aborted"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+

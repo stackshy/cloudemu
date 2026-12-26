@@ -51,28 +51,28 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeResourceErr", func(w http.ResponseWriter, r *http.Request, err error) { writeResourceErr(w, err) })
 	reason("writeResourceErr driver.ErrGCPFingerprintMismatch", func(w http.ResponseWriter, r *http.Request) { writeResourceErr(w, driver.ErrGCPFingerprintMismatch) })
 	pair("gcprest.WriteError 400 invalid", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 400, "invalid", servetest.ErrorGoldenMessage)
+		gcprest.WriteError(gcprest.Legacy(w), 400, "invalid", servetest.ErrorGoldenMessage)
 	})
 	pair("gcprest.WriteError 400 required", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 400, "required", servetest.ErrorGoldenMessage)
+		gcprest.WriteError(gcprest.Legacy(w), 400, "required", servetest.ErrorGoldenMessage)
 	})
 	pair("gcprest.WriteError 400 resourceInUseByAnotherResource", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 400, "resourceInUseByAnotherResource", servetest.ErrorGoldenMessage)
+		gcprest.WriteError(gcprest.Legacy(w), 400, "resourceInUseByAnotherResource", servetest.ErrorGoldenMessage)
 	})
 	pair("gcprest.WriteError 404 notFound", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 404, "notFound", servetest.ErrorGoldenMessage)
+		gcprest.WriteError(gcprest.Legacy(w), 404, "notFound", servetest.ErrorGoldenMessage)
 	})
 	pair("gcprest.WriteError 405 methodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 405, "methodNotAllowed", servetest.ErrorGoldenMessage)
+		gcprest.WriteError(gcprest.Legacy(w), 405, "methodNotAllowed", servetest.ErrorGoldenMessage)
 	})
 	pair("gcprest.WriteError 409 alreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 409, "alreadyExists", servetest.ErrorGoldenMessage)
+		gcprest.WriteError(gcprest.Legacy(w), 409, "alreadyExists", servetest.ErrorGoldenMessage)
 	})
 	pair("gcprest.WriteError 412 conditionNotMet", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 412, "conditionNotMet", servetest.ErrorGoldenMessage)
+		gcprest.WriteError(gcprest.Legacy(w), 412, "conditionNotMet", servetest.ErrorGoldenMessage)
 	})
 	pair("gcprest.WriteError 501 notImplemented", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 501, "notImplemented", servetest.ErrorGoldenMessage)
+		gcprest.WriteError(gcprest.Legacy(w), 501, "notImplemented", servetest.ErrorGoldenMessage)
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

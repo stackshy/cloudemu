@@ -16,7 +16,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	cgrpc "github.com/stackshy/cloudemu/v2/server/grpc"
 	"github.com/stackshy/cloudemu/v2/server/grpc/bigtableadmin"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
@@ -28,24 +27,21 @@ var errInjectedShape = errors.New("wrong answer to an injected error")
 // as the status code of
 // https://grpc.io/docs/guides/status-codes/.
 func TestErrorsInjected(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `code Internal`}
-
 	for _, tt := range []struct {
 		code cerrors.Code
 		want codes.Code
-		gap  *servetest.Gap
 	}{
-		{cerrors.Unauthenticated, codes.Unauthenticated, gap},
-		{cerrors.Aborted, codes.Aborted, gap},
-		{cerrors.Throttled, codes.ResourceExhausted, nil},
-		{cerrors.PermissionDenied, codes.PermissionDenied, nil},
-		{cerrors.Unavailable, codes.Unavailable, nil},
-		{cerrors.NotFound, codes.NotFound, nil},
+		{cerrors.Unauthenticated, codes.Unauthenticated},
+		{cerrors.Aborted, codes.Aborted},
+		{cerrors.Throttled, codes.ResourceExhausted},
+		{cerrors.PermissionDenied, codes.PermissionDenied},
+		{cerrors.Unavailable, codes.Unavailable},
+		{cerrors.NotFound, codes.NotFound},
 	} {
 		t.Run(tt.code.String(), func(t *testing.T) {
-			servetest.Expect(t, tt.gap, tt.code.String(), func() error {
-				return injectedTableInfo(t, tt.code, tt.want)
-			})
+			if err := injectedTableInfo(t, tt.code, tt.want); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }

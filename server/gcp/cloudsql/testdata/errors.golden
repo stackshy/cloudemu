@@ -76,40 +76,40 @@ Content-Type: application/json
 }
 
 ## writeErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 403,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "forbidden"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "PERMISSION_DENIED"
   }
 }
 
 ## writeErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 429,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "rateLimitExceeded"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "RESOURCE_EXHAUSTED"
   }
 }
 
@@ -133,97 +133,97 @@ Content-Type: application/json
 }
 
 ## writeErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 501,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "notImplemented"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "UNIMPLEMENTED"
   }
 }
 
 ## writeErr ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 429,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "rateLimitExceeded"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "RESOURCE_EXHAUSTED"
   }
 }
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 503,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "backendError"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "UNAVAILABLE"
   }
 }
 
 ## writeErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 401,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "authError"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "UNAUTHENTICATED"
   }
 }
 
 ## writeErr Aborted
-status: 500
+status: 409
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 409,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "conflict"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "ABORTED"
   }
 }
 
@@ -304,40 +304,40 @@ Content-Type: application/json
 }
 
 ## writeInstanceErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 403,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "forbidden"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "PERMISSION_DENIED"
   }
 }
 
 ## writeInstanceErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 429,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "rateLimitExceeded"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "RESOURCE_EXHAUSTED"
   }
 }
 
@@ -361,97 +361,97 @@ Content-Type: application/json
 }
 
 ## writeInstanceErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 501,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "notImplemented"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "UNIMPLEMENTED"
   }
 }
 
 ## writeInstanceErr ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 429,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "rateLimitExceeded"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "RESOURCE_EXHAUSTED"
   }
 }
 
 ## writeInstanceErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 503,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "backendError"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "UNAVAILABLE"
   }
 }
 
 ## writeInstanceErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 401,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "authError"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "UNAUTHENTICATED"
   }
 }
 
 ## writeInstanceErr Aborted
-status: 500
+status: 409
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 409,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "conflict"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "ABORTED"
   }
 }
 

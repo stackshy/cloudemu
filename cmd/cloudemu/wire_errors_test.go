@@ -52,6 +52,7 @@ import (
 	dns "google.golang.org/api/dns/v1"
 	"google.golang.org/api/googleapi"
 	pubsub "google.golang.org/api/pubsub/v1"
+	"google.golang.org/api/secretmanager/v1"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -131,15 +132,14 @@ func TestServeWireErrors(t *testing.T) {
 		{Label: "x12a", Name: "gcp/error/pubsub-not-found", Code: "NOT_FOUND", Status: http.StatusNotFound, Call: pubsubNotFound},
 		{Label: "x12b", Name: "gcp/error/pubsub-already-exists", Code: "ALREADY_EXISTS", Status: http.StatusConflict, Call: pubsubAlreadyExists},
 		{Label: "x13a", Name: "gcp/error/gcs-json-not-found", Code: "notFound", Status: http.StatusNotFound,
-			Gap: f1Gap(`"status": "notFound"`), Call: gcsObjectNotFound},
+			Call: gcsObjectNotFound},
 		{Label: "x18", Name: "gcp/error/gcs-xml-nosuchbucket", Code: "NoSuchBucket", Status: http.StatusNotFound,
-			Gap: f1Gap(`application/json`), Call: gcsXMLNoSuchBucket},
+			Call: gcsXMLNoSuchBucket},
 		{Label: "injected-gcs-throttled", Name: "gcp/error/gcs-throttled", Code: "rateLimitExceeded", Status: http.StatusTooManyRequests,
-			Gap: f1Gap(`SDK code "internalError"`), Call: gcsInjectedThrottled},
+			Call: gcsInjectedThrottled},
 		{Label: "compute-legacy-shape", Name: "gcp/error/compute-legacy-shape", Code: "notFound", Status: http.StatusNotFound,
-			Gap: f1Gap(`"status": "NOT_FOUND"`), Call: computeInstanceNotFound},
+			Call: computeInstanceNotFound},
 		{Label: "injected-grpc-unauthenticated", Name: "gcp/error/grpc-unauthenticated", Code: "Unauthenticated",
-			Gap:  f1Gap(`SDK code "Internal"`),
 			Opts: []servetest.Option{servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)}, Call: bigtableInjectedUnauthenticated},
 		{Label: "x13b", Name: "gcp/error/bigtable-grpc-not-found", Code: "NotFound",
 			Opts: []servetest.Option{servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)}, Call: bigtableNotFound},
@@ -169,11 +169,6 @@ func TestServeWireErrors(t *testing.T) {
 	}
 
 	runServeRows(t, serveRows)
-}
-
-// f1Gap marks a row whose codec does not answer as documented yet.
-func f1Gap(symptom string) *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"F1"}, Symptom: symptom}
 }
 
 func (r wireErrorRow) serveRow() serveRow {
@@ -283,7 +278,7 @@ func faultCells() []faultCell {
 		{Codec: "azure-arm", Leg: servetest.LegAzure, Clouds: onAzure, Fault: servetest.Fault{Native: "vnet", Operation: "DescribeVPCs"},
 			Call: armListVNets},
 		{Codec: "gcp-oneplatform", Leg: servetest.LegGCP, Clouds: onGCP,
-			Fault: servetest.Fault{Cloud: "gcp", Service: "compute", Operation: "DescribeInstances"}, Call: gcpListInstances},
+			Fault: servetest.Fault{Cloud: "gcp", Native: "secretmanager", Operation: "ListSecrets"}, Call: gcpListSecrets},
 		{Codec: "oci", Leg: servetest.LegOther, Clouds: onOCI, Fault: servetest.Fault{Native: "objectstorage", Operation: "ListBucketsIn"},
 			Call: ociListBuckets},
 		{Codec: "k8s", Leg: servetest.LegOther, Clouds: onK8s, Fault: servetest.Fault{Cloud: "kubernetes"}, Call: k8sGetConfigMap},
@@ -314,7 +309,7 @@ func faultCells() []faultCell {
 			wireAnswer{"TooManyRequests", http.StatusTooManyRequests, ""},
 			wireAnswer{"AuthorizationFailed", http.StatusForbidden, ""},
 		},
-		// The Compute client reads the reason of errors[0]; the google.rpc
+		// The Secret Manager client reads the reason of errors[0]; the google.rpc
 		// status is in the golden.
 		"gcp-oneplatform": {
 			wireAnswer{"rateLimitExceeded", http.StatusTooManyRequests, ""},
@@ -1300,6 +1295,16 @@ func gcpListInstances(ctx context.Context, inst *servetest.Instance, c *capture)
 
 	return func() error {
 		_, err := svc.Instances.List(defaultProject, "us-central1-a").Context(ctx).Do()
+
+		return err
+	}, err
+}
+
+func gcpListSecrets(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
+	svc, err := secretmanager.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP], c.client(), "")...)
+
+	return func() error {
+		_, err := svc.Projects.Secrets.List("projects/" + defaultProject).Context(ctx).Do()
 
 		return err
 	}, err
