@@ -196,7 +196,7 @@ func (h *Handler) DeliverAdded(ctx context.Context, project, topic string, added
 	}
 
 	targets := h.ps.PushTargets(project, topic, added.Base)
-	h.prune(project, topic)
+	h.ps.PruneTopicLog(project, topic)
 
 	h.dispatchPublished(ctx, project, topic, delivery, targets)
 }

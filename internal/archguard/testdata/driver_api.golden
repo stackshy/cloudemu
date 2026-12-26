@@ -2794,6 +2794,16 @@ services/messagequeue/driver.PubSubSchemas.ListSchemaRevisions(context.Context, 
 services/messagequeue/driver.PubSubSchemas.ListSchemas(context.Context) ([]PubSubSchema, error)
 services/messagequeue/driver.PubSubSchemas.RollbackSchema(context.Context, string, string) (*PubSubSchema, error)
 services/messagequeue/driver.PubSubSchemas.ValidateSchema(context.Context, PubSubSchemaDefinition) error
+services/messagequeue/driver.PubSubSnapshots.CreateSnapshot(context.Context, string, string, map[string]string) (*PubSubSnapshot, error)
+services/messagequeue/driver.PubSubSnapshots.DeleteSnapshot(context.Context, string) error
+services/messagequeue/driver.PubSubSnapshots.GetSnapshot(context.Context, string) (*PubSubSnapshot, error)
+services/messagequeue/driver.PubSubSnapshots.GetSnapshotIAMPolicy(context.Context, string) (*PubSubIAMPolicy, error)
+services/messagequeue/driver.PubSubSnapshots.ListSnapshots(context.Context) ([]PubSubSnapshot, error)
+services/messagequeue/driver.PubSubSnapshots.ListTopicSnapshots(context.Context, string) ([]PubSubSnapshot, error)
+services/messagequeue/driver.PubSubSnapshots.PruneTopicLog(string, string)
+services/messagequeue/driver.PubSubSnapshots.SeekToSnapshot(context.Context, string, string) error
+services/messagequeue/driver.PubSubSnapshots.SeekToTime(context.Context, string, time.Time) error
+services/messagequeue/driver.PubSubSnapshots.SetSnapshotIAMPolicy(context.Context, string, *PubSubIAMPolicy) (*PubSubIAMPolicy, error)
 services/messagequeue/driver.PubSubSubscriptions.Acknowledge(context.Context, string, []string) ([]string, error)
 services/messagequeue/driver.PubSubSubscriptions.CreateSubscription(context.Context, string, *PubSubSubscriptionSettings) (*PubSubSubscription, error)
 services/messagequeue/driver.PubSubSubscriptions.DeleteSubscription(context.Context, string) error

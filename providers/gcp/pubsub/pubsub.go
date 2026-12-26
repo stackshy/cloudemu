@@ -3,7 +3,6 @@ package pubsub
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"maps"
 	"slices"
@@ -100,18 +99,15 @@ type Mock struct {
 	triggers   map[string]FunctionTrigger // subscriptionURL -> trigger
 	monitoring mondriver.Monitoring
 
-	// wire is the REST handler, which keeps the Pub/Sub snapshots and delivers
-	// to push endpoints and triggers. Snapshot and Restore carry its state.
-	// pendingWire holds restored wire state until a handler attaches.
-	wire        WireState
-	pendingWire json.RawMessage
+	// wire is the REST handler, which delivers to push endpoints and triggers.
+	wire WireState
 }
 
-// WireState is implemented by the Pub/Sub REST handler so the provider snapshot
-// includes the handler-held native state.
+// WireState is implemented by the Pub/Sub REST handler, which delivers the
+// messages.
 type WireState interface {
-	ExportWire() (json.RawMessage, error)
-	ImportWire(data json.RawMessage) error
+	// DropDeliveries drops the trigger deliveries of a state that was replaced.
+	DropDeliveries()
 	// DeliverAdded delivers messages the provider added to a topic's log to the
 	// topic's push subscriptions, triggers and functions.
 	DeliverAdded(ctx context.Context, project, topic string, added *driver.PubSubTopicLog)
@@ -131,20 +127,12 @@ func (m *Mock) Close() error {
 	return c.Close()
 }
 
-// AttachWireState registers the handler whose native state Snapshot and Restore
-// carry. Wire state restored before the handler attached is handed over now.
-func (m *Mock) AttachWireState(ws WireState) error {
+// AttachWireState registers the handler that delivers messages.
+func (m *Mock) AttachWireState(ws WireState) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	m.wire = ws
-	pending := m.pendingWire
-	m.pendingWire = nil
-	m.mu.Unlock()
-
-	if len(pending) == 0 {
-		return nil
-	}
-
-	return ws.ImportWire(pending)
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -184,7 +172,7 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		queues:   memstore.New[*queueData](),
 		logs:     topicLogs{logs: make(map[string]*topicLog)},
-		subs:     subscriptions{byKey: make(map[string]*subscriptionState)},
+		subs:     subscriptions{byKey: make(map[string]*subscriptionState), snapshots: make(map[string]*snapshotState)},
 		schemas:  memstore.New[*schemaState](),
 		opts:     opts,
 		triggers: make(map[string]FunctionTrigger),

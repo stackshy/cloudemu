@@ -14757,11 +14757,11 @@
       },
       {
         "name": "PubSubCursors",
-        "doc": "PubSubCursors reads and moves the cursors of subscriptions, for snapshots and",
+        "doc": "PubSubCursors reads and moves the cursors of subscriptions directly.",
         "operations": [
           {
             "name": "NeededFrom",
-            "doc": "NeededFrom is the first index of a topic's log that a subscription or the"
+            "doc": "NeededFrom is the first index of a topic's log that a subscription, a"
           },
           {
             "name": "SeekSubscription",
@@ -14854,6 +14854,48 @@
           {
             "name": "ValidateSchema",
             "doc": "ValidateSchema reports why a definition is not acceptable."
+          }
+        ]
+      },
+      {
+        "name": "PubSubSnapshots",
+        "doc": "PubSubSnapshots is the GCP Pub/Sub snapshot and seek surface. Names are",
+        "operations": [
+          {
+            "name": "CreateSnapshot",
+            "doc": "CreateSnapshot keeps the backlog of a subscription for 7 days less the age"
+          },
+          {
+            "name": "DeleteSnapshot"
+          },
+          {
+            "name": "GetSnapshot"
+          },
+          {
+            "name": "GetSnapshotIAMPolicy"
+          },
+          {
+            "name": "ListSnapshots"
+          },
+          {
+            "name": "ListTopicSnapshots",
+            "doc": "ListTopicSnapshots lists the snapshots of a topic, which may be in other"
+          },
+          {
+            "name": "PruneTopicLog",
+            "doc": "PruneTopicLog drops the messages at the head of a topic's log that no"
+          },
+          {
+            "name": "SeekToSnapshot",
+            "doc": "SeekToSnapshot returns a subscription to the backlog a snapshot of its"
+          },
+          {
+            "name": "SeekToTime",
+            "doc": "SeekToTime acknowledges what was published before t, and returns the"
+          },
+          {
+            "name": "SetSnapshotIAMPolicy",
+            "doc": "SetSnapshotIAMPolicy replaces the policy under the etag rule of"
           }
         ]
       },

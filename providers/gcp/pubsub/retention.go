@@ -9,8 +9,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-var _ driver.PubSubCursors = (*Mock)(nil)
-
 // noEnd is the end of a subscription whose topic exists.
 const noEnd = math.MaxInt
 
@@ -73,17 +71,22 @@ func (s *subscriptionState) replayable(log topicView, idx int, age time.Duration
 	return s.Settings.RetainAckedMessages && idx >= s.Start && age <= s.retention()
 }
 
-// NeededFrom is the first index of a topic's log that a subscription or the
-// topic's retention still needs.
+// NeededFrom is the first index of a topic's log that a subscription, a
+// snapshot or the topic's retention still needs.
 //
 //cloudemu:nointercept decides what TrimTopicLog drops; no Pub/Sub operation
 func (m *Mock) NeededFrom(project, topic string) int {
-	key := m.logKey(project, topic)
-
 	m.subs.mu.Lock()
 	defer m.subs.mu.Unlock()
 
+	return m.neededFrom(m.logKey(project, topic))
+}
+
+// neededFrom is NeededFrom for the log of a scope key. The caller holds
+// m.subs.mu.
+func (m *Mock) neededFrom(key string) int {
 	log, now := m.topicLog(key), m.now()
+	end := m.subs.firstKept(key, log, now)
 
 	var subs []*subscriptionState
 
@@ -93,13 +96,37 @@ func (m *Mock) NeededFrom(project, topic string) int {
 		}
 	}
 
-	for idx := log.Base; idx < log.end(); idx++ {
+	for idx := log.Base; idx < end; idx++ {
 		if age := now.Sub(log.at(idx).PublishTime); log.retains(age) || anyNeeds(subs, log, idx, age) {
 			return idx
 		}
 	}
 
-	return log.end()
+	return end
+}
+
+// PruneTopicLog drops the messages at the head of a topic's log that no
+// subscription, snapshot or topic retention needs any more. No seek runs
+// meanwhile, so none brings back a message that is being dropped.
+//
+//cloudemu:nointercept retention drops delivered messages with it; no Pub/Sub operation
+func (m *Mock) PruneTopicLog(project, topic string) {
+	key := m.logKey(project, topic)
+
+	m.subs.mu.Lock()
+	defer m.subs.mu.Unlock()
+
+	m.trimLog(key, m.neededFrom(key))
+}
+
+// trimLog drops the messages below index before. The caller holds m.subs.mu.
+func (m *Mock) trimLog(key string, before int) {
+	if before <= m.topicLog(key).Base {
+		return
+	}
+
+	m.logs.trim(key, before)
+	m.subs.forgetBelow(key, before)
 }
 
 func anyNeeds(subs []*subscriptionState, log topicView, idx int, age time.Duration) bool {
@@ -113,10 +140,13 @@ func anyNeeds(subs []*subscriptionState, log topicView, idx int, age time.Durati
 }
 
 // forgetBelow drops the cursor entries of trimmed messages, so the maps stay
-// bounded.
+// bounded. The caller holds s.mu.
 func (s *subscriptions) forgetBelow(logKey string, before int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	for _, snap := range s.snapshots {
+		if snap.LogKey == logKey {
+			deleteBelow(snap.Acked, before)
+		}
+	}
 
 	for _, sub := range s.byKey {
 		if sub.LogKey != logKey {
@@ -147,77 +177,4 @@ func (m *Mock) SubscriptionTopic(project, name string) (topicProject, topic stri
 	}) == nil
 
 	return topicProject, topic, ok
-}
-
-// SubscriptionCursor is a copy of what a subscription has acknowledged.
-//
-//cloudemu:nointercept a snapshot is made from it; no Pub/Sub operation
-func (m *Mock) SubscriptionCursor(project, name string) (*driver.PubSubCursor, error) {
-	var out *driver.PubSubCursor
-
-	err := m.subs.with(m.logKey(project, name), func(s *subscriptionState) error {
-		topicProject, topic, _ := scope.Split(s.LogKey)
-		out = &driver.PubSubCursor{
-			TopicProject: topicProject, Topic: topic, Acked: maps.Clone(s.Acked), OldestUnacked: m.oldestUnacked(s),
-		}
-
-		return nil
-	})
-
-	return out, err
-}
-
-func (m *Mock) oldestUnacked(s *subscriptionState) time.Duration {
-	log, now := m.topicLog(s.LogKey), m.now()
-
-	for idx := log.Base; idx < min(log.end(), s.endOr()); idx++ {
-		if age := now.Sub(log.at(idx).PublishTime); !s.Acked[idx] && s.holds(log, age) {
-			return age
-		}
-	}
-
-	return 0
-}
-
-// SeekSubscription replaces what a subscription has acknowledged.
-//
-//cloudemu:nointercept moves the cursor for a seek the handler decides; WS2-50 adds the operation
-func (m *Mock) SeekSubscription(project, name string, acked map[int]bool) error {
-	return m.subs.with(m.logKey(project, name), func(s *subscriptionState) error {
-		s.Acked = orEmpty(maps.Clone(acked))
-		s.restart()
-
-		return nil
-	})
-}
-
-// SeekSubscriptionToTime acknowledges what was published before t and returns
-// the retained messages published since to the backlog. An acknowledged message
-// that was not retained stays acknowledged.
-//
-//cloudemu:nointercept moves the cursor for a seek the handler decides; WS2-50 adds the operation
-func (m *Mock) SeekSubscriptionToTime(project, name string, t time.Time) error {
-	return m.subs.with(m.logKey(project, name), func(s *subscriptionState) error {
-		log, now := m.topicLog(s.LogKey), m.now()
-
-		for idx := log.Base; idx < log.end(); idx++ {
-			published := log.at(idx).PublishTime
-
-			switch {
-			case published.Before(t):
-				s.Acked[idx] = true
-			case s.replayable(log, idx, now.Sub(published)):
-				delete(s.Acked, idx)
-			}
-		}
-
-		s.restart()
-
-		return nil
-	})
-}
-
-// restart drops the leases and the delivery counts, as a seek does.
-func (s *subscriptionState) restart() {
-	s.Outstanding, s.NotBefore, s.DeliveryAttempts = map[string]*lease{}, map[int]time.Time{}, map[int]int{}
 }

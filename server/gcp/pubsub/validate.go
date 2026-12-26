@@ -2,27 +2,14 @@ package pubsub
 
 import (
 	"encoding/base64"
-	"net/http"
 	"strconv"
 	"strings"
-
-	"github.com/stackshy/cloudemu/v2/internal/pubsublimits"
 )
 
 const (
 	maxPublishCount = 1000
 	maxPublishBytes = 10 << 20
 )
-
-// rejectBadID writes a 400 and returns true when id breaks the naming rules.
-func rejectBadID(w http.ResponseWriter, kind, id string) bool {
-	if err := pubsublimits.CheckID(kind, id); err != nil {
-		writeErr(w, err)
-		return true
-	}
-
-	return false
-}
 
 // validatePublish checks a publish request the way Pub/Sub does: at least one
 // message, every message carrying data or attributes, and data that is valid

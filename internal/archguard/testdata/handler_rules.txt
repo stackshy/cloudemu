@@ -148,7 +148,7 @@ server/gcp/monitoring	debt	G1	G1-def-server-rules	3
 server/gcp/networkconnectivity	debt	G1	G1-def-server-rules	3
 server/gcp/oauth	debt	G1	G1-def-server-rules	10
 server/gcp/privateca	debt	G1	G1-def-server-rules
-server/gcp/pubsub	debt	G1	G1-def-server-rules	24
+server/gcp/pubsub	debt	G1	G1-def-server-rules	13
 server/gcp/resourcemanager	debt	G1	G1-def-server-rules	12
 server/gcp/scheduler	debt	G1	G1-def-server-rules	7
 server/gcp/secretmanager	debt	G1	G1-def-server-rules	10

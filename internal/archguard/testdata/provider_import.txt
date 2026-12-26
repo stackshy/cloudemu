@@ -206,7 +206,6 @@ server/gcp/loadbalancer/handler.go:import providers/gcp/resourceiam	debt	H1	DEF-
 server/gcp/loadbalancer/operations.go:import providers/gcp/loadbalancer	debt	H1	WS4-02c
 server/gcp/loadbalancer/resources.go:import providers/gcp/loadbalancer	debt	H1	WS4-02c
 server/gcp/privateca/handler.go:import providers/gcp/resourceiam	debt	H1	DEF-driver-gcp-mgmt
-server/gcp/pubsub/iam.go:import providers/gcp/resourceiam	debt	H1	DEF-driver-gcp-mgmt
 server/gcp/pubsub/wirestate.go:import providers/gcp/pubsub	debt	H1	WS4-02c
 server/gcp/resourcemanager/handler.go:import providers/gcp/resourceiam	debt	H1	DEF-driver-gcp-mgmt
 server/gcp/resourcemanager/handler.go:import providers/gcp/resourcemanager	debt	H1	DEF-driver-gcp-mgmt
