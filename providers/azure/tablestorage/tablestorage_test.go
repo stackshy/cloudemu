@@ -2,7 +2,6 @@ package tablestorage
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -138,9 +137,8 @@ func TestApplyBatchAtomicRollback(t *testing.T) {
 		t.Fatal("ApplyBatch with a conflicting insert succeeded, want an error")
 	}
 
-	var batchErr *driver.BatchError
-	if !errors.As(err, &batchErr) || batchErr.Index != 1 {
-		t.Fatalf("ApplyBatch error = %v, want BatchError at index 1", err)
+	if failed, ok := cerrors.DetailOf[driver.BatchFailure](err); !ok || failed.Index != 1 || !cerrors.IsAlreadyExists(err) {
+		t.Fatalf("ApplyBatch error = %v, want AlreadyExists at index 1", err)
 	}
 
 	// The first insert must have been rolled back.

@@ -85,21 +85,13 @@ const (
 	visibilityProperty = "properties.apiserverProfile.visibility"
 )
 
-// PropertyChangeError reports an attempt to change a property that ARM does not
-// let a PUT or PATCH change. The ARM handler answers it with 400
-// PropertyChangeNotAllowed, the code the ARO RP uses.
-type PropertyChangeError struct {
-	Property string
-}
+// ReasonPropertyChangeNotAllowed is an InvalidArgument for a change of a property
+// that ARM does not let a PUT or PATCH change.
+const ReasonPropertyChangeNotAllowed = "PropertyChangeNotAllowed"
 
-func (e *PropertyChangeError) Error() string {
-	return "Changing property '" + e.Property + "' is not allowed."
-}
-
-// Unwrap makes a PropertyChangeError an InvalidArgument for callers that check
-// cerrors codes.
-func (e *PropertyChangeError) Unwrap() error {
-	return cerrors.New(cerrors.InvalidArgument, e.Error())
+func propertyChange(property string) error {
+	return cerrors.NewReasonf(cerrors.InvalidArgument, ReasonPropertyChangeNotAllowed,
+		"Changing property '%s' is not allowed.", property)
 }
 
 // Mock is the ARO control-plane emulator.
@@ -192,7 +184,7 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input ClusterInput) (*Op
 	// Re-PUT semantics: what the request omits keeps its stored value.
 	if found {
 		if location != "" && !strings.EqualFold(location, existing.Location) {
-			return nil, &PropertyChangeError{Property: "location"}
+			return nil, propertyChange("location")
 		}
 
 		if err := immutableChange(&existing, input.Version, input.APIServerVisibility); err != nil {
@@ -238,11 +230,11 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input ClusterInput) (*Op
 // (ClusterVersion spec.desiredUpdate).
 func immutableChange(cluster *OpenShiftCluster, version, visibility string) error {
 	if version != "" && version != cluster.Version {
-		return &PropertyChangeError{Property: versionProperty}
+		return propertyChange(versionProperty)
 	}
 
 	if visibility != "" && visibility != cluster.APIServerVisibility {
-		return &PropertyChangeError{Property: visibilityProperty}
+		return propertyChange(visibilityProperty)
 	}
 
 	return nil
@@ -283,7 +275,7 @@ func (m *Mock) apiServerURL(key, name string) string {
 }
 
 // UpdateCluster applies a PATCH: tags are replaced when given. A different
-// version or API server visibility is a PropertyChangeError, as in the ARO RP
+// version or API server visibility is ReasonPropertyChangeNotAllowed, as in the ARO RP
 // update policy; the stored value is accepted. An unknown cluster is NotFound.
 func (m *Mock) UpdateCluster(_ context.Context, subscription, rg, name string, upd ClusterUpdate) (*OpenShiftCluster, error) {
 	m.mu.Lock()

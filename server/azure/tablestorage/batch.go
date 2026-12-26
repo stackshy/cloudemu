@@ -304,17 +304,11 @@ func writeBatchSuccess(w http.ResponseWriter, ops []driver.BatchOp, results []dr
 // writeBatchFailure emits a 202 batch response whose change set carries the
 // single failed op as a 4xx sub-response (atomic: nothing was applied).
 func writeBatchFailure(w http.ResponseWriter, err error) {
-	idx := 0
-
-	var be *driver.BatchError
-	if errors.As(err, &be) {
-		idx = be.Index
-	}
-
+	failed, _ := cerrors.DetailOf[driver.BatchFailure](err)
 	e := errorEntry(err)
 
 	cs := buildChangeset(func(cw *multipart.Writer) {
-		writeOpPart(cw, opErrorResponse(idx, e.Status, e.Code, cerrors.Message(err)))
+		writeOpPart(cw, opErrorResponse(failed.Index, e.Status, e.Code, cerrors.Message(err)))
 	})
 
 	writeBatchEnvelope(w, cs)

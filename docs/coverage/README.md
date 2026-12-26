@@ -26,7 +26,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `apprunner` | [AppRunner](./aws/apprunner.md) | - | - | - | 27 |
 | `appsync` | [AppSync](./aws/appsync.md) | - | - | - | 49 |
 | `aps` | [APS](./aws/aps.md) | - | - | - | 21 |
-| `aro` | - | [ARO](./azure/aro.md) | - | - | 11 |
+| `aro` | - | [ARO](./azure/aro.md) | - | - | 9 |
 | `athena` | [Athena](./aws/athena.md) | - | - | - | 38 |
 | `azureai` | - | [AI](./azure/ai.md) | - | - | 92 |
 | `azurefirewall` | - | [Firewall](./azure/firewall.md) | - | - | 12 |
@@ -48,7 +48,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `cloudasset` | - | - | [CloudAsset](./gcp/cloudasset.md) | - | 11 |
 | `cloudbilling` | - | - | [CloudBilling](./gcp/cloudbilling.md) | - | 14 |
 | `clouddeploy` | - | - | [CloudDeploy](./gcp/clouddeploy.md) | - | 11 |
-| `cloudformation` | [CloudFormation](./aws/cloudformation.md) | - | - | - | 26 |
+| `cloudformation` | [CloudFormation](./aws/cloudformation.md) | - | - | - | 27 |
 | `cloudfront` | [CloudFront](./aws/cloudfront.md) | - | - | - | 44 |
 | `cloudids` | - | - | [CloudIDS](./gcp/cloudids.md) | - | 6 |
 | `cloudrun` | - | - | [CloudRun](./gcp/cloudrun.md) | - | 25 |

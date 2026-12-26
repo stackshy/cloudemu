@@ -44,70 +44,70 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr CodedError{Code=AssociationNotFound}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "AssociationNotFound", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, driver.ELBReasonAssociationNotFound, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=CaCertificatesBundleNotFound}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "CaCertificatesBundleNotFound", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, driver.ELBReasonCaBundleNotFound, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=CapacityDecreaseRequestLimitExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "CapacityDecreaseRequestLimitExceeded", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, driver.ELBReasonCapacityDecreaseLimitExceeded, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=CapacityReservationPending}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "CapacityReservationPending", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.ELBReasonCapacityReservationPending, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=CapacityUnitsLimitExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "CapacityUnitsLimitExceeded", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, driver.ELBReasonCapacityUnitsLimitExceeded, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=DeleteAssociationSameAccount}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "DeleteAssociationSameAccount", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.ELBReasonDeleteAssociationSameAccount, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=DuplicateTrustStoreName}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "DuplicateTrustStoreName", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, driver.ELBReasonDuplicateTrustStoreName, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=InvalidCaCertificatesBundle}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "InvalidCaCertificatesBundle", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.ELBReasonInvalidCaBundle, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=InvalidConfigurationRequest}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "InvalidConfigurationRequest", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.ELBReasonInvalidConfigurationRequest, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=InvalidRevocationContent}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "InvalidRevocationContent", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.ELBReasonInvalidRevocationContent, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=InvalidTarget}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "InvalidTarget", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.ELBReasonInvalidTarget, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=LoadBalancerNotFound}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "LoadBalancerNotFound", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, driver.ELBReasonLoadBalancerNotFound, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=ResourceNotFound}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "ResourceNotFound", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, driver.ELBReasonResourceNotFound, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=RevocationContentNotFound}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "RevocationContentNotFound", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, driver.ELBReasonRevocationContentNotFound, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=RevocationIdNotFound}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "RevocationIdNotFound", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, driver.ELBReasonRevocationIDNotFound, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=SSLPolicyNotFound}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "SSLPolicyNotFound", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, driver.ELBReasonSSLPolicyNotFound, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=TooManyTargets}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "TooManyTargets", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, driver.ELBReasonTooManyTargets, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=TooManyTrustStoreRevocationEntries}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "TooManyTrustStoreRevocationEntries", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, driver.ELBReasonTooManyRevocationEntries, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=TooManyTrustStores}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "TooManyTrustStores", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, driver.ELBReasonTooManyTrustStores, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=TrustStoreInUse}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "TrustStoreInUse", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.ELBReasonTrustStoreInUse, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=TrustStoreNotFound}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "TrustStoreNotFound", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, driver.ELBReasonTrustStoreNotFound, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr CodedError{Code=TrustStoreNotReady}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.CodedError{Code: "TrustStoreNotReady", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.ELBReasonTrustStoreNotReady, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr FailedPrecondition \"IpAddressType\"", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.New(cerrors.FailedPrecondition, "IpAddressType"))

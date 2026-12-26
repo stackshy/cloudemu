@@ -4,8 +4,6 @@ import (
 	"context"
 	"regexp"
 	"strings"
-
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // AzureDefaultStorageAccount is the account that owns the default blob
@@ -24,20 +22,16 @@ type StorageAccountRef struct {
 	CreatedAt     string
 }
 
-// AccountExistsError reports that a storage account name is already owned.
-// It carries the owner's subscription and resource group so the ARM layer can
-// pick the real error code. It unwraps to a cerrors AlreadyExists error.
-type AccountExistsError struct {
-	Name          string
+// AzureReasonAccountExists is an AlreadyExists for a storage account name
+// another resource group or subscription owns.
+const AzureReasonAccountExists = "AccountExists"
+
+// AzureAccountOwner is the detail of an AzureReasonAccountExists error: the
+// resource group and subscription that own the name. Both are empty for the
+// reserved default account.
+type AzureAccountOwner struct {
 	Subscription  string
 	ResourceGroup string
-}
-
-func (e *AccountExistsError) Error() string { return e.Unwrap().Error() }
-
-// Unwrap returns the canonical AlreadyExists error.
-func (e *AccountExistsError) Unwrap() error {
-	return cerrors.Newf(cerrors.AlreadyExists, "storage account %q already exists", e.Name)
 }
 
 // ContainerEncryptionScope is the per-container encryption scope setting of
@@ -67,7 +61,7 @@ type AzureStorageAccountMover interface {
 type AzureStorageAccounts interface {
 	// CreateStorageAccount registers the account. It reports created=false and
 	// no error when the account already exists in the same resource group and a
-	// compatible subscription. Any other owner yields *AccountExistsError.
+	// compatible subscription. Any other owner yields AzureReasonAccountExists.
 	CreateStorageAccount(ctx context.Context, a StorageAccountRef) (created bool, err error)
 	GetStorageAccount(ctx context.Context, name string) (StorageAccountRef, error)
 	ListStorageAccounts(ctx context.Context) ([]StorageAccountRef, error)

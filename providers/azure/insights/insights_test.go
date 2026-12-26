@@ -33,8 +33,8 @@ func wantBadRequest(t *testing.T, err error, code, contains string) {
 		t.Fatalf("error %v is not InvalidArgument", err)
 	}
 
-	if got := ARMCode(err); got != code {
-		t.Fatalf("ARM code = %q, want %q (%v)", got, code, err)
+	if got := cerrors.ReasonOf(err); got != code {
+		t.Fatalf("reason = %q, want %q (%v)", got, code, err)
 	}
 
 	if !strings.Contains(err.Error(), contains) {
@@ -55,24 +55,24 @@ func TestValidationRejects(t *testing.T) {
 		code     string
 		contains string
 	}{
-		{"short name too long", res(TypeActionGroups, "ag", map[string]any{"groupShortName": "thirteenchars"}), CodeBadRequest, "too long"},
-		{"short name missing", res(TypeActionGroups, "ag", map[string]any{}), CodeBadRequest, "required"},
-		{"severity", res(TypeMetricAlerts, "ma", map[string]any{"severity": float64(5)}), CodeBadRequest, "Severity"},
-		{"frequency", res(TypeMetricAlerts, "ma", map[string]any{"evaluationFrequency": "PT2M"}), CodeBadRequest, "Evaluation frequency"},
-		{"window", res(TypeMetricAlerts, "ma", map[string]any{"windowSize": "PT2H"}), CodeBadRequest, "Window size"},
+		{"short name too long", res(TypeActionGroups, "ag", map[string]any{"groupShortName": "thirteenchars"}), ReasonInvalidProperty, "too long"},
+		{"short name missing", res(TypeActionGroups, "ag", map[string]any{}), ReasonInvalidProperty, "required"},
+		{"severity", res(TypeMetricAlerts, "ma", map[string]any{"severity": float64(5)}), ReasonInvalidProperty, "Severity"},
+		{"frequency", res(TypeMetricAlerts, "ma", map[string]any{"evaluationFrequency": "PT2M"}), ReasonInvalidProperty, "Evaluation frequency"},
+		{"window", res(TypeMetricAlerts, "ma", map[string]any{"windowSize": "PT2H"}), ReasonInvalidProperty, "Window size"},
 		{
 			"window shorter than frequency",
 			res(TypeMetricAlerts, "ma", map[string]any{"evaluationFrequency": "PT15M", "windowSize": "PT5M"}),
-			CodeBadRequest, "greater than or equal",
+			ReasonInvalidProperty, "greater than or equal",
 		},
-		{"no profiles", res(TypeAutoscaleSettings, "as", map[string]any{}), CodeBadRequest, "at least one profile"},
-		{"min above max", res(TypeAutoscaleSettings, "as", capacity("3", "2", "2")), CodeBadRequest, "capacity is not valid"},
-		{"default above max", res(TypeAutoscaleSettings, "as", capacity("1", "2", "5")), CodeBadRequest, "capacity is not valid"},
-		{"sqr no scopes", res(TypeScheduledQueryRules, "q", map[string]any{}), CodeBadRequest, "scope"},
+		{"no profiles", res(TypeAutoscaleSettings, "as", map[string]any{}), ReasonInvalidProperty, "at least one profile"},
+		{"min above max", res(TypeAutoscaleSettings, "as", capacity("3", "2", "2")), ReasonInvalidProperty, "capacity is not valid"},
+		{"default above max", res(TypeAutoscaleSettings, "as", capacity("1", "2", "5")), ReasonInvalidProperty, "capacity is not valid"},
+		{"sqr no scopes", res(TypeScheduledQueryRules, "q", map[string]any{}), ReasonInvalidProperty, "scope"},
 		{
 			"sqr no criteria",
 			res(TypeScheduledQueryRules, "q", map[string]any{"scopes": []any{ws}}),
-			CodeBadRequest, "criteria",
+			ReasonInvalidProperty, "criteria",
 		},
 		{
 			"dcr undeclared destination",
@@ -80,15 +80,15 @@ func TestValidationRejects(t *testing.T) {
 				"destinations": map[string]any{"logAnalytics": []any{map[string]any{"name": "la"}}},
 				"dataFlows":    []any{map[string]any{"streams": []any{"Microsoft-Syslog"}, "destinations": []any{"other"}}},
 			}),
-			CodeInvalidPayload, "'other'",
+			ReasonMalformedProperties, "'other'",
 		},
-		{"webtest no locations", res(TypeWebTests, "w", map[string]any{"SyntheticMonitorId": "w", "Name": "w", "Kind": "ping"}), CodeBadRequest, "location"},
+		{"webtest no locations", res(TypeWebTests, "w", map[string]any{"SyntheticMonitorId": "w", "Name": "w", "Kind": "ping"}), ReasonInvalidProperty, "location"},
 		{
 			"webtest frequency",
 			res(TypeWebTests, "w", map[string]any{
 				"SyntheticMonitorId": "w", "Name": "w", "Kind": "standard", "Locations": []any{map[string]any{"Id": "x"}}, "Frequency": float64(60),
 			}),
-			CodeBadRequest, "frequency",
+			ReasonInvalidProperty, "frequency",
 		},
 	}
 
@@ -210,7 +210,7 @@ func TestDiagnosticSettingRules(t *testing.T) {
 	}
 
 	_, _, err := m.PutDiagnosticSetting(ws, "bad", map[string]any{"workspaceId": ws, "logs": logs(map[string]any{"category": "Nope", "enabled": true})})
-	wantBadRequest(t, err, CodeBadRequest, "Category 'Nope'")
+	wantBadRequest(t, err, ReasonInvalidProperty, "Category 'Nope'")
 
 	ds, created, err := m.PutDiagnosticSetting(strings.TrimPrefix(ws, "/"), "ds1", map[string]any{
 		"workspaceId": ws, "logs": logs(map[string]any{"categoryGroup": "allLogs", "enabled": true}),
@@ -222,7 +222,7 @@ func TestDiagnosticSettingRules(t *testing.T) {
 	_, _, err = m.PutDiagnosticSetting(ws, "ds2", map[string]any{
 		"workspaceId": strings.ToUpper(ws), "logs": logs(map[string]any{"category": "Audit", "enabled": true}),
 	})
-	wantBadRequest(t, err, CodeBadRequest, "is already used in diagnostic setting 'ds1' for category 'Audit'")
+	wantBadRequest(t, err, ReasonInvalidProperty, "is already used in diagnostic setting 'ds1' for category 'Audit'")
 
 	// A different sink for the same category is fine.
 	if _, _, err := m.PutDiagnosticSetting(ws, "ds2", map[string]any{
@@ -239,7 +239,7 @@ func TestDiagnosticSettingRules(t *testing.T) {
 	}
 
 	_, _, err = m.PutDiagnosticSetting(ws, "ds6", map[string]any{"marketplacePartnerId": "p6"})
-	wantBadRequest(t, err, CodeBadRequest, "maximum")
+	wantBadRequest(t, err, ReasonInvalidProperty, "maximum")
 
 	// Updating an existing setting is not a sixth one.
 	if _, created, err := m.PutDiagnosticSetting(ws, "DS5", map[string]any{"marketplacePartnerId": "p5b"}); err != nil || created {

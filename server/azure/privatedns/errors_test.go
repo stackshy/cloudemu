@@ -43,7 +43,9 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeRecordErr", func(w http.ResponseWriter, r *http.Request, err error) { writeRecordErr(w, err) })
-	reason("writeRecordErr InvalidAddressError{}", func(w http.ResponseWriter, r *http.Request) { writeRecordErr(w, &driver.InvalidAddressError{}) })
+	reason("writeRecordErr InvalidAddressError{}", func(w http.ResponseWriter, r *http.Request) {
+		writeRecordErr(w, driver.InvalidAddress(driver.InvalidRecordValue{}))
+	})
 	pair("azurearm.WriteError 400 BadRequest", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, 400, "BadRequest", servetest.ErrorGoldenMessage)
 	})

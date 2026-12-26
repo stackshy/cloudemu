@@ -2,7 +2,6 @@ package elbv2
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"time"
 
@@ -90,11 +89,11 @@ func (m *Mock) capacityView(lb *driver.LBInfo, rec *capacityRec) *driver.Capacit
 }
 
 func lbNotFound(arn string) error {
-	return &driver.CodedError{Code: driver.ErrCodeLoadBalancerNotFound, Message: fmt.Sprintf("Load balancer '%s' not found", arn)}
+	return errors.NewReasonf(errors.NotFound, driver.ELBReasonLoadBalancerNotFound, "Load balancer '%s' not found", arn)
 }
 
 func invalidConfig(format string, args ...any) error {
-	return &driver.CodedError{Code: driver.ErrCodeInvalidConfigurationRequest, Message: fmt.Sprintf(format, args...)}
+	return errors.NewReasonf(errors.InvalidArgument, driver.ELBReasonInvalidConfigurationRequest, format, args...)
 }
 
 // DescribeCapacityReservation reports a load balancer's reserved capacity.
@@ -140,9 +139,8 @@ func (m *Mock) ModifyCapacityReservation(
 	}
 
 	if !m.capSettle.Settled(lbARN, now) {
-		return nil, &driver.CodedError{
-			Code: driver.ErrCodeCapacityReservationPending, Message: "There is a pending capacity reservation",
-		}
+		return nil, errors.NewReason(errors.FailedPrecondition, driver.ELBReasonCapacityReservationPending,
+			"There is a pending capacity reservation")
 	}
 
 	target := int32(0)
@@ -192,10 +190,8 @@ func checkCapacityUnits(lbType string, zones int, units int32, set bool) error {
 	case int64(units) < minUnits:
 		return invalidConfig("The total capacity reservation must be at least %d LCU", minUnits)
 	case maxUnits > 0 && int64(units) > maxUnits:
-		return &driver.CodedError{
-			Code:    driver.ErrCodeCapacityUnitsLimitExceeded,
-			Message: fmt.Sprintf("You cannot reserve more than %d capacity units for this load balancer", maxUnits),
-		}
+		return errors.NewReasonf(errors.ResourceExhausted, driver.ELBReasonCapacityUnitsLimitExceeded,
+			"You cannot reserve more than %d capacity units for this load balancer", maxUnits)
 	}
 
 	return nil
@@ -210,10 +206,8 @@ func useDecrease(rec *capacityRec, now time.Time) error {
 	}
 
 	if rec.DecreaseUsed >= dailyCapacityDecreases {
-		return &driver.CodedError{
-			Code:    driver.ErrCodeCapacityDecreaseLimitExceeded,
-			Message: "You have exceeded the daily capacity decrease limit for this reservation",
-		}
+		return errors.NewReason(errors.ResourceExhausted, driver.ELBReasonCapacityDecreaseLimitExceeded,
+			"You have exceeded the daily capacity decrease limit for this reservation")
 	}
 
 	rec.DecreaseUsed++

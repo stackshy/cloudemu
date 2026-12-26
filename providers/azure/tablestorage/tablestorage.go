@@ -467,7 +467,7 @@ func (m *Mock) ApplyBatch(_ context.Context, table string, ops []driver.BatchOp)
 		if opErr != nil {
 			td.entities = snapshot
 
-			return nil, &driver.BatchError{Index: i, Err: opErr}
+			return nil, errors.WithDetail(opErr, driver.BatchFailure{Index: i})
 		}
 
 		results[i] = driver.BatchResult{ETag: etag}

@@ -57,7 +57,7 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 		r.Context(), bucket, dstKey, srcs, contentType, metadata, attrs, parsePrecondition(r.URL.Query()),
 	)
 	if err != nil {
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 		return
 	}
 

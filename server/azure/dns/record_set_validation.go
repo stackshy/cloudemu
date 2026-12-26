@@ -1,7 +1,6 @@
 package dns
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -12,8 +11,7 @@ import (
 // writeAddressError writes the provider's bad A or AAAA value error as the
 // 400 BadRequest real Azure DNS returns. It reports whether err was one.
 func writeAddressError(w http.ResponseWriter, err error) bool {
-	var ae *dnsdriver.InvalidAddressError
-	if !errors.As(err, &ae) {
+	if cerrors.ReasonOf(err) != dnsdriver.ReasonInvalidAddress {
 		return false
 	}
 

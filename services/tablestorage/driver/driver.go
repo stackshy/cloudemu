@@ -127,27 +127,17 @@ type TableStorage interface {
 	QueryEntities(ctx context.Context, table string, opts QueryOptions) (QueryResult, error)
 
 	// ApplyBatch atomically applies an entity group transaction: either every
-	// op succeeds or none is applied. On failure it returns a BatchError naming
-	// the failed op's index.
+	// op succeeds or none is applied. On failure the error has a BatchFailure detail
+	// naming the failed op's index.
 	ApplyBatch(ctx context.Context, table string, ops []BatchOp) ([]BatchResult, error)
 }
 
-// BatchError reports which op in an entity group transaction failed. The Table
-// service echoes the zero-based index at the front of the error message and
-// rolls the whole change set back.
-type BatchError struct {
+// BatchFailure is the detail of the error ApplyBatch returns: the zero-based
+// index of the op that failed. The error itself is the op's own. The Table
+// service echoes the index at the front of the error message and rolls the
+// whole change set back.
+type BatchFailure struct {
 	Index int
-	Err   error
-}
-
-// Error implements error.
-func (e *BatchError) Error() string {
-	return e.Err.Error()
-}
-
-// Unwrap exposes the underlying cause so cerrors classification still works.
-func (e *BatchError) Unwrap() error {
-	return e.Err
 }
 
 // ProjectEntity applies an OData $select list to e: only the named

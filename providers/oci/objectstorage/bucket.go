@@ -224,7 +224,7 @@ func (m *Mock) CreateBucketWith(ctx context.Context, spec BucketSpec) (*Bucket, 
 	defer m.mu.Unlock()
 
 	if m.buckets.Has(spec.Name) {
-		return nil, serviceErrorf(CodeBucketAlreadyExists, cerrors.AlreadyExists, "bucket %q already exists", spec.Name)
+		return nil, cerrors.NewReasonf(cerrors.AlreadyExists, ReasonBucketExists, "bucket %q already exists", spec.Name)
 	}
 
 	bkt := &bucketData{
@@ -391,7 +391,7 @@ func (m *Mock) checkUpdateLocked(bkt *bucketData, upd *BucketUpdate) error {
 	}
 
 	if renamed(bkt.Name, upd) && m.buckets.Has(*upd.Name) {
-		return serviceErrorf(CodeBucketAlreadyExists, cerrors.AlreadyExists, "bucket %q already exists", *upd.Name)
+		return cerrors.NewReasonf(cerrors.AlreadyExists, ReasonBucketExists, "bucket %q already exists", *upd.Name)
 	}
 
 	return nil

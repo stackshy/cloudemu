@@ -50,77 +50,85 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeObjectLockErr", func(w http.ResponseWriter, r *http.Request, err error) { writeObjectLockErr(w, err) })
 	codes("writeRestoreErr", func(w http.ResponseWriter, r *http.Request, err error) { writeRestoreErr(w, err, "versionID") })
 	reason("writeCompleteMultipartErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) {
-		writeCompleteMultipartErr(w, &driver.InvalidObjectStateError{})
+		writeCompleteMultipartErr(w, driver.ErrInvalidObjectState.WithDetails(driver.ObjectStateDetail{}))
 	})
 	reason("writeCompleteMultipartErr TagError{Code=BadRequest}", func(w http.ResponseWriter, r *http.Request) {
-		writeCompleteMultipartErr(w, &driver.TagError{Code: "BadRequest", Message: servetest.ErrorGoldenMessage})
+		writeCompleteMultipartErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonTooManyTags, servetest.ErrorGoldenMessage))
 	})
 	reason("writeCompleteMultipartErr TagError{Code=InvalidTag}", func(w http.ResponseWriter, r *http.Request) {
-		writeCompleteMultipartErr(w, &driver.TagError{Code: "InvalidTag", Message: servetest.ErrorGoldenMessage})
+		writeCompleteMultipartErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonInvalidTag, servetest.ErrorGoldenMessage))
 	})
 	reason("writeCompleteMultipartErr driver.ErrInvalidObjectState", func(w http.ResponseWriter, r *http.Request) {
 		writeCompleteMultipartErr(w, driver.ErrInvalidObjectState)
 	})
-	reason("writeCopyErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) { writeCopyErr(w, &driver.InvalidObjectStateError{}) })
+	reason("writeCopyErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) {
+		writeCopyErr(w, driver.ErrInvalidObjectState.WithDetails(driver.ObjectStateDetail{}))
+	})
 	reason("writeCopyErr TagError{Code=BadRequest}", func(w http.ResponseWriter, r *http.Request) {
-		writeCopyErr(w, &driver.TagError{Code: "BadRequest", Message: servetest.ErrorGoldenMessage})
+		writeCopyErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonTooManyTags, servetest.ErrorGoldenMessage))
 	})
 	reason("writeCopyErr TagError{Code=InvalidTag}", func(w http.ResponseWriter, r *http.Request) {
-		writeCopyErr(w, &driver.TagError{Code: "InvalidTag", Message: servetest.ErrorGoldenMessage})
+		writeCopyErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonInvalidTag, servetest.ErrorGoldenMessage))
 	})
 	reason("writeCopyErr driver.ErrInvalidObjectState", func(w http.ResponseWriter, r *http.Request) { writeCopyErr(w, driver.ErrInvalidObjectState) })
 	reason("writeCopyErr NotFound \"bucket \"", func(w http.ResponseWriter, r *http.Request) {
 		writeCopyErr(w, cerrors.New(cerrors.NotFound, "bucket "))
 	})
 	reason("writeDeleteMarker DeleteMarkerError{}", func(w http.ResponseWriter, r *http.Request) {
-		writeDeleteMarker(w, &driver.DeleteMarkerError{}, "versionID")
+		writeDeleteMarker(w, driver.ErrDeleteMarker.WithDetails(driver.DeleteMarkerDetail{}), "versionID")
 	})
 	reason("writeDeleteMarker driver.ErrDeleteMarker", func(w http.ResponseWriter, r *http.Request) {
 		writeDeleteMarker(w, driver.ErrDeleteMarker, "versionID")
 	})
-	reason("writeErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) { writeErr(w, &driver.InvalidObjectStateError{}) })
+	reason("writeErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, driver.ErrInvalidObjectState.WithDetails(driver.ObjectStateDetail{}))
+	})
 	reason("writeErr TagError{Code=BadRequest}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.TagError{Code: "BadRequest", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonTooManyTags, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr TagError{Code=InvalidTag}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.TagError{Code: "InvalidTag", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonInvalidTag, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr driver.ErrInvalidObjectState", func(w http.ResponseWriter, r *http.Request) { writeErr(w, driver.ErrInvalidObjectState) })
 	reason("writeErr NotFound \"bucket \"", func(w http.ResponseWriter, r *http.Request) { writeErr(w, cerrors.New(cerrors.NotFound, "bucket ")) })
 	reason("writeInvalidObjectState InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) {
-		writeInvalidObjectState(w, &driver.InvalidObjectStateError{})
+		writeInvalidObjectState(w, driver.ErrInvalidObjectState.WithDetails(driver.ObjectStateDetail{}))
 	})
 	reason("writeInvalidObjectState driver.ErrInvalidObjectState", func(w http.ResponseWriter, r *http.Request) { writeInvalidObjectState(w, driver.ErrInvalidObjectState) })
-	reason("writeMultipartErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) { writeMultipartErr(w, &driver.InvalidObjectStateError{}) })
+	reason("writeMultipartErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) {
+		writeMultipartErr(w, driver.ErrInvalidObjectState.WithDetails(driver.ObjectStateDetail{}))
+	})
 	reason("writeMultipartErr TagError{Code=BadRequest}", func(w http.ResponseWriter, r *http.Request) {
-		writeMultipartErr(w, &driver.TagError{Code: "BadRequest", Message: servetest.ErrorGoldenMessage})
+		writeMultipartErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonTooManyTags, servetest.ErrorGoldenMessage))
 	})
 	reason("writeMultipartErr TagError{Code=InvalidTag}", func(w http.ResponseWriter, r *http.Request) {
-		writeMultipartErr(w, &driver.TagError{Code: "InvalidTag", Message: servetest.ErrorGoldenMessage})
+		writeMultipartErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonInvalidTag, servetest.ErrorGoldenMessage))
 	})
 	reason("writeMultipartErr driver.ErrInvalidObjectState", func(w http.ResponseWriter, r *http.Request) { writeMultipartErr(w, driver.ErrInvalidObjectState) })
-	reason("writeObjectLockErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) { writeObjectLockErr(w, &driver.InvalidObjectStateError{}) })
+	reason("writeObjectLockErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) {
+		writeObjectLockErr(w, driver.ErrInvalidObjectState.WithDetails(driver.ObjectStateDetail{}))
+	})
 	reason("writeObjectLockErr TagError{Code=BadRequest}", func(w http.ResponseWriter, r *http.Request) {
-		writeObjectLockErr(w, &driver.TagError{Code: "BadRequest", Message: servetest.ErrorGoldenMessage})
+		writeObjectLockErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonTooManyTags, servetest.ErrorGoldenMessage))
 	})
 	reason("writeObjectLockErr TagError{Code=InvalidTag}", func(w http.ResponseWriter, r *http.Request) {
-		writeObjectLockErr(w, &driver.TagError{Code: "InvalidTag", Message: servetest.ErrorGoldenMessage})
+		writeObjectLockErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonInvalidTag, servetest.ErrorGoldenMessage))
 	})
 	reason("writeObjectLockErr driver.ErrInvalidObjectState", func(w http.ResponseWriter, r *http.Request) { writeObjectLockErr(w, driver.ErrInvalidObjectState) })
 	reason("writeObjectLockErr NotFound \"bucket \"", func(w http.ResponseWriter, r *http.Request) {
 		writeObjectLockErr(w, cerrors.New(cerrors.NotFound, "bucket "))
 	})
 	reason("writeRestoreErr DeleteMarkerError{}", func(w http.ResponseWriter, r *http.Request) {
-		writeRestoreErr(w, &driver.DeleteMarkerError{}, "versionID")
+		writeRestoreErr(w, driver.ErrDeleteMarker.WithDetails(driver.DeleteMarkerDetail{}), "versionID")
 	})
 	reason("writeRestoreErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) {
-		writeRestoreErr(w, &driver.InvalidObjectStateError{}, "versionID")
+		writeRestoreErr(w, driver.ErrInvalidObjectState.WithDetails(driver.ObjectStateDetail{}), "versionID")
 	})
 	reason("writeRestoreErr TagError{Code=BadRequest}", func(w http.ResponseWriter, r *http.Request) {
-		writeRestoreErr(w, &driver.TagError{Code: "BadRequest", Message: servetest.ErrorGoldenMessage}, "versionID")
+		writeRestoreErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonTooManyTags, servetest.ErrorGoldenMessage), "versionID")
 	})
 	reason("writeRestoreErr TagError{Code=InvalidTag}", func(w http.ResponseWriter, r *http.Request) {
-		writeRestoreErr(w, &driver.TagError{Code: "InvalidTag", Message: servetest.ErrorGoldenMessage}, "versionID")
+		writeRestoreErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonInvalidTag, servetest.ErrorGoldenMessage), "versionID")
 	})
 	reason("writeRestoreErr driver.ErrDeleteMarker", func(w http.ResponseWriter, r *http.Request) { writeRestoreErr(w, driver.ErrDeleteMarker, "versionID") })
 	reason("writeRestoreErr driver.ErrInvalidObjectState", func(w http.ResponseWriter, r *http.Request) {

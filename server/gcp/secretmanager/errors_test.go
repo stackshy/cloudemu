@@ -45,10 +45,10 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writePreconditionErr", func(w http.ResponseWriter, r *http.Request, err error) { writePreconditionErr(w, err) })
 	codes("writeSecretErr", func(w http.ResponseWriter, r *http.Request, err error) { writeSecretErr(w, err) })
 	reason("writePreconditionErr GCPSecretPreconditionError{}", func(w http.ResponseWriter, r *http.Request) {
-		writePreconditionErr(w, &driver.GCPSecretPreconditionError{Message: servetest.ErrorGoldenMessage})
+		writePreconditionErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.GCPReasonEtagMismatch, servetest.ErrorGoldenMessage))
 	})
 	reason("writeSecretErr GCPSecretPreconditionError{}", func(w http.ResponseWriter, r *http.Request) {
-		writeSecretErr(w, &driver.GCPSecretPreconditionError{Message: servetest.ErrorGoldenMessage})
+		writeSecretErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.GCPReasonEtagMismatch, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 400 badRequest", func(w http.ResponseWriter, r *http.Request) {
 		gcprest.WriteError(w, 400, "badRequest", servetest.ErrorGoldenMessage)

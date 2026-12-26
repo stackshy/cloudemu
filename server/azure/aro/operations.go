@@ -1,11 +1,11 @@
 package aro
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -156,12 +156,7 @@ func (h *Handler) listCredentials(w http.ResponseWriter, r *http.Request, rp *az
 // writeErr renders a provider error: a change to an immutable property is 400
 // PropertyChangeNotAllowed (the ARO RP code); anything else maps as usual.
 func writeErr(w http.ResponseWriter, err error) {
-	var pc *aro.PropertyChangeError
-	if errors.As(err, &pc) {
-		azurearm.WriteError(w, http.StatusBadRequest, "PropertyChangeNotAllowed", pc.Error())
-
-		return
-	}
-
-	azurearm.WriteCErr(w, err)
+	azurearm.WriteCErrFrom(w, azurearm.Errors().With(wire.Table[azurearm.Entry]{Reasons: map[string]azurearm.Entry{
+		aro.ReasonPropertyChangeNotAllowed: {Status: http.StatusBadRequest, Code: "PropertyChangeNotAllowed"},
+	}}), err)
 }

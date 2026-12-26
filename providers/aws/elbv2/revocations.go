@@ -4,9 +4,9 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/pem"
-	"fmt"
 	"sort"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
@@ -34,10 +34,8 @@ func parseCRL(data []byte) (int64, error) {
 
 	crl, err := x509.ParseRevocationList(der)
 	if err != nil {
-		return 0, &driver.CodedError{
-			Code:    driver.ErrCodeInvalidRevocationContent,
-			Message: "The revocation file is not a valid certificate revocation list",
-		}
+		return 0, cerrors.NewReason(cerrors.InvalidArgument, driver.ELBReasonInvalidRevocationContent,
+			"The revocation file is not a valid certificate revocation list")
 	}
 
 	return int64(len(crl.RevokedCertificateEntries)), nil
@@ -77,10 +75,8 @@ func (m *Mock) AddTrustStoreRevocations(
 	for _, src := range srcs {
 		data, version, err := m.readS3(ctx, src)
 		if err != nil {
-			return nil, &driver.CodedError{
-				Code:    driver.ErrCodeRevocationContentNotFound,
-				Message: fmt.Sprintf("The revocation file s3://%s/%s does not exist", src.Bucket, src.Key),
-			}
+			return nil, cerrors.NewReasonf(cerrors.NotFound, driver.ELBReasonRevocationContentNotFound,
+				"The revocation file s3://%s/%s does not exist", src.Bucket, src.Key)
 		}
 
 		n, err := parseCRL(data)
@@ -118,17 +114,12 @@ func (m *Mock) AddTrustStoreRevocations(
 }
 
 func tooManyRevocations() error {
-	return &driver.CodedError{
-		Code:    driver.ErrCodeTooManyRevocationEntries,
-		Message: "The trust store has too many revocation lists or revocation entries",
-	}
+	return cerrors.NewReason(cerrors.ResourceExhausted, driver.ELBReasonTooManyRevocationEntries,
+		"The trust store has too many revocation lists or revocation entries")
 }
 
 func revocationNotFound(id int64) error {
-	return &driver.CodedError{
-		Code:    driver.ErrCodeRevocationIDNotFound,
-		Message: fmt.Sprintf("Revocation ID '%d' not found", id),
-	}
+	return cerrors.NewReasonf(cerrors.NotFound, driver.ELBReasonRevocationIDNotFound, "Revocation ID '%d' not found", id)
 }
 
 // RemoveTrustStoreRevocations removes revocation lists by id; if any id is

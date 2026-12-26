@@ -3,7 +3,6 @@ package clouddns
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"net"
 	"net/http"
 	"slices"
@@ -580,10 +579,8 @@ func (h *Handler) commitChange(r *http.Request, id string, req *changeJSON) (cha
 // a deletion that no longer matches is 412 conditionNotMet, a CNAME beside
 // another type is cnameResourceRecordSetConflict.
 func writeChangeErr(w http.ResponseWriter, err error) {
-	var cname *dnsdriver.CNAMEConflictError
-
 	switch {
-	case errors.As(err, &cname):
+	case cerrors.ReasonOf(err) == dnsdriver.ReasonCNAMEConflict:
 		gcprest.WriteError(w, http.StatusBadRequest, "cnameResourceRecordSetConflict", cerrors.Message(err))
 	case cerrors.IsFailedPrecondition(err):
 		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet", cerrors.Message(err))
@@ -617,11 +614,10 @@ func (h *Handler) checkRecordSets(w http.ResponseWriter, id string, req *changeJ
 			continue
 		}
 
-		var ae *dnsdriver.InvalidAddressError
-		if errors.As(err, &ae) {
+		if bad, ok := cerrors.DetailOf[dnsdriver.InvalidRecordValue](err); ok {
 			gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-				"Invalid value for 'entity.change.additions["+strconv.Itoa(i)+"].rrdata["+strconv.Itoa(ae.Index)+"]': '"+
-					ae.Value+"'")
+				"Invalid value for 'entity.change.additions["+strconv.Itoa(i)+"].rrdata["+strconv.Itoa(bad.Index)+"]': '"+
+					bad.Value+"'")
 
 			return false
 		}

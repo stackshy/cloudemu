@@ -38,7 +38,6 @@ server/azure/resourcegroups/move.go:checkMoveLocks	debt	D3	WS3-39
 server/azure/resourcegroups/move.go:var	debt	D3	WS3-39
 server/azure/servicebus/dataplane.go:readMessageBody	debt	D2	WS3-33
 server/gcp/compute/publicimages.go:servePublicImages	debt	F1	WS3-14
-server/gcp/gcs/handler.go:writePreconditionOrErr	debt	F1	WS3-14
 server/gcp/iam/resolve.go:Handler.resolveAccountProject	debt	D1	WS3-31
 server/gcp/iam/verbs.go:writeTokenDenied	debt	D1	WS3-31
 server/gcp/oauth/handler.go:Handler.jwtBearer	debt	D1	WS3-31

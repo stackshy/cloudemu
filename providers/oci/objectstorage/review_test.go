@@ -2,7 +2,6 @@ package objectstorage_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -13,17 +12,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
-
-func codeOf(t *testing.T, err error) string {
-	t.Helper()
-
-	var se *objectstorage.ServiceError
-
-	require.True(t, errors.As(err, &se), "want a ServiceError, got %v", err)
-	assert.NotEmpty(t, se.Error())
-
-	return se.Code
-}
 
 // A rename moves the bucket, its objects, versions and PARs, and with an engine
 // wired the bytes follow to the new name's references.
@@ -52,7 +40,7 @@ func TestRenameBucket(t *testing.T) {
 		taken := "taken"
 		_, err = m.UpdateBucket(ctx, "old", objectstorage.BucketUpdate{Name: &taken})
 		require.Error(t, err)
-		assert.Equal(t, objectstorage.CodeBucketAlreadyExists, codeOf(t, err))
+		assert.Equal(t, objectstorage.ReasonBucketExists, cerrors.ReasonOf(err))
 
 		bad := "bad name!"
 		_, err = m.UpdateBucket(ctx, "old", objectstorage.BucketUpdate{Name: &bad})
@@ -96,7 +84,7 @@ func TestBucketAndObjectPreconditions(t *testing.T) {
 
 	_, err := m.UpdateBucket(ctx, testBucket, objectstorage.BucketUpdate{IfMatch: "stale"})
 	require.Error(t, err)
-	assert.Equal(t, objectstorage.CodeIfMatchFailed, codeOf(t, err))
+	assert.Equal(t, objectstorage.ReasonETagMismatch, cerrors.ReasonOf(err))
 
 	_, err = m.UpdateBucket(ctx, testBucket, objectstorage.BucketUpdate{IfMatch: b.ETag})
 	require.NoError(t, err)
@@ -105,7 +93,7 @@ func TestBucketAndObjectPreconditions(t *testing.T) {
 
 	err = m.DeleteBucket(ctx, testBucket)
 	require.Error(t, err)
-	assert.Equal(t, objectstorage.CodeBucketNotEmpty, codeOf(t, err))
+	assert.Equal(t, objectstorage.ReasonBucketInUse, cerrors.ReasonOf(err))
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err), "the portable code still applies")
 
 	_, err = m.PutObjectWith(ctx, testBucket, "k", []byte("x"), objectstorage.PutOptions{IfNoneMatch: "some-etag"})
@@ -120,14 +108,14 @@ func TestBucketAndObjectPreconditions(t *testing.T) {
 
 	_, _, err = m.DeleteObjectIf(ctx, testBucket, "k", "", "stale")
 	require.Error(t, err)
-	assert.Equal(t, objectstorage.CodeIfMatchFailed, codeOf(t, err))
+	assert.Equal(t, objectstorage.ReasonETagMismatch, cerrors.ReasonOf(err))
 
 	_, _, err = m.DeleteObjectIf(ctx, testBucket, "k", "", head.ETag)
 	require.NoError(t, err)
 
 	err = m.DeleteBucketIf(ctx, testBucket, "stale")
 	require.Error(t, err)
-	assert.Equal(t, objectstorage.CodeIfMatchFailed, codeOf(t, err))
+	assert.Equal(t, objectstorage.ReasonETagMismatch, cerrors.ReasonOf(err))
 }
 
 func TestDeleteVersionIfMatch(t *testing.T) {
@@ -192,7 +180,7 @@ func TestCopyObjectWithProvider(t *testing.T) {
 	spec.DestinationIfNoneMatch = "*"
 	err = m.CopyObjectWith(ctx, spec)
 	require.Error(t, err)
-	assert.Equal(t, objectstorage.CodeIfNoneMatchFailed, codeOf(t, err))
+	assert.Equal(t, objectstorage.ReasonAlreadyPresent, cerrors.ReasonOf(err))
 }
 
 func TestLifecycleRuleValidation(t *testing.T) {

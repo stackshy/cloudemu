@@ -15,6 +15,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -424,12 +425,15 @@ func actionGroupID(rp *azurearm.ResourcePath) string {
 	return azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeActionGroup, rp.ResourceName)
 }
 
-// writeErr writes a store error, using the ARM code it carries when it has one.
-func writeErr(w http.ResponseWriter, err error) {
-	if code := insightsprov.ARMCode(err); code != "" {
-		azurearm.WriteError(w, http.StatusBadRequest, code, cerrors.Message(err))
-		return
-	}
+// errorTable holds the ARM codes Azure Monitor answers its validation errors with.
+func errorTable() wire.Table[azurearm.Entry] {
+	return azurearm.Errors().With(wire.Table[azurearm.Entry]{Reasons: map[string]azurearm.Entry{
+		insightsprov.ReasonInvalidProperty:     {Status: http.StatusBadRequest, Code: "BadRequest"},
+		insightsprov.ReasonMalformedProperties: {Status: http.StatusBadRequest, Code: "InvalidPayload"},
+	}})
+}
 
-	azurearm.WriteCErr(w, err)
+// writeErr writes a store error.
+func writeErr(w http.ResponseWriter, err error) {
+	azurearm.WriteCErrFrom(w, errorTable(), err)
 }

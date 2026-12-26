@@ -36,7 +36,6 @@ package storageaccount
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -953,16 +952,16 @@ func inScope(a *storagedriver.StorageAccountRef, rp *azurearm.ResourcePath) bool
 // owned by another resource group of the same subscription is
 // StorageAccountInAnotherResourceGroup.
 func writeCreateError(w http.ResponseWriter, err error, name, subscription string) {
-	var exists *storagedriver.AccountExistsError
-	if !errors.As(err, &exists) {
+	owner, taken := cerrors.DetailOf[storagedriver.AzureAccountOwner](err)
+	if !taken {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
 	// An owner with no resource group is the reserved default account, which
 	// no caller owns.
-	if exists.ResourceGroup == "" ||
-		(exists.Subscription != "" && subscription != "" && !strings.EqualFold(exists.Subscription, subscription)) {
+	if owner.ResourceGroup == "" ||
+		(owner.Subscription != "" && subscription != "" && !strings.EqualFold(owner.Subscription, subscription)) {
 		azurearm.WriteError(w, http.StatusConflict, "StorageAccountAlreadyTaken",
 			"The storage account named "+name+" is already taken.")
 

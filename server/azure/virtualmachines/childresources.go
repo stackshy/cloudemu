@@ -1,7 +1,6 @@
 package virtualmachines
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -85,8 +84,7 @@ func childID(subscription, resourceGroup, parentType, parentName string, segs ..
 // already attached to another VM is ARM's 400 NicInUse; anything else maps by
 // its canonical code.
 func writeVMPutErr(w http.ResponseWriter, subscription string, err error) {
-	var inUse *netdriver.AzureNICInUseError
-	if errors.As(err, &inUse) {
+	if inUse, ok := cerrors.DetailOf[netdriver.AzureNICHolder](err); ok {
 		nicID := azurearm.BuildResourceID(subscription, inUse.ResourceGroup, "Microsoft.Network", "networkInterfaces", inUse.Name)
 		azurearm.WriteError(w, http.StatusBadRequest, "NicInUse", "Network Interface "+nicID+
 			" is used by existing resource "+inUse.VMID+". In order to delete the network interface, it must be"+

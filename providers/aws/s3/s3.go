@@ -972,7 +972,7 @@ func (m *Mock) HeadObject(_ context.Context, bucket, key string) (*driver.Object
 }
 
 // missingObjectErr is the error for a GET/HEAD of a key with no current object.
-// When the key's newest version is a delete marker it is a DeleteMarkerError
+// When the key's newest version is a delete marker it is an ErrDeleteMarker
 // carrying the marker's id and timestamp (S3 answers 404 with
 // x-amz-delete-marker: true and the marker's x-amz-version-id); otherwise it is
 // a plain NotFound.
@@ -984,7 +984,7 @@ func missingObjectErr(bkt *bucketMeta, key string) error {
 func missingObjectErrLocked(bkt *bucketMeta, vs versionState, key string) error {
 	if chain := vs.versions[key]; len(chain) > 0 {
 		if latest := chain[len(chain)-1]; latest.deleteMarker {
-			return &driver.DeleteMarkerError{LastModified: latest.lastModified, VersionID: latest.versionID}
+			return driver.ErrDeleteMarker.WithDetails(driver.DeleteMarkerDetail{LastModified: latest.lastModified, VersionID: latest.versionID})
 		}
 	}
 
@@ -1763,7 +1763,7 @@ func (m *Mock) GetObjectVersion(ctx context.Context, bucket, key, versionID stri
 	}
 
 	if v.deleteMarker {
-		return nil, &driver.DeleteMarkerError{LastModified: v.lastModified, VersionID: v.versionID}
+		return nil, driver.ErrDeleteMarker.WithDetails(driver.DeleteMarkerDetail{LastModified: v.lastModified, VersionID: v.versionID})
 	}
 
 	now := m.opts.Clock.Now()
@@ -1797,7 +1797,7 @@ func (m *Mock) HeadObjectVersion(ctx context.Context, bucket, key, versionID str
 	}
 
 	if v.deleteMarker {
-		return nil, &driver.DeleteMarkerError{LastModified: v.lastModified, VersionID: v.versionID}
+		return nil, driver.ErrDeleteMarker.WithDetails(driver.DeleteMarkerDetail{LastModified: v.lastModified, VersionID: v.versionID})
 	}
 
 	info := infoFromVersion(key, v, m.opts.Clock.Now())

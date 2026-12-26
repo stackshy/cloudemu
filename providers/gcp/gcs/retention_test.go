@@ -2,11 +2,11 @@ package gcs
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,9 +24,10 @@ func newClockedMock(t *testing.T) (*Mock, *config.FakeClock) {
 }
 
 func isImmutable(err error) bool {
-	var immErr *driver.GCSImmutableError
+	reason := cerrors.ReasonOf(err)
 
-	return errors.As(err, &immErr)
+	return cerrors.IsPermissionDenied(err) &&
+		(reason == driver.GCSReasonRetentionPolicyNotMet || reason == driver.GCSReasonObjectUnderActiveHold)
 }
 
 func mustPut(t *testing.T, m *Mock, bucket, key string) {
@@ -53,7 +54,7 @@ func TestRetentionPolicyBlocksDeleteUntilElapsed(t *testing.T) {
 	// Delete before the period elapses is blocked.
 	err := m.DeleteObjectGCS(ctx, "bucket", "obj", nil, driver.GCSPrecondition{})
 	require.Error(t, err)
-	assert.True(t, isImmutable(err), "expected GCSImmutableError, got %v", err)
+	assert.True(t, isImmutable(err), "expected an immutable object, got %v", err)
 
 	// Halfway through: still blocked.
 	clk.Advance(30 * time.Minute)

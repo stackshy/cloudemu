@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcsxml"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -42,67 +43,79 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
-	codes("writePreconditionOrErr", func(w http.ResponseWriter, r *http.Request, err error) { writePreconditionOrErr(w, err) })
-	codes("writeXMLErr", func(w http.ResponseWriter, r *http.Request, err error) { writeXMLErr(w, err) })
+	codes("writePreconditionOrErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
+	codes("writeXMLErr", func(w http.ResponseWriter, r *http.Request, err error) { gcsxml.WriteCErr(w, err) })
 	reason("writeXMLErr NoSuchBucket", func(w http.ResponseWriter, r *http.Request) {
-		writeXMLErr(w, cerrors.NewReason(cerrors.NotFound, driver.GCSReasonNoSuchBucket, servetest.ErrorGoldenMessage))
+		gcsxml.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, driver.GCSReasonNoSuchBucket, servetest.ErrorGoldenMessage))
 	})
-	reason("writeErr GCSAPIError{Cause=InvalidArgument Status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.GCSAPIError{Cause: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Status: 400, Message: servetest.ErrorGoldenMessage})
+	reason("writeErr GCSReasonEncryptedWithCustomerKey", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.GCSReasonEncryptedWithCustomerKey, servetest.ErrorGoldenMessage))
+	})
+	reason("writeErr GCSReasonNotEncryptedWithCustomerKey", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.GCSReasonNotEncryptedWithCustomerKey, servetest.ErrorGoldenMessage))
+	})
+	reason("writeErr GCSReasonCustomerKeyIncorrect", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.GCSReasonCustomerKeyIncorrect, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr GCSAPIError{Cause=FailedPrecondition Reason=conditionNotMet Status=412}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.GCSAPIError{Cause: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Reason: "conditionNotMet", Status: 412, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr GCSAPIError{Cause=FailedPrecondition Reason=objectNotSoftDeleted Status=412}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.GCSAPIError{Cause: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Reason: "objectNotSoftDeleted", Status: 412, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonObjectNotSoftDeleted, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr GCSAPIError{Cause=FailedPrecondition Reason=softDeletePolicyNotSet Status=412}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.GCSAPIError{Cause: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Reason: "softDeletePolicyNotSet", Status: 412, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonSoftDeletePolicyNotSet, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr GCSAPIError{Cause=PermissionDenied Reason=forbidden Status=403}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.GCSAPIError{Cause: cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage), Reason: "forbidden", Status: 403, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.PermissionDenied, driver.GCSReasonForbidden, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr GCSAPIError{Reason=customerEncryptionAlgorithmIsInvalid Status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.GCSAPIError{Reason: "customerEncryptionAlgorithmIsInvalid", Status: 400, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.GCSReasonKeyAlgorithmInvalid, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr GCSAPIError{Reason=customerEncryptionKeyFormatIsInvalid Status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.GCSAPIError{Reason: "customerEncryptionKeyFormatIsInvalid", Status: 400, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.GCSReasonKeyFormatInvalid, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr GCSAPIError{Reason=customerEncryptionKeySha256IsInvalid Status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.GCSAPIError{Reason: "customerEncryptionKeySha256IsInvalid", Status: 400, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.GCSReasonKeySHA256Invalid, servetest.ErrorGoldenMessage))
 	})
-	reason("writePreconditionOrErr GCSAPIError{Cause=InvalidArgument Status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writePreconditionOrErr(w, &driver.GCSAPIError{Cause: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Status: 400, Message: servetest.ErrorGoldenMessage})
+	reason("writePreconditionOrErr GCSReasonEncryptedWithCustomerKey", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.GCSReasonEncryptedWithCustomerKey, servetest.ErrorGoldenMessage))
+	})
+	reason("writePreconditionOrErr GCSReasonNotEncryptedWithCustomerKey", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.GCSReasonNotEncryptedWithCustomerKey, servetest.ErrorGoldenMessage))
+	})
+	reason("writePreconditionOrErr GCSReasonCustomerKeyIncorrect", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.GCSReasonCustomerKeyIncorrect, servetest.ErrorGoldenMessage))
 	})
 	reason("writePreconditionOrErr GCSAPIError{Cause=FailedPrecondition Reason=conditionNotMet Status=412}", func(w http.ResponseWriter, r *http.Request) {
-		writePreconditionOrErr(w, &driver.GCSAPIError{Cause: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Reason: "conditionNotMet", Status: 412, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, servetest.ErrorGoldenMessage))
 	})
 	reason("writePreconditionOrErr GCSAPIError{Cause=FailedPrecondition Reason=objectNotSoftDeleted Status=412}", func(w http.ResponseWriter, r *http.Request) {
-		writePreconditionOrErr(w, &driver.GCSAPIError{Cause: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Reason: "objectNotSoftDeleted", Status: 412, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonObjectNotSoftDeleted, servetest.ErrorGoldenMessage))
 	})
 	reason("writePreconditionOrErr GCSAPIError{Cause=FailedPrecondition Reason=softDeletePolicyNotSet Status=412}", func(w http.ResponseWriter, r *http.Request) {
-		writePreconditionOrErr(w, &driver.GCSAPIError{Cause: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Reason: "softDeletePolicyNotSet", Status: 412, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonSoftDeletePolicyNotSet, servetest.ErrorGoldenMessage))
 	})
 	reason("writePreconditionOrErr GCSAPIError{Cause=PermissionDenied Reason=forbidden Status=403}", func(w http.ResponseWriter, r *http.Request) {
-		writePreconditionOrErr(w, &driver.GCSAPIError{Cause: cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage), Reason: "forbidden", Status: 403, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.PermissionDenied, driver.GCSReasonForbidden, servetest.ErrorGoldenMessage))
 	})
 	reason("writePreconditionOrErr GCSAPIError{Reason=customerEncryptionAlgorithmIsInvalid Status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writePreconditionOrErr(w, &driver.GCSAPIError{Reason: "customerEncryptionAlgorithmIsInvalid", Status: 400, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.GCSReasonKeyAlgorithmInvalid, servetest.ErrorGoldenMessage))
 	})
 	reason("writePreconditionOrErr GCSAPIError{Reason=customerEncryptionKeyFormatIsInvalid Status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writePreconditionOrErr(w, &driver.GCSAPIError{Reason: "customerEncryptionKeyFormatIsInvalid", Status: 400, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.GCSReasonKeyFormatInvalid, servetest.ErrorGoldenMessage))
 	})
 	reason("writePreconditionOrErr GCSAPIError{Reason=customerEncryptionKeySha256IsInvalid Status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writePreconditionOrErr(w, &driver.GCSAPIError{Reason: "customerEncryptionKeySha256IsInvalid", Status: 400, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.GCSReasonKeySHA256Invalid, servetest.ErrorGoldenMessage))
 	})
 	reason("writePreconditionOrErr GCSImmutableError{Reason=objectUnderActiveHold}", func(w http.ResponseWriter, r *http.Request) {
-		writePreconditionOrErr(w, &driver.GCSImmutableError{Reason: "objectUnderActiveHold", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.PermissionDenied, driver.GCSReasonObjectUnderActiveHold, servetest.ErrorGoldenMessage))
 	})
 	reason("writePreconditionOrErr GCSImmutableError{Reason=retentionPolicyNotMet}", func(w http.ResponseWriter, r *http.Request) {
-		writePreconditionOrErr(w, &driver.GCSImmutableError{Reason: "retentionPolicyNotMet", Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.PermissionDenied, driver.GCSReasonRetentionPolicyNotMet, servetest.ErrorGoldenMessage))
 	})
 	reason("writePreconditionOrErr GCSPreconditionError{}", func(w http.ResponseWriter, r *http.Request) {
-		writePreconditionOrErr(w, &driver.GCSPreconditionError{Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 invalid", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid", servetest.ErrorGoldenMessage)

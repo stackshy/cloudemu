@@ -2,7 +2,6 @@ package cloudwatchlogs
 
 import (
 	"context"
-	stderrors "errors"
 	"sync"
 	"testing"
 	"time"
@@ -161,9 +160,11 @@ func TestInsightsStartQueryValidation(t *testing.T) {
 	in.QueryString = "fields @message | pattern @message"
 	_, err = m.StartQuery(ctx, in)
 
-	var mq *driver.MalformedQueryError
-	require.True(t, stderrors.As(err, &mq), "got %v", err)
-	assert.Equal(t, len("fields @message | "), mq.Start)
+	assert.Equal(t, driver.ReasonMalformedQuery, errors.ReasonOf(err))
+
+	at, ok := errors.DetailOf[driver.QueryCompileError](err)
+	require.True(t, ok, "got %v", err)
+	assert.Equal(t, len("fields @message | "), at.Start)
 }
 
 func TestInsightsConcurrentQueryLimit(t *testing.T) {
