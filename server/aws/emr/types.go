@@ -171,6 +171,12 @@ type instanceGroupWire struct {
 	RequestedInstanceCount int32      `json:"RequestedInstanceCount"`
 	RunningInstanceCount   int32      `json:"RunningInstanceCount"`
 	Status                 statusWire `json:"Status"`
+
+	Configurations        []driver.Configuration `json:"Configurations"`
+	ConfigurationsVersion int64                  `json:"ConfigurationsVersion"`
+
+	LastSuccessfullyAppliedConfigurations        []driver.Configuration `json:"LastSuccessfullyAppliedConfigurations"`
+	LastSuccessfullyAppliedConfigurationsVersion int64                  `json:"LastSuccessfullyAppliedConfigurationsVersion"`
 }
 
 // instanceWire mirrors the members of the SDK Instance this handler populates.
@@ -308,8 +314,14 @@ type stepSummaryWire struct {
 	Status          stepStatusWire        `json:"Status"`
 }
 
-// toInstanceGroupWire renders an instance group as its ListInstanceGroups wire view.
+// toInstanceGroupWire renders an instance group as its ListInstanceGroups wire
+// view. A reconfiguration applies at once, so the last applied one is the current one.
 func toInstanceGroupWire(g *instanceGroup) instanceGroupWire {
+	configurations := g.Configurations
+	if configurations == nil {
+		configurations = []driver.Configuration{} // EMR sends an empty list, not null
+	}
+
 	return instanceGroupWire{
 		ID:                     g.ID,
 		Name:                   g.Name,
@@ -323,6 +335,10 @@ func toInstanceGroupWire(g *instanceGroup) instanceGroupWire {
 			State:    g.State,
 			Timeline: &timelineWire{CreationDateTime: epoch(g.Created), ReadyDateTime: epoch(g.Created)},
 		},
+		Configurations:                               configurations,
+		ConfigurationsVersion:                        g.ConfigurationsVersion,
+		LastSuccessfullyAppliedConfigurations:        configurations,
+		LastSuccessfullyAppliedConfigurationsVersion: g.ConfigurationsVersion,
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 
 	alloydb "google.golang.org/api/alloydb/v1"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -72,6 +73,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *alloy
 
 	if body.AutomatedBackupPolicy != nil {
 		cfg.AutomatedBackupEnabled = body.AutomatedBackupPolicy.Enabled
+		cfg.AutomatedBackupPolicy = toBackupPolicy(body.AutomatedBackupPolicy)
 	}
 
 	c, err := adb.CreateAlloyDBCluster(r.Context(), cfg)
@@ -173,10 +175,22 @@ func (h *Handler) patchCluster(w http.ResponseWriter, r *http.Request, p *alloyP
 		return
 	}
 
-	c, err := h.db.ModifyCluster(r.Context(), p.clusterID, rdsdriver.ModifyInstanceInput{
-		EngineVersion: body.DatabaseVersion,
-		Tags:          body.Labels,
-	})
+	mask := r.URL.Query().Get("updateMask")
+	input := rdsdriver.ModifyInstanceInput{Tags: maskedMap(mask, "labels", body.Labels)}
+
+	if _, ok := gcprest.MaskedField(mask, "databaseVersion"); ok {
+		input.EngineVersion = body.DatabaseVersion
+	}
+
+	if fields, ok := gcprest.MaskedField(mask, "automatedBackupPolicy"); ok {
+		input.AutomatedBackup = &rdsdriver.AlloyDBAutomatedBackupUpdate{
+			Enabled: body.AutomatedBackupPolicy != nil && body.AutomatedBackupPolicy.Enabled,
+			Policy:  toBackupPolicy(body.AutomatedBackupPolicy),
+			Fields:  fields,
+		}
+	}
+
+	c, err := h.db.ModifyCluster(r.Context(), p.clusterID, input)
 	if err != nil {
 		writeCErr(w, err)
 		return

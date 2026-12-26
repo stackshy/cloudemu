@@ -26,6 +26,7 @@ func copyStep(s *driver.Step) *driver.Step {
 func copyInstance(s *driver.Instance) *driver.Instance { v := *s; return &v }
 func copyGroup(s *driver.InstanceGroup) *driver.InstanceGroup {
 	v := *s
+	v.Configurations = copyConfigurations(s.Configurations)
 	v.Instances = slices.Clone(s.Instances)
 
 	for i, inst := range v.Instances {

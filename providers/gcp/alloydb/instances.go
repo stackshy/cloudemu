@@ -196,6 +196,10 @@ func (m *Mock) ModifyInstance(
 	}
 
 	extra := m.instanceExtra[key]
+	if input.DatabaseFlags != nil {
+		extra.DatabaseFlags = copyTags(input.DatabaseFlags)
+	}
+
 	extra.UpdatedAt = m.opts.Clock.Now().UTC()
 	m.instanceExtra[key] = extra
 

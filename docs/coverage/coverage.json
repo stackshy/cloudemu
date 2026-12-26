@@ -17808,6 +17808,10 @@
           },
           {
             "name": "RestartInstance"
+          },
+          {
+            "name": "UpdateAlloyDBBackup",
+            "doc": "UpdateAlloyDBBackup changes the texts and labels of a backup."
           }
         ]
       },

@@ -1172,6 +1172,8 @@ func (*Mock) RestoreInstanceFromSnapshot(
 }
 
 // CreateClusterSnapshot snapshots a Redshift cluster.
+//
+//nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateClusterSnapshot(
 	_ context.Context, cfg rdbdriver.ClusterSnapshotConfig,
 ) (*rdbdriver.ClusterSnapshot, error) {

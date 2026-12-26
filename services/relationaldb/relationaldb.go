@@ -294,6 +294,8 @@ func (db *DB) RestoreInstanceFromSnapshot(
 }
 
 // CreateClusterSnapshot snapshots a cluster.
+//
+//nolint:gocritic // cfg matches the driver interface signature.
 func (db *DB) CreateClusterSnapshot(
 	ctx context.Context, cfg driver.ClusterSnapshotConfig,
 ) (*driver.ClusterSnapshot, error) {
