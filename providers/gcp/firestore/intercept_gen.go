@@ -54,6 +54,9 @@ func (a *API) BatchPutItems(ctx context.Context, table string, items []map[strin
 }
 
 func (a *API) CreateFirestoreDatabase(ctx context.Context, db driver.FirestoreDatabase) (*driver.FirestoreDatabase, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFirestoreDatabase(ctx, db)
 	}
@@ -69,6 +72,9 @@ func (a *API) CreateFirestoreDatabase(ctx context.Context, db driver.FirestoreDa
 }
 
 func (a *API) CreateFirestoreIndex(ctx context.Context, index driver.FirestoreIndex) (*driver.FirestoreIndex, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFirestoreIndex(ctx, index)
 	}
@@ -110,6 +116,9 @@ func (a *API) CreateTable(ctx context.Context, cfg driver.TableConfig) error {
 }
 
 func (a *API) DeleteFirestoreDatabase(ctx context.Context, project string, database string, etag string) (*driver.FirestoreDatabase, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFirestoreDatabase(ctx, project, database, etag)
 	}
@@ -125,6 +134,9 @@ func (a *API) DeleteFirestoreDatabase(ctx context.Context, project string, datab
 }
 
 func (a *API) DeleteFirestoreIndex(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFirestoreIndex(ctx, name)
 	}
@@ -215,6 +227,9 @@ func (a *API) DescribeTable(ctx context.Context, name string) (*driver.TableConf
 }
 
 func (a *API) FinishFirestoreTransfer(ctx context.Context, t driver.FirestoreTransfer) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.FinishFirestoreTransfer(ctx, t)
 	}
@@ -228,6 +243,9 @@ func (a *API) FinishFirestoreTransfer(ctx context.Context, t driver.FirestoreTra
 }
 
 func (a *API) GetFirestoreDatabase(ctx context.Context, project string, database string) (*driver.FirestoreDatabase, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFirestoreDatabase(ctx, project, database)
 	}
@@ -240,6 +258,9 @@ func (a *API) GetFirestoreDatabase(ctx context.Context, project string, database
 }
 
 func (a *API) GetFirestoreField(ctx context.Context, ref driver.FirestoreFieldRef) (*driver.FirestoreField, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFirestoreField(ctx, ref)
 	}
@@ -250,6 +271,9 @@ func (a *API) GetFirestoreField(ctx context.Context, ref driver.FirestoreFieldRe
 }
 
 func (a *API) GetFirestoreIndex(ctx context.Context, name string) (*driver.FirestoreIndex, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFirestoreIndex(ctx, name)
 	}
@@ -288,6 +312,9 @@ func (a *API) GetStreamRecords(ctx context.Context, table string, limit int, tok
 }
 
 func (a *API) ListFirestoreDatabases(ctx context.Context, project string) ([]driver.FirestoreDatabase, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFirestoreDatabases(ctx, project)
 	}
@@ -300,6 +327,9 @@ func (a *API) ListFirestoreDatabases(ctx context.Context, project string) ([]dri
 }
 
 func (a *API) ListFirestoreFields(ctx context.Context, project string, database string, collectionGroup string) ([]driver.FirestoreField, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFirestoreFields(ctx, project, database, collectionGroup)
 	}
@@ -314,6 +344,9 @@ func (a *API) ListFirestoreFields(ctx context.Context, project string, database 
 }
 
 func (a *API) ListFirestoreIndexes(ctx context.Context, project string, database string, collectionGroup string) ([]driver.FirestoreIndex, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFirestoreIndexes(ctx, project, database, collectionGroup)
 	}
@@ -445,6 +478,9 @@ func (a *API) UntagResource(ctx context.Context, table string, tagKeys []string)
 }
 
 func (a *API) UpdateFirestoreDatabase(ctx context.Context, project string, database string, u driver.FirestoreDatabaseUpdate) (*driver.FirestoreDatabase, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFirestoreDatabase(ctx, project, database, u)
 	}
@@ -460,6 +496,9 @@ func (a *API) UpdateFirestoreDatabase(ctx context.Context, project string, datab
 }
 
 func (a *API) UpdateFirestoreField(ctx context.Context, ref driver.FirestoreFieldRef, u driver.FirestoreFieldUpdate) (*driver.FirestoreField, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFirestoreField(ctx, ref, u)
 	}

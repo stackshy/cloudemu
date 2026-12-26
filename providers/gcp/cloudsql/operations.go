@@ -108,10 +108,12 @@ func (m *Mock) deleteDatabaseOperation(ctx context.Context, instance, _ string) 
 	return m.instanceOperation(ctx, opDeleteDatabase, instance)
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) createUserOperation(ctx context.Context, cfg rdsdriver.UserConfig, _ *rdsdriver.User) (opdriver.Start, bool) {
 	return m.instanceOperation(ctx, opCreateUser, cfg.Instance)
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) updateUserOperation(ctx context.Context, cfg rdsdriver.UserConfig, _ *rdsdriver.User) (opdriver.Start, bool) {
 	return m.instanceOperation(ctx, opUpdateUser, cfg.Instance)
 }
