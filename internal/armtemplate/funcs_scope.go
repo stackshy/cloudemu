@@ -1,10 +1,11 @@
-package template
+package armtemplate
 
 import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/hex"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -58,7 +59,7 @@ func fnResourceGroup(c *Context, a []any) (any, error) {
 		keyType:       "Microsoft.Resources/resourceGroups",
 		"location":    c.env.Location,
 		"tags":        tags,
-		keyProperties: map[string]any{keyProvisioningState: "Succeeded"},
+		keyProperties: map[string]any{keyProvisioningState: stateSucceeded},
 	}, nil
 }
 
@@ -80,7 +81,7 @@ func subscriptionScopeGroup(c *Context, a []any) (any, error) {
 		keyID:         "/subscriptions/" + sub + "/resourceGroups/" + name,
 		keyName:       name,
 		keyType:       typeResourceGroups,
-		keyProperties: map[string]any{keyProvisioningState: "Succeeded"},
+		keyProperties: map[string]any{keyProvisioningState: stateSucceeded},
 	}, nil
 }
 
@@ -176,15 +177,7 @@ func resourceID(c *Context, name string, a []any, subscriptionScope bool) (any, 
 		args[i] = toStr(v)
 	}
 
-	typeAt := -1
-
-	for i, s := range args {
-		if strings.Contains(s, "/") {
-			typeAt = i
-			break
-		}
-	}
-
+	typeAt := slices.IndexFunc(args, func(s string) bool { return strings.Contains(s, "/") })
 	if typeAt < 0 {
 		return nil, fnError(name, "a resource type of the form 'Namespace/type' is required")
 	}

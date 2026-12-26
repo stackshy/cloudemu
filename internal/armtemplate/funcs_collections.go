@@ -1,4 +1,4 @@
-package template
+package armtemplate
 
 import "strings"
 

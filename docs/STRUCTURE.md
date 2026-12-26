@@ -183,6 +183,8 @@ are the only packages next to a `driver/`: `cache/cacheengine`, `compute/compute
 
 `services/cost` is such a utility too. Its `driver/` holds only the Azure Cost Management query, which `providers/azure/costmanagement` implements over the estimate.
 
+The template engines of the deployment services hold no state and wrap no driver: `services/cloudformation` and `internal/armtemplate`.
+
 A new service must have `driver/`. `services/operations` has only its `driver/`:
 providers start operations and handlers read them, so there is no portable API to wrap.
 

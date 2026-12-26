@@ -1,4 +1,4 @@
-package template
+package armtemplate
 
 func addMath(t map[string]fn) {
 	addArithmetic(t)

@@ -5,7 +5,7 @@
 // The package is pure: it never performs I/O. A caller supplies the deployment
 // scope (subscription, resource group, location) and, optionally, a
 // ReferenceReader that resolves reference() against deployed resources.
-package template
+package armtemplate
 
 import "strings"
 

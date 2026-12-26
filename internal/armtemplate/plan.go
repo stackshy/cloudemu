@@ -1,4 +1,4 @@
-package template
+package armtemplate
 
 import (
 	"strconv"
@@ -248,16 +248,22 @@ func (s *Session) identify(r *Resource, m map[string]any) error {
 
 	r.Type, r.Name = typ, name
 
-	if scopeErr := s.scope(r, m); scopeErr != nil {
-		return scopeErr
+	return s.place(r, m)
+}
+
+// place evaluates a resource's scope and builds its id there.
+func (s *Session) place(r *Resource, m map[string]any) error {
+	err := s.scope(r, m)
+	if err != nil {
+		return err
 	}
 
-	if r.ResourceGroup == "" && !subscriptionLevelType(typ) {
-		return invalid("The resource type " + quote(typ) + " cannot be deployed at subscription scope without a resource group. " +
+	if r.ResourceGroup == "" && !subscriptionLevelType(r.Type) {
+		return invalid("The resource type " + quote(r.Type) + " cannot be deployed at subscription scope without a resource group. " +
 			"Add a 'resourceGroup' property to the resource or deploy it with a nested deployment into a resource group.")
 	}
 
-	r.ID, err = buildID(r.Subscription, r.ResourceGroup, typ, name)
+	r.ID, err = buildID(r.Subscription, r.ResourceGroup, r.Type, r.Name)
 
 	return err
 }

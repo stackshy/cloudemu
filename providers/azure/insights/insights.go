@@ -305,3 +305,11 @@ func (m *Mock) PurgeResourceGroup(ctx context.Context, sub, rg string) error {
 
 	return nil
 }
+
+func badRequest(format string, args ...any) error {
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonInvalidDefinition, format, args...)
+}
+
+func invalidPayload(format string, args ...any) error {
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonInvalidDataFlow, format, args...)
+}

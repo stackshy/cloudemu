@@ -1,4 +1,4 @@
-package template
+package armtemplate
 
 func addLogic(t map[string]fn) {
 	t["if"] = fnIf

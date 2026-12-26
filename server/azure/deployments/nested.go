@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/azure/deployments/template"
+	template "github.com/stackshy/cloudemu/v2/internal/armtemplate"
 )
 
 // maxNestingDepth bounds how deep nested deployments are expanded.
