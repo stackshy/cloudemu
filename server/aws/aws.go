@@ -10,7 +10,6 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/features/quota"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
@@ -159,6 +158,7 @@ import (
 	savingsplansdriver "github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
+	servicequotasdriver "github.com/stackshy/cloudemu/v2/services/servicequotas/driver"
 	sesv2driver "github.com/stackshy/cloudemu/v2/services/sesv2/driver"
 	sfndriver "github.com/stackshy/cloudemu/v2/services/sfn/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -422,11 +422,10 @@ type Drivers struct {
 	// ResourceDiscovery are both set.
 	ResourceExplorer rxdriver.ResourceExplorer
 	// ServiceQuotas serves the AWS Service Quotas JSON 1.1 protocol (X-Amz-Target
-	// prefix "ServiceQuotasV20190624.") against a provider-agnostic quota registry
-	// (features/quota). It reports quota values and increase-request history only;
-	// it does not enforce quotas against live resource usage. Leave nil to omit the
-	// handler.
-	ServiceQuotas *quota.Registry
+	// prefix "ServiceQuotasV20190624."). It reports quota values and increase
+	// requests; it does not enforce quotas against live resource usage. Leave nil
+	// to omit the handler.
+	ServiceQuotas servicequotasdriver.ServiceQuotas
 	// CostExplorer is the inventory the Cost Explorer JSON 1.1 handler prices
 	// (X-Amz-Target prefix "AWSInsightsIndexService."). A *resourcediscovery.Engine
 	// satisfies it; leave nil to omit the handler. The handler has no cost model
@@ -572,7 +571,7 @@ func DriversFrom(p *awsprovider.Provider) Drivers {
 		ResourceDiscovery:   p.ResourceDiscovery,
 		ResourceExplorer:    p.ResourceExplorer,
 		CostExplorer:        p.ResourceDiscovery,
-		ServiceQuotas:       quota.NewAWSDefaults(p.Clock),
+		ServiceQuotas:       p.ServiceQuotas,
 		AccountID:           p.AccountID,
 		Region:              p.Region,
 		EnforceAuth:         p.EnforceAuth,
@@ -965,7 +964,7 @@ func handlers(d Drivers) ([]server.Handler, authzSets) {
 	// Service Quotas matches the X-Amz-Target prefix "ServiceQuotasV20190624.",
 	// disjoint from the other JSON 1.1 services, so registration order is free.
 	if d.ServiceQuotas != nil {
-		hs = append(hs, rpc(servicequotassrv.New(d.ServiceQuotas, d.AccountID, d.Region)))
+		hs = append(hs, rpc(servicequotassrv.New(d.ServiceQuotas)))
 	}
 
 	// EMR matches the X-Amz-Target prefix "ElasticMapReduce.", disjoint from the

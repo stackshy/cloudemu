@@ -1,11 +1,8 @@
 // Package servicequotas implements the AWS Service Quotas JSON 1.1 protocol as a
 // server.Handler. Point the real aws-sdk-go-v2/service/servicequotas client (or
 // the `aws service-quotas` CLI) at a Server registered with this handler and
-// quota queries run against a provider-agnostic quota registry (features/quota):
-// GetServiceQuota / ListServiceQuotas return applied quotas,
-// GetAWSDefaultServiceQuota returns the AWS default, and
-// RequestServiceQuotaIncrease / ListRequestedServiceQuotaChangeHistory model the
-// increase-request lifecycle.
+// quota queries run against the Service Quotas driver, whose provider
+// (providers/aws/servicequotas) holds the quotas and the increase requests.
 //
 // Service Quotas uses the AWS JSON 1.1 wire shape (POST + JSON body dispatched on
 // the X-Amz-Target header, prefix "ServiceQuotasV20190624."). This handler serves
@@ -19,32 +16,30 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/features/quota"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	"github.com/stackshy/cloudemu/v2/services/servicequotas/driver"
 )
 
 const targetPrefix = "ServiceQuotasV20190624."
 
-// Handler serves Service Quotas JSON-RPC requests backed by a quota registry.
+// Handler serves Service Quotas JSON-RPC requests over a driver.
 type Handler struct {
-	reg       *quota.Registry
-	accountID string
-	region    string
-	routes    map[string]http.HandlerFunc
+	sq     driver.ServiceQuotas
+	routes map[string]http.HandlerFunc
 }
 
-// New returns a Service Quotas handler backed by reg. accountID and region shape
-// the QuotaArns returned to clients.
-func New(reg *quota.Registry, accountID, region string) *Handler {
-	h := &Handler{reg: reg, accountID: accountID, region: region}
+// New returns a Service Quotas handler over sq.
+func New(sq driver.ServiceQuotas) *Handler {
+	h := &Handler{sq: sq}
 	h.routes = map[string]http.HandlerFunc{
 		"GetServiceQuota":                        h.getServiceQuota,
 		"GetAWSDefaultServiceQuota":              h.getDefaultServiceQuota,
 		"ListServiceQuotas":                      h.listServiceQuotas,
 		"ListAWSDefaultServiceQuotas":            h.listDefaultServiceQuotas,
 		"RequestServiceQuotaIncrease":            h.requestIncrease,
+		"GetRequestedServiceQuotaChange":         h.getRequestedChange,
 		"ListRequestedServiceQuotaChangeHistory": h.listHistory,
 	}
 
@@ -101,7 +96,7 @@ func dispatch[Req any](
 	wire.WriteJSON(w, out)
 }
 
-// writeErr maps a registry/validation error to the closest Service Quotas JSON
+// writeErr maps a driver error to the closest Service Quotas JSON
 // error type.
 func writeErr(w http.ResponseWriter, err error) {
 	msg := cerrors.Message(err)
