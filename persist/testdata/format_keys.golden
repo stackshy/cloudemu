@@ -10958,6 +10958,7 @@ formatVersion: 6
 /providers/gcp/services/networkconnectivity/spokes/*/State string
 /providers/gcp/services/networkconnectivity/spokes/*/UniqueID string
 /providers/gcp/services/networkconnectivity/spokes/*/UpdateTime string
+/providers/gcp/services/operations object
 /providers/gcp/services/privateca object
 /providers/gcp/services/privateca/authorities object
 /providers/gcp/services/privateca/authorities/* object

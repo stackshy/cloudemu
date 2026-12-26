@@ -131,8 +131,10 @@ type Handler struct {
 // Managed Kafka path and answers operation polls itself.
 func New(db mkdriver.ManagedKafka) *Handler {
 	reg := lro.NewRegistry()
+	poller := lro.New(nil, nil)
+	poller.SetOperationRegistry(reg)
 
-	return &Handler{db: db, ops: reg, poller: lro.New(reg)}
+	return &Handler{db: db, ops: reg, poller: poller}
 }
 
 // SetOperationRegistry wires the shared LRO poller so created operations are
