@@ -1,0 +1,578 @@
+PUT /resourceGroups/rg
+  201
+PUT Microsoft.Compute/disks/d
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Compute/disks/d
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+PATCH Microsoft.Compute/disks/d
+  501
+POST Microsoft.Compute/disks/d/beginGetAccess
+  200
+POST Microsoft.Compute/disks/d/endGetAccess
+  200
+PUT Microsoft.Compute/snapshots/s
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Compute/snapshots/s
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+PATCH Microsoft.Compute/snapshots/s
+  200
+PUT Microsoft.Compute/images/i
+  200
+PUT Microsoft.Compute/virtualMachines/vm
+  400
+PUT Microsoft.Compute/virtualMachines/vm
+  400
+PATCH Microsoft.Compute/virtualMachines/vm
+  404
+POST Microsoft.Compute/virtualMachines/vm/powerOff
+  404
+POST Microsoft.Compute/virtualMachines/vm/start
+  404
+POST Microsoft.Compute/virtualMachines/vm/restart
+  404
+POST Microsoft.Compute/virtualMachines/vm/reapply
+  404
+POST Microsoft.Compute/virtualMachines/vm/redeploy
+  404
+POST Microsoft.Compute/virtualMachines/vm/assessPatches
+  404
+POST Microsoft.Compute/virtualMachines/vm/deallocate
+  404
+POST Microsoft.Compute/virtualMachines/vm/start
+  404
+POST Microsoft.Compute/virtualMachines/vm/simulateEviction
+  404
+POST Microsoft.Compute/virtualMachines/vm/generalize
+  404
+POST Microsoft.Compute/virtualMachines/vm/runCommand
+  404
+DELETE Microsoft.Compute/virtualMachines/vm
+  404
+PUT Microsoft.Compute/virtualMachineScaleSets/ss
+  200
+PUT Microsoft.Compute/virtualMachineScaleSets/ss
+  200
+POST Microsoft.Compute/virtualMachineScaleSets/ss/powerOff
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+POST Microsoft.Compute/virtualMachineScaleSets/ss/start
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+POST Microsoft.Compute/virtualMachineScaleSets/ss/restart
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+POST Microsoft.Compute/virtualMachineScaleSets/ss/deallocate
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+POST Microsoft.Compute/virtualMachineScaleSets/ss/virtualMachines/0/start
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Compute/virtualMachineScaleSets/ss/virtualMachines/0
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Compute/virtualMachineScaleSets/ss
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Compute/galleries/g
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+PUT Microsoft.Compute/galleries/g
+  200
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+PUT Microsoft.Compute/galleries/g/images/def
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+PUT Microsoft.Compute/galleries/g/images/def/versions/1.0.0
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+DELETE Microsoft.Compute/galleries/g/images/def/versions/1.0.0
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Compute/galleries/g/images/def
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Compute/galleries/g
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Compute/hostGroups/hg
+  201
+PUT Microsoft.Compute/hostGroups/hg/hosts/h
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+POST Microsoft.Compute/hostGroups/hg/hosts/h/restart
+  200
+POST Microsoft.Compute/hostGroups/hg/hosts/h/redeploy
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Compute/hostGroups/hg/hosts/h
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Compute/capacityReservationGroups/cg
+  201
+PUT Microsoft.Compute/capacityReservationGroups/cg/capacityReservations/cr
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+DELETE Microsoft.Compute/capacityReservationGroups/cg/capacityReservations/cr
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Compute/images/i
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Compute/snapshots/s
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Compute/disks/d
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Compute/disks/d
+  404
+PUT Microsoft.Network/virtualNetworks/v
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/virtualNetworks/v
+  200
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PATCH Microsoft.Network/virtualNetworks/v
+  200
+PUT Microsoft.Network/virtualNetworks/inline
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/virtualNetworks/v/subnets/s
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/virtualNetworks/v/subnets/s
+  200
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/virtualNetworks/v/subnets/GatewaySubnet
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/virtualNetworks/v/virtualNetworkPeerings/p
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/virtualNetworks/v/virtualNetworkPeerings/p
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/networkSecurityGroups/nsg
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/networkSecurityGroups/nsg
+  200
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PATCH Microsoft.Network/networkSecurityGroups/nsg
+  200
+PUT Microsoft.Network/networkSecurityGroups/nsg/securityRules/r
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/networkSecurityGroups/nsg/securityRules/r
+  200
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/networkSecurityGroups/nsg/securityRules/r
+  200
+PUT Microsoft.Network/routeTables/rt
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/routeTables/rt
+  200
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/routeTables/rt/routes/r
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/routeTables/rt/routes/r
+  200
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/routeTables/rt/routes/r
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/publicIPAddresses/ip
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/publicIPAddresses/ip
+  200
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PATCH Microsoft.Network/publicIPAddresses/ip
+  200
+PUT Microsoft.Network/publicIPPrefixes/pre
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/natGateways/nat
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/natGateways/nat
+  200
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/networkInterfaces/nic
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/networkInterfaces/nic
+  200
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PATCH Microsoft.Network/networkInterfaces/nic
+  200
+PUT Microsoft.Network/virtualNetworkGateways/gw
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PATCH Microsoft.Network/virtualNetworkGateways/gw
+  200
+PUT Microsoft.Network/localNetworkGateways/lg
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PATCH Microsoft.Network/localNetworkGateways/lg
+  200
+PUT Microsoft.Network/connections/co
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PATCH Microsoft.Network/connections/co
+  200
+PUT Microsoft.Network/applicationSecurityGroups/asg
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/loadBalancers/lb
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/loadBalancers/lb
+  200
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/loadBalancers/lb/backendAddressPools/be
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/loadBalancers/lb/inboundNatRules/n
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/privateLinkServices/pls
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/privateEndpoints/pe
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/privateEndpoints/pe/privateDnsZoneGroups/z
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/privateEndpoints/pe/privateDnsZoneGroups/z
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/networkWatchers/nw
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/ddosProtectionPlans/dd
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/ddosProtectionPlans/dd
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/privateEndpoints/pe
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/privateLinkServices/pls
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/loadBalancers/lb/inboundNatRules/n
+  200
+DELETE Microsoft.Network/loadBalancers/lb/backendAddressPools/be
+  200
+DELETE Microsoft.Network/loadBalancers/lb
+  200
+DELETE Microsoft.Network/applicationSecurityGroups/asg
+  200
+DELETE Microsoft.Network/connections/co
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/localNetworkGateways/lg
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/virtualNetworkGateways/gw
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/networkInterfaces/nic
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/natGateways/nat
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/publicIPPrefixes/pre
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/publicIPAddresses/ip
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/routeTables/rt
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/networkSecurityGroups/nsg
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/virtualNetworks/v/subnets/s
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/virtualNetworks/v
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.Network/virtualNetworks/v
+  204
+PUT Microsoft.ContainerService/managedClusters/aks
+  201
+POST Microsoft.ContainerService/managedClusters/aks/stop
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.ContainerService/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+POST Microsoft.ContainerService/managedClusters/aks/start
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.ContainerService/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.ContainerService/managedClusters/aks
+  204
+PUT Microsoft.App/managedEnvironments/env
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.App/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.App/managedEnvironments/env
+  200
+PUT Microsoft.App/containerApps/app
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.App/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.App/jobs/job
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.App/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.App/containerApps/app
+  200
+PUT Microsoft.DocumentDB/cassandraClusters/cas
+  200
+POST Microsoft.DocumentDB/cassandraClusters/cas/deallocate
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DocumentDB/locations/global/operationStatuses/{id}
+  Retry-After: 0
+POST Microsoft.DocumentDB/cassandraClusters/cas/start
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DocumentDB/locations/global/operationStatuses/{id}
+  Retry-After: 0
+POST Microsoft.DocumentDB/cassandraClusters/cas/invokeCommand
+  202
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DocumentDB/locations/global/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.DocumentDB/cassandraClusters/cas
+  204
+PUT Microsoft.DBforPostgreSQL/serverGroupsv2/citus
+  201
+POST Microsoft.DBforPostgreSQL/serverGroupsv2/citus/restart
+  202
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/global/operationStatuses/{id}
+  Retry-After: 0
+POST Microsoft.DBforPostgreSQL/serverGroupsv2/citus/stop
+  202
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/global/operationStatuses/{id}
+  Retry-After: 0
+POST Microsoft.DBforPostgreSQL/serverGroupsv2/citus/start
+  202
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/global/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.DBforPostgreSQL/serverGroupsv2/citus
+  204
+PUT Microsoft.DBforPostgreSQL/flexibleServers/pg
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
+  Retry-After: 0
+PUT Microsoft.DBforPostgreSQL/flexibleServers/pg
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
+  Retry-After: 0
+PATCH Microsoft.DBforPostgreSQL/flexibleServers/pg
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
+  Retry-After: 0
+POST Microsoft.DBforPostgreSQL/flexibleServers/pg/restart
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
+  Retry-After: 0
+PUT Microsoft.DBforPostgreSQL/flexibleServers/pg/databases/db
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
+  Retry-After: 0
+DELETE Microsoft.DBforPostgreSQL/flexibleServers/pg/databases/db
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
+  Retry-After: 0
+PUT Microsoft.DBforPostgreSQL/flexibleServers/pg/firewallRules/fw
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
+  Retry-After: 0
+DELETE Microsoft.DBforPostgreSQL/flexibleServers/pg/firewallRules/fw
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
+  Retry-After: 0
+PUT Microsoft.DBforPostgreSQL/flexibleServers/pg/configurations/max_connections
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
+  Retry-After: 0
+POST Microsoft.DBforPostgreSQL/flexibleServers/pg/stop
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
+  Retry-After: 0
+POST Microsoft.DBforPostgreSQL/flexibleServers/pg/start
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
+  Retry-After: 0
+DELETE Microsoft.DBforPostgreSQL/flexibleServers/pg
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
+  Retry-After: 0
+PUT Microsoft.ServiceBus/namespaces/sb-golden
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.ServiceBus/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.ServiceBus/namespaces/sb-golden
+  200
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.ServiceBus/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+DELETE Microsoft.ServiceBus/namespaces/sb-golden
+  200
+PUT Microsoft.KeyVault/vaults/golden-kv
+  201
+DELETE Microsoft.KeyVault/vaults/golden-kv
+  200
+POST /providers/Microsoft.KeyVault/locations/westus2/deletedVaults/golden-kv/purge
+  202
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.KeyVault/locations/westus2/operationResults/{id}
+  Retry-After: 0
+PUT /resourceGroups/rg/providers/Microsoft.Resources/deployments/dep
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg/providers/Microsoft.Resources/deployments/dep/operationStatuses/{id}
+  Retry-After: 0
+POST /resourceGroups/rg/providers/Microsoft.Resources/deployments/dep/whatIf
+  202
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg/providers/Microsoft.Resources/deployments/dep/whatIfOperationResults/{id}
+  Retry-After: 0
+DELETE /resourceGroups/rg/providers/Microsoft.Resources/deployments/dep
+  202
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg/providers/Microsoft.Resources/deployments/dep/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Compute/disks/moved
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
+PUT /resourceGroups/rg2
+  201
+POST /resourceGroups/rg/moveResources
+  409
+DELETE /resourceGroups/rg2
+  202
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/operationresults/rg2
+  Retry-After: 0
+DELETE /resourceGroups/rg
+  202
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/operationresults/rg
+  Retry-After: 0
