@@ -25,10 +25,13 @@ import (
 	r53types "github.com/aws/aws-sdk-go-v2/service/route53/types"
 	"github.com/aws/aws-sdk-go-v2/service/savingsplans"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	databricks "github.com/databricks/databricks-sdk-go"
+	"github.com/databricks/databricks-sdk-go/service/compute"
+	"github.com/databricks/databricks-sdk-go/service/jobs"
 	"github.com/oracle/oci-go-sdk/v65/common"
 	"github.com/oracle/oci-go-sdk/v65/core"
 	"github.com/oracle/oci-go-sdk/v65/identity"
-	compute "google.golang.org/api/compute/v1"
+	gcpcompute "google.golang.org/api/compute/v1"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
@@ -54,6 +57,10 @@ func TestServeScope(t *testing.T) {
 		{Name: "azure/scope/rg-move-with-extensions", Run: azureMoveWithExtensions},
 		{Name: "azure/scope/delete-removes-extensions", Run: azureDeleteRemovesExtensions},
 		{Name: "azure/scope/tags-api-patch", Run: azureTagsAPIPatch},
+		{
+			Name: "azure/databricks/workspace-compute-isolation", Run: dbxWorkspaceComputeIsolation,
+			Gap: &servetest.Gap{Issues: []string{"A5"}, Symptom: "cluster visible"},
+		},
 	})
 }
 
@@ -420,7 +427,7 @@ func gcpProjectScope(t *testing.T, inst *servetest.Instance) error {
 		}
 	}
 
-	svc, err := compute.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/compute/v1/", nil, "")...)
+	svc, err := gcpcompute.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/compute/v1/", nil, "")...)
 	if err != nil {
 		return err
 	}
@@ -454,8 +461,8 @@ func gcpProjectScope(t *testing.T, inst *servetest.Instance) error {
 
 // gcpInsertNetwork creates a custom-mode network and waits for its global
 // operation.
-func gcpInsertNetwork(ctx context.Context, svc *compute.Service, project, name string) error {
-	op, err := svc.Networks.Insert(project, &compute.Network{Name: name, AutoCreateSubnetworks: false,
+func gcpInsertNetwork(ctx context.Context, svc *gcpcompute.Service, project, name string) error {
+	op, err := svc.Networks.Insert(project, &gcpcompute.Network{Name: name, AutoCreateSubnetworks: false,
 		ForceSendFields: []string{"AutoCreateSubnetworks"}}).Context(ctx).Do()
 	if err != nil {
 		return fmt.Errorf("insert network %s in %s: %w", name, project, err)
@@ -869,4 +876,111 @@ func azureTagsAPIPatch(t *testing.T, inst *servetest.Instance) error {
 	}
 
 	return nil
+}
+
+// dbxWorkspaceComputeIsolation is G25b: a cluster, an instance pool and a job
+// made in one Databricks workspace are not listed or read in another, and a
+// workspace host nobody has is 404. It stops at the first leak.
+func dbxWorkspaceComputeIsolation(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	var ws [2]*databricks.WorkspaceClient
+
+	for i, name := range []string{"g25b-one", "g25b-two"} {
+		host, err := dbxWorkspaceHost(ctx, inst, name)
+		if err != nil {
+			return err
+		}
+
+		if ws[i], err = databricksClient(inst, host); err != nil {
+			return err
+		}
+	}
+
+	for _, check := range []func(ctx context.Context, one, two *databricks.WorkspaceClient) error{
+		dbxClusterIsolation, dbxPoolIsolation, dbxJobIsolation,
+	} {
+		if err := check(ctx, ws[0], ws[1]); err != nil {
+			return err
+		}
+	}
+
+	nobody, err := databricksClient(inst, "adb-1.1.azuredatabricks.net")
+	if err != nil {
+		return err
+	}
+
+	_, err = nobody.Clusters.ListAll(ctx, compute.ListClustersRequest{})
+
+	return wantAPIError("list clusters of an unknown workspace", err, http.StatusNotFound, "RESOURCE_DOES_NOT_EXIST")
+}
+
+func dbxClusterIsolation(ctx context.Context, one, two *databricks.WorkspaceClient) error {
+	made, err := one.Clusters.Create(ctx, compute.CreateCluster{
+		ClusterName: "g25b", SparkVersion: "15.4.x-scala2.12", NodeTypeId: "Standard_DS3_v2", NumWorkers: 1,
+	})
+	if err != nil {
+		return fmt.Errorf("create a cluster: %w", err)
+	}
+
+	if _, err := one.Clusters.GetByClusterId(ctx, made.ClusterId); err != nil {
+		return fmt.Errorf("read the cluster in its workspace: %w", err)
+	}
+
+	list, err := two.Clusters.ListAll(ctx, compute.ListClustersRequest{})
+
+	return dbxHidden("cluster", len(list), err, func() error {
+		_, err := two.Clusters.GetByClusterId(ctx, made.ClusterId)
+		return err
+	})
+}
+
+func dbxPoolIsolation(ctx context.Context, one, two *databricks.WorkspaceClient) error {
+	made, err := one.InstancePools.Create(ctx, compute.CreateInstancePool{InstancePoolName: "g25b", NodeTypeId: "Standard_DS3_v2"})
+	if err != nil {
+		return fmt.Errorf("create an instance pool: %w", err)
+	}
+
+	if _, err := one.InstancePools.GetByInstancePoolId(ctx, made.InstancePoolId); err != nil {
+		return fmt.Errorf("read the instance pool in its workspace: %w", err)
+	}
+
+	list, err := two.InstancePools.ListAll(ctx)
+
+	return dbxHidden("instance pool", len(list), err, func() error {
+		_, err := two.InstancePools.GetByInstancePoolId(ctx, made.InstancePoolId)
+		return err
+	})
+}
+
+func dbxJobIsolation(ctx context.Context, one, two *databricks.WorkspaceClient) error {
+	made, err := one.Jobs.Create(ctx, jobs.CreateJob{Name: "g25b"})
+	if err != nil {
+		return fmt.Errorf("create a job: %w", err)
+	}
+
+	if _, err := one.Jobs.GetByJobId(ctx, made.JobId); err != nil {
+		return fmt.Errorf("read the job in its workspace: %w", err)
+	}
+
+	list, err := two.Jobs.ListAll(ctx, jobs.ListJobsRequest{})
+
+	return dbxHidden("job", len(list), err, func() error {
+		_, err := two.Jobs.GetByJobId(ctx, made.JobId)
+		return err
+	})
+}
+
+// dbxHidden checks that the other workspace listed no object of a kind and
+// that reading the one made elsewhere is 404.
+func dbxHidden(kind string, listed int, listErr error, read func() error) error {
+	if listErr != nil {
+		return fmt.Errorf("list in the other workspace: %w", listErr)
+	}
+
+	if listed != 0 {
+		return fmt.Errorf("%w: %s visible in the other workspace's list", errUnexpected, kind)
+	}
+
+	return wantAPIError(kind+" visible in the other workspace", read(), http.StatusNotFound, "RESOURCE_DOES_NOT_EXIST")
 }

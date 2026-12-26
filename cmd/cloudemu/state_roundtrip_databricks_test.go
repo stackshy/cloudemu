@@ -82,7 +82,7 @@ const (
 
 // dbxWorkspaceHost creates the rows' workspace through ARM (a second call
 // updates it) and returns its workspace URL host.
-func dbxWorkspaceHost(ctx context.Context, inst *servetest.Instance) (string, error) {
+func dbxWorkspaceHost(ctx context.Context, inst *servetest.Instance, name string) (string, error) {
 	if err := azGroup(ctx, inst, dbxGroup, nil); err != nil {
 		return "", err
 	}
@@ -92,7 +92,7 @@ func dbxWorkspaceHost(ctx context.Context, inst *servetest.Instance) (string, er
 		return "", err
 	}
 
-	p, err := c.BeginCreateOrUpdate(ctx, dbxGroup, dbxWorkspace, armdatabricks.Workspace{
+	p, err := c.BeginCreateOrUpdate(ctx, dbxGroup, name, armdatabricks.Workspace{
 		Location: to.Ptr(azLocation),
 		SKU:      &armdatabricks.SKU{Name: to.Ptr("premium")},
 		Properties: &armdatabricks.WorkspaceProperties{
@@ -109,7 +109,7 @@ func dbxWorkspaceHost(ctx context.Context, inst *servetest.Instance) (string, er
 	}
 
 	if ws.Properties == nil || deref(ws.Properties.WorkspaceURL) == "" {
-		return "", fmt.Errorf("%w: workspace %s has no workspace URL", errMismatch, dbxWorkspace)
+		return "", fmt.Errorf("%w: workspace %s has no workspace URL", errMismatch, name)
 	}
 
 	return *ws.Properties.WorkspaceURL, nil
@@ -118,7 +118,7 @@ func dbxWorkspaceHost(ctx context.Context, inst *servetest.Instance) (string, er
 // dbxCreate creates the workspace, then runs fn with a client for it; the
 // returned Ref also names the workspace host for the reads.
 func dbxCreate(ctx context.Context, e *servetest.Env, fn func(*databricks.WorkspaceClient) (servetest.Ref, error)) (servetest.Ref, error) {
-	host, err := dbxWorkspaceHost(ctx, e.Inst)
+	host, err := dbxWorkspaceHost(ctx, e.Inst, dbxWorkspace)
 	if err != nil {
 		return nil, err
 	}

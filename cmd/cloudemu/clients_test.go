@@ -397,6 +397,11 @@ func httpStatusOf(err error) int {
 		return ae.StatusCode
 	}
 
+	var de *apierr.APIError
+	if errors.As(err, &de) {
+		return de.StatusCode
+	}
+
 	return 0
 }
 
@@ -410,6 +415,11 @@ func apiCodeOf(err error) string {
 	var re *azcore.ResponseError
 	if errors.As(err, &re) {
 		return re.ErrorCode
+	}
+
+	var de *apierr.APIError
+	if errors.As(err, &de) {
+		return de.ErrorCode
 	}
 
 	return ""
