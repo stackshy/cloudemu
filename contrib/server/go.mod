@@ -24,7 +24,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/route53 v1.64.0
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.107.3
 	github.com/aws/aws-sdk-go-v2/service/sqs v1.42.27
-	github.com/aws/smithy-go v1.28.1
+	github.com/aws/smithy-go v1.31.2
 	github.com/lib/pq v1.10.9
 	github.com/redis/go-redis/v9 v9.22.0
 	github.com/stackshy/cloudemu/v2 v2.5.0
