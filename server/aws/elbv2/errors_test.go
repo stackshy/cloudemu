@@ -133,20 +133,20 @@ func TestErrorsGolden(t *testing.T) {
 	reason("writeErr AlreadyExists \"target group\"", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.New(cerrors.AlreadyExists, "target group"))
 	})
-	pair("awsquery.WriteXMLError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidAction", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "InvalidAction", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 TooManyCertificates", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "TooManyCertificates", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 TooManyCertificates", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "TooManyCertificates", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 UnsupportedProtocol", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "UnsupportedProtocol", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 UnsupportedProtocol", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "UnsupportedProtocol", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 ValidationError", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "ValidationError", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 ValidationError", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "ValidationError", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 500, "InternalFailure", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 500, "InternalFailure", servetest.ErrorGoldenMessage)
 	})
 	pair("writeUnsupported", func(w http.ResponseWriter, r *http.Request) { writeUnsupported(w, "op") })
 

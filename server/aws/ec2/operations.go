@@ -459,7 +459,7 @@ func (h *Handler) terminateInstances(w http.ResponseWriter, r *http.Request) {
 		// Termination protection surfaces as OperationNotPermitted, not the
 		// generic instance-state error.
 		if cerrors.IsPermissionDenied(err) {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, "OperationNotPermitted", cerrors.Message(err))
+			awsquery.WriteEC2Error(w, http.StatusBadRequest, "OperationNotPermitted", cerrors.Message(err))
 			return
 		}
 

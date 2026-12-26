@@ -3,73 +3,85 @@
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>NotFound: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>NotFound: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery AlreadyExists
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>AlreadyExists: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>AlreadyExists: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery InvalidArgument
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>InvalidArgument: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>InvalidArgument: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery FailedPrecondition
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>FailedPrecondition: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>FailedPrecondition: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery PermissionDenied
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>PermissionDenied: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>PermissionDenied: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery Throttled
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Throttled: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Throttled: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery Internal
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Internal: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Internal: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery Unimplemented
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Unimplemented: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Unimplemented: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery ResourceExhausted
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>ResourceExhausted: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>ResourceExhausted: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery Unavailable
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Unavailable: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Unavailable: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery Unauthenticated
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Unauthenticated: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Unauthenticated: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery Aborted
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Aborted: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Aborted: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeDriverErr NotFound
 status: 404
@@ -211,7 +223,7 @@ X-Amzn-Query-Error: ResourceNotFoundException;Sender
 
 {
   "__type": "ResourceNotFoundException",
-  "message": "NotFound: golden \"msg\" & <tag>"
+  "message": "golden \"msg\" & <tag>"
 }
 
 ## writeMetricStreamDriverErr AlreadyExists
@@ -339,145 +351,169 @@ X-Amzn-Query-Error: InternalServiceError;Receiver
 status: 404
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFoundException</Code><Message>NotFound: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFoundException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr AlreadyExists
-status: 500
+status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>AlreadyExists: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr InvalidArgument
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr FailedPrecondition
-status: 500
+status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>FailedPrecondition: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr PermissionDenied
-status: 500
+status: 403
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>PermissionDenied: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr Throttled
-status: 500
+status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Throttled: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>Throttling</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr Internal
 status: 500
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Internal: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Receiver</Type><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr Unimplemented
-status: 500
+status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Unimplemented: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr ResourceExhausted
-status: 500
+status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>ResourceExhausted: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>LimitExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr Unavailable
-status: 500
+status: 503
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Unavailable: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Receiver</Type><Code>ServiceUnavailable</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr Unauthenticated
-status: 500
+status: 403
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Unauthenticated: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidClientTokenId</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr Aborted
-status: 500
+status: 409
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Aborted: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ConcurrentModification</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr NotFound
 status: 404
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFound</Code><Message>NotFound: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr AlreadyExists
-status: 500
+status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>AlreadyExists: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr InvalidArgument
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>InvalidArgument: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr FailedPrecondition
-status: 500
+status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>FailedPrecondition: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr PermissionDenied
-status: 500
+status: 403
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>PermissionDenied: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr Throttled
-status: 500
+status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Throttled: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>Throttling</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr Internal
 status: 500
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Internal: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Receiver</Type><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr Unimplemented
-status: 500
+status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Unimplemented: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr ResourceExhausted
-status: 500
+status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>ResourceExhausted: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>LimitExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr Unavailable
-status: 500
+status: 503
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Unavailable: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Receiver</Type><Code>ServiceUnavailable</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr Unauthenticated
-status: 500
+status: 403
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Unauthenticated: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidClientTokenId</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr Aborted
-status: 500
+status: 409
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Aborted: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ConcurrentModification</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteErr NotFound
 status: 404
@@ -615,212 +651,247 @@ X-Amzn-Query-Error: InternalServiceError;Receiver
 status: 404
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFoundException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFoundException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr AlreadyExists
-status: 500
+status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>AlreadyExists: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr InvalidArgument
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr FailedPrecondition
-status: 500
+status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>FailedPrecondition: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr PermissionDenied
-status: 500
+status: 403
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>PermissionDenied: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr Throttled
-status: 500
+status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Throttled: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>Throttling</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr Internal
 status: 500
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Internal: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Receiver</Type><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr Unimplemented
-status: 500
+status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Unimplemented: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr ResourceExhausted
-status: 500
+status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>ResourceExhausted: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>LimitExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr Unavailable
-status: 500
+status: 503
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Unavailable: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Receiver</Type><Code>ServiceUnavailable</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr Unauthenticated
-status: 500
+status: 403
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Unauthenticated: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidClientTokenId</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr Aborted
-status: 500
+status: 409
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Aborted: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ConcurrentModification</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 [reasons]
 ## Handler.serveQuery wireError{code=InvalidFormat status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery wireError{code=InvalidParameterCombination status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery wireError{code=InvalidParameterInput status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery wireError{code=InvalidParameterValue status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery wireError{code=LimitExceededException status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery wireError{code=MissingParameter status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery wireError{code=ResourceNotFound shape=DashboardNotFoundError status=404}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery wireError{code=ResourceNotFoundException status=404}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery wireError{code=UnknownOperationException status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery wireError{code=ValidationError status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery cloudwatch.errTaggingUnsupported
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>tagging not supported</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>tagging not supported</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery NotFound "T"
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>NotFound: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>NotFound: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery AlreadyExists "T"
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>AlreadyExists: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>AlreadyExists: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery InvalidArgument "T"
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>InvalidArgument: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>InvalidArgument: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery FailedPrecondition "T"
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>FailedPrecondition: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>FailedPrecondition: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery PermissionDenied "T"
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>PermissionDenied: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>PermissionDenied: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery Throttled "T"
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Throttled: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Throttled: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery Internal "T"
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Internal: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Internal: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery Unimplemented "T"
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Unimplemented: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Unimplemented: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery ResourceExhausted "T"
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>ResourceExhausted: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>ResourceExhausted: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery Unavailable "T"
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Unavailable: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Unavailable: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery Unauthenticated "T"
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Unauthenticated: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Unauthenticated: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## Handler.serveQuery Aborted "T"
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Aborted: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>Aborted: T</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeDriverErr wireError{code=InvalidFormat status=400}
 status: 400
@@ -1046,121 +1117,141 @@ X-Amzn-Query-Error: ValidationError;Sender
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidFormat</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidFormat</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr wireError{code=InvalidParameterCombination status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr wireError{code=InvalidParameterInput status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr wireError{code=InvalidParameterValue status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr wireError{code=LimitExceededException status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>LimitExceededException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>LimitExceededException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr wireError{code=MissingParameter status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MissingParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MissingParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr wireError{code=ResourceNotFound shape=DashboardNotFoundError status=404}
 status: 404
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr wireError{code=ResourceNotFoundException status=404}
 status: 404
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFoundException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFoundException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr wireError{code=UnknownOperationException status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>UnknownOperationException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>UnknownOperationException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeMetricStreamQueryDriverErr wireError{code=ValidationError status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr wireError{code=InvalidFormat status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidFormat</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidFormat</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr wireError{code=InvalidParameterCombination status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr wireError{code=InvalidParameterInput status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr wireError{code=InvalidParameterValue status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr wireError{code=LimitExceededException status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>LimitExceededException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>LimitExceededException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr wireError{code=MissingParameter status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MissingParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MissingParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr wireError{code=ResourceNotFound shape=DashboardNotFoundError status=404}
 status: 404
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr wireError{code=ResourceNotFoundException status=404}
 status: 404
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFoundException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFoundException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr wireError{code=UnknownOperationException status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>UnknownOperationException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>UnknownOperationException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryDriverErr wireError{code=ValidationError status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteErr wireError{code=InvalidFormat status=400}
 status: 400
@@ -1287,67 +1378,78 @@ X-Amzn-Query-Error: UnknownOperationException;Sender
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidFormat</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidFormat</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr wireError{code=InvalidParameterCombination status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr wireError{code=InvalidParameterInput status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr wireError{code=InvalidParameterValue status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr wireError{code=LimitExceededException status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>LimitExceededException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>LimitExceededException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr wireError{code=MissingParameter status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MissingParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MissingParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr wireError{code=ResourceNotFound shape=DashboardNotFoundError status=404}
 status: 404
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr wireError{code=ResourceNotFoundException status=404}
 status: 404
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFoundException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFoundException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr wireError{code=UnknownOperationException status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>UnknownOperationException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>UnknownOperationException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr wireError{code=ValidationError status=400}
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeTagRouteQueryErr cloudwatch.errTaggingUnsupported
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>tagging not supported</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>tagging not supported</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 [pairs]
 ## jsonWriter.writeError 400 SerializationException SerializationException
@@ -1477,35 +1579,41 @@ X-Amzn-Query-Error: InternalServiceError;Receiver
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryError 400 InvalidParameterValue
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryError 400 MalformedQueryString
 status: 400
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryError 403 AccessDenied
 status: 403
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryError 404 ResourceNotFoundException
 status: 404
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFoundException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ResourceNotFoundException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeQueryError 500 InternalFailure
 status: 500
 Content-Type: text/xml
 
-<?xml version="1.0"?><ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Receiver</Type><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 

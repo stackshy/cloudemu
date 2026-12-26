@@ -392,7 +392,7 @@ func writeTagRouteErr(w http.ResponseWriter, err error) {
 		return
 	}
 
-	writeDriverErr(w, tagRouteErr(err))
+	writeMetricStreamDriverErr(w, err)
 }
 
 // alarmNameFromARN extracts the alarm name from a CloudWatch alarm ARN of the

@@ -107,26 +107,26 @@ func TestErrorsGolden(t *testing.T) {
 	reason("writeEventSubErr FailedPrecondition \"subnet group\"", func(w http.ResponseWriter, r *http.Request) {
 		writeEventSubErr(w, cerrors.New(cerrors.FailedPrecondition, "subnet group"))
 	})
-	pair("awsquery.WriteXMLError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidAction", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "InvalidAction", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidParameterCombination", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidParameterCombination", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 InvalidParameterCombination", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "InvalidParameterCombination", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidParameterValue", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidParameterValue", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 InvalidParameterValue", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "InvalidParameterValue", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 SNSInvalidTopic", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "SNSInvalidTopic", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 SNSInvalidTopic", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "SNSInvalidTopic", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 SubscriptionAlreadyExist", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "SubscriptionAlreadyExist", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 SubscriptionAlreadyExist", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "SubscriptionAlreadyExist", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 TagLimitExceededFault", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "TagLimitExceededFault", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 TagLimitExceededFault", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "TagLimitExceededFault", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 500, "InternalFailure", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 500, "InternalFailure", servetest.ErrorGoldenMessage)
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

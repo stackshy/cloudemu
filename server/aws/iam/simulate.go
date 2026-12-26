@@ -67,13 +67,13 @@ func toEvaluationResults(results []iamdriver.SimulationResult) evaluationResults
 func (h *Handler) simulatePrincipalPolicy(w http.ResponseWriter, r *http.Request) {
 	sim, ok := h.iam.(policySimulator)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "policy simulation not supported")
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "policy simulation not supported")
 		return
 	}
 
 	actions := awsquery.ListStrings(r.Form, "ActionNames.member")
 	if len(actions) == 0 {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidInput", "ActionNames is required")
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidInput", "ActionNames is required")
 		return
 	}
 
@@ -126,7 +126,7 @@ func parseContextEntries(r *http.Request) map[string]string {
 func (h *Handler) simulateCustomPolicy(w http.ResponseWriter, r *http.Request) {
 	sim, ok := h.iam.(policySimulator)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "policy simulation not supported")
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "policy simulation not supported")
 		return
 	}
 
@@ -134,7 +134,7 @@ func (h *Handler) simulateCustomPolicy(w http.ResponseWriter, r *http.Request) {
 	docs := awsquery.ListStrings(r.Form, "PolicyInputList.member")
 
 	if len(actions) == 0 || len(docs) == 0 {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidInput", "ActionNames and PolicyInputList are required")
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidInput", "ActionNames and PolicyInputList are required")
 		return
 	}
 

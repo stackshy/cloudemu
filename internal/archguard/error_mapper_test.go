@@ -3,17 +3,22 @@ package archguard
 import (
 	"go/ast"
 	"go/token"
+	"path"
 	"strings"
 	"testing"
 )
 
-const cerrorsImport = "github.com/stackshy/cloudemu/v2/errors"
+const (
+	cerrorsImport = "github.com/stackshy/cloudemu/v2/errors"
+	wireImport    = "github.com/stackshy/cloudemu/v2/server/wire"
+)
 
 // TestGuardOneErrorMapperPerCodec keeps error mapping in the codecs of
 // server/wire: no map literal keyed by a cerrors code, no switch with a
 // cerrors code case, and no chain of cerrors.Is or cerrors.Is<Code> checks (a
 // tagless switch or an if-else chain with two or more) anywhere else in
-// server/**.
+// server/**. A service's errors.go may hold the Codes of a wire.Table: the
+// overrides its codec resolves.
 func TestGuardOneErrorMapperPerCodec(t *testing.T) {
 	s := repo(t)
 	files := prodFiles(s.files, []string{"server/"}, "server/wire/")
@@ -26,11 +31,12 @@ func TestOneErrorMapperFixtures(t *testing.T) { checkFixtures(t, "error_mapper",
 func errorMapperSites(fset *token.FileSet, rel string, f *ast.File) []site {
 	pkg := importName(f, cerrorsImport)
 	chained := map[*ast.IfStmt]bool{}
+	overrides := tableOverrides(rel, f)
 
 	return declSites(fset, rel, f, func(n ast.Node, _ ast.Decl) bool {
 		switch n := n.(type) {
 		case *ast.CompositeLit:
-			return codeKeyedMap(n, pkg)
+			return !overrides[n] && codeKeyedMap(n, pkg)
 		case *ast.SwitchStmt:
 			return codeSwitch(n, pkg)
 		case *ast.IfStmt:
@@ -53,6 +59,57 @@ func errorMapperSites(fset *token.FileSet, rel string, f *ast.File) []site {
 
 		return false
 	})
+}
+
+// tableOverrides are the Codes maps of the wire.Table literals of an errors.go.
+func tableOverrides(rel string, f *ast.File) map[*ast.CompositeLit]bool {
+	out := map[*ast.CompositeLit]bool{}
+	if path.Base(rel) != "errors.go" {
+		return out
+	}
+
+	wire := importName(f, wireImport)
+
+	ast.Inspect(f, func(n ast.Node) bool {
+		if lit, ok := n.(*ast.CompositeLit); ok && isWireTable(lit, wire) {
+			for _, e := range lit.Elts {
+				if codes := codesField(e); codes != nil {
+					out[codes] = true
+				}
+			}
+		}
+
+		return true
+	})
+
+	return out
+}
+
+func isWireTable(lit *ast.CompositeLit, wire string) bool {
+	generic, ok := lit.Type.(*ast.IndexExpr)
+	if !ok {
+		return false
+	}
+
+	name, ok := isPkgSel(generic.X, wire)
+
+	return ok && name == "Table"
+}
+
+// codesField is the map literal of a "Codes: map[...]..." element, else nil.
+func codesField(e ast.Expr) *ast.CompositeLit {
+	kv, ok := e.(*ast.KeyValueExpr)
+	if !ok {
+		return nil
+	}
+
+	if key, ok := kv.Key.(*ast.Ident); !ok || key.Name != "Codes" {
+		return nil
+	}
+
+	codes, _ := kv.Value.(*ast.CompositeLit)
+
+	return codes
 }
 
 func codeKeyedMap(lit *ast.CompositeLit, pkg string) bool {

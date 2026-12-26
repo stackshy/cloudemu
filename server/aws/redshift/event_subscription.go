@@ -342,25 +342,6 @@ func optionalString(form url.Values, key string) *string {
 	return &v
 }
 
-// writeEventSubErr maps provider errors to the Redshift event subscription
-// fault codes.
-func writeEventSubErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		awsquery.WriteXMLError(w, http.StatusNotFound, eventSubNotFoundCode(msg), msg)
-	case cerrors.IsAlreadyExists(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "SubscriptionAlreadyExist", msg)
-	case cerrors.IsInvalidArgument(err) && strings.Contains(msg, "SNS topic ARN"):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "SNSInvalidTopic", msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "TagLimitExceededFault", msg)
-	default:
-		writeErr(w, err)
-	}
-}
-
 func eventSubNotFoundCode(msg string) string {
 	switch {
 	case strings.Contains(msg, "SNS topic"):
