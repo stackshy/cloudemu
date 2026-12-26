@@ -7,36 +7,6 @@ import (
 )
 
 // Clone returns a deep copy of x.
-func (x *DeliveryPolicy) Clone() *DeliveryPolicy {
-	if x == nil {
-		return nil
-	}
-
-	c := *x
-	if c.BackoffRetryPolicy != nil {
-		p1 := *c.BackoffRetryPolicy
-		c.BackoffRetryPolicy = &p1
-	}
-
-	return &c
-}
-
-// Clone returns a deep copy of x.
-func (x *Subscription) Clone() *Subscription {
-	if x == nil {
-		return nil
-	}
-
-	c := *x
-	if c.DeliveryPolicy != nil {
-		c.DeliveryPolicy = c.DeliveryPolicy.Clone()
-	}
-	c.FreeformTags = maps.Clone(c.FreeformTags)
-
-	return &c
-}
-
-// Clone returns a deep copy of x.
 func (x *topicData) Clone() *topicData {
 	if x == nil {
 		return nil

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	osprovider "github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -64,7 +63,7 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, bucket, obje
 		return
 	}
 
-	details, err := h.extras.PutObjectWith(r.Context(), bucket, object, data, osprovider.PutOptions{
+	details, err := h.extras.PutObjectWith(r.Context(), bucket, object, data, driver.OCIPutOptions{
 		ContentType: r.Header.Get("Content-Type"),
 		StorageTier: r.Header.Get(headerStorageTier),
 		Metadata:    metadataFrom(r.Header),
@@ -394,7 +393,7 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket stri
 		return
 	}
 
-	err := h.extras.CopyObjectWith(r.Context(), osprovider.CopySpec{
+	err := h.extras.CopyObjectWith(r.Context(), driver.OCICopySpec{
 		SourceBucket:           bucket,
 		SourceObject:           req.SourceObjectName,
 		SourceVersionID:        req.SourceVersionID,
@@ -474,7 +473,7 @@ func metadataFrom(header http.Header) map[string]string {
 	return out
 }
 
-func stampObjectHeaders(w http.ResponseWriter, d *osprovider.ObjectDetails) {
+func stampObjectHeaders(w http.ResponseWriter, d *driver.OCIObjectDetails) {
 	w.Header().Set("ETag", d.ETag)
 	w.Header().Set("Last-Modified", httpDate(d.TimeModified))
 	w.Header().Set(headerStorageTier, d.StorageTier)
@@ -490,7 +489,7 @@ func stampObjectHeaders(w http.ResponseWriter, d *osprovider.ObjectDetails) {
 
 // stampObjectMD5 sets the digest GetObject and HeadObject report:
 // opc-multipart-md5 for a multipart object, Content-MD5 otherwise.
-func stampObjectMD5(w http.ResponseWriter, d *osprovider.ObjectDetails) {
+func stampObjectMD5(w http.ResponseWriter, d *driver.OCIObjectDetails) {
 	switch {
 	case d.MultipartMD5 != "":
 		w.Header().Set(headerMultipartMD5, d.MultipartMD5)

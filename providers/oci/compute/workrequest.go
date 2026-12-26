@@ -36,7 +36,7 @@ func (m *Mock) runInstancesOperation(
 }
 
 func (m *Mock) launchFromInstanceConfigurationOperation(
-	_ context.Context, _ string, _ *LaunchSpec, out *driver.Instance,
+	_ context.Context, _ string, _ *driver.OCILaunchSpec, out *driver.Instance,
 ) (opdriver.Start, bool) {
 	return m.instancesWork(operationLaunch, ociwork.Created, []string{out.ID})
 }
@@ -84,7 +84,7 @@ func (m *Mock) createVolumeOperation(_ context.Context, _ driver.VolumeConfig, o
 
 //nolint:gocritic // the parameters are those of the marked driver method
 func (m *Mock) createVolumeFromOperation(
-	_ context.Context, _ driver.VolumeConfig, _ SourceDetails, out *driver.VolumeInfo,
+	_ context.Context, _ driver.VolumeConfig, _ driver.OCISourceDetails, out *driver.VolumeInfo,
 ) (opdriver.Start, bool) {
 	return m.createdWork("CREATE_VOLUME", out.ID)
 }
@@ -95,7 +95,7 @@ func (m *Mock) deleteVolumeOperation(ctx context.Context, id string) (opdriver.S
 
 //nolint:gocritic // the parameters are those of the marked driver method
 func (m *Mock) attachVolumeToInstanceOperation(
-	_ context.Context, _ VolumeAttachment, out *VolumeAttachment,
+	_ context.Context, _ driver.OCIVolumeAttachment, out *driver.OCIVolumeAttachment,
 ) (opdriver.Start, bool) {
 	return m.createdWork("ATTACH_VOLUME", out.ID)
 }
@@ -105,7 +105,7 @@ func (m *Mock) detachVolumeAttachmentOperation(ctx context.Context, attachmentID
 }
 
 //nolint:gocritic // the parameters are those of the marked driver method
-func (m *Mock) createBootVolumeOperation(_ context.Context, _ BootVolume, out *BootVolume) (opdriver.Start, bool) {
+func (m *Mock) createBootVolumeOperation(_ context.Context, _ driver.OCIBootVolume, out *driver.OCIBootVolume) (opdriver.Start, bool) {
 	return m.createdWork("CREATE_BOOT_VOLUME", out.ID)
 }
 
@@ -113,7 +113,7 @@ func (m *Mock) deleteBootVolumeOperation(ctx context.Context, id string) (opdriv
 	return m.deletedWork(ctx, "DELETE_BOOT_VOLUME", id)
 }
 
-func (m *Mock) attachBootVolumeOperation(_ context.Context, _, _, _ string, out *BootVolumeAttachment) (opdriver.Start, bool) {
+func (m *Mock) attachBootVolumeOperation(_ context.Context, _, _, _ string, out *driver.OCIBootVolumeAttachment) (opdriver.Start, bool) {
 	return m.createdWork("ATTACH_BOOT_VOLUME", out.ID)
 }
 
@@ -122,7 +122,7 @@ func (m *Mock) detachBootVolumeOperation(ctx context.Context, attachmentID strin
 }
 
 func (m *Mock) attachVNICOperation(
-	_ context.Context, _, _, _, _ string, _ []string, out *VNICAttachment,
+	_ context.Context, _, _, _, _ string, _ []string, out *driver.OCIVNICAttachment,
 ) (opdriver.Start, bool) {
 	return m.createdWork("ATTACH_VNIC", out.ID)
 }
@@ -143,7 +143,7 @@ func (m *Mock) deleteSnapshotOperation(ctx context.Context, id string) (opdriver
 }
 
 //nolint:gocritic // the parameters are those of the marked driver method
-func (m *Mock) createVolumeGroupOperation(_ context.Context, _ VolumeGroup, out *VolumeGroup) (opdriver.Start, bool) {
+func (m *Mock) createVolumeGroupOperation(_ context.Context, _ driver.OCIVolumeGroup, out *driver.OCIVolumeGroup) (opdriver.Start, bool) {
 	return m.createdWork("CREATE_VOLUME_GROUP", out.ID)
 }
 
@@ -162,7 +162,7 @@ func (m *Mock) deregisterImageOperation(ctx context.Context, id string) (opdrive
 
 //nolint:gocritic // the parameters are those of the marked driver method
 func (m *Mock) createInstanceConfigurationOperation(
-	_ context.Context, _ string, _ LaunchSpec, _ map[string]string, out *InstanceConfiguration,
+	_ context.Context, _ string, _ driver.OCILaunchSpec, _ map[string]string, out *driver.OCIInstanceConfiguration,
 ) (opdriver.Start, bool) {
 	return m.createdWork("CREATE_INSTANCE_CONFIGURATION", out.ID)
 }
@@ -172,18 +172,18 @@ func (m *Mock) deleteInstanceConfigurationOperation(ctx context.Context, id stri
 }
 
 func (m *Mock) createInstancePoolOperation(
-	_ context.Context, _, _ string, _ int, _ []PoolPlacement, _ map[string]string, out *InstancePool,
+	_ context.Context, _, _ string, _ int, _ []driver.OCIPoolPlacement, _ map[string]string, out *driver.OCIInstancePool,
 ) (opdriver.Start, bool) {
 	return m.createdWork("CREATE_INSTANCE_POOL", out.ID)
 }
 
 func (m *Mock) updateInstancePoolOperation(
-	_ context.Context, id string, _ Update, _ int, _ *InstancePool,
+	_ context.Context, id string, _ driver.OCIUpdate, _ int, _ *driver.OCIInstancePool,
 ) (opdriver.Start, bool) {
 	return m.updatedWork("UPDATE_INSTANCE_POOL", id)
 }
 
-func (m *Mock) instancePoolActionOperation(_ context.Context, id, action string, _ *InstancePool) (opdriver.Start, bool) {
+func (m *Mock) instancePoolActionOperation(_ context.Context, id, action string, _ *driver.OCIInstancePool) (opdriver.Start, bool) {
 	return m.updatedWork(operationPoolAction+action, id)
 }
 

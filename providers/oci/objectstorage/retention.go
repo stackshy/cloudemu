@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 const (
@@ -15,44 +16,18 @@ const (
 	daysPerYear = 365
 )
 
-// RetentionDuration is how long a rule retains an object after its last
-// modification.
-type RetentionDuration struct {
-	TimeAmount int64
-	TimeUnit   string
-}
-
-// RetentionRule is a bucket retention rule. A rule with no duration is an
-// indefinite hold on the whole bucket; a locked rule cannot be shortened or
-// deleted, which is what makes OCI retention a compliance control.
-type RetentionRule struct {
-	ID             string
-	DisplayName    string
-	Duration       *RetentionDuration
-	TimeRuleLocked string
-	TimeCreated    string
-	TimeModified   string
-	ETag           string
-}
-
-// RetentionRuleSpec is a rule to create or update.
-type RetentionRuleSpec struct {
-	DisplayName    string
-	Duration       *RetentionDuration
-	TimeRuleLocked *time.Time
-}
-
 type retentionRuleData struct {
 	ID             string
 	DisplayName    string
-	Duration       *RetentionDuration
+	Duration       *driver.OCIRetentionDuration
 	TimeRuleLocked string
 	TimeCreated    string
 	TimeModified   string
 	ETag           string
 }
 
-func (d RetentionDuration) span() (time.Duration, error) {
+// retentionSpan is d as a length of time.
+func retentionSpan(d *driver.OCIRetentionDuration) (time.Duration, error) {
 	switch strings.ToUpper(d.TimeUnit) {
 	case RetentionDays:
 		return time.Duration(d.TimeAmount) * hoursPerDay * time.Hour, nil
@@ -64,7 +39,7 @@ func (d RetentionDuration) span() (time.Duration, error) {
 }
 
 // CreateRetentionRule adds a retention rule to a bucket.
-func (m *Mock) CreateRetentionRule(_ context.Context, bucket string, spec RetentionRuleSpec) (*RetentionRule, error) {
+func (m *Mock) CreateRetentionRule(_ context.Context, bucket string, spec driver.OCIRetentionRuleSpec) (*driver.OCIRetentionRule, error) {
 	if err := validateRule(spec); err != nil {
 		return nil, err
 	}
@@ -103,7 +78,7 @@ func (m *Mock) CreateRetentionRule(_ context.Context, bucket string, spec Retent
 	return projectRule(rule), nil
 }
 
-func validateRule(spec RetentionRuleSpec) error {
+func validateRule(spec driver.OCIRetentionRuleSpec) error {
 	if spec.Duration == nil {
 		return nil
 	}
@@ -112,13 +87,13 @@ func validateRule(spec RetentionRuleSpec) error {
 		return cerrors.New(cerrors.InvalidArgument, "timeAmount must be positive")
 	}
 
-	_, err := spec.Duration.span()
+	_, err := retentionSpan(spec.Duration)
 
 	return err
 }
 
 // GetRetentionRule returns one rule.
-func (m *Mock) GetRetentionRule(_ context.Context, bucket, ruleID string) (*RetentionRule, error) {
+func (m *Mock) GetRetentionRule(_ context.Context, bucket, ruleID string) (*driver.OCIRetentionRule, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -136,7 +111,7 @@ func (m *Mock) GetRetentionRule(_ context.Context, bucket, ruleID string) (*Rete
 }
 
 // ListRetentionRules returns a bucket's rules, ordered by id.
-func (m *Mock) ListRetentionRules(_ context.Context, bucket string) ([]RetentionRule, error) {
+func (m *Mock) ListRetentionRules(_ context.Context, bucket string) ([]driver.OCIRetentionRule, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -148,7 +123,7 @@ func (m *Mock) ListRetentionRules(_ context.Context, bucket string) ([]Retention
 	ids := bkt.retention.Keys()
 	sort.Strings(ids)
 
-	out := make([]RetentionRule, 0, len(ids))
+	out := make([]driver.OCIRetentionRule, 0, len(ids))
 
 	for _, id := range ids {
 		if rule, ok := bkt.retention.Get(id); ok {
@@ -162,8 +137,8 @@ func (m *Mock) ListRetentionRules(_ context.Context, bucket string) ([]Retention
 // UpdateRetentionRule replaces a rule. A locked rule may only be extended,
 // which is the whole point of locking one.
 func (m *Mock) UpdateRetentionRule(
-	_ context.Context, bucket, ruleID string, spec RetentionRuleSpec,
-) (*RetentionRule, error) {
+	_ context.Context, bucket, ruleID string, spec driver.OCIRetentionRuleSpec,
+) (*driver.OCIRetentionRule, error) {
 	if err := validateRule(spec); err != nil {
 		return nil, err
 	}
@@ -176,7 +151,7 @@ func (m *Mock) UpdateRetentionRule(
 		return nil, err
 	}
 
-	var out *RetentionRule
+	var out *driver.OCIRetentionRule
 
 	found, err := bkt.retention.Mutate(ruleID, func(p **retentionRuleData) error {
 		rule := *p
@@ -210,7 +185,7 @@ func (m *Mock) UpdateRetentionRule(
 }
 
 // checkLockedUpdate refuses a change that would weaken an active locked rule.
-func checkLockedUpdate(rule *retentionRuleData, spec RetentionRuleSpec, now time.Time) error {
+func checkLockedUpdate(rule *retentionRuleData, spec driver.OCIRetentionRuleSpec, now time.Time) error {
 	if !ruleLocked(rule, now) {
 		return nil
 	}
@@ -220,12 +195,12 @@ func checkLockedUpdate(rule *retentionRuleData, spec RetentionRuleSpec, now time
 			"retention rule %q is locked; its duration cannot be removed", rule.ID)
 	}
 
-	current, err := rule.Duration.span()
+	current, err := retentionSpan(rule.Duration)
 	if err != nil {
 		return err
 	}
 
-	next, err := spec.Duration.span()
+	next, err := retentionSpan(spec.Duration)
 	if err != nil {
 		return err
 	}
@@ -307,7 +282,7 @@ func retentionBlocksLocked(bkt *bucketData, name string, now time.Time) error {
 				"object %q is held indefinitely by retention rule %q", name, rule.ID)
 		}
 
-		span, spanErr := rule.Duration.span()
+		span, spanErr := retentionSpan(rule.Duration)
 		if spanErr != nil {
 			continue
 		}
@@ -322,8 +297,8 @@ func retentionBlocksLocked(bkt *bucketData, name string, now time.Time) error {
 	return nil
 }
 
-func projectRule(rule *retentionRuleData) *RetentionRule {
-	out := RetentionRule(*rule.Clone())
+func projectRule(rule *retentionRuleData) *driver.OCIRetentionRule {
+	out := driver.OCIRetentionRule(*rule.Clone())
 
 	return &out
 }

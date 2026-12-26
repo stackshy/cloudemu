@@ -3,8 +3,8 @@ package objectstorage
 import (
 	"net/http"
 
-	osprovider "github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // getNamespace serves GET /n. Real OCI returns the namespace as a bare JSON
@@ -54,7 +54,7 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	bkt, err := h.extras.CreateBucketWith(r.Context(), osprovider.BucketSpec{
+	bkt, err := h.extras.CreateBucketWith(r.Context(), driver.OCIBucketSpec{
 		Name:                req.Name,
 		CompartmentID:       req.CompartmentID,
 		PublicAccessType:    req.PublicAccessType,
@@ -163,7 +163,7 @@ func (h *Handler) updateBucket(w http.ResponseWriter, r *http.Request, bucket st
 		return
 	}
 
-	bkt, err := h.extras.UpdateBucket(r.Context(), bucket, osprovider.BucketUpdate{
+	bkt, err := h.extras.UpdateBucket(r.Context(), bucket, driver.OCIBucketUpdate{
 		Name:                req.Name,
 		IfMatch:             r.Header.Get("If-Match"),
 		CompartmentID:       req.CompartmentID,
@@ -194,7 +194,7 @@ func (h *Handler) deleteBucket(w http.ResponseWriter, r *http.Request, bucket st
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-func toBucketBody(b *osprovider.Bucket) bucketBody {
+func toBucketBody(b *driver.OCIBucket) bucketBody {
 	return bucketBody{
 		ID:                  b.ID,
 		Namespace:           b.Namespace,

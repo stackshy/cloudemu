@@ -33,8 +33,8 @@ func (m *Mock) CreateIndex(_ context.Context, table string, cfg driver.GSIConfig
 
 // createIndex records an index on the stored table t came from. Callers must
 // hold m.mu.
-func (m *Mock) createIndex(t *tableData, spec IndexSpec) (*Index, error) {
-	var idx *Index
+func (m *Mock) createIndex(t *tableData, spec driver.OCIIndexSpec) (*driver.OCIIndex, error) {
+	var idx *driver.OCIIndex
 
 	_, err := m.changeTable(t, func(t *tableData) (err error) {
 		idx, err = addIndex(t, spec)
@@ -47,7 +47,7 @@ func (m *Mock) createIndex(t *tableData, spec IndexSpec) (*Index, error) {
 
 // addIndex adds an index and its view to t, a table not stored yet or the
 // clone a store edit hands out.
-func addIndex(t *tableData, spec IndexSpec) (*Index, error) {
+func addIndex(t *tableData, spec driver.OCIIndexSpec) (*driver.OCIIndex, error) {
 	if spec.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "index name is required")
 	}
@@ -60,7 +60,7 @@ func addIndex(t *tableData, spec IndexSpec) (*Index, error) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "index %q already exists on table %q", spec.Name, t.Name)
 	}
 
-	idx := &Index{Name: spec.Name, LifecycleState: StateActive}
+	idx := &driver.OCIIndex{Name: spec.Name, LifecycleState: StateActive}
 
 	for _, c := range spec.Columns {
 		i := columnIndex(t, c)
@@ -68,7 +68,7 @@ func addIndex(t *tableData, spec IndexSpec) (*Index, error) {
 			return nil, cerrors.Newf(cerrors.InvalidArgument, "index column %q is not declared on table %q", c, t.Name)
 		}
 
-		idx.Keys = append(idx.Keys, IndexKey{ColumnName: t.Schema.Columns[i].Name})
+		idx.Keys = append(idx.Keys, driver.OCIIndexKey{ColumnName: t.Schema.Columns[i].Name})
 	}
 
 	t.Indexes = append(t.Indexes, idx)
@@ -99,7 +99,7 @@ func (m *Mock) dropIndex(t *tableData, name string) error {
 			return err
 		}
 
-		t.Indexes = slices.DeleteFunc(t.Indexes, func(other *Index) bool { return other == idx })
+		t.Indexes = slices.DeleteFunc(t.Indexes, func(other *driver.OCIIndex) bool { return other == idx })
 		t.items.DropView(idx.Name)
 
 		return nil
@@ -146,7 +146,7 @@ func (m *Mock) ListIndexes(_ context.Context, table string) ([]driver.IndexInfo,
 
 // findIndex returns a named index, matching the name case-insensitively.
 // Callers must hold m.mu.
-func findIndex(t *tableData, name string) (*Index, error) {
+func findIndex(t *tableData, name string) (*driver.OCIIndex, error) {
 	for _, idx := range t.Indexes {
 		if strings.EqualFold(idx.Name, name) {
 			return idx, nil
@@ -156,7 +156,7 @@ func findIndex(t *tableData, name string) (*Index, error) {
 	return nil, cerrors.Newf(cerrors.NotFound, "index %q not found on table %q", name, t.Name)
 }
 
-func toIndexInfo(idx *Index) *driver.IndexInfo {
+func toIndexInfo(idx *driver.OCIIndex) *driver.IndexInfo {
 	cfg := toGSIConfig(idx)
 
 	return &driver.IndexInfo{

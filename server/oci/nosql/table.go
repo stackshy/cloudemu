@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	nosqlprovider "github.com/stackshy/cloudemu/v2/providers/oci/nosql"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // createTable creates a table from its DDL statement. Real OCI runs it
@@ -37,7 +37,7 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	spec := nosqlprovider.TableSpec{
+	spec := dbdriver.OCITableSpec{
 		Name:              req.Name,
 		CompartmentID:     req.CompartmentID,
 		DDLStatement:      req.DDLStatement,
@@ -147,7 +147,7 @@ func (h *Handler) updateTable(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 
-	upd := nosqlprovider.TableUpdate{
+	upd := dbdriver.OCITableUpdate{
 		DDLStatement:      req.DDLStatement,
 		IsAutoReclaimable: req.IsAutoReclaimable,
 		FreeformTags:      req.FreeformTags,
@@ -219,7 +219,7 @@ func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, id s
 // then checks the table is visible from it — the scoped lookup already is, but
 // an OCID resolves across the tenancy. OCI collapses a table in another
 // compartment into the same 404 a missing one gets.
-func (h *Handler) findTable(r *http.Request, compartmentID, id string) (*nosqlprovider.Table, error) {
+func (h *Handler) findTable(r *http.Request, compartmentID, id string) (*dbdriver.OCITable, error) {
 	table, err := h.extras.GetOCITable(r.Context(), compartmentID, id)
 	if err != nil {
 		return nil, err

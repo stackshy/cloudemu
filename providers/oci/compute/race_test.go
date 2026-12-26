@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	driver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -77,7 +76,7 @@ func TestConcurrentOperationsDoNotDeadlock(t *testing.T) {
 func TestConcurrentPoolScalingDoesNotDeadlock(t *testing.T) {
 	f := newFixture(t)
 
-	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "pool-tpl", ocicompute.LaunchSpec{
+	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "pool-tpl", driver.OCILaunchSpec{
 		Shape: shape, ImageID: f.image, SubnetID: f.subnet,
 	}, nil)
 	require.NoError(t, err)
@@ -93,7 +92,7 @@ func TestConcurrentPoolScalingDoesNotDeadlock(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			_, err := f.compute.UpdateInstancePool(f.ctx, pool.ID, ocicompute.Update{}, size)
+			_, err := f.compute.UpdateInstancePool(f.ctx, pool.ID, driver.OCIUpdate{}, size)
 			assert.NoError(t, err)
 		}()
 
@@ -116,7 +115,7 @@ func TestReturnedValuesAreCopies(t *testing.T) {
 	f := newFixture(t)
 	tags := map[string]string{"env": "prod"}
 
-	bv, err := f.compute.CreateBootVolume(f.ctx, ocicompute.BootVolume{DisplayName: "boot", Tags: tags})
+	bv, err := f.compute.CreateBootVolume(f.ctx, driver.OCIBootVolume{DisplayName: "boot", Tags: tags})
 	require.NoError(t, err)
 
 	bv.Tags["env"] = "changed"
@@ -134,7 +133,7 @@ func TestReturnedValuesAreCopies(t *testing.T) {
 
 	list[0].Tags["env"] = "changed"
 
-	group, err := f.compute.CreateVolumeGroup(f.ctx, ocicompute.VolumeGroup{VolumeIDs: []string{bv.ID}, Tags: tags})
+	group, err := f.compute.CreateVolumeGroup(f.ctx, driver.OCIVolumeGroup{VolumeIDs: []string{bv.ID}, Tags: tags})
 	require.NoError(t, err)
 
 	group.VolumeIDs[0], group.Tags["env"] = "changed", "changed"

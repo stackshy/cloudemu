@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
-	"github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // TestFrozenViewIsolatedFromWrites: writes after a snapshot is frozen do not
@@ -27,7 +27,7 @@ func TestFrozenViewIsolatedFromWrites(t *testing.T) {
 
 	err = snapshottest.Isolated(ctx, m, func() error {
 		_, partErr := m.UploadPart(ctx, "b", "open", up.UploadID, 1, []byte("part"))
-		_, updateErr := m.UpdateBucket(ctx, "b", objectstorage.BucketUpdate{Metadata: map[string]string{"env": "after"}})
+		_, updateErr := m.UpdateBucket(ctx, "b", driver.OCIBucketUpdate{Metadata: map[string]string{"env": "after"}})
 
 		return errors.Join(
 			partErr, updateErr,

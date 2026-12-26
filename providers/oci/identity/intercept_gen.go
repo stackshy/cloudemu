@@ -108,7 +108,7 @@ func (a *API) CreateAccessKey(ctx context.Context, cfg driver.AccessKeyConfig) (
 		func(ctx context.Context) (*driver.AccessKeyInfo, error) { return a.Mock.CreateAccessKey(ctx, cfg) })
 }
 
-func (a *API) CreateCompartment(ctx context.Context, spec CompartmentSpec) (*CompartmentInfo, error) {
+func (a *API) CreateCompartment(ctx context.Context, spec driver.OCICompartmentSpec) (*driver.OCICompartmentInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -118,8 +118,10 @@ func (a *API) CreateCompartment(ctx context.Context, spec CompartmentSpec) (*Com
 
 	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CreateCompartment", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*CompartmentInfo, error) { return a.Mock.CreateCompartment(ctx, spec) },
-		func(ctx context.Context, out *CompartmentInfo) (opdriver.Start, bool) {
+		func(ctx context.Context) (*driver.OCICompartmentInfo, error) {
+			return a.Mock.CreateCompartment(ctx, spec)
+		},
+		func(ctx context.Context, out *driver.OCICompartmentInfo) (opdriver.Start, bool) {
 			return a.Mock.createCompartmentOperation(ctx, spec, out)
 		})
 }
@@ -152,7 +154,7 @@ func (a *API) CreateInstanceProfile(ctx context.Context, arg1 driver.InstancePro
 		})
 }
 
-func (a *API) CreateOCIDynamicGroup(ctx context.Context, spec DynamicGroupSpec) (*DynamicGroupInfo, error) {
+func (a *API) CreateOCIDynamicGroup(ctx context.Context, spec driver.OCIDynamicGroupSpec) (*driver.OCIDynamicGroupInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -162,10 +164,12 @@ func (a *API) CreateOCIDynamicGroup(ctx context.Context, spec DynamicGroupSpec) 
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CreateOCIDynamicGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*DynamicGroupInfo, error) { return a.Mock.CreateOCIDynamicGroup(ctx, spec) })
+		func(ctx context.Context) (*driver.OCIDynamicGroupInfo, error) {
+			return a.Mock.CreateOCIDynamicGroup(ctx, spec)
+		})
 }
 
-func (a *API) CreateOCIGroup(ctx context.Context, spec PrincipalSpec) (*PrincipalInfo, error) {
+func (a *API) CreateOCIGroup(ctx context.Context, spec driver.OCIPrincipalSpec) (*driver.OCIPrincipalInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -175,10 +179,10 @@ func (a *API) CreateOCIGroup(ctx context.Context, spec PrincipalSpec) (*Principa
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CreateOCIGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*PrincipalInfo, error) { return a.Mock.CreateOCIGroup(ctx, spec) })
+		func(ctx context.Context) (*driver.OCIPrincipalInfo, error) { return a.Mock.CreateOCIGroup(ctx, spec) })
 }
 
-func (a *API) CreateOCIGroupMembership(ctx context.Context, userID string, groupID string) (*MembershipInfo, error) {
+func (a *API) CreateOCIGroupMembership(ctx context.Context, userID string, groupID string) (*driver.OCIMembershipInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -188,12 +192,12 @@ func (a *API) CreateOCIGroupMembership(ctx context.Context, userID string, group
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CreateOCIGroupMembership", CanFail: true},
 		func() map[string]any { return map[string]any{"userID": userID, "groupID": groupID} },
-		func(ctx context.Context) (*MembershipInfo, error) {
+		func(ctx context.Context) (*driver.OCIMembershipInfo, error) {
 			return a.Mock.CreateOCIGroupMembership(ctx, userID, groupID)
 		})
 }
 
-func (a *API) CreateOCIUser(ctx context.Context, spec PrincipalSpec) (*PrincipalInfo, error) {
+func (a *API) CreateOCIUser(ctx context.Context, spec driver.OCIPrincipalSpec) (*driver.OCIPrincipalInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -203,7 +207,7 @@ func (a *API) CreateOCIUser(ctx context.Context, spec PrincipalSpec) (*Principal
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CreateOCIUser", CanFail: true},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*PrincipalInfo, error) { return a.Mock.CreateOCIUser(ctx, spec) })
+		func(ctx context.Context) (*driver.OCIPrincipalInfo, error) { return a.Mock.CreateOCIUser(ctx, spec) })
 }
 
 func (a *API) CreatePolicy(ctx context.Context, cfg driver.PolicyConfig) (*driver.PolicyInfo, error) {
@@ -247,7 +251,7 @@ func (a *API) CreateRole(ctx context.Context, cfg driver.RoleConfig) (*driver.Ro
 		func(ctx context.Context) (*driver.RoleInfo, error) { return a.Mock.CreateRole(ctx, cfg) })
 }
 
-func (a *API) CreateStatementPolicy(ctx context.Context, spec *PolicySpec) (*StatementPolicyInfo, error) {
+func (a *API) CreateStatementPolicy(ctx context.Context, spec *driver.OCIPolicySpec) (*driver.OCIStatementPolicyInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -257,7 +261,7 @@ func (a *API) CreateStatementPolicy(ctx context.Context, spec *PolicySpec) (*Sta
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CreateStatementPolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*StatementPolicyInfo, error) {
+		func(ctx context.Context) (*driver.OCIStatementPolicyInfo, error) {
 			return a.Mock.CreateStatementPolicy(ctx, spec)
 		})
 }
@@ -301,7 +305,7 @@ func (a *API) DeleteAccessKey(ctx context.Context, userName string, accessKeyID 
 		func(ctx context.Context) error { return a.Mock.DeleteAccessKey(ctx, userName, accessKeyID) })
 }
 
-func (a *API) DeleteCompartment(ctx context.Context, id string) (*CompartmentInfo, error) {
+func (a *API) DeleteCompartment(ctx context.Context, id string) (*driver.OCICompartmentInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -311,8 +315,10 @@ func (a *API) DeleteCompartment(ctx context.Context, id string) (*CompartmentInf
 
 	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "DeleteCompartment", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*CompartmentInfo, error) { return a.Mock.DeleteCompartment(ctx, id) },
-		func(ctx context.Context, out *CompartmentInfo) (opdriver.Start, bool) {
+		func(ctx context.Context) (*driver.OCICompartmentInfo, error) {
+			return a.Mock.DeleteCompartment(ctx, id)
+		},
+		func(ctx context.Context, out *driver.OCICompartmentInfo) (opdriver.Start, bool) {
 			return a.Mock.deleteCompartmentOperation(ctx, id, out)
 		})
 }
@@ -486,7 +492,7 @@ func (a *API) DetachUserPolicy(ctx context.Context, arg1 string, arg2 string) er
 		func(ctx context.Context) error { return a.Mock.DetachUserPolicy(ctx, arg1, arg2) })
 }
 
-func (a *API) Evaluate(ctx context.Context, req *AccessRequest) (bool, error) {
+func (a *API) Evaluate(ctx context.Context, req *driver.OCIAccessRequest) (bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -499,7 +505,7 @@ func (a *API) Evaluate(ctx context.Context, req *AccessRequest) (bool, error) {
 		func(ctx context.Context) (bool, error) { return a.Mock.Evaluate(ctx, req) })
 }
 
-func (a *API) GetCompartment(ctx context.Context, id string) (*CompartmentInfo, error) {
+func (a *API) GetCompartment(ctx context.Context, id string) (*driver.OCICompartmentInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -509,7 +515,7 @@ func (a *API) GetCompartment(ctx context.Context, id string) (*CompartmentInfo, 
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "GetCompartment", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*CompartmentInfo, error) { return a.Mock.GetCompartment(ctx, id) })
+		func(ctx context.Context) (*driver.OCICompartmentInfo, error) { return a.Mock.GetCompartment(ctx, id) })
 }
 
 func (a *API) GetGroup(ctx context.Context, name string) (*driver.GroupInfo, error) {
@@ -540,7 +546,7 @@ func (a *API) GetInstanceProfile(ctx context.Context, arg1 string) (*driver.Inst
 		})
 }
 
-func (a *API) GetOCIDynamicGroup(ctx context.Context, id string) (*DynamicGroupInfo, error) {
+func (a *API) GetOCIDynamicGroup(ctx context.Context, id string) (*driver.OCIDynamicGroupInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -550,10 +556,12 @@ func (a *API) GetOCIDynamicGroup(ctx context.Context, id string) (*DynamicGroupI
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "GetOCIDynamicGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*DynamicGroupInfo, error) { return a.Mock.GetOCIDynamicGroup(ctx, id) })
+		func(ctx context.Context) (*driver.OCIDynamicGroupInfo, error) {
+			return a.Mock.GetOCIDynamicGroup(ctx, id)
+		})
 }
 
-func (a *API) GetOCIGroup(ctx context.Context, id string) (*PrincipalInfo, error) {
+func (a *API) GetOCIGroup(ctx context.Context, id string) (*driver.OCIPrincipalInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -563,10 +571,10 @@ func (a *API) GetOCIGroup(ctx context.Context, id string) (*PrincipalInfo, error
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "GetOCIGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*PrincipalInfo, error) { return a.Mock.GetOCIGroup(ctx, id) })
+		func(ctx context.Context) (*driver.OCIPrincipalInfo, error) { return a.Mock.GetOCIGroup(ctx, id) })
 }
 
-func (a *API) GetOCIGroupMembership(ctx context.Context, id string) (*MembershipInfo, error) {
+func (a *API) GetOCIGroupMembership(ctx context.Context, id string) (*driver.OCIMembershipInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -576,10 +584,12 @@ func (a *API) GetOCIGroupMembership(ctx context.Context, id string) (*Membership
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "GetOCIGroupMembership", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*MembershipInfo, error) { return a.Mock.GetOCIGroupMembership(ctx, id) })
+		func(ctx context.Context) (*driver.OCIMembershipInfo, error) {
+			return a.Mock.GetOCIGroupMembership(ctx, id)
+		})
 }
 
-func (a *API) GetOCIUser(ctx context.Context, id string) (*PrincipalInfo, error) {
+func (a *API) GetOCIUser(ctx context.Context, id string) (*driver.OCIPrincipalInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -589,7 +599,7 @@ func (a *API) GetOCIUser(ctx context.Context, id string) (*PrincipalInfo, error)
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "GetOCIUser", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*PrincipalInfo, error) { return a.Mock.GetOCIUser(ctx, id) })
+		func(ctx context.Context) (*driver.OCIPrincipalInfo, error) { return a.Mock.GetOCIUser(ctx, id) })
 }
 
 func (a *API) GetPolicy(ctx context.Context, arn string) (*driver.PolicyInfo, error) {
@@ -633,7 +643,7 @@ func (a *API) GetRole(ctx context.Context, name string) (*driver.RoleInfo, error
 		func(ctx context.Context) (*driver.RoleInfo, error) { return a.Mock.GetRole(ctx, name) })
 }
 
-func (a *API) GetStatementPolicy(ctx context.Context, id string) (*StatementPolicyInfo, error) {
+func (a *API) GetStatementPolicy(ctx context.Context, id string) (*driver.OCIStatementPolicyInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -643,7 +653,9 @@ func (a *API) GetStatementPolicy(ctx context.Context, id string) (*StatementPoli
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "GetStatementPolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*StatementPolicyInfo, error) { return a.Mock.GetStatementPolicy(ctx, id) })
+		func(ctx context.Context) (*driver.OCIStatementPolicyInfo, error) {
+			return a.Mock.GetStatementPolicy(ctx, id)
+		})
 }
 
 func (a *API) GetUser(ctx context.Context, name string) (*driver.UserInfo, error) {
@@ -711,7 +723,7 @@ func (a *API) ListAttachedUserPolicies(ctx context.Context, arg1 string) ([]stri
 		func(ctx context.Context) ([]string, error) { return a.Mock.ListAttachedUserPolicies(ctx, arg1) })
 }
 
-func (a *API) ListCompartments(ctx context.Context, parentID string, inSubtree bool) ([]CompartmentInfo, error) {
+func (a *API) ListCompartments(ctx context.Context, parentID string, inSubtree bool) ([]driver.OCICompartmentInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -721,7 +733,7 @@ func (a *API) ListCompartments(ctx context.Context, parentID string, inSubtree b
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "ListCompartments", CanFail: true},
 		func() map[string]any { return map[string]any{"parentID": parentID, "inSubtree": inSubtree} },
-		func(ctx context.Context) ([]CompartmentInfo, error) {
+		func(ctx context.Context) ([]driver.OCICompartmentInfo, error) {
 			return a.Mock.ListCompartments(ctx, parentID, inSubtree)
 		})
 }
@@ -767,7 +779,7 @@ func (a *API) ListInstanceProfiles(ctx context.Context) ([]driver.InstanceProfil
 		})
 }
 
-func (a *API) ListOCIDynamicGroups(ctx context.Context, compartmentID string) ([]DynamicGroupInfo, error) {
+func (a *API) ListOCIDynamicGroups(ctx context.Context, compartmentID string) ([]driver.OCIDynamicGroupInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -777,12 +789,12 @@ func (a *API) ListOCIDynamicGroups(ctx context.Context, compartmentID string) ([
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "ListOCIDynamicGroups", CanFail: true},
 		func() map[string]any { return map[string]any{"compartmentID": compartmentID} },
-		func(ctx context.Context) ([]DynamicGroupInfo, error) {
+		func(ctx context.Context) ([]driver.OCIDynamicGroupInfo, error) {
 			return a.Mock.ListOCIDynamicGroups(ctx, compartmentID)
 		})
 }
 
-func (a *API) ListOCIGroupMemberships(ctx context.Context, compartmentID string, userID string, groupID string) ([]MembershipInfo, error) {
+func (a *API) ListOCIGroupMemberships(ctx context.Context, compartmentID string, userID string, groupID string) ([]driver.OCIMembershipInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -794,12 +806,12 @@ func (a *API) ListOCIGroupMemberships(ctx context.Context, compartmentID string,
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "userID": userID, "groupID": groupID}
 		},
-		func(ctx context.Context) ([]MembershipInfo, error) {
+		func(ctx context.Context) ([]driver.OCIMembershipInfo, error) {
 			return a.Mock.ListOCIGroupMemberships(ctx, compartmentID, userID, groupID)
 		})
 }
 
-func (a *API) ListOCIGroups(ctx context.Context, compartmentID string) ([]PrincipalInfo, error) {
+func (a *API) ListOCIGroups(ctx context.Context, compartmentID string) ([]driver.OCIPrincipalInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -809,10 +821,12 @@ func (a *API) ListOCIGroups(ctx context.Context, compartmentID string) ([]Princi
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "ListOCIGroups", CanFail: true},
 		func() map[string]any { return map[string]any{"compartmentID": compartmentID} },
-		func(ctx context.Context) ([]PrincipalInfo, error) { return a.Mock.ListOCIGroups(ctx, compartmentID) })
+		func(ctx context.Context) ([]driver.OCIPrincipalInfo, error) {
+			return a.Mock.ListOCIGroups(ctx, compartmentID)
+		})
 }
 
-func (a *API) ListOCIUsers(ctx context.Context, compartmentID string) ([]PrincipalInfo, error) {
+func (a *API) ListOCIUsers(ctx context.Context, compartmentID string) ([]driver.OCIPrincipalInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -822,7 +836,9 @@ func (a *API) ListOCIUsers(ctx context.Context, compartmentID string) ([]Princip
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "ListOCIUsers", CanFail: true},
 		func() map[string]any { return map[string]any{"compartmentID": compartmentID} },
-		func(ctx context.Context) ([]PrincipalInfo, error) { return a.Mock.ListOCIUsers(ctx, compartmentID) })
+		func(ctx context.Context) ([]driver.OCIPrincipalInfo, error) {
+			return a.Mock.ListOCIUsers(ctx, compartmentID)
+		})
 }
 
 func (a *API) ListPolicies(ctx context.Context) ([]driver.PolicyInfo, error) {
@@ -866,7 +882,7 @@ func (a *API) ListRoles(ctx context.Context) ([]driver.RoleInfo, error) {
 		func(ctx context.Context) ([]driver.RoleInfo, error) { return a.Mock.ListRoles(ctx) })
 }
 
-func (a *API) ListStatementPolicies(ctx context.Context, compartmentID string) ([]StatementPolicyInfo, error) {
+func (a *API) ListStatementPolicies(ctx context.Context, compartmentID string) ([]driver.OCIStatementPolicyInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -876,7 +892,7 @@ func (a *API) ListStatementPolicies(ctx context.Context, compartmentID string) (
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "ListStatementPolicies", CanFail: true},
 		func() map[string]any { return map[string]any{"compartmentID": compartmentID} },
-		func(ctx context.Context) ([]StatementPolicyInfo, error) {
+		func(ctx context.Context) ([]driver.OCIStatementPolicyInfo, error) {
 			return a.Mock.ListStatementPolicies(ctx, compartmentID)
 		})
 }
@@ -946,7 +962,7 @@ func (a *API) SigningKey(ctx context.Context, keyID string) (*rsa.PublicKey, boo
 		func(ctx context.Context) (*rsa.PublicKey, bool) { return a.Mock.SigningKey(ctx, keyID) })
 }
 
-func (a *API) UpdateCompartment(ctx context.Context, id string, upd Update) (*CompartmentInfo, error) {
+func (a *API) UpdateCompartment(ctx context.Context, id string, upd driver.OCIUpdate) (*driver.OCICompartmentInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -956,10 +972,12 @@ func (a *API) UpdateCompartment(ctx context.Context, id string, upd Update) (*Co
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "UpdateCompartment", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "upd": upd} },
-		func(ctx context.Context) (*CompartmentInfo, error) { return a.Mock.UpdateCompartment(ctx, id, upd) })
+		func(ctx context.Context) (*driver.OCICompartmentInfo, error) {
+			return a.Mock.UpdateCompartment(ctx, id, upd)
+		})
 }
 
-func (a *API) UpdateOCIDynamicGroup(ctx context.Context, id string, upd DynamicGroupUpdate) (*DynamicGroupInfo, error) {
+func (a *API) UpdateOCIDynamicGroup(ctx context.Context, id string, upd driver.OCIDynamicGroupUpdate) (*driver.OCIDynamicGroupInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -969,12 +987,12 @@ func (a *API) UpdateOCIDynamicGroup(ctx context.Context, id string, upd DynamicG
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "UpdateOCIDynamicGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "upd": upd} },
-		func(ctx context.Context) (*DynamicGroupInfo, error) {
+		func(ctx context.Context) (*driver.OCIDynamicGroupInfo, error) {
 			return a.Mock.UpdateOCIDynamicGroup(ctx, id, upd)
 		})
 }
 
-func (a *API) UpdateOCIGroup(ctx context.Context, id string, upd Update) (*PrincipalInfo, error) {
+func (a *API) UpdateOCIGroup(ctx context.Context, id string, upd driver.OCIUpdate) (*driver.OCIPrincipalInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -984,10 +1002,12 @@ func (a *API) UpdateOCIGroup(ctx context.Context, id string, upd Update) (*Princ
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "UpdateOCIGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "upd": upd} },
-		func(ctx context.Context) (*PrincipalInfo, error) { return a.Mock.UpdateOCIGroup(ctx, id, upd) })
+		func(ctx context.Context) (*driver.OCIPrincipalInfo, error) {
+			return a.Mock.UpdateOCIGroup(ctx, id, upd)
+		})
 }
 
-func (a *API) UpdateOCIUser(ctx context.Context, id string, upd Update) (*PrincipalInfo, error) {
+func (a *API) UpdateOCIUser(ctx context.Context, id string, upd driver.OCIUpdate) (*driver.OCIPrincipalInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -997,10 +1017,10 @@ func (a *API) UpdateOCIUser(ctx context.Context, id string, upd Update) (*Princi
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "UpdateOCIUser", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "upd": upd} },
-		func(ctx context.Context) (*PrincipalInfo, error) { return a.Mock.UpdateOCIUser(ctx, id, upd) })
+		func(ctx context.Context) (*driver.OCIPrincipalInfo, error) { return a.Mock.UpdateOCIUser(ctx, id, upd) })
 }
 
-func (a *API) UpdateStatementPolicy(ctx context.Context, id string, upd PolicyUpdate) (*StatementPolicyInfo, error) {
+func (a *API) UpdateStatementPolicy(ctx context.Context, id string, upd driver.OCIPolicyUpdate) (*driver.OCIStatementPolicyInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -1010,7 +1030,7 @@ func (a *API) UpdateStatementPolicy(ctx context.Context, id string, upd PolicyUp
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "UpdateStatementPolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "upd": upd} },
-		func(ctx context.Context) (*StatementPolicyInfo, error) {
+		func(ctx context.Context) (*driver.OCIStatementPolicyInfo, error) {
 			return a.Mock.UpdateStatementPolicy(ctx, id, upd)
 		})
 }

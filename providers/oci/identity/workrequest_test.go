@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/ociwork"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
@@ -14,9 +15,9 @@ import (
 // its parent, which is still there after the delete.
 func TestCompartmentOperations(t *testing.T) {
 	m := New(config.NewOptions())
-	c := &CompartmentInfo{ID: "ocid1.compartment.oc1..a", ParentID: "ocid1.tenancy.oc1..t"}
+	c := &driver.OCICompartmentInfo{ID: "ocid1.compartment.oc1..a", ParentID: "ocid1.tenancy.oc1..t"}
 
-	created, ok := m.createCompartmentOperation(t.Context(), CompartmentSpec{}, c)
+	created, ok := m.createCompartmentOperation(t.Context(), driver.OCICompartmentSpec{}, c)
 	assert.True(t, ok)
 	assert.Equal(t, "CREATE_COMPARTMENT", created.Type)
 

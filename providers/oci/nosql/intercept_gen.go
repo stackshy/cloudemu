@@ -53,7 +53,7 @@ func (a *API) BatchPutItems(ctx context.Context, table string, items []map[strin
 		func(ctx context.Context) error { return a.Mock.BatchPutItems(ctx, table, items) })
 }
 
-func (a *API) ChangeOCITableCompartment(ctx context.Context, compartmentID string, nameOrID string, toCompartmentID string) (*Table, error) {
+func (a *API) ChangeOCITableCompartment(ctx context.Context, compartmentID string, nameOrID string, toCompartmentID string) (*driver.OCITable, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -65,10 +65,10 @@ func (a *API) ChangeOCITableCompartment(ctx context.Context, compartmentID strin
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "nameOrID": nameOrID, "toCompartmentID": toCompartmentID}
 		},
-		func(ctx context.Context) (*Table, error) {
+		func(ctx context.Context) (*driver.OCITable, error) {
 			return a.Mock.ChangeOCITableCompartment(ctx, compartmentID, nameOrID, toCompartmentID)
 		},
-		func(ctx context.Context, out *Table) (opdriver.Start, bool) {
+		func(ctx context.Context, out *driver.OCITable) (opdriver.Start, bool) {
 			return a.Mock.changeOCITableCompartmentOperation(ctx, compartmentID, nameOrID, toCompartmentID, out)
 		})
 }
@@ -86,7 +86,7 @@ func (a *API) CreateIndex(ctx context.Context, table string, cfg driver.GSIConfi
 		func(ctx context.Context) (*driver.IndexInfo, error) { return a.Mock.CreateIndex(ctx, table, cfg) })
 }
 
-func (a *API) CreateOCIIndex(ctx context.Context, compartmentID string, nameOrID string, spec IndexSpec, ifNotExists bool) (*Index, error) {
+func (a *API) CreateOCIIndex(ctx context.Context, compartmentID string, nameOrID string, spec driver.OCIIndexSpec, ifNotExists bool) (*driver.OCIIndex, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -98,15 +98,15 @@ func (a *API) CreateOCIIndex(ctx context.Context, compartmentID string, nameOrID
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "nameOrID": nameOrID, "spec": spec, "ifNotExists": ifNotExists}
 		},
-		func(ctx context.Context) (*Index, error) {
+		func(ctx context.Context) (*driver.OCIIndex, error) {
 			return a.Mock.CreateOCIIndex(ctx, compartmentID, nameOrID, spec, ifNotExists)
 		},
-		func(ctx context.Context, out *Index) (opdriver.Start, bool) {
+		func(ctx context.Context, out *driver.OCIIndex) (opdriver.Start, bool) {
 			return a.Mock.createOCIIndexOperation(ctx, compartmentID, nameOrID, spec, ifNotExists, out)
 		})
 }
 
-func (a *API) CreateOCITable(ctx context.Context, spec TableSpec) (*Table, error) {
+func (a *API) CreateOCITable(ctx context.Context, spec driver.OCITableSpec) (*driver.OCITable, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -116,8 +116,8 @@ func (a *API) CreateOCITable(ctx context.Context, spec TableSpec) (*Table, error
 
 	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "CreateOCITable", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*Table, error) { return a.Mock.CreateOCITable(ctx, spec) },
-		func(ctx context.Context, out *Table) (opdriver.Start, bool) {
+		func(ctx context.Context) (*driver.OCITable, error) { return a.Mock.CreateOCITable(ctx, spec) },
+		func(ctx context.Context, out *driver.OCITable) (opdriver.Start, bool) {
 			return a.Mock.createOCITableOperation(ctx, spec, out)
 		})
 }
@@ -196,7 +196,7 @@ func (a *API) DeleteOCIRow(ctx context.Context, compartmentID string, nameOrID s
 		func(ctx context.Context) (bool, error) { return a.Mock.DeleteOCIRow(ctx, compartmentID, nameOrID, key) })
 }
 
-func (a *API) DeleteOCITable(ctx context.Context, compartmentID string, nameOrID string, ifExists bool) (*Table, error) {
+func (a *API) DeleteOCITable(ctx context.Context, compartmentID string, nameOrID string, ifExists bool) (*driver.OCITable, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -208,10 +208,10 @@ func (a *API) DeleteOCITable(ctx context.Context, compartmentID string, nameOrID
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "nameOrID": nameOrID, "ifExists": ifExists}
 		},
-		func(ctx context.Context) (*Table, error) {
+		func(ctx context.Context) (*driver.OCITable, error) {
 			return a.Mock.DeleteOCITable(ctx, compartmentID, nameOrID, ifExists)
 		},
-		func(ctx context.Context, out *Table) (opdriver.Start, bool) {
+		func(ctx context.Context, out *driver.OCITable) (opdriver.Start, bool) {
 			return a.Mock.deleteOCITableOperation(ctx, compartmentID, nameOrID, ifExists, out)
 		})
 }
@@ -283,7 +283,7 @@ func (a *API) GetItem(ctx context.Context, table string, key map[string]any) (ma
 		func(ctx context.Context) (map[string]any, error) { return a.Mock.GetItem(ctx, table, key) })
 }
 
-func (a *API) GetOCIIndex(ctx context.Context, compartmentID string, nameOrID string, indexName string) (*Index, error) {
+func (a *API) GetOCIIndex(ctx context.Context, compartmentID string, nameOrID string, indexName string) (*driver.OCIIndex, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -295,12 +295,12 @@ func (a *API) GetOCIIndex(ctx context.Context, compartmentID string, nameOrID st
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "nameOrID": nameOrID, "indexName": indexName}
 		},
-		func(ctx context.Context) (*Index, error) {
+		func(ctx context.Context) (*driver.OCIIndex, error) {
 			return a.Mock.GetOCIIndex(ctx, compartmentID, nameOrID, indexName)
 		})
 }
 
-func (a *API) GetOCIRow(ctx context.Context, compartmentID string, nameOrID string, key map[string]string) (*Row, error) {
+func (a *API) GetOCIRow(ctx context.Context, compartmentID string, nameOrID string, key map[string]string) (*driver.OCIRow, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -312,10 +312,12 @@ func (a *API) GetOCIRow(ctx context.Context, compartmentID string, nameOrID stri
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "nameOrID": nameOrID, "key": key}
 		},
-		func(ctx context.Context) (*Row, error) { return a.Mock.GetOCIRow(ctx, compartmentID, nameOrID, key) })
+		func(ctx context.Context) (*driver.OCIRow, error) {
+			return a.Mock.GetOCIRow(ctx, compartmentID, nameOrID, key)
+		})
 }
 
-func (a *API) GetOCITable(ctx context.Context, compartmentID string, nameOrID string) (*Table, error) {
+func (a *API) GetOCITable(ctx context.Context, compartmentID string, nameOrID string) (*driver.OCITable, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -325,7 +327,9 @@ func (a *API) GetOCITable(ctx context.Context, compartmentID string, nameOrID st
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "GetOCITable", CanFail: true},
 		func() map[string]any { return map[string]any{"compartmentID": compartmentID, "nameOrID": nameOrID} },
-		func(ctx context.Context) (*Table, error) { return a.Mock.GetOCITable(ctx, compartmentID, nameOrID) })
+		func(ctx context.Context) (*driver.OCITable, error) {
+			return a.Mock.GetOCITable(ctx, compartmentID, nameOrID)
+		})
 }
 
 func (a *API) GetStreamRecords(ctx context.Context, table string, arg2 int, arg3 string) (*driver.StreamIterator, error) {
@@ -356,7 +360,7 @@ func (a *API) ListIndexes(ctx context.Context, table string) ([]driver.IndexInfo
 		func(ctx context.Context) ([]driver.IndexInfo, error) { return a.Mock.ListIndexes(ctx, table) })
 }
 
-func (a *API) ListOCIIndexes(ctx context.Context, compartmentID string, nameOrID string, indexName string) ([]Index, error) {
+func (a *API) ListOCIIndexes(ctx context.Context, compartmentID string, nameOrID string, indexName string) ([]driver.OCIIndex, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -368,12 +372,12 @@ func (a *API) ListOCIIndexes(ctx context.Context, compartmentID string, nameOrID
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "nameOrID": nameOrID, "indexName": indexName}
 		},
-		func(ctx context.Context) ([]Index, error) {
+		func(ctx context.Context) ([]driver.OCIIndex, error) {
 			return a.Mock.ListOCIIndexes(ctx, compartmentID, nameOrID, indexName)
 		})
 }
 
-func (a *API) ListOCITables(ctx context.Context, compartmentID string, name string) ([]Table, error) {
+func (a *API) ListOCITables(ctx context.Context, compartmentID string, name string) ([]driver.OCITable, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -383,7 +387,9 @@ func (a *API) ListOCITables(ctx context.Context, compartmentID string, name stri
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "ListOCITables", CanFail: true},
 		func() map[string]any { return map[string]any{"compartmentID": compartmentID, "name": name} },
-		func(ctx context.Context) ([]Table, error) { return a.Mock.ListOCITables(ctx, compartmentID, name) })
+		func(ctx context.Context) ([]driver.OCITable, error) {
+			return a.Mock.ListOCITables(ctx, compartmentID, name)
+		})
 }
 
 func (a *API) ListTables(ctx context.Context) ([]string, error) {
@@ -425,7 +431,7 @@ func (a *API) PutItem(ctx context.Context, table string, item map[string]any) er
 		func(ctx context.Context) error { return a.Mock.PutItem(ctx, table, item) })
 }
 
-func (a *API) PutOCIRow(ctx context.Context, compartmentID string, nameOrID string, value map[string]any, opts WriteOptions) (*PutRowResult, error) {
+func (a *API) PutOCIRow(ctx context.Context, compartmentID string, nameOrID string, value map[string]any, opts driver.OCIWriteOptions) (*driver.OCIPutRowResult, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -437,7 +443,7 @@ func (a *API) PutOCIRow(ctx context.Context, compartmentID string, nameOrID stri
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "nameOrID": nameOrID, "value": value, "opts": opts}
 		},
-		func(ctx context.Context) (*PutRowResult, error) {
+		func(ctx context.Context) (*driver.OCIPutRowResult, error) {
 			return a.Mock.PutOCIRow(ctx, compartmentID, nameOrID, value, opts)
 		})
 }
@@ -537,7 +543,7 @@ func (a *API) UpdateItem(ctx context.Context, input driver.UpdateItemInput) (map
 		func(ctx context.Context) (map[string]any, error) { return a.Mock.UpdateItem(ctx, input) })
 }
 
-func (a *API) UpdateOCITable(ctx context.Context, compartmentID string, nameOrID string, upd TableUpdate) (*Table, error) {
+func (a *API) UpdateOCITable(ctx context.Context, compartmentID string, nameOrID string, upd driver.OCITableUpdate) (*driver.OCITable, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -549,10 +555,10 @@ func (a *API) UpdateOCITable(ctx context.Context, compartmentID string, nameOrID
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "nameOrID": nameOrID, "upd": upd}
 		},
-		func(ctx context.Context) (*Table, error) {
+		func(ctx context.Context) (*driver.OCITable, error) {
 			return a.Mock.UpdateOCITable(ctx, compartmentID, nameOrID, upd)
 		},
-		func(ctx context.Context, out *Table) (opdriver.Start, bool) {
+		func(ctx context.Context, out *driver.OCITable) (opdriver.Start, bool) {
 			return a.Mock.updateOCITableOperation(ctx, compartmentID, nameOrID, upd, out)
 		})
 }

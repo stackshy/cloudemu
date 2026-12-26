@@ -7,8 +7,8 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/providers/oci/notifications"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -43,7 +43,7 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeError", func(w http.ResponseWriter, r *http.Request, err error) { writeError(w, r, err) })
-	reason("writeError notifications.ErrNoEtagMatch", func(w http.ResponseWriter, r *http.Request) { writeError(w, r, notifications.ErrNoEtagMatch) })
+	reason("writeError notifications.ErrNoEtagMatch", func(w http.ResponseWriter, r *http.Request) { writeError(w, r, notifdriver.ErrOCINoEtagMatch) })
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w, r) })
 	pair("notFound", func(w http.ResponseWriter, r *http.Request) { notFound(w, r) })
 	pair("ocirest.WriteError 400 InvalidParameter", func(w http.ResponseWriter, r *http.Request) {

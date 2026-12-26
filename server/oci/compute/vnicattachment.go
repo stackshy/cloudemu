@@ -3,8 +3,8 @@ package compute
 import (
 	"net/http"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -84,7 +84,7 @@ func (h *Handler) detachVNIC(w http.ResponseWriter, r *http.Request, id string) 
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-func (h *Handler) toVNICAttachmentResponse(a *ocicompute.VNICAttachment) vnicAttachmentResponse {
+func (h *Handler) toVNICAttachmentResponse(a *computedriver.OCIVNICAttachment) vnicAttachmentResponse {
 	return vnicAttachmentResponse{
 		ID:                 a.ID,
 		CompartmentID:      h.compartmentOf(a.ID),

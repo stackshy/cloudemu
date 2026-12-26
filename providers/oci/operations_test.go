@@ -8,16 +8,16 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/oci"
-	"github.com/stackshy/cloudemu/v2/providers/oci/identity"
-	"github.com/stackshy/cloudemu/v2/providers/oci/logging"
-	"github.com/stackshy/cloudemu/v2/providers/oci/nosql"
-	"github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
-	"github.com/stackshy/cloudemu/v2/providers/oci/vault"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // TestFactoryRecordsMarkedOperations: a marked method of every OCI service,
@@ -36,16 +36,16 @@ func TestFactoryRecordsMarkedOperations(t *testing.T) {
 	volume, err := p.Compute.CreateVolume(ctx, computedriver.VolumeConfig{Size: 50})
 	require.NoError(t, err)
 
-	group, err := p.Logging.CreateGroup(ctx, logging.LogGroupSpec{CompartmentID: compartment, DisplayName: "g"})
+	group, err := p.Logging.CreateGroup(ctx, logdriver.OCILogGroupSpec{CompartmentID: compartment, DisplayName: "g"})
 	require.NoError(t, err)
 
-	table, err := p.NoSQL.CreateOCITable(ctx, nosql.TableSpec{
+	table, err := p.NoSQL.CreateOCITable(ctx, dbdriver.OCITableSpec{
 		Name: "t", CompartmentID: compartment, DDLStatement: "CREATE TABLE t (id STRING, PRIMARY KEY(id))",
-		Limits: nosql.TableLimits{MaxReadUnits: 1, MaxWriteUnits: 1, MaxStorageInGBs: 1, CapacityMode: "PROVISIONED"},
+		Limits: dbdriver.OCITableLimits{MaxReadUnits: 1, MaxWriteUnits: 1, MaxStorageInGBs: 1, CapacityMode: "PROVISIONED"},
 	})
 	require.NoError(t, err)
 
-	v, err := p.Vault.CreateVault(ctx, &vault.VaultSpec{CompartmentID: compartment, DisplayName: "v"})
+	v, err := p.Vault.CreateVault(ctx, &secretsdriver.OCIVaultSpec{CompartmentID: compartment, DisplayName: "v"})
 	require.NoError(t, err)
 
 	topic, err := p.Notifications.CreateTopic(ctx, notifdriver.TopicConfig{
@@ -67,7 +67,7 @@ func TestFactoryRecordsMarkedOperations(t *testing.T) {
 		assertOneWorkRequest(t, p, service, compartment, want.typ, want.target)
 	}
 
-	child, err := p.Identity.CreateCompartment(ctx, identity.CompartmentSpec{
+	child, err := p.Identity.CreateCompartment(ctx, iamdriver.OCICompartmentSpec{
 		ParentID: config.DefaultTenancyOCID, Name: "c", Description: "d",
 	})
 	require.NoError(t, err)
@@ -75,7 +75,7 @@ func TestFactoryRecordsMarkedOperations(t *testing.T) {
 
 	require.NoError(t, p.ObjectStorage.CreateBucket(ctx, "b"))
 	require.NoError(t, p.ObjectStorage.PutObject(ctx, "b", "a", []byte("v"), "", nil))
-	require.NoError(t, p.ObjectStorage.CopyObjectWith(ctx, objectstorage.CopySpec{
+	require.NoError(t, p.ObjectStorage.CopyObjectWith(ctx, storagedriver.OCICopySpec{
 		SourceBucket: "b", SourceObject: "a", DestinationBucket: "b", DestinationObject: "k",
 	}))
 	assertOneWorkRequest(t, p, "objectstorage", p.ObjectStorage.Scope("b").Compartment, "COPY_OBJECT", "b/k")

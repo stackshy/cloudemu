@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -148,15 +148,15 @@ func (h *Handler) instancePoolAction(w http.ResponseWriter, r *http.Request, id,
 
 	switch strings.ToLower(action) {
 	case poolActionStart:
-		driverAction = ocicompute.PoolActionStart
+		driverAction = computedriver.OCIPoolActionStart
 	case poolActionStop:
-		driverAction = ocicompute.PoolActionStop
+		driverAction = computedriver.OCIPoolActionStop
 	case poolActionSoftStop:
-		driverAction = ocicompute.PoolActionSoftStop
+		driverAction = computedriver.OCIPoolActionSoftStop
 	case poolActionReset:
-		driverAction = ocicompute.PoolActionReset
+		driverAction = computedriver.OCIPoolActionReset
 	case poolActionSoftReset:
-		driverAction = ocicompute.PoolActionSoftReset
+		driverAction = computedriver.OCIPoolActionSoftReset
 	case actionChangeCompartment:
 		h.changeCompartment(w, r, segInstancePools, id)
 		return
@@ -211,11 +211,11 @@ func (h *Handler) listInstancePoolInstances(w http.ResponseWriter, r *http.Reque
 	writePage(w, r, out)
 }
 
-func toPoolPlacements(wire []instancePoolPlacementWire) []ocicompute.PoolPlacement {
-	out := make([]ocicompute.PoolPlacement, 0, len(wire))
+func toPoolPlacements(wire []instancePoolPlacementWire) []computedriver.OCIPoolPlacement {
+	out := make([]computedriver.OCIPoolPlacement, 0, len(wire))
 
 	for i := range wire {
-		out = append(out, ocicompute.PoolPlacement{
+		out = append(out, computedriver.OCIPoolPlacement{
 			AvailabilityDomain: wire[i].AvailabilityDomain,
 			PrimarySubnetID:    wire[i].PrimarySubnetID,
 			FaultDomains:       wire[i].FaultDomains,
@@ -225,7 +225,7 @@ func toPoolPlacements(wire []instancePoolPlacementWire) []ocicompute.PoolPlaceme
 	return out
 }
 
-func (h *Handler) toInstancePoolResponse(p *ocicompute.InstancePool) instancePoolResponse {
+func (h *Handler) toInstancePoolResponse(p *computedriver.OCIInstancePool) instancePoolResponse {
 	placements := make([]instancePoolPlacementWire, 0, len(p.Placements))
 
 	for i := range p.Placements {

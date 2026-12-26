@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // VNICs. OCI creates them through Compute's VNIC attachments, so the
@@ -59,7 +59,7 @@ func (h *Handler) updateVNIC(w http.ResponseWriter, r *http.Request, id string) 
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toVNICResponse(vnic))
 }
 
-func (h *Handler) toVNICResponse(v *vcnprovider.VNIC) vnicResponse {
+func (h *Handler) toVNICResponse(v *netdriver.OCIVNIC) vnicResponse {
 	nsgIDs := v.NSGIDs
 	if nsgIDs == nil {
 		nsgIDs = []string{}
@@ -159,7 +159,7 @@ type privateIPFilter struct {
 }
 
 // matches reports whether a private IP passes every parameter the caller set.
-func (f privateIPFilter) matches(p *vcnprovider.PrivateIP) bool {
+func (f privateIPFilter) matches(p *netdriver.OCIPrivateIP) bool {
 	switch {
 	case f.vnicID != "" && p.VNICID != f.vnicID:
 		return false
@@ -207,7 +207,7 @@ func (h *Handler) deletePrivateIP(w http.ResponseWriter, r *http.Request, id str
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-func (h *Handler) findPrivateIP(ctx context.Context, id string) (*vcnprovider.PrivateIP, error) {
+func (h *Handler) findPrivateIP(ctx context.Context, id string) (*netdriver.OCIPrivateIP, error) {
 	infos, err := h.extras.DescribePrivateIPs(ctx, []string{id})
 	if err != nil {
 		return nil, err
@@ -220,7 +220,7 @@ func (h *Handler) findPrivateIP(ctx context.Context, id string) (*vcnprovider.Pr
 	return &infos[0], nil
 }
 
-func (h *Handler) toPrivateIPResponse(info *vcnprovider.PrivateIP) privateIPResponse {
+func (h *Handler) toPrivateIPResponse(info *netdriver.OCIPrivateIP) privateIPResponse {
 	return privateIPResponse{
 		ID:            info.ID,
 		CompartmentID: h.compartmentOf(info.ID),

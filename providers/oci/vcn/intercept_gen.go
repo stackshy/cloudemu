@@ -189,7 +189,7 @@ func (a *API) ConnectLocalPeeringGateways(ctx context.Context, id string, peerID
 		func(ctx context.Context) error { return a.Mock.ConnectLocalPeeringGateways(ctx, id, peerID) })
 }
 
-func (a *API) CreateDHCPOptions(ctx context.Context, vcnID string, name string, serverType string, customDNS []string, searchDomains []string) (*DHCPOptions, error) {
+func (a *API) CreateDHCPOptions(ctx context.Context, vcnID string, name string, serverType string, customDNS []string, searchDomains []string) (*driver.OCIDHCPOptions, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -201,7 +201,7 @@ func (a *API) CreateDHCPOptions(ctx context.Context, vcnID string, name string, 
 		func() map[string]any {
 			return map[string]any{"vcnID": vcnID, "name": name, "serverType": serverType, "customDNS": customDNS, "searchDomains": searchDomains}
 		},
-		func(ctx context.Context) (*DHCPOptions, error) {
+		func(ctx context.Context) (*driver.OCIDHCPOptions, error) {
 			return a.Mock.CreateDHCPOptions(ctx, vcnID, name, serverType, customDNS, searchDomains)
 		})
 }
@@ -234,7 +234,7 @@ func (a *API) CreateInternetGateway(ctx context.Context, cfg driver.InternetGate
 		})
 }
 
-func (a *API) CreateLocalPeeringGateway(ctx context.Context, vcnID string, tags map[string]string) (*LocalPeeringGateway, error) {
+func (a *API) CreateLocalPeeringGateway(ctx context.Context, vcnID string, tags map[string]string) (*driver.OCILocalPeeringGateway, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -244,7 +244,7 @@ func (a *API) CreateLocalPeeringGateway(ctx context.Context, vcnID string, tags 
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateLocalPeeringGateway", CanFail: true},
 		func() map[string]any { return map[string]any{"vcnID": vcnID, "tags": tags} },
-		func(ctx context.Context) (*LocalPeeringGateway, error) {
+		func(ctx context.Context) (*driver.OCILocalPeeringGateway, error) {
 			return a.Mock.CreateLocalPeeringGateway(ctx, vcnID, tags)
 		})
 }
@@ -309,7 +309,7 @@ func (a *API) CreatePeeringConnection(ctx context.Context, cfg driver.PeeringCon
 		})
 }
 
-func (a *API) CreatePrivateIP(ctx context.Context, vnicID string, address string, name string, hostname string) (*PrivateIP, error) {
+func (a *API) CreatePrivateIP(ctx context.Context, vnicID string, address string, name string, hostname string) (*driver.OCIPrivateIP, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -321,7 +321,7 @@ func (a *API) CreatePrivateIP(ctx context.Context, vnicID string, address string
 		func() map[string]any {
 			return map[string]any{"vnicID": vnicID, "address": address, "name": name, "hostname": hostname}
 		},
-		func(ctx context.Context) (*PrivateIP, error) {
+		func(ctx context.Context) (*driver.OCIPrivateIP, error) {
 			return a.Mock.CreatePrivateIP(ctx, vnicID, address, name, hostname)
 		})
 }
@@ -620,7 +620,7 @@ func (a *API) DescribeAddresses(ctx context.Context, ids []string) ([]driver.Ela
 		func(ctx context.Context) ([]driver.ElasticIP, error) { return a.Mock.DescribeAddresses(ctx, ids) })
 }
 
-func (a *API) DescribeDHCPOptions(ctx context.Context, ids []string) ([]DHCPOptions, error) {
+func (a *API) DescribeDHCPOptions(ctx context.Context, ids []string) ([]driver.OCIDHCPOptions, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -630,7 +630,9 @@ func (a *API) DescribeDHCPOptions(ctx context.Context, ids []string) ([]DHCPOpti
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeDHCPOptions", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids} },
-		func(ctx context.Context) ([]DHCPOptions, error) { return a.Mock.DescribeDHCPOptions(ctx, ids) })
+		func(ctx context.Context) ([]driver.OCIDHCPOptions, error) {
+			return a.Mock.DescribeDHCPOptions(ctx, ids)
+		})
 }
 
 func (a *API) DescribeFlowLogs(ctx context.Context, ids []string) ([]driver.FlowLog, error) {
@@ -661,7 +663,7 @@ func (a *API) DescribeInternetGateways(ctx context.Context, ids []string) ([]dri
 		})
 }
 
-func (a *API) DescribeLocalPeeringGateways(ctx context.Context, ids []string) ([]LocalPeeringGateway, error) {
+func (a *API) DescribeLocalPeeringGateways(ctx context.Context, ids []string) ([]driver.OCILocalPeeringGateway, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -671,7 +673,7 @@ func (a *API) DescribeLocalPeeringGateways(ctx context.Context, ids []string) ([
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeLocalPeeringGateways", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids} },
-		func(ctx context.Context) ([]LocalPeeringGateway, error) {
+		func(ctx context.Context) ([]driver.OCILocalPeeringGateway, error) {
 			return a.Mock.DescribeLocalPeeringGateways(ctx, ids)
 		})
 }
@@ -732,7 +734,7 @@ func (a *API) DescribePeeringConnections(ctx context.Context, ids []string) ([]d
 		})
 }
 
-func (a *API) DescribePrivateIPs(ctx context.Context, ids []string) ([]PrivateIP, error) {
+func (a *API) DescribePrivateIPs(ctx context.Context, ids []string) ([]driver.OCIPrivateIP, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -742,7 +744,7 @@ func (a *API) DescribePrivateIPs(ctx context.Context, ids []string) ([]PrivateIP
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribePrivateIPs", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids} },
-		func(ctx context.Context) ([]PrivateIP, error) { return a.Mock.DescribePrivateIPs(ctx, ids) })
+		func(ctx context.Context) ([]driver.OCIPrivateIP, error) { return a.Mock.DescribePrivateIPs(ctx, ids) })
 }
 
 func (a *API) DescribeRouteTables(ctx context.Context, ids []string) ([]driver.RouteTable, error) {
@@ -786,7 +788,7 @@ func (a *API) DescribeSubnets(ctx context.Context, ids []string) ([]driver.Subne
 		func(ctx context.Context) ([]driver.SubnetInfo, error) { return a.Mock.DescribeSubnets(ctx, ids) })
 }
 
-func (a *API) DescribeVNICs(ctx context.Context, ids []string) ([]VNIC, error) {
+func (a *API) DescribeVNICs(ctx context.Context, ids []string) ([]driver.OCIVNIC, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -796,7 +798,7 @@ func (a *API) DescribeVNICs(ctx context.Context, ids []string) ([]VNIC, error) {
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeVNICs", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids} },
-		func(ctx context.Context) ([]VNIC, error) { return a.Mock.DescribeVNICs(ctx, ids) })
+		func(ctx context.Context) ([]driver.OCIVNIC, error) { return a.Mock.DescribeVNICs(ctx, ids) })
 }
 
 func (a *API) DescribeVPCEndpoints(ctx context.Context, ids []string) ([]driver.VPCEndpoint, error) {
@@ -1066,7 +1068,7 @@ func (a *API) ReplaceRoutes(ctx context.Context, routeTableID string, routes []d
 		func(ctx context.Context) error { return a.Mock.ReplaceRoutes(ctx, routeTableID, routes) })
 }
 
-func (a *API) UpdateDHCPOptions(ctx context.Context, id string, name *string, serverType string, customDNS []string, searchDomains []string) (*DHCPOptions, error) {
+func (a *API) UpdateDHCPOptions(ctx context.Context, id string, name *string, serverType string, customDNS []string, searchDomains []string) (*driver.OCIDHCPOptions, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -1078,12 +1080,12 @@ func (a *API) UpdateDHCPOptions(ctx context.Context, id string, name *string, se
 		func() map[string]any {
 			return map[string]any{"id": id, "name": name, "serverType": serverType, "customDNS": customDNS, "searchDomains": searchDomains}
 		},
-		func(ctx context.Context) (*DHCPOptions, error) {
+		func(ctx context.Context) (*driver.OCIDHCPOptions, error) {
 			return a.Mock.UpdateDHCPOptions(ctx, id, name, serverType, customDNS, searchDomains)
 		})
 }
 
-func (a *API) UpdatePrivateIP(ctx context.Context, id string, name *string, hostname *string) (*PrivateIP, error) {
+func (a *API) UpdatePrivateIP(ctx context.Context, id string, name *string, hostname *string) (*driver.OCIPrivateIP, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -1093,7 +1095,9 @@ func (a *API) UpdatePrivateIP(ctx context.Context, id string, name *string, host
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdatePrivateIP", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "name": name, "hostname": hostname} },
-		func(ctx context.Context) (*PrivateIP, error) { return a.Mock.UpdatePrivateIP(ctx, id, name, hostname) })
+		func(ctx context.Context) (*driver.OCIPrivateIP, error) {
+			return a.Mock.UpdatePrivateIP(ctx, id, name, hostname)
+		})
 }
 
 func (a *API) UpdateSecurityGroupTags(ctx context.Context, id string, tags map[string]string) error {
@@ -1122,7 +1126,7 @@ func (a *API) UpdateSubnetTags(ctx context.Context, id string, tags map[string]s
 		func(ctx context.Context) error { return a.Mock.UpdateSubnetTags(ctx, id, tags) })
 }
 
-func (a *API) UpdateVNIC(ctx context.Context, id string, name *string, hostname *string, nsgIDs []string) (*VNIC, error) {
+func (a *API) UpdateVNIC(ctx context.Context, id string, name *string, hostname *string, nsgIDs []string) (*driver.OCIVNIC, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -1134,7 +1138,9 @@ func (a *API) UpdateVNIC(ctx context.Context, id string, name *string, hostname 
 		func() map[string]any {
 			return map[string]any{"id": id, "name": name, "hostname": hostname, "nsgIDs": nsgIDs}
 		},
-		func(ctx context.Context) (*VNIC, error) { return a.Mock.UpdateVNIC(ctx, id, name, hostname, nsgIDs) })
+		func(ctx context.Context) (*driver.OCIVNIC, error) {
+			return a.Mock.UpdateVNIC(ctx, id, name, hostname, nsgIDs)
+		})
 }
 
 func (a *API) UpdateVPCTags(ctx context.Context, id string, tags map[string]string) error {
@@ -1150,7 +1156,7 @@ func (a *API) UpdateVPCTags(ctx context.Context, id string, tags map[string]stri
 		func(ctx context.Context) error { return a.Mock.UpdateVPCTags(ctx, id, tags) })
 }
 
-func (a *API) VNICsInNSG(ctx context.Context, nsgID string) ([]VNIC, error) {
+func (a *API) VNICsInNSG(ctx context.Context, nsgID string) ([]driver.OCIVNIC, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -1160,5 +1166,5 @@ func (a *API) VNICsInNSG(ctx context.Context, nsgID string) ([]VNIC, error) {
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "VNICsInNSG", CanFail: true},
 		func() map[string]any { return map[string]any{"nsgID": nsgID} },
-		func(ctx context.Context) ([]VNIC, error) { return a.Mock.VNICsInNSG(ctx, nsgID) })
+		func(ctx context.Context) ([]driver.OCIVNIC, error) { return a.Mock.VNICsInNSG(ctx, nsgID) })
 }

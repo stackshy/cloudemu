@@ -51,7 +51,7 @@ const (
 type alarmRecord struct {
 	id             string
 	place          scope.Scope
-	spec           OCIAlarmSpec
+	spec           driver.OCIAlarmSpec
 	status         string
 	lifecycleState string
 	timeCreated    time.Time
@@ -97,7 +97,7 @@ func (m *Mock) PutMetricData(ctx context.Context, data []driver.MetricDatum) err
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) GetMetricData(ctx context.Context, input driver.GetMetricInput) (*driver.MetricDataResult, error) {
-	metrics, err := m.SummarizeOCIMetrics(ctx, m.opts.CompartmentID, OCIMetricQuery{
+	metrics, err := m.SummarizeOCIMetrics(ctx, m.opts.CompartmentID, driver.OCIMetricQuery{
 		Namespace:  input.Namespace,
 		Query:      formatSelector(input.MetricName, input.Stat, input.Period, nil),
 		Dimensions: input.Dimensions,
@@ -114,7 +114,7 @@ func (m *Mock) GetMetricData(ctx context.Context, input driver.GetMetricInput) (
 // ListMetrics returns the metric names recorded under namespace in the default
 // compartment.
 func (m *Mock) ListMetrics(ctx context.Context, namespace string) ([]string, error) {
-	metrics, err := m.ListOCIMetrics(ctx, m.opts.CompartmentID, OCIMetricFilter{Namespace: namespace})
+	metrics, err := m.ListOCIMetrics(ctx, m.opts.CompartmentID, driver.OCIMetricFilter{Namespace: namespace})
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +145,7 @@ func (m *Mock) CreateAlarm(ctx context.Context, cfg driver.AlarmConfig) error {
 		return err
 	}
 
-	_, err = m.CreateOCIAlarm(ctx, OCIAlarmSpec{
+	_, err = m.CreateOCIAlarm(ctx, driver.OCIAlarmSpec{
 		DisplayName:     cfg.Name,
 		CompartmentID:   m.opts.CompartmentID,
 		Namespace:       cfg.Namespace,
@@ -317,7 +317,7 @@ func (m *Mock) findByDisplayName(name string) (*alarmRecord, error) {
 	return rec, nil
 }
 
-func toAlarmInfo(a *OCIAlarm) driver.AlarmInfo {
+func toAlarmInfo(a *driver.OCIAlarm) driver.AlarmInfo {
 	cond, _ := parseQuery(a.Spec.Query)
 
 	return driver.AlarmInfo{

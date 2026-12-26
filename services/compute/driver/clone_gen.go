@@ -3,6 +3,7 @@
 package driver
 
 import (
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"maps"
 	"slices"
 )
@@ -66,6 +67,64 @@ func (x *ManagedIdentity) Clone() *ManagedIdentity {
 
 	c := *x
 	c.UserAssigned = maps.Clone(c.UserAssigned)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *OCIBootVolume) Clone() *OCIBootVolume {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *OCIBootVolumeAttachment) Clone() *OCIBootVolumeAttachment {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *OCIVNICAttachment) Clone() *OCIVNICAttachment {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *OCIVolumeAttachment) Clone() *OCIVolumeAttachment {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *OCIVolumeGroup) Clone() *OCIVolumeGroup {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.VolumeIDs = slices.Clone(c.VolumeIDs)
+	c.Tags = maps.Clone(c.Tags)
 
 	return &c
 }
@@ -170,6 +229,42 @@ func (x InstanceConfig) Clone() InstanceConfig {
 	}
 	x.NetworkInterfaces = slices.Clone(x.NetworkInterfaces)
 	x.BlockDeviceMappings = slices.Clone(x.BlockDeviceMappings)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x OCIInstanceDetails) Clone() OCIInstanceDetails {
+	x.Metadata = maps.Clone(x.Metadata)
+	x.ExtendedMetadata, _ = memstore.CloneTree(x.ExtendedMetadata).(map[string]any)
+	if x.ShapeConfig != nil {
+		p1 := *x.ShapeConfig
+		x.ShapeConfig = &p1
+	}
+	if x.AgentConfig != nil {
+		p2 := *x.AgentConfig
+		x.AgentConfig = &p2
+	}
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x OCILaunchSpec) Clone() OCILaunchSpec {
+	if x.ShapeConfig != nil {
+		p1 := *x.ShapeConfig
+		x.ShapeConfig = &p1
+	}
+	x.NSGIDs = slices.Clone(x.NSGIDs)
+	x.Metadata = maps.Clone(x.Metadata)
+	x.Tags = maps.Clone(x.Tags)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x OCIPoolPlacement) Clone() OCIPoolPlacement {
+	x.FaultDomains = slices.Clone(x.FaultDomains)
 
 	return x
 }

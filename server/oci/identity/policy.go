@@ -3,8 +3,8 @@ package identity
 import (
 	"net/http"
 
-	identityprovider "github.com/stackshy/cloudemu/v2/providers/oci/identity"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // routePolicy dispatches the /policies surface.
@@ -36,7 +36,7 @@ func (h *Handler) createPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.policies.CreateStatementPolicy(r.Context(), &identityprovider.PolicySpec{
+	info, err := h.policies.CreateStatementPolicy(r.Context(), &iamdriver.OCIPolicySpec{
 		CompartmentID: body.CompartmentID,
 		Name:          body.Name,
 		Description:   body.Description,
@@ -64,7 +64,7 @@ func (h *Handler) listPolicies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeNamedList(w, r, infos, func(p *identityprovider.StatementPolicyInfo) string { return p.Name },
+	writeNamedList(w, r, infos, func(p *iamdriver.OCIStatementPolicyInfo) string { return p.Name },
 		toPolicyResource)
 }
 

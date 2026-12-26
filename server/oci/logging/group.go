@@ -3,8 +3,8 @@ package logging
 import (
 	"net/http"
 
-	logprovider "github.com/stackshy/cloudemu/v2/providers/oci/logging"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 // serveGroupCRUD maps method and path shape onto the log group operations.
@@ -67,7 +67,7 @@ func (h *Handler) createGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err := h.extras.CreateGroup(r.Context(), logprovider.LogGroupSpec{
+	_, err := h.extras.CreateGroup(r.Context(), logdriver.OCILogGroupSpec{
 		CompartmentID: req.CompartmentID,
 		DisplayName:   req.DisplayName,
 		Description:   req.Description,
@@ -124,7 +124,7 @@ func (h *Handler) updateGroup(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 
-	_, err := h.extras.UpdateGroup(r.Context(), id, logprovider.LogGroupUpdate{
+	_, err := h.extras.UpdateGroup(r.Context(), id, logdriver.OCILogGroupUpdate{
 		DisplayName:  req.DisplayName,
 		Description:  req.Description,
 		FreeformTags: req.FreeformTags,
@@ -171,7 +171,7 @@ func (h *Handler) moveGroup(w http.ResponseWriter, r *http.Request, id string) {
 	accepted(w, r)
 }
 
-func toLogGroupResponse(g *logprovider.LogGroup) logGroupResponse {
+func toLogGroupResponse(g *logdriver.OCILogGroup) logGroupResponse {
 	return logGroupResponse{
 		ID:               g.ID,
 		CompartmentID:    g.CompartmentID,

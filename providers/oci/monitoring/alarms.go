@@ -15,42 +15,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// OCIAlarmSpec describes an OCI alarm, whose condition is a single query string
-// rather than the portable metric/threshold pair.
-type OCIAlarmSpec struct {
-	DisplayName                string
-	CompartmentID              string
-	MetricCompartmentID        string
-	Namespace                  string
-	ResourceGroup              string
-	Query                      string
-	Resolution                 string
-	PendingDuration            string
-	Severity                   string
-	Body                       string
-	MessageFormat              string
-	RepeatNotificationDuration string
-	Destinations               []string
-	FreeformTags               map[string]string
-	DefinedTags                map[string]map[string]any //clonegen:tree
-	IsEnabled                  bool
-}
-
-// OCIAlarm is a stored alarm with its generated identity and current status.
-type OCIAlarm struct {
-	ID             string
-	Spec           OCIAlarmSpec
-	Status         string // "FIRING", "OK" or "SUSPENDED"
-	LifecycleState string
-	TimeCreated    time.Time
-	TimeUpdated    time.Time
-	TimeTriggered  time.Time
-}
-
 // CreateOCIAlarm creates a compartment-scoped alarm and returns it.
 //
 //nolint:gocritic // hugeParam: spec is the alarm's full definition.
-func (m *Mock) CreateOCIAlarm(_ context.Context, spec OCIAlarmSpec) (*OCIAlarm, error) {
+func (m *Mock) CreateOCIAlarm(_ context.Context, spec driver.OCIAlarmSpec) (*driver.OCIAlarm, error) {
 	if err := validateSpec(&spec); err != nil {
 		return nil, err
 	}
@@ -108,7 +76,7 @@ func (m *Mock) checkNameFree(rec *alarmRecord, name string) error {
 }
 
 // GetOCIAlarm returns the alarm with the given OCID.
-func (m *Mock) GetOCIAlarm(_ context.Context, id string) (*OCIAlarm, error) {
+func (m *Mock) GetOCIAlarm(_ context.Context, id string) (*driver.OCIAlarm, error) {
 	rec, ok := m.alarms.Get(id)
 	if !ok {
 		return nil, alarmNotFound(id)
@@ -118,13 +86,13 @@ func (m *Mock) GetOCIAlarm(_ context.Context, id string) (*OCIAlarm, error) {
 }
 
 // ListOCIAlarms returns the alarms in a compartment, ordered by OCID.
-func (m *Mock) ListOCIAlarms(_ context.Context, compartmentID string) ([]*OCIAlarm, error) {
+func (m *Mock) ListOCIAlarms(_ context.Context, compartmentID string) ([]*driver.OCIAlarm, error) {
 	if compartmentID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
 	}
 
 	want := scope.Scope{Compartment: compartmentID}
-	out := make([]*OCIAlarm, 0)
+	out := make([]*driver.OCIAlarm, 0)
 
 	for _, rec := range m.alarms.SortedValues() {
 		if !rec.place.Matches(want) {
@@ -141,7 +109,7 @@ func (m *Mock) ListOCIAlarms(_ context.Context, compartmentID string) ([]*OCIAla
 // create time, as it is in real OCI.
 //
 //nolint:gocritic // hugeParam: spec is the alarm's full definition.
-func (m *Mock) UpdateOCIAlarm(_ context.Context, id string, spec OCIAlarmSpec) (*OCIAlarm, error) {
+func (m *Mock) UpdateOCIAlarm(_ context.Context, id string, spec driver.OCIAlarmSpec) (*driver.OCIAlarm, error) {
 	rec, ok := m.alarms.Get(id)
 	if !ok {
 		return nil, alarmNotFound(id)
@@ -163,7 +131,7 @@ func (m *Mock) UpdateOCIAlarm(_ context.Context, id string, spec OCIAlarmSpec) (
 // applySpec replaces an alarm's definition under one lock, refusing a display
 // name another alarm in the compartment holds. That is the rule create
 // enforces, so an update cannot make the duplicate create refuses.
-func (m *Mock) applySpec(rec *alarmRecord, spec *OCIAlarmSpec) (*alarmRecord, error) {
+func (m *Mock) applySpec(rec *alarmRecord, spec *driver.OCIAlarmSpec) (*alarmRecord, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -291,14 +259,14 @@ func (m *Mock) evaluate(id string, now time.Time) bool {
 // queryMatches reports whether an alarm's condition holds at now. known is false
 // when its window has no data. The window ends with now and starts on a whole
 // minute, as the stored data does.
-func (m *Mock) queryMatches(spec *OCIAlarmSpec, now time.Time) (matched, known bool) {
+func (m *Mock) queryMatches(spec *driver.OCIAlarmSpec, now time.Time) (matched, known bool) {
 	cond, err := parseQuery(spec.Query)
 	if err != nil {
 		return false, false
 	}
 
 	interval := max(cond.interval, minResolution)
-	filter := OCIMetricFilter{
+	filter := driver.OCIMetricFilter{
 		Namespace:     spec.Namespace,
 		ResourceGroup: spec.ResourceGroup,
 		Name:          cond.metricName,
@@ -401,8 +369,8 @@ func (m *Mock) lookupByName(compartmentID, name string) *alarmRecord {
 }
 
 // info copies a stored alarm for a caller.
-func (rec *alarmRecord) info() *OCIAlarm {
-	return &OCIAlarm{
+func (rec *alarmRecord) info() *driver.OCIAlarm {
+	return &driver.OCIAlarm{
 		ID:             rec.id,
 		Spec:           rec.spec.Clone(),
 		Status:         rec.status,
@@ -414,7 +382,7 @@ func (rec *alarmRecord) info() *OCIAlarm {
 }
 
 // validateSpec rejects an alarm OCI would reject and fills its defaults.
-func validateSpec(spec *OCIAlarmSpec) error {
+func validateSpec(spec *driver.OCIAlarmSpec) error {
 	switch {
 	case spec.DisplayName == "":
 		return cerrors.New(cerrors.InvalidArgument, "displayName is required")
@@ -436,7 +404,7 @@ func validateSpec(spec *OCIAlarmSpec) error {
 }
 
 // applyDefaults fills the alarm fields OCI supplies when a caller omits them.
-func applyDefaults(spec *OCIAlarmSpec) {
+func applyDefaults(spec *driver.OCIAlarmSpec) {
 	if spec.MetricCompartmentID == "" {
 		spec.MetricCompartmentID = spec.CompartmentID
 	}
@@ -455,7 +423,7 @@ func applyDefaults(spec *OCIAlarmSpec) {
 }
 
 // validateFields checks the alarm values OCI constrains to an enum or a format.
-func validateFields(spec *OCIAlarmSpec) error {
+func validateFields(spec *driver.OCIAlarmSpec) error {
 	if !slices.Contains(severities(), spec.Severity) {
 		return cerrors.Newf(cerrors.InvalidArgument, "severity %q must be one of %s",
 			spec.Severity, strings.Join(severities(), ", "))

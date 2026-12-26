@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
+	"github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
 
 // TestConcurrentClusters creates and deletes clusters from several goroutines
@@ -32,7 +33,7 @@ func TestConcurrentClusters(t *testing.T) {
 			for i := range iterations {
 				name := fmt.Sprintf("c%d-%d", w, i)
 
-				c, err := m.CreateCluster(ctx, ocm.ClusterInput{Name: name, Properties: map[string]string{"name": name}})
+				c, err := m.CreateCluster(ctx, driver.ClusterInput{Name: name, Properties: map[string]string{"name": name}})
 				if err != nil {
 					t.Errorf("create: %v", err)
 					return

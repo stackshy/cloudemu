@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -48,7 +47,7 @@ func (h *Handler) createServiceGateway(w http.ResponseWriter, r *http.Request) {
 	info, err := h.net.CreateVPCEndpoint(ctx, netdriver.VPCEndpointConfig{
 		VPCID:        req.VCNID,
 		ServiceName:  req.Services[0].ServiceID,
-		EndpointType: vcnprovider.EndpointTypeGateway,
+		EndpointType: netdriver.OCIEndpointTypeGateway,
 		RouteTableIDs: func() []string {
 			if req.RouteTableID == "" {
 				return nil

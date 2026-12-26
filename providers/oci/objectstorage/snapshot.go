@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -42,7 +43,7 @@ type bucketSnapshot struct {
 	Metadata            map[string]string             `json:"metadata,omitempty"`
 	FreeformTags        map[string]string             `json:"freeformTags,omitempty"`
 	DefinedTags         map[string]map[string]string  `json:"definedTags,omitempty"`
-	Lifecycle           *LifecyclePolicy              `json:"lifecycle,omitempty"`
+	Lifecycle           *driver.OCILifecyclePolicy    `json:"lifecycle,omitempty"`
 	Objects             map[string]*objectSnapshot    `json:"objects,omitempty"`
 	Versions            map[string][]*versionSnapshot `json:"versions,omitempty"`
 	PARs                []*parSnapshot                `json:"pars,omitempty"`
@@ -109,13 +110,13 @@ type parSnapshot struct {
 }
 
 type retentionSnapshot struct {
-	ID             string             `json:"id"`
-	DisplayName    string             `json:"displayName,omitempty"`
-	Duration       *RetentionDuration `json:"duration,omitempty"`
-	TimeRuleLocked string             `json:"timeRuleLocked,omitempty"`
-	TimeCreated    string             `json:"timeCreated,omitempty"`
-	TimeModified   string             `json:"timeModified,omitempty"`
-	ETag           string             `json:"etag,omitempty"`
+	ID             string                       `json:"id"`
+	DisplayName    string                       `json:"displayName,omitempty"`
+	Duration       *driver.OCIRetentionDuration `json:"duration,omitempty"`
+	TimeRuleLocked string                       `json:"timeRuleLocked,omitempty"`
+	TimeCreated    string                       `json:"timeCreated,omitempty"`
+	TimeModified   string                       `json:"timeModified,omitempty"`
+	ETag           string                       `json:"etag,omitempty"`
 }
 
 // Snapshot captures every bucket's state. When IncludeBodies is false the

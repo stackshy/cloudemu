@@ -1,6 +1,6 @@
 package ocm
 
-import "github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
+import ocmdriver "github.com/stackshy/cloudemu/v2/services/ocm/driver"
 
 // OCM wire shapes for /api/clusters_mgmt/v1. OCM models every resource with a
 // "kind" discriminator and link sub-objects ({kind:"...Link", id:"..."}); the
@@ -71,7 +71,7 @@ type tokenResponse struct {
 const clustersHref = "/api/clusters_mgmt/v1/clusters/"
 
 // toOCMCluster converts a stored cluster to its OCM JSON shape.
-func toOCMCluster(c *ocm.Cluster) ocmCluster {
+func toOCMCluster(c *ocmdriver.Cluster) ocmCluster {
 	return ocmCluster{
 		Kind:             "Cluster",
 		ID:               c.ID,
@@ -91,7 +91,7 @@ func toOCMCluster(c *ocm.Cluster) ocmCluster {
 }
 
 // toOCMAWS returns the aws block for a cluster created with STS roles, or nil.
-func toOCMAWS(c *ocm.Cluster) *ocmAWS {
+func toOCMAWS(c *ocmdriver.Cluster) *ocmAWS {
 	if c.STSRoleARN == "" && c.STSSupportRoleARN == "" {
 		return nil
 	}

@@ -24,7 +24,7 @@ const testDay = 24 * time.Hour
 func sums(t *testing.T, m *Mock, now, from time.Time, interval string) []float64 {
 	t.Helper()
 
-	out, err := m.SummarizeOCIMetrics(t.Context(), compartmentA, OCIMetricQuery{
+	out, err := m.SummarizeOCIMetrics(t.Context(), compartmentA, driver.OCIMetricQuery{
 		Namespace: namespace, Query: "Latency[" + interval + "].sum()", StartTime: from, EndTime: now.Add(time.Minute),
 	})
 	require.NoError(t, err)
@@ -155,7 +155,7 @@ func TestRetentionOneMinuteFor90Days(t *testing.T) {
 	clock.Set(start.Add(91 * testDay))
 	assert.Empty(t, sums(t, m, clock.Now(), start, "24h"))
 
-	metrics, err := m.ListOCIMetrics(ctx, compartmentA, OCIMetricFilter{})
+	metrics, err := m.ListOCIMetrics(ctx, compartmentA, driver.OCIMetricFilter{})
 	require.NoError(t, err)
 	assert.Empty(t, metrics)
 }
@@ -209,7 +209,7 @@ func TestRetentionKeepsSeriesApart(t *testing.T) {
 		}
 	}
 
-	all, err := m.ListOCIMetrics(ctx, compartmentA, OCIMetricFilter{})
+	all, err := m.ListOCIMetrics(ctx, compartmentA, driver.OCIMetricFilter{})
 	require.NoError(t, err)
 	require.Len(t, all, 3)
 
@@ -217,7 +217,7 @@ func TestRetentionKeepsSeriesApart(t *testing.T) {
 		assert.Equal(t, map[string]string{"host": "a"}, all[i].Dimensions)
 	}
 
-	one, err := m.ListOCIMetrics(ctx, compartmentA, OCIMetricFilter{ResourceGroup: "g2"})
+	one, err := m.ListOCIMetrics(ctx, compartmentA, driver.OCIMetricFilter{ResourceGroup: "g2"})
 	require.NoError(t, err)
 	require.Len(t, one, 1)
 	assert.Equal(t, "g2", one[0].ResourceGroup)
@@ -259,7 +259,7 @@ func TestPostMetricDataLimits(t *testing.T) {
 			err := m.PostMetricData(ctx, compartmentA, "", data)
 			require.True(t, cerrors.IsInvalidArgument(err), "error = %v", err)
 
-			stored, err := m.ListOCIMetrics(ctx, compartmentA, OCIMetricFilter{})
+			stored, err := m.ListOCIMetrics(ctx, compartmentA, driver.OCIMetricFilter{})
 			require.NoError(t, err)
 			assert.Empty(t, stored)
 		})

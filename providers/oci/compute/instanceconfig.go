@@ -16,7 +16,7 @@ type configData struct {
 	Name      string
 	Version   int
 	Config    driver.InstanceConfig
-	Launch    LaunchSpec
+	Launch    driver.OCILaunchSpec
 	CreatedAt string
 	Tags      map[string]string
 }
@@ -46,9 +46,9 @@ func (m *Mock) CreateLaunchTemplate(
 
 // addConfig stores an instance configuration. The caller holds m.mu.
 //
-//nolint:gocritic // hugeParam: InstanceConfig and LaunchSpec are the stored shapes.
+//nolint:gocritic // hugeParam: InstanceConfig and OCILaunchSpec are the stored shapes.
 func (m *Mock) addConfig(
-	compartmentID, name string, cfg driver.InstanceConfig, launch LaunchSpec, tags map[string]string,
+	compartmentID, name string, cfg driver.InstanceConfig, launch driver.OCILaunchSpec, tags map[string]string,
 ) *configData {
 	id := m.newOCID(typeInstanceConfig)
 	c := &configData{
@@ -138,10 +138,10 @@ func (m *Mock) ListLaunchTemplates(_ context.Context) ([]driver.LaunchTemplate, 
 // portable LaunchTemplateConfig cannot express.
 //
 //cloudemu:operation workrequest
-//nolint:gocritic // hugeParam: LaunchSpec is the value type being stored.
+//nolint:gocritic // hugeParam: OCILaunchSpec is the value type being stored.
 func (m *Mock) CreateInstanceConfiguration(
-	ctx context.Context, displayName string, launch LaunchSpec, tags map[string]string,
-) (*InstanceConfiguration, error) {
+	ctx context.Context, displayName string, launch driver.OCILaunchSpec, tags map[string]string,
+) (*driver.OCIInstanceConfiguration, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -161,7 +161,7 @@ func (m *Mock) CreateInstanceConfiguration(
 }
 
 // GetInstanceConfiguration returns one instance configuration by OCID.
-func (m *Mock) GetInstanceConfiguration(_ context.Context, id string) (*InstanceConfiguration, error) {
+func (m *Mock) GetInstanceConfiguration(_ context.Context, id string) (*driver.OCIInstanceConfiguration, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -177,11 +177,11 @@ func (m *Mock) GetInstanceConfiguration(_ context.Context, id string) (*Instance
 
 // ListInstanceConfigurations returns the instance configurations in a
 // compartment.
-func (m *Mock) ListInstanceConfigurations(_ context.Context, compartmentID string) ([]InstanceConfiguration, error) {
+func (m *Mock) ListInstanceConfigurations(_ context.Context, compartmentID string) ([]driver.OCIInstanceConfiguration, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	out := make([]InstanceConfiguration, 0)
+	out := make([]driver.OCIInstanceConfiguration, 0)
 
 	for _, c := range m.configs.SortedValues() {
 		if s, _ := m.scopes.Get(c.ID); s.Compartment != compartmentID {
@@ -197,8 +197,8 @@ func (m *Mock) ListInstanceConfigurations(_ context.Context, compartmentID strin
 // UpdateInstanceConfiguration changes an instance configuration's display name
 // and tags. OCI does not allow its launch details to be edited.
 func (m *Mock) UpdateInstanceConfiguration(
-	_ context.Context, id string, upd Update,
-) (*InstanceConfiguration, error) {
+	_ context.Context, id string, upd driver.OCIUpdate,
+) (*driver.OCIInstanceConfiguration, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -206,7 +206,7 @@ func (m *Mock) UpdateInstanceConfiguration(
 		return nil, configNotFound(id)
 	}
 
-	var out InstanceConfiguration
+	var out driver.OCIInstanceConfiguration
 
 	m.configs.Update(id, func(c *configData) *configData {
 		if upd.DisplayName != nil {
@@ -232,7 +232,7 @@ func (m *Mock) UpdateInstanceConfiguration(
 //
 //cloudemu:operation workrequest
 func (m *Mock) LaunchFromInstanceConfiguration(
-	ctx context.Context, id string, overrides *LaunchSpec,
+	ctx context.Context, id string, overrides *driver.OCILaunchSpec,
 ) (*driver.Instance, error) {
 	cfg, compartmentID, err := m.launchConfigOf(id, overrides)
 	if err != nil {
@@ -247,7 +247,7 @@ func (m *Mock) LaunchFromInstanceConfiguration(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.details.Update(instances[0].ID, func(d InstanceDetails) InstanceDetails {
+	m.details.Update(instances[0].ID, func(d driver.OCIInstanceDetails) driver.OCIInstanceDetails {
 		d.InstanceConfigurationID = id
 
 		return d
@@ -258,7 +258,7 @@ func (m *Mock) LaunchFromInstanceConfiguration(
 
 // launchConfigOf resolves a configuration's launch details, applying the
 // caller's overrides, and the compartment a launch from them lands in.
-func (m *Mock) launchConfigOf(id string, overrides *LaunchSpec) (driver.InstanceConfig, string, error) {
+func (m *Mock) launchConfigOf(id string, overrides *driver.OCILaunchSpec) (driver.InstanceConfig, string, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -278,8 +278,8 @@ func (m *Mock) launchConfigOf(id string, overrides *LaunchSpec) (driver.Instance
 
 // mergeSpec layers an override spec over a saved one, field by field.
 //
-//nolint:gocritic // hugeParam: LaunchSpec is the value type being merged.
-func mergeSpec(base, over LaunchSpec) LaunchSpec {
+//nolint:gocritic // hugeParam: OCILaunchSpec is the value type being merged.
+func mergeSpec(base, over driver.OCILaunchSpec) driver.OCILaunchSpec {
 	out := base.Clone()
 
 	for _, pair := range []struct {
@@ -331,8 +331,8 @@ func (m *Mock) configByName(name string) *configData {
 }
 
 // toInstanceConfiguration projects stored data onto OCI's shape.
-func toInstanceConfiguration(c *configData) InstanceConfiguration {
-	return InstanceConfiguration{
+func toInstanceConfiguration(c *configData) driver.OCIInstanceConfiguration {
+	return driver.OCIInstanceConfiguration{
 		ID:           c.ID,
 		DisplayName:  c.Name,
 		InstanceType: instanceTypeCompute,
@@ -355,8 +355,8 @@ func toLaunchTemplate(c *configData) driver.LaunchTemplate {
 // specFromConfig projects a portable launch config onto OCI's launch details.
 //
 //nolint:gocritic // hugeParam: the driver value type is the input.
-func specFromConfig(name string, cfg driver.InstanceConfig) LaunchSpec {
-	return LaunchSpec{
+func specFromConfig(name string, cfg driver.InstanceConfig) driver.OCILaunchSpec {
+	return driver.OCILaunchSpec{
 		AvailabilityDomain: firstOr(cfg.Zones, ""),
 		DisplayName:        name,
 		Shape:              cfg.InstanceType,
@@ -371,8 +371,8 @@ func specFromConfig(name string, cfg driver.InstanceConfig) LaunchSpec {
 
 // configFromSpec is specFromConfig's inverse.
 //
-//nolint:gocritic // hugeParam: LaunchSpec is the value type being converted.
-func configFromSpec(spec LaunchSpec) driver.InstanceConfig {
+//nolint:gocritic // hugeParam: OCILaunchSpec is the value type being converted.
+func configFromSpec(spec driver.OCILaunchSpec) driver.InstanceConfig {
 	cfg := driver.InstanceConfig{
 		ImageID:        spec.ImageID,
 		InstanceType:   spec.Shape,
@@ -392,7 +392,7 @@ func configFromSpec(spec LaunchSpec) driver.InstanceConfig {
 	}
 
 	if spec.DisplayName != "" {
-		cfg.Tags[TagDisplayName] = spec.DisplayName
+		cfg.Tags[driver.OCITagDisplayName] = spec.DisplayName
 	}
 
 	return cfg

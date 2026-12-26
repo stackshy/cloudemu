@@ -3,8 +3,8 @@ package compute
 import (
 	"net/http"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -43,7 +43,7 @@ func (h *Handler) createBootVolume(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
-	bv, err := h.extras.CreateBootVolume(ctx, ocicompute.BootVolume{
+	bv, err := h.extras.CreateBootVolume(ctx, computedriver.OCIBootVolume{
 		AvailabilityDomain: req.AvailabilityDomain,
 		DisplayName:        req.DisplayName,
 		SizeInGBs:          req.SizeInGBs,
@@ -114,7 +114,7 @@ func (h *Handler) deleteBootVolume(w http.ResponseWriter, r *http.Request, id st
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-func (h *Handler) toBootVolumeResponse(bv *ocicompute.BootVolume) bootVolumeResponse {
+func (h *Handler) toBootVolumeResponse(bv *computedriver.OCIBootVolume) bootVolumeResponse {
 	return bootVolumeResponse{
 		ID:                 bv.ID,
 		CompartmentID:      h.compartmentOf(bv.ID),
@@ -206,7 +206,7 @@ func (h *Handler) detachBootVolume(w http.ResponseWriter, r *http.Request, id st
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-func (h *Handler) toBootVolumeAttachmentResponse(a *ocicompute.BootVolumeAttachment) bootVolumeAttachmentResponse {
+func (h *Handler) toBootVolumeAttachmentResponse(a *computedriver.OCIBootVolumeAttachment) bootVolumeAttachmentResponse {
 	return bootVolumeAttachmentResponse{
 		ID:                 a.ID,
 		CompartmentID:      h.compartmentOf(a.ID),

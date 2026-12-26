@@ -50,7 +50,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	assert.Equal(t, StatusFiring, history[0].NewState)
 
 	// The metric series survived with its sample: a summarize query aggregates it.
-	metrics, err := dst.SummarizeOCIMetrics(ctx, compartmentA, OCIMetricQuery{
+	metrics, err := dst.SummarizeOCIMetrics(ctx, compartmentA, driver.OCIMetricQuery{
 		Namespace: namespace,
 		Query:     "CpuUtilization[1m].mean()",
 		StartTime: now.Add(-time.Hour),

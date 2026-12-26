@@ -88,7 +88,7 @@ func TestPARBucketListingAction(t *testing.T) {
 	m := newMock(t)
 	newBucket(t, m, testBucket)
 
-	spec := objectstorage.PARSpec{
+	spec := driver.OCIPARSpec{
 		Name: "list", ObjectName: "logs/", AccessType: objectstorage.PARAnyObjectRead,
 		TimeExpires: time.Now().Add(time.Hour), BucketListingAction: "Bogus",
 	}
@@ -101,26 +101,26 @@ func TestPARBucketListingAction(t *testing.T) {
 	par, err := m.CreatePAR(ctx, testBucket, spec)
 	require.NoError(t, err)
 	assert.Equal(t, objectstorage.PARListingDeny, par.BucketListingAction, "an absent action is Deny")
-	assert.False(t, objectstorage.PARAllowsListing(par))
+	assert.False(t, m.PARAllowsListing(par))
 
 	spec.BucketListingAction = objectstorage.PARListingListObjects
 
 	par, err = m.CreatePAR(ctx, testBucket, spec)
 	require.NoError(t, err)
-	assert.True(t, objectstorage.PARAllowsListing(par))
+	assert.True(t, m.PARAllowsListing(par))
 
 	spec.AccessType = objectstorage.PARAnyObjectWrite
 
 	par, err = m.CreatePAR(ctx, testBucket, spec)
 	require.NoError(t, err)
-	assert.False(t, objectstorage.PARAllowsListing(par), "a write PAR never lists")
+	assert.False(t, m.PARAllowsListing(par), "a write PAR never lists")
 }
 
 func TestPARAccessURIEscapesObjectName(t *testing.T) {
 	m := newMock(t)
 	newBucket(t, m, testBucket)
 
-	par, err := m.CreatePAR(t.Context(), testBucket, objectstorage.PARSpec{
+	par, err := m.CreatePAR(t.Context(), testBucket, driver.OCIPARSpec{
 		Name: "read", ObjectName: "dir/my file.txt", AccessType: objectstorage.PARObjectRead,
 		TimeExpires: time.Now().Add(time.Hour),
 	})

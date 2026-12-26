@@ -26,7 +26,6 @@ import (
 	"strings"
 	"time"
 
-	monprovider "github.com/stackshy/cloudemu/v2/providers/oci/monitoring"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -71,16 +70,16 @@ const (
 type Extras interface {
 	PostMetricData(ctx context.Context, compartmentID, resourceGroup string, data []mondriver.MetricDatum) error
 	ListOCIMetrics(
-		ctx context.Context, compartmentID string, filter monprovider.OCIMetricFilter,
-	) ([]monprovider.OCIMetric, error)
+		ctx context.Context, compartmentID string, filter mondriver.OCIMetricFilter,
+	) ([]mondriver.OCIMetric, error)
 	SummarizeOCIMetrics(
-		ctx context.Context, compartmentID string, query monprovider.OCIMetricQuery,
-	) ([]monprovider.OCIMetric, error)
+		ctx context.Context, compartmentID string, query mondriver.OCIMetricQuery,
+	) ([]mondriver.OCIMetric, error)
 
-	CreateOCIAlarm(ctx context.Context, spec monprovider.OCIAlarmSpec) (*monprovider.OCIAlarm, error)
-	GetOCIAlarm(ctx context.Context, id string) (*monprovider.OCIAlarm, error)
-	ListOCIAlarms(ctx context.Context, compartmentID string) ([]*monprovider.OCIAlarm, error)
-	UpdateOCIAlarm(ctx context.Context, id string, spec monprovider.OCIAlarmSpec) (*monprovider.OCIAlarm, error)
+	CreateOCIAlarm(ctx context.Context, spec mondriver.OCIAlarmSpec) (*mondriver.OCIAlarm, error)
+	GetOCIAlarm(ctx context.Context, id string) (*mondriver.OCIAlarm, error)
+	ListOCIAlarms(ctx context.Context, compartmentID string) ([]*mondriver.OCIAlarm, error)
+	UpdateOCIAlarm(ctx context.Context, id string, spec mondriver.OCIAlarmSpec) (*mondriver.OCIAlarm, error)
 	DeleteOCIAlarm(ctx context.Context, id string) error
 	OCIAlarmHistory(ctx context.Context, id string, limit int) ([]mondriver.AlarmHistoryEntry, error)
 }

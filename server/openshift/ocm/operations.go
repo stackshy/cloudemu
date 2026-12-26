@@ -7,7 +7,7 @@ import (
 	"strconv"
 
 	"github.com/stackshy/cloudemu/v2/internal/awsregions"
-	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
+	ocmdriver "github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
 
 // tokenTypeBearer is the token type of every minted SSO token, both in the
@@ -57,7 +57,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	in := ocm.ClusterInput{Name: body.Name, Properties: body.Properties}
+	in := ocmdriver.ClusterInput{Name: body.Name, Properties: body.Properties}
 	if body.AWS != nil && body.AWS.STS != nil {
 		in.STSRoleARN = body.AWS.STS.RoleARN
 		in.STSSupportRoleARN = body.AWS.STS.SupportRoleARN

@@ -65,7 +65,7 @@ func TestInstanceOperations(t *testing.T) {
 		"INSTANCE_ACTION_SOFTRESET": func() (opdriver.Start, bool) { return m.softResetInstanceOperation(ctx, id) },
 		"TERMINATE_INSTANCE":        func() (opdriver.Start, bool) { return m.terminateInstanceOperation(ctx, id, false) },
 		"INSTANCE_POOL_SOFTSTOP": func() (opdriver.Start, bool) {
-			return m.instancePoolActionOperation(ctx, id, PoolActionSoftStop, nil)
+			return m.instancePoolActionOperation(ctx, id, driver.OCIPoolActionSoftStop, nil)
 		},
 	} {
 		got, ok := describe()

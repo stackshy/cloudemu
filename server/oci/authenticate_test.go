@@ -63,7 +63,7 @@ func newKey(t *testing.T) (privatePEM, publicPEM string) {
 func signerFor(t *testing.T, idm *ociidentity.Mock) (common.ConfigurationProvider, string) {
 	t.Helper()
 
-	user, err := idm.CreateOCIUser(t.Context(), ociidentity.PrincipalSpec{
+	user, err := idm.CreateOCIUser(t.Context(), iamdriver.OCIPrincipalSpec{
 		CompartmentID: config.DefaultTenancyOCID, Name: "signer", Description: "signs OCI calls",
 	})
 	require.NoError(t, err)

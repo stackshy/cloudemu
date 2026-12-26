@@ -3,68 +3,9 @@
 package compute
 
 import (
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"maps"
 	"slices"
 )
-
-// Clone returns a deep copy of x.
-func (x *BootVolume) Clone() *BootVolume {
-	if x == nil {
-		return nil
-	}
-
-	c := *x
-	c.Tags = maps.Clone(c.Tags)
-
-	return &c
-}
-
-// Clone returns a deep copy of x.
-func (x *BootVolumeAttachment) Clone() *BootVolumeAttachment {
-	if x == nil {
-		return nil
-	}
-
-	c := *x
-
-	return &c
-}
-
-// Clone returns a deep copy of x.
-func (x *VNICAttachment) Clone() *VNICAttachment {
-	if x == nil {
-		return nil
-	}
-
-	c := *x
-
-	return &c
-}
-
-// Clone returns a deep copy of x.
-func (x *VolumeAttachment) Clone() *VolumeAttachment {
-	if x == nil {
-		return nil
-	}
-
-	c := *x
-
-	return &c
-}
-
-// Clone returns a deep copy of x.
-func (x *VolumeGroup) Clone() *VolumeGroup {
-	if x == nil {
-		return nil
-	}
-
-	c := *x
-	c.VolumeIDs = slices.Clone(c.VolumeIDs)
-	c.Tags = maps.Clone(c.Tags)
-
-	return &c
-}
 
 // Clone returns a deep copy of x.
 func (x *backupData) Clone() *backupData {
@@ -147,40 +88,4 @@ func (x *volumeData) Clone() *volumeData {
 	c.Tags = maps.Clone(c.Tags)
 
 	return &c
-}
-
-// Clone returns a deep copy of x.
-func (x InstanceDetails) Clone() InstanceDetails {
-	x.Metadata = maps.Clone(x.Metadata)
-	x.ExtendedMetadata, _ = memstore.CloneTree(x.ExtendedMetadata).(map[string]any)
-	if x.ShapeConfig != nil {
-		p1 := *x.ShapeConfig
-		x.ShapeConfig = &p1
-	}
-	if x.AgentConfig != nil {
-		p2 := *x.AgentConfig
-		x.AgentConfig = &p2
-	}
-
-	return x
-}
-
-// Clone returns a deep copy of x.
-func (x LaunchSpec) Clone() LaunchSpec {
-	if x.ShapeConfig != nil {
-		p1 := *x.ShapeConfig
-		x.ShapeConfig = &p1
-	}
-	x.NSGIDs = slices.Clone(x.NSGIDs)
-	x.Metadata = maps.Clone(x.Metadata)
-	x.Tags = maps.Clone(x.Tags)
-
-	return x
-}
-
-// Clone returns a deep copy of x.
-func (x PoolPlacement) Clone() PoolPlacement {
-	x.FaultDomains = slices.Clone(x.FaultDomains)
-
-	return x
 }

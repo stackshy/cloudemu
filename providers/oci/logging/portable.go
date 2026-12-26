@@ -50,7 +50,7 @@ func (m *Mock) CreateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*dr
 		}
 	}
 
-	g, err := m.createGroup(LogGroupSpec{
+	g, err := m.createGroup(driver.OCILogGroupSpec{
 		CompartmentID: cfg.Scope.Compartment,
 		DisplayName:   cfg.Name,
 		FreeformTags:  cfg.Tags,
@@ -83,7 +83,7 @@ func (m *Mock) UpdateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*dr
 	}
 
 	id := g.ID
-	updated := m.changeGroup(id, func(g *LogGroup) {
+	updated := m.changeGroup(id, func(g *driver.OCILogGroup) {
 		if cfg.RetentionDays != 0 {
 			g.RetentionDays = cfg.RetentionDays
 		}
@@ -108,7 +108,7 @@ func (m *Mock) UpdateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*dr
 
 // checkPortableUpdate validates a portable update before any of it is applied
 // and reports whether the group changes compartment.
-func (m *Mock) checkPortableUpdate(g *LogGroup, retentionDays int, compartmentID string) (bool, error) {
+func (m *Mock) checkPortableUpdate(g *driver.OCILogGroup, retentionDays int, compartmentID string) (bool, error) {
 	if retentionDays != 0 {
 		if err := validateRetention(retentionDays); err != nil {
 			return false, err
@@ -189,7 +189,7 @@ func (m *Mock) CreateLogStream(_ context.Context, logGroup, streamName string) (
 		return nil, err
 	}
 
-	l, err := m.createLog(g.ID, LogSpec{
+	l, err := m.createLog(g.ID, driver.OCILogSpec{
 		DisplayName: streamName,
 		LogType:     LogTypeCustom,
 		IsEnabled:   true,
@@ -246,13 +246,13 @@ func (m *Mock) PutLogEvents(ctx context.Context, logGroup, streamName string, ev
 		return err
 	}
 
-	batch := LogEntryBatch{Entries: make([]LogEntryItem, 0, len(events)), Type: "com.oraclecloud.logging.custom"}
+	batch := driver.OCILogEntryBatch{Entries: make([]driver.OCILogEntryItem, 0, len(events)), Type: "com.oraclecloud.logging.custom"}
 	for _, e := range events {
-		batch.Entries = append(batch.Entries, LogEntryItem{Data: e.Message, Time: e.Timestamp})
+		batch.Entries = append(batch.Entries, driver.OCILogEntryItem{Data: e.Message, Time: e.Timestamp})
 	}
 
 	compartmentID, groupID, logID := rec.Log.CompartmentID, rec.Log.LogGroupID, rec.Log.ID
-	count, bytes := m.ingest(logID, []LogEntryBatch{batch})
+	count, bytes := m.ingest(logID, []driver.OCILogEntryBatch{batch})
 	mon := m.monitoring
 	m.mu.Unlock()
 
@@ -416,7 +416,7 @@ func (m *Mock) portableSelection(logGroup, streamName string) ([]*logRecord, err
 
 // toLogGroupInfo projects a log group onto the portable shape. The caller
 // holds mu.
-func (m *Mock) toLogGroupInfo(g *LogGroup) driver.LogGroupInfo {
+func (m *Mock) toLogGroupInfo(g *driver.OCILogGroup) driver.LogGroupInfo {
 	return driver.LogGroupInfo{
 		Name:          g.DisplayName,
 		ResourceID:    g.ID,
@@ -440,7 +440,7 @@ func toStreamInfo(rec *logRecord) driver.LogStreamInfo {
 
 // inWindow reports whether an entry falls in the caller's time range. A zero
 // bound is open.
-func inWindow(e *LogEntry, start, end time.Time) bool {
+func inWindow(e *driver.OCILogEntry, start, end time.Time) bool {
 	if !start.IsZero() && e.Time.Before(start) {
 		return false
 	}

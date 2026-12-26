@@ -39,16 +39,16 @@ func newMock(t *testing.T) (*nosql.Mock, *config.FakeClock) {
 }
 
 // provisioned is the limits shape a table needs when it is not on demand.
-func provisioned() nosql.TableLimits {
-	return nosql.TableLimits{
+func provisioned() driver.OCITableLimits {
+	return driver.OCITableLimits{
 		MaxReadUnits: 50, MaxWriteUnits: 50, MaxStorageInGBs: 1, CapacityMode: nosql.CapacityProvisioned,
 	}
 }
 
-func createUsers(t *testing.T, m *nosql.Mock) *nosql.Table {
+func createUsers(t *testing.T, m *nosql.Mock) *driver.OCITable {
 	t.Helper()
 
-	table, err := m.CreateOCITable(context.Background(), nosql.TableSpec{
+	table, err := m.CreateOCITable(context.Background(), driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  usersDDL,
 		Limits:        provisioned(),
@@ -82,19 +82,19 @@ func TestTableOCIDShape(t *testing.T) {
 func TestCreateOCITableErrors(t *testing.T) {
 	tests := []struct {
 		name       string
-		spec       nosql.TableSpec
+		spec       driver.OCITableSpec
 		expectCode cerrors.Code
 		expectWord string
 	}{
 		{
 			name:       "missing compartment",
-			spec:       nosql.TableSpec{DDLStatement: usersDDL, Limits: provisioned()},
+			spec:       driver.OCITableSpec{DDLStatement: usersDDL, Limits: provisioned()},
 			expectCode: cerrors.InvalidArgument,
 			expectWord: "compartmentId is required",
 		},
 		{
 			name: "alter statement passed to create",
-			spec: nosql.TableSpec{
+			spec: driver.OCITableSpec{
 				CompartmentID: compartmentA, DDLStatement: "ALTER TABLE users (ADD x STRING)", Limits: provisioned(),
 			},
 			expectCode: cerrors.InvalidArgument,
@@ -102,30 +102,30 @@ func TestCreateOCITableErrors(t *testing.T) {
 		},
 		{
 			name: "on demand table naming read units",
-			spec: nosql.TableSpec{
+			spec: driver.OCITableSpec{
 				CompartmentID: compartmentA,
 				DDLStatement:  usersDDL,
-				Limits:        nosql.TableLimits{MaxReadUnits: 10, CapacityMode: nosql.CapacityOnDemand},
+				Limits:        driver.OCITableLimits{MaxReadUnits: 10, CapacityMode: nosql.CapacityOnDemand},
 			},
 			expectCode: cerrors.InvalidArgument,
 			expectWord: "ON_DEMAND table sets no maxReadUnits",
 		},
 		{
 			name: "provisioned table naming no units",
-			spec: nosql.TableSpec{
+			spec: driver.OCITableSpec{
 				CompartmentID: compartmentA,
 				DDLStatement:  usersDDL,
-				Limits:        nosql.TableLimits{CapacityMode: nosql.CapacityProvisioned},
+				Limits:        driver.OCITableLimits{CapacityMode: nosql.CapacityProvisioned},
 			},
 			expectCode: cerrors.InvalidArgument,
 			expectWord: "PROVISIONED table sets maxReadUnits",
 		},
 		{
 			name: "unknown capacity mode",
-			spec: nosql.TableSpec{
+			spec: driver.OCITableSpec{
 				CompartmentID: compartmentA,
 				DDLStatement:  usersDDL,
-				Limits:        nosql.TableLimits{CapacityMode: "ELASTIC"},
+				Limits:        driver.OCITableLimits{CapacityMode: "ELASTIC"},
 			},
 			expectCode: cerrors.InvalidArgument,
 			expectWord: `capacityMode "ELASTIC"`,
@@ -149,7 +149,7 @@ func TestCreateOCITableAlreadyExists(t *testing.T) {
 	m, _ := newMock(t)
 	createUsers(t, m)
 
-	_, err := m.CreateOCITable(context.Background(), nosql.TableSpec{
+	_, err := m.CreateOCITable(context.Background(), driver.OCITableSpec{
 		CompartmentID: compartmentA, DDLStatement: usersDDL, Limits: provisioned(),
 	})
 
@@ -161,7 +161,7 @@ func TestCreateOCITableIfNotExistsIsIdempotent(t *testing.T) {
 	m, _ := newMock(t)
 	first := createUsers(t, m)
 
-	second, err := m.CreateOCITable(context.Background(), nosql.TableSpec{
+	second, err := m.CreateOCITable(context.Background(), driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE IF NOT EXISTS users (id INTEGER, email STRING, PRIMARY KEY (SHARD(id), email))",
 		Limits:        provisioned(),
@@ -197,7 +197,7 @@ func TestListOCITablesFiltersByCompartment(t *testing.T) {
 	m, _ := newMock(t)
 	createUsers(t, m)
 
-	_, err := m.CreateOCITable(context.Background(), nosql.TableSpec{
+	_, err := m.CreateOCITable(context.Background(), driver.OCITableSpec{
 		CompartmentID: compartmentB,
 		DDLStatement:  "CREATE TABLE audits (id STRING, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -254,9 +254,9 @@ func TestUpdateOCITable(t *testing.T) {
 
 	reclaim := true
 
-	table, err := m.UpdateOCITable(context.Background(), compartmentA, "users", nosql.TableUpdate{
+	table, err := m.UpdateOCITable(context.Background(), compartmentA, "users", driver.OCITableUpdate{
 		DDLStatement:      "ALTER TABLE users (ADD nickname STRING)",
-		Limits:            &nosql.TableLimits{CapacityMode: nosql.CapacityOnDemand},
+		Limits:            &driver.OCITableLimits{CapacityMode: nosql.CapacityOnDemand},
 		IsAutoReclaimable: &reclaim,
 		FreeformTags:      map[string]string{"env": "dev"},
 	})
@@ -273,49 +273,49 @@ func TestUpdateOCITableErrors(t *testing.T) {
 	tests := []struct {
 		name       string
 		table      string
-		update     nosql.TableUpdate
+		update     driver.OCITableUpdate
 		expectCode cerrors.Code
 		expectWord string
 	}{
 		{
 			name:       "unknown table",
 			table:      "missing",
-			update:     nosql.TableUpdate{DDLStatement: "ALTER TABLE missing (ADD x STRING)"},
+			update:     driver.OCITableUpdate{DDLStatement: "ALTER TABLE missing (ADD x STRING)"},
 			expectCode: cerrors.NotFound,
 			expectWord: "not found",
 		},
 		{
 			name:       "create statement passed to update",
 			table:      "users",
-			update:     nosql.TableUpdate{DDLStatement: usersDDL},
+			update:     driver.OCITableUpdate{DDLStatement: usersDDL},
 			expectCode: cerrors.InvalidArgument,
 			expectWord: "UpdateTable takes an ALTER TABLE statement",
 		},
 		{
 			name:       "alter names another table",
 			table:      "users",
-			update:     nosql.TableUpdate{DDLStatement: "ALTER TABLE other (ADD x STRING)"},
+			update:     driver.OCITableUpdate{DDLStatement: "ALTER TABLE other (ADD x STRING)"},
 			expectCode: cerrors.InvalidArgument,
 			expectWord: `names table "other"`,
 		},
 		{
 			name:       "dropping a key column",
 			table:      "users",
-			update:     nosql.TableUpdate{DDLStatement: "ALTER TABLE users (DROP id)"},
+			update:     driver.OCITableUpdate{DDLStatement: "ALTER TABLE users (DROP id)"},
 			expectCode: cerrors.InvalidArgument,
 			expectWord: "part of the primary key",
 		},
 		{
 			name:       "dropping an undeclared column",
 			table:      "users",
-			update:     nosql.TableUpdate{DDLStatement: "ALTER TABLE users (DROP nope)"},
+			update:     driver.OCITableUpdate{DDLStatement: "ALTER TABLE users (DROP nope)"},
 			expectCode: cerrors.NotFound,
 			expectWord: "is not declared",
 		},
 		{
 			name:       "adding a column twice",
 			table:      "users",
-			update:     nosql.TableUpdate{DDLStatement: "ALTER TABLE users (ADD name STRING)"},
+			update:     driver.OCITableUpdate{DDLStatement: "ALTER TABLE users (ADD name STRING)"},
 			expectCode: cerrors.AlreadyExists,
 			expectWord: "already declared",
 		},
@@ -353,7 +353,7 @@ func TestOCIRowRoundTrip(t *testing.T) {
 	createUsers(t, m)
 
 	_, err := m.PutOCIRow(context.Background(), compartmentA, "users",
-		map[string]any{"id": float64(1), "email": "a@example.com", "name": "Ada"}, nosql.WriteOptions{})
+		map[string]any{"id": float64(1), "email": "a@example.com", "name": "Ada"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	row, err := m.GetOCIRow(context.Background(), compartmentA, "users", map[string]string{"id": "1", "email": "a@example.com"})
@@ -390,29 +390,29 @@ func TestPutOCIRowOptions(t *testing.T) {
 
 	// A write the option refuses is not an error: it has no version, and an
 	// IF_ABSENT refusal reports the row in the way.
-	res, err := m.PutOCIRow(context.Background(), compartmentA, "users", row, nosql.WriteOptions{Option: nosql.OptionIfPresent})
+	res, err := m.PutOCIRow(context.Background(), compartmentA, "users", row, driver.OCIWriteOptions{Option: nosql.OptionIfPresent})
 	require.NoError(t, err)
 	assert.Empty(t, res.Version)
 	assert.Nil(t, res.Existing)
 
-	first, err := m.PutOCIRow(context.Background(), compartmentA, "users", row, nosql.WriteOptions{Option: nosql.OptionIfAbsent})
+	first, err := m.PutOCIRow(context.Background(), compartmentA, "users", row, driver.OCIWriteOptions{Option: nosql.OptionIfAbsent})
 	require.NoError(t, err)
 	require.NotEmpty(t, first.Version)
 
 	changed := map[string]any{"id": float64(1), "email": "a@example.com", "name": "Grace"}
 
-	res, err = m.PutOCIRow(context.Background(), compartmentA, "users", changed, nosql.WriteOptions{Option: nosql.OptionIfAbsent})
+	res, err = m.PutOCIRow(context.Background(), compartmentA, "users", changed, driver.OCIWriteOptions{Option: nosql.OptionIfAbsent})
 	require.NoError(t, err)
 	assert.Empty(t, res.Version)
 	require.NotNil(t, res.Existing)
 	assert.Equal(t, first.Version, res.Existing.Version)
 	assert.Equal(t, "Ada", res.Existing.Value["name"], "the refused write changed nothing")
 
-	second, err := m.PutOCIRow(context.Background(), compartmentA, "users", changed, nosql.WriteOptions{Option: nosql.OptionIfPresent})
+	second, err := m.PutOCIRow(context.Background(), compartmentA, "users", changed, driver.OCIWriteOptions{Option: nosql.OptionIfPresent})
 	require.NoError(t, err)
 	assert.NotEqual(t, first.Version, second.Version, "every write stamps a new version")
 
-	_, err = m.PutOCIRow(context.Background(), compartmentA, "users", row, nosql.WriteOptions{Option: "MAYBE"})
+	_, err = m.PutOCIRow(context.Background(), compartmentA, "users", row, driver.OCIWriteOptions{Option: "MAYBE"})
 	require.Error(t, err)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 }
@@ -463,7 +463,7 @@ func TestPutOCIRowValidation(t *testing.T) {
 			createUsers(t, m)
 
 			_, err := m.PutOCIRow(context.Background(), compartmentA, "users", tc.value,
-				nosql.WriteOptions{ExactMatch: tc.exact})
+				driver.OCIWriteOptions{ExactMatch: tc.exact})
 
 			require.Error(t, err)
 			assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
@@ -488,14 +488,14 @@ func TestGetOCIRowRejectsNonKeyColumn(t *testing.T) {
 func TestTableTTLExpiresRows(t *testing.T) {
 	m, clock := newMock(t)
 
-	_, err := m.CreateOCITable(context.Background(), nosql.TableSpec{
+	_, err := m.CreateOCITable(context.Background(), driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE sessions (id STRING, PRIMARY KEY (id)) USING TTL 2 DAYS",
 		Limits:        provisioned(),
 	})
 	require.NoError(t, err)
 
-	written, err := m.PutOCIRow(context.Background(), compartmentA, "sessions", map[string]any{"id": "s1"}, nosql.WriteOptions{})
+	written, err := m.PutOCIRow(context.Background(), compartmentA, "sessions", map[string]any{"id": "s1"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 	assert.NotEmpty(t, written.Version)
 
@@ -515,12 +515,12 @@ func TestOCIIndexes(t *testing.T) {
 	m, _ := newMock(t)
 	createUsers(t, m)
 
-	spec := nosql.IndexSpec{Name: "byName", Columns: []string{"name"}}
+	spec := driver.OCIIndexSpec{Name: "byName", Columns: []string{"name"}}
 
 	idx, err := m.CreateOCIIndex(context.Background(), compartmentA, "users", spec, false)
 	require.NoError(t, err)
 	assert.Equal(t, nosql.StateActive, idx.LifecycleState)
-	assert.Equal(t, []nosql.IndexKey{{ColumnName: "name"}}, idx.Keys)
+	assert.Equal(t, []driver.OCIIndexKey{{ColumnName: "name"}}, idx.Keys)
 
 	_, err = m.CreateOCIIndex(context.Background(), compartmentA, "users", spec, false)
 	require.Error(t, err)
@@ -552,7 +552,7 @@ func TestCreateOCIIndexRejectsUndeclaredColumn(t *testing.T) {
 	createUsers(t, m)
 
 	_, err := m.CreateOCIIndex(context.Background(), compartmentA, "users",
-		nosql.IndexSpec{Name: "bad", Columns: []string{"nope"}}, false)
+		driver.OCIIndexSpec{Name: "bad", Columns: []string{"nope"}}, false)
 
 	require.Error(t, err)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
@@ -565,12 +565,12 @@ func TestQueryOCISelectAndDelete(t *testing.T) {
 
 	for _, email := range []string{"a@x.com", "b@x.com"} {
 		_, err := m.PutOCIRow(context.Background(), compartmentA, "users",
-			map[string]any{"id": float64(1), "email": email, "name": "Ada"}, nosql.WriteOptions{})
+			map[string]any{"id": float64(1), "email": email, "name": "Ada"}, driver.OCIWriteOptions{})
 		require.NoError(t, err)
 	}
 
 	_, err := m.PutOCIRow(context.Background(), compartmentA, "users",
-		map[string]any{"id": float64(2), "email": "c@x.com", "name": "Grace"}, nosql.WriteOptions{})
+		map[string]any{"id": float64(2), "email": "c@x.com", "name": "Grace"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	rows, _, err := m.QueryOCI(context.Background(), compartmentA, "SELECT * FROM users", "", 0)
@@ -955,7 +955,7 @@ func TestTableNamesScopePerCompartment(t *testing.T) {
 
 	inA := createUsers(t, m)
 
-	inB, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	inB, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentB,
 		DDLStatement:  usersDDL,
 		Limits:        provisioned(),
@@ -968,7 +968,7 @@ func TestTableNamesScopePerCompartment(t *testing.T) {
 	assert.Equal(t, inB.ID, got.ID)
 
 	_, err = m.PutOCIRow(ctx, compartmentB, "users",
-		map[string]any{"id": float64(1), "email": "b@example.com", "name": "Bea"}, nosql.WriteOptions{})
+		map[string]any{"id": float64(1), "email": "b@example.com", "name": "Bea"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	_, err = m.GetOCIRow(ctx, compartmentA, "users", map[string]string{"id": "1", "email": "b@example.com"})
@@ -1010,7 +1010,7 @@ func TestChangeOCITableCompartmentNameTaken(t *testing.T) {
 
 	createUsers(t, m)
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentB,
 		DDLStatement:  usersDDL,
 		Limits:        provisioned(),
@@ -1031,7 +1031,7 @@ func TestPortableAddressesTablesAcrossCompartments(t *testing.T) {
 	m, _ := newMock(t)
 	ctx := context.Background()
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentB,
 		DDLStatement:  "CREATE TABLE audits (id STRING, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1050,7 +1050,7 @@ func TestPortableAddressesTablesAcrossCompartments(t *testing.T) {
 	// Duplicated across compartments, one of them the default: that one wins.
 	createUsers(t, m)
 
-	_, err = m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err = m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentB,
 		DDLStatement:  usersDDL,
 		Limits:        provisioned(),
@@ -1074,7 +1074,7 @@ func TestPortableSkipsAmbiguousNames(t *testing.T) {
 	ctx := context.Background()
 
 	for _, c := range []string{compartmentB, "ocid1.compartment.oc1..cccc"} {
-		_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+		_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 			CompartmentID: c,
 			DDLStatement:  "CREATE TABLE audits (id STRING, PRIMARY KEY (id))",
 			Limits:        provisioned(),
@@ -1098,7 +1098,7 @@ func TestQueryOCIScopesTableByCompartment(t *testing.T) {
 
 	createUsers(t, m)
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentB,
 		DDLStatement:  usersDDL,
 		Limits:        provisioned(),
@@ -1106,7 +1106,7 @@ func TestQueryOCIScopesTableByCompartment(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = m.PutOCIRow(ctx, compartmentA, "users",
-		map[string]any{"id": float64(1), "email": "a@example.com", "name": "Ada"}, nosql.WriteOptions{})
+		map[string]any{"id": float64(1), "email": "a@example.com", "name": "Ada"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	rows, _, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM users", "", 0)
@@ -1215,7 +1215,7 @@ func TestPortableQueryOnIndex(t *testing.T) {
 	m, _ := newMock(t)
 	ctx := context.Background()
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement: "CREATE TABLE people (pk STRING, sk STRING, city STRING, age STRING, " +
 			"PRIMARY KEY (SHARD(pk), sk))",
@@ -1224,7 +1224,7 @@ func TestPortableQueryOnIndex(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = m.CreateOCIIndex(ctx, compartmentA, "people",
-		nosql.IndexSpec{Name: "byCity", Columns: []string{"city", "age"}}, false)
+		driver.OCIIndexSpec{Name: "byCity", Columns: []string{"city", "age"}}, false)
 	require.NoError(t, err)
 
 	require.NoError(t, m.BatchPutItems(ctx, "people", []map[string]any{
@@ -1254,7 +1254,7 @@ func TestTypedColumnCoercion(t *testing.T) {
 	ddl := "CREATE TABLE typed (id LONG, ratio DOUBLE, score FLOAT, amount NUMBER, ok BOOLEAN, " +
 		"blob BINARY, at TIMESTAMP, doc JSON, PRIMARY KEY (id))"
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA, DDLStatement: ddl, Limits: provisioned(),
 	})
 	require.NoError(t, err)
@@ -1264,7 +1264,7 @@ func TestTypedColumnCoercion(t *testing.T) {
 		"blob": "YWJj", "at": "2026-08-21T12:00:00Z", "doc": map[string]any{"k": "v"},
 	}
 
-	_, err = m.PutOCIRow(ctx, compartmentA, "typed", value, nosql.WriteOptions{})
+	_, err = m.PutOCIRow(ctx, compartmentA, "typed", value, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	// The LONG key round-trips through parseTyped's string form.
@@ -1283,7 +1283,7 @@ func TestTypedColumnCoercionErrors(t *testing.T) {
 
 	ddl := "CREATE TABLE typed (id LONG, ratio DOUBLE, ok BOOLEAN, at TIMESTAMP, PRIMARY KEY (id))"
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA, DDLStatement: ddl, Limits: provisioned(),
 	})
 	require.NoError(t, err)
@@ -1301,7 +1301,7 @@ func TestTypedColumnCoercionErrors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := m.PutOCIRow(ctx, compartmentA, "typed", tc.value, nosql.WriteOptions{})
+			_, err := m.PutOCIRow(ctx, compartmentA, "typed", tc.value, driver.OCIWriteOptions{})
 			require.Error(t, err)
 			assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 		})
@@ -1324,12 +1324,12 @@ func TestTypedColumnDefaults(t *testing.T) {
 	ddl := "CREATE TABLE defs (id LONG, hits LONG DEFAULT 3, ratio DOUBLE DEFAULT 1.5, " +
 		"ok BOOLEAN DEFAULT true, tag STRING, PRIMARY KEY (id))"
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA, DDLStatement: ddl, Limits: provisioned(),
 	})
 	require.NoError(t, err)
 
-	_, err = m.PutOCIRow(ctx, compartmentA, "defs", map[string]any{"id": float64(1)}, nosql.WriteOptions{})
+	_, err = m.PutOCIRow(ctx, compartmentA, "defs", map[string]any{"id": float64(1)}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	row, err := m.GetOCIRow(ctx, compartmentA, "defs", map[string]string{"id": "1"})
@@ -1386,7 +1386,7 @@ func TestQueryOCINumericLiterals(t *testing.T) {
 	m, _ := newMock(t)
 	ctx := context.Background()
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE readings (id STRING, level DOUBLE, code STRING, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1394,7 +1394,7 @@ func TestQueryOCINumericLiterals(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = m.PutOCIRow(ctx, compartmentA, "readings",
-		map[string]any{"id": "r1", "level": float64(5), "code": "007"}, nosql.WriteOptions{})
+		map[string]any{"id": "r1", "level": float64(5), "code": "007"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -1431,16 +1431,16 @@ func TestCompositeKeysDoNotCollide(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newMock(t)
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE kv (a STRING, b STRING, v STRING, PRIMARY KEY (SHARD(a), b))",
 		Limits:        provisioned(),
 	})
 	require.NoError(t, err)
 
-	_, err = m.PutOCIRow(ctx, compartmentA, "kv", map[string]any{"a": "x:y", "b": "z", "v": "first"}, nosql.WriteOptions{})
+	_, err = m.PutOCIRow(ctx, compartmentA, "kv", map[string]any{"a": "x:y", "b": "z", "v": "first"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
-	_, err = m.PutOCIRow(ctx, compartmentA, "kv", map[string]any{"a": "x", "b": "y:z", "v": "second"}, nosql.WriteOptions{})
+	_, err = m.PutOCIRow(ctx, compartmentA, "kv", map[string]any{"a": "x", "b": "y:z", "v": "second"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	first, err := m.GetOCIRow(ctx, compartmentA, "kv", map[string]string{"a": "x:y", "b": "z"})
@@ -1458,9 +1458,9 @@ func TestUpdateOCITableIsAllOrNothing(t *testing.T) {
 	m, _ := newMock(t)
 	before := createUsers(t, m)
 
-	_, err := m.UpdateOCITable(ctx, compartmentA, "users", nosql.TableUpdate{
+	_, err := m.UpdateOCITable(ctx, compartmentA, "users", driver.OCITableUpdate{
 		DDLStatement: "ALTER TABLE users (ADD age INTEGER)",
-		Limits:       &nosql.TableLimits{CapacityMode: nosql.CapacityProvisioned},
+		Limits:       &driver.OCITableLimits{CapacityMode: nosql.CapacityProvisioned},
 	})
 	require.Error(t, err)
 
@@ -1477,7 +1477,7 @@ func TestImplicitShardKeySurvivesAlter(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newMock(t)
 
-	table, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	table, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE people (id INTEGER, email STRING, name STRING, PRIMARY KEY (id, email))",
 		Limits:        provisioned(),
@@ -1485,7 +1485,7 @@ func TestImplicitShardKeySurvivesAlter(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"id", "email"}, table.Schema.ShardKey)
 
-	altered, err := m.UpdateOCITable(ctx, compartmentA, "people", nosql.TableUpdate{
+	altered, err := m.UpdateOCITable(ctx, compartmentA, "people", driver.OCITableUpdate{
 		DDLStatement: "ALTER TABLE people (ADD age INTEGER)",
 	})
 	require.NoError(t, err)
@@ -1499,7 +1499,7 @@ func TestTableNamesFoldCase(t *testing.T) {
 	m, _ := newMock(t)
 	createUsers(t, m)
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  strings.Replace(usersDDL, "users", "USERS", 1),
 		Limits:        provisioned(),
@@ -1521,7 +1521,7 @@ func TestCreateOCITableNameMustMatchDDL(t *testing.T) {
 	m, _ := newMock(t)
 	first := createUsers(t, m)
 
-	_, err := m.CreateOCITable(context.Background(), nosql.TableSpec{
+	_, err := m.CreateOCITable(context.Background(), driver.OCITableSpec{
 		Name:          "orders",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE IF NOT EXISTS users (id INTEGER, email STRING, PRIMARY KEY (SHARD(id), email))",
@@ -1531,7 +1531,7 @@ func TestCreateOCITableNameMustMatchDDL(t *testing.T) {
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 	assert.Contains(t, err.Error(), "does not match the table named by ddlStatement")
 
-	same, err := m.CreateOCITable(context.Background(), nosql.TableSpec{
+	same, err := m.CreateOCITable(context.Background(), driver.OCITableSpec{
 		Name:          "USERS",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE IF NOT EXISTS users (id INTEGER, email STRING, PRIMARY KEY (SHARD(id), email))",
@@ -1547,7 +1547,7 @@ func TestProvisionedLimitsNeedStorage(t *testing.T) {
 	limits := provisioned()
 	limits.MaxStorageInGBs = 0
 
-	_, err := m.CreateOCITable(context.Background(), nosql.TableSpec{
+	_, err := m.CreateOCITable(context.Background(), driver.OCITableSpec{
 		CompartmentID: compartmentA, DDLStatement: usersDDL, Limits: limits,
 	})
 	require.Error(t, err)
@@ -1559,14 +1559,14 @@ func TestDefaultNotNullColumnTakesInserts(t *testing.T) {
 	m, _ := newMock(t)
 	ctx := context.Background()
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE people (id INTEGER, age INTEGER DEFAULT 0 NOT NULL, PRIMARY KEY (id))",
 		Limits:        provisioned(),
 	})
 	require.NoError(t, err)
 
-	_, err = m.PutOCIRow(ctx, compartmentA, "people", map[string]any{"id": float64(1)}, nosql.WriteOptions{})
+	_, err = m.PutOCIRow(ctx, compartmentA, "people", map[string]any{"id": float64(1)}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	row, err := m.GetOCIRow(ctx, compartmentA, "people", map[string]string{"id": "1"})
@@ -1579,7 +1579,7 @@ func TestRowTTLOverridesTableTTL(t *testing.T) {
 	m, clock := newMock(t)
 	ctx := context.Background()
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE sessions (id STRING, PRIMARY KEY (id)) USING TTL 2 DAYS",
 		Limits:        provisioned(),
@@ -1601,7 +1601,7 @@ func TestRowTTLOverridesTableTTL(t *testing.T) {
 
 	for _, tc := range tests {
 		_, err := m.PutOCIRow(ctx, compartmentA, "sessions", map[string]any{"id": tc.id},
-			nosql.WriteOptions{TTLDays: tc.ttl})
+			driver.OCIWriteOptions{TTLDays: tc.ttl})
 		require.NoError(t, err)
 
 		row, err := m.GetOCIRow(ctx, compartmentA, "sessions", map[string]string{"id": tc.id})
@@ -1610,7 +1610,7 @@ func TestRowTTLOverridesTableTTL(t *testing.T) {
 	}
 
 	// A row TTL on a table with none still expires the row.
-	_, err = m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err = m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE kv (k STRING, PRIMARY KEY (k))",
 		Limits:        provisioned(),
@@ -1618,7 +1618,7 @@ func TestRowTTLOverridesTableTTL(t *testing.T) {
 	require.NoError(t, err)
 
 	one := 1
-	_, err = m.PutOCIRow(ctx, compartmentA, "kv", map[string]any{"k": "a"}, nosql.WriteOptions{TTLDays: &one})
+	_, err = m.PutOCIRow(ctx, compartmentA, "kv", map[string]any{"k": "a"}, driver.OCIWriteOptions{TTLDays: &one})
 	require.NoError(t, err)
 
 	clock.Advance(49 * time.Hour)
@@ -1627,7 +1627,7 @@ func TestRowTTLOverridesTableTTL(t *testing.T) {
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
 	negative := -1
-	_, err = m.PutOCIRow(ctx, compartmentA, "kv", map[string]any{"k": "b"}, nosql.WriteOptions{TTLDays: &negative})
+	_, err = m.PutOCIRow(ctx, compartmentA, "kv", map[string]any{"k": "b"}, driver.OCIWriteOptions{TTLDays: &negative})
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 }
 
@@ -1637,7 +1637,7 @@ func TestUndeclaredFieldsAreDroppedWithoutExactMatch(t *testing.T) {
 	createUsers(t, m)
 
 	_, err := m.PutOCIRow(context.Background(), compartmentA, "users",
-		map[string]any{"id": float64(1), "email": "a@b.c", "extra": "x"}, nosql.WriteOptions{})
+		map[string]any{"id": float64(1), "email": "a@b.c", "extra": "x"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	row, err := m.GetOCIRow(context.Background(), compartmentA, "users", map[string]string{"id": "1", "email": "a@b.c"})
@@ -1650,7 +1650,7 @@ func TestLongKeyAbove2To53IsExact(t *testing.T) {
 	m, _ := newMock(t)
 	ctx := context.Background()
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE ids (id LONG, n DOUBLE, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1658,7 +1658,7 @@ func TestLongKeyAbove2To53IsExact(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = m.PutOCIRow(ctx, compartmentA, "ids",
-		map[string]any{"id": json.Number("9007199254740993"), "n": json.Number("1.5")}, nosql.WriteOptions{})
+		map[string]any{"id": json.Number("9007199254740993"), "n": json.Number("1.5")}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	row, err := m.GetOCIRow(ctx, compartmentA, "ids", map[string]string{"id": "9007199254740993"})
@@ -1669,7 +1669,7 @@ func TestLongKeyAbove2To53IsExact(t *testing.T) {
 	_, err = m.GetOCIRow(ctx, compartmentA, "ids", map[string]string{"id": "9007199254740992"})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
-	_, err = m.PutOCIRow(ctx, compartmentA, "ids", map[string]any{"id": json.Number("1.5")}, nosql.WriteOptions{})
+	_, err = m.PutOCIRow(ctx, compartmentA, "ids", map[string]any{"id": json.Number("1.5")}, driver.OCIWriteOptions{})
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 }
 
@@ -1681,20 +1681,20 @@ func TestAlterDropColumn(t *testing.T) {
 	createUsers(t, m)
 
 	_, err := m.PutOCIRow(ctx, compartmentA, "users",
-		map[string]any{"id": float64(1), "email": "a@b.c", "name": "Ada"}, nosql.WriteOptions{})
+		map[string]any{"id": float64(1), "email": "a@b.c", "name": "Ada"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
-	_, err = m.CreateOCIIndex(ctx, compartmentA, "users", nosql.IndexSpec{Name: "byName", Columns: []string{"name"}}, false)
+	_, err = m.CreateOCIIndex(ctx, compartmentA, "users", driver.OCIIndexSpec{Name: "byName", Columns: []string{"name"}}, false)
 	require.NoError(t, err)
 
-	_, err = m.UpdateOCITable(ctx, compartmentA, "users", nosql.TableUpdate{DDLStatement: "ALTER TABLE users (DROP name)"})
+	_, err = m.UpdateOCITable(ctx, compartmentA, "users", driver.OCITableUpdate{DDLStatement: "ALTER TABLE users (DROP name)"})
 	require.Error(t, err)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 	assert.Contains(t, err.Error(), `used by index "byName"`)
 
 	require.NoError(t, m.DeleteOCIIndex(ctx, compartmentA, "users", "byName", false))
 
-	table, err := m.UpdateOCITable(ctx, compartmentA, "users", nosql.TableUpdate{DDLStatement: "ALTER TABLE users (DROP NAME)"})
+	table, err := m.UpdateOCITable(ctx, compartmentA, "users", driver.OCITableUpdate{DDLStatement: "ALTER TABLE users (DROP NAME)"})
 	require.NoError(t, err)
 	assert.Len(t, table.Schema.Columns, 2)
 
@@ -1715,7 +1715,7 @@ func TestColumnAndIndexNamesFoldCase(t *testing.T) {
 	createUsers(t, m)
 
 	_, err := m.PutOCIRow(ctx, compartmentA, "users",
-		map[string]any{"ID": float64(1), "Email": "a@b.c", "NAME": "Ada"}, nosql.WriteOptions{})
+		map[string]any{"ID": float64(1), "Email": "a@b.c", "NAME": "Ada"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	row, err := m.GetOCIRow(ctx, compartmentA, "users", map[string]string{"Id": "1", "EMAIL": "a@b.c"})
@@ -1726,14 +1726,14 @@ func TestColumnAndIndexNamesFoldCase(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, rows, 1)
 
-	_, err = m.UpdateOCITable(ctx, compartmentA, "users", nosql.TableUpdate{DDLStatement: "ALTER TABLE users (ADD NAME STRING)"})
+	_, err = m.UpdateOCITable(ctx, compartmentA, "users", driver.OCITableUpdate{DDLStatement: "ALTER TABLE users (ADD NAME STRING)"})
 	assert.Equal(t, cerrors.AlreadyExists, cerrors.GetCode(err))
 
-	idx, err := m.CreateOCIIndex(ctx, compartmentA, "users", nosql.IndexSpec{Name: "byName", Columns: []string{"NAME"}}, false)
+	idx, err := m.CreateOCIIndex(ctx, compartmentA, "users", driver.OCIIndexSpec{Name: "byName", Columns: []string{"NAME"}}, false)
 	require.NoError(t, err)
 	assert.Equal(t, "name", idx.Keys[0].ColumnName)
 
-	_, err = m.CreateOCIIndex(ctx, compartmentA, "users", nosql.IndexSpec{Name: "BYNAME", Columns: []string{"name"}}, false)
+	_, err = m.CreateOCIIndex(ctx, compartmentA, "users", driver.OCIIndexSpec{Name: "BYNAME", Columns: []string{"name"}}, false)
 	assert.Equal(t, cerrors.AlreadyExists, cerrors.GetCode(err))
 
 	got, err := m.GetOCIIndex(ctx, compartmentA, "users", "BYNAME")
@@ -1756,7 +1756,7 @@ func TestQueryLiteralsAreQuoteAware(t *testing.T) {
 
 	for i, name := range []any{"a  b", "x AND y", nil} {
 		_, err := m.PutOCIRow(ctx, compartmentA, "users",
-			map[string]any{"id": float64(i), "email": "e", "name": name}, nosql.WriteOptions{})
+			map[string]any{"id": float64(i), "email": "e", "name": name}, driver.OCIWriteOptions{})
 		require.NoError(t, err)
 	}
 
@@ -1784,10 +1784,10 @@ func TestAlterAddFillsExistingRows(t *testing.T) {
 	createUsers(t, m)
 
 	_, err := m.PutOCIRow(ctx, compartmentA, "users",
-		map[string]any{"id": float64(1), "email": "a@b.c", "name": "Ada"}, nosql.WriteOptions{})
+		map[string]any{"id": float64(1), "email": "a@b.c", "name": "Ada"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
-	_, err = m.UpdateOCITable(ctx, compartmentA, "users", nosql.TableUpdate{
+	_, err = m.UpdateOCITable(ctx, compartmentA, "users", driver.OCITableUpdate{
 		DDLStatement: "ALTER TABLE users (ADD k INTEGER NOT NULL DEFAULT 3, ADD n INTEGER)",
 	})
 	require.NoError(t, err)
@@ -1810,12 +1810,12 @@ func TestFailedAlterAddLeavesRows(t *testing.T) {
 	createUsers(t, m)
 
 	_, err := m.PutOCIRow(ctx, compartmentA, "users",
-		map[string]any{"id": float64(1), "email": "a@b.c"}, nosql.WriteOptions{})
+		map[string]any{"id": float64(1), "email": "a@b.c"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
-	_, err = m.UpdateOCITable(ctx, compartmentA, "users", nosql.TableUpdate{
+	_, err = m.UpdateOCITable(ctx, compartmentA, "users", driver.OCITableUpdate{
 		DDLStatement: "ALTER TABLE users (ADD k INTEGER DEFAULT 3)",
-		Limits:       &nosql.TableLimits{CapacityMode: nosql.CapacityProvisioned},
+		Limits:       &driver.OCITableLimits{CapacityMode: nosql.CapacityProvisioned},
 	})
 	require.Error(t, err)
 
@@ -1829,7 +1829,7 @@ func TestIntegerRanges(t *testing.T) {
 	m, _ := newMock(t)
 	ctx := context.Background()
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE nums (id LONG, i INTEGER, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1855,7 +1855,7 @@ func TestIntegerRanges(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := m.PutOCIRow(ctx, compartmentA, "nums", tc.value, nosql.WriteOptions{})
+			_, err := m.PutOCIRow(ctx, compartmentA, "nums", tc.value, driver.OCIWriteOptions{})
 			if tc.expect == nil {
 				require.Error(t, err)
 				assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
@@ -1880,7 +1880,7 @@ func TestIntegerRanges(t *testing.T) {
 	_, err = m.GetOCIRow(ctx, compartmentA, "nums", map[string]string{"id": "9223372036854775808"})
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 
-	_, err = m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err = m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE bad (id INTEGER, i INTEGER DEFAULT 3000000000, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1893,7 +1893,7 @@ func TestEmptyStringDefault(t *testing.T) {
 	m, _ := newMock(t)
 	ctx := context.Background()
 
-	table, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	table, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE notes (id INTEGER, s STRING NOT NULL DEFAULT '', t STRING DEFAULT '', PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1901,7 +1901,7 @@ func TestEmptyStringDefault(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, table.Schema.Columns[1].HasDefault)
 
-	_, err = m.PutOCIRow(ctx, compartmentA, "notes", map[string]any{"id": float64(1)}, nosql.WriteOptions{})
+	_, err = m.PutOCIRow(ctx, compartmentA, "notes", map[string]any{"id": float64(1)}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	row, err := m.GetOCIRow(ctx, compartmentA, "notes", map[string]string{"id": "1"})
@@ -1918,13 +1918,13 @@ func TestExactMatchRefusesMissingColumns(t *testing.T) {
 	createUsers(t, m)
 
 	_, err := m.PutOCIRow(ctx, compartmentA, "users",
-		map[string]any{"id": float64(1), "email": "a@b.c"}, nosql.WriteOptions{ExactMatch: true})
+		map[string]any{"id": float64(1), "email": "a@b.c"}, driver.OCIWriteOptions{ExactMatch: true})
 	require.Error(t, err)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 	assert.Contains(t, err.Error(), `column "name" is missing`)
 
 	_, err = m.PutOCIRow(ctx, compartmentA, "users",
-		map[string]any{"id": float64(1), "email": "a@b.c", "name": nil}, nosql.WriteOptions{ExactMatch: true})
+		map[string]any{"id": float64(1), "email": "a@b.c", "name": nil}, driver.OCIWriteOptions{ExactMatch: true})
 	require.NoError(t, err)
 }
 
@@ -1933,7 +1933,7 @@ func TestJSONColumnNumbersAreFloat(t *testing.T) {
 	m, _ := newMock(t)
 	ctx := context.Background()
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE docs (id STRING, j JSON, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1942,7 +1942,7 @@ func TestJSONColumnNumbersAreFloat(t *testing.T) {
 
 	_, err = m.PutOCIRow(ctx, compartmentA, "docs",
 		map[string]any{"id": "a", "j": map[string]any{"n": json.Number("7"), "l": []any{json.Number("1.5")}}},
-		nosql.WriteOptions{})
+		driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	item, err := m.GetItem(ctx, "docs", map[string]any{"id": "a"})
@@ -1956,7 +1956,7 @@ func TestJSONColumnKeepsLargeIntegersExact(t *testing.T) {
 	m, _ := newMock(t)
 	ctx := context.Background()
 
-	_, err := m.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE docs (id STRING, j JSON, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1965,7 +1965,7 @@ func TestJSONColumnKeepsLargeIntegersExact(t *testing.T) {
 
 	_, err = m.PutOCIRow(ctx, compartmentA, "docs",
 		map[string]any{"id": "a", "j": map[string]any{"big": json.Number("9007199254740993"), "small": json.Number("7")}},
-		nosql.WriteOptions{})
+		driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	row, err := m.GetOCIRow(ctx, compartmentA, "docs", map[string]string{"id": "a"})

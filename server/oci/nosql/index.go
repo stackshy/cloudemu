@@ -4,8 +4,8 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	nosqlprovider "github.com/stackshy/cloudemu/v2/providers/oci/nosql"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // serveIndexes routes the index collection and a single index within it.
@@ -40,7 +40,7 @@ func (h *Handler) createIndex(w http.ResponseWriter, r *http.Request, tableID st
 		return
 	}
 
-	spec := nosqlprovider.IndexSpec{Name: req.Name}
+	spec := dbdriver.OCIIndexSpec{Name: req.Name}
 
 	for _, k := range req.Keys {
 		if k.JSONPath != "" || k.JSONFieldType != "" {

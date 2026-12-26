@@ -9,6 +9,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // TestAllowAnonymousRead: a public bucket serves anonymous reads by its
@@ -22,7 +23,7 @@ func TestAllowAnonymousRead(t *testing.T) {
 		"read":      objectstorage.AccessObjectRead,
 		"read-only": objectstorage.AccessObjectReadWithoutList,
 	} {
-		_, err := m.CreateBucketWith(ctx, objectstorage.BucketSpec{
+		_, err := m.CreateBucketWith(ctx, driver.OCIBucketSpec{
 			Name: name, CompartmentID: testCompartment, PublicAccessType: access,
 		})
 		require.NoError(t, err)
@@ -54,7 +55,7 @@ func TestAllowAnonymousRead(t *testing.T) {
 
 	// Making the bucket private again takes effect at once.
 	private := objectstorage.AccessNone
-	_, err := m.UpdateBucket(ctx, "read", objectstorage.BucketUpdate{PublicAccessType: &private})
+	_, err := m.UpdateBucket(ctx, "read", driver.OCIBucketUpdate{PublicAccessType: &private})
 	require.NoError(t, err)
 	assert.True(t, cerrors.IsNotFound(m.AllowAnonymousRead(ctx, "read", false)))
 }
@@ -67,7 +68,7 @@ func TestNotFoundCodes(t *testing.T) {
 	ctx := context.Background()
 
 	for name, access := range map[string]string{"private": objectstorage.AccessNone, "read": objectstorage.AccessObjectRead} {
-		_, err := m.CreateBucketWith(ctx, objectstorage.BucketSpec{Name: name, CompartmentID: testCompartment, PublicAccessType: access})
+		_, err := m.CreateBucketWith(ctx, driver.OCIBucketSpec{Name: name, CompartmentID: testCompartment, PublicAccessType: access})
 		require.NoError(t, err)
 	}
 
@@ -79,13 +80,13 @@ func TestNotFoundCodes(t *testing.T) {
 		err  error
 		want string
 	}{
-		"anonymous read of a private bucket": {m.AllowAnonymousRead(ctx, "private", false), objectstorage.ReasonBucketMissing},
-		"anonymous read of a missing bucket": {m.AllowAnonymousRead(ctx, "missing", false), objectstorage.ReasonBucketMissing},
-		"GetObject of a missing object":      {getErr, objectstorage.ReasonObjectMissing},
-		"HeadObject of a missing object":     {headErr, objectstorage.ReasonObjectMissing},
-		"GetObject in a missing bucket":      {missingBucketErr, objectstorage.ReasonBucketMissing},
-		"DeleteObject of a missing object":   {m.DeleteObject(ctx, "read", "nope"), objectstorage.ReasonObjectMissing},
-		"DeleteBucket of a missing bucket":   {m.DeleteBucket(ctx, "missing"), objectstorage.ReasonBucketMissing},
+		"anonymous read of a private bucket": {m.AllowAnonymousRead(ctx, "private", false), driver.OCIReasonBucketMissing},
+		"anonymous read of a missing bucket": {m.AllowAnonymousRead(ctx, "missing", false), driver.OCIReasonBucketMissing},
+		"GetObject of a missing object":      {getErr, driver.OCIReasonObjectMissing},
+		"HeadObject of a missing object":     {headErr, driver.OCIReasonObjectMissing},
+		"GetObject in a missing bucket":      {missingBucketErr, driver.OCIReasonBucketMissing},
+		"DeleteObject of a missing object":   {m.DeleteObject(ctx, "read", "nope"), driver.OCIReasonObjectMissing},
+		"DeleteBucket of a missing bucket":   {m.DeleteBucket(ctx, "missing"), driver.OCIReasonBucketMissing},
 	} {
 		assert.Equal(t, c.want, cerrors.ReasonOf(c.err), name)
 		assert.True(t, cerrors.IsNotFound(c.err), "%s: %v is not a portable not-found error", name, c.err)

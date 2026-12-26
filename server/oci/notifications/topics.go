@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strconv"
 
-	notifprovider "github.com/stackshy/cloudemu/v2/providers/oci/notifications"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -231,7 +230,7 @@ func (h *Handler) topicWire(r *http.Request, info *notifdriver.TopicInfo) topicR
 		Name:           info.Name,
 		CompartmentID:  info.Scope.Compartment,
 		APIEndpoint:    apiEndpoint(r),
-		LifecycleState: notifprovider.StateActive,
+		LifecycleState: notifdriver.OCIStateActive,
 		Description:    info.DisplayName,
 		FreeformTags:   info.Tags,
 		DefinedTags:    definedTags{},

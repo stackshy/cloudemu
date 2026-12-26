@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	osprovider "github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -42,7 +41,7 @@ func (h *Handler) createPAR(w http.ResponseWriter, r *http.Request, bucket strin
 		return
 	}
 
-	spec := osprovider.PARSpec{
+	spec := driver.OCIPARSpec{
 		Name:                req.Name,
 		ObjectName:          req.ObjectName,
 		AccessType:          req.AccessType,
@@ -141,7 +140,7 @@ func (h *Handler) servePAR(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
-	if rt.Sub == subObjects && rt.Rest == "" && osprovider.PARAllowsListing(par) {
+	if rt.Sub == subObjects && rt.Rest == "" && h.extras.PARAllowsListing(par) {
 		h.listPARObjects(w, r, rt, par)
 		return
 	}
@@ -151,7 +150,7 @@ func (h *Handler) servePAR(w http.ResponseWriter, r *http.Request, rt *route) {
 
 // redeemPARObject serves the object read or write a resolved PAR authorizes.
 func (h *Handler) redeemPARObject(
-	w http.ResponseWriter, r *http.Request, rt *route, par *osprovider.PreauthenticatedRequest,
+	w http.ResponseWriter, r *http.Request, rt *route, par *driver.OCIPreauthenticatedRequest,
 ) {
 	if rt.Sub != subObjects || rt.Rest == "" {
 		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
@@ -167,7 +166,7 @@ func (h *Handler) redeemPARObject(
 		return
 	}
 
-	if !osprovider.PARAllows(par, parAccess(r.Method), rt.Rest) {
+	if !h.extras.PARAllows(par, parAccess(r.Method), rt.Rest) {
 		ocirest.WriteError(w, r, http.StatusForbidden, codeNotAuthorized,
 			"pre-authenticated request does not authorize "+r.Method+" on "+rt.Rest)
 
@@ -197,7 +196,7 @@ func parAccess(method string) string {
 // listPARObjects lists a bucket through a ListObjects PAR, scoped to the PAR's
 // bucket and objectName prefix.
 func (h *Handler) listPARObjects(
-	w http.ResponseWriter, r *http.Request, rt *route, par *osprovider.PreauthenticatedRequest,
+	w http.ResponseWriter, r *http.Request, rt *route, par *driver.OCIPreauthenticatedRequest,
 ) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, r)
@@ -225,7 +224,7 @@ func (h *Handler) listPARObjects(
 	h.listObjectsWith(w, r, par.Bucket, &opts)
 }
 
-func toPARBody(par *osprovider.PreauthenticatedRequest) parBody {
+func toPARBody(par *driver.OCIPreauthenticatedRequest) parBody {
 	return parBody{
 		ID:                  par.ID,
 		Name:                par.Name,

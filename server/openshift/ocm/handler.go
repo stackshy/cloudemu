@@ -20,12 +20,11 @@
 package ocm
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
 	"github.com/stackshy/cloudemu/v2/server"
+	ocmdriver "github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
 
 const (
@@ -41,24 +40,14 @@ const (
 	accountsMgmtRoot = "/api/accounts_mgmt/"
 )
 
-// Backend is the OCM surface the handler needs. In production it is the
+// Handler serves the OCM REST API against an OCM driver. In production it is the
 // provider's *ocm.API, so every cluster call runs the interceptors.
-type Backend interface {
-	CreateCluster(ctx context.Context, input ocm.ClusterInput) (*ocm.Cluster, error)
-	GetCluster(ctx context.Context, id string) (*ocm.Cluster, error)
-	ListClusters(ctx context.Context) []ocm.Cluster
-	DeleteCluster(ctx context.Context, id string) error
-	Kubeconfig(ctx context.Context, id string) ([]byte, error)
-	MintToken() ocm.AccessToken
-}
-
-// Handler serves the OCM REST API against a Backend.
 type Handler struct {
-	be Backend
+	be ocmdriver.OCM
 }
 
 // New returns an OCM handler backed by be.
-func New(be Backend) *Handler {
+func New(be ocmdriver.OCM) *Handler {
 	return &Handler{be: be}
 }
 

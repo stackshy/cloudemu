@@ -142,7 +142,7 @@ func (m *Mock) CreateNATGateway(ctx context.Context, cfg driver.NATGatewayConfig
 		SubnetID:  subnetID,
 		VCNID:     vcnID,
 		PublicIP:  mockPublicIP(id),
-		State:     StateAvailable,
+		State:     driver.OCIStateAvailable,
 		CreatedAt: m.now(),
 		Tags:      copyTags(cfg.Tags),
 	}
