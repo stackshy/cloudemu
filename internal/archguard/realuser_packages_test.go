@@ -19,11 +19,12 @@ import (
 )
 
 // realUserCalls are the servetest calls that only do their work in a
-// real-user step: in the Test job they skip (real-user-job, heavy,
-// tool-missing), so a test that makes them runs nowhere unless a runcheck
+// real-user step: elsewhere they can skip (real-user-job, heavy, tool-missing,
+// short), so a test that makes them runs nowhere unless a runcheck
 // step runs it.
 func realUserCalls() []string {
-	return []string{"Start", "StartExpectExit", "StartDockerCommand", "Run", "Heavy", "SkipOtherLeg", "RequireTool"}
+	return []string{"Start", "StartExpectExit", "StartDockerCommand", "Run", "Heavy", "SkipOtherLeg", "RequireTool", "ToolUnusable",
+		"SkipInShort"}
 }
 
 // runcheckRun is what one runcheck step runs: packages (repo-relative
@@ -36,8 +37,8 @@ type runcheckRun struct {
 }
 
 // TestGuardRealUserRowsRunInCI keeps every real-user row running: a test
-// that starts serve or the image, runs round-trip cases, or calls Heavy,
-// SkipOtherLeg or RequireTool (directly or through a helper of its package)
+// that starts serve or the image, runs round-trip cases, or calls a servetest
+// function that can skip it (directly or through a helper of its package)
 // must be run by a go test step that runcheck checks, with its build tags
 // and a -run pattern that selects it. A Start with servetest.InTestJob() runs
 // in the Test job and needs no such step. Without this guard such a row

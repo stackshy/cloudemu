@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
-	"os/exec"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -18,6 +17,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/contrib/realengine/functions"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -47,7 +47,7 @@ const nodeHandler = `exports.handler = async (event) => {
 // output of the uploaded handler actually executing, all against CloudEmu
 // backed by a real subprocess runtime (no Docker, no cloud account).
 func TestLambdaPythonE2E(t *testing.T) {
-	requireBinary(t, "python3")
+	servetest.RequireTool(t, "python3")
 
 	client, cleanup := lambdaClient(t)
 	defer cleanup()
@@ -64,7 +64,7 @@ func TestLambdaPythonE2E(t *testing.T) {
 
 // TestLambdaNodeE2E is the same flow for the Node runtime.
 func TestLambdaNodeE2E(t *testing.T) {
-	requireBinary(t, "node")
+	servetest.RequireTool(t, "node")
 
 	client, cleanup := lambdaClient(t)
 	defer cleanup()
@@ -81,7 +81,7 @@ func TestLambdaNodeE2E(t *testing.T) {
 // TestLambdaHandlerErrorE2E confirms a handler that raises surfaces through the
 // SDK as a function error (X-Amz-Function-Error), not a transport failure.
 func TestLambdaHandlerErrorE2E(t *testing.T) {
-	requireBinary(t, "python3")
+	servetest.RequireTool(t, "python3")
 
 	client, cleanup := lambdaClient(t)
 	defer cleanup()
@@ -127,7 +127,7 @@ const nodeESMHandler = `export const handler = async (event) => {
 // TestLambdaNodeESME2E runs a Node handler shipped as an ES module (index.mjs),
 // which Lambda's Node runtimes load alongside CommonJS handlers.
 func TestLambdaNodeESME2E(t *testing.T) {
-	requireBinary(t, "node")
+	servetest.RequireTool(t, "node")
 
 	client, cleanup := lambdaClient(t)
 	defer cleanup()
@@ -144,7 +144,7 @@ func TestLambdaNodeESME2E(t *testing.T) {
 // TestLambdaNodeErrorTypeE2E confirms a Node handler that throws reports the
 // error's name as errorType.
 func TestLambdaNodeErrorTypeE2E(t *testing.T) {
-	requireBinary(t, "node")
+	servetest.RequireTool(t, "node")
 
 	client, cleanup := lambdaClient(t)
 	defer cleanup()
@@ -167,14 +167,6 @@ func TestLambdaNodeErrorTypeE2E(t *testing.T) {
 
 	if body["errorType"] != "TypeError" || body["errorMessage"] != "bad input" {
 		t.Fatalf("error payload = %v, want errorType TypeError, errorMessage bad input", body)
-	}
-}
-
-func requireBinary(t *testing.T, name string) {
-	t.Helper()
-
-	if _, err := exec.LookPath(name); err != nil {
-		t.Skipf("%s not installed; skipping real-execution test", name)
 	}
 }
 
