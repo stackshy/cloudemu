@@ -1043,6 +1043,18 @@ func TestListPageParameters(t *testing.T) {
 	if err != nil || len(second.Services) != 1 || second.Services[0].Name == first.Services[0].Name {
 		t.Fatalf("second page = %+v err=%v, want the other service", second, err)
 	}
+
+	// A token stays valid when the list shrinks below the start of its page.
+	for _, name := range []string{first.Services[0].Name, second.Services[0].Name} {
+		if _, err := svc.Projects.Locations.Services.Delete(name).Context(ctx).Do(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	past, err := svc.Projects.Locations.Services.List(parent).PageSize(1).PageToken(first.NextPageToken).Context(ctx).Do()
+	if err != nil || len(past.Services) != 0 || past.NextPageToken != "" {
+		t.Fatalf("page past the end = %+v err=%v, want an empty last page", past, err)
+	}
 }
 
 // TestPathsOutsideTheAPIAre404 pins GCP-152: an extra, empty or misplaced path

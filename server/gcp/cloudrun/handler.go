@@ -704,8 +704,14 @@ func paginate(total int, r *http.Request) (indices []int, next string, err error
 		return nil, "", err
 	}
 
-	start = min(start, total)
-	end := min(start+size, total)
+	if start > total {
+		start = total
+	}
+
+	end := start + size
+	if end > total {
+		end = total
+	}
 
 	indices = make([]int, 0, end-start)
 	for i := start; i < end; i++ {
