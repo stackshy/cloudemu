@@ -146,6 +146,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "ecr", Leg: legAWS, Backends: both},
 		{Name: "gcp-cloudbilling", Leg: legGCP, Backends: serve},
 		{Name: "gcp-cloudasset", Leg: legGCP, Backends: serve, Steps: stepsWithoutImport()},
+		{Name: "gcp-compute", Leg: legGCP, Backends: serve},
 		{Name: "gcp-core", Leg: legGCP, Backends: serve},
 		{Name: "gcp-filestore", Leg: legGCP, Backends: serve},
 		{Name: "gcp-lro-services", Leg: legGCP, Backends: serve},
