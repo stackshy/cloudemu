@@ -224,7 +224,7 @@ type Drivers struct {
 	HandlerState *handlerstate.Mock
 	// ARMDeployments holds Microsoft.Resources/deployments records; nil gives the
 	// deployments handler a private, unpersisted store.
-	ARMDeployments *armdeployprov.Mock
+	ARMDeployments *armdeployprov.API
 	// DevCenter serves Microsoft.DevCenter/devcenters.
 	DevCenter devcentersrv.Store
 	// Purview serves Microsoft.Purview/accounts.

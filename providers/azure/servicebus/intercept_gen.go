@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -422,10 +423,13 @@ func (a *API) PutNamespace(ctx context.Context, ref driver.AzureNamespaceRef, in
 		return a.Mock.PutNamespace(ctx, ref, in)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "PutNamespace", CanFail: true},
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "PutNamespace", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ref": ref, "in": in} },
 		func(ctx context.Context) (*driver.AzureNamespace, bool, error) {
 			return a.Mock.PutNamespace(ctx, ref, in)
+		},
+		func(ctx context.Context, out *driver.AzureNamespace, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.putNamespaceOperation(ctx, ref, in, out, out2)
 		})
 }
 
