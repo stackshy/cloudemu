@@ -18,6 +18,7 @@ import (
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -26,9 +27,8 @@ import (
 func enforcedServer(t *testing.T) (*httptest.Server, *awsprovider.Provider) {
 	t.Helper()
 
-	cloud := cloudemu.NewAWS()
+	cloud := cloudemu.NewAWS(config.WithEnforceAuth())
 	d := DriversFrom(cloud)
-	d.EnforceAuth = true
 
 	ts := httptest.NewServer(New(d))
 	t.Cleanup(ts.Close)

@@ -2178,6 +2178,9 @@ services/iam/driver.PermissionEvaluator.EvaluatePermission(context.Context, Eval
 services/iam/driver.PermissionEvaluator.EvaluateServiceWide(context.Context, string, string, map[string]string) Decision
 services/iam/driver.PolicyInspector.PrincipalHasPolicies(context.Context, string) bool
 services/iam/driver.RoleBoundaryEvaluator.EvaluateRoleBoundary(context.Context, EvalRequest) Decision
+services/iam/driver.Sessions.AuthenticateSession(context.Context, string, string) (*Session, error)
+services/iam/driver.Sessions.IssueSession(context.Context, time.Duration, SessionOwner) (*Session, error)
+services/iam/driver.Sessions.SessionOwner(context.Context, string) (SessionOwner, bool)
 services/iam/driver.TrustEvaluator.EvaluateTrust(context.Context, *TrustRequest) TrustResult
 services/kafka/driver.Kafka.BatchAssociateScramSecret(context.Context, string, []string) ([]json.RawMessage, error)
 services/kafka/driver.Kafka.BatchDisassociateScramSecret(context.Context, string, []string) ([]json.RawMessage, error)
