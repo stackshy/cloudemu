@@ -152,6 +152,65 @@ func TestInstanceGroupConcurrentWrites(t *testing.T) {
 	}
 }
 
+func TestManagedInstanceGroupMembersAreFixed(t *testing.T) {
+	m := newTestMock()
+	ctx := groupCtx()
+
+	require.NoError(t, m.PutGCPResource(ctx, driver.GCPResource{Collection: collInstanceGroups, Scope: groupZone, Name: "web"}))
+	require.NoError(t, m.ClaimGCPManagedInstanceGroup(groupProject, groupZone, "mig"))
+	require.NoError(t, m.ClaimGCPManagedInstanceGroup(groupProject, groupRegion, "rmig"))
+
+	update := func(collection, scope, name string, regional bool) error {
+		return m.UpdateGCPInstanceGroupMembers(ctx, collection, scope, name, regional, func(res *driver.GCPResource) {
+			res.Body = map[string]any{"size": 1}
+		})
+	}
+
+	require.NoError(t, update(collInstanceGroups, groupZone, "web", false))
+	res, err := m.GetGCPResource(ctx, collInstanceGroups, groupZone, "web")
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, res.Body["size"])
+
+	err = update(collInstanceGroups, groupZone, "mig", false)
+	require.True(t, cerrors.IsInvalidArgument(err), "managed zonal group = %v", err)
+	assert.Equal(t, "Cannot modify instances in instance group 'mig' because it is managed by an instance group manager.",
+		cerrors.Message(err))
+	assert.True(t, cerrors.IsInvalidArgument(update(collRegionGroups, groupRegion, "rmig", true)))
+
+	// A region is no zone, so nothing has this name there.
+	assert.True(t, cerrors.IsNotFound(update(collInstanceGroups, groupRegion, "rmig", false)))
+	assert.True(t, cerrors.IsNotFound(update(collInstanceGroups, groupZone, "gone", false)))
+}
+
+func TestCheckBackendGroup(t *testing.T) {
+	m := newTestMock()
+	ctx := groupCtx()
+	project := "projects/" + groupProject
+
+	require.NoError(t, m.PutGCPResource(ctx, driver.GCPResource{Collection: collInstanceGroups, Scope: groupZone, Name: "web"}))
+	require.NoError(t, m.ClaimGCPManagedInstanceGroup(groupProject, groupZone, "mig"))
+	require.NoError(t, m.ClaimGCPManagedInstanceGroup(groupProject, groupRegion, "rmig"))
+
+	for _, ref := range []string{
+		"", "not-a-group", "zones/" + groupZone + "/instanceGroups/web", project + "/zones/" + groupZone + "/instanceGroups/mig",
+		project + "/regions/" + groupRegion + "/instanceGroups/rmig",
+	} {
+		assert.NoError(t, m.CheckGCPBackendGroup(ctx, 0, ref), ref)
+	}
+
+	for ref, noun := range map[string]string{
+		project + "/zones/" + groupZone + "/instanceGroups/gone":       "instance_group",
+		project + "/zones/" + groupRegion + "/instanceGroups/rmig":     "instance_group",
+		"projects/other/zones/" + groupZone + "/instanceGroups/web":    "instance_group",
+		project + "/zones/" + groupZone + "/networkEndpointGroups/mig": "network_endpoint_group",
+	} {
+		err := m.CheckGCPBackendGroup(ctx, 2, ref)
+		require.True(t, cerrors.IsInvalidArgument(err), "%s = %v", ref, err)
+		assert.Equal(t, "Invalid value for field 'resource.backends[2].group': '"+ref+"'. The referenced "+noun+
+			" resource cannot be found.", cerrors.Message(err))
+	}
+}
+
 func TestManagedInstanceGroupSnapshot(t *testing.T) {
 	ctx := context.Background()
 	src, dst := newTestMock(), newTestMock()

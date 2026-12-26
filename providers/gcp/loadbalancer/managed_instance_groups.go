@@ -13,7 +13,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
-var _ driver.GCPManagedInstanceGroups = (*Mock)(nil)
+var (
+	_ driver.GCPManagedInstanceGroups    = (*Mock)(nil)
+	_ driver.GCPInstanceGroupMemberStore = (*Mock)(nil)
+	_ driver.GCPBackendGroupChecker      = (*Mock)(nil)
+)
 
 // The nouns errors use for a group.
 const (
@@ -116,25 +120,64 @@ func (m *Mock) checkGroupDelete(project, collection, scope, name string) error {
 	return nil
 }
 
+// UpdateGCPInstanceGroupMembers applies mutate to an unmanaged instance group.
+func (m *Mock) UpdateGCPInstanceGroupMembers(
+	ctx context.Context, collection, scope, name string, regional bool, mutate func(*driver.GCPResource),
+) error {
+	m.groupMu.Lock()
+	defer m.groupMu.Unlock()
+
+	if _, managed := m.findManagedGroup(m.project(ctx), scope, name, regional); managed {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Cannot modify instances in instance group '%s' because it is managed by an instance group manager.", name)
+	}
+
+	return m.UpdateGCPResource(ctx, collection, scope, name, mutate)
+}
+
+// findManagedGroup returns the managed group of a zone, or of a region when
+// regional is set. The caller holds groupMu.
+func (m *Mock) findManagedGroup(project, scope, name string, regional bool) (managedGroup, bool) {
+	g, ok := m.managedGroups.Get(managedGroupKey(project, scope, name))
+
+	return g, ok && zoneName.MatchString(scope) != regional
+}
+
+// CheckGCPBackendGroup checks the group of one backend of a backend service.
+func (m *Mock) CheckGCPBackendGroup(ctx context.Context, index int, group string) error {
+	m.groupMu.Lock()
+	defer m.groupMu.Unlock()
+
+	return m.checkBackendGroup(ctx, index, group)
+}
+
 // checkBackendGroups rejects backend service tags whose backends name a group that
 // does not exist in the request's project. The caller holds groupMu.
 func (m *Mock) checkBackendGroups(ctx context.Context, tags map[string]string) error {
 	for i, ref := range backendGroups(tags) {
-		collection, scope, name := driver.ParseGCPBackendGroup(ref)
-		if collection == "" || m.backendGroupExists(m.project(ctx), ref, collection, scope, name) {
-			continue
+		if err := m.checkBackendGroup(ctx, i, ref); err != nil {
+			return err
 		}
-
-		noun := nounInstanceGroup
-		if collection == collNEGs {
-			noun = nounNEG
-		}
-
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value for field 'resource.backends[%d].group': '%s'. The referenced %s resource cannot be found.", i, ref, noun)
 	}
 
 	return nil
+}
+
+// checkBackendGroup rejects the group of the backend at index when it does not
+// exist in the request's project. The caller holds groupMu.
+func (m *Mock) checkBackendGroup(ctx context.Context, index int, ref string) error {
+	collection, scope, name := driver.ParseGCPBackendGroup(ref)
+	if collection == "" || m.backendGroupExists(m.project(ctx), ref, collection, scope, name) {
+		return nil
+	}
+
+	noun := nounInstanceGroup
+	if collection == collNEGs {
+		noun = nounNEG
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"Invalid value for field 'resource.backends[%d].group': '%s'. The referenced %s resource cannot be found.", index, ref, noun)
 }
 
 func (m *Mock) backendGroupExists(project, ref, collection, scope, name string) bool {
@@ -146,7 +189,7 @@ func (m *Mock) backendGroupExists(project, ref, collection, scope, name string) 
 		return true
 	}
 
-	g, ok := m.managedGroups.Get(managedGroupKey(project, scope, name))
+	g, ok := m.findManagedGroup(project, scope, name, collection == collRegionGroups)
 
 	return ok && !g.Retiring && isInstanceGroup(collection)
 }

@@ -165,3 +165,25 @@ type GCPManagedInstanceGroups interface {
 	// exists, or that it is gone and its name is free.
 	SetGCPManagedInstanceGroup(project, scope, name string, exists bool)
 }
+
+// GCPInstanceGroupMemberStore is an OPTIONAL capability implemented only by the
+// GCP load-balancer provider. It changes the instances of an unmanaged instance
+// group (compute.instanceGroups addInstances and removeInstances).
+type GCPInstanceGroupMemberStore interface {
+	// UpdateGCPInstanceGroupMembers applies mutate to the stored group as
+	// UpdateGCPResource does. A managed instance group is an InvalidArgument: its
+	// manager owns the instances. regional says that scope was given as a region.
+	UpdateGCPInstanceGroupMembers(
+		ctx context.Context, collection, scope, name string, regional bool, mutate func(*GCPResource),
+	) error
+}
+
+// GCPBackendGroupChecker is an OPTIONAL capability implemented only by the GCP
+// load-balancer provider. It checks the group a backend names before the backend
+// service is stored; the store checks it again.
+type GCPBackendGroupChecker interface {
+	// CheckGCPBackendGroup returns InvalidArgument when group, the reference of the
+	// backend at index, names an instance or network endpoint group that does not
+	// exist in the project ctx addresses. Any other reference is accepted.
+	CheckGCPBackendGroup(ctx context.Context, index int, group string) error
+}

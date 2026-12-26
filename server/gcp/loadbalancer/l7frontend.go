@@ -73,7 +73,7 @@ type instancesRequest struct {
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) mutateInstanceGroupMembers(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, add bool) {
-	store, ok := h.gcpStore()
+	store, ok := h.lb.(lbdriver.GCPInstanceGroupMemberStore)
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
 		return
@@ -92,13 +92,9 @@ func (h *Handler) mutateInstanceGroupMembers(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	if _, managed := h.getManagedInstanceGroup(r.Context(), rp.Scope, rp.ResourceType, scopeKeyOf(rp), rp.ResourceName); managed {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"Cannot modify instances in instance group '"+rp.ResourceName+"' because it is managed by an instance group manager.")
-		return
-	}
+	regional := isRegionalGroup(rp.Scope, rp.ResourceType)
 
-	err := store.UpdateGCPResource(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName,
+	err := store.UpdateGCPInstanceGroupMembers(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName, regional,
 		func(res *lbdriver.GCPResource) {
 			if res.Body == nil {
 				res.Body = map[string]any{}

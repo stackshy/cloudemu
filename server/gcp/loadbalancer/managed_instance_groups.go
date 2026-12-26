@@ -21,8 +21,14 @@ func isInstanceGroupCollection(collection string) bool {
 	return collection == resourceInstanceGroups || collection == resourceRegionInstanceGroups
 }
 
+// isRegionalGroup reports whether a scope type and collection address the
+// instance groups of a region rather than of a zone.
+func isRegionalGroup(scopeType, collection string) bool {
+	return scopeType == gcprest.ScopeRegions || collection == resourceRegionInstanceGroups
+}
+
 func migMatchesScope(igm *computedriver.GCPInstanceGroupManager, scopeType, collection string) bool {
-	if scopeType == gcprest.ScopeRegions || collection == resourceRegionInstanceGroups {
+	if isRegionalGroup(scopeType, collection) {
 		return igm.Region != ""
 	}
 
@@ -43,12 +49,6 @@ func (h *Handler) getManagedInstanceGroup(
 	}
 
 	return igm, true
-}
-
-func (h *Handler) managedInstanceGroupExists(ctx context.Context, collection, scopeName, name string) bool {
-	_, found := h.getManagedInstanceGroup(ctx, "", collection, scopeName, name)
-
-	return found
 }
 
 // managedInstanceGroupJSON renders a MIG as its backing compute#instanceGroup

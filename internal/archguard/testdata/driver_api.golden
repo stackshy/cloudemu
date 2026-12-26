@@ -2393,6 +2393,7 @@ services/loadbalancer/driver.GCPBackendBucketStore.GetGCPBackendBucket(context.C
 services/loadbalancer/driver.GCPBackendBucketStore.InsertGCPBackendBucket(context.Context, GCPResource) error
 services/loadbalancer/driver.GCPBackendBucketStore.ListGCPBackendBuckets(context.Context) ([]GCPResource, error)
 services/loadbalancer/driver.GCPBackendBucketStore.UpdateGCPBackendBucket(context.Context, string, func(*GCPResource) error) error
+services/loadbalancer/driver.GCPBackendGroupChecker.CheckGCPBackendGroup(context.Context, int, string) error
 services/loadbalancer/driver.GCPBackendServicePatcher.PatchGCPBackendService(context.Context, string, func(*TargetGroupInfo)) error
 services/loadbalancer/driver.GCPBodyValidator.ValidateGCPBody(context.Context, string, map[string]any, bool) error
 services/loadbalancer/driver.GCPComputeResourceStore.DeleteGCPResource(context.Context, string, string, string) error
@@ -2401,6 +2402,7 @@ services/loadbalancer/driver.GCPComputeResourceStore.ListGCPResources(context.Co
 services/loadbalancer/driver.GCPComputeResourceStore.PutGCPResource(context.Context, GCPResource) error
 services/loadbalancer/driver.GCPComputeResourceStore.UpdateGCPResource(context.Context, string, string, string, func(*GCPResource)) error
 services/loadbalancer/driver.GCPForwardingRulePatcher.PatchGCPForwardingRule(context.Context, string, func(*LBInfo) error) error
+services/loadbalancer/driver.GCPInstanceGroupMemberStore.UpdateGCPInstanceGroupMembers(context.Context, string, string, string, bool, func(*GCPResource)) error
 services/loadbalancer/driver.GCPManagedInstanceGroups.ClaimGCPManagedInstanceGroup(string, string, string) error
 services/loadbalancer/driver.GCPManagedInstanceGroups.RetireGCPManagedInstanceGroup(string, string, string) error
 services/loadbalancer/driver.GCPManagedInstanceGroups.SetGCPManagedInstanceGroup(string, string, string, bool)
