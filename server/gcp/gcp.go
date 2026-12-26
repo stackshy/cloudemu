@@ -614,6 +614,7 @@ func New(d Drivers) *server.Server {
 	// path on its real handler; this only claims the leftovers, answering with a
 	// GCP JSON error envelope instead of the dispatcher's bare-text 501.
 	if d.Compute != nil || d.Networking != nil || d.LB != nil {
+		srv.Register(&batchHandler{server: srv})
 		srv.Register(compute.NewFallback())
 	}
 

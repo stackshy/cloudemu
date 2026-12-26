@@ -79,10 +79,11 @@ func (a *auditor) serve(h server.Handler, w http.ResponseWriter, r *http.Request
 }
 
 // describe names the audited call. ok is false for reads and data access,
-// which Admin Activity logs do not hold, and for log traffic.
+// which Admin Activity logs do not hold, and for log traffic. A batch request
+// is no activity either: each of its calls is served, and recorded, on its own.
 func (a *auditor) describe(h server.Handler, r *http.Request) (auditCall, bool) {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions ||
-		isLoggingOperation(r.URL.Path) || isReadVerb(customVerb(r.URL.Path)) {
+		r.URL.Path == computeBatchPath || isLoggingOperation(r.URL.Path) || isReadVerb(customVerb(r.URL.Path)) {
 		return auditCall{}, false
 	}
 
