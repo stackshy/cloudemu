@@ -30,7 +30,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync/atomic"
 
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -62,10 +61,6 @@ const (
 // Handler serves dns.googleapis.com v1 requests against a dns driver.
 type Handler struct {
 	dns dnsdriver.DNS
-	// opSeq numbers managed-zone Operations (patch/update). It is independent of
-	// per-zone change ids, which are sequential within a zone's change log.
-	opSeq atomic.Uint64
-
 	iam gcpiam.Store
 }
 

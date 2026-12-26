@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
 )
 
@@ -16,7 +17,7 @@ func newTestMock() *Mock {
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	opts := config.NewOptions(config.WithClock(fc), config.WithRegion("us-central1"), config.WithAccountID("p1"))
 
-	return New(opts)
+	return New(opts, operations.New(opts.Clock, operations.Limits{}))
 }
 
 func mustInstance(t *testing.T, m *Mock, id string) string {

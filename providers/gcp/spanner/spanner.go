@@ -11,11 +11,12 @@ import (
 	"math"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
 
@@ -26,23 +27,24 @@ var _ spdriver.Spanner = (*Mock)(nil)
 type Mock struct {
 	mu sync.RWMutex
 
-	instances  *memstore.Store[spdriver.Instance]
-	databases  *memstore.Store[spdriver.Database]
-	operations *memstore.Store[spdriver.Operation]
-	backups    *memstore.Store[spdriver.Backup]
+	instances *memstore.Store[spdriver.Instance]
+	databases *memstore.Store[spdriver.Database]
+	backups   *memstore.Store[spdriver.Backup]
 
-	opSeq atomic.Uint64
-	opts  *config.Options
+	opts *config.Options
+	// ops holds the operations the mutating calls return.
+	ops opdriver.Store
 }
 
-// New creates a new Spanner admin mock.
-func New(opts *config.Options) *Mock {
+// New creates a new Spanner admin mock. The operations it returns are recorded
+// in ops and read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
 	return &Mock{
-		instances:  memstore.New[spdriver.Instance](),
-		databases:  memstore.New[spdriver.Database](),
-		operations: memstore.New[spdriver.Operation](),
-		backups:    memstore.New[spdriver.Backup](),
-		opts:       opts,
+		instances: memstore.New[spdriver.Instance](),
+		databases: memstore.New[spdriver.Database](),
+		backups:   memstore.New[spdriver.Backup](),
+		opts:      opts,
+		ops:       ops,
 	}
 }
 
@@ -129,7 +131,11 @@ func (m *Mock) CreateInstance(_ context.Context, cfg spdriver.CreateInstanceConf
 	m.instances.Set(cfg.Name, inst)
 
 	snap := cloneInstance(&inst)
-	op := m.record(&spdriver.Operation{Type: spdriver.OpCreateInstance, TargetName: cfg.Name, Instance: &snap}, "")
+	op, err := m.record(&spdriver.Operation{Type: spdriver.OpCreateInstance, TargetName: cfg.Name, Instance: &snap}, "")
+	if err != nil {
+		return nil, nil, err
+	}
+
 	out := cloneInstance(&inst)
 
 	return &out, op, nil
@@ -200,7 +206,11 @@ func (m *Mock) UpdateInstance(
 	m.instances.Set(name, inst)
 
 	snap := cloneInstance(&inst)
-	op := m.record(&spdriver.Operation{Type: spdriver.OpUpdateInstance, TargetName: name, Instance: &snap}, "")
+	op, err := m.record(&spdriver.Operation{Type: spdriver.OpUpdateInstance, TargetName: name, Instance: &snap}, "")
+	if err != nil {
+		return nil, nil, err
+	}
+
 	out := cloneInstance(&inst)
 
 	return &out, op, nil
@@ -374,7 +384,7 @@ func (m *Mock) checkDeletable(name, prefix string) error {
 
 // DeleteInstance removes an instance with its databases and operations. Backups
 // and drop-protected databases block it.
-func (m *Mock) DeleteInstance(_ context.Context, name string) error {
+func (m *Mock) DeleteInstance(ctx context.Context, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -387,15 +397,13 @@ func (m *Mock) DeleteInstance(_ context.Context, name string) error {
 		return err
 	}
 
+	if err := operations.DeleteUnder(ctx, m.ops, spdriver.OperationService, name); err != nil {
+		return err
+	}
+
 	for _, k := range m.databases.Keys() {
 		if strings.HasPrefix(k, prefix) {
 			m.databases.Delete(k)
-		}
-	}
-
-	for _, k := range m.operations.Keys() {
-		if strings.HasPrefix(k, prefix) {
-			m.operations.Delete(k)
 		}
 	}
 

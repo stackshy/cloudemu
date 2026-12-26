@@ -96,7 +96,10 @@ func (m *Mock) CreateDatabase(_ context.Context, cfg spdriver.CreateDatabaseConf
 
 	m.databases.Set(cfg.Name, db)
 
-	op := m.record(&spdriver.Operation{Type: spdriver.OpCreateDatabase, TargetName: cfg.Name, Database: m.opView(&db)}, "")
+	op, err := m.record(&spdriver.Operation{Type: spdriver.OpCreateDatabase, TargetName: cfg.Name, Database: m.opView(&db)}, "")
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return m.view(&db), op, nil
 }
@@ -162,10 +165,13 @@ func (m *Mock) UpdateDatabase(
 	db.EnableDropProtection = cfg.EnableDropProtection
 	m.databases.Set(name, db)
 
-	op := m.record(&spdriver.Operation{
+	op, err := m.record(&spdriver.Operation{
 		Type: spdriver.OpUpdateDatabase, TargetName: name,
 		Database: m.opView(&db), UpdateMask: []string{"enable_drop_protection"},
 	}, "")
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return m.view(&db), op, nil
 }
@@ -180,7 +186,7 @@ func (m *Mock) UpdateDatabaseDdl(
 // ApplyDatabaseDdl appends DDL statements under an optional operation id. The
 // statements apply together or not at all.
 func (m *Mock) ApplyDatabaseDdl(
-	_ context.Context, name string, cfg spdriver.UpdateDdlConfig,
+	ctx context.Context, name string, cfg spdriver.UpdateDdlConfig,
 ) (*spdriver.Database, *spdriver.Operation, error) {
 	if len(cfg.Statements) == 0 {
 		return nil, nil, cerrors.New(cerrors.InvalidArgument, "statements are required")
@@ -198,8 +204,10 @@ func (m *Mock) ApplyDatabaseDdl(
 		return nil, nil, notFound("database", name)
 	}
 
-	if cfg.OperationID != "" && m.operations.Has(name+"/operations/"+cfg.OperationID) {
-		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "operation %q already exists", cfg.OperationID)
+	if cfg.OperationID != "" {
+		if _, err := m.ops.GetOperation(ctx, operationName(name, cfg.OperationID)); err == nil {
+			return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "operation %q already exists", cfg.OperationID)
+		}
 	}
 
 	db = cloneDatabase(&db)
@@ -209,9 +217,12 @@ func (m *Mock) ApplyDatabaseDdl(
 
 	m.databases.Set(name, db)
 
-	op := m.record(&spdriver.Operation{
+	op, err := m.record(&spdriver.Operation{
 		Type: spdriver.OpUpdateDdl, TargetName: name, Statements: slices.Clone(cfg.Statements),
 	}, cfg.OperationID)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return m.view(&db), op, nil
 }

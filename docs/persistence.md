@@ -116,8 +116,10 @@ Details:
 ### Long-running operations
 
 A snapshot keeps the operations of the GCP services that record them in the
-provider, Cloud Run and Cloud Functions so far. A client that started one before
-a restart can still poll it afterwards, and list it where the API has a list.
+provider: Cloud Run, Cloud Functions, Bigtable, Cloud DNS, Dataproc, GKE, Spanner
+and Vertex AI so far. A client that started one before a restart can still poll it
+afterwards, and list it where the API has a list. The provider keeps the newest
+1,000 operations of each parent, such as a project's location.
 
 ### A state file serve cannot read or write
 

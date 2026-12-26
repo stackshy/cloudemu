@@ -25,7 +25,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // Cluster and node pool status values (real GKE clusterStatus / nodePoolStatus
@@ -195,9 +197,10 @@ type Operation struct {
 type Mock struct {
 	mu sync.RWMutex
 
-	clusters   *memstore.Store[Cluster]
-	nodePools  *memstore.Store[NodePool] // keyed by clusterName + "/" + nodePoolName
-	operations *memstore.Store[Operation]
+	clusters  *memstore.Store[Cluster]
+	nodePools *memstore.Store[NodePool] // keyed by clusterName + "/" + nodePoolName
+	// ops holds the operations the mutating calls return.
+	ops opdriver.Store
 
 	// clusterSettle/nodePoolSettle/opSettle overlay a transient
 	// PROVISIONING/RECONCILING/RUNNING window over a cluster's, node pool's, or
@@ -228,12 +231,13 @@ type Mock struct {
 	syncs  map[string]*clusterSync // keyed like clusters
 }
 
-// New creates a new GKE mock.
-func New(opts *config.Options) *Mock {
+// New creates a new GKE mock. The operations it returns are recorded in ops and
+// read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
 	return &Mock{
 		clusters:       memstore.New[Cluster](),
 		nodePools:      memstore.New[NodePool](),
-		operations:     memstore.New[Operation](),
+		ops:            ops,
 		clusterSettle:  settle.NewSet(),
 		nodePoolSettle: settle.NewSet(),
 		opSettle:       settle.NewSet(),
@@ -353,20 +357,45 @@ func (m *Mock) emitClusterMetrics(clusterName string) {
 	})
 }
 
-func (m *Mock) recordOperation(opType, location, target string) Operation {
-	now := m.opts.Clock.Now().UTC()
-	op := Operation{
-		Name:          idgen.GenerateID("operation-"),
-		Location:      location,
-		OperationType: opType,
-		Status:        opStatusDone,
-		TargetLink:    target,
-		StartTime:     now,
-		EndTime:       now,
-	}
-	m.operations.Set(op.Name, op)
+// operationService is the Service of the operations GKE records. A record's
+// parent is the operation's location; GKE operation names carry none.
+const (
+	operationService = "container"
+	operationParents = "locations"
+)
 
-	return op
+func (m *Mock) recordOperation(opType, location, target string) (*Operation, error) {
+	rec, err := m.ops.Record(opdriver.Start{
+		Name:    idgen.GenerateID("operation-"),
+		Kind:    opdriver.KindLRO,
+		Service: operationService,
+		Parent:  operationParents + "/" + location,
+		Type:    opType,
+		Target:  target,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return m.toOperation(&rec), nil
+}
+
+// toOperation is a record in GKE's shape, with its settle window applied.
+func (m *Mock) toOperation(rec *opdriver.Operation) *Operation {
+	status := opStatusDone
+	if rec.Canceled {
+		status = opStatusAborting
+	}
+
+	return &Operation{
+		Name:          rec.Name,
+		Location:      strings.TrimPrefix(rec.Parent, operationParents+"/"),
+		OperationType: rec.Type,
+		Status:        m.opState(rec.Name, status),
+		TargetLink:    rec.Target,
+		StartTime:     rec.Started,
+		EndTime:       rec.Ended,
+	}
 }
 
 // recordOperationAsync behaves like recordOperation but additionally opens an
@@ -376,20 +405,16 @@ func (m *Mock) recordOperation(opType, location, target string) Operation {
 // dur are shared with the caller's resource-level settle.Set.Begin call so both
 // windows open and close in lockstep. A non-positive dur (AsyncSettle off)
 // leaves the operation observed DONE immediately, unchanged from before.
-func (m *Mock) recordOperationAsync(opType, location, target string, now time.Time, dur time.Duration) Operation {
-	op := Operation{
-		Name:          idgen.GenerateID("operation-"),
-		Location:      location,
-		OperationType: opType,
-		Status:        opStatusDone,
-		TargetLink:    target,
-		StartTime:     now,
-		EndTime:       now,
+func (m *Mock) recordOperationAsync(opType, location, target string, now time.Time, dur time.Duration) (*Operation, error) {
+	op, err := m.recordOperation(opType, location, target)
+	if err != nil {
+		return nil, err
 	}
-	m.operations.Set(op.Name, op)
-	m.opSettle.Begin(op.Name, opStatusRunning, now, dur)
 
-	return op
+	m.opSettle.Begin(op.Name, opStatusRunning, now, dur)
+	op.Status = m.opState(op.Name, op.Status)
+
+	return op, nil
 }
 
 // CreateClusterInput captures the subset of CreateCluster we honor.
@@ -531,16 +556,18 @@ func (m *Mock) CreateCluster(_ context.Context, input *CreateClusterInput) (*Clu
 	m.clusters.Set(key, cluster)
 	m.clusterSettle.Begin(key, statusProvisioning, now, settleDur)
 
-	op := m.recordOperationAsync("CREATE_CLUSTER", input.Location,
+	op, err := m.recordOperationAsync("CREATE_CLUSTER", input.Location,
 		"locations/"+input.Location+"/clusters/"+input.Name, now, settleDur)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	m.emitClusterMetrics(input.Name)
 
 	out := cluster
 	out.Status = m.clusterState(key, out.Status)
-	op.Status = m.opState(op.Name, op.Status)
 
-	return &out, &op, nil
+	return &out, op, nil
 }
 
 // storePoolsLocked saves the new cluster's pools. Caller holds m.mu.
@@ -1092,10 +1119,8 @@ func (m *Mock) DeleteCluster(_ context.Context, location, name string) (*Operati
 		delete(m.k8sUIDs, key)
 	}
 
-	op := m.recordOperation("DELETE_CLUSTER", location,
+	return m.recordOperation("DELETE_CLUSTER", location,
 		"locations/"+location+"/clusters/"+name)
-
-	return &op, nil
 }
 
 // SetClusterLogging implements :setLogging (logging-service URI).
@@ -1152,10 +1177,8 @@ func (m *Mock) SetResourceLabels(
 	bumpEtag(&c)
 	m.clusters.Set(key, c)
 
-	op := m.recordOperation("SET_LABELS", location,
+	return m.recordOperation("SET_LABELS", location,
 		"locations/"+location+"/clusters/"+name)
-
-	return &op, nil
 }
 
 // StartIPRotation implements :startIpRotation.
@@ -1198,10 +1221,8 @@ func (m *Mock) mutateClusterOp(
 
 	m.clusters.Set(key, c)
 
-	op := m.recordOperation(opType, location,
+	return m.recordOperation(opType, location,
 		"locations/"+location+"/clusters/"+name)
-
-	return &op, nil
 }
 
 // CreateNodePool registers a new node pool inside an existing cluster.
@@ -1267,14 +1288,16 @@ func (m *Mock) CreateNodePool(
 	bumpEtag(&cluster)
 	m.clusters.Set(cKey, cluster)
 
-	op := m.recordOperationAsync("CREATE_NODE_POOL", location,
+	op, err := m.recordOperationAsync("CREATE_NODE_POOL", location,
 		"locations/"+location+"/clusters/"+clusterName+"/nodePools/"+spec.Name, now, settleDur)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	out := np
 	out.Status = m.nodePoolState(npKey, out.Status)
-	op.Status = m.opState(op.Name, op.Status)
 
-	return &out, &op, nil
+	return &out, op, nil
 }
 
 // GetNodePool returns one node pool.
@@ -1518,10 +1541,8 @@ func (m *Mock) DeleteNodePool(_ context.Context, location, clusterName, name str
 		m.clusters.Set(clusterKey(location, clusterName), cluster)
 	}
 
-	op := m.recordOperation("DELETE_NODE_POOL", location,
+	return m.recordOperation("DELETE_NODE_POOL", location,
 		"locations/"+location+"/clusters/"+clusterName+"/nodePools/"+name)
-
-	return &op, nil
 }
 
 // SetNodePoolSize resizes a node pool to count nodes.
@@ -1614,29 +1635,20 @@ func (m *Mock) mutateNodePool(
 	settleDur := m.opts.SettleDuration(settle.DefaultGKEReconcileSettle)
 	m.nodePoolSettle.Begin(key, statusReconciling, now, settleDur)
 
-	op := m.recordOperationAsync(opType, location,
+	return m.recordOperationAsync(opType, location,
 		"locations/"+location+"/clusters/"+clusterName+"/nodePools/"+name, now, settleDur)
-	op.Status = m.opState(op.Name, op.Status)
-
-	return &op, nil
 }
 
 // GetOperation returns one previously-recorded operation. The location is
 // part of the SDK URL but operation names are globally unique in the mock,
 // so the parameter is unused: kept for parity with the SDK signature.
-func (m *Mock) GetOperation(_ context.Context, _, name string) (*Operation, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	op, ok := m.operations.Get(name)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "operation %q not found", name)
+func (m *Mock) GetOperation(ctx context.Context, _, name string) (*Operation, error) {
+	rec, err := operations.Owned(ctx, m.ops, operationService, name)
+	if err != nil {
+		return nil, err
 	}
 
-	out := op
-	out.Status = m.opState(name, out.Status)
-
-	return &out, nil
+	return m.toOperation(rec), nil
 }
 
 // HasOperation reports whether an operation with the given name was recorded by
@@ -1644,39 +1656,28 @@ func (m *Mock) GetOperation(_ context.Context, _, name string) (*Operation, erro
 // letting foreign location operations (artifactregistry, eventarc, …) fall
 // through to the shared LRO handler.
 func (m *Mock) HasOperation(name string) bool {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+	_, err := operations.Owned(context.Background(), m.ops, operationService, name)
 
-	return m.operations.Has(name)
+	return err == nil
 }
 
-// ListOperations returns all operations in a location ("-" for all).
-func (m *Mock) ListOperations(_ context.Context, location string) ([]Operation, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	all := m.operations.All()
-	out := make([]Operation, 0, len(all))
-
-	//nolint:gocritic // map values are sized for accuracy.
-	for _, op := range all {
-		if location != "" && location != "-" && op.Location != location {
-			continue
-		}
-
-		op.Status = m.opState(op.Name, op.Status)
-		out = append(out, op)
+// ListOperations returns all operations in a location ("-" for all), oldest
+// first.
+func (m *Mock) ListOperations(ctx context.Context, location string) ([]Operation, error) {
+	parent, filter := operationParents+"/"+location, opdriver.Filter{Service: operationService}
+	if location == "" || location == "-" {
+		parent, filter.ParentPrefix = operationParents, true
 	}
 
-	// Deterministic order: oldest first (by start time), breaking ties by name,
-	// so operations.list is stable across identical calls.
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].StartTime.Equal(out[j].StartTime) {
-			return out[i].StartTime.Before(out[j].StartTime)
-		}
+	recs, err := m.ops.ListOperations(ctx, parent, filter)
+	if err != nil {
+		return nil, err
+	}
 
-		return out[i].Name < out[j].Name
-	})
+	out := make([]Operation, 0, len(recs))
+	for i := range recs {
+		out = append(out, *m.toOperation(&recs[i]))
+	}
 
 	return out, nil
 }
@@ -1686,17 +1687,15 @@ func (m *Mock) ListOperations(_ context.Context, location string) ([]Operation, 
 // state purposes: we still record the request returned an OK envelope. The
 // location is part of the SDK URL but operation names are globally unique in
 // the mock, so the parameter is unused: kept for parity with the SDK.
-func (m *Mock) CancelOperation(_ context.Context, _, name string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	op, ok := m.operations.Get(name)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "operation %q not found", name)
+func (m *Mock) CancelOperation(ctx context.Context, _, name string) error {
+	if _, err := operations.Owned(ctx, m.ops, operationService, name); err != nil {
+		return err
 	}
 
-	op.Status = opStatusAborting
-	m.operations.Set(name, op)
+	if _, err := m.ops.CancelOperation(ctx, name); err != nil {
+		return err
+	}
+
 	// A cancel supersedes any pending settle window: the ABORTING status must be
 	// observed immediately, not masked by a still-open RUNNING overlay.
 	m.opSettle.Clear(name)

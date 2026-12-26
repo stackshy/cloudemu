@@ -58,16 +58,20 @@ func checkExpiry(expire, created time.Time) error {
 	return nil
 }
 
-func (m *Mock) storeBackup(b *spdriver.Backup, opType, source string) (*spdriver.Backup, *spdriver.Operation) {
+func (m *Mock) storeBackup(b *spdriver.Backup, opType, source string) (*spdriver.Backup, *spdriver.Operation, error) {
 	m.backups.Set(b.Name, *b)
 
 	// The operation never reports the schema, so it does not keep a copy.
 	snap := cloneBackup(b)
 	snap.DDL = nil
-	op := m.record(&spdriver.Operation{Type: opType, TargetName: b.Name, Backup: &snap, SourceBackup: source}, "")
+	op, err := m.record(&spdriver.Operation{Type: opType, TargetName: b.Name, Backup: &snap, SourceBackup: source}, "")
+	if err != nil {
+		return nil, nil, err
+	}
+
 	out := cloneBackup(b)
 
-	return &out, op
+	return &out, op, nil
 }
 
 // CreateBackup backs up a database of the same instance.
@@ -104,9 +108,8 @@ func (m *Mock) CreateBackup(_ context.Context, cfg *spdriver.CreateBackupConfig)
 		DDL: slices.Clone(db.DDL), DefaultLeader: db.DefaultLeader, Retention: db.VersionRetentionPeriod,
 		KMSKeyName: db.KMSKeyName, KMSKeyNames: slices.Clone(db.KMSKeyNames),
 	}
-	out, op := m.storeBackup(&b, spdriver.OpCreateBackup, "")
 
-	return out, op, nil
+	return m.storeBackup(&b, spdriver.OpCreateBackup, "")
 }
 
 // CopyBackup copies a backup into an instance.
@@ -133,9 +136,8 @@ func (m *Mock) CopyBackup(_ context.Context, cfg spdriver.CopyBackupConfig) (*sp
 	b.Name = cfg.Name
 	b.CreateTime = m.opts.Clock.Now().UTC()
 	b.ExpireTime = cfg.ExpireTime.UTC()
-	out, op := m.storeBackup(&b, spdriver.OpCopyBackup, cfg.SourceBackup)
 
-	return out, op, nil
+	return m.storeBackup(&b, spdriver.OpCopyBackup, cfg.SourceBackup)
 }
 
 // GetBackup returns a backup by full name.
@@ -272,7 +274,10 @@ func (m *Mock) RestoreDatabase(_ context.Context, name, backup string) (*spdrive
 	}
 	m.databases.Set(name, db)
 
-	op := m.record(&spdriver.Operation{Type: spdriver.OpRestoreDatabase, TargetName: name, Database: m.opView(&db)}, "")
+	op, err := m.record(&spdriver.Operation{Type: spdriver.OpRestoreDatabase, TargetName: name, Database: m.opView(&db)}, "")
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return m.view(&db), op, nil
 }

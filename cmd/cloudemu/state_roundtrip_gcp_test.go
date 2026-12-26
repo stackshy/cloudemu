@@ -30,6 +30,7 @@ import (
 	crm "google.golang.org/api/cloudresourcemanager/v3"
 	"google.golang.org/api/compute/v1"
 	"google.golang.org/api/container/v1"
+	"google.golang.org/api/dns/v1"
 	file "google.golang.org/api/file/v1"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
@@ -67,6 +68,7 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/sql/instance", Create: sqlCreate, Read: sqlRead, Want: sqlWant()},
 		{Name: "gcp/compute/network", Create: networkCreate, Read: networkRead, Want: networkWant()},
 		{Name: "gcp/vpc/peering+range", Create: vpcPeeringCreate, Read: vpcPeeringRead, Want: vpcPeeringWant()},
+		{Name: "gcp/clouddns/change", Create: dnsChangeCreate, Read: dnsChangeRead, Check: dnsChangeCheck, Want: dnsChangeWant()},
 		{Name: "gcp/operation/gke", Create: gkeOpCreate, Read: gkeOpRead, Want: gkeOpWant()},
 		{Name: "gcp/operation/resourcemanager", Create: crmOpCreate, Read: crmOpRead, Want: crmOpWant()},
 		{
@@ -897,6 +899,107 @@ func gkeOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetes
 	obs := servetest.Observed{}
 
 	return obs, observe(obs, "operation", op)
+}
+
+const s80Zone = "rt-dns-change"
+
+// dnsChange adds the A record name to the row's zone.
+func dnsChange(ctx context.Context, svc *dns.Service, name string) (*dns.Change, error) {
+	return svc.Changes.Create(gcpProject, s80Zone, &dns.Change{Additions: []*dns.ResourceRecordSet{
+		{Name: name + ".rt-dns-change.test.", Type: "A", Ttl: 300, Rrdatas: []string{"192.0.2.10"}},
+	}}).Context(ctx).Do()
+}
+
+func dnsChangeCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := dns.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := svc.ManagedZones.Create(gcpProject, &dns.ManagedZone{
+		Name: s80Zone, DnsName: "rt-dns-change.test.", Description: "kept", Labels: map[string]string{"env": "rt"},
+	}).Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	change, err := dnsChange(ctx, svc, "first")
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"change": change.Id}, nil
+}
+
+// dnsChangeWant is what dnsChangeCreate wrote, as dnsChangeRead reports it.
+func dnsChangeWant() servetest.Observed {
+	return servetest.Observed{
+		"change.additions.0.name":      `"first.rt-dns-change.test."`,
+		"change.additions.0.rrdatas.0": `"192.0.2.10"`,
+		"change.additions.0.ttl":       "300",
+		"change.additions.0.type":      `"A"`,
+		"change.status":                `"done"`,
+		"zone.description":             `"kept"`,
+		"zone.dnsName":                 `"rt-dns-change.test."`,
+		"zone.labels.env":              `"rt"`,
+	}
+}
+
+func dnsChangeRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := dns.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	zone, err := svc.ManagedZones.Get(gcpProject, s80Zone).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	change, err := svc.Changes.Get(gcpProject, s80Zone, r["change"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+	if err := observe(obs, "zone", zone); err != nil {
+		return nil, err
+	}
+
+	return obs, observe(obs, "change", change)
+}
+
+// dnsChangeCheck makes another change after the round trip: its id must
+// differ from the id of every change the zone already has.
+func dnsChangeCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	svc, err := dns.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return err
+	}
+
+	before, err := svc.Changes.List(gcpProject, s80Zone).Context(ctx).Do()
+	if err != nil {
+		return err
+	}
+
+	ids := map[string]bool{r["change"]: true}
+	for _, c := range before.Changes {
+		ids[c.Id] = true
+	}
+
+	next, err := dnsChange(ctx, svc, "next")
+	if err != nil {
+		return err
+	}
+
+	if ids[next.Id] {
+		return fmt.Errorf("%w: same change id %s after the round trip", errMismatch, next.Id)
+	}
+
+	return nil
 }
 
 const s79Project = "rt-crm-project"

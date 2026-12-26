@@ -12,6 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -34,17 +35,20 @@ type Mock struct {
 	recMu sync.RWMutex
 
 	// extMu serializes the check-then-write spans of the GCP-only extras
-	// (policies, response policies, rules, zone operations).
+	// (policies, response policies, rules, changes, zone operations).
 	extMu            sync.Mutex
 	policies         *memstore.Store[driver.GCPPolicy]
 	responsePolicies *memstore.Store[driver.GCPResponsePolicy]
 	rules            *memstore.Store[driver.GCPResponsePolicyRule]
-	zoneOps          *memstore.Store[driver.ZoneOperation]
 	changes          *memstore.Store[[]driver.GCPChange]
+
+	// ops holds the managed zone operations.
+	ops opdriver.Store
 }
 
-// New creates a new Cloud DNS mock with the given configuration options.
-func New(opts *config.Options) *Mock {
+// New creates a new Cloud DNS mock with the given configuration options. The
+// managed zone operations are recorded in ops and read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
 	return &Mock{
 		zones:        memstore.New[driver.ZoneInfo](),
 		records:      memstore.New[driver.RecordInfo](),
@@ -54,8 +58,9 @@ func New(opts *config.Options) *Mock {
 		policies:         memstore.New[driver.GCPPolicy](),
 		responsePolicies: memstore.New[driver.GCPResponsePolicy](),
 		rules:            memstore.New[driver.GCPResponsePolicyRule](),
-		zoneOps:          memstore.New[driver.ZoneOperation](),
 		changes:          memstore.New[[]driver.GCPChange](),
+
+		ops: ops,
 	}
 }
 
@@ -206,7 +211,7 @@ func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 // DeleteZone deletes a Cloud DNS managed zone by ID. Like Cloud DNS it refuses
 // a zone that still holds a record set besides the apex SOA and NS ones
 // (containerNotEmpty), and deletes those with the zone.
-func (m *Mock) DeleteZone(_ context.Context, id string) error {
+func (m *Mock) DeleteZone(ctx context.Context, id string) error {
 	m.recMu.Lock()
 	defer m.recMu.Unlock()
 
@@ -224,8 +229,11 @@ func (m *Mock) DeleteZone(_ context.Context, id string) error {
 		}
 	}
 
+	if err := m.deleteZoneOperations(ctx, id); err != nil {
+		return err
+	}
+
 	m.zones.Delete(id)
-	m.deleteZoneOperations(id)
 	m.changes.Delete(id)
 
 	for key := range records {
