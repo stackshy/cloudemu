@@ -65,10 +65,10 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeKinesisErr", func(w http.ResponseWriter, r *http.Request, err error) { writeKinesisErr(w, err) })
 	codes("writeStreamsErr", func(w http.ResponseWriter, r *http.Request, err error) { writeStreamsErr(w, err) })
 	reason("handleConditionalError ConditionalCheckFailed{}", func(w http.ResponseWriter, r *http.Request) {
-		handleConditionalError(w, &driver.ConditionalCheckFailed{}, "returnValuesOnCondFail")
+		handleConditionalError(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonConditionalCheckFailed, servetest.ErrorGoldenMessage).WithDetails(driver.ReturnedItem{}), "returnValuesOnCondFail")
 	})
 	reason("writeConditionalResult ConditionalCheckFailed{}", func(w http.ResponseWriter, r *http.Request) {
-		writeConditionalResult(w, new(writeItemRequest), nil, &driver.ConditionalCheckFailed{})
+		writeConditionalResult(w, new(writeItemRequest), nil, cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonConditionalCheckFailed, servetest.ErrorGoldenMessage).WithDetails(driver.ReturnedItem{}))
 	})
 	pair("awsjson.WriteError 400 ExpiredIteratorException", func(w http.ResponseWriter, r *http.Request) {
 		awsjson.WriteError(w, 400, "ExpiredIteratorException", servetest.ErrorGoldenMessage)

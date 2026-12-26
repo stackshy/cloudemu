@@ -1,7 +1,6 @@
 package gcs
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 
@@ -18,11 +17,42 @@ const reasonConflict = "conflict"
 // Cloud Storage refuses to delete a bucket in use with 409, not 412.
 // https://cloud.google.com/storage/docs/json_api/v1/status-codes
 func errorTable() wire.Table[gcprest.Entry] {
-	return gcprest.Errors().With(wire.Table[gcprest.Entry]{Codes: map[cerrors.Code]gcprest.Entry{
-		cerrors.AlreadyExists:      {HTTP: http.StatusConflict, Reason: reasonConflict},
-		cerrors.FailedPrecondition: {HTTP: http.StatusConflict, Reason: reasonConflict},
-		cerrors.Aborted:            {HTTP: http.StatusConflict, Reason: reasonConflict},
-	}})
+	shared := gcprest.Errors()
+	reasons := map[string]gcprest.Entry{}
+
+	for status, names := range map[int][]string{
+		http.StatusBadRequest: {
+			storagedriver.GCSReasonEncryptedWithCustomerKey,
+			storagedriver.GCSReasonNotEncryptedWithCustomerKey,
+			storagedriver.GCSReasonCustomerKeyIncorrect,
+			storagedriver.GCSReasonKeyAlgorithmInvalid,
+			storagedriver.GCSReasonKeyFormatInvalid,
+			storagedriver.GCSReasonKeySHA256Invalid,
+		},
+		shared.Codes[cerrors.PermissionDenied].HTTP: {
+			storagedriver.GCSReasonForbidden,
+			storagedriver.GCSReasonRetentionPolicyNotMet,
+			storagedriver.GCSReasonObjectUnderActiveHold,
+		},
+		http.StatusPreconditionFailed: {
+			storagedriver.GCSReasonConditionNotMet,
+			storagedriver.GCSReasonSoftDeletePolicyNotSet,
+			storagedriver.GCSReasonObjectNotSoftDeleted,
+		},
+	} {
+		for _, name := range names {
+			reasons[name] = gcprest.Entry{HTTP: status, Reason: name}
+		}
+	}
+
+	return shared.With(wire.Table[gcprest.Entry]{
+		Codes: map[cerrors.Code]gcprest.Entry{
+			cerrors.AlreadyExists:      {HTTP: http.StatusConflict, Reason: reasonConflict},
+			cerrors.FailedPrecondition: {HTTP: http.StatusConflict, Reason: reasonConflict},
+			cerrors.Aborted:            {HTTP: http.StatusConflict, Reason: reasonConflict},
+		},
+		Reasons: reasons,
+	})
 }
 
 func writeError(w http.ResponseWriter, status int, reason, msg string) {
@@ -30,24 +60,8 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 }
 
 func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *storagedriver.GCSAPIError
-	if errors.As(err, &apiErr) {
-		writeError(w, apiErr.Status, apiErr.Reason, apiErr.Message)
-		return
-	}
-
 	e := errorTable().Resolve(err)
 	writeError(w, e.HTTP, e.Reason, cerrors.Message(err))
-}
-
-func writeXMLErr(w http.ResponseWriter, err error) {
-	var apiErr *storagedriver.GCSAPIError
-	if errors.As(err, &apiErr) {
-		gcsxml.WriteError(w, apiErr.Status, gcsxml.CodeOf(apiErr.Status), apiErr.Message)
-		return
-	}
-
-	gcsxml.WriteCErr(w, err)
 }
 
 // isXMLRequest reports whether r is for the XML API, which serves
@@ -66,7 +80,7 @@ func writeReadError(w http.ResponseWriter, r *http.Request, status int, reason, 
 
 func writeReadErr(w http.ResponseWriter, r *http.Request, err error) {
 	if isXMLRequest(r) {
-		writeXMLErr(w, err)
+		gcsxml.WriteCErr(w, err)
 		return
 	}
 

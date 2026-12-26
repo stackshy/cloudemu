@@ -2,7 +2,6 @@ package gcs
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -289,21 +288,18 @@ func (m *Mock) RestoreObjectGCS(
 // restoreMiss explains why a generation cannot be restored.
 func restoreMiss(bkt *bucketMeta, key string, generation int64) error {
 	if bkt.settings.Load().softDeleteSeconds == 0 {
-		return softDeleteError("softDeletePolicyNotSet", "The bucket does not have a soft delete policy.")
+		return softDeleteError(driver.GCSReasonSoftDeletePolicyNotSet, "The bucket does not have a soft delete policy.")
 	}
 
 	if _, live := findGeneration(bkt, key, &generation); live {
-		return softDeleteError("objectNotSoftDeleted", "The object is not soft deleted.")
+		return softDeleteError(driver.GCSReasonObjectNotSoftDeleted, "The object is not soft deleted.")
 	}
 
 	return cerrors.Newf(cerrors.NotFound, "No such object: %s/%s", bkt.Name, key)
 }
 
 func softDeleteError(reason, message string) error {
-	return &driver.GCSAPIError{
-		Status: http.StatusPreconditionFailed, Reason: reason, Message: message,
-		Cause: cerrors.New(cerrors.FailedPrecondition, message),
-	}
+	return cerrors.NewReason(cerrors.FailedPrecondition, reason, message)
 }
 
 // objectAttrs returns the editable insert-time attributes of obj.

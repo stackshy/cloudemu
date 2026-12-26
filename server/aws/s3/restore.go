@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -154,11 +155,9 @@ func writeInvalidObjectState(w http.ResponseWriter, err error) bool {
 		return false
 	}
 
-	doc := invalidObjectStateXML{Code: "InvalidObjectState", Message: driver.ErrInvalidObjectState.Message}
-
-	var se *driver.InvalidObjectStateError
-	if errors.As(err, &se) {
-		doc.StorageClass = se.StorageClass
+	state, _ := cerrors.DetailOf[driver.ObjectStateDetail](err)
+	doc := invalidObjectStateXML{
+		Code: "InvalidObjectState", Message: driver.ErrInvalidObjectState.Message, StorageClass: state.StorageClass,
 	}
 
 	awsrestxml.WriteErrorBody(w, http.StatusForbidden, doc.Code, doc.Message, doc)

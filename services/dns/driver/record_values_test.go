@@ -1,7 +1,6 @@
 package driver
 
 import (
-	"errors"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -41,9 +40,9 @@ func TestValidateAddresses(t *testing.T) {
 				return
 			}
 
-			var ae *InvalidAddressError
-			if !errors.As(err, &ae) || ae.Index != tt.wantIdx || ae.Value != tt.values[tt.wantIdx] {
-				t.Fatalf("got %v, want InvalidAddressError at index %d", err, tt.wantIdx)
+			bad, ok := cerrors.DetailOf[InvalidRecordValue](err)
+			if !ok || cerrors.ReasonOf(err) != ReasonInvalidAddress || bad.Index != tt.wantIdx || bad.Value != tt.values[tt.wantIdx] {
+				t.Fatalf("got %v, want ReasonInvalidAddress at index %d", err, tt.wantIdx)
 			}
 
 			if !cerrors.IsInvalidArgument(err) {
@@ -53,18 +52,18 @@ func TestValidateAddresses(t *testing.T) {
 	}
 }
 
-func TestInvalidAddressErrorMessage(t *testing.T) {
+func TestInvalidAddressMessage(t *testing.T) {
 	tests := []struct {
-		err  *InvalidAddressError
+		bad  InvalidRecordValue
 		want string
 	}{
-		{&InvalidAddressError{RecordType: "A", Value: "x"}, "The value 'x' of field 'ipv4Address' is not a valid IPv4 address."},
-		{&InvalidAddressError{RecordType: "AAAA", Value: "x"}, "The value 'x' of field 'ipv6Address' is not a valid IPv6 address."},
-		{&InvalidAddressError{RecordType: "A"}, "The resource record is missing field 'ipv4Address'."},
+		{InvalidRecordValue{RecordType: "A", Value: "x"}, "The value 'x' of field 'ipv4Address' is not a valid IPv4 address."},
+		{InvalidRecordValue{RecordType: "AAAA", Value: "x"}, "The value 'x' of field 'ipv6Address' is not a valid IPv6 address."},
+		{InvalidRecordValue{RecordType: "A"}, "The resource record is missing field 'ipv4Address'."},
 	}
 
 	for _, tt := range tests {
-		if got := cerrors.Message(tt.err); got != tt.want {
+		if got := cerrors.Message(InvalidAddress(tt.bad)); got != tt.want {
 			t.Errorf("Message = %q, want %q", got, tt.want)
 		}
 	}

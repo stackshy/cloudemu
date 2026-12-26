@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
-	"net/http"
 	"slices"
 	"sort"
 	"strconv"
@@ -607,10 +606,8 @@ func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Objec
 	// List Blobs still succeed and report the Archive tier.
 	// https://learn.microsoft.com/en-us/rest/api/storageservices/set-blob-tier
 	if obj.AccessTier == accessTierArchive {
-		return nil, &driver.BlobOpError{
-			Status: http.StatusConflict, Code: "BlobArchived",
-			Message: "This operation is not permitted on an archived blob.",
-		}
+		return nil, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonBlobArchived,
+			"This operation is not permitted on an archived blob.")
 	}
 
 	data, err := m.loadObjectData(ctx, bucket, obj)
@@ -921,7 +918,7 @@ func (m *Mock) copyBlobInternal(
 // GeneratePresignedURL generates a mock presigned URL.
 // Note: expiry is tracked in the URL but not enforced on use, a mock limitation.
 func (m *Mock) GeneratePresignedURL(_ context.Context, req driver.PresignedURLRequest) (*driver.PresignedURL, error) {
-	if req.Method != http.MethodGet && req.Method != http.MethodPut {
+	if req.Method != driver.PresignedMethodGet && req.Method != driver.PresignedMethodPut {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "method must be GET or PUT, got %q", req.Method)
 	}
 
@@ -939,7 +936,7 @@ func (m *Mock) GeneratePresignedURL(_ context.Context, req driver.PresignedURLRe
 	expiresAt := now.Add(expiry)
 	permissions := "r"
 
-	if req.Method == http.MethodPut {
+	if req.Method == driver.PresignedMethodPut {
 		permissions = "w"
 	}
 

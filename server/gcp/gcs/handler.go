@@ -24,7 +24,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -506,7 +505,7 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 	if err := h.applyCreateSettings(r, &body); err != nil {
 		_ = h.bucket.DeleteBucket(r.Context(), body.Name)
 
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 
 		return
 	}
@@ -728,7 +727,7 @@ func (h *Handler) patchBucket(w http.ResponseWriter, r *http.Request, name strin
 	}
 
 	if err := h.checkBucketMetagenerationPrecondition(r, name); err != nil {
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -740,12 +739,12 @@ func (h *Handler) patchBucket(w http.ResponseWriter, r *http.Request, name strin
 	}
 
 	if err := h.applyBucketConfig(r.Context(), name, &body); err != nil {
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
 	if err := h.applyBucketSettings(r, name, &body, raw); err != nil {
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -870,13 +869,13 @@ func (h *Handler) checkBucketMetagenerationPrecondition(r *http.Request, name st
 
 	if matchStr != "" {
 		if want, err := strconv.ParseInt(matchStr, 10, 64); err == nil && metageneration != want {
-			return &storagedriver.GCSPreconditionError{Message: "conditionNotMet: ifMetagenerationMatch"}
+			return cerrors.NewReason(cerrors.FailedPrecondition, storagedriver.GCSReasonConditionNotMet, "conditionNotMet: ifMetagenerationMatch")
 		}
 	}
 
 	if notMatchStr != "" {
 		if want, err := strconv.ParseInt(notMatchStr, 10, 64); err == nil && metageneration == want {
-			return &storagedriver.GCSPreconditionError{Message: "conditionNotMet: ifMetagenerationNotMatch"}
+			return cerrors.NewReason(cerrors.FailedPrecondition, storagedriver.GCSReasonConditionNotMet, "conditionNotMet: ifMetagenerationNotMatch")
 		}
 	}
 
@@ -957,7 +956,7 @@ func (h *Handler) applyBucketConfig(ctx context.Context, name string, body *buck
 func (h *Handler) deleteBucket(w http.ResponseWriter, r *http.Request, name string) {
 	if h.bucketExists(r, name) {
 		if err := h.checkBucketMetagenerationPrecondition(r, name); err != nil {
-			writePreconditionOrErr(w, err)
+			writeErr(w, err)
 			return
 		}
 	}
@@ -1060,7 +1059,7 @@ func (h *Handler) setBucketIAM(w http.ResponseWriter, r *http.Request, name stri
 	// getIamPolicy-then-setIamPolicy pair here would allow (a lost update).
 	out, pErr := h.ext.CompareAndSetBucketIAMPolicy(r.Context(), name, policy.Etag, prepared)
 	if pErr != nil {
-		writePreconditionOrErr(w, pErr)
+		writeErr(w, pErr)
 		return
 	}
 
@@ -1290,30 +1289,6 @@ func writeConditionalRead(w http.ResponseWriter, r *http.Request, status int) {
 	writeReadError(w, r, http.StatusPreconditionFailed, "conditionNotMet", "conditionNotMet")
 }
 
-// writePreconditionOrErr maps a *GCSPreconditionError to a 412 conditionNotMet
-// response and any other error through writeErr.
-func writePreconditionOrErr(w http.ResponseWriter, err error) {
-	var preErr *storagedriver.GCSPreconditionError
-	if errors.As(err, &preErr) {
-		writeError(w, http.StatusPreconditionFailed, "conditionNotMet", preErr.Error())
-		return
-	}
-
-	var immErr *storagedriver.GCSImmutableError
-	if errors.As(err, &immErr) {
-		reason := immErr.Reason
-		if reason == "" {
-			reason = "retentionPolicyNotMet"
-		}
-
-		writeError(w, http.StatusForbidden, reason, immErr.Error())
-
-		return
-	}
-
-	writeErr(w, err)
-}
-
 // storeObject writes an object through the preconditioned GCS path when the
 // backing driver supports it (returning a 412 on a failed precondition), else
 // falls back to the plain Bucket.PutObject.
@@ -1331,7 +1306,7 @@ func (h *Handler) storeObject(
 	if h.ext != nil {
 		info, err = h.ext.PutObjectGCS(r.Context(), bucket, name, data, contentType, metadata, attrs, pre)
 		if err != nil {
-			writePreconditionOrErr(w, err)
+			writeErr(w, err)
 			return
 		}
 	} else {
@@ -1572,7 +1547,7 @@ func (h *Handler) updateObject(w http.ResponseWriter, r *http.Request, bucket, k
 
 	info, err := h.ext.UpdateObjectGCS(r.Context(), bucket, key, upd, parsePrecondition(r.URL.Query()))
 	if err != nil {
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -1826,7 +1801,7 @@ func (h *Handler) deleteObject(w http.ResponseWriter, r *http.Request, bucket, k
 
 	if h.ext != nil {
 		if err := h.ext.DeleteObjectGCS(r.Context(), bucket, key, gen, parsePrecondition(q)); err != nil {
-			writePreconditionOrErr(w, err)
+			writeErr(w, err)
 			return
 		}
 	} else if err := h.bucket.DeleteObject(r.Context(), bucket, key); err != nil {
@@ -1881,12 +1856,12 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 	case http.MethodHead:
 		info, err := h.bucket.HeadObject(r.Context(), bucket, key)
 		if err != nil {
-			writeXMLErr(w, err)
+			gcsxml.WriteCErr(w, err)
 			return
 		}
 
 		if err := h.hideHashesWithoutKey(r, info); err != nil {
-			writeXMLErr(w, err)
+			gcsxml.WriteCErr(w, err)
 			return
 		}
 

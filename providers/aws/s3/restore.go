@@ -65,11 +65,11 @@ func isArchived(sc string) bool {
 	return sc == storageClassGlacier || sc == storageClassDeepArchive
 }
 
-// checkReadable returns an InvalidObjectStateError when an object of class sc
+// checkReadable returns ErrInvalidObjectState when an object of class sc
 // with restore state r cannot be read or copied right now.
 func checkReadable(sc string, r restoreState, now time.Time) error {
 	if isArchived(sc) && !r.readable(now) {
-		return &driver.InvalidObjectStateError{StorageClass: sc}
+		return driver.ErrInvalidObjectState.WithDetails(driver.ObjectStateDetail{StorageClass: sc})
 	}
 
 	return nil
@@ -109,7 +109,7 @@ func validateRestore(sc string, req driver.RestoreRequest) error {
 		// an INTELLIGENT_TIERING object is always in an active tier.
 		return driver.ErrObjectAlreadyInActiveTier
 	case !isArchived(sc):
-		return &driver.InvalidObjectStateError{StorageClass: storageClassOrStandard(sc)}
+		return driver.ErrInvalidObjectState.WithDetails(driver.ObjectStateDetail{StorageClass: storageClassOrStandard(sc)})
 	case req.Days == 0:
 		return driver.ErrRestoreDaysRequired
 	case req.Days < 0:
@@ -234,7 +234,7 @@ func setCurrentRestore(bkt *bucketMeta, key string, cur *s3Object, r restoreStat
 // restoreVersion finds the version record a restore addresses: the named
 // version, or the current object's version on a versioned bucket. It is nil
 // on an unversioned bucket. A named version that is missing is NotFound; a
-// delete marker is a DeleteMarkerError.
+// delete marker is an ErrDeleteMarker.
 func restoreVersion(vs versionState, key, versionID string, cur *s3Object, curOK bool) (*s3Version, error) {
 	vid := versionID
 	if vid == "" && curOK {
@@ -251,7 +251,7 @@ func restoreVersion(vs versionState, key, versionID string, cur *s3Object, curOK
 	case ver == nil && versionID != "":
 		return nil, cerrors.Newf(cerrors.NotFound, "version %q of %q not found", versionID, key)
 	case ver != nil && ver.deleteMarker:
-		return nil, &driver.DeleteMarkerError{LastModified: ver.lastModified, VersionID: ver.versionID}
+		return nil, driver.ErrDeleteMarker.WithDetails(driver.DeleteMarkerDetail{LastModified: ver.lastModified, VersionID: ver.versionID})
 	}
 
 	return ver, nil

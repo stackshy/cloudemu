@@ -92,7 +92,8 @@ func (m *Mock) StartQuery(_ context.Context, in *driver.StartQueryInput) (string
 func malformed(err error) error {
 	var ce *insights.CompileError
 	if errors.As(err, &ce) {
-		return &driver.MalformedQueryError{Message: ce.Message, Start: ce.Start, End: ce.End}
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.ReasonMalformedQuery, ce.Message).
+			WithDetails(driver.QueryCompileError{Start: ce.Start, End: ce.End})
 	}
 
 	return err
