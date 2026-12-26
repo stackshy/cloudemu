@@ -2,8 +2,8 @@
 // plane of clusters and databases, and the query endpoint clients reach at
 // <cluster>.<region>.kusto.windows.net.
 //
-// The query endpoint runs control commands (/v1/rest/mgmt). KQL queries answer
-// 501.
+// The query endpoint runs control commands (/v1/rest/mgmt) and queries that
+// name a table. Any other query answers 501.
 package kusto
 
 import (

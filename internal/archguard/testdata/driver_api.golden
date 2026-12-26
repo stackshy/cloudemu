@@ -2432,6 +2432,7 @@ services/kusto/driver.Kusto embeds Clusters
 services/kusto/driver.Kusto embeds Databases
 services/kusto/driver.Kusto embeds Tables
 services/kusto/driver.Tables.RunControlCommand(context.Context, QueryDatabase, string) ([]Table, error)
+services/kusto/driver.Tables.RunQuery(context.Context, QueryDatabase, string) (*Table, error)
 services/loadbalancer/driver.AccountLimitsDescriber.DescribeAccountLimits(context.Context) ([]AccountLimit, error)
 services/loadbalancer/driver.AzureLoadBalancers.CreateOrUpdateAzureLoadBalancer(context.Context, string, string, AzureLoadBalancer) (*AzureLoadBalancer, error)
 services/loadbalancer/driver.AzureLoadBalancers.DeleteAzureLBBackendPool(context.Context, string, string, string) error
