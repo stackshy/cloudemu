@@ -2,7 +2,6 @@ package gcp_test
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -13,7 +12,6 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -118,11 +116,6 @@ func TestChooseUsesProbesOnly(t *testing.T) {
 		}
 	}
 
-	routes, err := server.NewRouter(gcpserver.Handlers(d), gcpserver.NormalizeAlias)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	log.restart(cerrors.New(cerrors.FailedPrecondition, "injected"))
 
 	for path, want := range map[string]string{
@@ -144,14 +137,7 @@ func TestChooseUsesProbesOnly(t *testing.T) {
 		goldenLoc + "/services/missing":                      "*metastore.Handler",
 		"/file.googleapis.com" + goldenLoc + "/instances/d1": "*filestore.Handler",
 	} {
-		r := httptest.NewRequest(http.MethodGet, path, http.NoBody)
-
-		_, _, h := routes.Resolve(r)
-		if got := fmt.Sprintf("%T", h); got != want {
-			t.Errorf("GET %s: declared winner %s, want %s", path, got, want)
-		}
-
-		if got := fmt.Sprintf("%T", srv.Match(gcpserver.NormalizeAlias(r))); got != want {
+		if got := winner(srv, httptest.NewRequest(http.MethodGet, path, http.NoBody)); got != want {
 			t.Errorf("GET %s: dispatched to %s, want %s", path, got, want)
 		}
 	}

@@ -37,11 +37,6 @@ func NewOpenID() *OpenIDHandler {
 	return &OpenIDHandler{}
 }
 
-// Matches reports whether the handler serves r.
-func (h *OpenIDHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts GET /{tenant}/[v2.0/].well-known/openid-configuration and
 // GET /{tenant}/discovery/[v2.0/]keys. The discovery documents accept any single
 // tenant segment (a GUID, a domain, common, organizations). The keys paths match
@@ -256,11 +251,6 @@ type UnsupportedFlowHandler struct{}
 // NewUnsupportedFlow returns the handler for the unsupported sign-in endpoints.
 func NewUnsupportedFlow() *UnsupportedFlowHandler {
 	return &UnsupportedFlowHandler{}
-}
-
-// Matches reports whether the handler serves r.
-func (h *UnsupportedFlowHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts any method on /{tenant}/oauth2/[v2.0/]{devicecode,authorize,logout}.

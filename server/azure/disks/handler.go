@@ -67,11 +67,6 @@ func New(c computedriver.Compute) *Handler {
 	return &Handler{compute: c}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for ARM disks paths.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)

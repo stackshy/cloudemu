@@ -13,10 +13,6 @@
 //	     /v2/{parent}/metrics[/{metric}]
 //	     /v2/{parent}/locations/{l}/buckets[/{bucket}[/views[/{view}]]]
 //	POST .../buckets:createAsync, .../buckets/{bucket}:updateAsync (done operations)
-//
-// The /v2/ URL space is disjoint from the /v1/projects/ family (Firestore, IAM,
-// ...), /compute/v1/, and /dns/v1/, so registration order relative to them is
-// unconstrained. Registered before the GCS fallback for consistency.
 package cloudlogging
 
 import (
@@ -134,11 +130,6 @@ func parseBucketRoute(parent string, parts []string) (route, bool) {
 	}
 
 	return rt, true
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts the logging.googleapis.com v2 URL space.

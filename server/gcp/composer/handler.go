@@ -95,11 +95,6 @@ func parseRoute(urlPath string) (route, bool) {
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "composer"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/locations/{l}/environments[/…] paths. The
 // environments guard keeps it disjoint from the other /v1/projects/ handlers
 // (functions, clusters, instances, secrets, …). The shared poller

@@ -63,11 +63,6 @@ func New() *Handler {
 	return h
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /api/{ver}/workspace/... paths.
 func (*Handler) claims(r *http.Request) bool {
 	parts := wsfsSplit(r.URL.Path)
@@ -113,7 +108,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // wsfsSplit strips surrounding slashes and returns the path segments, keeping
-// the leading "api" at index 0 for the Matches/ServeHTTP guards.
+// the leading "api" at index 0 for the route and ServeHTTP guards.
 func wsfsSplit(p string) []string {
 	trimmed := strings.Trim(p, "/")
 	if trimmed == "" {

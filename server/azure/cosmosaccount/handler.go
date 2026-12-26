@@ -110,11 +110,6 @@ func New(db Store, purger AccountPurger) *Handler {
 	return h
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts only the ARM management path for database accounts. It never
 // claims the cosmos data-plane path (/dbs/... URLs), so data-plane routing is
 // undisturbed. It is disjoint from managedcassandra (cassandraClusters) and

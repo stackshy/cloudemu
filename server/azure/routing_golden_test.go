@@ -50,9 +50,9 @@ func TestRoutingGolden(t *testing.T) {
 	rows := servetest.CheckRoutingGolden(t, "testdata/routing_golden.txt", *updateRoutingGolden, func(row servetest.RoutingRow) string {
 		switch row.Section {
 		case "empty":
-			return fmt.Sprintf("%T", empty.Match(row.Request()))
+			return winner(empty, row.Request())
 		case "storage":
-			return fmt.Sprintf("%T", storageSrv.Match(row.Request())) + ":" + storageAnswer(storage, row.Request())
+			return winner(storageSrv, row.Request()) + ":" + storageAnswer(storage, row.Request())
 		}
 
 		t.Fatalf("%s: unknown section %q", row.Name(), row.Section)
@@ -63,56 +63,11 @@ func TestRoutingGolden(t *testing.T) {
 	servetest.CheckRoutingCoverage(t, rows, hs)
 }
 
-// TestDeclaredRoutesMatchGolden resolves the golden rows with routers built
-// from the routes the Azure handlers declare, over the same two states. Each
-// row must reach the handler the dispatcher picks today; a [storage] row
-// compares the handler only, since who answers inside it changes with the
-// storage resolver, not the route. Two kinds of rows already route as they will:
-// the E1 rows reach no route, so the router answers them with Azure's
-// not-implemented error, and the host rule keeps the blob catch-all off a
-// Key Vault host.
-func TestDeclaredRoutesMatchGolden(t *testing.T) {
-	_, _, empty := goldenAssemble(t)
-
-	_, storage, seeded := goldenAssemble(t)
-	seedSameNameStorage(t, storage)
-
-	routers := map[string]*server.Router{}
-
-	for section, hs := range map[string][]server.Handler{"empty": empty, "storage": seeded} {
-		rt, err := server.NewRouter(hs)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		routers[section] = rt
-	}
-
-	rows, err := servetest.ReadRoutingGolden("testdata/routing_golden.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for i := range rows {
-		row := &rows[i]
-
-		_, _, h := routers[row.Section].Resolve(row.Request())
-		got := fmt.Sprintf("%T", h)
-		today, _, _ := strings.Cut(row.Winner, ":")
-
-		switch {
-		case row.ExpectedAfter == "" || row.Section == "storage":
-			if got != today {
-				t.Errorf("%s: declared winner %s, want %s", row.Name(), got, today)
-			}
-		case row.ExpectedAfter == servetest.UnknownRoute:
-			if got != servetest.NoHandler {
-				t.Errorf("%s: declared winner %s, want no route", row.Name(), got)
-			}
-		case got == today:
-			t.Errorf("%s: declared winner is still %s", row.Name(), got)
-		}
-	}
+// TestRoutesLeaveBodyIntact checks that no route predicate truncates a large
+// body.
+func TestRoutesLeaveBodyIntact(t *testing.T) {
+	_, _, hs := goldenAssemble(t)
+	servetest.CheckBodyIntact(t, hs)
 }
 
 // Marker bodies of the seeded same-name storage.
@@ -200,4 +155,11 @@ func storageAnswer(h http.Handler, r *http.Request) string {
 	}
 
 	return strconv.Itoa(rec.Code)
+}
+
+// winner is the type of the handler srv routes r to.
+func winner(srv *server.Server, r *http.Request) string {
+	_, _, h := srv.Resolve(r)
+
+	return fmt.Sprintf("%T", h)
 }

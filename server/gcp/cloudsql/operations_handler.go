@@ -39,11 +39,6 @@ type OperationsHandler struct {
 // NewOperations returns the Cloud SQL operations handler over ops.
 func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
 
-// Matches reports whether the handler serves r.
-func (h *OperationsHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts {prefix}{p}/operations[/{op}] on every surface of the API.
 func (*OperationsHandler) claims(r *http.Request) bool {
 	p, ok := parsePath(r.URL.Path)

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -28,7 +29,7 @@ func do(t *testing.T, h *lro.Handler, method, path string) (int, string) {
 	t.Helper()
 
 	r := httptest.NewRequest(method, path, nil)
-	if !h.Matches(r) {
+	if !servetest.Claims(h, r) {
 		t.Fatalf("handler does not match %s %s", method, path)
 	}
 

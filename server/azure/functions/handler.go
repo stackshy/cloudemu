@@ -80,11 +80,6 @@ func (h *Handler) siteStore() (sdrv.FunctionApps, bool) {
 	return s, ok
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM Microsoft.Web/sites paths plus the non-ARM /api/{name}
 // invoke shape.
 func (*Handler) claims(r *http.Request) bool {

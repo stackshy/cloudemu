@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	workflowsprovider "github.com/stackshy/cloudemu/v2/providers/gcp/workflows"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 )
@@ -42,8 +43,8 @@ func TestMatchesNarrowing(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := h.Matches(request(http.MethodGet, tc.path)); got != tc.want {
-				t.Fatalf("Matches(%s) = %v, want %v", tc.path, got, tc.want)
+			if got := servetest.Claims(h, request(http.MethodGet, tc.path)); got != tc.want {
+				t.Fatalf("claims(%s) = %v, want %v", tc.path, got, tc.want)
 			}
 		})
 	}
@@ -52,7 +53,7 @@ func TestMatchesNarrowing(t *testing.T) {
 // TestMatchesYieldsOperationsToSharedPoller: server/gcp/lro answers every operation
 // poll, also with 404 for a name nobody made, so this handler claims none.
 func TestMatchesYieldsOperationsToSharedPoller(t *testing.T) {
-	if newHandler().Matches(request(http.MethodGet, "/v1/projects/p/locations/us-central1/operations/op-1")) {
+	if servetest.Claims(newHandler(), request(http.MethodGet, "/v1/projects/p/locations/us-central1/operations/op-1")) {
 		t.Fatal("handler claims an operation poll")
 	}
 }

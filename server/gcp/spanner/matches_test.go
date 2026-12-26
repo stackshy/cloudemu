@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	spannerprovider "github.com/stackshy/cloudemu/v2/providers/gcp/spanner"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
@@ -71,8 +72,8 @@ func TestMatchesDisambiguation(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := h.Matches(req(tc.method, tc.path, tc.body)); got != tc.want {
-				t.Fatalf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+			if got := servetest.Claims(h, req(tc.method, tc.path, tc.body)); got != tc.want {
+				t.Fatalf("claims(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 			}
 		})
 	}
@@ -101,8 +102,8 @@ func TestSharedMatchesLeavesCloudSQLSubpaths(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		if got := h.Matches(req(tc.method, tc.path, "")); got != tc.want {
-			t.Errorf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		if got := servetest.Claims(h, req(tc.method, tc.path, "")); got != tc.want {
+			t.Errorf("claims(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 		}
 	}
 }
@@ -114,7 +115,7 @@ func TestMatchesRestoresBody(t *testing.T) {
 	body := `{"instanceId":"orders","instance":{"config":"c"}}`
 	r := req(http.MethodPost, "/v1/projects/p/instances", body)
 
-	if !h.Matches(r) {
+	if !servetest.Claims(h, r) {
 		t.Fatalf("expected spanner create to match")
 	}
 

@@ -28,11 +28,6 @@ func New(db ksdriver.Keyspaces) *Handler {
 	return &Handler{db: db}
 }
 
-// Matches claims requests whose X-Amz-Target names a Keyspaces operation.
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // Routes declares the X-Amz-Target prefix of the service's JSON protocol.
 func (*Handler) Routes() []server.Route {
 	return []server.Route{{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}}}

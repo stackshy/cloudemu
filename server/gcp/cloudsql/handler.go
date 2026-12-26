@@ -26,7 +26,7 @@
 // Patch with settings.activationPolicy=ALWAYS|NEVER, matching real Cloud SQL.
 //
 // The /v1/projects/ prefix is shared with Cloud Functions, Pub/Sub, and
-// Firestore. Matches narrows by the third path segment so dispatch stays
+// Firestore. The route narrows by the third path segment so dispatch stays
 // unambiguous: it only claims "instances" or "operations"; anything else
 // (locations, topics, subscriptions, databases) falls through.
 package cloudsql
@@ -60,12 +60,9 @@ const (
 	// sql_custom_endpoint (http://host:port/) is pointed at the emulator, the
 	// Terraform google provider's handwritten instance/user client prepends
 	// sql/v1beta4/ (→ pathPrefixBeta) while its generated google_sql_database /
-	// google_sql_user resources append projects/... straight onto the endpoint
-	// (→ this bare prefix). Accepting it lets one endpoint drive the full
-	// instance + database + user lifecycle. It is narrowed to the Cloud SQL
-	// resource segments (instances/operations/tiers), and cloudsql registers
-	// ahead of the greedy /v1/projects/ Firestore handler, so it never steals
-	// another service's traffic.
+	// google_sql_user resources append projects/... straight onto the endpoint (→
+	// this bare prefix). Accepting it lets one endpoint drive the full instance +
+	// database + user lifecycle.
 	pathPrefixBare = "/projects/"
 
 	resourceInstances  = "instances"
@@ -113,11 +110,6 @@ func trimProjectsPrefix(urlPath string) (string, bool) {
 	}
 
 	return "", false
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts /v1/projects/{p}/{instances|tiers}/... and the

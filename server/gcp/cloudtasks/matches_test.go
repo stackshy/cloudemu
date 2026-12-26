@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"github.com/stackshy/cloudemu/v2/server/gcp/cloudtasks"
 )
@@ -33,8 +34,8 @@ func TestMatchesClaimsOnlyQueues(t *testing.T) {
 
 	for _, c := range cases {
 		r := httptest.NewRequest(http.MethodGet, c.path, nil)
-		if got := h.Matches(r); got != c.want {
-			t.Errorf("Matches(%q) = %v, want %v", c.path, got, c.want)
+		if got := servetest.Claims(h, r); got != c.want {
+			t.Errorf("claims(%q) = %v, want %v", c.path, got, c.want)
 		}
 	}
 }

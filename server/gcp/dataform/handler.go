@@ -100,11 +100,6 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the Dataform repositories hierarchy. The repositories
 // resource-segment guard keeps it disjoint from every other /v1beta1/projects/
 // handler.

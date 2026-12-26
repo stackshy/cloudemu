@@ -95,8 +95,9 @@ func newQueryRouter(handlers map[string]server.Handler) *queryRouter {
 // route picks the handler of a query request from, in order, the service in
 // its SigV4 credential scope, its endpoint host, an SQS queue URL path, and
 // its Version. A request that is not a query request, or names no service,
-// is left to the handlers' own matching. A query request for a service no
-// handler serves gets the not-implemented answer.
+// is left to the declared routes. A query request for a service no handler
+// serves gets the not-implemented answer. A form signed for a query service but
+// without an Action still goes to that service, which rejects it.
 func (q *queryRouter) route(r *http.Request) (server.Handler, bool) {
 	if !queryShaped(r) {
 		return nil, false
@@ -108,7 +109,7 @@ func (q *queryRouter) route(r *http.Request) (server.Handler, bool) {
 	}
 
 	form, ok := peekForm(r)
-	if !ok || form.Get("Action") == "" {
+	if !ok || (form.Get("Action") == "" && scope == "") {
 		return nil, false
 	}
 
@@ -119,7 +120,7 @@ func (q *queryRouter) route(r *http.Request) (server.Handler, bool) {
 
 	h := q.handlers[api.name]
 	if h != nil {
-		// The query handlers dispatch on r.Form, which their Matches would
+		// The query handlers dispatch on r.Form, which routing would
 		// have parsed.
 		_ = r.ParseForm()
 	}
@@ -211,7 +212,9 @@ func queryShaped(r *http.Request) bool {
 		return true
 	}
 
-	return r.Method == http.MethodPost && strings.HasPrefix(r.Header.Get("Content-Type"), urlEncodedForm)
+	// A compressed form can only be read by the service that decompresses it.
+	return r.Method == http.MethodPost && r.Header.Get("Content-Encoding") == "" &&
+		strings.HasPrefix(r.Header.Get("Content-Type"), urlEncodedForm)
 }
 
 // requestScope is the service in the SigV4 credential scope of r, from the

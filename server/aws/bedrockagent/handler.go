@@ -95,22 +95,6 @@ func New(drv badriver.BedrockAgent) *Handler {
 	return &Handler{agent: drv}
 }
 
-// Matches claims the Bedrock Agent authoring URL prefixes.
-//
-// The claimed REST roots /agents, /knowledgebases, /flows, and /prompts are
-// anchored via underPrefix. As with the sibling /custom-models and EKS
-// /clusters handlers, this means an S3 bucket named EXACTLY agents,
-// knowledgebases, flows, or prompts under path-style addressing is claimed
-// here before reaching the S3 catch-all. This is the accepted REST-vs-catch-all
-// tradeoff; callers needing those exact bucket names should use
-// virtual-host-style addressing.
-//
-// The shared /tags/{resourceArn} path is claimed only for bedrock-agent ARNs
-// (see ownsTagsPath), so other services' tag requests fall through.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // Routes declares the Bedrock Agent control plane. /tags and /resourcepolicy
 // are shared with other services, so those calls are a predicate the router
 // tries in declared order.

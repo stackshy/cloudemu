@@ -59,11 +59,6 @@ func (h *DiagnosticSettingsHandler) MoveTree(mv scope.Move) {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *DiagnosticSettingsHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts any path whose (lowercased) form carries the
 // diagnosticSettings or diagnosticSettingsCategories segment.
 func (*DiagnosticSettingsHandler) claims(r *http.Request) bool {

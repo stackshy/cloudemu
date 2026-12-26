@@ -3,7 +3,7 @@
 // aws-sdk-go-v2/service/vpclattice client at a Server registered with this
 // handler and the operations work end-to-end against an in-memory driver.
 //
-// VPC Lattice uses path + HTTP-method routing (no X-Amz-Target). The Matches
+// VPC Lattice uses path + HTTP-method routing (no X-Amz-Target). The route
 // predicate claims the service's top-level collection prefixes so it does not
 // shadow other handlers; ServeHTTP dispatches on the first path segment.
 package vpclattice
@@ -50,19 +50,6 @@ func New(d driver.VPCLattice) *Handler {
 	}
 
 	return h
-}
-
-// Matches claims a request only when its path root, HTTP method, and segment
-// shape all correspond to a real VPC Lattice route. This is deliberately strict
-// so that path-style S3 requests against a bucket literally named like a Lattice
-// root (e.g. `PUT /services/key`, `GET /tags`) are NOT hijacked and instead fall
-// through to the S3 catch-all handler registered after this one.
-//
-// A residual ambiguity remains for verbs Lattice and S3 share on an identical
-// path (e.g. `GET /services`: list-services vs. S3 list-bucket-"services"),
-// which is unavoidable for two REST services co-located on one endpoint.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claimsRequest(r)
 }
 
 // Routes declares the VPC Lattice REST API, one route per root. /tags and

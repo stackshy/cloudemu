@@ -57,11 +57,6 @@ func (p *PublishHandler) topicKeys(ctx context.Context, topic string) ([]string,
 	return []string{k.Key1, k.Key2}, nil
 }
 
-// Matches reports whether the handler serves r.
-func (p *PublishHandler) Matches(r *http.Request) bool {
-	return p.claims(r)
-}
-
 // claims accepts POST requests to the /api/events publish path.
 func (*PublishHandler) claims(r *http.Request) bool {
 	return r.Method == http.MethodPost && r.URL.Path == publishPath

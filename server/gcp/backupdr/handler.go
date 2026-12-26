@@ -114,14 +114,9 @@ func unemulatedColl(seg string) bool {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/locations/{l}/backupVaults[/…] paths. The
 // shared poller (server/gcp/lro) serves the operations.
-func (h *Handler) claims(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 
 	return ok

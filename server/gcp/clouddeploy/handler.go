@@ -144,11 +144,6 @@ func knownResource(seg string) bool {
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "clouddeploy"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts
 // /v1/projects/{p}/locations/{l}/{deliveryPipelines|targets}[/…] paths. The
 // deliveryPipelines/targets guard keeps it disjoint from the other

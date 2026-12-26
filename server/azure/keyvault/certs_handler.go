@@ -63,11 +63,6 @@ func NewCerts(s secretsdriver.Secrets) *CertsHandler {
 	return &CertsHandler{kv: kv, cfg: cfg}
 }
 
-// Matches reports whether the handler serves r.
-func (h *CertsHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /certificates and /deletedcertificates data-plane requests.
 // This is the routing fix: without it these paths fall through to the
 // permissive storage fallbacks. Disjoint from ARM (/subscriptions/…) and from

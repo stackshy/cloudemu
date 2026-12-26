@@ -15,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	snsprovider "github.com/stackshy/cloudemu/v2/providers/aws/sns"
 	"github.com/stackshy/cloudemu/v2/server"
+	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	snspkg "github.com/stackshy/cloudemu/v2/server/aws/sns"
 )
 
@@ -22,7 +23,7 @@ func TestSDKSNSCreateTopicStandardNameRejectsFifoSuffix(t *testing.T) {
 	const region = "us-east-1"
 	clock := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	provider := snsprovider.New(config.NewOptions(config.WithClock(clock), config.WithRegion(region)))
-	httpServer := httptest.NewServer(server.MustNew(server.Gates{Cloud: "aws"}, snspkg.New(provider)))
+	httpServer := httptest.NewServer(server.MustNew(server.Gates{Cloud: "aws", Normalizers: []server.Normalizer{awsserver.NormalizeQueryForm}}, snspkg.New(provider)))
 	t.Cleanup(httpServer.Close)
 
 	client := awssns.New(awssns.Options{

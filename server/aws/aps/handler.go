@@ -9,7 +9,7 @@
 //
 // APS routes by HTTP verb + path (e.g. POST /workspaces, GET
 // /workspaces/{workspaceId}, PUT /workspaces/{workspaceId}/rulegroupsnamespaces/
-// {name}); there is no X-Amz-Target header and no version prefix. Matches claims
+// {name}); there is no X-Amz-Target header and no version prefix. The route claims
 // the /workspaces tree and the /tags paths carrying an APS (:aps:) ARN, so it
 // runs before the S3 catch-all and never shadows a sibling service's tag
 // operations.
@@ -56,13 +56,6 @@ type Handler struct {
 // New returns an APS handler backed by d.
 func New(d driver.APS) *Handler {
 	return &Handler{aps: d}
-}
-
-// Matches claims the APS path shapes. The /workspaces tree is unique to APS
-// among the registered handlers. The /tags root is shared with other restJson1
-// services, so it is claimed only for APS ARNs; a non-APS ARN falls through.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
 }
 
 // signingName is the SigV4 signing name of the service.

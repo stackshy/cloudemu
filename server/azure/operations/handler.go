@@ -48,9 +48,6 @@ func New(ops opdriver.Operations, renderers map[string]azurearm.ResultRenderer) 
 	return &Handler{ops: ops, renderers: renderers}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool { return h.claims(r) }
-
 func (*Handler) claims(r *http.Request) bool { return IsPollPath(r.URL.Path) }
 
 // Routes declares the poll paths of every resource provider.

@@ -67,11 +67,6 @@ func New(ts driver.TableStorage) *Handler {
 	return &Handler{ts: ts}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for Azure Table Storage data-plane requests. The
 // detection signals are disjoint from every other Azure handler:
 //

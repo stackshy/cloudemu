@@ -10,13 +10,15 @@ import (
 
 type okHandler struct{ match bool }
 
-func (h okHandler) Matches(*http.Request) bool { return h.match }
+func (h okHandler) Routes() []server.Route {
+	return []server.Route{{Service: "test", Owns: func(*http.Request) bool { return h.match }}}
+}
 
 func (okHandler) ServeHTTP(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
 
 // TestObserversFireAfterHandlerServes pins that SetObserver keeps its original
 // signature and still fires, SetHandlerObserver gets the serving handler, and
-// neither fires for a request no handler matched.
+// neither fires for a request no route claimed.
 func TestObserversFireAfterHandlerServes(t *testing.T) {
 	h := okHandler{match: true}
 	srv := server.MustNew(server.Gates{Cloud: "aws"}, h)

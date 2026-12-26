@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	ocmprovider "github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
@@ -538,8 +539,8 @@ func TestOCMHandler_UnhandledOCMPathsAreOCM404(t *testing.T) {
 	h := ocmserver.New(ocmprovider.New(config.NewOptions()))
 
 	for _, p := range []string{"/api/clusters_mgmt/v1/versions", "/api/accounts_mgmt/v1/current_account"} {
-		if !h.Matches(httptest.NewRequest(http.MethodGet, p, nil)) {
-			t.Errorf("Matches(%s) = false, want true so the S3 handler never sees it", p)
+		if !servetest.Claims(h, httptest.NewRequest(http.MethodGet, p, nil)) {
+			t.Errorf("claims(%s) = false, want true so the S3 handler never sees it", p)
 		}
 
 		r := do(t, http.MethodGet, srv.URL+p, "")

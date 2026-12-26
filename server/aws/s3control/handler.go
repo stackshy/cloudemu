@@ -54,12 +54,6 @@ func New(b driver.Bucket) *Handler {
 	return &Handler{bucket: b}
 }
 
-// Matches claims /v20180820/tags/ requests that carry the S3 Control account
-// header. It must register before the permissive S3 REST fallback.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // Routes declares the S3 Control tagging API, which carries the account in a
 // header.
 func (*Handler) Routes() []server.Route {

@@ -19,11 +19,6 @@ type OperationsHandler struct{ ops opdriver.Operations }
 // NewOperations returns the Cloud Asset operations handler over ops.
 func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
 
-// Matches reports whether the handler serves r.
-func (h *OperationsHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/{parent}/operations/cloudemu-export-{id}. Other services
 // serve the other operations below a project.
 func (*OperationsHandler) claims(r *http.Request) bool {

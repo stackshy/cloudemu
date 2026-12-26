@@ -15,9 +15,7 @@ import (
 func TestUnknownPathNotImplemented(t *testing.T) {
 	net := newSDKNet(t)
 
-	gap := &servetest.Gap{Issues: []string{"E1"}, Symptom: "text/plain"}
-
-	servetest.Expect(t, gap, "unknown path", func() error {
+	servetest.Expect(t, nil, "unknown path", func() error {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "/frobs", http.NoBody)
 		if err != nil {
 			return err

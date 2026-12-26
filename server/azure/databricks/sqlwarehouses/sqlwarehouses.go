@@ -53,7 +53,7 @@ const (
 	idxAction    = 5
 )
 
-// minMatchSegs is the [api, ver, sql, warehouses] segment count Matches needs.
+// minMatchSegs is the [api, ver, sql, warehouses] segment count routing needs.
 const minMatchSegs = 4
 
 // warehouse is the in-memory state for a single SQL warehouse.
@@ -130,11 +130,6 @@ type Handler struct {
 // New returns a SQL Warehouses handler backed by an empty in-memory store.
 func New() *Handler {
 	return &Handler{items: make(map[string]*warehouse)}
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts /api/{ver}/sql/warehouses/... paths.

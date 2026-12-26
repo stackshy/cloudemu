@@ -1,5 +1,5 @@
 # Routing golden of the Azure dispatcher as serve builds it: the handler type
-# srv.Match picks for each request. Format: internal/servetest/routing.go.
+# the router picks for each request. Format: internal/servetest/routing.go.
 # -update rewrites rows without an expected-after value; those are pinned by
 # hand.
 
@@ -141,11 +141,10 @@ GET - /q1/messages -> *queue.Handler
 GET acct1.table.core.windows.net /Tables -> *tablestorage.Handler
 GET - /Tables `User-Agent:azsdk-go-aztables/v1.0.0` -> *tablestorage.Handler
 
-# Key Vault: on a vault host a path outside Key Vault's collections falls to
-# the blob catch-all. Once the router declares the host's routes it is not
-# blob.
+# Key Vault: on a vault host a path outside Key Vault's collections is no
+# service's, blob storage included.
 GET kv1.vault.azure.net /secrets/s1 -> *keyvault.Handler
-GET kv1.vault.azure.net /frob/x -> *blobstorage.Handler expected-after keyvault
+GET kv1.vault.azure.net /frob/x -> <nil>
 GET kv1.vault.azure.net /deletedsecrets -> *keyvault.Handler
 
 # Operation polls: the operations handler answers them all, from the records
@@ -165,13 +164,11 @@ GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Ke
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg1/providers/Microsoft.Resources/deployments/d1/operationStatuses/op1?api-version=2024-03-01 -> *operations.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg1/providers/Microsoft.Resources/deployments/d1/whatIfOperationResults/op1?api-version=2024-03-01 -> *operations.Handler
 
-# E1: an ARM namespace serve does not have. Today the blob catch-all claims
-# the tenant and provider paths; no handler claims the resource group one, so
-# the dispatcher's fallback answers it with the ARM 501. Once the router
-# declares Azure's not-implemented route it answers all three.
-GET - /providers/Microsoft.Frob/operations?api-version=2023-01-01 -> *blobstorage.Handler expected-after not-implemented
-GET - /tenants/t/providers/Microsoft.Frob/x?api-version=2023-01-01 -> *blobstorage.Handler expected-after not-implemented
-GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Frob/things/n1?api-version=2023-01-01 -> <nil> expected-after not-implemented
+# An ARM namespace serve does not have reaches no route and is answered with
+# the ARM 501.
+GET - /providers/Microsoft.Frob/operations?api-version=2023-01-01 -> <nil>
+GET - /tenants/t/providers/Microsoft.Frob/x?api-version=2023-01-01 -> <nil>
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Frob/things/n1?api-version=2023-01-01 -> <nil>
 
 # Same-name storage: the account same1 and a default-namespace container,
 # queue and table also named same1. Each row records the handler and who

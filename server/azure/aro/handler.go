@@ -75,11 +75,6 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 	return p.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for ARM Microsoft.RedHatOpenShift openShiftClusters paths.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)

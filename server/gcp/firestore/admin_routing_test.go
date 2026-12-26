@@ -3,6 +3,8 @@ package firestore
 import (
 	"net/http"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 // TestAdminMatchesDisambiguation locks the routing contract between the admin
@@ -45,14 +47,14 @@ func TestAdminMatchesDisambiguation(t *testing.T) {
 	for _, c := range cases {
 		r, _ := http.NewRequest(c.method, c.path, nil)
 
-		if got := admin.Matches(r); got != c.wantAdmin {
-			t.Errorf("admin.Matches(%s %s)=%v want %v", c.method, c.path, got, c.wantAdmin)
+		if got := servetest.Claims(admin, r); got != c.wantAdmin {
+			t.Errorf("servetest.Claims(admin, %s %s)=%v want %v", c.method, c.path, got, c.wantAdmin)
 		}
 
 		// The data-plane handler greedily matches every /v1/projects/ path, so
 		// registration order (admin first) is what actually separates them.
-		if !data.Matches(r) {
-			t.Errorf("data-plane.Matches(%s %s)=false; expected greedy match", c.method, c.path)
+		if !servetest.Claims(data, r) {
+			t.Errorf("data-servetest.Claims(plane, %s %s)=false; expected greedy match", c.method, c.path)
 		}
 	}
 }
@@ -71,8 +73,8 @@ func TestOperationsMatches(t *testing.T) {
 	} {
 		r, _ := http.NewRequest(http.MethodGet, path, nil)
 
-		if got := ops.Matches(r); got != want {
-			t.Errorf("Matches(%s) = %v, want %v", path, got, want)
+		if got := servetest.Claims(ops, r); got != want {
+			t.Errorf("claims(%s) = %v, want %v", path, got, want)
 		}
 	}
 }

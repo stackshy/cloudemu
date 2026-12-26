@@ -7,10 +7,6 @@
 // create, the billing features and the API keys. ConnectionString is derived here
 // from the stored key, region and app id, and kind is a top-level field the
 // generic property-echo overlay cannot reach, so it is modeled explicitly.
-//
-// The handler shares the microsoft.insights provider with the Azure
-// Monitor handler but claims the disjoint "components" resource type, so their
-// registration order is unconstrained.
 package appinsights
 
 import (
@@ -33,11 +29,6 @@ type Handler struct {
 // New returns an Application Insights control-plane handler over d.
 func New(d driver.Components) *Handler {
 	return &Handler{components: d}
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims reports whether r targets a Microsoft.Insights/components URL. The

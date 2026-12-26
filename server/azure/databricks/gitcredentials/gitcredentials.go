@@ -63,11 +63,6 @@ func New() *Handler {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /api/{ver}/git-credentials[/...] paths.
 func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)

@@ -78,11 +78,6 @@ func New(c computedriver.Compute, net netdriver.Networking) *Handler {
 	return &Handler{compute: c, net: net}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for /compute/v1/projects/... URLs targeting instances. Other resource types fall through so future
 // handlers (disks, networks) can register independently.
 func (*Handler) claims(r *http.Request) bool {

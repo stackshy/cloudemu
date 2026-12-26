@@ -125,7 +125,6 @@ server/azure/applicationgateway/handler.go	debt	F1	WS3-07m	2
 server/azure/applicationgateway/subresource.go	debt	F1	WS3-07m	2
 server/azure/aro/handler.go	debt	F1	WS3-07m	2
 server/azure/authgate.go	debt	F1	WS3-07m
-server/azure/azure.go	debt	F1	WS3-07m
 server/azure/bastion/bastion_ops.go	debt	F1	WS3-07m
 server/azure/bastion/handler.go	debt	F1	WS3-07m	3
 server/azure/batch/handler.go	debt	F1	WS3-07m	10
@@ -405,7 +404,6 @@ server/gcp/firestore/admin_field.go	debt	F1	WS3-08m	2
 server/gcp/firestore/admin_index.go	debt	F1	WS3-08m	2
 server/gcp/firestore/admin_transfer.go	debt	F1	WS3-08m
 server/gcp/firestore/operations.go	debt	F1	WS3-08m
-server/gcp/gcp.go	debt	F1	WS3-08m
 server/gcp/gcs/handler.go	debt	F1	WS3-08m	2
 server/gcp/gkebackup/handler.go	debt	F1	WS3-08m	3
 server/gcp/gkebackup/operations.go	debt	F1	WS3-08m	5

@@ -47,11 +47,6 @@ func New(store driver.StreamAnalytics) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims reports whether r targets a Stream Analytics ARM URL. The provider and
 // type are matched case-insensitively.
 func (*Handler) claims(r *http.Request) bool {

@@ -100,11 +100,6 @@ func New() *Handler {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts only /api/{ver}/unity-catalog/{metastores,external-locations,
 // storage-credentials,volumes}[/...] paths. Catalog/schema/table paths owned by
 // the sibling unitycatalog handler are deliberately left unclaimed.

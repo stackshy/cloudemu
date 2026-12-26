@@ -146,11 +146,6 @@ func knownResource(seg string) bool {
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "networkconnectivity"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/locations/{l}/{hubs|spokes}[/…] paths. The
 // hubs/spokes guard keeps it disjoint from the other /v1/projects/ handlers.
 // The shared poller (server/gcp/lro) serves the operations.

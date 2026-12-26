@@ -229,11 +229,6 @@ func splitVerb(seg string) (name, verb string) {
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "privateca"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts
 // /v1/projects/{p}/locations/{l}/{caPools|certificateTemplates}[/…] paths. The
 // resource-segment guard keeps it disjoint from every other /v1/projects/

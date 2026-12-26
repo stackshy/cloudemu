@@ -62,11 +62,6 @@ func New(n notifdriver.Notification) *Handler {
 	return &Handler{notif: n}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM URLs targeting Microsoft.NotificationHubs namespaces and
 // the subscription-scoped checkNamespaceAvailability action.
 func (*Handler) claims(r *http.Request) bool {

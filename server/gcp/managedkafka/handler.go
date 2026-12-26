@@ -123,12 +123,12 @@ type Handler struct {
 // clusters and topics path.
 func New(db mkdriver.ManagedKafka) *Handler { return &Handler{db: db} }
 
-// SetSharedPath switches Matches to the content and ownership rules an
+// SetSharedPath switches the route to the content and ownership rules an
 // assembled server needs.
 func (h *Handler) SetSharedPath() { h.shared = true }
 
 // SetClusterSibling wires the service (GKE or AlloyDB) that serves the same
-// clusters collection, so Matches and create route by ownership instead of
+// clusters collection, so routing and create go by ownership instead of
 // shadowing its clusters.
 func (h *Handler) SetClusterSibling(s ClusterSibling) { h.sibling = s }
 
@@ -182,11 +182,6 @@ func (rt *route) setRest(rest []string) bool {
 	}
 
 	return true
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts Managed Kafka paths. See the package doc for how it shares the

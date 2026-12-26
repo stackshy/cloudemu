@@ -18,7 +18,7 @@
 // the Instance (Create) or an empty object (Delete). They are polled at
 // server/gcp/lro.
 //
-// Matches claims /v1/projects/{p}/locations/{l}/instances/..., a
+// The route claims /v1/projects/{p}/locations/{l}/instances/..., a
 // distinct sub-path within the /v1/projects/ family used by Firestore, IAM,
 // Secret Manager, etc. Its instances guard is disjoint from those
 // (Cloud Functions uses functions/, GKE uses clusters/, …), so registration
@@ -134,11 +134,6 @@ func splitVerb(segment string) (name, verb string) {
 	}
 
 	return segment, ""
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts /v1/projects/{p}/locations/{l}/instances[/...] paths. The

@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsec2 "github.com/stackshy/cloudemu/v2/providers/aws/ec2"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -51,7 +52,7 @@ func TestMatchesRejectsDynamoDBTarget(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(""))
 	req.Header.Set("X-Amz-Target", "DynamoDB_20120810.PutItem")
 
-	if h.Matches(req) {
+	if servetest.Claims(h, req) {
 		t.Fatal("EC2 Matches should reject X-Amz-Target requests")
 	}
 }
@@ -63,7 +64,7 @@ func TestMatchesAcceptsPostWithFormEncoding(t *testing.T) {
 		strings.NewReader("Action=DescribeInstances"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
 
-	if !h.Matches(req) {
+	if !servetest.Claims(h, req) {
 		t.Fatal("EC2 Matches should accept POST with form content-type")
 	}
 }
@@ -74,7 +75,7 @@ func TestMatchesAcceptsGetWithActionQuery(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet,
 		"/?Action=DescribeInstances&Version=2016-11-15", nil)
 
-	if !h.Matches(req) {
+	if !servetest.Claims(h, req) {
 		t.Fatal("EC2 Matches should accept GET with Action= in query")
 	}
 }
@@ -84,7 +85,7 @@ func TestMatchesRejectsPlainGet(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/bucket/key", nil)
 
-	if h.Matches(req) {
+	if servetest.Claims(h, req) {
 		t.Fatal("EC2 Matches should reject bare GET (that's S3)")
 	}
 }
@@ -95,7 +96,7 @@ func TestMatchesRejectsJSONPost(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"k":"v"}`))
 	req.Header.Set("Content-Type", "application/json")
 
-	if h.Matches(req) {
+	if servetest.Claims(h, req) {
 		t.Fatal("EC2 Matches should reject JSON POSTs")
 	}
 }

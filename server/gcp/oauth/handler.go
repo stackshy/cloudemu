@@ -77,11 +77,6 @@ func NewHandler(tokens iamdriver.AccessTokens, dir Directory, clock config.Clock
 	return &Handler{tokens: tokens, dir: dir, clock: clock}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts POSTs to the token endpoint paths.
 func (*Handler) claims(r *http.Request) bool {
 	return r.Method == http.MethodPost && IsTokenPath(r.URL.Path)

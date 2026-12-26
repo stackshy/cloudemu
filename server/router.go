@@ -68,7 +68,7 @@ type entry struct {
 }
 
 // NewRouter builds a router from the routes of hs, in that order. Every
-// handler must be a RouteDeclarer. ns run once, in order, before each
+// handler must declare at least one route. ns run once, in order, before each
 // Resolve.
 func NewRouter(hs []Handler, ns ...Normalizer) (*Router, error) {
 	var tiers [tierCount][]*entry
@@ -77,12 +77,11 @@ func NewRouter(hs []Handler, ns ...Normalizer) (*Router, error) {
 	order := 0
 
 	for _, h := range hs {
-		d, ok := h.(RouteDeclarer)
-		if !ok || len(d.Routes()) == 0 {
+		routes := h.Routes()
+		if len(routes) == 0 {
 			return nil, fmt.Errorf("%w: %T declares no routes", ErrBadRoute, h)
 		}
 
-		routes := d.Routes()
 		for i := range routes {
 			e, err := newEntry(&routes[i], h, order)
 			if err != nil {
@@ -114,19 +113,32 @@ func NewRouter(hs []Handler, ns ...Normalizer) (*Router, error) {
 // route that claims it and that route's handler. Both are nil when no route
 // claims the request.
 func (rt *Router) Resolve(r *http.Request) (*http.Request, *Route, Handler) {
+	r = rt.normalize(r)
+	route, h := rt.pick(r)
+
+	return r, route, h
+}
+
+// normalize runs the normalizers on r, in order.
+func (rt *Router) normalize(r *http.Request) *http.Request {
 	for _, n := range rt.normalizers {
 		r = n(r)
 	}
 
+	return r
+}
+
+// pick returns the route that claims a normalized request, and its handler.
+func (rt *Router) pick(r *http.Request) (*Route, Handler) {
 	k := newRequestKeys(r)
 
 	for t := range rt.tiers {
 		if e := rt.resolveTier(t, k); e != nil {
-			return r, &e.route, e.handler
+			return &e.route, e.handler
 		}
 	}
 
-	return r, nil, nil
+	return nil, nil
 }
 
 func (rt *Router) resolveTier(t int, k *requestKeys) *entry {
@@ -432,7 +444,7 @@ func (e *entry) pathMatches(k *requestKeys) bool {
 		return false
 	}
 
-	return !e.hasTmpl || e.tmpl.match(k.segs)
+	return !e.hasTmpl || e.tmpl.match(k.segs) || (k.escSegs != nil && e.tmpl.match(k.escSegs))
 }
 
 // requestKeys holds what routing reads from one request, each part computed
@@ -441,6 +453,7 @@ type requestKeys struct {
 	r        *http.Request
 	host     string
 	segs     []string
+	escSegs  []string // segs with an escaped slash kept inside its segment; nil without one
 	signing  string
 	signed   bool
 	q        url.Values
@@ -448,7 +461,28 @@ type requestKeys struct {
 }
 
 func newRequestKeys(r *http.Request) *requestKeys {
-	return &requestKeys{r: r, host: hostOf(r), segs: splitPath(r.URL.Path)}
+	return &requestKeys{r: r, host: hostOf(r), segs: splitPath(r.URL.Path), escSegs: escapedSegments(r.URL)}
+}
+
+// escapedSegments returns the unescaped segments of a path that holds an
+// escaped slash: an ARN or an S3 URI as one path parameter. It returns nil for
+// any other path.
+func escapedSegments(u *url.URL) []string {
+	if !strings.Contains(strings.ToLower(u.RawPath), "%2f") {
+		return nil
+	}
+
+	segs := splitPath(u.RawPath)
+	for i, s := range segs {
+		seg, err := url.PathUnescape(s)
+		if err != nil {
+			return nil
+		}
+
+		segs[i] = seg
+	}
+
+	return segs
 }
 
 func (k *requestKeys) signingName() string {

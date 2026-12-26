@@ -44,11 +44,6 @@ func (h *ARMHandler) PurgeResourceGroup(ctx context.Context, subscription, resou
 	return p.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
-// Matches reports whether the handler serves r.
-func (h *ARMHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM Microsoft.ContainerRegistry/registries paths.
 func (*ARMHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)

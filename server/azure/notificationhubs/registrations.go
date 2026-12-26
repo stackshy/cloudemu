@@ -37,11 +37,6 @@ func NewRegistrationHandler(n notifdriver.Notification) *RegistrationHandler {
 	return &RegistrationHandler{notif: n}
 }
 
-// Matches reports whether the handler serves r.
-func (h *RegistrationHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts servicebus.windows.net registration data-plane requests.
 func (*RegistrationHandler) claims(r *http.Request) bool {
 	if !strings.Contains(hostOnly(r.Host), sbHostSuffix) {

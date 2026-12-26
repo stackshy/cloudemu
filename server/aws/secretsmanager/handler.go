@@ -114,12 +114,6 @@ func New(s secretsdriver.Secrets) *Handler {
 	return h
 }
 
-// Matches returns true for Secrets Manager-shaped requests, identified by an
-// X-Amz-Target header of "secretsmanager.<Operation>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "secretsmanager"
 

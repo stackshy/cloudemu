@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	oauthprov "github.com/stackshy/cloudemu/v2/providers/gcp/oauth"
@@ -337,7 +338,7 @@ func TestTokenEndpointMatchesOnlyPostToTokenPaths(t *testing.T) {
 		{http.MethodGet, "/token", false},
 		{http.MethodPost, "/bucket/token", false},
 	} {
-		if got := h.Matches(httptest.NewRequest(tc.method, tc.path, nil)); got != tc.want {
+		if got := servetest.Claims(h, httptest.NewRequest(tc.method, tc.path, nil)); got != tc.want {
 			t.Errorf("%s %s: Matches=%v want %v", tc.method, tc.path, got, tc.want)
 		}
 	}

@@ -2,11 +2,17 @@ package aws_test
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/stackshy/cloudemu/v2"
+	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
 // TestSharedTagsPathRoutedByARN covers the shared /tags/{resourceArn} REST
@@ -94,4 +100,44 @@ func jsonField(t *testing.T, body, obj, field string) string {
 	require.NotEmptyf(t, v, "%s.%s missing in %s", obj, field, body)
 
 	return v
+}
+
+// fullAWSServer builds an httptest server over the complete AWS wire server
+// with every handler registered in the real production order.
+func fullAWSServer(t *testing.T) *httptest.Server {
+	t.Helper()
+
+	srv := awsserver.NewFromProvider(cloudemu.NewAWS())
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	return ts
+}
+
+const formContentType = "application/x-www-form-urlencoded"
+
+func doRequest(t *testing.T, ts *httptest.Server, method, path, body string, headers map[string]string) (int, string) {
+	t.Helper()
+
+	var rdr io.Reader
+	if body != "" {
+		rdr = strings.NewReader(body)
+	}
+
+	req, err := http.NewRequest(method, ts.URL+path, rdr) //nolint:noctx // short-lived test request
+	require.NoError(t, err)
+
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+
+	resp, err := ts.Client().Do(req)
+	require.NoError(t, err)
+
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	return resp.StatusCode, string(raw)
 }

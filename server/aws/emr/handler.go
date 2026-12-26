@@ -72,13 +72,6 @@ func NewWithDriver(d driver.EMR) *Handler {
 	return h
 }
 
-// Matches returns true for EMR-shaped requests (X-Amz-Target of
-// "ElasticMapReduce.<Operation>"). The prefix is disjoint from every other AWS
-// JSON-RPC service, so registration order is unconstrained.
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "elasticmapreduce"
 

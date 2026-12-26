@@ -28,8 +28,8 @@ import (
 // prints for an EKS cluster.
 type Verifier func(r *http.Request, cluster k8s.ClusterCredentials, token string) bool
 
-// Verifiers holds each cloud's adapter by the distribution of the clusters
-// the cloud creates. Every adapter is registered while the servers are built,
+// Verifiers holds each cloud's adapter by the distribution of the clusters the
+// cloud creates. Every adapter is registered while the servers are built,
 // before the gate serves; the gate only reads it.
 type Verifiers struct {
 	m map[k8s.Distribution]Verifier

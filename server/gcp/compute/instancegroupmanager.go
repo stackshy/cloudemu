@@ -297,9 +297,7 @@ type migListResponse struct {
 }
 
 // serveInstanceGroupManagersRoute dispatches the zonal instanceGroupManagers
-// resource. Registered ahead of the compute-space fallback so first-match-wins
-// keeps these paths here; disjoint from the load-balancing handler's
-// instanceGroups collection, so registration order is unconstrained.
+// resource.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) serveInstanceGroupManagersRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {

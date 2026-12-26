@@ -26,7 +26,7 @@
 // The returned operations are polled at server/gcp/lro, which serves the
 // operations of every location-scoped service.
 //
-// The /v1/projects/ prefix is shared; Matches narrows to
+// The /v1/projects/ prefix is shared; the route narrows to
 // .../locations/{l}/{clusters|backups} so Vertex AI, Cloud SQL,
 // Pub/Sub, etc. fall through.
 package alloydb
@@ -73,11 +73,6 @@ type Handler struct {
 // New returns an AlloyDB handler backed by db.
 func New(db rdsdriver.RelationalDB) *Handler {
 	return &Handler{db: db}
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts /v1/projects/{p}/locations/{l}/{clusters|backups} paths.

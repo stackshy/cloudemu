@@ -10,10 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
 )
 
-// Kusto query data-plane wire paths. Real clients POST to the cluster host
-// (<cluster>.<region>.kusto.windows.net); these paths are globally unique and
-// claimed by no other handler, so the data-plane handler slots into the
-// dispatcher in any registration order.
+// Kusto query data-plane wire paths.
 const (
 	pathMgmt    = "/v1/rest/mgmt"
 	pathQueryV1 = "/v1/rest/query"
@@ -42,11 +39,6 @@ type DataPlaneHandler struct {
 // NewDataPlane returns a query endpoint handler over tables.
 func NewDataPlane(tables driver.Tables) *DataPlaneHandler {
 	return &DataPlaneHandler{tables: tables}
-}
-
-// Matches reports whether the handler serves r.
-func (h *DataPlaneHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts the Kusto data-plane wire paths. Query is allowed over GET and

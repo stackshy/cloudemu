@@ -11,7 +11,7 @@
 // predict / generateContent are synchronous data-plane calls.
 //
 // The /v1/projects/{p}/locations/{l}/ prefix is shared with Cloud Functions,
-// Cloud SQL and GKE; Matches narrows on the Vertex collection segment so this
+// Cloud SQL and GKE; the route narrows on the Vertex collection segment so this
 // handler claims only its own URLs. It also claims /v1/publishers/ for the
 // Model Garden generateContent surface.
 //
@@ -56,7 +56,7 @@ const (
 // explicitly so it never shadows the sibling functions/instances/clusters
 // handlers on the shared locations prefix.
 //
-//nolint:gochecknoglobals // immutable routing set shared by Matches and dispatch
+//nolint:gochecknoglobals // immutable routing set shared by the route and dispatch
 var vertexCollections = map[string]bool{
 	datasetsColl: true, modelsColl: true, endpointsColl: true,
 	"customJobs": true, "batchPredictionJobs": true,
@@ -104,11 +104,6 @@ func New(svc driver.VertexAI) *Handler {
 	}
 
 	return h
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts the Vertex collection URLs and the publishers generateContent

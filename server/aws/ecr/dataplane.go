@@ -279,32 +279,6 @@ func StarportBucketRegion(path string) string {
 	return m[1]
 }
 
-// Matches claims registry v2 requests: a path of one of the shapes above that
-// is not another service's request. Real ECR has a host of its own; here every
-// AWS service shares one endpoint, and a name the caller chose (an SES
-// configuration set, an API Gateway stage, an S3 key) can make another
-// service's /v2 path take a registry shape. So a request to an ECR registry
-// Host is always claimed, and any other request is declined when
-//   - it names a JSON-RPC operation (X-Amz-Target);
-//   - it is SigV4-signed for a service other than ecr (docker, crane and oras
-//     never sign with SigV4; SDK calls to SES v2 and API Gateway v2 do);
-//   - its Host is an S3 virtual-hosted bucket, an execute-api endpoint or a
-//     Lambda function URL (<id>.lambda-url.<region>.on.aws), whose paths are
-//     the caller's own keys and routes;
-//   - its first path segment is the root of another /v2 service (/v2/apis of
-//     API Gateway v2, /v2/email of SES v2). A repository whose name starts
-//     with one of those segments is reachable through the registry Host
-//     <account>.dkr.ecr.<region>.amazonaws.com. (API Gateway v2 /v2/tags/
-//     paths carry an ARN, whose ":" no repository name contains, so they
-//     never take a registry shape and need no exclusion.)
-//
-// It also claims path-style requests to ECR's managed starport layer bucket
-// (/prod-<region>-starport-layer-bucket/...) when not addressed to a foreign
-// virtual host.
-func (*DataPlane) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // Routes declares the registry v2 API, on the registry hosts and on any host
 // under /v2, and the ECR layer bucket (Starport) path, whose bucket name no
 // template can spell, as a predicate the router tries in declared order.
@@ -356,12 +330,12 @@ func claimsRequest(r *http.Request) bool {
 // GetDownloadUrlForLayer callers fetch the returned URL directly without AWS
 // SigV4 headers; the handler itself validates the cryptographic signature and
 // expiry on the URL. Registry /v2/ routes remain protected.
-func (d *DataPlane) PublicRequest(r *http.Request) bool {
+func (*DataPlane) PublicRequest(r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
 
-	if !d.Matches(r) || StarportBucketRegion(r.URL.Path) == "" {
+	if !claimsRequest(r) || StarportBucketRegion(r.URL.Path) == "" {
 		return false
 	}
 
@@ -411,7 +385,7 @@ func signingService(r *http.Request) string {
 }
 
 // foreignRequest reports whether a registry-shaped request on a non-registry
-// Host belongs to another service (see Matches).
+// Host belongs to another service (see the route).
 func foreignRequest(r *http.Request, rt route) bool {
 	if svc := signingService(r); svc != "" && svc != iamServiceName {
 		return true

@@ -29,17 +29,6 @@ type Handler struct{ operations opdriver.Operations }
 // NewHandler returns the work request handler that reads operations.
 func NewHandler(operations opdriver.Operations) *Handler { return &Handler{operations: operations} }
 
-// Matches claims GET on /{version}/workRequests[/…] and /workRequests[/…].
-func (*Handler) Matches(r *http.Request) bool {
-	if r.Method != http.MethodGet {
-		return false
-	}
-
-	_, _, ok := parse(r.URL.Path)
-
-	return ok
-}
-
 // routeService is the OCI service the work request routes belong to.
 const routeService = "workrequests"
 
@@ -68,7 +57,7 @@ func versioned(r *http.Request) bool {
 // ServeHTTP answers a single work request, its sub-collections, or a list.
 //
 // The malformed-path branch is unreachable through server.Server, which calls
-// Matches first, but ServeHTTP is exported and stays correct when mounted on a
+// the routes first, but ServeHTTP is exported and stays correct when mounted on a
 // plain mux.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id, sub, ok := parse(r.URL.Path)

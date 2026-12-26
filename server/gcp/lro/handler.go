@@ -56,11 +56,6 @@ func New(ops opdriver.Operations, renderers map[string]gcprest.ResultRenderer) *
 	return &Handler{ops: ops, renderers: renderers}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts GET, POST /v1/projects/{p}/locations/{l}/operations/{op}:cancel,
 // and DELETE /v1/projects/{p}/locations/{l}/operations/{op}, every verb the
 // google.longrunning.Operations service exposes on a location-scoped

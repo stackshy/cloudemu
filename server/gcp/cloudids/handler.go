@@ -107,11 +107,6 @@ func knownResource(seg string) bool {
 	return seg == endpointsColl
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/locations/{l}/endpoints[/…] paths. The
 // resource-segment guard keeps it disjoint from the other /v1/projects/
 // handlers. The shared poller (server/gcp/lro) serves the operations.

@@ -47,7 +47,9 @@ func TestRoutingGolden(t *testing.T) {
 		case "aws":
 			row.Host = strings.ReplaceAll(row.Host, "{api}", apiID)
 
-			return fmt.Sprintf("%T", awsPort.Match(row.Request()))
+			_, _, h := awsPort.Resolve(row.Request())
+
+			return fmt.Sprintf("%T", h)
 		case "k8s":
 			row.Target = strings.ReplaceAll(row.Target, "{uid}", uid)
 
@@ -108,11 +110,10 @@ func k8sAnswer(k8s *kubernetes.APIServer, r *http.Request) string {
 	return "kubernetes:" + strconv.Itoa(rec.Code) + ":" + what
 }
 
-// TestDeclaredRoutesMatchGolden resolves the [k8s] golden rows with a router
+// TestKubernetesRoutesMatchGolden resolves the [k8s] golden rows with a router
 // built from the routes the Kubernetes listener declares: every row must
-// reach its handler. server/aws resolves the [aws] rows the same way, since
-// only that package can list the AWS port's handlers.
-func TestDeclaredRoutesMatchGolden(t *testing.T) {
+// reach its handler.
+func TestKubernetesRoutesMatchGolden(t *testing.T) {
 	k8s := kubernetes.NewAPIServer()
 	uid, _ := k8s.RegisterCluster()
 

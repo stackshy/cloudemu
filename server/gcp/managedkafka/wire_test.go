@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	mkprovider "github.com/stackshy/cloudemu/v2/providers/gcp/managedkafka"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
@@ -29,7 +30,7 @@ func standaloneServer(t *testing.T) *httptest.Server {
 	poller := lro.New(ops, map[string]gcprest.ResultRenderer{mkdriver.OperationService: h})
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if poller.Matches(r) {
+		if servetest.Claims(poller, r) {
 			poller.ServeHTTP(w, r)
 			return
 		}
@@ -279,8 +280,8 @@ func TestMatchesWithSibling(t *testing.T) {
 				r.Body = nil
 			}
 
-			if got := h.Matches(r); got != tc.want {
-				t.Fatalf("Matches(%s %s %s) = %v, want %v", tc.method, tc.path, tc.body, got, tc.want)
+			if got := servetest.Claims(h, r); got != tc.want {
+				t.Fatalf("claims(%s %s %s) = %v, want %v", tc.method, tc.path, tc.body, got, tc.want)
 			}
 		})
 	}

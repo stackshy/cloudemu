@@ -89,15 +89,9 @@ func (h *Handler) MoveTree(mv armscope.Move) {
 	h.store.MoveTree(mv)
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims reports whether r targets a tags-at-scope URL. The suffix is matched
 // case-insensitively (SDK URL templates and hand-written tooling differ in
-// casing) and is disjoint from every other Azure handler, so registration order
-// is unconstrained.
+// casing) and is disjoint from every other Azure handler.
 func (*Handler) claims(r *http.Request) bool {
 	_, ok := scopeOf(r.URL.Path)
 

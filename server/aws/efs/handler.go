@@ -5,7 +5,7 @@
 // in-memory driver.
 //
 // EFS uses path + HTTP-method routing under a fixed API-version prefix
-// (/2015-02-01/...). Matches claims only that prefix, so it never shadows the
+// (/2015-02-01/...). The route claims only that prefix, so it never shadows the
 // S3 catch-all; ServeHTTP dispatches on the path shape below the prefix.
 package efs
 
@@ -40,13 +40,6 @@ type Handler struct {
 // New returns an EFS handler backed by d.
 func New(d driver.EFS) *Handler {
 	return &Handler{efs: d}
-}
-
-// Matches claims requests under the EFS API-version prefix whose first segment
-// is a known EFS collection root. The version prefix makes this unambiguous
-// with the S3 catch-all (no real bucket path begins with /2015-02-01/).
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
 }
 
 // signingName is the SigV4 signing name of the service.

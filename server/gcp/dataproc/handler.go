@@ -22,7 +22,7 @@
 // GCP LRO poller owns, so this handler serves its own operation polls. The
 // /v1/projects/{p}/regions/{r}/ prefix looks superficially like regional Compute
 // (/regions/{r}/), but Compute is served under the /compute/v1/ prefix, so the
-// two never collide; Matches additionally narrows on the 4th path segment
+// two never collide; the route additionally narrows on the 4th path segment
 // (clusters|operations) so nothing else in the /v1/projects/ space is claimed.
 package dataproc
 
@@ -74,11 +74,6 @@ func New(db dpdriver.Dataproc) *Handler { return &Handler{db: db} }
 // trimParts splits the path below the /v1/projects/ prefix into its segments.
 func trimParts(urlPath string) []string {
 	return strings.Split(strings.TrimPrefix(urlPath, pathPrefix), "/")
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts only /v1/projects/{p}/regions/{r}/{clusters|operations}[/…]

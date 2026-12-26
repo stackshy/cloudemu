@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/acr"
 	"github.com/stackshy/cloudemu/v2/server/aws/ecr"
 )
@@ -80,8 +81,8 @@ func TestDataPlaneMatches(t *testing.T) {
 			req.Header.Set("X-Amz-Target", tc.target)
 		}
 
-		if got := dp.Matches(req); got != tc.want {
-			t.Errorf("Matches(%s %s, target %q) = %v, want %v", tc.method, tc.path, tc.target, got, tc.want)
+		if got := servetest.Claims(dp, req); got != tc.want {
+			t.Errorf("claims(%s %s, target %q) = %v, want %v", tc.method, tc.path, tc.target, got, tc.want)
 		}
 	}
 }
@@ -140,8 +141,8 @@ func TestDataPlaneDeclinesOtherServices(t *testing.T) {
 			req.Header.Set("Authorization", tc.auth)
 		}
 
-		if got := dp.Matches(req); got != tc.want {
-			t.Errorf("%s: Matches = %v, want %v", tc.name, got, tc.want)
+		if got := servetest.Claims(dp, req); got != tc.want {
+			t.Errorf("%s: claims = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
@@ -210,8 +211,8 @@ func TestStarportBucketRegionAndPublicRequest(t *testing.T) {
 		req := httptest.NewRequest(tc.method, tc.target, nil)
 		req.Host = tc.host
 
-		if got := dp.Matches(req); got != tc.wantMatch {
-			t.Errorf("%s: Matches = %v, want %v", tc.name, got, tc.wantMatch)
+		if got := servetest.Claims(dp, req); got != tc.wantMatch {
+			t.Errorf("%s: claims = %v, want %v", tc.name, got, tc.wantMatch)
 		}
 
 		if got := dp.PublicRequest(req); got != tc.wantPublic {

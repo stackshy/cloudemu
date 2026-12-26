@@ -9,7 +9,7 @@
 // classic EventBridge rules/buses surface. Scheduler routes by HTTP verb + path
 // at the root (e.g. POST /schedules/{Name}, GET /schedules/{Name}?groupName=,
 // GET /schedule-groups, POST /tags/{arn}); there is no X-Amz-Target header and
-// no version prefix. Matches claims the /schedules and /schedule-groups trees
+// no version prefix. The route claims the /schedules and /schedule-groups trees
 // (unique among the registered handlers) and the /tags paths carrying a
 // Scheduler ARN (scoped by the ":scheduler:" marker), so it runs before the S3
 // catch-all and never shadows a sibling service's tag operations.
@@ -42,14 +42,6 @@ type Handler struct {
 // New returns a Scheduler handler backed by d.
 func New(d driver.Scheduler) *Handler {
 	return &Handler{s: d}
-}
-
-// Matches claims the Scheduler path shapes. The /schedules and /schedule-groups
-// trees are unique to Scheduler. The /tags root is shared with other restJson1
-// services, so it is claimed only for Scheduler ARNs; a non-Scheduler ARN falls
-// through.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
 }
 
 // signingName is the SigV4 signing name of the service.

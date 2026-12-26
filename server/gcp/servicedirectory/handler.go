@@ -181,11 +181,6 @@ func parseEndpointTail(rt *route, rest []string) bool {
 	return len(rest) == 0 // endpoint item, else trailing junk
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the Service Directory namespaces/services/endpoints hierarchy.
 // The namespaces resource-segment guard keeps it disjoint from every other
 // /v1/projects/ handler.

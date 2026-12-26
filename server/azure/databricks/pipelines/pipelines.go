@@ -40,7 +40,7 @@ const (
 	idxAction   = 4
 )
 
-// minMatchSegs is the [api, ver, pipelines] segment count Matches needs.
+// minMatchSegs is the [api, ver, pipelines] segment count routing needs.
 const minMatchSegs = 3
 
 const actionUpdates = "updates"
@@ -73,11 +73,6 @@ type Handler struct {
 // New returns a Pipelines handler backed by an empty in-memory store.
 func New() *Handler {
 	return &Handler{items: make(map[string]*pipeline)}
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts /api/{ver}/pipelines/... paths.

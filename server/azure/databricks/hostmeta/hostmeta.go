@@ -36,11 +36,6 @@ type Handler struct {
 // has none.
 func New(workspaces driver.CurrentUsers) *Handler { return &Handler{workspaces: workspaces} }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts GET /.well-known/databricks-config.
 func (*Handler) claims(r *http.Request) bool {
 	return r.Method == http.MethodGet && r.URL.Path == metadataPath

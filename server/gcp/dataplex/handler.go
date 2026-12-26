@@ -213,15 +213,10 @@ func parseAssetTail(rt *route, rest []string) bool {
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "dataplex"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the Dataplex lakes/zones/assets hierarchy. The lakes
 // resource-segment guard keeps it disjoint from every other /v1/projects/
 // handler. The shared poller (server/gcp/lro) serves the operations.
-func (h *Handler) claims(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 
 	return ok

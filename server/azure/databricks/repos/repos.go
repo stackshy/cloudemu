@@ -65,11 +65,6 @@ func New() *Handler {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /api/{ver}/repos and /api/{ver}/repos/{repo_id} paths.
 func (*Handler) claims(r *http.Request) bool {
 	parts := split(r.URL.Path)
@@ -316,7 +311,7 @@ func view(rp *repo) repoView {
 }
 
 // split strips the leading "/api/" prefix slashes and returns the path
-// segments, keeping "api" at index 0 for the Matches/ServeHTTP guards.
+// segments, keeping "api" at index 0 for the route and ServeHTTP guards.
 func split(p string) []string {
 	trimmed := strings.Trim(p, "/")
 	if trimmed == "" {

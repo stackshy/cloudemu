@@ -52,11 +52,6 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup strin
 	return errors.Join(errs...)
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM Microsoft.DBforPostgreSQL/serverGroupsv2 paths and the
 // subscription-scoped checkNameAvailability path.
 func (*Handler) claims(r *http.Request) bool {

@@ -30,11 +30,6 @@ func New(tenantID string) *Handler {
 	return &Handler{tenantID: tenantID}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts a GET of the /tenants collection. The path carries no deeper
 // segments in the real API, so only the bare collection is claimed.
 func (*Handler) claims(r *http.Request) bool {

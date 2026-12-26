@@ -85,11 +85,6 @@ func New(mq mqdriver.MessageQueue) *Handler {
 	return &Handler{mq: mq}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for requests that look like Azure Queue Storage calls.
 // These are non-ARM data-plane URLs; the detection signals are disjoint from
 // the Blob fallback:

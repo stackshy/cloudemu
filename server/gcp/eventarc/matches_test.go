@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/gcp/eventarc"
 )
 
@@ -30,8 +31,8 @@ func TestHandlerStopsClaimingOperationsWhenRegistryWired(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if got := h.Matches(req); got != tc.want {
-			t.Errorf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		if got := servetest.Claims(h, req); got != tc.want {
+			t.Errorf("claims(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 		}
 	}
 }

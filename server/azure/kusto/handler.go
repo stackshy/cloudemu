@@ -129,11 +129,6 @@ func parseScope(parts []string, providerIdx int) kustoPath {
 	return kp
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts Kusto ARM paths.
 func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseKustoPath(r.URL.Path)

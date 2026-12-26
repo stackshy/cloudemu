@@ -57,12 +57,6 @@ func New(d cfgdriver.Config, accountID, region string) *Handler {
 	return h
 }
 
-// Matches returns true for Config-shaped requests (X-Amz-Target of
-// "StarlingDoveService.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "config"
 

@@ -1,5 +1,5 @@
 # Routing golden of the GCP server as serve builds it: the handler type
-# srv.Match picks for each request, after the /<api>.googleapis.com/ alias is
+# the router picks for each request, after the /<api>.googleapis.com/ alias is
 # stripped. [empty] rows run on a fresh server, [seeded] rows on one holding a
 # resource of each colliding service (TestRoutingGolden seeds it through
 # ServeHTTP). Format: internal/servetest/routing.go. -update rewrites rows
@@ -15,13 +15,13 @@ POST - /v1/projects/demo/locations/us-central1/clusters?clusterId=a9 body={"netw
 POST - /v1/projects/demo/locations/us-central1/clusters:restore body={} -> *alloydb.Handler
 POST - /v1/projects/demo/locations/us-central1/clusters:createsecondary body={} -> *alloydb.Handler
 GET - /v1/projects/demo/locations/us-central1/backups -> *alloydb.Handler
-GET - /v1/projects/demo/locations/us-central1/supportedDatabaseFlags -> *firestore.Handler expected-after not-implemented
+GET - /v1/projects/demo/locations/us-central1/supportedDatabaseFlags -> <nil>
 GET - /v1/projects/demo/locations/us-central1/serverConfig -> *gke.Handler
 GET - /v1/projects/demo/locations/us-central1/operations -> *gke.Handler
 GET - /v1/projects/demo/locations/us-central1/operations/nope -> *lro.Handler
 POST - /v1/projects/demo/locations/us-central1/operations/nope:cancel body={} -> *lro.Handler
 GET - /v1/projects/demo/zones/us-central1-a/clusters -> *gke.Handler
-GET - /v1/projects/demo/aggregated/usableSubnetworks -> *firestore.Handler expected-after not-implemented
+GET - /v1/projects/demo/aggregated/usableSubnetworks -> <nil>
 GET - /v1beta1/projects/demo/locations/us-central1/clusters -> *gke.Handler
 [seeded]
 GET - /v1/projects/demo/locations/us-central1/clusters -> *gke.Handler
@@ -48,11 +48,11 @@ GET - /v1/projects/demo/locations/us-central1/clusters/c1/nodePools/np1 -> *gke.
 GET - /v1/projects/demo/locations/us-central1/clusters/c1/nodePools/np1:fetchNodePoolUpgradeInfo -> *gke.Handler
 GET - /v1/projects/demo/locations/us-central1/clusters/c1/jwks -> *gke.Handler
 GET - /v1/projects/demo/locations/us-central1/clusters/c1/.well-known/openid-configuration -> *gke.Handler
-GET - /v1/projects/demo/locations/us-central1/clusters/c1/bogus -> *firestore.Handler expected-after not-implemented
+GET - /v1/projects/demo/locations/us-central1/clusters/c1/bogus -> <nil>
 GET - /v1/projects/demo/locations/us-central1/clusters/k3/topics -> *managedkafka.Handler
 GET - /v1/projects/demo/locations/us-central1/clusters/k3/topics/t1 -> *managedkafka.Handler
-GET - /v1/projects/demo/locations/us-central1/clusters/k3/consumerGroups -> *firestore.Handler expected-after not-implemented
-GET - /v1/projects/demo/locations/us-central1/clusters/k3/acls -> *firestore.Handler expected-after not-implemented
+GET - /v1/projects/demo/locations/us-central1/clusters/k3/consumerGroups -> <nil>
+GET - /v1/projects/demo/locations/us-central1/clusters/k3/acls -> <nil>
 GET - /v1/projects/demo/locations/us-central1/clusters/a1/instances -> *alloydb.Handler
 GET - /v1/projects/demo/locations/us-central1/clusters/a1/users -> *alloydb.Handler
 
@@ -206,7 +206,7 @@ GET - /v1/projects/demo/locations/us-central1/functions -> *cloudfunctions.Handl
 GET - /v1/projects/demo/locations/us-central1/services -> *metastore.Handler
 GET - /v1/projects/demo/locations/us-central1/jobs -> *scheduler.Handler
 GET - /v1/projects/demo/locations/us-central1/keyRings -> *kms.Handler
-GET - /v1/projects/demo/locations/us-central1/queues -> *firestore.Handler expected-after not-implemented
+GET - /v1/projects/demo/locations/us-central1/queues -> <nil>
 GET - /v1/projects/demo/locations/us-central1/workflows -> *workflows.Handler
 GET - /v1/projects/demo/locations/us-central1/environments -> *composer.Handler
 GET - /v1/projects/demo/locations/us-central1/connectors -> *vpcaccess.Handler
@@ -221,7 +221,7 @@ GET - /v1/projects/demo/locations/us-central1/deliveryPipelines -> *clouddeploy.
 GET - /v1/projects/demo/locations/us-central1/apis -> *apigateway.Handler
 GET - /v1/projects/demo/locations/us-central1/clusters/c1:getIamPolicy -> *gke.Handler
 GET - /v1/projects/demo/locations/global/hubs -> *networkconnectivity.Handler
-GET - /v1/projects/demo/locations/us-central1/regions/us-central1/clusters -> *firestore.Handler expected-after not-implemented
+GET - /v1/projects/demo/locations/us-central1/regions/us-central1/clusters -> <nil>
 GET - /v1/projects/demo/databases/(default)/documents/c -> *firestore.Handler
 GET - /v1/projects/demo/databases -> *firestore.AdminHandler
 GET - /v1/projects/demo/databases/db/operations/op-1 -> *firestore.OperationsHandler
@@ -249,7 +249,7 @@ GET - /v1/projects/demo/locations -> *cloudfunctions.Handler
 GET secretmanager.googleapis.com /v1/projects/demo/locations -> *secretmanager.Handler
 GET - /secretmanager.googleapis.com/v1/projects/demo/locations -> *secretmanager.Handler
 GET - /v1/projects/demo/policy -> *binaryauthorization.Handler
-GET - /v1/projects/demo/logs -> *firestore.Handler expected-after not-implemented
+GET - /v1/projects/demo/logs -> <nil>
 GET - /v1/entries:list -> <nil>
 GET - /v1/billingAccounts -> *cloudbilling.Handler
 
@@ -292,7 +292,7 @@ GET container.googleapis.com /v1/projects/demo/locations/us-central1/clusters ->
 GET - /container.googleapis.com/v1/projects/demo/locations/europe-west1/clusters -> *gke.Handler
 GET - /container.googleapis.com/v1/projects/demo/locations/us-central1/clusters/k3 -> *gke.Handler
 GET - /managedkafka.googleapis.com/v1/projects/demo/locations/us-central1/clusters/c1 -> *managedkafka.Handler
-GET - /managedkafka.googleapis.com/v1/projects/demo/locations/us-central1/clusters/k3/consumerGroups -> *firestore.Handler expected-after not-implemented
+GET - /managedkafka.googleapis.com/v1/projects/demo/locations/us-central1/clusters/k3/consumerGroups -> <nil>
 GET - /alloydb.googleapis.com/v1/projects/demo/locations/us-central1/clusters -> *alloydb.Handler
 GET us-central1-aiplatform.googleapis.com /v1/projects/demo/locations/us-central1/clusters -> *gke.Handler
 GET www.googleapis.com /v1/projects/demo/locations/us-central1/clusters -> *gke.Handler
@@ -338,8 +338,7 @@ GET firestore.googleapis.com /v1/projects/demo/databases/(default)/documents/c -
 GET - /v1/projects/demo/locations `User-Agent:google-cloud-sdk command/gcloud.run.regions.list` -> *cloudrun.Handler
 GET - /v1/projects/demo/locations `User-Agent:google-cloud-sdk command/gcloud.functions.regions.list` -> *cloudfunctions.Handler
 
-# E1: an API serve does not have. Today Firestore's catch-all answers (404);
-# once the router declares GCP's not-implemented route it answers 501
+# An API serve does not have reaches no route and is answered 501
 # UNIMPLEMENTED.
-GET - /v1/projects/p1/frobs/x -> *firestore.Handler expected-after not-implemented
-GET - /v1/projects/p1/locations/us-central1/frobs -> *firestore.Handler expected-after not-implemented
+GET - /v1/projects/p1/frobs/x -> <nil>
+GET - /v1/projects/p1/locations/us-central1/frobs -> <nil>

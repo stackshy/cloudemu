@@ -75,11 +75,6 @@ func New(n notifdriver.Notification) *Handler {
 	return &Handler{notif: n}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/messages:send, disjoint from the other
 // /v1/projects/ GCP handlers (Firestore's databases/…, PubSub's
 // topics|subscriptions/…, IAM's serviceAccounts|roles/…), which never use the

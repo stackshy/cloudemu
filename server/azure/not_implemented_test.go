@@ -37,9 +37,7 @@ func TestUnknownProviderNotImplemented(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gap := &servetest.Gap{Issues: []string{"E1"}, Symptom: "ContainerNotFound|ResourceNotFound"}
-
-	servetest.Expect(t, gap, "unknown provider", func() error {
+	servetest.Expect(t, nil, "unknown provider", func() error {
 		req, err := runtime.NewRequest(t.Context(), http.MethodGet,
 			runtime.JoinPaths(client.Endpoint(), "/providers/Microsoft.Frob/operations?api-version=2023-01-01"))
 		if err != nil {

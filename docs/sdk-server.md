@@ -285,31 +285,31 @@ Each handler implements a two-method interface:
 
 ```go
 type Handler interface {
-    Matches(r *http.Request) bool                    // detect by header/path/form
+    Routes() []server.Route                          // the requests it serves
     ServeHTTP(w http.ResponseWriter, r *http.Request)
 }
 ```
 
-`server.Server` goes through its handlers in the order given to `server.New` and dispatches to the first one that claims the request. A new service is one new package plus one entry in its cloud's handler list; the core doesn't change.
+`server.New` builds one router from the routes of all handlers and `server.Server` dispatches each request through it. A route matches on hosts, the SigV4 signing name, the `X-Amz-Target` prefix, the query `Version`, the ARM type, a path template, methods and query parameters, and the most specific route wins. `server.New` fails when two routes declare the same keys. A request no route claims gets the cloud's own not-implemented error. A new service is one new package plus one entry in its cloud's handler list; the core doesn't change.
 
 ### Protocol detection
 
-Each handler matches on a different signal, so dispatch within a provider is unambiguous:
+Each handler declares a different signal, so dispatch within a provider is unambiguous:
 
 | Handler | How it's detected |
 |---------|-------------------|
 | AWS DynamoDB | `X-Amz-Target: DynamoDB_20120810.*` header |
 | AWS SQS | `X-Amz-Target: AmazonSQS.*` header |
 | AWS MemoryDB | `X-Amz-Target: AmazonMemoryDB.*` header |
-| AWS Keyspaces | `X-Amz-Target: KeyspacesService.*` header, or `Smithy-Protocol: rpc-v2-cbor` on `/service/KeyspacesService/operation/*` (registered before CloudWatch) |
+| AWS Keyspaces | `X-Amz-Target: KeyspacesService.*` header, or `Smithy-Protocol: rpc-v2-cbor` on `/service/KeyspacesService/operation/*` |
 | AWS Lambda | URL prefix `/2015-03-31/functions` |
 | AWS EKS | URL prefix `/clusters` |
-| AWS RDS | Form-encoded POST whose `Action=` is a known RDS operation (registered before EC2) |
-| AWS Redshift | Form-encoded POST whose `Action=` is a known Redshift operation (registered before EC2) |
-| AWS EC2 | `Action=…` in URL query or `Content-Type: application/x-www-form-urlencoded` POST |
+| AWS RDS | Form-encoded POST whose `Action=` is a known RDS operation |
+| AWS Redshift | Form-encoded POST whose `Action=` is a known Redshift operation |
+| AWS EC2 | `Action=…` in URL query or `Content-Type: application/x-www-form-urlencoded` POST, unless signed for another service |
 | AWS CloudWatch | `Smithy-Protocol: rpc-v2-cbor` header (any other `/service/` path) |
 | AWS Bedrock | URL prefix `/foundation-models`, `/model-customization-jobs`, `/custom-models`, `/guardrails`, `/provisioned-model-throughput`, `/logging/modelinvocations`, `/tagResource`, `/untagResource`, `/listTagsForResource`, `/model-import-jobs`, `/model-copy-jobs`, `/evaluation-jobs`, `/evaluation-job/`, `/inference-profiles`, `/prompt-routers`, `/marketplace-model/endpoints`, `/automated-reasoning-policies`, `/create-foundation-model-agreement`, `/delete-foundation-model-agreement`, `/list-foundation-model-agreement-offers/`, `/foundation-model-availability/`, or bedrock-runtime `/model/{id}/{invoke,converse,converse-stream,invoke-with-response-stream,count-tokens}`, `/guardrail/{id}/version/{version}/apply`, and `/async-invoke` |
-| AWS Bedrock Agent | Runtime routes are registered before the control plane and the query-protocol fallback, so they match whatever the Content-Type (except the roots that are also valid S3 bucket names, `/sessions`, `/rerank` and `/optimize-prompt`, which are claimed only for requests signed for `bedrock` or unsigned JSON requests): `/agents/{id}/agentAliases/{a}/sessions/{s}/text` (InvokeAgent), POST `/agents/{sessionId}` without a trailing slash (InvokeInlineAgent), `/agents/{id}/agentAliases/{a}/memories`, `/knowledgebases/{id}/retrieve`, `/knowledgebases/{id}/datasources/{ds}/documents/{doc}/content`, `/retrieveAndGenerate[Stream]`, `/rerank`, `/generateQuery`, `/optimize-prompt`, `/agenticRetrieveStream`, `/sessions...`, `/flows/{id}/aliases/{a}[/executions...]`, `/flows/{id}/executions`, and `/tags/{bedrock session ARN}`. Everything else under `/agents`, `/knowledgebases`, `/flows`, `/prompts` is the control plane |
+| AWS Bedrock Agent | Runtime routes win over the control plane and the query-protocol fallback, so they match whatever the Content-Type (except the roots that are also valid S3 bucket names, `/sessions`, `/rerank` and `/optimize-prompt`, which are claimed only for requests signed for `bedrock` or unsigned JSON requests): `/agents/{id}/agentAliases/{a}/sessions/{s}/text` (InvokeAgent), POST `/agents/{sessionId}` without a trailing slash (InvokeInlineAgent), `/agents/{id}/agentAliases/{a}/memories`, `/knowledgebases/{id}/retrieve`, `/knowledgebases/{id}/datasources/{ds}/documents/{doc}/content`, `/retrieveAndGenerate[Stream]`, `/rerank`, `/generateQuery`, `/optimize-prompt`, `/agenticRetrieveStream`, `/sessions...`, `/flows/{id}/aliases/{a}[/executions...]`, `/flows/{id}/executions`, and `/tags/{bedrock session ARN}`. Everything else under `/agents`, `/knowledgebases`, `/flows`, `/prompts` is the control plane |
 | AWS S3 | Fallback (everything else REST-shaped) |
 | Azure (all ARM) | URL begins with `/subscriptions/{sub}` and matches `Microsoft.<Provider>/<Type>` |
 | Azure SQL | ARM provider `Microsoft.Sql` |
@@ -335,7 +335,7 @@ Each handler matches on a different signal, so dispatch within a provider is una
 | GCP GCS | Fallback (`/storage/v1/` and `/{bucket}/{object}` direct-media) |
 | **Kubernetes data plane** (shared across all 3 providers) | URL prefix `/k8s/{cluster-uid}/`. Registered on AWS, Azure, and GCP servers; cluster UID is the one minted by the matching control-plane handler on Create. |
 
-Handler order matters when handlers share a path prefix. `awsserver.New`, `azureserver.New` and `gcpserver.New` list the more specific handlers before the catch-alls (S3, Blob, GCS), so the first match is the right one.
+Services that share a path declare it as one route group, and the router asks the members in turn. The object stores (S3, Blob, GCS) declare catch-all routes, which the router tries last: a path-style storage URL can start with any bucket name. Handler order matters only for routes that are a plain predicate, such as the AWS query services.
 
 ## Coverage status
 
@@ -384,7 +384,7 @@ See [services.md §18](services.md#18-kubernetes) for the full resource list.
 
 AWS Bedrock covers the `bedrock` control plane (foundation models, customization jobs, custom models, guardrails with policy configs and versions, provisioned throughput, invocation logging, resource tagging, model import/copy/evaluation jobs, inference profiles, prompt routers, marketplace model endpoints, foundation-model agreements, and automated-reasoning policies) and the `bedrock-runtime` data plane (InvokeModel with family-aware response envelopes, Converse, streaming ConverseStream / InvokeModelWithResponseStream over `vnd.amazon.eventstream`, CountTokens, ApplyGuardrail, and async invoke).
 
-A separate AWS Bedrock Agent handler covers the `bedrock-agent` control plane (agents, knowledge bases, data sources, flows, prompts) and the `bedrock-agent-runtime` data plane (InvokeAgent streaming, Retrieve, RetrieveAndGenerate). Its runtime handler is registered before the control plane and only matches POST, so the two don't collide on the shared `/agents` and `/knowledgebases` roots. `bedrock-agent` covers only this core resource lifecycle and the runtime data plane. Agent versioning/aliases beyond basic create, action groups, and agent collaborators are not implemented yet.
+A separate AWS Bedrock Agent handler covers the `bedrock-agent` control plane (agents, knowledge bases, data sources, flows, prompts) and the `bedrock-agent-runtime` data plane (InvokeAgent streaming, Retrieve, RetrieveAndGenerate). Its runtime routes are more specific and only match POST, so the two don't collide on the shared `/agents` and `/knowledgebases` roots. `bedrock-agent` covers only this core resource lifecycle and the runtime data plane. Agent versioning/aliases beyond basic create, action groups, and agent collaborators are not implemented yet.
 
 Azure Databricks covers the `armdatabricks` ARM workspace resource and the `databricks-sdk-go` workspace data plane: clusters, instance pools, jobs and runs, cluster policies, libraries, permissions, secrets, tokens, git credentials, repos, DBFS, workspace notebooks/directories, SQL warehouses, pipelines, serving endpoints, SCIM identity, and Unity Catalog.
 
@@ -397,8 +397,8 @@ If you need a service we don't cover yet, implement the `server.Handler` interfa
 ```go
 type MyHandler struct{ /* driver */ }
 
-func (*MyHandler) Matches(r *http.Request) bool {
-    // your detection logic
+func (*MyHandler) Routes() []server.Route {
+    return []server.Route{{Service: "myservice", Match: server.Match{Template: "/my/v1/things/{id?}"}}}
 }
 
 func (h *MyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -408,7 +408,7 @@ func (h *MyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 srv := server.MustNew(server.Gates{Cloud: "aws"}, &MyHandler{...})
 ```
 
-The `Handler` interface is the only contract; nothing needs to change in core CloudEmu. `server.New` returns an error instead of panicking when `Gates.Cloud` is empty or a handler is nil. If the handler would be useful to others, a PR adding it under `server/<provider>/<service>` is welcome.
+The `Handler` interface is the only contract; nothing needs to change in core CloudEmu. `server.New` returns an error instead of panicking when `Gates.Cloud` is empty, a handler is nil or declares no routes, or two routes overlap. If the handler would be useful to others, a PR adding it under `server/<provider>/<service>` is welcome.
 
 ## Limitations
 

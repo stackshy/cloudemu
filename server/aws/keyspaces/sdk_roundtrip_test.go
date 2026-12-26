@@ -16,6 +16,7 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	ksprovider "github.com/stackshy/cloudemu/v2/providers/aws/keyspaces"
 	ksserver "github.com/stackshy/cloudemu/v2/server/aws/keyspaces"
 )
@@ -325,14 +326,14 @@ func TestSDKUnknownOperation(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.Header.Set("X-Amz-Target", "KeyspacesService.CreateKeyspace")
 
-	if !h.Matches(req) {
+	if !servetest.Claims(h, req) {
 		t.Fatal("expected Matches to claim a KeyspacesService target")
 	}
 
 	other := httptest.NewRequest(http.MethodPost, "/", nil)
 	other.Header.Set("X-Amz-Target", "AmazonMemoryDB.CreateCluster")
 
-	if h.Matches(other) {
+	if servetest.Claims(h, other) {
 		t.Fatal("expected Matches to reject a non-Keyspaces target")
 	}
 }

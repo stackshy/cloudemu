@@ -90,12 +90,6 @@ func ARMRoutes(namespace string, owns func(*http.Request) bool, types ...string)
 	return routes
 }
 
-// RouteDeclarer is a Handler that declares the requests it serves. The router
-// is built from these routes.
-type RouteDeclarer interface {
-	Routes() []Route
-}
-
 // segKind is the kind of one template segment.
 type segKind uint8
 

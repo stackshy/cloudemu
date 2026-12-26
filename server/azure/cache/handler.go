@@ -5,10 +5,8 @@
 // management.azure.com, driving the shared cache driver's cluster control
 // plane (CreateOrUpdate/Get/List/Delete).
 //
-// Matches claims ONLY the Microsoft.Cache ARM provider: a distinct provider
-// name from every other Azure handler (compute, network, DBforMySQL, …), so
-// registration order relative to them is unconstrained. It must register before
-// the permissive BlobStorage fallback.
+// The route claims ONLY the Microsoft.Cache ARM provider: a distinct provider
+// name from every other Azure handler (compute, network, DBforMySQL, …).
 //
 // Coverage:
 //
@@ -58,14 +56,8 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 	return azurearm.PurgeVia(ctx, h.cache, subscription, resourceGroup)
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM URLs targeting Microsoft.Cache/redis. The provider name is
-// unique among Azure handlers, so registration order is unconstrained;
-// registered before the BlobStorage fallback.
+// unique among Azure handlers.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {

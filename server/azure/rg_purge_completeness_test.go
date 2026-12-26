@@ -359,7 +359,7 @@ func TestRGScopedTypesRouteToPurger(t *testing.T) {
 		path := "/subscriptions/s/resourceGroups/g/providers/" + typ + "/x"
 		req := httptest.NewRequest(http.MethodPut, path+"?api-version=2023-01-01", http.NoBody)
 
-		h := srv.Match(req)
+		_, _, h := srv.Resolve(req)
 		if h == nil {
 			t.Errorf("%s: no handler matches", typ)
 			continue

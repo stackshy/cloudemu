@@ -180,11 +180,6 @@ func parseScope(parts []string, providerIdx int) sbPath {
 	return sp
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts Service Bus ARM paths plus data-plane URLs ending in
 // /messages or /messages/head.
 //
@@ -195,9 +190,9 @@ func (h *Handler) Matches(r *http.Request) bool {
 // endpoint. To keep the Queue Storage message plane alive, Service Bus claims a
 // flat "/{entity}/messages" request ONLY when {entity} resolves to a Service
 // Bus queue or topic it actually holds; otherwise it declines so the request
-// falls through to the Queue Storage handler (registered after this one).
-// Subscription-addressed paths ("/{topic}/subscriptions/{sub}/messages") have
-// no Queue Storage counterpart, so they are always Service Bus's to serve.
+// falls through to the Queue Storage handler. Subscription-addressed paths
+// ("/{topic}/subscriptions/{sub}/messages") have no Queue Storage counterpart,
+// so they are always Service Bus's to serve.
 func (h *Handler) claims(r *http.Request) bool {
 	if isDataPlanePath(r.URL.Path) {
 		return h.claimsDataPlane(r)
