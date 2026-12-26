@@ -41,7 +41,8 @@ const (
 	accountsMgmtRoot = "/api/accounts_mgmt/"
 )
 
-// Backend is the OCM surface the handler needs. *ocm.Mock satisfies it.
+// Backend is the OCM surface the handler needs. In production it is the
+// provider's *ocm.API, so every cluster call runs the interceptors.
 type Backend interface {
 	CreateCluster(ctx context.Context, input ocm.ClusterInput) (*ocm.Cluster, error)
 	GetCluster(ctx context.Context, id string) (*ocm.Cluster, error)
