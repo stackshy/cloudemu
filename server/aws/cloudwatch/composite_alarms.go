@@ -39,8 +39,13 @@ type alarmBatchDeleter interface {
 }
 
 // compositeErr maps a backend error of the composite alarm operations to the
-// ValidationError that CloudWatch returns for them.
+// ValidationError that CloudWatch returns for them. An error that names its own
+// code keeps it.
 func compositeErr(err error) error {
+	if cerrors.ReasonOf(err) != "" {
+		return err
+	}
+
 	if cerrors.IsInvalidArgument(err) || cerrors.IsFailedPrecondition(err) {
 		return newWireError(errValidation, cerrors.Message(err))
 	}
@@ -67,13 +72,13 @@ type putCompositeAlarmInput struct {
 func (h *Handler) putCompositeAlarm(w http.ResponseWriter, r *http.Request, body []byte) {
 	store, ok := h.monitoring.(compositeAlarmStore)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "composite alarms not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "composite alarms not supported"))
 		return
 	}
 
 	var in putCompositeAlarmInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 

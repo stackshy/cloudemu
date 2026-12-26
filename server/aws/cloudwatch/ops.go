@@ -8,6 +8,7 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -53,7 +54,7 @@ type dimensionCBR struct {
 func (h *Handler) putMetricData(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in putMetricDataInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -87,7 +88,7 @@ type getMetricStatisticsOutput struct {
 func (h *Handler) getMetricStatistics(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in getMetricStatisticsInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -119,7 +120,7 @@ type listMetricsOutput struct {
 func (h *Handler) listMetrics(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in listMetricsInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -174,7 +175,7 @@ type putMetricAlarmInput struct {
 func (h *Handler) putMetricAlarm(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in putMetricAlarmInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -284,7 +285,7 @@ type describeAlarmsOutput struct {
 func (h *Handler) describeAlarms(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in describeAlarmsInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -416,7 +417,7 @@ type deleteAlarmsInput struct {
 func (h *Handler) deleteAlarms(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in deleteAlarmsInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -432,7 +433,7 @@ func (h *Handler) deleteAlarms(w http.ResponseWriter, r *http.Request, body []by
 func (h *Handler) setAlarmState(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in setAlarmStateInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 

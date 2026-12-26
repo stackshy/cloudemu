@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
@@ -162,7 +163,7 @@ func (h *Handler) listOriginAccessControls(w http.ResponseWriter, r *http.Reques
 	if v := q.Get("MaxItems"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "InvalidArgument", "MaxItems must be an integer")
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "MaxItems must be an integer"))
 			return
 		}
 

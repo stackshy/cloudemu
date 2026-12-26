@@ -17,6 +17,20 @@ type Table[E any] struct {
 	Reasons map[string]E
 }
 
+// Reasons returns the entries of the reasons that are wire codes themselves,
+// listed by the status they answer with.
+func Reasons[E any](codes map[int][]string, entry func(status int, code string) E) map[string]E {
+	out := map[string]E{}
+
+	for status, names := range codes {
+		for _, name := range names {
+			out[name] = entry(status, name)
+		}
+	}
+
+	return out
+}
+
 // Resolve returns the reason's entry, else the code's entry, else the entry
 // for Internal. An error that is not a cloudemu error resolves as Internal.
 func (t Table[E]) Resolve(err error) E {
