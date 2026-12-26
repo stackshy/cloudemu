@@ -1,12 +1,11 @@
 # Services whose operations are answered by their own API.
 
 resource "google_spanner_instance" "spanner" {
-  name          = "cloudemu-tf-spanner"
-  config        = "regional-us-central1"
-  display_name  = "cloudemu tf spanner"
-  num_nodes     = 1
-  force_destroy = true
-  labels        = { env = var.tag_value }
+  name         = "cloudemu-tf-spanner"
+  config       = "regional-us-central1"
+  display_name = "cloudemu tf spanner"
+  num_nodes    = 1
+  labels       = { env = var.tag_value }
 }
 
 resource "google_container_cluster" "gke" {
