@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5" //nolint:gosec // verifying the GCS md5Hash content digest, not a security primitive
+	"encoding/json"
 	"errors"
 	"hash/crc32"
 	"io"
@@ -572,6 +573,48 @@ func TestObjectNameValidation(t *testing.T) {
 	for _, escaped := range []string{"...", ".hidden", "a%2F..%2Fb", "dir%2F", "%C3%A9", ".well-known%2Fother", strings.Repeat("a", 1024)} {
 		if status, _, body := g.do(http.MethodPost, objects+"src/copyTo/b/names/o/"+escaped, ""); status != http.StatusOK {
 			t.Errorf("copy to %q: %d %s", escaped, status, body)
+		}
+	}
+}
+
+// TestGCSObjectLinksAreEncodedAndUsable reads an object through the links its
+// resource carries, for names with characters a URL gives another meaning.
+func TestGCSObjectLinksAreEncodedAndUsable(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("link-bucket")
+
+	names := map[string]string{
+		"plain.txt":          "plain.txt",
+		"sub dir/file#1.txt": "sub%20dir%2Ffile%231.txt",
+		"foo??bar":           "foo%3F%3Fbar",
+		"100%+a&b=c@d.txt":   "100%25%2Ba%26b%3Dc%40d.txt",
+		"héllo.txt":          "h%C3%A9llo.txt",
+	}
+
+	for name, encoded := range names {
+		writeGCSObject(t, t.Context(), g.client.Bucket("link-bucket"), name, []byte("data of "+name))
+
+		status, _, body := g.do(http.MethodGet, "/storage/v1/b/link-bucket/o/"+encoded, "")
+		if status != http.StatusOK {
+			t.Fatalf("get %q: %d %s", name, status, body)
+		}
+
+		var res struct{ Generation, SelfLink, MediaLink string }
+		if err := json.Unmarshal([]byte(body), &res); err != nil {
+			t.Fatal(err)
+		}
+
+		if want := g.url + "/storage/v1/b/link-bucket/o/" + encoded; res.SelfLink != want {
+			t.Errorf("selfLink = %q, want %q", res.SelfLink, want)
+		}
+
+		want := g.url + "/download/storage/v1/b/link-bucket/o/" + encoded + "?generation=" + res.Generation + "&alt=media"
+		if res.MediaLink != want {
+			t.Errorf("mediaLink = %q, want %q", res.MediaLink, want)
+		}
+
+		if status, _, data := g.do(http.MethodGet, strings.TrimPrefix(res.MediaLink, g.url), ""); data != "data of "+name {
+			t.Errorf("reading the mediaLink of %q: %d %q", name, status, data)
 		}
 	}
 }

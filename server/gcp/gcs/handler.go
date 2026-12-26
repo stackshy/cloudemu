@@ -2229,6 +2229,8 @@ func toObjectResource(info *storagedriver.ObjectInfo, bucket string, r *http.Req
 		created = info.LastModified
 	}
 
+	objectPath := "b/" + bucket + "/o/" + escapeObjectName(info.Key)
+
 	res := objectResource{
 		Kind:                    "storage#object",
 		ID:                      bucket + "/" + info.Key + "/" + genStr,
@@ -2253,8 +2255,8 @@ func toObjectResource(info *storagedriver.ObjectInfo, bucket string, r *http.Req
 		TemporaryHold:           info.TemporaryHold,
 		EventBasedHold:          info.EventBasedHold,
 		RetentionExpirationTime: info.RetentionExpiration,
-		SelfLink:                selfLink(r, "/storage/v1/b/"+bucket+"/o/"+info.Key),
-		MediaLink:               selfLink(r, "/storage/v1/b/"+bucket+"/o/"+info.Key+"?alt=media"),
+		SelfLink:                selfLink(r, jsonAPIPrefix+objectPath),
+		MediaLink:               selfLink(r, downloadAPIPrefix+objectPath+"?generation="+genStr+"&alt=media"),
 		ComponentCount:          info.ComponentCount,
 		SoftDeleteTime:          info.SoftDeleteTime,
 		HardDeleteTime:          info.HardDeleteTime,
@@ -2276,6 +2278,13 @@ func toObjectResource(info *storagedriver.ObjectInfo, bucket string, r *http.Req
 
 func toObjectResourceFromInfo(info *storagedriver.ObjectInfo, bucket string, r *http.Request) objectResource {
 	return toObjectResource(info, bucket, r)
+}
+
+// escapeObjectName percent-encodes an object name as one URL path segment. GCS
+// wants more characters encoded there than url.PathEscape does ("$&+=:@"), and
+// a space as %20.
+func escapeObjectName(name string) string {
+	return strings.ReplaceAll(url.QueryEscape(name), "+", "%20")
 }
 
 func selfLink(r *http.Request, suffix string) string {
