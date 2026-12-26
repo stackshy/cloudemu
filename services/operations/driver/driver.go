@@ -124,6 +124,21 @@ type Operations interface {
 	DeleteOperation(ctx context.Context, name string) error
 }
 
+// ServiceOperation returns the record named name when service owns it. A record
+// of another service is NotFound: an API polls only its own operations.
+func ServiceOperation(ctx context.Context, ops Operations, service, name string) (*Operation, error) {
+	op, err := ops.GetOperation(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+
+	if op.Service != service {
+		return nil, cerrors.Newf(cerrors.NotFound, "operation %s not found", name)
+	}
+
+	return op, nil
+}
+
 // Recorder is the write side. The operation stage of the interceptor chain
 // and providers whose driver returns an operation itself hold it, never a
 // handler. It calls no other service, so a provider may call it under its own
