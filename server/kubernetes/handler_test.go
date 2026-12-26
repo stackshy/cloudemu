@@ -103,18 +103,24 @@ func TestFrontOpenAPIWithoutCluster(t *testing.T) {
 		t.Fatalf("status %d err %v: %s", rec.Code, err, rec.Body.String())
 	}
 
-	for _, gv := range k8s.ServedGroupVersions() {
-		p := "apis/" + gv.Group + "/" + gv.Version
-		if gv.Group == "" {
-			p = "api/" + gv.Version
-		}
+	served := 0
 
-		if got := root.Paths[p].ServerRelativeURL; got != "/openapi/v3/"+p+"?hash=cloudemu" {
-			t.Errorf("path %s: serverRelativeURL %q", p, got)
+	for _, g := range k8s.BuiltinDiscovery().Groups {
+		for _, v := range g.Versions {
+			served++
+
+			p := "apis/" + g.Name + "/" + v.Version
+			if g.Name == "" {
+				p = "api/" + v.Version
+			}
+
+			if got := root.Paths[p].ServerRelativeURL; got != "/openapi/v3/"+p+"?hash=cloudemu" {
+				t.Errorf("path %s: serverRelativeURL %q", p, got)
+			}
 		}
 	}
 
-	if len(root.Paths) != len(k8s.ServedGroupVersions()) {
-		t.Errorf("%d paths, want %d", len(root.Paths), len(k8s.ServedGroupVersions()))
+	if len(root.Paths) != served {
+		t.Errorf("%d paths, want %d", len(root.Paths), served)
 	}
 }
