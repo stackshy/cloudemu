@@ -137,7 +137,7 @@ func azureOpts(inst *servetest.Instance) *arm.ClientOptions {
 }
 
 // azureEnsureSubscription makes sure the subscription the Azure rows use
-// exists; today every id answers 200, and after WS3-36 it seeds it.
+// exists.
 func azureEnsureSubscription(ctx context.Context, inst *servetest.Instance) error {
 	return sdkconfig.EnsureAzureSubscription(ctx, inst.URL[servetest.Azure], inst.HTTPClient(),
 		sdkconfig.AdminTarget{Endpoint: inst.URL[servetest.Azure], Token: inst.AdminToken}, azureSubscription)
@@ -553,7 +553,7 @@ func armURL(inst *servetest.Instance, path, v string) string {
 }
 
 // ensureAzureSubscription makes sure subscription id exists, seeding it
-// through the admin endpoint when subscriptions must exist.
+// through the admin endpoint when serve was not started with it.
 func ensureAzureSubscription(ctx context.Context, inst *servetest.Instance, id string) error {
 	return sdkconfig.EnsureAzureSubscription(ctx, inst.URL[servetest.Azure], armClient(inst),
 		sdkconfig.AdminTarget{Endpoint: inst.URL[servetest.Azure], Token: inst.AdminToken}, id)

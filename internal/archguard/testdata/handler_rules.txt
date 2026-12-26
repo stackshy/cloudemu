@@ -86,7 +86,6 @@ server/azure/sql	debt	G1	G1-def-server-rules	5
 server/azure/sshpublickeys	debt	G1	G1-def-server-rules	3
 server/azure/storageaccount	debt	G1	G1-def-server-rules	23
 server/azure/streamanalytics	debt	G1	G1-def-server-rules
-server/azure/subscriptions	debt	G1	G1-def-server-rules
 server/azure/synapse	debt	G1	G1-def-server-rules
 server/azure/tablestorage	debt	G1	G1-def-server-rules	9
 server/azure/tags	debt	G1	G1-def-server-rules	2

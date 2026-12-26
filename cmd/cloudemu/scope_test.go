@@ -63,11 +63,7 @@ func TestServeScope(t *testing.T) {
 			Opts: []servetest.Option{servetest.WithFlags("--azure-subscription", scopeSubA, "--azure-subscription", scopeSubB)},
 			Run:  azureSubscriptionScope,
 		},
-		{
-			Name: "azure/scope/unknown-subscription",
-			Gap:  &servetest.Gap{Issues: []string{"D3"}, Symptom: "201"},
-			Run:  azureUnknownSubscription,
-		},
+		{Name: "azure/scope/unknown-subscription", Run: azureUnknownSubscription},
 		{Name: "gcp/scope/project", Run: gcpProjectScope},
 		{Name: "oci/scope/compartment", Opts: []servetest.Option{servetest.WithProviders(servetest.OCI)}, Run: ociCompartmentScope},
 		{Name: "azure/scope/rg-move-with-extensions", Run: azureMoveWithExtensions},
@@ -443,7 +439,9 @@ func azureSubscriptionScope(t *testing.T, inst *servetest.Instance) error {
 // azureUnknownSubscription is G22b: a resource group create in a subscription
 // that serve was not started with is refused.
 func azureUnknownSubscription(t *testing.T, inst *servetest.Instance) error {
-	groups, err := armresources.NewResourceGroupsClient("dddddddd-0000-0000-0000-000000000004", sdkconfig.AzureCredential(), azureOpts(inst))
+	const unknown = "dddddddd-0000-0000-0000-000000000004"
+
+	groups, err := armresources.NewResourceGroupsClient(unknown, sdkconfig.AzureCredential(), azureOpts(inst))
 	if err != nil {
 		return err
 	}

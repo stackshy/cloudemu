@@ -18,6 +18,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -478,7 +479,7 @@ func TestMoveResourcesReKeysByTheResourcesOwnSpelling(t *testing.T) {
 // client, proving the 202 + Location answer satisfies its poller.
 func TestMoveResourcesSDK(t *testing.T) {
 	ctx := context.Background()
-	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
+	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(casSub, mvOtherSub))))
 	t.Cleanup(ts.Close)
 
 	opts := &arm.ClientOptions{ClientOptions: azcore.ClientOptions{

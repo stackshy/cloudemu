@@ -33,7 +33,7 @@ func TestSDKMetricsAfterBlobGets(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 10, 0, time.UTC))
 	start := fc.Now().Truncate(time.Minute)
 
-	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithClock(fc))))
+	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions("sub-1"), config.WithClock(fc))))
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, "sub-1", "rg-1")
 

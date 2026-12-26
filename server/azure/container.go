@@ -2,12 +2,43 @@ package azure
 
 import (
 	"net/http"
+	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
+	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/resourcegroups/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	subdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
+
+// newSubscriptionGate refuses every ARM request in a subscription that does not
+// exist with the 404 SubscriptionNotFound ARM answers before it looks at the
+// resource group or the resource type. Without a store there is no gate.
+func newSubscriptionGate(subs subscriptions.Backend) preDispatch {
+	if subs == nil {
+		return nil
+	}
+
+	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+		if !isControlPlane(r.URL.Path) {
+			return r, true
+		}
+
+		id, _, _ := strings.Cut(r.URL.Path[len("/subscriptions/"):], "/")
+		if id == "" {
+			return r, true
+		}
+
+		if _, ok := subs.State(r.Context(), scope.Scope{Subscription: id}); ok {
+			return r, true
+		}
+
+		azurearm.WriteCErr(w, subdriver.NotFound(id))
+
+		return r, false
+	}
+}
 
 // refuseContainerWrite refuses a write into a resource group whose delete is
 // running or that a move uses, as ARM does. Reads go on. So do deletes in a

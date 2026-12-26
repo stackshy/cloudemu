@@ -14,6 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/monitor/armmonitor"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -27,7 +28,7 @@ const (
 func newFullServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
+	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions("sub-1"))))
 	t.Cleanup(ts.Close)
 
 	ensureRG(t, ts, "sub-1", "rg-1")
@@ -270,7 +271,7 @@ func TestSDKDiagnosticSettingsCategoriesAndRules(t *testing.T) {
 }
 
 func TestSDKMetricsRegionTimespanAndNamespaces(t *testing.T) {
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions("sub-1"))
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights, VirtualMachines: cloudP.VirtualMachines}))
 	t.Cleanup(ts.Close)
 

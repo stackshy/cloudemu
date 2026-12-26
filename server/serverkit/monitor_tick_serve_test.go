@@ -46,7 +46,9 @@ func startTickServe(t *testing.T, provider string, tick time.Duration) *tickServ
 		Ports:        map[string]string{provider: "0"},
 		TickInterval: tick,
 		BaseOptions:  []config.Option{config.WithClock(clock)},
-		Out:          io.Discard,
+
+		AzureSubscriptions: []string{"00000000-0000-0000-0000-000000000000"},
+		Out:                io.Discard,
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())

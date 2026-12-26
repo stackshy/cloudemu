@@ -17,6 +17,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -31,7 +32,7 @@ func (alCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.
 // auto-recorded and surfaced by the Activity Log read API: the Azure analogue
 // of AWS CloudTrail LookupEvents reflecting a mutating call.
 func TestActivityLogRecordsMutatingARMOp(t *testing.T) {
-	p := cloudemu.NewAzure()
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions("sub-al", "sub-x"))
 	srv := azureserver.NewFromProvider(p)
 
 	ts := httptest.NewTLSServer(srv)
@@ -117,7 +118,7 @@ func TestActivityLogRecordsMutatingARMOp(t *testing.T) {
 // TestActivityLogEmptyWithoutMutation verifies the Activity Log stays empty when
 // no mutating operation has run: the default, no-noise path.
 func TestActivityLogEmptyWithoutMutation(t *testing.T) {
-	p := cloudemu.NewAzure()
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions("sub-al", "sub-x"))
 	srv := azureserver.NewFromProvider(p)
 
 	ts := httptest.NewTLSServer(srv)

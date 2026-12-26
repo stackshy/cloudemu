@@ -106,7 +106,7 @@ func testAWSS3(t *testing.T) {
 func testAzureResourceGroups(t *testing.T) {
 	ctx := testContext(t)
 
-	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
+	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(testSub))))
 	t.Cleanup(ts.Close)
 
 	client, err := armresources.NewResourceGroupsClient(testSub, sdkconfig.AzureCredential(),
@@ -585,8 +585,13 @@ func TestEnsureGCPProjectPollsOperation(t *testing.T) {
 }
 
 func TestEnsureAzureSubscriptionExisting(t *testing.T) {
-	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
+	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(testSub))))
 	t.Cleanup(ts.Close)
+
+	err := sdkconfig.EnsureAzureSubscription(testContext(t), ts.URL, ts.Client(), sdkconfig.AdminTarget{}, "nope")
+	if !errors.Is(err, sdkconfig.ErrSubscriptionMissing) {
+		t.Fatalf("unknown subscription: err = %v, want ErrSubscriptionMissing", err)
+	}
 
 	if err := sdkconfig.EnsureAzureSubscription(testContext(t), ts.URL, ts.Client(), sdkconfig.AdminTarget{}, testSub); err != nil {
 		t.Fatalf("EnsureAzureSubscription: %v", err)

@@ -119,7 +119,9 @@ type Config struct {
 	// multi-node first-fit scheduler (nodeSelector/taints/resource requests).
 	K8sNodes int
 
-	AzureSubscription string // Azure subscription GUID reported by the emulator (last-wins WithAccountID)
+	// AzureSubscriptions are the Azure subscriptions (GUIDs) that exist from the
+	// start. The first is the emulator's own (last-wins WithAccountID).
+	AzureSubscriptions []string
 
 	OCIKMSEndpointDomain string // domain for per-vault OCI KMS endpoint hosts; empty keeps the plain address
 
@@ -696,7 +698,7 @@ func (a *App) buildProvider(
 				Closer:    cloud,
 				Seed: &seed.Target{
 					Storage: cloud.BlobStorage.Mock, Database: cloud.CosmosDB.Mock, Secrets: cloud.KeyVault.Mock,
-					Compute: cloud.VirtualMachines.Mock,
+					Compute: cloud.VirtualMachines.Mock, Subscriptions: cloud.Subscriptions,
 				},
 			},
 			snap: snap,
@@ -759,7 +761,12 @@ func (a *App) newGCP(
 // then use a real one. WithAccountID is last-wins; opts is copied so the
 // override never leaks into another provider's option list.
 func (a *App) newAzure(k8s *kubernetes.APIServer, opts []config.Option) (*azureprovider.Provider, azureserver.Drivers) {
-	cloud := cloudemu.NewAzure(append(slices.Clone(opts), config.WithAccountID(a.cfg.AzureSubscription))...)
+	opts = slices.Clone(opts)
+	if subs := a.cfg.AzureSubscriptions; len(subs) > 0 {
+		opts = append(opts, config.WithAccountID(subs[0]), config.WithAzureSubscriptions(subs[1:]...))
+	}
+
+	cloud := cloudemu.NewAzure(opts...)
 	cloud.AKS.SetK8sAPI(k8s)
 	cloud.ARO.SetK8sAPI(k8s)
 

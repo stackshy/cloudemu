@@ -28,6 +28,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmos/armcosmos/v3"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -45,7 +46,7 @@ type sharedStack struct {
 func newSharedStack(t *testing.T) *sharedStack {
 	t.Helper()
 
-	srv := azureserver.NewFromProvider(cloudemu.NewAzure())
+	srv := azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions("sub-1")))
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 

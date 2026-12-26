@@ -3,7 +3,7 @@
 
 Azure's `devcenter` service · portable interface `driver.DevCenters` · [Azure index](./README.md)
 
-## Operations (6)
+## Operations (5)
 
 | Operation | Description |
 | --- | --- |
@@ -12,7 +12,6 @@ Azure's `devcenter` service · portable interface `driver.DevCenters` · [Azure 
 | `Get` | Get returns the resource, or a NotFound error. |
 | `ListByResourceGroup` | ListByResourceGroup returns every resource in the group, sorted by name. |
 | `ListBySubscription` | ListBySubscription returns every resource in the subscription, sorted by name. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every dev center under sub/rg, so a resource-group delete cascades into its dev centers. |
 
 ## Not in scope
 

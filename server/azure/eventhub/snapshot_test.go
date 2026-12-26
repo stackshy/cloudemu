@@ -9,6 +9,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventhub/armeventhub"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
@@ -51,7 +52,7 @@ func newEHClients(t *testing.T, p *azureprovider.Provider) ehClients {
 // restored into a fresh one, read back with the real SDK.
 func TestEventHubAfterRestore(t *testing.T) {
 	ctx := context.Background()
-	src := cloudemu.NewAzure()
+	src := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	c := newEHClients(t, src)
 
 	p, err := c.ns.BeginCreateOrUpdate(ctx, rgName, nsName, armeventhub.EHNamespace{
@@ -89,7 +90,7 @@ func TestEventHubAfterRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	dst := cloudemu.NewAzure()
+	dst := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	if err := snapshottest.Copy(ctx, src, dst); err != nil {
 		t.Fatal(err)
 	}

@@ -42,7 +42,6 @@ AzureLogging is an optional capability: Log Analytics workspaces with the ARM
 | `GetWorkspaceChild` | GetWorkspaceChild returns one child, or NotFound. |
 | `ListWorkspaceChildren` | ListWorkspaceChildren returns the children of one kind, ordered by name. |
 | `ListWorkspaces` | ListWorkspaces returns the workspaces in a scope. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every workspace of a resource group. |
 | `PutWorkspaceChild` | PutWorkspaceChild creates or replaces a child of a workspace. |
 
 ## Not in scope

@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -36,7 +37,7 @@ type cpClient struct {
 func newCPClient(t *testing.T) *cpClient {
 	t.Helper()
 
-	ts := httptest.NewServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
+	ts := httptest.NewServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(cpSub))))
 	t.Cleanup(ts.Close)
 
 	c := &cpClient{t: t, ts: ts}

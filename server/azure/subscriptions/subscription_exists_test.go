@@ -30,9 +30,7 @@ func TestUnknownSubscriptionRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gap := &servetest.Gap{Issues: []string{"D3"}, Symptom: "201"}
-
-	servetest.Expect(t, gap, "resource group in an unknown subscription", func() error {
+	servetest.Expect(t, nil, "resource group in an unknown subscription", func() error {
 		var raw *http.Response
 
 		_, err := groups.CreateOrUpdate(policy.WithCaptureResponse(t.Context(), &raw), "rg",

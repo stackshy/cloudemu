@@ -17,7 +17,7 @@ import (
 // requests make stay off the chain.
 func TestResourceManagerReadsAndWritesAreIntercepted(t *testing.T) {
 	log := &callLog{}
-	p := azure.New(config.WithInterceptors(log))
+	p := azure.New(config.WithAzureSubscriptions("s"), config.WithInterceptors(log))
 
 	const scope = "/subscriptions/s/resourceGroups/rg"
 

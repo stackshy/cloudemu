@@ -19,13 +19,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
 func fullServer(t *testing.T) (*httptest.Server, *arm.ClientOptions) {
 	t.Helper()
 
-	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(cloudemu.NewAzure())))
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(cloudemu.NewAzure(config.WithAzureSubscriptions(subID)))))
 	t.Cleanup(ts.Close)
 
 	return ts, &arm.ClientOptions{ClientOptions: azcore.ClientOptions{

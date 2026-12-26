@@ -54,7 +54,7 @@ func TestAzureFunctionsE2E(t *testing.T) {
 	eng := azurefunctions.New()
 	t.Cleanup(func() { _ = eng.Close() })
 
-	cloud := cloudemu.NewAzure(config.WithFunctionEngine(eng))
+	cloud := cloudemu.NewAzure(config.WithAzureSubscriptions("00000000-0000-0000-0000-000000000000"), config.WithFunctionEngine(eng))
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 

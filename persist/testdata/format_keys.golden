@@ -8727,6 +8727,12 @@ formatVersion: 6
 /providers/azure/services/streamanalytics/jobs/*/tags object
 /providers/azure/services/streamanalytics/jobs/*/tags/env string
 /providers/azure/services/streamanalytics/jobs/*/tags/row string
+/providers/azure/services/subscriptions object
+/providers/azure/services/subscriptions/* object
+/providers/azure/services/subscriptions/*/displayName string
+/providers/azure/services/subscriptions/*/id string
+/providers/azure/services/subscriptions/*/state string
+/providers/azure/services/subscriptions/*/tenantId string
 /providers/azure/services/synapse object
 /providers/azure/services/synapse/* object
 /providers/azure/services/synapse/*/bigDataPools object

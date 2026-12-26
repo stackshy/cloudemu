@@ -11,7 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 // notMembers are the services that keep nothing a group delete has to find, by
@@ -25,6 +27,7 @@ func notMembers() map[string]string {
 		"PredefinedTags":    "tag names of a subscription, not inside a resource group",
 		"RPRegistration":    "resource providers are registered in a subscription",
 		"ResourceGroups":    "owns the groups and runs the delete",
+		"Subscriptions":     "a subscription contains the groups and stays when one is deleted",
 		"Operations":        "the records of a deleted group still answer its polls",
 		"PropertyOverlay":   "holds properties of other resources, which go as an extension when their resource is deleted",
 		"ResourceDiscovery": "read-only inventory of the other services",
@@ -78,6 +81,10 @@ func TestGuardAzureMembersRegistered(t *testing.T) {
 	p := New()
 	mocks, all, exempt := memberMocks(p), services(p), notMembers()
 
+	if _, err := p.ResourceGroups.ListResourceGroups(t.Context(), "nope"); cerrors.ReasonOf(err) != driver.ReasonNotFound {
+		t.Errorf("the group store does not ask Provider.Subscriptions which subscriptions exist: %v", err)
+	}
+
 	for _, m := range p.members() {
 		if m.list == nil {
 			t.Errorf("%T does not say how its resources are listed", m.Member)
@@ -118,6 +125,39 @@ func TestPurgedServicesStayMembers(t *testing.T) {
 		if !mocks[all[name]] {
 			t.Errorf("%s is no longer in members()", name)
 		}
+	}
+}
+
+// A resource group lives in a subscription, so every resource goes through the
+// subscription check of its group.
+func TestGroupsNeedASubscription(t *testing.T) {
+	p := New()
+	body := map[string]any{"location": "eastus"}
+
+	_, err := p.ResourceGroups.CreateOrUpdateResourceGroup(t.Context(), "nope", "rg", body)
+	if cerrors.ReasonOf(err) != driver.ReasonNotFound {
+		t.Errorf("create in an unknown subscription: %v, want %s", err, driver.ReasonNotFound)
+	}
+
+	if _, err := p.ResourceGroups.DeleteResourceGroup(t.Context(), "nope", "rg"); cerrors.ReasonOf(err) != driver.ReasonNotFound {
+		t.Errorf("delete in an unknown subscription: %v, want %s", err, driver.ReasonNotFound)
+	}
+
+	p.ResourceGroups.Put(p.SubscriptionID, "rg", body)
+
+	const target = "/subscriptions/nope/resourceGroups/rg"
+	for sub, dst := range map[string]string{p.SubscriptionID: target, "nope": target + "2"} {
+		if err := p.ResourceGroups.Move(t.Context(), sub, "rg", dst, []string{"x"}, false); cerrors.ReasonOf(err) != driver.ReasonNotFound {
+			t.Errorf("move from %s to %s: %v, want %s", sub, dst, err, driver.ReasonNotFound)
+		}
+	}
+
+	if _, err := p.Subscriptions.CreateSubscription(t.Context(), "nope"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.ResourceGroups.CreateOrUpdateResourceGroup(t.Context(), "nope", "rg", body); err != nil {
+		t.Errorf("create after the subscription was added: %v", err)
 	}
 }
 

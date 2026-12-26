@@ -3,7 +3,7 @@
 
 Azure's `mongocluster` service · portable interface `driver.MongoClusters` · [Azure index](./README.md)
 
-## Operations (11)
+## Operations (10)
 
 | Operation | Description |
 | --- | --- |
@@ -17,7 +17,6 @@ Azure's `mongocluster` service · portable interface `driver.MongoClusters` · [
 | `ListClustersBySubscription` | ListClustersBySubscription returns every cluster in the subscription, sorted by name. |
 | `ListConnectionStrings` | ListConnectionStrings returns the cluster's connection strings, the stable, minted default string. |
 | `ListFirewallRules` | ListFirewallRules returns the rules of a cluster, sorted by name. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every cluster under sub/rg, so a resource-group delete cascades into its mongo clusters. |
 
 ## Not in scope
 

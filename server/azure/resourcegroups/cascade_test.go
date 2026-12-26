@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -56,7 +57,7 @@ func statusCode(t *testing.T, err error) int {
 // merely the group.
 func TestResourceGroupDeleteCascades(t *testing.T) {
 	ctx := context.Background()
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudP))
 	t.Cleanup(ts.Close)

@@ -3,7 +3,7 @@
 
 Azure's `managedidentity` service · portable interface `driver.ManagedIdentities` · [Azure index](./README.md)
 
-## Operations (10)
+## Operations (9)
 
 | Operation | Description |
 | --- | --- |
@@ -16,7 +16,6 @@ Azure's `managedidentity` service · portable interface `driver.ManagedIdentitie
 | `ListByResourceGroup` | ListByResourceGroup returns every identity in the given resource group, sorted by name. |
 | `ListBySubscription` | ListBySubscription returns every identity in the subscription, sorted by name. |
 | `ListFICs` | ListFICs returns an identity's credentials sorted by name; a missing identity is NotFound. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every identity under sub/rg, so a resource-group delete cascades into its identities. |
 
 ## Not in scope
 

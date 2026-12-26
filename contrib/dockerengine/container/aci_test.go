@@ -31,7 +31,7 @@ func TestACIContainerGroupE2E(t *testing.T) {
 	eng := container.New()
 	t.Cleanup(func() { _ = eng.Close() })
 
-	cloud := cloudemu.NewAzure(config.WithContainerEngine(eng))
+	cloud := cloudemu.NewAzure(config.WithAzureSubscriptions("00000000-0000-0000-0000-000000000000"), config.WithContainerEngine(eng))
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 

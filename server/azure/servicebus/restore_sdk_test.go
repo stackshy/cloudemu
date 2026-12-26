@@ -14,6 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azqueue"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/persist"
@@ -27,7 +28,7 @@ import (
 func TestServiceBusAndQueueStorageBothRestore(t *testing.T) {
 	ctx := context.Background()
 
-	src := cloudemu.NewAzure()
+	src := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(src))
 	t.Cleanup(ts.Close)
 
@@ -49,7 +50,7 @@ func TestServiceBusAndQueueStorageBothRestore(t *testing.T) {
 		t.Fatalf("export: %v", err)
 	}
 
-	dst := cloudemu.NewAzure()
+	dst := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 
 	dstServices, err := dst.SnapshotServices()
 	if err != nil {
@@ -84,7 +85,7 @@ func TestServiceBusAndQueueStorageBothRestore(t *testing.T) {
 func TestServiceBusAfterRestore(t *testing.T) {
 	ctx := context.Background()
 
-	src := cloudemu.NewAzure()
+	src := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(src))
 	t.Cleanup(ts.Close)
 
@@ -125,7 +126,7 @@ func TestServiceBusAfterRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	dst := cloudemu.NewAzure()
+	dst := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	if err := dst.ServiceBus.Restore(ctx, seg); err != nil {
 		t.Fatal(err)
 	}

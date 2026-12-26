@@ -3,7 +3,7 @@
 
 Azure's `logic` service · portable interface `driver.Workflows` · [Azure index](./README.md)
 
-## Operations (10)
+## Operations (9)
 
 | Operation | Description |
 | --- | --- |
@@ -15,7 +15,6 @@ Azure's `logic` service · portable interface `driver.Workflows` · [Azure index
 | `ListByResourceGroup` | ListByResourceGroup returns every workflow in the given resource group, sorted by lowercased ARM id. |
 | `ListBySubscription` | ListBySubscription returns every workflow in the subscription, sorted by lowercased ARM id. |
 | `ListCallbackURL` | ListCallbackURL returns the URL that starts a workflow through one trigger. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every workflow under sub/rg, so a resource-group delete cascades into its workflows. |
 | `Update` | Update merge-patches an existing workflow in one atomic step. |
 
 ## Not in scope

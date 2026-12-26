@@ -405,7 +405,6 @@ services/armdeployments/driver.Deployments.CreateOrUpdateDeployment(context.Cont
 services/armdeployments/driver.Deployments.DeleteDeployment(context.Context, string, string, string) (bool, error)
 services/armdeployments/driver.Deployments.GetDeployment(context.Context, string, string, string) (*Deployment, error)
 services/armdeployments/driver.Deployments.ListDeployments(context.Context, string, string) ([]Deployment, error)
-services/armdeployments/driver.Deployments.PurgeResourceGroup(context.Context, string, string) error
 services/armdeployments/driver.Deployments.WhatIf(context.Context, *WhatIfInput) (*WhatIfResult, error)
 services/armdeployments/driver.History.Recorded(string, string, string) (*Deployment, bool)
 services/athena/driver.Athena embeds catalogAPI
@@ -1911,13 +1910,11 @@ services/devcenter/driver.DevCenters.Delete(context.Context, string, string, str
 services/devcenter/driver.DevCenters.Get(context.Context, string, string, string) (DevCenter, error)
 services/devcenter/driver.DevCenters.ListByResourceGroup(context.Context, string, string) ([]DevCenter, error)
 services/devcenter/driver.DevCenters.ListBySubscription(context.Context, string) ([]DevCenter, error)
-services/devcenter/driver.DevCenters.PurgeResourceGroup(context.Context, string, string) error
 services/digitaltwins/driver.DigitalTwins.CreateOrUpdate(context.Context, string, string, string, Input) (Instance, bool, error)
 services/digitaltwins/driver.DigitalTwins.Delete(context.Context, string, string, string) (bool, error)
 services/digitaltwins/driver.DigitalTwins.Get(context.Context, string, string, string) (Instance, error)
 services/digitaltwins/driver.DigitalTwins.ListByResourceGroup(context.Context, string, string) ([]Instance, error)
 services/digitaltwins/driver.DigitalTwins.ListBySubscription(context.Context, string) ([]Instance, error)
-services/digitaltwins/driver.DigitalTwins.PurgeResourceGroup(context.Context, string, string) error
 services/dns/driver.DNS.CreateHealthCheck(context.Context, HealthCheckConfig) (*HealthCheckInfo, error)
 services/dns/driver.DNS.CreateRecord(context.Context, RecordConfig) (*RecordInfo, error)
 services/dns/driver.DNS.CreateZone(context.Context, ZoneConfig) (*ZoneInfo, error)
@@ -2047,7 +2044,6 @@ services/elasticsan/driver.ElasticSans.Delete(context.Context, string, string, s
 services/elasticsan/driver.ElasticSans.Get(context.Context, string, string, string) (ElasticSan, error)
 services/elasticsan/driver.ElasticSans.ListByResourceGroup(context.Context, string, string) ([]ElasticSan, error)
 services/elasticsan/driver.ElasticSans.ListBySubscription(context.Context, string) ([]ElasticSan, error)
-services/elasticsan/driver.ElasticSans.PurgeResourceGroup(context.Context, string, string) error
 services/emr/driver.EMR.AddInstanceGroups(string, []InstanceGroupConfigInput) (*Cluster, []string, error)
 services/emr/driver.EMR.AddJobFlowSteps(string, []StepConfig) ([]string, error)
 services/emr/driver.EMR.AddTags(string, []TagInput) error
@@ -2384,7 +2380,6 @@ services/healthcareapis/driver.HealthcareAPIs.ListDicomByWorkspace(context.Conte
 services/healthcareapis/driver.HealthcareAPIs.ListFhirByWorkspace(context.Context, string, string, string) ([]FhirService, error)
 services/healthcareapis/driver.HealthcareAPIs.ListWorkspacesByResourceGroup(context.Context, string, string) ([]Workspace, error)
 services/healthcareapis/driver.HealthcareAPIs.ListWorkspacesBySubscription(context.Context, string) ([]Workspace, error)
-services/healthcareapis/driver.HealthcareAPIs.PurgeResourceGroup(context.Context, string, string) error
 services/healthlake/driver.HealthLake.CreateFHIRDatastore(context.Context, *CreateFHIRDatastoreInput) (*Datastore, error)
 services/healthlake/driver.HealthLake.DeleteFHIRDatastore(context.Context, string) (*Datastore, error)
 services/healthlake/driver.HealthLake.DescribeFHIRDatastore(context.Context, string) (*Datastore, error)
@@ -2401,7 +2396,6 @@ services/iam/driver.AccessTokens.RevokeAccountTokens(context.Context, string)
 services/iam/driver.AzureRoleAssignments.DeleteRoleAssignment(context.Context, string) (*RoleAssignmentInfo, error)
 services/iam/driver.AzureRoleAssignments.GetRoleAssignment(context.Context, string) (*RoleAssignmentInfo, error)
 services/iam/driver.AzureRoleAssignments.ListRoleAssignments(context.Context) ([]RoleAssignmentInfo, error)
-services/iam/driver.AzureRoleAssignments.PurgeResourceGroup(context.Context, string, string) error
 services/iam/driver.AzureRoleAssignments.PutRoleAssignment(context.Context, *RoleAssignmentConfig) (*RoleAssignmentInfo, bool, error)
 services/iam/driver.AzureRoleDefinitions.DeleteRoleDefinition(context.Context, string) (*AzureRoleDefinition, error)
 services/iam/driver.AzureRoleDefinitions.GetRoleDefinition(context.Context, string, string) (*AzureRoleDefinition, error)
@@ -2514,7 +2508,6 @@ services/iothub/driver.IoTHubs.ListConsumerGroups(context.Context, string, strin
 services/iothub/driver.IoTHubs.ListHubsByResourceGroup(context.Context, string, string) ([]Hub, error)
 services/iothub/driver.IoTHubs.ListHubsBySubscription(context.Context, string) ([]Hub, error)
 services/iothub/driver.IoTHubs.ListKeys(context.Context, string, string, string) ([]SharedAccessPolicy, error)
-services/iothub/driver.IoTHubs.PurgeResourceGroup(context.Context, string, string) error
 services/kafka/driver.Kafka.BatchAssociateScramSecret(context.Context, string, []string) ([]json.RawMessage, error)
 services/kafka/driver.Kafka.BatchDisassociateScramSecret(context.Context, string, []string) ([]json.RawMessage, error)
 services/kafka/driver.Kafka.CreateCluster(context.Context, CreateClusterInput) (*Cluster, error)
@@ -2898,7 +2891,6 @@ services/loadtesting/driver.LoadTests.Delete(context.Context, string, string, st
 services/loadtesting/driver.LoadTests.Get(context.Context, string, string, string) (LoadTest, error)
 services/loadtesting/driver.LoadTests.ListByResourceGroup(context.Context, string, string) ([]LoadTest, error)
 services/loadtesting/driver.LoadTests.ListBySubscription(context.Context, string) ([]LoadTest, error)
-services/loadtesting/driver.LoadTests.PurgeResourceGroup(context.Context, string, string) error
 services/location/driver.Location.CreateGeofenceCollection(context.Context, *CreateGeofenceCollectionInput) (*GeofenceCollectionInfo, error)
 services/location/driver.Location.CreateMap(context.Context, *CreateMapInput) (*MapInfo, error)
 services/location/driver.Location.CreatePlaceIndex(context.Context, *CreatePlaceIndexInput) (*PlaceIndexInfo, error)
@@ -2961,7 +2953,6 @@ services/logging/driver.AzureLogging.GetWorkspace(context.Context, string, strin
 services/logging/driver.AzureLogging.GetWorkspaceChild(context.Context, string, string, string, string, string) (*ChildResource, error)
 services/logging/driver.AzureLogging.ListWorkspaceChildren(context.Context, string, string, string, string) ([]ChildResource, error)
 services/logging/driver.AzureLogging.ListWorkspaces(context.Context, scope.Scope) ([]Workspace, error)
-services/logging/driver.AzureLogging.PurgeResourceGroup(context.Context, string, string) error
 services/logging/driver.AzureLogging.PutWorkspaceChild(context.Context, string, string, string, *ChildResource) (*ChildResource, error)
 services/logging/driver.GCPLogging.CreateBucket(context.Context, string, string, *LogBucket) (*LogBucket, error)
 services/logging/driver.GCPLogging.CreateExclusion(context.Context, string, *LogExclusion) (*LogExclusion, error)
@@ -3021,7 +3012,6 @@ services/logic/driver.Workflows.Get(context.Context, string, string, string) (Wo
 services/logic/driver.Workflows.ListByResourceGroup(context.Context, string, string) ([]Workflow, error)
 services/logic/driver.Workflows.ListBySubscription(context.Context, string) ([]Workflow, error)
 services/logic/driver.Workflows.ListCallbackURL(context.Context, string, string, string, string) (CallbackURL, error)
-services/logic/driver.Workflows.PurgeResourceGroup(context.Context, string, string) error
 services/logic/driver.Workflows.Update(context.Context, string, string, string, Patch) (Workflow, error)
 services/managedcassandra/driver.ManagedCassandra.ClusterStatus(context.Context, string, string) (*ClusterStatus, error)
 services/managedcassandra/driver.ManagedCassandra.CreateOrUpdateCluster(context.Context, CreateClusterConfig) (*Cluster, error)
@@ -3043,7 +3033,6 @@ services/managedgrafana/driver.ManagedGrafana.Delete(context.Context, string, st
 services/managedgrafana/driver.ManagedGrafana.Get(context.Context, string, string, string) (Grafana, error)
 services/managedgrafana/driver.ManagedGrafana.ListByResourceGroup(context.Context, string, string) ([]Grafana, error)
 services/managedgrafana/driver.ManagedGrafana.ListBySubscription(context.Context, string) ([]Grafana, error)
-services/managedgrafana/driver.ManagedGrafana.PurgeResourceGroup(context.Context, string, string) error
 services/managedidentity/driver.ManagedIdentities.CreateOrUpdate(context.Context, string, string, string, Input) (Identity, bool, error)
 services/managedidentity/driver.ManagedIdentities.CreateOrUpdateFIC(context.Context, string, string, string, string, FICInput) (FederatedCredential, bool, error)
 services/managedidentity/driver.ManagedIdentities.Delete(context.Context, string, string, string) (bool, error)
@@ -3053,7 +3042,6 @@ services/managedidentity/driver.ManagedIdentities.GetFIC(context.Context, string
 services/managedidentity/driver.ManagedIdentities.ListByResourceGroup(context.Context, string, string) ([]Identity, error)
 services/managedidentity/driver.ManagedIdentities.ListBySubscription(context.Context, string) ([]Identity, error)
 services/managedidentity/driver.ManagedIdentities.ListFICs(context.Context, string, string, string) ([]FederatedCredential, error)
-services/managedidentity/driver.ManagedIdentities.PurgeResourceGroup(context.Context, string, string) error
 services/managedkafka/driver.ManagedKafka.CreateCluster(context.Context, *Cluster) (*Cluster, *Operation, error)
 services/managedkafka/driver.ManagedKafka.CreateTopic(context.Context, *Topic) (*Topic, error)
 services/managedkafka/driver.ManagedKafka.DeleteCluster(context.Context, string, string, string) (*Operation, error)
@@ -3074,7 +3062,6 @@ services/managedlustre/driver.ManagedLustre.Delete(context.Context, string, stri
 services/managedlustre/driver.ManagedLustre.Get(context.Context, string, string, string) (AmlFilesystem, error)
 services/managedlustre/driver.ManagedLustre.ListByResourceGroup(context.Context, string, string) ([]AmlFilesystem, error)
 services/managedlustre/driver.ManagedLustre.ListBySubscription(context.Context, string) ([]AmlFilesystem, error)
-services/managedlustre/driver.ManagedLustre.PurgeResourceGroup(context.Context, string, string) error
 services/managementlocks/driver.Enforcement.Covering(string) []Lock
 services/managementlocks/driver.Enforcement.MoveTree(scope.Move)
 services/managementlocks/driver.Enforcement.Under(string) []Lock
@@ -3258,7 +3245,6 @@ services/mongocluster/driver.MongoClusters.ListClustersByResourceGroup(context.C
 services/mongocluster/driver.MongoClusters.ListClustersBySubscription(context.Context, string) ([]Cluster, error)
 services/mongocluster/driver.MongoClusters.ListConnectionStrings(context.Context, string, string, string) ([]ConnectionStringEntry, error)
 services/mongocluster/driver.MongoClusters.ListFirewallRules(context.Context, string, string, string) ([]FirewallRule, error)
-services/mongocluster/driver.MongoClusters.PurgeResourceGroup(context.Context, string, string) error
 services/monitoring/driver.ActivityLogRecorder.ListActivityLogEvents(context.Context, ActivityLogQuery) ([]ActivityLogEvent, error)
 services/monitoring/driver.ActivityLogRecorder.RecordActivityLogEvent(*ActivityLogEvent)
 services/monitoring/driver.GCPMonitoring.GCPCreate(context.Context, string, string, string, map[string]any) (map[string]any, error)
@@ -4858,6 +4844,11 @@ services/streamanalytics/driver.StreamAnalytics.ScaleJob(context.Context, string
 services/streamanalytics/driver.StreamAnalytics.StartJob(context.Context, string, string, string, string, string) (StreamingJob, error)
 services/streamanalytics/driver.StreamAnalytics.StopJob(context.Context, string, string, string) (StreamingJob, error)
 services/streamanalytics/driver.StreamAnalytics.TestChild(context.Context, string, string, string, string, string) (string, error)
+services/subscriptions/driver.Directory.State(context.Context, scope.Scope) (scope.State, bool)
+services/subscriptions/driver.Subscriptions.CreateSubscription(context.Context, string) (*Subscription, error)
+services/subscriptions/driver.Subscriptions.GetSubscription(context.Context, string) (*Subscription, error)
+services/subscriptions/driver.Subscriptions.ListSubscriptions(context.Context) ([]Subscription, error)
+services/subscriptions/driver.Subscriptions.ListTenants(context.Context) ([]Tenant, error)
 services/synapse/driver.BigDataPools.CreateOrUpdateBigDataPool(context.Context, WorkspaceRef, string, *BigDataPoolInput) (*BigDataPool, error)
 services/synapse/driver.BigDataPools.DeleteBigDataPool(context.Context, WorkspaceRef, string) (bool, error)
 services/synapse/driver.BigDataPools.GetBigDataPool(context.Context, WorkspaceRef, string) (*BigDataPool, error)

@@ -19,6 +19,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmosforpostgresql/armcosmosforpostgresql"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -68,7 +69,7 @@ func ensureRG(t *testing.T, ts *httptest.Server, sub, rg string) {
 func newFactory(t *testing.T) *armcosmosforpostgresql.ClientFactory {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudP))
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, subID, "rg1")
@@ -647,7 +648,7 @@ func TestSDKSingleNodeAndServerNames(t *testing.T) {
 }
 
 func TestMalformedBodyRejected(t *testing.T) {
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	ts := httptest.NewServer(azureserver.NewFromProvider(cloudP))
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, subID, "rg1")
@@ -674,7 +675,7 @@ func TestMalformedBodyRejected(t *testing.T) {
 }
 
 func TestServerErrorPaths(t *testing.T) {
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	ts := httptest.NewServer(azureserver.NewFromProvider(cloudP))
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, subID, "rg1")

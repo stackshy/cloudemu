@@ -68,9 +68,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	"azure/sshpublickeys": {
 		"Create", "Delete", "GenerateKeyPair", "Get", "List", "ListByResourceGroup", "Update",
 	},
-	"azure/subscriptions": {
-		"Get", "List", "ListLocations",
-	},
 	"azure/tenants": {
 		"List",
 	},

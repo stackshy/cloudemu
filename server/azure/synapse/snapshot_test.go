@@ -10,6 +10,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/synapse/armsynapse"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
@@ -39,7 +40,7 @@ func TestSynapseAfterRestore(t *testing.T) {
 	const password = "Sup3r-secret-pw"
 
 	ctx := context.Background()
-	src := cloudemu.NewAzure()
+	src := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	f := synapseFactory(t, src)
 
 	ws, err := f.NewWorkspacesClient().BeginCreateOrUpdate(ctx, rgName, wsName, armsynapse.Workspace{
@@ -70,7 +71,7 @@ func TestSynapseAfterRestore(t *testing.T) {
 		t.Fatal("the snapshot holds the SQL admin password")
 	}
 
-	dst := cloudemu.NewAzure()
+	dst := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	if err := snapshottest.Copy(ctx, src, dst); err != nil {
 		t.Fatal(err)
 	}

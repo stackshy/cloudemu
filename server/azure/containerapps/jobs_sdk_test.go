@@ -254,7 +254,7 @@ func TestSDKJobPatch(t *testing.T) {
 
 func TestSDKJobExecutions(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 10, 30, 0, 0, time.UTC))
-	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithClock(clock))))
+	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(subID), config.WithClock(clock))))
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, subID, rgName)
 

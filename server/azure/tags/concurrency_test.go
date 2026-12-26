@@ -16,6 +16,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -152,7 +153,7 @@ func (p inProcess) Do(r *http.Request) (*http.Response, error) {
 // block: it used to wait on the handler's own lock, and every later request at
 // a resource-group or resource scope with it.
 func TestTagsAtTagsScopeRejected(t *testing.T) {
-	srv := azureserver.New(azureserver.DriversFrom(cloudemu.NewAzure()))
+	srv := azureserver.New(azureserver.DriversFrom(cloudemu.NewAzure(config.WithAzureSubscriptions(testSub))))
 
 	opts := armClientOptions(&httptest.Server{URL: "https://arm.test"})
 	opts.Transport = inProcess{srv}

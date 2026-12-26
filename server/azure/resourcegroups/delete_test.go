@@ -13,6 +13,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/containers"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -41,7 +42,7 @@ func mustDo(t *testing.T, err error) {
 // TestConcurrentWriteDuringDelete: while a group is Deleting, a write into it
 // gets 409 ResourceGroupBeingDeleted, and a read shows the state.
 func TestConcurrentWriteDuringDelete(t *testing.T) {
-	cloud := cloudemu.NewAzure()
+	cloud := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	slow := slowMember{make(chan struct{}), make(chan struct{})}
 	registry := containers.NewRegistry(containers.Cascade)
 	registry.Register(slow)

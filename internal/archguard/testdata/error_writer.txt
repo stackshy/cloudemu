@@ -237,8 +237,8 @@ server/azure/redisenterprise/handler.go	debt	F1	WS3-07m	10
 server/azure/registrationgate.go	debt	F1	WS3-07m
 server/azure/resourcegraph/handler.go	debt	F1	WS3-07m	3
 server/azure/resourcegraph/resources.go	debt	F1	WS3-07m	3
-server/azure/resourcegroups/handler.go	debt	F1	WS3-07m	12
-server/azure/resourcegroups/move.go	debt	F1	WS3-07m	2
+server/azure/resourcegroups/handler.go	debt	F1	WS3-07m	9
+server/azure/resourcegroups/move.go	debt	F1	WS3-07m
 server/azure/rggate.go	debt	F1	WS3-07m
 server/azure/search/handler.go	debt	F1	WS3-07m	2
 server/azure/servicebus/authorization_rule.go	debt	F1	WS3-07m	3

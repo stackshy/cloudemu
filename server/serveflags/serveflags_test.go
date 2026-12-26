@@ -3,6 +3,7 @@ package serveflags
 import (
 	"flag"
 	"reflect"
+	"slices"
 	"sort"
 	"testing"
 	"time"
@@ -179,6 +180,7 @@ func TestToServerkitConfigRoundTrip(t *testing.T) {
 		"--k8s-port", "5005", "--advertise-host", "10.0.0.1",
 		"--account-id", "210987654321", "--region", "eu-west-2", "--project-id", "proj-x",
 		"--azure-subscription", "11111111-1111-1111-1111-111111111111",
+		"--azure-subscription", "22222222-2222-2222-2222-222222222222",
 		"--latency", "20ms",
 		"--tls-cert", "/c.pem", "--tls-key", "/k.pem", "--tls-host", "a", "--tls-host", "b", "--azure-cert-file", "/az.pem",
 		"--endpoints-file", "/eps.json", "--admin-token", "tok-1", "--admin-token-file", "/tok",
@@ -213,7 +215,6 @@ func TestToServerkitConfigRoundTrip(t *testing.T) {
 	assertEqual(t, "oci-port", sk.Ports["oci"], "5004")
 	assertEqual(t, "k8s-port", sk.K8sPort, "5005")
 	assertEqual(t, "advertise-host", sk.AdvertiseHost, "10.0.0.1")
-	assertEqual(t, "azure-subscription", sk.AzureSubscription, "11111111-1111-1111-1111-111111111111")
 	assertEqual(t, "latency", sk.Latency, 20*time.Millisecond)
 	assertEqual(t, "tls-cert", sk.TLSCert, "/c.pem")
 	assertEqual(t, "tls-key", sk.TLSKey, "/k.pem")
@@ -244,6 +245,10 @@ func TestToServerkitConfigRoundTrip(t *testing.T) {
 
 	if !reflect.DeepEqual([]string(sk.TLSHosts), []string{"a", "b"}) {
 		t.Fatalf("tls-hosts = %v, want [a b]", sk.TLSHosts)
+	}
+
+	if want := []string{"11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"}; !slices.Equal(sk.AzureSubscriptions, want) {
+		t.Fatalf("azure subscriptions = %v, want %v", sk.AzureSubscriptions, want)
 	}
 
 	// The identity options are seeded into BaseOptions.

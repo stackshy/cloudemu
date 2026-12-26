@@ -11,7 +11,6 @@ Azure's `armdeployments` service · portable interface `driver.Deployments` · [
 | `DeleteDeployment` | DeleteDeployment reports whether the deployment existed. |
 | `GetDeployment` |  |
 | `ListDeployments` | ListDeployments lists the deployments of one scope, newest first. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every deployment of a resource group. |
 | `WhatIf` | WhatIf predicts what a deployment would change, without changing |
 
 ## Optional capabilities

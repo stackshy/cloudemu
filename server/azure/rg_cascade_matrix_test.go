@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
@@ -30,7 +31,7 @@ type casClient struct {
 func newCasClient(t *testing.T) *casClient {
 	t.Helper()
 
-	p := cloudemu.NewAzure()
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions(casSub, mvOtherSub, "sub-a", "sub-b"))
 	ts := httptest.NewServer(azureserver.NewFromProvider(p))
 	t.Cleanup(ts.Close)
 
@@ -371,7 +372,7 @@ type dnsWithoutPurge struct{ dnsdriver.DNS }
 // TestResourceGroupDeleteSurvivesDriverWithoutPurge pins that a driver that
 // cannot purge does not fail the group delete or stop the other purgers.
 func TestResourceGroupDeleteSurvivesDriverWithoutPurge(t *testing.T) {
-	p := cloudemu.NewAzure()
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions(casSub))
 	ts := httptest.NewServer(azureserver.New(azureserver.Drivers{
 		DNS:                dnsWithoutPurge{p.DNS},
 		ContainerInstances: p.ContainerInstances,

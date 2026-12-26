@@ -20,6 +20,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureprov "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -50,7 +51,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 
-	prov := cloudemu.NewAzure()
+	prov := cloudemu.NewAzure(config.WithAzureSubscriptions(subID, "00000000-0000-0000-0000-0000000000b2"))
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(prov))
 	t.Cleanup(ts.Close)
 

@@ -21,6 +21,10 @@ const reasonDeletionBlocked = "ResourceGroupDeletionBlocked"
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteResourceGroup(ctx context.Context, sub, name string) (existed bool, err error) {
+	if serr := m.inSubscription(ctx, sub); serr != nil {
+		return false, serr
+	}
+
 	k := key(sub, name)
 	started := false
 

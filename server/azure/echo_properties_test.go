@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -21,7 +22,7 @@ import (
 func echoTestServer(t *testing.T) (*httptest.Server, *http.Client) {
 	t.Helper()
 
-	srv := azureserver.NewFromProvider(cloudemu.NewAzure())
+	srv := azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions("sub1")))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, "sub1", "rg1")
@@ -182,7 +183,7 @@ func postJSON(t *testing.T, c *http.Client, url string) map[string]any {
 // this path (their stop echoes the server), unlike VMs which return a bodiless
 // 202.
 func TestEchoSurvivesBodyReturningLifecycleAction(t *testing.T) {
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions("sub1"))
 	srv := azureserver.New(azureserver.Drivers{MySQLFlex: cloudP.MySQLFlex})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -222,7 +223,7 @@ func TestEchoSurvivesBodyReturningLifecycleAction(t *testing.T) {
 // TestEchoPartialPatchKeepsPreservedProps confirms a partial PATCH that does not
 // resend an earlier unmodeled property keeps it (union, not replace).
 func TestEchoPartialPatchKeepsPreservedProps(t *testing.T) {
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions("sub1"))
 	srv := azureserver.New(azureserver.Drivers{MySQLFlex: cloudP.MySQLFlex})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

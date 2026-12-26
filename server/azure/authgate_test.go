@@ -304,7 +304,7 @@ func armStatus(srv http.Handler, host, token string) int {
 // accepted on that address. Before this, the gate accepted only real Azure
 // audiences, so az login and azurerm got a token and then a 401 on every call.
 func TestAuthGateAcceptsEmulatorIssuedToken(t *testing.T) {
-	srv := New(Drivers{EnforceAuth: true, Tokens: realTokens()})
+	srv := New(Drivers{EnforceAuth: true, Tokens: realTokens(), Subscriptions: azureprovider.New().Subscriptions})
 	host := "127.0.0.1:16000"
 
 	token := emulatorToken(t, srv, host)
@@ -368,7 +368,7 @@ func TestAuthGateBootstrapExemptionIsMethodScoped(t *testing.T) {
 // requested scope, as Entra does, so a storage-scoped token works on a storage
 // account host and an ARM-scoped token (the emulator's own address) on ARM.
 func TestAuthGateAcceptsScopedEmulatorTokens(t *testing.T) {
-	srv := New(Drivers{EnforceAuth: true, Tokens: realTokens()})
+	srv := New(Drivers{EnforceAuth: true, Tokens: realTokens(), Subscriptions: azureprovider.New().Subscriptions})
 	host := "127.0.0.1:16000"
 
 	storageToken := emulatorToken(t, srv, host, "https://storage.azure.com/.default")
@@ -553,7 +553,7 @@ func listResourceGroups(ctx context.Context, ts *httptest.Server, sub, token str
 func TestAuthGateFollowsProviderClock(t *testing.T) {
 	ctx := context.Background()
 	fc := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	p := azureprovider.New(config.WithClock(fc), config.WithEnforceAuth())
+	p := azureprovider.New(config.WithAzureSubscriptions("sub"), config.WithClock(fc), config.WithEnforceAuth())
 
 	ts := httptest.NewTLSServer(NewFromProvider(p))
 	t.Cleanup(ts.Close)

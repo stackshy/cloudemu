@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -33,7 +34,7 @@ func TestAzureMonitorStateSurvivesRestore(t *testing.T) {
 		ai + "/ApiKeys?api-version=2015-05-01",
 	}
 
-	src := cloudemu.NewAzure()
+	src := cloudemu.NewAzure(config.WithAzureSubscriptions("00000000-0000-0000-0000-0000000000b1"))
 	srcSrv := azureserver.NewFromProvider(src)
 
 	mustWire(t, srcSrv, []wireCall{

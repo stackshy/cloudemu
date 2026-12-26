@@ -17,7 +17,7 @@ import (
 // the containers of another.
 func TestTagWhileEngineRuns(t *testing.T) {
 	rec := &enginetest.Recorder{}
-	cloud := cloudemu.NewAzure(config.WithContainerEngine(rec.Container()))
+	cloud := cloudemu.NewAzure(config.WithAzureSubscriptions(subID), config.WithContainerEngine(rec.Container()))
 
 	srv := httptest.NewServer(azureserver.New(azureserver.DriversFrom(cloud)))
 	t.Cleanup(srv.Close)

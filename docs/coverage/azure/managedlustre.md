@@ -3,7 +3,7 @@
 
 Azure's `managedlustre` service · portable interface `driver.ManagedLustre` · [Azure index](./README.md)
 
-## Operations (8)
+## Operations (7)
 
 | Operation | Description |
 | --- | --- |
@@ -14,7 +14,6 @@ Azure's `managedlustre` service · portable interface `driver.ManagedLustre` · 
 | `Get` | Get returns the resource, or a NotFound error. |
 | `ListByResourceGroup` | ListByResourceGroup returns every resource in the group, sorted by name. |
 | `ListBySubscription` | ListBySubscription returns every resource in the subscription, sorted by name. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every amlFilesystem under sub/rg, so a resource-group delete cascades into its file systems. |
 
 ## Not in scope
 

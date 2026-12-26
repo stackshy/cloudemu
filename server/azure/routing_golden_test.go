@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -27,7 +28,7 @@ const goldenSub = "/subscriptions/00000000-0000-0000-0000-000000000000"
 func goldenAssemble(t *testing.T) (*server.Server, http.Handler, []server.Handler) {
 	t.Helper()
 
-	d := DriversFrom(cloudemu.NewAzure())
+	d := DriversFrom(cloudemu.NewAzure(config.WithAzureSubscriptions(strings.TrimPrefix(goldenSub, "/subscriptions/"))))
 	d.K8sAPI = kubernetes.NewAPIServer()
 	h := New(d)
 	hs, _ := handlers(d)

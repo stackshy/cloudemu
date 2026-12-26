@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
@@ -27,7 +28,7 @@ const (
 // fresh one and lists the Activity Log there.
 func TestActivityLogAfterRestore(t *testing.T) {
 	ctx := context.Background()
-	src, dst := cloudemu.NewAzure(), cloudemu.NewAzure()
+	src, dst := cloudemu.NewAzure(config.WithAzureSubscriptions(restoredSub)), cloudemu.NewAzure(config.WithAzureSubscriptions(restoredSub))
 
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(src))
 	t.Cleanup(ts.Close)

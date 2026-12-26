@@ -58,7 +58,11 @@ func (m *Mock) SetInventory(ids func(ctx context.Context) ([]string, error)) {
 func (m *Mock) Move(ctx context.Context, sub, src, dst string, ids []string, validateOnly bool) error {
 	source := scope.Scope{Subscription: sub, ResourceGroup: src}
 
-	target, err := m.moveTarget(source, dst, len(ids))
+	if err := m.inSubscription(ctx, sub); err != nil {
+		return err
+	}
+
+	target, err := m.moveTarget(ctx, source, dst, len(ids))
 	if err != nil {
 		return err
 	}
@@ -112,7 +116,7 @@ func (m *Mock) runMoves(ctx context.Context, moves []scope.Move) error {
 
 // moveTarget returns the group dst names, which must exist and differ from src.
 // Moved resources take the group's own spelling of its subscription and name.
-func (m *Mock) moveTarget(src scope.Scope, dst string, count int) (scope.Scope, error) {
+func (m *Mock) moveTarget(ctx context.Context, src scope.Scope, dst string, count int) (scope.Scope, error) {
 	if !m.Exists(src.Subscription, src.ResourceGroup) {
 		return scope.Scope{}, notFound(src.ResourceGroup)
 	}
@@ -133,6 +137,10 @@ func (m *Mock) moveTarget(src scope.Scope, dst string, count int) (scope.Scope, 
 
 	if key(target.Subscription, target.ResourceGroup) == key(src.Subscription, src.ResourceGroup) {
 		return scope.Scope{}, invalidMove("The source and target resource groups are the same.")
+	}
+
+	if err := m.inSubscription(ctx, target.Subscription); err != nil {
+		return scope.Scope{}, err
 	}
 
 	body, ok := m.Get(target.Subscription, target.ResourceGroup)

@@ -140,6 +140,7 @@ azure/signalr
 azure/sql
 azure/sqlvirtualmachine
 azure/streamanalytics
+azure/subscriptions
 azure/synapse
 azure/tablestorage
 azure/virtualmachines

@@ -23,7 +23,7 @@ func newClockedVMServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
 	clock := config.NewFakeClock(time.Date(2022, 3, 1, 12, 0, 0, 0, time.UTC))
-	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithClock(clock))))
+	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions("sub-1"), config.WithClock(clock))))
 	t.Cleanup(ts.Close)
 
 	ensureRG(t, ts, "sub-1", "rg-1")
@@ -204,7 +204,7 @@ func TestTestNotificationStatusErrors(t *testing.T) {
 }
 
 func TestResourceGroupDeletePurgesInsightsState(t *testing.T) {
-	p := cloudemu.NewAzure()
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions("sub-1"))
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(p))
 	t.Cleanup(ts.Close)
 

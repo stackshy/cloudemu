@@ -363,6 +363,10 @@ type Drivers struct {
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
 	// the same backend. Leave nil to disable Kubernetes data-plane support.
 	K8sAPI k8sserver.API
+	// Subscriptions holds the subscriptions that exist: requests in any other
+	// answer 404 SubscriptionNotFound. Leave nil to accept every subscription id
+	// and omit the subscription and tenant endpoints. DriversFrom sets it.
+	Subscriptions subscriptions.Backend
 	// ResourceGroups stores ARM resource groups. Leave nil for a private
 	// in-memory store that is not part of any snapshot.
 	ResourceGroups resourcegroups.Backend
@@ -379,8 +383,8 @@ type Drivers struct {
 	// handler.
 	CostManagement costdriver.CostManagement
 	SubscriptionID string
-	// TenantID is the Azure AD tenant reported by the subscriptions Get/List and
-	// the global tenants list. Empty falls back to defaultTenantID.
+	// TenantID is the Azure AD tenant of tokens and deployments. Empty falls back
+	// to the tenant of the subscriptions.
 	TenantID string
 	// EnforceAuth turns on Azure claims-based bearer authentication: each
 	// incoming request must carry an "Authorization: Bearer <jwt>" whose claims
@@ -406,8 +410,8 @@ type Drivers struct {
 	Tokens iamdriver.AzureTokens
 }
 
-// defaultTenantID is reported when Drivers.TenantID is unset, so a caller
-// verifying an account always sees a well-formed tenant GUID.
+// defaultTenantID is the tenant when Drivers.TenantID is unset, the one every
+// subscription is in.
 const defaultTenantID = "11111111-1111-1111-1111-111111111111"
 
 // New returns a server that speaks the Azure ARM JSON wire protocol for every
@@ -464,7 +468,7 @@ func assemble(d Drivers) http.Handler {
 
 	srv.SetNotImplemented(writeNotImplemented)
 	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(d.Clock),
-		newRegistrationGate(wired.providers), newResourceGroupGate(rgHandler),
+		newSubscriptionGate(d.Subscriptions), newRegistrationGate(wired.providers), newResourceGroupGate(rgHandler),
 		newLockGate(locksHandler, srv.Resolve), stampSubscription,
 		newDataPlaneGate(dataPlaneScope{kinds: dataPlaneKinds(), members: dataPlaneMembers(&d)}, srv.Resolve)))
 
@@ -569,11 +573,9 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		tenantID = defaultTenantID
 	}
 
-	// The subscriptions endpoints (list / get / locations) have no driver: the
-	// emulator serves a single estate under one subscription and echoes it back.
-	hs = append(hs, subscriptions.New(d.SubscriptionID, tenantID))
-
-	hs = append(hs, tenants.New(tenantID))
+	if d.Subscriptions != nil {
+		hs = append(hs, subscriptions.New(d.Subscriptions), tenants.New(d.Subscriptions))
+	}
 
 	// Resource-provider registration (Microsoft.Resources "providers" surface):
 	// the bare /subscriptions/{sub}/providers list, a single-namespace get, and

@@ -167,7 +167,7 @@ func createNIC(t *testing.T, opts *arm.ClientOptions) {
 // when azurerm joins an endpoint ending in "/" with the issued path.
 func TestAsyncOpsRejectsUnknownAndServesIssued(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2030, 5, 6, 7, 8, 9, 0, time.UTC))
-	srv := azureserver.NewFromProvider(cloudemu.NewAzure(config.WithClock(clock)))
+	srv := azureserver.NewFromProvider(cloudemu.NewAzure(config.WithClock(clock), config.WithAzureSubscriptions(pollerSub)))
 
 	do := func(method, target, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, target, strings.NewReader(body))

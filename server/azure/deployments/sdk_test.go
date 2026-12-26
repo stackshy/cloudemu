@@ -46,7 +46,7 @@ type env struct {
 func newEnv(t *testing.T, opts ...config.Option) *env {
 	t.Helper()
 
-	provider := cloudemu.NewAzure(opts...)
+	provider := cloudemu.NewAzure(append([]config.Option{config.WithAzureSubscriptions(testSub)}, opts...)...)
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(provider)))
 	t.Cleanup(ts.Close)
 

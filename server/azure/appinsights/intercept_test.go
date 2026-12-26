@@ -22,7 +22,7 @@ func TestComponentsObserveChaos(t *testing.T) {
 	engine := chaos.New(config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
 	t.Cleanup(engine.Stop)
 
-	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithInterceptors(engine))))
+	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(subID), config.WithInterceptors(engine))))
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, subID, "rg-ai")
 

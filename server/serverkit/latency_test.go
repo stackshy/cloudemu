@@ -150,6 +150,8 @@ func newLatencyApp(t *testing.T, provider string) *latencyApp {
 		Latency:     countedLatency,
 		GCPGRPCPort: "0",
 		BaseOptions: []config.Option{config.WithClock(l.clock), config.WithInterceptors(l.calls)},
+
+		AzureSubscriptions: []string{"00000000-0000-0000-0000-000000000000"},
 	})
 
 	return l

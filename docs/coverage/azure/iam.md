@@ -61,7 +61,6 @@ AzureRoleAssignments is an optional capability: Azure RBAC role assignments,
 | `DeleteRoleAssignment` | DeleteRoleAssignment removes an assignment and returns it, or NotFound. |
 | `GetRoleAssignment` | GetRoleAssignment returns the assignment with the id, or NotFound. |
 | `ListRoleAssignments` | ListRoleAssignments returns every assignment, ordered by id. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes the assignments at or under a resource group. |
 | `PutRoleAssignment` | PutRoleAssignment creates an assignment or updates the one with the id. |
 
 ### AzureRoleDefinitions

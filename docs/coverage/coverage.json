@@ -1827,10 +1827,6 @@
         "doc": "ListDeployments lists the deployments of one scope, newest first."
       },
       {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every deployment of a resource group."
-      },
-      {
         "name": "WhatIf",
         "doc": "WhatIf predicts what a deployment would change, without changing"
       }
@@ -8293,7 +8289,45 @@
         "operations": [
           {
             "name": "CurrentUser",
-            "doc": "CurrentUser returns the caller as a user of the workspace at a host."
+            "doc": "CurrentUser returns the caller as a user of a workspace."
+          }
+        ]
+      },
+      {
+        "name": "DBFS",
+        "doc": "DBFS is the Databricks file system of a workspace. Paths are absolute, and",
+        "operations": [
+          {
+            "name": "AppendDBFSStream"
+          },
+          {
+            "name": "CloseDBFSStream"
+          },
+          {
+            "name": "DeleteDBFS"
+          },
+          {
+            "name": "GetDBFSStatus"
+          },
+          {
+            "name": "ListDBFS",
+            "doc": "ListDBFS lists what is directly in a directory, or the one file at path."
+          },
+          {
+            "name": "MakeDBFSDirs",
+            "doc": "MakeDBFSDirs creates a directory with its missing parents."
+          },
+          {
+            "name": "OpenDBFSStream",
+            "doc": "OpenDBFSStream starts an upload in blocks. The file appears when the"
+          },
+          {
+            "name": "PutDBFSFile",
+            "doc": "PutDBFSFile writes a file and creates its missing parents."
+          },
+          {
+            "name": "ReadDBFSFile",
+            "doc": "ReadDBFSFile returns up to length bytes from offset, or the rest of the"
           }
         ]
       },
@@ -8378,6 +8412,397 @@
           },
           {
             "name": "UpdateWorkspaceTags"
+          }
+        ]
+      },
+      {
+        "name": "GitCredentials",
+        "doc": "GitCredentials is the Git credentials of a workspace.",
+        "operations": [
+          {
+            "name": "CreateGitCredential"
+          },
+          {
+            "name": "DeleteGitCredential"
+          },
+          {
+            "name": "GetGitCredential"
+          },
+          {
+            "name": "ListGitCredentials"
+          },
+          {
+            "name": "UpdateGitCredential",
+            "doc": "UpdateGitCredential replaces the provider and the user name."
+          }
+        ]
+      },
+      {
+        "name": "Identities",
+        "doc": "Identities holds the users, groups and service principals of a workspace.",
+        "operations": [
+          {
+            "name": "CreatePrincipal"
+          },
+          {
+            "name": "DeletePrincipal"
+          },
+          {
+            "name": "GetPrincipal"
+          },
+          {
+            "name": "ListPrincipals"
+          },
+          {
+            "name": "PatchPrincipal",
+            "doc": "PatchPrincipal applies every change or none."
+          },
+          {
+            "name": "ReplacePrincipal",
+            "doc": "ReplacePrincipal overwrites everything but the id and the groups."
+          }
+        ]
+      },
+      {
+        "name": "Metastores",
+        "doc": "Metastores manages the Unity Catalog metastores of the account and which",
+        "operations": [
+          {
+            "name": "AssignMetastore",
+            "doc": "AssignMetastore gives the target workspace a metastore of its region, in"
+          },
+          {
+            "name": "CreateMetastore",
+            "doc": "CreateMetastore makes the metastore of a region, by default the region of"
+          },
+          {
+            "name": "CurrentMetastore",
+            "doc": "CurrentMetastore returns the assignment of the calling workspace, and"
+          },
+          {
+            "name": "DeleteMetastore",
+            "doc": "DeleteMetastore deletes a metastore and unassigns its workspaces. One that"
+          },
+          {
+            "name": "GetMetastore"
+          },
+          {
+            "name": "ListMetastores"
+          },
+          {
+            "name": "MetastoreSummary"
+          },
+          {
+            "name": "UnassignMetastore"
+          },
+          {
+            "name": "UpdateMetastore"
+          }
+        ]
+      },
+      {
+        "name": "Pipelines",
+        "doc": "Pipelines holds the Delta Live Tables pipelines of a workspace.",
+        "operations": [
+          {
+            "name": "CreatePipeline"
+          },
+          {
+            "name": "DeletePipeline"
+          },
+          {
+            "name": "EditPipeline",
+            "doc": "EditPipeline replaces the whole spec."
+          },
+          {
+            "name": "GetPipeline"
+          },
+          {
+            "name": "ListPipelines"
+          },
+          {
+            "name": "StartPipelineUpdate"
+          },
+          {
+            "name": "StopPipeline"
+          }
+        ]
+      },
+      {
+        "name": "Repos",
+        "doc": "Repos is the Git folders of a workspace.",
+        "operations": [
+          {
+            "name": "CreateRepo"
+          },
+          {
+            "name": "DeleteRepo"
+          },
+          {
+            "name": "GetRepo"
+          },
+          {
+            "name": "ListRepos",
+            "doc": "ListRepos lists the repos in path order."
+          },
+          {
+            "name": "UpdateRepo",
+            "doc": "UpdateRepo checks out a branch or a tag and returns the repo."
+          }
+        ]
+      },
+      {
+        "name": "SQLWarehouses",
+        "doc": "SQLWarehouses is the SQL warehouses of a workspace.",
+        "operations": [
+          {
+            "name": "CreateSQLWarehouse",
+            "doc": "CreateSQLWarehouse creates a warehouse that runs at once."
+          },
+          {
+            "name": "DeleteSQLWarehouse"
+          },
+          {
+            "name": "EditSQLWarehouse"
+          },
+          {
+            "name": "GetSQLWarehouse"
+          },
+          {
+            "name": "ListSQLWarehouses"
+          },
+          {
+            "name": "StartSQLWarehouse"
+          },
+          {
+            "name": "StopSQLWarehouse"
+          }
+        ]
+      },
+      {
+        "name": "Secrets",
+        "doc": "Secrets is the secret scopes of a workspace with their secrets and ACLs.",
+        "operations": [
+          {
+            "name": "CreateSecretScope"
+          },
+          {
+            "name": "DeleteSecret"
+          },
+          {
+            "name": "DeleteSecretACL"
+          },
+          {
+            "name": "DeleteSecretScope",
+            "doc": "DeleteSecretScope deletes a scope with its secrets and ACLs."
+          },
+          {
+            "name": "GetSecret"
+          },
+          {
+            "name": "GetSecretACL"
+          },
+          {
+            "name": "ListSecretACLs"
+          },
+          {
+            "name": "ListSecretScopes"
+          },
+          {
+            "name": "ListSecrets"
+          },
+          {
+            "name": "PutSecret",
+            "doc": "PutSecret creates a secret or replaces its value."
+          },
+          {
+            "name": "PutSecretACL",
+            "doc": "PutSecretACL creates the ACL of a principal or replaces its permission."
+          }
+        ]
+      },
+      {
+        "name": "ServingEndpoints",
+        "doc": "ServingEndpoints holds the model serving endpoints of a workspace, by name.",
+        "operations": [
+          {
+            "name": "CreateServingEndpoint"
+          },
+          {
+            "name": "DeleteServingEndpoint"
+          },
+          {
+            "name": "GetServingEndpoint"
+          },
+          {
+            "name": "ListServingEndpoints"
+          },
+          {
+            "name": "PatchServingTags",
+            "doc": "PatchServingTags sets and removes tags and returns the ones left."
+          },
+          {
+            "name": "UpdateServingConfig",
+            "doc": "UpdateServingConfig replaces what the endpoint serves."
+          }
+        ]
+      },
+      {
+        "name": "Tokens",
+        "doc": "Tokens is the personal access tokens of a workspace.",
+        "operations": [
+          {
+            "name": "CreateToken",
+            "doc": "CreateToken returns a new token with its value, which no later call"
+          },
+          {
+            "name": "DeleteToken"
+          },
+          {
+            "name": "ListTokens"
+          }
+        ]
+      },
+      {
+        "name": "UCStorage",
+        "doc": "UCStorage manages the storage credentials, external locations and volumes of",
+        "operations": [
+          {
+            "name": "CreateExternalLocation"
+          },
+          {
+            "name": "CreateStorageCredential"
+          },
+          {
+            "name": "CreateVolume"
+          },
+          {
+            "name": "DeleteExternalLocation"
+          },
+          {
+            "name": "DeleteStorageCredential",
+            "doc": "DeleteStorageCredential deletes a credential. One that external locations"
+          },
+          {
+            "name": "DeleteVolume"
+          },
+          {
+            "name": "GetExternalLocation"
+          },
+          {
+            "name": "GetStorageCredential"
+          },
+          {
+            "name": "GetVolume"
+          },
+          {
+            "name": "ListExternalLocations"
+          },
+          {
+            "name": "ListStorageCredentials"
+          },
+          {
+            "name": "ListVolumes",
+            "doc": "ListVolumes lists the volumes of a catalog and schema; \"\" is any."
+          },
+          {
+            "name": "UpdateExternalLocation"
+          },
+          {
+            "name": "UpdateStorageCredential"
+          },
+          {
+            "name": "UpdateVolume"
+          }
+        ]
+      },
+      {
+        "name": "UnityCatalogs",
+        "doc": "UnityCatalogs manages the catalogs, schemas and tables of the metastore that",
+        "operations": [
+          {
+            "name": "CreateCatalog",
+            "doc": "CreateCatalog also makes the catalog's schema \"default\"."
+          },
+          {
+            "name": "CreateSchema"
+          },
+          {
+            "name": "CreateTable"
+          },
+          {
+            "name": "DeleteCatalog",
+            "doc": "DeleteCatalog deletes a catalog. One that has schemas is"
+          },
+          {
+            "name": "DeleteSchema",
+            "doc": "DeleteSchema deletes a schema. One that has tables or volumes is"
+          },
+          {
+            "name": "DeleteTable"
+          },
+          {
+            "name": "GetCatalog"
+          },
+          {
+            "name": "GetSchema"
+          },
+          {
+            "name": "GetTable"
+          },
+          {
+            "name": "ListCatalogs"
+          },
+          {
+            "name": "ListSchemas",
+            "doc": "ListSchemas lists the schemas of a catalog, or all for \"\"."
+          },
+          {
+            "name": "ListTables",
+            "doc": "ListTables lists the tables of a catalog and schema; \"\" is any."
+          },
+          {
+            "name": "UpdateCatalog"
+          },
+          {
+            "name": "UpdateSchema"
+          }
+        ]
+      },
+      {
+        "name": "WorkspaceFiles",
+        "doc": "WorkspaceFiles is the tree of notebooks, files and directories of a",
+        "operations": [
+          {
+            "name": "DeleteWorkspaceObject"
+          },
+          {
+            "name": "ExportWorkspaceObject",
+            "doc": "ExportWorkspaceObject returns the content of a notebook or a file."
+          },
+          {
+            "name": "GetWorkspaceObject"
+          },
+          {
+            "name": "ImportWorkspaceObject"
+          },
+          {
+            "name": "ListWorkspaceObjects",
+            "doc": "ListWorkspaceObjects lists what is directly in a directory."
+          },
+          {
+            "name": "MakeWorkspaceDirs",
+            "doc": "MakeWorkspaceDirs creates a directory with its missing parents."
+          }
+        ]
+      },
+      {
+        "name": "WorkspaceResolver",
+        "doc": "WorkspaceResolver finds the workspace a data-plane request belongs to.",
+        "operations": [
+          {
+            "name": "ResolveWorkspace",
+            "doc": "ResolveWorkspace returns the workspace id the DataPlane methods take."
           }
         ]
       }
@@ -8761,10 +9186,6 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every dev center under sub/rg, so a resource-group delete cascades into its dev centers."
       }
     ],
     "providers": {
@@ -8794,10 +9215,6 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every Digital Twins instance under sub/rg, so a resource-group delete cascades into its instances."
       }
     ],
     "providers": {
@@ -9505,10 +9922,6 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every Elastic SAN under sub/rg, so a resource-group delete cascades into its Elastic SANs."
       }
     ],
     "providers": {
@@ -12017,10 +12430,6 @@
       {
         "name": "ListWorkspacesBySubscription",
         "doc": "ListWorkspacesBySubscription returns every workspace in the subscription, sorted by name."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every workspace and child service under sub/rg."
       }
     ],
     "providers": {
@@ -12238,10 +12647,6 @@
           {
             "name": "ListRoleAssignments",
             "doc": "ListRoleAssignments returns every assignment, ordered by id."
-          },
-          {
-            "name": "PurgeResourceGroup",
-            "doc": "PurgeResourceGroup deletes the assignments at or under a resource group."
           },
           {
             "name": "PutRoleAssignment",
@@ -12671,10 +13076,6 @@
       {
         "name": "ListKeys",
         "doc": "ListKeys returns every shared-access policy of a hub with its stable keys."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every hub and consumer group under sub/rg, so a resource-group delete cascades into its IoT Hub resources."
       }
     ],
     "providers": {
@@ -13905,6 +14306,10 @@
         "doc": "ListDatabases returns the databases of a cluster, ordered by name."
       },
       {
+        "name": "ResolveCluster",
+        "doc": "ResolveCluster finds the cluster a query host names, such as adx.eastus."
+      },
+      {
         "name": "RunControlCommand",
         "doc": "RunControlCommand runs a control command, such as .create table or"
       },
@@ -13994,6 +14399,10 @@
         "name": "Tables",
         "doc": "Tables is the query data plane.",
         "operations": [
+          {
+            "name": "ResolveCluster",
+            "doc": "ResolveCluster finds the cluster a query host names, such as adx.eastus."
+          },
           {
             "name": "RunControlCommand",
             "doc": "RunControlCommand runs a control command, such as .create table or"
@@ -14473,10 +14882,6 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every load-test resource under sub/rg, so a resource-group delete cascades into its load tests."
       }
     ],
     "providers": {
@@ -14786,10 +15191,6 @@
             "doc": "ListWorkspaces returns the workspaces in a scope."
           },
           {
-            "name": "PurgeResourceGroup",
-            "doc": "PurgeResourceGroup deletes every workspace of a resource group."
-          },
-          {
             "name": "PutWorkspaceChild",
             "doc": "PutWorkspaceChild creates or replaces a child of a workspace."
           }
@@ -14951,10 +15352,6 @@
         "doc": "ListCallbackURL returns the URL that starts a workflow through one trigger."
       },
       {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every workflow under sub/rg, so a resource-group delete cascades into its workflows."
-      },
-      {
         "name": "Update",
         "doc": "Update merge-patches an existing workflow in one atomic step."
       }
@@ -15052,10 +15449,6 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every grafana resource under sub/rg, so a resource-group delete cascades into its grafana resources."
       }
     ],
     "providers": {
@@ -15101,10 +15494,6 @@
       {
         "name": "ListFICs",
         "doc": "ListFICs returns an identity's credentials sorted by name; a missing identity is NotFound."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every identity under sub/rg, so a resource-group delete cascades into its identities."
       }
     ],
     "providers": {
@@ -15195,10 +15584,6 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every amlFilesystem under sub/rg, so a resource-group delete cascades into its file systems."
       }
     ],
     "providers": {
@@ -16011,10 +16396,6 @@
       {
         "name": "ListFirewallRules",
         "doc": "ListFirewallRules returns the rules of a cluster, sorted by name."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every cluster under sub/rg, so a resource-group delete cascades into its mongo clusters."
       }
     ],
     "providers": {
@@ -19965,7 +20346,7 @@
       },
       {
         "name": "DeleteResourceGroup",
-        "doc": "DeleteResourceGroup deletes the group record, not the resources in it, and"
+        "doc": "DeleteResourceGroup deletes the group with everything in it and reports"
       },
       {
         "name": "GetResourceGroup"
@@ -24977,16 +25358,34 @@
   },
   {
     "service": "subscriptions",
-    "interface": "provider-native",
+    "interface": "Subscriptions",
     "operations": [
       {
-        "name": "Get"
+        "name": "CreateSubscription",
+        "doc": "CreateSubscription adds an enabled subscription, or fails with"
       },
       {
-        "name": "List"
+        "name": "GetSubscription",
+        "doc": "GetSubscription returns NotFound with ReasonNotFound for a subscription"
       },
       {
-        "name": "ListLocations"
+        "name": "ListSubscriptions",
+        "doc": "ListSubscriptions lists the configured subscriptions in their order, then"
+      },
+      {
+        "name": "ListTenants"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Directory",
+        "doc": "Directory is what the server reads on every request in a subscription.",
+        "operations": [
+          {
+            "name": "State",
+            "doc": "State reports the state of the subscription s names, and false when it"
+          }
+        ]
       }
     ],
     "providers": {
