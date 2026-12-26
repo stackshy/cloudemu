@@ -149,12 +149,13 @@ func armCreateOrUpdateDatabase(
 		return
 	}
 
-	h.registerDatabase(rp.ResourceName, db)
+	key := dbNS(rp.ResourceName, db)
+	h.meta.PutDatabase(key)
 
 	// Shared (database-level) throughput, keyed by the database's dbNS: the same
 	// key the data plane's offer lookup derives, so it round-trips there too.
 	if st, ok := offerFromOptions(body.Properties.Options); ok {
-		h.setOffer(dbNS(rp.ResourceName, db), st)
+		h.setOffer(key, st)
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, armRenderDatabase(h, rp, db, spec))
@@ -197,6 +198,7 @@ func databasesInAccount(h *Handler, account string) []string {
 
 func armRenderDatabase(h *Handler, rp *azurearm.ResourcePath, db string, spec *armAPISpec) armDatabaseGetResults {
 	id := armDBResourceID(rp, db, spec)
+	key := dbNS(rp.ResourceName, db)
 
 	return armDatabaseGetResults{
 		ID:   id,
@@ -205,8 +207,8 @@ func armRenderDatabase(h *Handler, rp *azurearm.ResourcePath, db string, spec *a
 		Properties: &armDatabaseGetProps{
 			Resource: &armDatabaseGetResource{
 				ID:    db,
-				RID:   resourceRID(dbNS(rp.ResourceName, db)),
-				TS:    h.clock.Now().Unix(),
+				RID:   resourceRID(key),
+				TS:    tsOf(h.meta.DatabaseUpdatedAt(key)),
 				ETag:  azurearm.ETag(id),
 				Colls: spec.databaseColls,
 				Users: spec.databaseUsers,
@@ -312,7 +314,7 @@ func armServeThroughput(
 			return
 		}
 
-		azurearm.WriteJSON(w, http.StatusOK, renderThroughput(st, armThroughputID(rp, t, spec), resType))
+		azurearm.WriteJSON(w, http.StatusOK, renderThroughput(st, key, armThroughputID(rp, t, spec), resType))
 	case http.MethodPut:
 		armUpdateThroughput(h, w, r, rp, t, key, resType, spec)
 	default:
@@ -347,8 +349,7 @@ func armUpdateThroughput(
 		return
 	}
 
-	h.setOffer(key, st)
-	azurearm.WriteJSON(w, http.StatusOK, renderThroughput(st, armThroughputID(rp, t, spec), resType))
+	azurearm.WriteJSON(w, http.StatusOK, renderThroughput(h.setOffer(key, st), key, armThroughputID(rp, t, spec), resType))
 }
 
 func armMigrateThroughput(
@@ -373,10 +374,9 @@ func armMigrateThroughput(
 		return
 	}
 
-	migrated := migrateOffer(st, t.migrate == actionMigrateToAutoscale)
-	h.setOffer(key, migrated)
+	migrated := h.setOffer(key, migrateOffer(st, t.migrate == actionMigrateToAutoscale))
 
-	azurearm.WriteJSON(w, http.StatusOK, renderThroughput(migrated, armThroughputID(rp, t, spec), resType))
+	azurearm.WriteJSON(w, http.StatusOK, renderThroughput(migrated, key, armThroughputID(rp, t, spec), resType))
 }
 
 // armThroughputTarget resolves a throughput request to its offer key and

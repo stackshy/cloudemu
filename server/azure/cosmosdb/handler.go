@@ -112,7 +112,7 @@ func New(db dbdriver.Database) *Handler {
 		clock = cp.Clock()
 	}
 
-	meta := cosmosprov.NewMeta()
+	meta := cosmosprov.NewMeta(clock)
 	if mp, ok := db.(metaProvider); ok && mp.Meta() != nil {
 		meta = mp.Meta()
 	}
@@ -163,12 +163,22 @@ func (h *Handler) databaseExists(account, db string) bool {
 }
 
 // registerDatabase records that database (account, db) exists, returning false
-// when it already did. The data-plane create maps that to a 409; the ARM
-// control plane treats create-or-update as idempotent and ignores it. Both
+// when it already did, which the data-plane create maps to a 409. The ARM
+// control plane creates or replaces through Meta.PutDatabase instead. Both
 // planes share this one databases set, so a database created through either is
 // visible to the other.
 func (h *Handler) registerDatabase(account, db string) bool {
 	return h.meta.RegisterDatabase(dbNS(account, db))
+}
+
+// tsOf renders a stored write time as a _ts; 0, which the wire shapes omit,
+// when none is stored.
+func tsOf(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+
+	return t.Unix()
 }
 
 // cascadeDeleteDatabase removes database (account, db) and every container
@@ -513,7 +523,6 @@ func (*Handler) accountProperties(w http.ResponseWriter, r *http.Request) {
 		"_rid":                         "cloudemu",
 		"_self":                        "",
 		"_etag":                        `"cloudemu"`,
-		"_ts":                          time.Now().Unix(),
 		"_dbs":                         "//dbs/",
 		"writableLocations":            []map[string]any{{"name": "Primary", "databaseAccountEndpoint": endpoint}},
 		"readableLocations":            []map[string]any{{"name": "Primary", "databaseAccountEndpoint": endpoint}},
@@ -595,7 +604,7 @@ func (h *Handler) createDatabase(w http.ResponseWriter, r *http.Request, account
 	// ReadThroughput round-trips without a container ever having been created.
 	h.recordOffer(key, r)
 
-	writeJSON(w, http.StatusCreated, makeDatabaseResource(account, body.ID))
+	writeJSON(w, http.StatusCreated, h.makeDatabaseResource(account, body.ID))
 }
 
 func (h *Handler) writeDatabaseList(w http.ResponseWriter, account string) {
@@ -603,7 +612,7 @@ func (h *Handler) writeDatabaseList(w http.ResponseWriter, account string) {
 
 	list := databasesList{RID: "cloudemu", Databases: make([]databaseResource, 0, len(names))}
 	for _, name := range names {
-		list.Databases = append(list.Databases, makeDatabaseResource(account, name))
+		list.Databases = append(list.Databases, h.makeDatabaseResource(account, name))
 	}
 
 	list.Count = len(list.Databases)
@@ -633,7 +642,7 @@ func (h *Handler) databaseResource(w http.ResponseWriter, r *http.Request, accou
 			return
 		}
 
-		writeJSON(w, http.StatusOK, makeDatabaseResource(account, db))
+		writeJSON(w, http.StatusOK, h.makeDatabaseResource(account, db))
 	case http.MethodDelete:
 		h.deleteDatabase(w, r, account, db)
 	default:
@@ -761,7 +770,7 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, accoun
 	h.attrs.set(table, body.DefaultTTL, body.UniqueKeyPolicy, body.IndexingPolicy)
 
 	writeJSON(w, http.StatusCreated,
-		makeContainerResource(account, db, body.ID, body.PartitionKey, body.DefaultTTL, body.UniqueKeyPolicy, body.IndexingPolicy))
+		h.makeContainerResource(account, db, body.ID, body.PartitionKey, body.DefaultTTL, body.UniqueKeyPolicy, body.IndexingPolicy))
 }
 
 func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account, db string) {
@@ -795,7 +804,7 @@ func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account
 
 		attrs := h.attrs.get(t)
 		out.DocumentCollections = append(out.DocumentCollections,
-			makeContainerResource(account, db, coll, pk, attrs.defaultTTL,
+			h.makeContainerResource(account, db, coll, pk, attrs.defaultTTL,
 				uniqueKeyPolicyFromDef(attrs.uniqueKeys), attrs.indexingPolicy))
 	}
 
@@ -822,7 +831,7 @@ func (h *Handler) containerResource(w http.ResponseWriter, r *http.Request, acco
 
 		attrs := h.attrs.get(table)
 		writeJSON(w, http.StatusOK,
-			makeContainerResource(account, db, coll, pk, attrs.defaultTTL,
+			h.makeContainerResource(account, db, coll, pk, attrs.defaultTTL,
 				uniqueKeyPolicyFromDef(attrs.uniqueKeys), attrs.indexingPolicy))
 	case http.MethodDelete:
 		if err := h.db.DeleteTable(r.Context(), table); err != nil {
@@ -887,7 +896,7 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, coll st
 		return
 	}
 
-	addSystemProps(item, newDocLocation(coll, cfg))
+	h.addSystemProps(item, newDocLocation(coll, cfg))
 	w.Header().Set("ETag", etag)
 
 	// An upsert that replaced an existing document answers 200; a create (or an
@@ -1078,7 +1087,7 @@ func (h *Handler) readDocument(w http.ResponseWriter, r *http.Request, coll stri
 		return
 	}
 
-	addSystemProps(item, newDocLocation(coll, cfg))
+	h.addSystemProps(item, newDocLocation(coll, cfg))
 
 	if etag, ok := item["_etag"].(string); ok {
 		w.Header().Set("ETag", etag)
@@ -1178,7 +1187,7 @@ func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request, coll str
 	docs := make([]any, 0, len(items))
 
 	for i := range items {
-		addSystemProps(items[i], loc)
+		h.addSystemProps(items[i], loc)
 		docs = append(docs, items[i])
 	}
 
@@ -1223,7 +1232,7 @@ func (h *Handler) queryDocuments(w http.ResponseWriter, r *http.Request, coll st
 
 	loc := newDocLocation(coll, cfg)
 	for _, it := range items {
-		addSystemProps(it, loc)
+		h.addSystemProps(it, loc)
 	}
 
 	matched, ferr := cosmosFilter(items, stmt.Where)
@@ -1288,7 +1297,7 @@ func (h *Handler) documentResource(w http.ResponseWriter, r *http.Request, accou
 			return
 		}
 
-		addSystemProps(item, newDocLocation(coll, cfg))
+		h.addSystemProps(item, newDocLocation(coll, cfg))
 		w.Header().Set("ETag", etag)
 		writeJSON(w, http.StatusOK, item)
 	case http.MethodPatch:
@@ -1459,12 +1468,13 @@ func defaultPartitionKey() *partitionKeyDef {
 	return &partitionKeyDef{Paths: []string{"/id"}, Kind: "Hash"}
 }
 
-func makeDatabaseResource(account, id string) databaseResource {
+func (h *Handler) makeDatabaseResource(account, id string) databaseResource {
 	// The _rid doubles as the database's offer resource id (see createDatabase /
 	// resourceRID). Qualifying by account keeps it unique across accounts so a
 	// shared-throughput offer never collides between two accounts' same-named
 	// databases; the displayed id stays the bare database name.
-	rid := resourceRID(dbNS(account, id))
+	key := dbNS(account, id)
+	rid := resourceRID(key)
 
 	return databaseResource{
 		resource: resource{
@@ -1472,7 +1482,7 @@ func makeDatabaseResource(account, id string) databaseResource {
 			RID:   rid,
 			Self:  "dbs/" + rid + "/",
 			ETag:  `"` + rid + `"`,
-			TS:    time.Now().Unix(),
+			TS:    tsOf(h.meta.DatabaseUpdatedAt(key)),
 			Attac: "attachments/",
 		},
 		Colls: "colls/",
@@ -1480,13 +1490,14 @@ func makeDatabaseResource(account, id string) databaseResource {
 	}
 }
 
-func makeContainerResource(
+func (h *Handler) makeContainerResource(
 	account, db, id string, pk *partitionKeyDef, defaultTTL *int32, uk *uniqueKeyPolicy, indexing map[string]any,
 ) containerResource {
 	// The container's _rid doubles as its offer resource id: the SDK reads _rid
 	// off the container, then queries /offers by it. Qualifying by account and
 	// database keeps the offer key unique across both (see recordOffer / qualify).
-	rid := resourceRID(qualify(account, db, id))
+	table := qualify(account, db, id)
+	rid := resourceRID(table)
 
 	if pk == nil {
 		pk = defaultPartitionKey()
@@ -1498,7 +1509,7 @@ func makeContainerResource(
 			RID:   rid,
 			Self:  "dbs/" + resourceRID(dbNS(account, db)) + "/colls/" + rid + "/",
 			ETag:  `"` + rid + `"`,
-			TS:    time.Now().Unix(),
+			TS:    tsOf(h.meta.ContainerUpdatedAt(table)),
 			Attac: "attachments/",
 		},
 		Docs:            "docs/",
@@ -1528,8 +1539,9 @@ func uniqueKeyPolicyFromDef(keys []uniqueKeyDef) *uniqueKeyPolicy {
 // addSystemProps sets a document's system properties for a response: the
 // rid-based _rid and _self are always derived from where the document lives
 // (a client-sent value is ignored, as in real Cosmos); _etag and _ts come from
-// the last write.
-func addSystemProps(item map[string]any, loc docLocation) {
+// the last write. A document written through the Go library has no _ts, so it
+// answers with its container's.
+func (h *Handler) addSystemProps(item map[string]any, loc docLocation) {
 	if item == nil {
 		return
 	}
@@ -1544,7 +1556,7 @@ func addSystemProps(item map[string]any, loc docLocation) {
 	}
 
 	if _, ok := item["_ts"]; !ok {
-		item["_ts"] = time.Now().Unix()
+		item["_ts"] = tsOf(h.meta.ContainerUpdatedAt(loc.table))
 	}
 
 	if _, ok := item["_attachments"]; !ok {

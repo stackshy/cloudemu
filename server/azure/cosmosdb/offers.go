@@ -44,9 +44,10 @@ func (h *Handler) recordOffer(key string, r *http.Request) {
 // setOffer stores the provisioned throughput for the resource named by key (a
 // container's qualified table name, or a database's dbNS). This is how the ARM
 // control plane's throughput write becomes visible to the data plane and vice
-// versa: both planes share the one offer store.
-func (h *Handler) setOffer(key string, st offerState) {
-	h.meta.SetOffer(key, st.toOffer())
+// versa: both planes share the one offer store. It returns the offer as stored,
+// with its write time.
+func (h *Handler) setOffer(key string, st offerState) offerState {
+	return fromOffer(h.meta.SetOffer(key, st.toOffer()))
 }
 
 // getOffer returns the provisioned throughput for the resource named by key, or
@@ -54,7 +55,11 @@ func (h *Handler) setOffer(key string, st offerState) {
 func (h *Handler) getOffer(key string) (offerState, bool) {
 	o, ok := h.meta.Offer(key)
 
-	return offerState{manualThroughput: o.Throughput, autoscaleMax: o.AutoscaleMax, autoscale: o.Autoscale, updatedAt: o.UpdatedAt}, ok
+	return fromOffer(o), ok
+}
+
+func fromOffer(o cosmosprov.Offer) offerState {
+	return offerState{manualThroughput: o.Throughput, autoscaleMax: o.AutoscaleMax, autoscale: o.Autoscale, updatedAt: o.UpdatedAt}
 }
 
 // offerKeyByRID resolves an offer's resource id back to the resource key.
@@ -183,9 +188,7 @@ func (h *Handler) replaceOffer(w http.ResponseWriter, r *http.Request, rid strin
 		return
 	}
 
-	st := offerFromBody(item)
-
-	h.meta.SetOffer(key, st.toOffer())
+	st := h.setOffer(key, offerFromBody(item))
 
 	writeJSON(w, http.StatusOK, offerDocument(rid, st))
 }
@@ -223,17 +226,12 @@ func offerDocument(rid string, st offerState) map[string]any {
 
 	self := "offers/" + rid
 
-	var ts int64
-	if !st.updatedAt.IsZero() {
-		ts = st.updatedAt.Unix()
-	}
-
 	return map[string]any{
 		"id":              rid,
 		"_rid":            rid,
 		"_self":           self,
 		"_etag":           `"` + rid + `"`,
-		sysTS:             ts,
+		sysTS:             tsOf(st.updatedAt),
 		"resource":        "colls/" + rid + "/",
 		"offerResourceId": rid,
 		"offerType":       "Invalid",

@@ -372,7 +372,7 @@ func (a *ARMHandler) renderContainer(
 				UniqueKeyPolicy: uniqueKeyPolicyFromDef(attrs.uniqueKeys),
 				IndexingPolicy:  attrs.indexingPolicy,
 				RID:             resourceRID(table),
-				TS:              a.h.clock.Now().Unix(),
+				TS:              tsOf(a.h.meta.ContainerUpdatedAt(table)),
 				ETag:            azurearm.ETag(id),
 			},
 		},
@@ -433,9 +433,15 @@ func offerFromThroughput(manual *int32, auto *armAutoscaleSettings) (offerState,
 	return offerState{}, false
 }
 
-// renderThroughput builds the ThroughputSettings response for an offer.
-func renderThroughput(st offerState, id, resType string) armThroughputGetResults {
-	res := &armThroughputGetResource{MinimumThroughput: "400"}
+// renderThroughput builds the ThroughputSettings response for the offer of the
+// resource named by key.
+func renderThroughput(st offerState, key, id, resType string) armThroughputGetResults {
+	res := &armThroughputGetResource{
+		MinimumThroughput: "400",
+		RID:               resourceRID(key),
+		TS:                tsOf(st.updatedAt),
+		ETag:              azurearm.ETag(id),
+	}
 
 	if st.autoscale {
 		res.AutoscaleSettings = &armAutoscaleSettingsResource{MaxThroughput: int32Ptr(st.autoscaleMax)}

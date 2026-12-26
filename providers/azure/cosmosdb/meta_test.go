@@ -3,39 +3,53 @@ package cosmosdb
 import (
 	"context"
 	"encoding/json"
+	"strconv"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 func TestScriptLifecycle(t *testing.T) {
-	s := NewMeta()
+	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	clock := config.NewFakeClock(start)
+	s := NewMeta(clock)
 	sp := &Script{ID: "sp1", Body: "function () {}"}
 
-	got, created, err := s.PutScript("acc/db/c", ScriptStoredProcedure, sp, ScriptCreate, 10)
+	got, created, err := s.PutScript("acc/db/c", ScriptStoredProcedure, sp, ScriptCreate)
 	require.NoError(t, err)
 	assert.True(t, created)
 	assert.Equal(t, int64(1), got.Version)
+	assert.Equal(t, start.Unix(), got.TS)
 
-	_, _, err = s.PutScript("acc/db/c", ScriptStoredProcedure, sp, ScriptCreate, 11)
+	clock.Advance(time.Minute)
+
+	_, _, err = s.PutScript("acc/db/c", ScriptStoredProcedure, sp, ScriptCreate)
 	assert.True(t, cerrors.IsAlreadyExists(err))
 
-	got, created, err = s.PutScript("acc/db/c", ScriptStoredProcedure, sp, ScriptReplace, 12)
+	got, err = s.GetScript("acc/db/c", ScriptStoredProcedure, "sp1")
+	require.NoError(t, err)
+	assert.Equal(t, start.Unix(), got.TS, "a rejected create does not move the write time")
+
+	got, created, err = s.PutScript("acc/db/c", ScriptStoredProcedure, sp, ScriptReplace)
 	require.NoError(t, err)
 	assert.False(t, created)
 	assert.Equal(t, int64(2), got.Version)
-	assert.Equal(t, int64(12), got.TS)
+	assert.Equal(t, clock.Now().Unix(), got.TS)
 
-	_, _, err = s.PutScript("acc/db/c", ScriptUDF, &Script{ID: "u1", Body: "x"}, ScriptReplace, 1)
+	_, _, err = s.PutScript("acc/db/c", ScriptUDF, &Script{ID: "u1", Body: "x"}, ScriptReplace)
 	assert.True(t, cerrors.IsNotFound(err))
 
 	// Same id, different family: separate resources.
-	_, _, err = s.PutScript("acc/db/c", ScriptUDF, &Script{ID: "sp1", Body: "x"}, ScriptUpsert, 1)
+	_, _, err = s.PutScript("acc/db/c", ScriptUDF, &Script{ID: "sp1", Body: "x"}, ScriptUpsert)
 	require.NoError(t, err)
 	assert.Len(t, s.ListScripts("acc/db/c", ScriptStoredProcedure), 1)
 	assert.Len(t, s.ListScripts("acc/db/c", ScriptUDF), 1)
@@ -62,7 +76,7 @@ func TestScriptValidation(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := NewMeta().PutScript("db/c", tc.kind, &tc.sc, ScriptCreate, 1)
+			_, _, err := newTestMock().Meta().PutScript("db/c", tc.kind, &tc.sc, ScriptCreate)
 			assert.True(t, cerrors.IsInvalidArgument(err), "got %v", err)
 		})
 	}
@@ -87,7 +101,7 @@ func TestMetaSnapshotRoundTrip(t *testing.T) {
 	_, _, err := meta.PutRoleDefinition("acc1", testAccountID, customRole())
 	require.NoError(t, err)
 	_, _, err = meta.PutScript("acc1/db1/c1", ScriptTrigger,
-		&Script{ID: "t1", Body: "x", TriggerType: "Pre", TriggerOperation: "Create"}, ScriptCreate, 5)
+		&Script{ID: "t1", Body: "x", TriggerType: "Pre", TriggerOperation: "Create"}, ScriptCreate)
 	require.NoError(t, err)
 
 	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
@@ -123,7 +137,7 @@ func TestMetaSnapshotRoundTrip(t *testing.T) {
 }
 
 func TestMetaPurgeAccount(t *testing.T) {
-	s := NewMeta()
+	s := newTestMock().Meta()
 	s.RegisterDatabase("acc1/db1")
 	s.RegisterDatabase("acc10/db1")
 	s.SetOffer("acc1/db1", Offer{Throughput: 400})
@@ -142,16 +156,149 @@ func TestMetaPurgeAccount(t *testing.T) {
 func TestOfferUpdatedAtUsesClock(t *testing.T) {
 	m := newTestMock()
 
-	m.Meta().SetOffer("acc1/db1/c1", Offer{Throughput: 400})
+	stored := m.Meta().SetOffer("acc1/db1/c1", Offer{Throughput: 400})
 
 	offer, ok := m.Meta().Offer("acc1/db1/c1")
 	require.True(t, ok)
 	assert.Equal(t, m.opts.Clock.Now().UTC(), offer.UpdatedAt)
+	assert.Equal(t, offer, stored)
 
-	// A Meta built without a clock leaves the time as given.
-	bare := NewMeta()
+	// A Meta built without a clock keeps no write time.
+	bare := NewMeta(nil)
 	bare.SetOffer("k", Offer{Throughput: 400})
 
 	offer, _ = bare.Offer("k")
 	assert.True(t, offer.UpdatedAt.IsZero())
+}
+
+// TestResourceWriteTimes checks when the write time of a database and a
+// container moves: on a create and a replace, not on a rejected create, an
+// offer write or an item write.
+func TestResourceWriteTimes(t *testing.T) {
+	ctx := context.Background()
+	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	clock := config.NewFakeClock(start)
+	m := New(config.NewOptions(config.WithClock(clock)))
+	meta := m.Meta()
+
+	require.True(t, meta.RegisterDatabase("acc1/db1"))
+	require.NoError(t, m.CreateTable(ctx, driver.TableConfig{Name: "acc1/db1/c1", PartitionKey: "id"}))
+
+	tick := func() time.Time {
+		clock.Advance(time.Hour)
+		return clock.Now()
+	}
+
+	tick()
+	assert.False(t, meta.RegisterDatabase("acc1/db1"))
+	assert.True(t, cerrors.IsAlreadyExists(m.CreateTable(ctx, driver.TableConfig{Name: "acc1/db1/c1"})))
+	meta.SetOffer("acc1/db1", Offer{Throughput: 400})
+	meta.SetOffer("acc1/db1/c1", Offer{Throughput: 400})
+	require.NoError(t, m.PutItem(ctx, "acc1/db1/c1", map[string]any{"id": "d1"}))
+	assert.Equal(t, start, meta.DatabaseUpdatedAt("acc1/db1"))
+	assert.Equal(t, start, meta.ContainerUpdatedAt("acc1/db1/c1"))
+
+	replaced := tick()
+	meta.PutDatabase("acc1/db1")
+	assert.Equal(t, replaced, meta.DatabaseUpdatedAt("acc1/db1"))
+	assert.Equal(t, start, meta.ContainerUpdatedAt("acc1/db1/c1"))
+
+	replaced = tick()
+	meta.SetContainerSettings("acc1/db1/c1", ContainerSettings{})
+	assert.Equal(t, replaced, meta.ContainerUpdatedAt("acc1/db1/c1"))
+
+	replaced = tick()
+	meta.SetMongoSettings("acc1/db1/c1", MongoCollectionSettings{})
+	assert.Equal(t, replaced, meta.ContainerUpdatedAt("acc1/db1/c1"))
+
+	tick()
+	require.NoError(t, m.DeleteTable(ctx, "acc1/db1/c1"))
+	assert.True(t, meta.ContainerUpdatedAt("acc1/db1/c1").IsZero())
+}
+
+// TestResourceWriteTimesSurviveRestore restores into a provider whose clock is
+// later: every write time is the saved one.
+func TestResourceWriteTimesSurviveRestore(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+	written := src.opts.Clock.Now().UTC()
+
+	src.Meta().RegisterDatabase("acc1/db1")
+	src.Meta().SetOffer("acc1/db1", Offer{Throughput: 400})
+	require.NoError(t, src.CreateTable(ctx, driver.TableConfig{Name: "acc1/db1/c1"}))
+	_, _, err := src.Meta().PutScript("acc1/db1/c1", ScriptUDF, &Script{ID: "u1", Body: "x"}, ScriptCreate)
+	require.NoError(t, err)
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	require.NoError(t, err)
+
+	dst := New(config.NewOptions(config.WithClock(config.NewFakeClock(written.Add(time.Hour)))))
+	require.NoError(t, dst.Restore(ctx, data))
+
+	meta := dst.Meta()
+	assert.Equal(t, written, meta.DatabaseUpdatedAt("acc1/db1"))
+	assert.Equal(t, written, meta.ContainerUpdatedAt("acc1/db1/c1"))
+
+	offer, ok := meta.Offer("acc1/db1")
+	require.True(t, ok)
+	assert.Equal(t, written, offer.UpdatedAt)
+
+	sc, err := meta.GetScript("acc1/db1/c1", ScriptUDF, "u1")
+	require.NoError(t, err)
+	assert.Equal(t, written.Unix(), sc.TS)
+}
+
+// TestPurgeAccountForgetsWriteTimes checks that an account purge, whether it
+// goes through the store or the provider, leaves no container time behind.
+func TestPurgeAccountForgetsWriteTimes(t *testing.T) {
+	ctx := context.Background()
+
+	for name, purge := range map[string]func(m *Mock){
+		"provider": func(m *Mock) { m.PurgeAccount("acc1") },
+		"store and provider": func(m *Mock) {
+			m.Meta().PurgeAccount("acc1")
+			m.PurgeAccount("acc1")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestMock()
+			for _, table := range []string{"acc1", "acc1/db1/c1", "acc10/db1/c1"} {
+				require.NoError(t, m.CreateTable(ctx, driver.TableConfig{Name: table}))
+			}
+
+			purge(m)
+
+			assert.True(t, m.Meta().ContainerUpdatedAt("acc1").IsZero())
+			assert.True(t, m.Meta().ContainerUpdatedAt("acc1/db1/c1").IsZero())
+			assert.False(t, m.Meta().ContainerUpdatedAt("acc10/db1/c1").IsZero())
+		})
+	}
+}
+
+// TestResourceWriteTimesConcurrent runs the writes and reads of the stored
+// times together; it means something under -race.
+func TestResourceWriteTimesConcurrent(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	var wg sync.WaitGroup
+
+	for i := range 8 {
+		wg.Go(func() {
+			db := "acc1/db" + strconv.Itoa(i)
+			table := db + "/c1"
+
+			m.Meta().PutDatabase(db)
+			assert.NoError(t, m.CreateTable(ctx, driver.TableConfig{Name: table}))
+			m.Meta().SetContainerSettings(table, ContainerSettings{})
+
+			_, err := snapshottest.Take(ctx, m, snapshot.Options{})
+			assert.NoError(t, err)
+			assert.False(t, m.Meta().ContainerUpdatedAt(table).IsZero())
+			assert.False(t, m.Meta().DatabaseUpdatedAt(db).IsZero())
+			assert.NoError(t, m.DeleteTable(ctx, table))
+		})
+	}
+
+	wg.Wait()
 }

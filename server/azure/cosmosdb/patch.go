@@ -83,7 +83,7 @@ func (h *Handler) patchDocumentRequest(
 		return
 	}
 
-	addSystemProps(item, newDocLocation(coll, cfg))
+	h.addSystemProps(item, newDocLocation(coll, cfg))
 	w.Header().Set("ETag", etag)
 	writeJSON(w, http.StatusOK, item)
 }

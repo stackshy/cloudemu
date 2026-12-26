@@ -267,7 +267,7 @@ func (m *MongoARMHandler) renderCollection(
 				Indexes:              attrs.indexes,
 				AnalyticalStorageTTL: attrs.analyticalStorageTTL,
 				RID:                  resourceRID(table),
-				TS:                   m.h.clock.Now().Unix(),
+				TS:                   tsOf(m.h.meta.ContainerUpdatedAt(table)),
 				ETag:                 azurearm.ETag(id),
 			},
 		},

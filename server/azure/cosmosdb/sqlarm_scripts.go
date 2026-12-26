@@ -134,7 +134,7 @@ func (a *ARMHandler) putScript(w http.ResponseWriter, r *http.Request, rp *azure
 
 	sc, _, err := a.h.meta.PutScript(qualify(rp.ResourceName, t.db, t.container), fam.kind, &cosmosprov.Script{
 		ID: res.ID, Body: res.Body, TriggerType: res.TriggerType, TriggerOperation: res.TriggerOperation,
-	}, cosmosprov.ScriptUpsert, a.h.clock.Now().Unix())
+	}, cosmosprov.ScriptUpsert)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

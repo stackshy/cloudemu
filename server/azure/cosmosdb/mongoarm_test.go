@@ -24,6 +24,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // mongoEnv bundles the Mongo + account ARM clients and the live server.
@@ -36,8 +37,15 @@ type mongoEnv struct {
 func newMongoEnv(t *testing.T) mongoEnv {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{CosmosDB: cloudP.CosmosDB})
+	return newMongoEnvWith(t, cloudemu.NewAzure().CosmosDB)
+}
+
+// newMongoEnvWith is newMongoEnv over a given Cosmos backend, so a test can
+// serve a restored provider.
+func newMongoEnvWith(t *testing.T, cosmos dbdriver.Database) mongoEnv {
+	t.Helper()
+
+	srv := azureserver.New(azureserver.Drivers{CosmosDB: cosmos})
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)

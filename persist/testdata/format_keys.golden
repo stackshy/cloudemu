@@ -3758,8 +3758,13 @@ formatVersion: 6
 /providers/azure/services/cosmosdb/accountAttrs/rtcosmosaccount/Subscription string
 /providers/azure/services/cosmosdb/accountAttrs/rtcosmosaccount/Tags null
 /providers/azure/services/cosmosdb/meta object
+/providers/azure/services/cosmosdb/meta/containerTimes object
+/providers/azure/services/cosmosdb/meta/containerTimes/* string
+/providers/azure/services/cosmosdb/meta/containerTimes/rtcosmosaccount string
 /providers/azure/services/cosmosdb/meta/containers object
 /providers/azure/services/cosmosdb/meta/containers/* object
+/providers/azure/services/cosmosdb/meta/databaseTimes object
+/providers/azure/services/cosmosdb/meta/databaseTimes/* string
 /providers/azure/services/cosmosdb/meta/databases array
 /providers/azure/services/cosmosdb/meta/databases/[] string
 /providers/azure/services/cosmosdb/tables object

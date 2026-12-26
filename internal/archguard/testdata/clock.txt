@@ -38,11 +38,7 @@ server/aws/sts/operations.go:Handler.synthCredentials	debt	G1	WS2-39
 server/aws/sts/sessions.go:NewSessionStore	debt	G1	WS2-39
 server/azure/acr/auth.go:mintFakeRefreshToken	debt	G1	WS3-33
 server/azure/blobstorage/sas.go:enforceSAS	debt	G1	WS3-33
-server/azure/cosmosdb/handler.go:Handler.accountProperties	debt	G1	WS2-37
 server/azure/cosmosdb/handler.go:New	debt	G1	WS2-37
-server/azure/cosmosdb/handler.go:addSystemProps	debt	G1	WS2-37
-server/azure/cosmosdb/handler.go:makeContainerResource	debt	G1	WS2-37
-server/azure/cosmosdb/handler.go:makeDatabaseResource	debt	G1	WS2-37
 server/azure/databricks/secrets/secrets.go:Handler.putSecret	debt	G1	WS2-30..36
 server/azure/databricks/token/token.go:Handler.create	debt	G1	WS2-30..36
 server/azure/databricks/ucstorage/external_locations.go:Handler.createExternalLocation	debt	G1	WS2-30..36

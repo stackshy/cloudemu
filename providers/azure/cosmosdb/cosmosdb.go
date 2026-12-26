@@ -202,10 +202,7 @@ func (m *Mock) emitMetric(container string, metrics map[string]float64) {
 
 // New creates a new Cosmos DB mock.
 func New(opts *config.Options) *Mock {
-	meta := NewMeta()
-	meta.clock = opts.Clock
-
-	return &Mock{tables: make(map[string]*tableData), opts: opts, meta: meta}
+	return &Mock{tables: make(map[string]*tableData), opts: opts, meta: NewMeta(opts.Clock)}
 }
 
 func itemKey(cfg driver.TableConfig, item map[string]any) string {
@@ -227,6 +224,7 @@ func (m *Mock) CreateTable(_ context.Context, cfg driver.TableConfig) error {
 	}
 
 	m.tables[cfg.Name] = &tableData{config: cfg, items: memstore.New[map[string]any]()}
+	m.meta.touchContainer(cfg.Name)
 
 	return nil
 }
@@ -241,6 +239,7 @@ func (m *Mock) DeleteTable(_ context.Context, name string) error {
 	}
 
 	delete(m.tables, name)
+	m.meta.forgetContainerTime(name)
 
 	return nil
 }
@@ -266,11 +265,13 @@ func (m *Mock) PurgeAccount(account string) {
 
 	delete(m.tables, account)
 	delete(m.accountAttrs, account)
+	m.meta.forgetContainerTime(account)
 
 	prefix := account + "/"
 	for name := range m.tables {
 		if strings.HasPrefix(name, prefix) {
 			delete(m.tables, name)
+			m.meta.forgetContainerTime(name)
 		}
 	}
 }

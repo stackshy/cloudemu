@@ -103,7 +103,7 @@ type metaProvider interface {
 // data-plane handler, to which account DELETE is delegated so an account is torn
 // down fully (tables, attributes and data-plane bookkeeping), not shallowly.
 func New(db dbdriver.Database, purger AccountPurger) *Handler {
-	h := &Handler{db: db, purger: purger, meta: cosmosprov.NewMeta()}
+	h := &Handler{db: db, purger: purger, meta: cosmosprov.NewMeta(nil)}
 	if a, ok := db.(attrBackend); ok {
 		h.attrs = a
 	}

@@ -128,7 +128,7 @@ func (h *Handler) writeScriptRequest(
 
 	sc, created, err := h.meta.PutScript(table, fam.kind, &cosmosprov.Script{
 		ID: body.ID, Body: body.Body, TriggerType: body.TriggerType, TriggerOperation: body.TriggerOperation,
-	}, mode, h.clock.Now().Unix())
+	}, mode)
 	if err != nil {
 		writeErr(w, err)
 		return

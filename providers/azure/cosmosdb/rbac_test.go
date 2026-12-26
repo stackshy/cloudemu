@@ -25,7 +25,7 @@ func customRole() *RoleDefinition {
 }
 
 func TestRoleDefinitionLifecycle(t *testing.T) {
-	s := NewMeta()
+	s := newTestMock().Meta()
 
 	got, created, err := s.PutRoleDefinition("acc1", testAccountID, customRole())
 	require.NoError(t, err)
@@ -69,12 +69,12 @@ func TestRoleDefinitionValidation(t *testing.T) {
 			d := customRole()
 			tc.mutate(d)
 
-			_, _, err := NewMeta().PutRoleDefinition("acc1", testAccountID, d)
+			_, _, err := newTestMock().Meta().PutRoleDefinition("acc1", testAccountID, d)
 			assert.True(t, cerrors.IsInvalidArgument(err), "got %v", err)
 		})
 	}
 
-	err := NewMeta().DeleteRoleDefinition("acc1", testAccountID, builtInDataReaderID)
+	err := newTestMock().Meta().DeleteRoleDefinition("acc1", testAccountID, builtInDataReaderID)
 	assert.True(t, cerrors.IsInvalidArgument(err))
 }
 
@@ -82,12 +82,12 @@ func TestRoleDefinitionRelativeScope(t *testing.T) {
 	d := customRole()
 	d.AssignableScopes = []string{"/"}
 
-	_, _, err := NewMeta().PutRoleDefinition("acc1", testAccountID, d)
+	_, _, err := newTestMock().Meta().PutRoleDefinition("acc1", testAccountID, d)
 	require.NoError(t, err)
 }
 
 func TestRoleAssignmentLifecycle(t *testing.T) {
-	s := NewMeta()
+	s := newTestMock().Meta()
 	_, _, err := s.PutRoleDefinition("acc1", testAccountID, customRole())
 	require.NoError(t, err)
 
@@ -120,7 +120,7 @@ func TestRoleAssignmentLifecycle(t *testing.T) {
 }
 
 func TestRoleAssignmentValidation(t *testing.T) {
-	s := NewMeta()
+	s := newTestMock().Meta()
 	_, _, err := s.PutRoleDefinition("acc1", testAccountID, customRole())
 	require.NoError(t, err)
 

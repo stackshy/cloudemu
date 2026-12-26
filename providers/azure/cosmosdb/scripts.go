@@ -65,9 +65,9 @@ func validTrigger(sc *Script) error {
 	return nil
 }
 
-// PutScript writes a script of container table. now is the write time.
+// PutScript writes a script of container table, stamped with the write time.
 // It reports whether the script was created.
-func (s *Meta) PutScript(table string, kind ScriptKind, sc *Script, mode ScriptWrite, now int64) (Script, bool, error) {
+func (s *Meta) PutScript(table string, kind ScriptKind, sc *Script, mode ScriptWrite) (Script, bool, error) {
 	if sc.ID == "" {
 		return Script{}, false, missingProperty("id")
 	}
@@ -103,7 +103,7 @@ func (s *Meta) PutScript(table string, kind ScriptKind, sc *Script, mode ScriptW
 
 	stored := *sc
 	stored.Version = prev.Version + 1
-	stored.TS = now
+	stored.TS = s.now().Unix()
 	set[key] = stored
 
 	return stored, !existed, nil
