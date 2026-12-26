@@ -4,7 +4,7 @@ CloudEmu can make services fail or slow down for a set period of time. This lets
 
 ## How it works
 
-The chaos engine is an interceptor. Pass it to a provider with `config.WithInterceptors`, then apply scenarios at runtime. Each scenario affects every driver call it matches, whether the call comes from the Go API or from an SDK behind the wire server.
+The chaos engine is an interceptor. Pass it to a provider with `config.WithInterceptors`, then apply scenarios at runtime. Each scenario affects every driver call it matches, whether the call comes from the Go API or from an SDK behind the wire server. The chain it runs in is described in [Architecture](architecture.md#interceptors).
 
 There are two ways to use it:
 
@@ -137,7 +137,7 @@ engine.Apply(chaos.Only(
 ))
 ```
 
-Every driver call that can return an error is covered. Calls one service makes on another inside the provider are not: an outage of `kms` fails KMS calls, not an S3 write that encrypts with a KMS key.
+Every driver call that can return an error is covered. Calls one service makes on another inside the provider are not: an outage of `kms` fails KMS calls, not an S3 write that encrypts with a KMS key. There is no option to change that yet (`def-chaos-propagate` in the [deferrals](architecture.md#deferrals)).
 
 ## Inspecting what happened
 

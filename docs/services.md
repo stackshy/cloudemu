@@ -504,7 +504,7 @@ Not emulated: `/volumeBackupPolicies`, `/computeCapacityReservations`,
 `/dedicatedVmHosts` and `/instanceConsoleConnections`, which the compute driver
 has no shape for; the handler claims them so a caller gets a `501` naming the
 gap. Autoscaling policies live in OCI's separate Autoscaling API (`/20181001`),
-which this handler does not claim — the driver stores them so the portable API
+which this handler does not claim — the driver stores them so the Go API
 round-trips them. There is no key pair collection: an SSH public key is the
 `ssh_authorized_keys` instance metadata entry.
 
@@ -3027,9 +3027,8 @@ cover every family above: models (+versions/evaluations), endpoints (+predict), 
 custom/batch-prediction/hyperparameter-tuning jobs, training & pipeline jobs, tuning jobs,
 cached contents, Feature Store (featurestores/entityTypes/features + online read/write),
 Feature Registry & online stores, Vector Search (indexes + index endpoints), ML metadata,
-tensorboards, schedules, notebook runtimes, and `generateContent`/`countTokens`. A portable
-Layer-1 wrapper (`vertexai/vertexai.go`), chaos injection (service `vertexai`), and cost
-rates integrate Vertex with the cross-cutting layers like every other service.
+tensorboards, schedules, notebook runtimes, and `generateContent`/`countTokens`. The
+interceptors (service `vertexai`) and cost rates cover Vertex like every other service.
 **Total: 128 operations** (Go API/driver).
 
 ### Azure: Azure AI
@@ -3062,9 +3061,8 @@ Azure Monitor via `SetMonitoring`.
 | AML registries | cross-workspace registries CRUD + list |
 | AML scoring | online-endpoint `/score` data plane |
 
-Full Go API/driver, in-memory provider, SDK-compat ARM + data-plane HTTP server, a portable
-Layer-1 wrapper (`ai/ai.go`), chaos injection (service `azureai`), and cost rates
-integrate Azure AI with the cross-cutting layers like every other service.
+Full Go API/driver, in-memory provider, SDK-compat ARM + data-plane HTTP server. The
+interceptors (service `azureai`) and cost rates cover Azure AI like every other service.
 **Total: 92 operations** (Go API/driver): 31 CognitiveServices + 46 MachineLearningServices
 + 15 data plane, all exposed over the SDK-compat HTTP server.
 
@@ -3093,9 +3091,8 @@ push to Azure Monitor via `SetMonitoring`.
 | Aliases | create-or-update, get, list, delete |
 | Service statistics | counts + storage usage |
 
-Full Go API/driver, in-memory provider, SDK-compat ARM + data-plane HTTP server, a portable
-Layer-1 wrapper (`search/search.go`), chaos injection (service `azuresearch`), and
-cost rates integrate Azure AI Search with the cross-cutting layers like every other service.
+Full Go API/driver, in-memory provider, SDK-compat ARM + data-plane HTTP server. The
+interceptors (service `azuresearch`) and cost rates cover Azure AI Search like every other service.
 **Total: 53 operations** (Go API/driver): 19 control plane + 34 data plane.
 
 ---
