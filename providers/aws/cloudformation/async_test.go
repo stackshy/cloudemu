@@ -68,14 +68,14 @@ func TestSettleUsesTickContext(t *testing.T) {
 	}
 }
 
-// stuckProv holds the next Delete of a resource halfway, like a database the
+// heldProv holds the next Delete of a resource halfway, like a database the
 // engine takes long to stop.
-type stuckProv struct {
+type heldProv struct {
 	slowProv
 	entered, release chan struct{}
 }
 
-func (p stuckProv) Delete(ctx context.Context, physicalID string, props map[string]any) error {
+func (p heldProv) Delete(ctx context.Context, physicalID string, props map[string]any) error {
 	close(p.entered)
 	<-p.release
 
@@ -100,7 +100,7 @@ func within(what string, fn func() error) error {
 // was before the phase, so a restore runs the phase again and finishes it.
 func TestSnapshotDuringSettle(t *testing.T) {
 	ctx := context.Background()
-	p := stuckProv{slowProv: newSlowProv(), entered: make(chan struct{}), release: make(chan struct{})}
+	p := heldProv{slowProv: newSlowProv(), entered: make(chan struct{}), release: make(chan struct{})}
 	m, fc := newSlowAsyncMock(p.slowProv)
 	m.SetRegistry(cfn.Registry{"Test::Slow": p})
 

@@ -20,11 +20,11 @@ func TestEngineCallDoesNotHoldServiceLock(t *testing.T) {
 
 		return err
 	}
-	remove := func(m *Mock) error { 
+	remove := func(m *Mock) error {
 		_, err := m.DeleteCluster(ctx, "c1", "")
 
 		return err
-	 }
+	}
 
 	for _, tc := range []struct {
 		name, call string
@@ -66,11 +66,11 @@ func TestDeleteDespiteEngineFailure(t *testing.T) {
 	gap := &servetest.Gap{Issues: []string{"B3"}, Symptom: "the delete failed with its engine"}
 
 	servetest.Expect(t, gap, "delete despite an engine failure", func() error {
-		return rec.DeleteDespiteFailure(t, func() error { 
+		return rec.DeleteDespiteFailure(t, func() error {
 			_, err := m.DeleteCluster(ctx, "c1", "")
 
 			return err
-		 }, func() bool {
+		}, func() bool {
 			_, err := m.DescribeClusters(ctx, []string{"c1"})
 
 			return err == nil

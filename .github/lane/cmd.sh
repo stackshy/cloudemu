@@ -1,1 +1,1 @@
-go test -count=1 -v -run TestEngineCallDoesNotHoldServiceLock\|TestSnapshotDuringSettle\|TestDeleteDespite\|TestCreateRollsBack ./providers/aws/rds ./providers/aws/memorydb ./providers/azure/cosmospostgresql ./providers/aws/cloudformation
+go test -count=1 -v -run TestSnapshotDuringSettle\|TestDeleteDespite ./providers/aws/cloudformation ./providers/aws/redshift ./providers/gcp/memorystore ./providers/gcp/cloudsql ./providers/gcp/alloydb ./providers/azure/postgresflex ./providers/azure/mysqlflex
