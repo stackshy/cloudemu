@@ -185,6 +185,7 @@ gcp/managedkafka
 gcp/memorystore
 gcp/metastore
 gcp/networkconnectivity
+gcp/operations
 gcp/privateca
 gcp/pubsub
 gcp/resourceiam

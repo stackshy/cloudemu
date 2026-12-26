@@ -178,25 +178,32 @@ func WriteParentNotFound(w http.ResponseWriter, err error) {
 // WriteCErr maps a CloudEmu canonical error to the matching ARM HTTP status
 // and code. Used by handlers so error mapping is consistent across services.
 func WriteCErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		WriteError(w, http.StatusNotFound, "ResourceNotFound", msg)
-	case cerrors.IsAlreadyExists(err):
-		WriteError(w, http.StatusConflict, "Conflict", msg)
-	case cerrors.IsInvalidArgument(err):
-		WriteError(w, http.StatusBadRequest, "InvalidParameter", msg)
-	case cerrors.IsFailedPrecondition(err):
-		WriteError(w, http.StatusConflict, "PreconditionFailed", msg)
-	case cerrors.IsPermissionDenied(err):
+	status, code := statusFor(cerrors.GetCode(err))
+	if cerrors.IsPermissionDenied(err) {
 		// The reason is the documented ARM code, such as LinkedAuthorizationFailed.
-		WriteError(w, http.StatusForbidden, cmp.Or(cerrors.ReasonOf(err), "AuthorizationFailed"), msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		// e.g. a subnet with no free private IP: ARM answers 400, not 500.
-		WriteError(w, http.StatusBadRequest, "InvalidParameter", msg)
+		code = cmp.Or(cerrors.ReasonOf(err), code)
+	}
+
+	WriteError(w, status, code, cerrors.Message(err))
+}
+
+// statusFor maps a canonical error code to the ARM HTTP status and code.
+func statusFor(c cerrors.Code) (status int, code string) {
+	switch c { //nolint:exhaustive // every other code is an internal error
+	case cerrors.NotFound:
+		return http.StatusNotFound, "ResourceNotFound"
+	case cerrors.AlreadyExists:
+		return http.StatusConflict, "Conflict"
+	case cerrors.InvalidArgument, cerrors.ResourceExhausted:
+		// ResourceExhausted is e.g. a subnet with no free private IP: ARM
+		// answers 400, not 500.
+		return http.StatusBadRequest, "InvalidParameter"
+	case cerrors.FailedPrecondition:
+		return http.StatusConflict, "PreconditionFailed"
+	case cerrors.PermissionDenied:
+		return http.StatusForbidden, "AuthorizationFailed"
 	default:
-		WriteError(w, http.StatusInternalServerError, "InternalError", msg)
+		return http.StatusInternalServerError, "InternalError"
 	}
 }
 
