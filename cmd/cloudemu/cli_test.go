@@ -176,11 +176,27 @@ func TestCLIRestart(t *testing.T) {
 				{"gcloud", "pubsub", "topics", "create", "cli-pull-topic"},
 				{"gcloud", "pubsub", "subscriptions", "create", "cli-pull-sub", "--topic=cli-pull-topic"},
 				{"gcloud", "pubsub", "topics", "publish", "cli-pull-topic", "--message=before"},
-				cliPubSubPull(),
+				cliPubSubPull("cli-pull-sub"),
 				{"gcloud", "pubsub", "topics", "publish", "cli-pull-topic", "--message=kept"},
 			},
-			after: [][]string{cliPubSubPull()},
+			after: [][]string{cliPubSubPull("cli-pull-sub")},
 			want:  `^kept\s*$`,
+		},
+		{
+			// The seek brings back the message acknowledged after the snapshot.
+			name: "gcloud-pubsub-seek", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{
+				{"gcloud", "pubsub", "topics", "create", "cli-seek-topic"},
+				{"gcloud", "pubsub", "subscriptions", "create", "cli-seek-sub", "--topic=cli-seek-topic"},
+				{"gcloud", "pubsub", "topics", "publish", "cli-seek-topic", "--message=replayed"},
+				{"gcloud", "pubsub", "snapshots", "create", "cli-seek-snapshot", "--subscription=cli-seek-sub"},
+				cliPubSubPull("cli-seek-sub"),
+			},
+			after: [][]string{
+				{"gcloud", "pubsub", "subscriptions", "seek", "cli-seek-sub", "--snapshot=cli-seek-snapshot"},
+				cliPubSubPull("cli-seek-sub"),
+			},
+			want: `^replayed\s*$`,
 		},
 		{
 			name: "aws-re2-default-view", leg: servetest.LegAWS, tools: []string{"aws"},
@@ -314,9 +330,9 @@ const cliKustoCluster = "/subscriptions/" + azureSub + "/resourceGroups/cli-kust
 
 // cliPubSubPull pulls and acknowledges every message of the row's subscription
 // and prints their bodies.
-func cliPubSubPull() []string {
+func cliPubSubPull(sub string) []string {
 	return []string{
-		"gcloud", "pubsub", "subscriptions", "pull", "cli-pull-sub", "--auto-ack", "--limit=10",
+		"gcloud", "pubsub", "subscriptions", "pull", sub, "--auto-ack", "--limit=10",
 		"--format=value(message.data.decode(base64))",
 	}
 }
