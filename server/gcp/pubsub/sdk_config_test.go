@@ -157,8 +157,6 @@ func TestSDKPubSubDetach(t *testing.T) {
 	}
 }
 
-// TestSDKPubSubCreateSubEmptyTopic guards that a subscription create without a
-// topic is rejected with 400 INVALID_ARGUMENT.
 // TestSDKPubSubDetachedNotListedOnTopic guards that topics.subscriptions.list
 // names only attached subscriptions; subscriptions.list still has them all.
 func TestSDKPubSubDetachedNotListedOnTopic(t *testing.T) {
@@ -185,6 +183,8 @@ func TestSDKPubSubDetachedNotListedOnTopic(t *testing.T) {
 	}
 }
 
+// TestSDKPubSubCreateSubEmptyTopic guards that a subscription create without a
+// topic is rejected with 400 INVALID_ARGUMENT.
 func TestSDKPubSubCreateSubEmptyTopic(t *testing.T) {
 	svc := newSDKService(t)
 	ctx := context.Background()
