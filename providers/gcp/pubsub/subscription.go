@@ -11,7 +11,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/pubsublimits"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -128,7 +127,7 @@ func (m *Mock) newSettings(
 		return nil, "", nil, invalidArg("topic must be specified")
 	}
 
-	if err := pubsublimits.CheckID("subscription", name); err != nil {
+	if err := checkID("subscription", name); err != nil {
 		return nil, "", nil, err
 	}
 

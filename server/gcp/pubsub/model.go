@@ -20,6 +20,11 @@ type Backend interface {
 	mqdriver.PubSubSnapshots
 
 	Clock() config.Clock
+	// SetDeliverer sets what delivers the messages the provider adds itself.
+	SetDeliverer(d interface {
+		DropDeliveries()
+		DeliverAdded(ctx context.Context, project, topic string, added *mqdriver.PubSubTopicLog)
+	})
 }
 
 // Handler serves Pub/Sub v1 REST requests. The provider holds the topics, their
@@ -56,10 +61,7 @@ type Handler struct {
 }
 
 // New returns a Pub/Sub handler backed by ps. defaultProject owns calls that
-// name no project.
-//
-// When ps is the provider Pub/Sub mock, the handler attaches to it to deliver
-// the messages the provider adds.
+// name no project. The handler also delivers the messages ps adds itself.
 func New(ps Backend, defaultProject string) *Handler {
 	h := &Handler{
 		ps:             ps,
@@ -67,9 +69,7 @@ func New(ps Backend, defaultProject string) *Handler {
 		pushDeliverer:  newHTTPPushDeliverer(),
 	}
 
-	if a, ok := ps.(wireAttacher); ok {
-		a.AttachWireState(h)
-	}
+	ps.SetDeliverer(h)
 
 	return h
 }

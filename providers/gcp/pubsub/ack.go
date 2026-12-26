@@ -369,7 +369,7 @@ func (m *Mock) expireLeases(ctx context.Context, now time.Time) bool {
 	return swept
 }
 
-// forward publishes dead letters. The attached handler delivers them to the
+// forward publishes dead letters. The deliverer sends them to the
 // push subscriptions and triggers of their topics. The caller holds no lock.
 func (m *Mock) forward(ctx context.Context, dead []deadLetter) {
 	if len(dead) == 0 {
@@ -377,15 +377,15 @@ func (m *Mock) forward(ctx context.Context, dead []deadLetter) {
 	}
 
 	m.mu.RLock()
-	wire := m.wire
+	to := m.deliverer
 	m.mu.RUnlock()
 
 	for i := range dead {
 		d := &dead[i]
 		added := m.AppendMessages(d.project, d.topic, []driver.PubSubMessage{d.msg})
 
-		if wire != nil {
-			wire.DeliverAdded(ctx, d.project, d.topic, &added)
+		if to != nil {
+			to.DeliverAdded(ctx, d.project, d.topic, &added)
 		}
 	}
 }

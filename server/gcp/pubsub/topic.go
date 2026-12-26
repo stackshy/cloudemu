@@ -2,6 +2,7 @@ package pubsub
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -124,15 +125,17 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name 
 		return
 	}
 
-	if msg := validatePublish(req.Messages); msg != "" {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, msg)
-		return
-	}
-
 	msgs := make([]mqdriver.PubSubMessage, 0, len(req.Messages))
+
 	for i := range req.Messages {
+		data, err := base64.StdEncoding.DecodeString(req.Messages[i].Data)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, reasonInvalidArgument, "The data field of a message must be valid base64.")
+			return
+		}
+
 		msgs = append(msgs, mqdriver.PubSubMessage{
-			Data:        decodeData(req.Messages[i].Data),
+			Data:        string(data),
 			Attributes:  req.Messages[i].Attributes,
 			OrderingKey: req.Messages[i].OrderingKey,
 			Depth:       headerDepth(r),

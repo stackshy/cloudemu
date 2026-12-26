@@ -8,7 +8,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/pubsublimits"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -99,11 +98,11 @@ func (m *Mock) withSnapshot(ctx context.Context, name string, fn func(*snapshotS
 
 // CreateSnapshot keeps what a subscription has acknowledged so far.
 func (m *Mock) CreateSnapshot(ctx context.Context, name, subscription string, labels map[string]string) (*driver.PubSubSnapshot, error) {
-	if err := pubsublimits.CheckID("snapshot", name); err != nil {
+	if err := checkID("snapshot", name); err != nil {
 		return nil, err
 	}
 
-	if err := pubsublimits.CheckLabels(labels); err != nil {
+	if err := checkLabels(labels); err != nil {
 		return nil, err
 	}
 

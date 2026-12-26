@@ -3,9 +3,13 @@ package pubsub_test
 import (
 	"context"
 	"encoding/base64"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/api/option"
 	pubsubv1 "google.golang.org/api/pubsub/v1"
@@ -234,4 +238,82 @@ func TestPubSubSeekAfterRestore(t *testing.T) {
 	}
 
 	wantData(t, svc, subRes, "replayed")
+}
+
+// TestPubSubDeadLetterAfterRestore restores a provider while a message has one
+// delivery attempt left. The next failure moves it to the dead letter topic,
+// whose push subscription gets it, and the filter still applies.
+func TestPubSubDeadLetterAfterRestore(t *testing.T) {
+	const (
+		topicRes = "projects/demo/topics/orders"
+		deadRes  = "projects/demo/topics/dead"
+		subRes   = "projects/demo/subscriptions/worker"
+	)
+
+	ctx := context.Background()
+	src := cloudemu.NewGCP()
+	svc := sdkServiceFor(t, src)
+
+	pushed := make(chan []byte, 10)
+	sink := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		pushed <- b
+	}))
+	t.Cleanup(sink.Close)
+
+	mustTopic(t, svc, topicRes)
+	mustTopic(t, svc, deadRes)
+	mustSub(t, svc, subRes, &pubsubv1.Subscription{
+		Topic: topicRes, Filter: `attributes.kind = "order"`,
+		DeadLetterPolicy: &pubsubv1.DeadLetterPolicy{DeadLetterTopic: deadRes, MaxDeliveryAttempts: 5},
+	})
+	mustSub(t, svc, "projects/demo/subscriptions/undertaker", &pubsubv1.Subscription{
+		Topic: deadRes, PushConfig: &pubsubv1.PushConfig{PushEndpoint: sink.URL},
+	})
+
+	poison := text("poison")
+	poison.Attributes = map[string]string{"kind": "order"}
+	publish(t, svc, topicRes, text("refund"), poison)
+
+	fail := func(attempt int64) {
+		t.Helper()
+
+		got := pull(t, svc, subRes, 10).ReceivedMessages
+		if len(got) != 1 || got[0].DeliveryAttempt != attempt || got[0].Message.Data != poison.Data {
+			t.Fatalf("attempt %d pulled %+v, want the order only", attempt, got)
+		}
+
+		nack(t, svc, subRes, got[0].AckId)
+	}
+
+	for attempt := int64(1); attempt < 5; attempt++ {
+		fail(attempt)
+	}
+
+	seg, err := snapshottest.Take(ctx, src.PubSub, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	dst := cloudemu.NewGCP()
+	svc = sdkServiceFor(t, dst)
+
+	if err = dst.PubSub.Restore(ctx, seg); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	fail(5)
+
+	select {
+	case b := <-pushed:
+		if !strings.Contains(string(b), poison.Data) || !strings.Contains(string(b), `"CloudPubSubDeadLetterSourceDeliveryCount":"5"`) {
+			t.Errorf("pushed %s, want the dead letter", b)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the dead letter was not pushed")
+	}
+
+	if left := pull(t, svc, subRes, 10).ReceivedMessages; len(left) != 0 {
+		t.Errorf("source still has %d messages", len(left))
+	}
 }

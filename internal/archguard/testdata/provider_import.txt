@@ -69,7 +69,6 @@ server/gcp/loadbalancer/forwardingrules_fields.go:import providers/gcp/loadbalan
 server/gcp/loadbalancer/handler.go:import providers/gcp/loadbalancer	debt	H1	WS4-02c
 server/gcp/loadbalancer/operations.go:import providers/gcp/loadbalancer	debt	H1	WS4-02c
 server/gcp/loadbalancer/resources.go:import providers/gcp/loadbalancer	debt	H1	WS4-02c
-server/gcp/pubsub/wirestate.go:import providers/gcp/pubsub	debt	H1	WS4-02c
 server/oci/compute/bootvolume.go:import providers/oci/compute	debt	H1	WS4-02c
 server/oci/compute/convert.go:import providers/oci/compute	debt	H1	WS4-02c
 server/oci/compute/handler.go:import providers/oci/compute	debt	H1	WS4-02c

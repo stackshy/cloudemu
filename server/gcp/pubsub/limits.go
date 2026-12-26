@@ -1,40 +1,27 @@
 package pubsub
 
 import (
-	"strings"
-
-	"github.com/stackshy/cloudemu/v2/internal/pubsublimits"
+	"encoding/json"
+	"net/http"
 )
 
-// Message limits from https://cloud.google.com/pubsub/quotas.
 const (
-	maxAttributes      = 100
-	maxAttrKeyBytes    = 256
-	maxAttrValueBytes  = 1024
-	maxOrderingKeySize = 1024
+	maxBodyBytes = 5 << 20
+	// maxPublishBodyBytes leaves room for a 10 MB payload in base64.
+	maxPublishBodyBytes = 16 << 20
 )
 
-// checkMessageLimits enforces the per-message attribute and ordering key limits
-// and returns the INVALID_ARGUMENT message, or "" when the message is fine.
-func checkMessageLimits(m *pubsubMessage) string {
-	if len(m.Attributes) > maxAttributes {
-		return "A message can have at most 100 attributes."
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeJSONLimit(w, r, v, maxBodyBytes)
+}
+
+func decodeJSONLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid JSON: "+err.Error())
+		return false
 	}
 
-	for k, v := range m.Attributes {
-		switch {
-		case k == "" || len(k) > maxAttrKeyBytes:
-			return "Attribute keys must be between 1 and 256 bytes."
-		case strings.HasPrefix(k, pubsublimits.ReservedPrefix):
-			return "Attribute keys must not start with 'goog': " + k
-		case len(v) > maxAttrValueBytes:
-			return "Attribute values must be at most 1024 bytes."
-		}
-	}
-
-	if len(m.OrderingKey) > maxOrderingKeySize {
-		return "The ordering key must be at most 1024 bytes."
-	}
-
-	return ""
+	return true
 }
