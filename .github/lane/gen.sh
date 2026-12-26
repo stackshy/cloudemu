@@ -1,11 +1,13 @@
-git worktree add -q /tmp/b e1bead4e9
-cp internal/archguard/testdata/provider_import.txt /tmp/b/internal/archguard/testdata/provider_import.txt
-cd /tmp/b
-go test -count=1 -run '^TestGuardServerImportsNoProvider$' ./internal/archguard || echo RED-AS-EXPECTED
-cd "$GITHUB_WORKSPACE"
+set -e
 go generate ./...
-git add -A -- docs providers server services internal
-git diff --cached --stat HEAD | tail -30
-echo PATCHBEGIN
-git diff --cached --binary HEAD | gzip -9 | base64 -w 160
-echo PATCHEND
+go run ./internal/compatgen
+git status --short
+git diff --exit-code
+test -z "$(gofmt -l providers/oci providers/openshift server/oci server/openshift server/kubernetes server/serverkit services persist)"
+python3 - <<'P'
+p='server/serverkit/serverkit.go'; s=open(p).read()
+a='if k8s != nil {\n\t\t\td.K8sAPI = k8s\n\t\t}'
+assert a in s; open(p,'w').write(s.replace(a,'d.K8sAPI = k8s'))
+P
+if go test -count=1 -run '^TestOCIWithoutKubernetes$' ./server/serverkit; then echo "NOT RED"; exit 1; else echo RED-AS-EXPECTED; fi
+git checkout server/serverkit/serverkit.go

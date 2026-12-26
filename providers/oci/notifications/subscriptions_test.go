@@ -174,7 +174,7 @@ func TestOracleFunctionsSubscriptionStartsActive(t *testing.T) {
 		Protocol: notifications.ProtocolFunctions, Endpoint: "ocid1.fnfunc.oc1..x",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, notifications.StateActive, sub.LifecycleState)
+	assert.Equal(t, driver.OCIStateActive, sub.LifecycleState)
 	assert.Empty(t, sub.ConfirmationToken)
 
 	_, err = m.PublishMessage(ctx, topicID, driver.OCIMessageSpec{Body: "hello"})

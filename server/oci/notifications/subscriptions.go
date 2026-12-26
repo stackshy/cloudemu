@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 
-	notifprovider "github.com/stackshy/cloudemu/v2/providers/oci/notifications"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -368,7 +367,7 @@ func subscriptionBase(sub *notifdriver.OCISubscription) subscriptionFields {
 		out.FreeformTags = map[string]string{}
 	}
 
-	if sub.LifecycleState == notifprovider.StatePending {
+	if sub.LifecycleState == notifdriver.OCIStatePending {
 		out.ConfirmationToken = sub.ConfirmationToken
 	}
 

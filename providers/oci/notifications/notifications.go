@@ -6,7 +6,6 @@ package notifications
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -27,13 +26,6 @@ import (
 var _ driver.Notification = (*Mock)(nil)
 
 const timeFormat = time.RFC3339
-
-// Lifecycle states ONS reports.
-const (
-	StateActive  = "ACTIVE"
-	StatePending = "PENDING"
-	StateDeleted = "DELETED"
-)
 
 // Subscription statuses as driver.SubscriptionInfo spells them.
 const (
@@ -148,7 +140,7 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 		Name:           cfg.Name,
 		Description:    cfg.DisplayName,
 		ShortTopicID:   shortTopicID(id),
-		LifecycleState: StateActive,
+		LifecycleState: driver.OCIStateActive,
 		TimeCreated:    m.now(),
 		Etag:           idgen.GenerateID("etag-"),
 		Scope:          place,

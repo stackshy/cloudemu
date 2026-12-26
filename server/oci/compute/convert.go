@@ -6,6 +6,9 @@ import (
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
+// sourceTypeImage is the sourceDetails.sourceType of a launch from an image.
+const sourceTypeImage = "image"
+
 // internalTagPrefix marks the tags CloudEmu keeps on a resource to carry OCI
 // attributes the portable projections have no field for. They are stripped
 // from freeformTags on the wire.
@@ -221,7 +224,7 @@ func toSourceDetailsWire(s computedriver.OCISourceDetails) *sourceDetailsWire {
 	}
 
 	switch s.SourceType {
-	case "image":
+	case sourceTypeImage:
 		out.ImageID = s.ID
 	case sourceBootVolume:
 		out.BootVolumeID = s.ID

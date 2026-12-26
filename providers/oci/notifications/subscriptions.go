@@ -98,7 +98,7 @@ func (m *Mock) CreateSubscription(_ context.Context, spec driver.OCISubscription
 		Protocol:       protocol,
 		Endpoint:       spec.Endpoint,
 		Metadata:       spec.Metadata,
-		LifecycleState: StatePending,
+		LifecycleState: driver.OCIStatePending,
 		CreatedTime:    m.opts.Clock.Now().UTC().UnixMilli(),
 		Etag:           idgen.GenerateID("etag-"),
 		FreeformTags:   maps.Clone(spec.FreeformTags),
@@ -107,7 +107,7 @@ func (m *Mock) CreateSubscription(_ context.Context, spec driver.OCISubscription
 	// ONS does not ask a function subscription to confirm, so it starts ACTIVE
 	// with no token; every other protocol waits on one.
 	if protocol == ProtocolFunctions {
-		sub.LifecycleState = StateActive
+		sub.LifecycleState = driver.OCIStateActive
 	} else {
 		sub.ConfirmationToken = idgen.GenerateID("token-")
 	}
@@ -265,7 +265,7 @@ func (m *Mock) ConfirmSubscription(_ context.Context, id, token, protocol string
 		return nil, err
 	}
 
-	sub.LifecycleState = StateActive
+	sub.LifecycleState = driver.OCIStateActive
 	sub.Etag = idgen.GenerateID("etag-")
 
 	m.subs.Set(id, sub)
@@ -322,9 +322,9 @@ func (m *Mock) ResendSubscriptionConfirmation(_ context.Context, id string) (*dr
 		return nil, cerrors.Newf(cerrors.NotFound, "subscription %q not found", id)
 	}
 
-	if sub.LifecycleState != StatePending {
+	if sub.LifecycleState != driver.OCIStatePending {
 		return nil, cerrors.Newf(cerrors.FailedPrecondition,
-			"subscription %q is %s, not %s", id, sub.LifecycleState, StatePending)
+			"subscription %q is %s, not %s", id, sub.LifecycleState, driver.OCIStatePending)
 	}
 
 	sub.ConfirmationToken = idgen.GenerateID("token-")
@@ -505,7 +505,7 @@ func normalizeProtocol(protocol string) (string, error) {
 // subscriptionInfo projects an ONS subscription onto the portable shape.
 func subscriptionInfo(sub *driver.OCISubscription) *driver.SubscriptionInfo {
 	status := StatusPending
-	if sub.LifecycleState == StateActive {
+	if sub.LifecycleState == driver.OCIStateActive {
 		status = StatusConfirmed
 	}
 

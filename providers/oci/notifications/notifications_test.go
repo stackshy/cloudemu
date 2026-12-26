@@ -110,7 +110,7 @@ func TestTopicDetails(t *testing.T) {
 
 	details, ok := m.TopicDetails(topicID)
 	require.True(t, ok)
-	assert.Equal(t, notifications.StateActive, details.LifecycleState)
+	assert.Equal(t, driver.OCIStateActive, details.LifecycleState)
 	assert.NotEmpty(t, details.TimeCreated)
 	assert.NotEmpty(t, details.Etag)
 	assert.Len(t, details.ShortTopicID, 8)
@@ -306,7 +306,7 @@ func TestCreateSubscription(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.expect, sub.Protocol)
-			assert.Equal(t, notifications.StatePending, sub.LifecycleState)
+			assert.Equal(t, driver.OCIStatePending, sub.LifecycleState)
 			assert.NotEmpty(t, sub.ConfirmationToken)
 			assert.Equal(t, compartment, sub.CompartmentID)
 		})
@@ -336,7 +336,7 @@ func TestConfirmationFlow(t *testing.T) {
 		TopicID: topicID, Protocol: "EMAIL", Endpoint: "ops@example.com",
 	})
 	require.NoError(t, err)
-	require.Equal(t, notifications.StatePending, sub.LifecycleState)
+	require.Equal(t, driver.OCIStatePending, sub.LifecycleState)
 
 	_, err = m.PublishMessage(t.Context(), topicID, driver.OCIMessageSpec{Body: "before confirmation"})
 	require.NoError(t, err)
@@ -354,7 +354,7 @@ func TestConfirmationFlow(t *testing.T) {
 
 	confirmed, err := m.GetSubscription(t.Context(), sub.ID)
 	require.NoError(t, err)
-	assert.Equal(t, notifications.StateActive, confirmed.LifecycleState)
+	assert.Equal(t, driver.OCIStateActive, confirmed.LifecycleState)
 
 	subs, err = m.ListSubscriptions(t.Context(), topicID)
 	require.NoError(t, err)

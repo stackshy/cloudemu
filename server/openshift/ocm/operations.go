@@ -165,8 +165,8 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, id strin
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) getCredentials(w http.ResponseWriter, _ *http.Request, id string) {
-	kubeconfig, err := h.be.Kubeconfig(id)
+func (h *Handler) getCredentials(w http.ResponseWriter, r *http.Request, id string) {
+	kubeconfig, err := h.be.Kubeconfig(r.Context(), id)
 	if err != nil {
 		writeCErr(w, err)
 

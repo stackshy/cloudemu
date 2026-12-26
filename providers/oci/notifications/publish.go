@@ -100,7 +100,7 @@ func (m *Mock) deliver(
 	}
 
 	for _, sub := range m.subs.SortedValues() {
-		if sub.TopicID != topicID || sub.LifecycleState != StateActive {
+		if sub.TopicID != topicID || sub.LifecycleState != driver.OCIStateActive {
 			continue
 		}
 

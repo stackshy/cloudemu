@@ -55,6 +55,16 @@ func (a *API) GetCluster(ctx context.Context, id string) (*driver.Cluster, error
 		func(ctx context.Context) (*driver.Cluster, error) { return a.Mock.GetCluster(ctx, id) })
 }
 
+func (a *API) Kubeconfig(ctx context.Context, id string) ([]byte, error) {
+	if a.chain == nil {
+		return a.Mock.Kubeconfig(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "ocm", Native: a.native, Operation: "Kubeconfig", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) ([]byte, error) { return a.Mock.Kubeconfig(ctx, id) })
+}
+
 func (a *API) ListClusters(ctx context.Context) []driver.Cluster {
 	if a.chain == nil {
 		return a.Mock.ListClusters(ctx)

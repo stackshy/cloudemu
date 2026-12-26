@@ -160,7 +160,7 @@ func (h *Handler) getObject(w http.ResponseWriter, r *http.Request, bucket, obje
 // HTTP and OCI's GetObject and HeadObject define it.
 func readPreconditionsHold(w http.ResponseWriter, r *http.Request, etag string) bool {
 	if ifMatch := r.Header.Get("If-Match"); ifMatch != "" && ifMatch != "*" && ifMatch != etag {
-		ocirest.WriteError(w, r, http.StatusPreconditionFailed, driver.OCICodeIfMatchFailed,
+		ocirest.WriteError(w, r, http.StatusPreconditionFailed, driver.OCIReasonIfMatchFailed,
 			"the if-match ETag "+strconv.Quote(ifMatch)+" does not match the current ETag")
 
 		return false

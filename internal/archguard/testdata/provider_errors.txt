@@ -27,7 +27,6 @@ providers/gcp/gcs/iamconfig.go:papError	debt	F3	WS3-10
 providers/gcp/gcs/object_retention.go:forbiddenRetention	debt	F3	WS3-10
 providers/gcp/gcs/softdelete.go:softDeleteError	debt	F3	WS3-10
 providers/gcp/gcs/validation.go:Mock.VerifyCustomerKeyGCS	debt	F3	WS3-10
-providers/oci/objectstorage/errors.go:ServiceError	debt	F3	WS3-10
 services/acm/driver/errors.go:APIError	debt	F3	WS3-11
 services/aoss/driver/errors.go:APIError	debt	F3	WS3-11
 services/appflow/driver/errors.go:APIError	debt	F3	WS3-11

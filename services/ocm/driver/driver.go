@@ -8,12 +8,14 @@ import (
 )
 
 // OCM is the cluster management surface.
+//
+//cloudemu:primary
 type OCM interface {
 	CreateCluster(ctx context.Context, input ClusterInput) (*Cluster, error)
 	GetCluster(ctx context.Context, id string) (*Cluster, error)
 	ListClusters(ctx context.Context) []Cluster
 	DeleteCluster(ctx context.Context, id string) error
-	Kubeconfig(id string) ([]byte, error)
+	Kubeconfig(ctx context.Context, id string) ([]byte, error)
 	MintToken() AccessToken
 }
 

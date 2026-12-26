@@ -79,7 +79,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	details, ok := dst.TopicDetails(topic.ID)
 	require.True(t, ok)
-	assert.Equal(t, StateActive, details.LifecycleState)
+	assert.Equal(t, driver.OCIStateActive, details.LifecycleState)
 	assert.NotEmpty(t, details.ShortTopicID)
 	assert.NotEmpty(t, details.Etag)
 
@@ -92,7 +92,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	got, err := dst.GetSubscription(ctx, active.ID)
 	require.NoError(t, err)
 	assert.Equal(t, topic.ID, got.TopicID)
-	assert.Equal(t, StateActive, got.LifecycleState)
+	assert.Equal(t, driver.OCIStateActive, got.LifecycleState)
 
 	// The delivery history came back with it.
 	delivered := dst.Deliveries(active.ID)
@@ -103,7 +103,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	stillPending, err := dst.GetSubscription(ctx, pending.ID)
 	require.NoError(t, err)
 	assert.Equal(t, other.ID, stillPending.TopicID)
-	assert.Equal(t, StatePending, stillPending.LifecycleState)
+	assert.Equal(t, driver.OCIStatePending, stillPending.LifecycleState)
 	assert.Empty(t, dst.Deliveries(pending.ID))
 }
 
@@ -124,7 +124,7 @@ func TestSnapshotKeepsAPendingSubscriptionConfirmable(t *testing.T) {
 		Protocol: ProtocolEmail, Endpoint: "ops@example.com",
 	})
 	require.NoError(t, err)
-	require.Equal(t, StatePending, pending.LifecycleState)
+	require.Equal(t, driver.OCIStatePending, pending.LifecycleState)
 
 	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
@@ -134,7 +134,7 @@ func TestSnapshotKeepsAPendingSubscriptionConfirmable(t *testing.T) {
 
 	got, err := dst.GetSubscription(ctx, pending.ID)
 	require.NoError(t, err)
-	assert.Equal(t, StatePending, got.LifecycleState)
+	assert.Equal(t, driver.OCIStatePending, got.LifecycleState)
 	assert.Equal(t, pending.ConfirmationToken, got.ConfirmationToken)
 
 	// Publishing before the confirmation still delivers to nobody.

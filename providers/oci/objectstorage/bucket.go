@@ -168,7 +168,7 @@ func (m *Mock) CreateBucketWith(ctx context.Context, spec driver.OCIBucketSpec) 
 	defer m.mu.Unlock()
 
 	if m.buckets.Has(spec.Name) {
-		return nil, serviceErrorf(driver.OCICodeBucketAlreadyExists, cerrors.AlreadyExists, "bucket %q already exists", spec.Name)
+		return nil, cerrors.NewReasonf(cerrors.AlreadyExists, driver.OCIReasonBucketAlreadyExists, "bucket %q already exists", spec.Name)
 	}
 
 	bkt := &bucketData{
@@ -335,7 +335,7 @@ func (m *Mock) checkUpdateLocked(bkt *bucketData, upd *driver.OCIBucketUpdate) e
 	}
 
 	if renamed(bkt.Name, upd) && m.buckets.Has(*upd.Name) {
-		return serviceErrorf(driver.OCICodeBucketAlreadyExists, cerrors.AlreadyExists, "bucket %q already exists", *upd.Name)
+		return cerrors.NewReasonf(cerrors.AlreadyExists, driver.OCIReasonBucketAlreadyExists, "bucket %q already exists", *upd.Name)
 	}
 
 	return nil

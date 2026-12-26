@@ -5,21 +5,18 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-func serviceErrorf(code string, portable cerrors.Code, format string, args ...any) error {
-	return &driver.OCIServiceError{Code: code, Err: cerrors.Newf(portable, format, args...)}
-}
-
 // bucketNotFound is OCI's answer for a bucket that does not exist or that the
 // caller may not read: the two are not told apart.
 func bucketNotFound(namespace, bucket string) error {
-	return serviceErrorf(driver.OCICodeBucketNotFound, cerrors.NotFound,
+	return cerrors.NewReasonf(cerrors.NotFound, driver.OCIReasonBucketNotFound,
 		"Either the bucket named '%s' does not exist in the namespace '%s' or you are not authorized to access it",
 		bucket, namespace)
 }
 
 // objectNotFound is OCI's answer for a missing object in a bucket.
 func objectNotFound(bucket, object string) error {
-	return serviceErrorf(driver.OCICodeObjectNotFound, cerrors.NotFound, "The object '%s' was not found in the bucket '%s'", object, bucket)
+	return cerrors.NewReasonf(cerrors.NotFound, driver.OCIReasonObjectNotFound,
+		"The object '%s' was not found in the bucket '%s'", object, bucket)
 }
 
 // checkETag applies if-match and if-none-match to a write against the current
@@ -27,7 +24,7 @@ func objectNotFound(bucket, object string) error {
 // writes do.
 func checkETag(current, ifMatch, ifNoneMatch string) error {
 	if ifMatch != "" && (current == "" || (ifMatch != "*" && ifMatch != current)) {
-		return serviceErrorf(driver.OCICodeIfMatchFailed, cerrors.FailedPrecondition,
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.OCIReasonIfMatchFailed,
 			"the if-match ETag %q does not match the current ETag", ifMatch)
 	}
 
@@ -35,7 +32,7 @@ func checkETag(current, ifMatch, ifNoneMatch string) error {
 	case "":
 	case "*":
 		if current != "" {
-			return serviceErrorf(driver.OCICodeIfNoneMatchFailed, cerrors.FailedPrecondition,
+			return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.OCIReasonIfNoneMatchFailed,
 				"if-none-match is * but the resource already exists")
 		}
 	default:

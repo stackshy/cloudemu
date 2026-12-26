@@ -1,7 +1,6 @@
 package objectstorage
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -10,27 +9,26 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-// serviceStatus is the HTTP status of each Object Storage-specific code.
+// serviceStatus is the HTTP status of each Object Storage reason, which is also
+// the code on the wire.
 //
 //nolint:gochecknoglobals // a fixed lookup table
 var serviceStatus = map[string]int{
-	driver.OCICodeBucketAlreadyExists: http.StatusConflict,
-	driver.OCICodeBucketNotEmpty:      http.StatusConflict,
-	driver.OCICodeBucketNotFound:      http.StatusNotFound,
-	driver.OCICodeObjectNotFound:      http.StatusNotFound,
-	driver.OCICodeIfMatchFailed:       http.StatusPreconditionFailed,
-	driver.OCICodeIfNoneMatchFailed:   http.StatusPreconditionFailed,
+	driver.OCIReasonBucketAlreadyExists: http.StatusConflict,
+	driver.OCIReasonBucketNotEmpty:      http.StatusConflict,
+	driver.OCIReasonBucketNotFound:      http.StatusNotFound,
+	driver.OCIReasonObjectNotFound:      http.StatusNotFound,
+	driver.OCIReasonIfMatchFailed:       http.StatusPreconditionFailed,
+	driver.OCIReasonIfNoneMatchFailed:   http.StatusPreconditionFailed,
 }
 
-// writeDriverError reports the Object Storage code a provider error carries,
+// writeDriverError reports the Object Storage reason a provider error carries,
 // falling back to the shared OCI codec for portable errors.
 func writeDriverError(w http.ResponseWriter, r *http.Request, err error) {
-	var se *driver.OCIServiceError
-	if errors.As(err, &se) {
-		if status, ok := serviceStatus[se.Code]; ok {
-			ocirest.WriteError(w, r, status, se.Code, cerrors.Message(err))
-			return
-		}
+	reason := cerrors.ReasonOf(err)
+	if status, ok := serviceStatus[reason]; ok {
+		ocirest.WriteError(w, r, status, reason, cerrors.Message(err))
+		return
 	}
 
 	ocirest.WriteDriverError(w, r, err)

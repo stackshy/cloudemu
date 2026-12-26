@@ -1,31 +1,17 @@
 package driver
 
-import (
-	"time"
+import "time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-)
-
-// Object Storage error codes the portable error codes cannot name.
+// Reasons of an Object Storage error the portable error codes cannot tell apart,
+// read with cerrors.ReasonOf.
 const (
-	OCICodeBucketAlreadyExists = "BucketAlreadyExists"
-	OCICodeBucketNotEmpty      = "BucketNotEmpty"
-	OCICodeBucketNotFound      = "BucketNotFound"
-	OCICodeObjectNotFound      = "ObjectNotFound"
-	OCICodeIfMatchFailed       = "IfMatchFailed"
-	OCICodeIfNoneMatchFailed   = "IfNoneMatchFailed"
+	OCIReasonBucketAlreadyExists = "BucketAlreadyExists"
+	OCIReasonBucketNotEmpty      = "BucketNotEmpty"
+	OCIReasonBucketNotFound      = "BucketNotFound"
+	OCIReasonObjectNotFound      = "ObjectNotFound"
+	OCIReasonIfMatchFailed       = "IfMatchFailed"
+	OCIReasonIfNoneMatchFailed   = "IfNoneMatchFailed"
 )
-
-// OCIServiceError tags a portable error with the code OCI Object Storage reports
-// for it. It unwraps to the portable error, so cerrors.GetCode still applies.
-type OCIServiceError struct {
-	Code string
-	Err  *cerrors.Error
-}
-
-func (e *OCIServiceError) Error() string { return e.Err.Error() }
-
-func (e *OCIServiceError) Unwrap() error { return e.Err }
 
 // OCINamespaceMetadata is the tenancy namespace's Object Storage metadata: the
 // compartments the S3 and Swift compatibility endpoints create buckets in.

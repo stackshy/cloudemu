@@ -2,6 +2,13 @@ package driver
 
 import "errors"
 
+// Lifecycle states ONS reports.
+const (
+	OCIStateActive  = "ACTIVE"
+	OCIStatePending = "PENDING"
+	OCIStateDeleted = "DELETED"
+)
+
 // ErrOCINoEtagMatch marks an if-match precondition that did not hold. It wraps a
 // FailedPrecondition, so a portable caller still sees that code.
 var ErrOCINoEtagMatch = errors.New("no etag match")

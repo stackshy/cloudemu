@@ -243,7 +243,7 @@ func (h *Handler) toInstanceConfigResponse(c *computedriver.OCIInstanceConfigura
 	}
 
 	if c.Launch.ImageID != "" {
-		launch.SourceDetails = &sourceDetailsWire{SourceType: "image", ImageID: c.Launch.ImageID, ID: c.Launch.ImageID}
+		launch.SourceDetails = &sourceDetailsWire{SourceType: sourceTypeImage, ImageID: c.Launch.ImageID, ID: c.Launch.ImageID}
 	}
 
 	if c.Launch.SubnetID != "" {

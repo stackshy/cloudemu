@@ -2,7 +2,6 @@ package objectstorage_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -17,12 +16,11 @@ import (
 func codeOf(t *testing.T, err error) string {
 	t.Helper()
 
-	var se *driver.OCIServiceError
+	reason := cerrors.ReasonOf(err)
+	require.NotEmpty(t, reason, "want an error with a reason, got %v", err)
+	assert.NotEmpty(t, err.Error())
 
-	require.True(t, errors.As(err, &se), "want a ServiceError, got %v", err)
-	assert.NotEmpty(t, se.Error())
-
-	return se.Code
+	return reason
 }
 
 // A rename moves the bucket, its objects, versions and PARs, and with an engine
@@ -52,7 +50,7 @@ func TestRenameBucket(t *testing.T) {
 		taken := "taken"
 		_, err = m.UpdateBucket(ctx, "old", driver.OCIBucketUpdate{Name: &taken})
 		require.Error(t, err)
-		assert.Equal(t, driver.OCICodeBucketAlreadyExists, codeOf(t, err))
+		assert.Equal(t, driver.OCIReasonBucketAlreadyExists, codeOf(t, err))
 
 		bad := "bad name!"
 		_, err = m.UpdateBucket(ctx, "old", driver.OCIBucketUpdate{Name: &bad})
@@ -96,7 +94,7 @@ func TestBucketAndObjectPreconditions(t *testing.T) {
 
 	_, err := m.UpdateBucket(ctx, testBucket, driver.OCIBucketUpdate{IfMatch: "stale"})
 	require.Error(t, err)
-	assert.Equal(t, driver.OCICodeIfMatchFailed, codeOf(t, err))
+	assert.Equal(t, driver.OCIReasonIfMatchFailed, codeOf(t, err))
 
 	_, err = m.UpdateBucket(ctx, testBucket, driver.OCIBucketUpdate{IfMatch: b.ETag})
 	require.NoError(t, err)
@@ -105,7 +103,7 @@ func TestBucketAndObjectPreconditions(t *testing.T) {
 
 	err = m.DeleteBucket(ctx, testBucket)
 	require.Error(t, err)
-	assert.Equal(t, driver.OCICodeBucketNotEmpty, codeOf(t, err))
+	assert.Equal(t, driver.OCIReasonBucketNotEmpty, codeOf(t, err))
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err), "the portable code still applies")
 
 	_, err = m.PutObjectWith(ctx, testBucket, "k", []byte("x"), driver.OCIPutOptions{IfNoneMatch: "some-etag"})
@@ -120,14 +118,14 @@ func TestBucketAndObjectPreconditions(t *testing.T) {
 
 	_, _, err = m.DeleteObjectIf(ctx, testBucket, "k", "", "stale")
 	require.Error(t, err)
-	assert.Equal(t, driver.OCICodeIfMatchFailed, codeOf(t, err))
+	assert.Equal(t, driver.OCIReasonIfMatchFailed, codeOf(t, err))
 
 	_, _, err = m.DeleteObjectIf(ctx, testBucket, "k", "", head.ETag)
 	require.NoError(t, err)
 
 	err = m.DeleteBucketIf(ctx, testBucket, "stale")
 	require.Error(t, err)
-	assert.Equal(t, driver.OCICodeIfMatchFailed, codeOf(t, err))
+	assert.Equal(t, driver.OCIReasonIfMatchFailed, codeOf(t, err))
 }
 
 func TestDeleteVersionIfMatch(t *testing.T) {
@@ -192,7 +190,7 @@ func TestCopyObjectWithProvider(t *testing.T) {
 	spec.DestinationIfNoneMatch = "*"
 	err = m.CopyObjectWith(ctx, spec)
 	require.Error(t, err)
-	assert.Equal(t, driver.OCICodeIfNoneMatchFailed, codeOf(t, err))
+	assert.Equal(t, driver.OCIReasonIfNoneMatchFailed, codeOf(t, err))
 }
 
 func TestLifecycleRuleValidation(t *testing.T) {

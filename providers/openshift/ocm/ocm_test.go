@@ -89,7 +89,7 @@ func TestOCM_ErrorPaths(t *testing.T) {
 		t.Errorf("duplicate name: want AlreadyExists, got %v", err)
 	}
 
-	if _, err := m.Kubeconfig(c.ID); err == nil || !strings.Contains(err.Error(), "no data plane") {
+	if _, err := m.Kubeconfig(ctx, c.ID); err == nil || !strings.Contains(err.Error(), "no data plane") {
 		t.Errorf("Kubeconfig without data plane: want failure, got %v", err)
 	}
 }
@@ -125,7 +125,7 @@ func TestOCM_SnapshotRoundTrip(t *testing.T) {
 
 	c.Properties["rosa_creator_arn"] = "arn:aws:iam::123456789012:user/alice"
 
-	wantKubeconfig, err := src.Kubeconfig(c.ID)
+	wantKubeconfig, err := src.Kubeconfig(ctx, c.ID)
 	if err != nil {
 		t.Fatalf("Kubeconfig: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestOCM_SnapshotRoundTrip(t *testing.T) {
 		t.Errorf("restored cluster differs:\n got  %+v\n want %+v", *got, *c)
 	}
 
-	gotKubeconfig, err := dst.Kubeconfig(c.ID)
+	gotKubeconfig, err := dst.Kubeconfig(ctx, c.ID)
 	if err != nil || string(gotKubeconfig) != string(wantKubeconfig) {
 		t.Errorf("restored kubeconfig differs (err %v):\n got  %s\n want %s", err, gotKubeconfig, wantKubeconfig)
 	}

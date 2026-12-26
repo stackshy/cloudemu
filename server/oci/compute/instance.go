@@ -224,7 +224,7 @@ func launchDetails(
 	req *launchInstanceRequest, imageID string, source computedriver.OCISourceDetails,
 ) computedriver.OCIInstanceDetails {
 	if source.SourceType == "" {
-		source = computedriver.OCISourceDetails{SourceType: "image", ID: imageID}
+		source = computedriver.OCISourceDetails{SourceType: sourceTypeImage, ID: imageID}
 	}
 
 	d := computedriver.OCIInstanceDetails{
