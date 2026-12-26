@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/services/pricing"
-	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
 // costLine is one always-on resource with its estimated monthly cost.
@@ -17,22 +16,23 @@ type costLine struct {
 }
 
 // serveCost answers GET /_cloudemu/cost with an estimated monthly cost of the
-// current inventory (always-on resources only; usage-based services excluded).
-// Each provider maps to one or more discovery engines: AWS contributes one per
-// live region so the estimate aggregates every region under the "aws" label.
-func serveCost(w http.ResponseWriter, r *http.Request, engines map[string][]*resourcediscovery.Engine) {
+// current inventory: always-on resources and the bytes in object storage, but no
+// requests or other usage.
+// A backend's Inventory holds one or more discovery engines: AWS contributes
+// one per live region, so the estimate adds up every region under "aws".
+func serveCost(w http.ResponseWriter, r *http.Request, backends []*Backend) {
 	var (
 		lines     []costLine
 		total     float64
 		byService = map[string]float64{}
 	)
 
-	for prov, engs := range engines {
-		for _, eng := range engs {
-			if eng == nil {
-				continue
-			}
+	for _, b := range backends {
+		if b.Inventory == nil {
+			continue
+		}
 
+		for _, eng := range b.Inventory() {
 			res, err := eng.ListAll(r.Context())
 			if err != nil {
 				writeNetErr(w, http.StatusInternalServerError, err.Error())
@@ -43,14 +43,14 @@ func serveCost(w http.ResponseWriter, r *http.Request, engines map[string][]*res
 			for i := range res {
 				rr := &res[i]
 
-				est := pricing.Monthly(rr.Provider, rr.Service, rr.Type, rr.SKU, rr.Region, rr.Properties)
+				est := pricing.MonthlyResource(rr)
 				if est <= 0 || !pricing.ComputeInstanceBillable(rr.Service, rr.Type, rr.State) {
 					continue
 				}
 
-				lines = append(lines, costLine{Provider: prov, Service: rr.Service, Type: rr.Type, ID: rr.ID, MonthlyUSD: est})
+				lines = append(lines, costLine{Provider: b.Name, Service: rr.Service, Type: rr.Type, ID: rr.ID, MonthlyUSD: est})
 				total += est
-				byService[prov+"/"+rr.Service] += est
+				byService[b.Name+"/"+rr.Service] += est
 			}
 		}
 	}

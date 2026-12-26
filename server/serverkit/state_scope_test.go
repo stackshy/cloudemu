@@ -417,7 +417,8 @@ func TestStateScopeSeedRunsInScope(t *testing.T) {
 	p := &probe{gate: app.gate}
 
 	app.rebuildMu.Lock()
-	app.targets[providerAWS] = seed.Target{Storage: probeBucket{Bucket: app.targets[providerAWS].Storage, p: p}}
+	aws := app.backend(providerAWS)
+	aws.Seed = &seed.Target{Storage: probeBucket{Bucket: aws.Seed.Storage, p: p}}
 	app.rebuildMu.Unlock()
 
 	if _, err := app.seedFor(providerAWS)(t.Context(), []byte(`{"buckets":[{"name":"seeded"}]}`)); err != nil {

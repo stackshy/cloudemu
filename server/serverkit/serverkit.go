@@ -41,7 +41,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/timetravel"
 	"github.com/stackshy/cloudemu/v2/features/topology"
 	"github.com/stackshy/cloudemu/v2/features/vcr"
-	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
@@ -91,11 +90,6 @@ const (
 	providerGCP   = "gcp"
 	providerOCI   = "oci"
 )
-
-// closer is the Close() surface of a *Provider, called on the outgoing set
-// after a rebuild swap and on shutdown to stop its services' background work
-// (deliveries, drains, Live Tail sessions). It never closes engines.
-type closer interface{ Close() error }
 
 // Config is the flat data seam serverkit assembles a server from. Both
 // entrypoints fill it: cmd/cloudemu from its serve flags, contrib/server from
@@ -256,17 +250,15 @@ type App struct {
 type providerSet struct {
 	// k8s is the shared Kubernetes data plane, nil when it is off. The
 	// progression ticker reads it each tick.
-	k8s         *kubernetes.APIServer
-	targets     map[string]seed.Target
+	k8s *kubernetes.APIServer
+	// running holds one Backend per listener: the selected clouds in Config
+	// order, then the Kubernetes data plane when it is on.
+	running     []*Backend
 	snapTargets map[string]persist.Services // NON-AWS providers; AWS is expanded per region from awsMux
-	netEngine   *topology.Engine
-	discovery   map[string]*resourcediscovery.Engine // NON-AWS providers; AWS cost fans out over awsMux regions
 	// awsMux is the AWS region-dispatch mux. AWS state is per region, so
-	// snapshot/restore/seed/cost/reset enumerate live regions through it rather
-	// than through the single-value maps above. Nil when AWS is not selected.
-	awsMux    *awsserver.RegionMux
-	tickables []config.Tickable // NON-AWS providers; AWS regions are enumerated from awsMux
-	providers []closer          // Close()d when the set is swapped out
+	// snapshot and restore enumerate live regions through it rather than through
+	// snapTargets. Nil when AWS is not selected.
+	awsMux *awsserver.RegionMux
 	// engineSet is the set's view of the engines, closed with the set.
 	engineSet *engineSet
 	// gcpBigtable is the GCP bigtable Admin store. The gRPC BigtableAdmin servers
@@ -520,7 +512,7 @@ func (a *App) applyBootState() error {
 	}
 
 	if a.cfg.InitDir != "" {
-		if err := applyInitDir(context.Background(), a.cfg.InitDir, a.targets); err != nil {
+		if err := applyInitDir(context.Background(), a.cfg.InitDir, a.seedTargets()); err != nil {
 			return fmt.Errorf("apply init dir: %w", err)
 		}
 	}
@@ -552,7 +544,7 @@ func (a *App) Rebuild() error {
 // replaceProviders is Rebuild without ending the faults, for a restore.
 func (a *App) replaceProviders() error {
 	old, err := a.swapFresh()
-	a.closeProviders(old.providers)
+	a.closeProviders(old.running)
 	// On an error old is the discarded fresh set; the running set still uses the
 	// engines' data.
 	a.retireEngineSet(old.engineSet, err == nil)
@@ -653,27 +645,23 @@ func (a *App) swapFresh() (*providerSet, error) {
 
 	fresh := &providerSet{
 		k8s:         a.newDataPlane(),
-		targets:     make(map[string]seed.Target, len(a.sel)),
 		snapTargets: make(map[string]persist.Services, len(a.sel)),
-		discovery:   make(map[string]*resourcediscovery.Engine, len(a.sel)),
 		engineSet:   newEngineSet(&a.engines),
 	}
 
 	opts := append(slices.Clone(a.baseOpts), fresh.engineSet.options()...)
-	handlers := make(map[string]http.Handler, len(a.sel))
 	// Each cloud registers how it verifies the Kubernetes tokens it issues.
 	k8sVerifiers := &kubeserver.Verifiers{}
 
 	for _, p := range a.sel {
-		b, err := a.buildProvider(p, fresh.k8s, k8sVerifiers, opts)
-		fresh.providers = append(fresh.providers, b.closers()...)
+		b, err := a.buildProvider(p, fresh, k8sVerifiers, opts)
+		// Kept on an error too, so the caller closes what was built.
+		b.backend.Name = p
+		fresh.running = append(fresh.running, &b.backend)
 
 		if err != nil {
 			return fresh, fmt.Errorf("build %s provider: %w", p, err)
 		}
-
-		handlers[p] = b.handler
-		fresh.targets[p] = b.target
 
 		// AWS state is per region, captured under "aws"/"aws@<region>" keys from
 		// the mux at snapshot time, never as a single "aws" entry here.
@@ -681,23 +669,9 @@ func (a *App) swapFresh() (*providerSet, error) {
 			fresh.snapTargets[p] = b.snap
 		}
 
-		if b.discovery != nil {
-			fresh.discovery[p] = b.discovery
-		}
-
-		if b.engine != nil {
-			fresh.netEngine = b.engine
-		}
-
 		if b.mux != nil {
 			fresh.awsMux = b.mux
 		}
-
-		if b.bigtable != nil {
-			fresh.gcpBigtable = b.bigtable
-		}
-
-		fresh.tickables = append(fresh.tickables, b.tickables...)
 	}
 
 	if a.k8sBackend != nil {
@@ -709,32 +683,19 @@ func (a *App) swapFresh() (*providerSet, error) {
 		// Wrapping here (not in buildServers) keeps admin/health probes (which
 		// Control answers before reaching this backend) from dirtying an idle
 		// emulator.
-		a.k8sBackend.Swap(a.wrapListener(a.k8sHandler(fresh.k8s, k8sVerifiers), "kubernetes"))
+		k8s := a.k8sBackendFor(fresh.k8s, a.wrapListener(a.k8sHandler(fresh.k8s, k8sVerifiers), backendK8s))
+		fresh.running = append(fresh.running, k8s)
+		a.k8sBackend.Swap(k8s.Handler)
 	}
 
-	for p, h := range handlers {
-		a.backends[p].Swap(h)
+	for _, p := range a.sel {
+		a.backends[p].Swap(fresh.backend(p).Handler)
 	}
 
 	old := a.providerSet
 	a.providerSet = fresh
 
 	return old, nil
-}
-
-// builtProvider is one freshly-constructed provider: its wire handler plus the
-// cross-cutting hooks (seed target, snapshot services, discovery/topology
-// engines, and the closer that stops its background work).
-type builtProvider struct {
-	handler   http.Handler
-	target    seed.Target // raw mocks: seeding is never recorded or injected
-	snap      persist.Services
-	discovery *resourcediscovery.Engine // nil for oci and aws (aws cost fans out over the mux)
-	engine    *topology.Engine          // non-nil only for aws (network topology, default region)
-	provider  closer                    // nil for aws (the mux is the closer)
-	bigtable  btdriver.Admin            // non-nil only for gcp (gRPC BigtableAdmin store)
-	mux       *awsserver.RegionMux      // non-nil only for aws (per-region dispatch + enumeration)
-	tickables []config.Tickable         // azure, gcp and oci; aws regions are ticked through the mux
 }
 
 // k8sHandler is the Kubernetes listener's handler: the data plane, behind the
@@ -771,31 +732,16 @@ func (a *App) k8sOnCloudPort(cloud http.Handler, k8s *kubernetes.APIServer, veri
 // k8sPathPrefix roots the Kubernetes data plane on every port: /k8s/<uid>/...
 const k8sPathPrefix = "/k8s/"
 
-// closers returns what b must close when it is swapped out or its build fails.
-// The mux is the AWS closer: closing it cascades to every live region provider,
-// so a reset stops the background work of every region, not just the default.
-func (b *builtProvider) closers() []closer {
-	var out []closer
-
-	if b.provider != nil {
-		out = append(out, b.provider)
-	}
-
-	if b.mux != nil {
-		out = append(out, b.mux)
-	}
-
-	return out
-}
-
 // buildProvider constructs one provider and its hooks from opts, the base
-// options plus the set's engine view. It shares the single new Kubernetes
-// data-plane k8s across every provider in a rebuild, and the clouds that
+// options plus the engine view of set. It shares the single new Kubernetes
+// data plane of set across every provider in a rebuild, and the clouds that
 // issue Kubernetes tokens register their verifier in k8sVerifiers. It fails
 // when snapshot.Discover refuses the provider struct.
 func (a *App) buildProvider(
-	p string, k8s *kubernetes.APIServer, k8sVerifiers *kubeserver.Verifiers, opts []config.Option,
+	p string, set *providerSet, k8sVerifiers *kubeserver.Verifiers, opts []config.Option,
 ) (builtProvider, error) {
+	k8s := set.k8s
+
 	switch p {
 	case providerAWS:
 		mux := a.buildAWSMux(k8s, k8sVerifiers, opts)
@@ -804,17 +750,24 @@ func (a *App) buildProvider(
 		// AWS targets are discovered per live region at save time; check the
 		// provider type once here so a bad tag fails the build.
 		if _, _, err := snapshot.Discover(base); err != nil {
-			return builtProvider{mux: mux}, err
+			return builtProvider{backend: Backend{Closer: mux}}, err
 		}
 
 		return builtProvider{
-			handler: a.wrapListener(a.k8sOnCloudPort(mux, k8s, k8sVerifiers), providerAWS),
-			target: seed.Target{
-				Storage: base.S3.Mock, Database: base.DynamoDB.Mock, Secrets: base.SecretsManager.Mock, Compute: base.EC2.Mock,
-				IAM: base.IAM.Mock,
+			backend: Backend{
+				Handler:  a.wrapListener(a.k8sOnCloudPort(mux, k8s, k8sVerifiers), providerAWS),
+				Topology: topology.New(base.EC2.Mock, base.VPC.Mock, base.Route53.Mock),
+				// Read per call, so a region built later is priced and ticked too.
+				Inventory: mux.LiveEngines,
+				Ticks:     a.serviceTicks(func() []config.Tickable { return regionTickables(mux) }),
+				// Closing the mux cascades to every live region provider.
+				Closer: mux,
+				Seed: &seed.Target{
+					Storage: base.S3.Mock, Database: base.DynamoDB.Mock, Secrets: base.SecretsManager.Mock, Compute: base.EC2.Mock,
+					IAM: base.IAM.Mock,
+				},
 			},
-			engine: topology.New(base.EC2, base.VPC, base.Route53),
-			mux:    mux,
+			mux: mux,
 		}, nil
 	case providerGCP:
 		cloud := cloudemu.NewGCP(opts...)
@@ -822,23 +775,26 @@ func (a *App) buildProvider(
 		d.AdminToken = a.adminToken
 		d.K8sAPI = k8s
 		d.K8sVerifiers = k8sVerifiers
+		set.gcpBigtable = d.Bigtable
 		cloud.GKE.SetK8sAPI(k8s)
 
 		snap, err := cloud.SnapshotServices()
 		if err != nil {
-			return builtProvider{provider: cloud}, err
+			return builtProvider{backend: Backend{Closer: cloud}}, err
 		}
 
 		return builtProvider{
-			handler: a.wrapListener(a.k8sOnCloudPort(gcpserver.New(d), k8s, k8sVerifiers), providerGCP),
-			target: seed.Target{
-				Storage: cloud.GCS.Mock, Database: cloud.Firestore.Mock, Secrets: cloud.SecretManager.Mock, Compute: cloud.GCE.Mock,
+			backend: Backend{
+				Handler:   a.wrapListener(a.k8sOnCloudPort(gcpserver.New(d), k8s, k8sVerifiers), providerGCP),
+				Topology:  topology.New(cloud.GCE.Mock, cloud.VPC.Mock, cloud.CloudDNS.Mock),
+				Inventory: oneInventory(cloud.ResourceDiscovery),
+				Ticks:     a.serviceTicks(cloud.Tickables),
+				Closer:    cloud,
+				Seed: &seed.Target{
+					Storage: cloud.GCS.Mock, Database: cloud.Firestore.Mock, Secrets: cloud.SecretManager.Mock, Compute: cloud.GCE.Mock,
+				},
 			},
-			snap:      snap,
-			discovery: cloud.ResourceDiscovery,
-			provider:  cloud,
-			bigtable:  d.Bigtable,
-			tickables: cloud.Tickables(),
+			snap: snap,
 		}, nil
 	case providerAzure:
 		// Azure subscriptions are GUIDs, unlike the 12-digit AWS account id.
@@ -855,19 +811,22 @@ func (a *App) buildProvider(
 
 		snap, err := cloud.SnapshotServices()
 		if err != nil {
-			return builtProvider{provider: cloud}, err
+			return builtProvider{backend: Backend{Closer: cloud}}, err
 		}
 
 		return builtProvider{
-			handler: a.wrapListener(a.k8sOnCloudPort(azureserver.New(d), k8s, k8sVerifiers), providerAzure),
-			target: seed.Target{
-				Storage: cloud.BlobStorage.Mock, Database: cloud.CosmosDB.Mock, Secrets: cloud.KeyVault.Mock,
-				Compute: cloud.VirtualMachines.Mock,
+			backend: Backend{
+				Handler:   a.wrapListener(a.k8sOnCloudPort(azureserver.New(d), k8s, k8sVerifiers), providerAzure),
+				Topology:  topology.New(cloud.VirtualMachines.Mock, cloud.VNet.Mock, cloud.DNS.Mock),
+				Inventory: oneInventory(cloud.ResourceDiscovery),
+				Ticks:     a.serviceTicks(cloud.Tickables),
+				Closer:    cloud,
+				Seed: &seed.Target{
+					Storage: cloud.BlobStorage.Mock, Database: cloud.CosmosDB.Mock, Secrets: cloud.KeyVault.Mock,
+					Compute: cloud.VirtualMachines.Mock,
+				},
 			},
-			snap:      snap,
-			discovery: cloud.ResourceDiscovery,
-			provider:  cloud,
-			tickables: cloud.Tickables(),
+			snap: snap,
 		}, nil
 	case providerOCI:
 		cloud := cloudemu.NewOCI(opts...)
@@ -879,18 +838,22 @@ func (a *App) buildProvider(
 		// provider is closed like the others, which stops any background work.
 		snap, err := cloud.SnapshotServices()
 		if err != nil {
-			return builtProvider{provider: cloud}, err
+			return builtProvider{backend: Backend{Closer: cloud}}, err
 		}
 
 		return builtProvider{
-			handler: a.wrapListener(a.k8sOnCloudPort(ociserver.New(d), k8s, k8sVerifiers), providerOCI),
-			target: seed.Target{
-				Storage: cloud.ObjectStorage.Mock, Database: cloud.NoSQL.Mock,
-				Secrets: cloud.Vault.Mock, Compute: cloud.Compute.Mock,
+			backend: Backend{
+				Handler:   a.wrapListener(a.k8sOnCloudPort(ociserver.New(d), k8s, k8sVerifiers), providerOCI),
+				Topology:  topology.New(cloud.Compute.Mock, cloud.VCN.Mock, cloud.DNS),
+				Inventory: oneInventory(cloud.ResourceDiscovery),
+				Ticks:     a.serviceTicks(cloud.Tickables),
+				Closer:    cloud,
+				Seed: &seed.Target{
+					Storage: cloud.ObjectStorage.Mock, Database: cloud.NoSQL.Mock,
+					Secrets: cloud.Vault.Mock, Compute: cloud.Compute.Mock,
+				},
 			},
-			snap:      snap,
-			provider:  cloud,
-			tickables: cloud.Tickables(),
+			snap: snap,
 		}, nil
 	}
 
@@ -1070,34 +1033,21 @@ func (a *App) restoreSnapshot(ctx context.Context, snap *persist.Snapshot) error
 	return restoreKubernetes(ctx, snap, k8s)
 }
 
-// costEnginesLocked returns the discovery engines the cost endpoint prices,
-// keyed by provider. AWS expands to every live region's engine so the estimate
-// aggregates all regions; other providers contribute their single engine. The
-// caller holds rebuildMu.
-func (a *App) costEnginesLocked() map[string][]*resourcediscovery.Engine {
-	out := make(map[string][]*resourcediscovery.Engine, len(a.discovery)+1)
-	for prov, eng := range a.discovery {
-		out[prov] = []*resourcediscovery.Engine{eng}
-	}
-
-	if a.awsMux != nil {
-		out[providerAWS] = a.awsMux.LiveEngines()
-	}
-
-	return out
-}
-
 // closeProviders closes each provider best-effort, stopping its background
 // work. It runs after the swap (or after the shutdown snapshot), never before,
 // and never aborts on an error: a failed close is logged, not fatal. It takes
 // exportMu for write so it blocks until any in-flight export (flusher save or
 // admin snapshot) that may still be reading these providers has finished.
-func (a *App) closeProviders(providers []closer) {
+func (a *App) closeProviders(running []*Backend) {
 	a.exportMu.Lock()
 	defer a.exportMu.Unlock()
 
-	for _, p := range providers {
-		if err := p.Close(); err != nil {
+	for _, b := range running {
+		if b.Closer == nil {
+			continue
+		}
+
+		if err := b.Closer.Close(); err != nil {
 			fmt.Fprintf(a.out, "warning: closing provider engines: %v\n", err)
 		}
 	}
@@ -1116,7 +1066,7 @@ func (a *App) seedFor(provider string) func(context.Context, []byte) (int, error
 		// large fixture (especially with --latency) must not hold the shared
 		// reset mutex for its whole duration.
 		a.rebuildMu.Lock()
-		t := a.targets[provider]
+		t := a.backend(provider).Seed
 		a.rebuildMu.Unlock()
 
 		// WithoutCancel keeps a seed running to the end when the client goes
@@ -1124,7 +1074,7 @@ func (a *App) seedFor(provider string) func(context.Context, []byte) (int, error
 		ctx, exit := a.gate.EnterContext(context.WithoutCancel(ctx), "seed "+provider)
 		defer exit()
 
-		if err := seed.Apply(ctx, f, t); err != nil {
+		if err := seed.Apply(ctx, f, *t); err != nil {
 			return 0, err
 		}
 
@@ -1193,33 +1143,17 @@ func (a *App) restore(body []byte) error {
 }
 
 // extraHandler serves the control-plane endpoints that plug into admin: network
-// reachability (/net/*, AWS-only, needs the topology engine) and cost estimation
-// (/cost, all providers, needs the discovery engines).
+// reachability (/net/*, over each Backend's Topology) and cost estimation
+// (/cost, over each Backend's Inventory).
 func (a *App) extraHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch strings.TrimPrefix(r.URL.Path, admin.Prefix) {
-		case "net/can-connect", "net/trace":
-			a.rebuildMu.Lock()
-			eng := a.netEngine
-			a.rebuildMu.Unlock()
-
-			if eng == nil {
-				writeNetErr(w, http.StatusServiceUnavailable, "network topology requires the aws provider")
-
-				return
-			}
-
-			if strings.HasSuffix(r.URL.Path, "trace") {
-				serveTrace(w, r, eng)
-			} else {
-				serveCanConnect(w, r, eng)
-			}
+		case netCanConnectPath:
+			serveCanConnect(w, r, a.currentBackends())
+		case netTracePath:
+			serveTrace(w, r, a.currentBackends())
 		case "cost":
-			a.rebuildMu.Lock()
-			ds := a.costEnginesLocked()
-			a.rebuildMu.Unlock()
-
-			serveCost(w, r, ds)
+			serveCost(w, r, a.currentBackends())
 		case cognitoCodesPath:
 			a.serveCognitoCodes(w, r)
 		default:
@@ -1417,7 +1351,7 @@ func (a *App) buildServers() ([]listenerServer, endpointSet, error) {
 		}
 
 		servers = append(servers, &httpServer{
-			label: "kubernetes",
+			label: backendK8s,
 			srv: &http.Server{
 				Addr:              addr,
 				Handler:           a.handlerFor(a.k8sBackend, nil),
@@ -1512,65 +1446,27 @@ func (a *App) shutdown(servers []listenerServer) error {
 	a.rebuildMu.Lock()
 	cur := a.providerSet
 	a.rebuildMu.Unlock()
-	a.closeProviders(cur.providers)
+	a.closeProviders(cur.running)
 	a.closeEngines(ctx, cur.engineSet)
 
 	return shutErr
 }
 
-// newTicker builds the background tick scheduler. The Kubernetes entry runs
-// whenever the data plane is on: the staged Pod lifecycle and CronJobs inside
-// it stay gated on --k8s-progression, but NoExecute taint-eviction expiry is
-// always on. The services entry runs
-// on TickInterval. Both sources read the current state on each tick, since a
+// newTicker builds the background tick scheduler: one entry per TickSource of
+// the running backends. Each entry reads the current set on each tick, since a
 // reset swaps it. Ticks use the providers' clock, which is real time unless
 // BaseOptions sets one.
 func (a *App) newTicker() *scheduler {
 	o := config.NewOptions(a.baseOpts...)
 	s := newScheduler(o.Clock, o.StateGate, a.markDirty)
 
-	if a.k8sBackend != nil {
-		interval := a.cfg.K8sProgressionInterval
-		if interval <= 0 {
-			interval = defaultK8sProgressionInterval
+	for _, b := range a.currentBackends() {
+		for i, src := range b.Ticks {
+			s.add(src.Interval, func() []config.Tickable { return a.tickables(b.Name, i) })
 		}
-
-		s.add(interval, a.k8sTickables)
 	}
-
-	s.add(a.cfg.TickInterval, a.serviceTickables)
 
 	return s
-}
-
-// k8sTickables returns the current data plane as a Tickable.
-func (a *App) k8sTickables() []config.Tickable {
-	a.rebuildMu.Lock()
-	k8s := a.k8s
-	a.rebuildMu.Unlock()
-
-	if k8s == nil {
-		return nil
-	}
-
-	return []config.Tickable{tickFunc(func(ctx context.Context, _ time.Time) bool { return k8s.TickAll(ctx) })}
-}
-
-// serviceTickables returns the Tickables of the Azure, GCP and OCI providers
-// and of every live AWS region, each once, in the order one tick runs them.
-func (a *App) serviceTickables() []config.Tickable {
-	a.rebuildMu.Lock()
-	mux := a.awsMux
-	lists := [][]config.Tickable{a.tickables}
-	a.rebuildMu.Unlock()
-
-	if mux != nil {
-		for _, prov := range mux.LiveProviders() {
-			lists = append(lists, prov.Tickables())
-		}
-	}
-
-	return lifecycle.Ticks(lists...)
 }
 
 // listenerServer is one endpoint's serve/shutdown lifecycle, independent of the
