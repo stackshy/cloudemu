@@ -135,9 +135,8 @@ type GCPNetResourceStore interface {
 	GCPVPNGatewayStatus(ctx context.Context, key GCPNetKey) (json.RawMessage, error)
 }
 
-// NetworkingUnwrapper is implemented by a driver that wraps another one, such
-// as the chaos wrapper, so the optional capabilities of the inner driver stay
-// reachable through it.
+// NetworkingUnwrapper is implemented by a driver that wraps another one, so
+// the optional capabilities of the inner driver stay reachable through it.
 type NetworkingUnwrapper interface {
 	UnwrapNetworking() Networking
 }

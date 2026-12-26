@@ -16137,7 +16137,7 @@
       },
       {
         "name": "NetworkingUnwrapper",
-        "doc": "NetworkingUnwrapper is implemented by a driver that wraps another one, such",
+        "doc": "NetworkingUnwrapper is implemented by a driver that wraps another one, so",
         "operations": [
           {
             "name": "UnwrapNetworking"

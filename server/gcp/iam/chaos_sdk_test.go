@@ -15,14 +15,14 @@ import (
 	"google.golang.org/api/option"
 )
 
-// TestChaosWrappedIAMKeepsGCPOperations pins that chaos.WrapIAM does not hide
-// the GCP-only operations, and that they take injected faults.
+// TestChaosWrappedIAMKeepsGCPOperations pins that the GCP-only operations work
+// on a provider with the chaos engine in its chain and take injected faults.
 func TestChaosWrappedIAMKeepsGCPOperations(t *testing.T) {
 	engine := chaos.New(config.RealClock{})
 	t.Cleanup(engine.Stop)
 
-	cloud := cloudemu.NewGCP()
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{IAM: chaos.WrapIAM(cloud.IAM, engine)}))
+	cloud := cloudemu.NewGCP(config.WithInterceptors(engine))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{IAM: cloud.IAM}))
 	t.Cleanup(ts.Close)
 
 	svc, err := iamv1.NewService(context.Background(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())

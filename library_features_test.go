@@ -130,15 +130,15 @@ func libInject(t *testing.T, ctx context.Context) {
 	}
 }
 
-// libChaos is LIB-5: during a storage outage a wrapped bucket returns the
-// chaos fault.
+// libChaos is LIB-5: during a storage outage a provider with the chaos engine
+// in its chain returns the chaos fault.
 func libChaos(t *testing.T, ctx context.Context) {
 	engine := chaos.New(config.RealClock{})
 	defer engine.Stop()
 
 	engine.Apply(chaos.ServiceOutage("storage", time.Minute))
 
-	b := chaos.WrapBucket(NewAWS().S3, engine)
+	b := NewAWS(config.WithInterceptors(engine)).S3
 
 	if err := b.CreateBucket(ctx, "lib-chaos"); err == nil {
 		t.Fatal("CreateBucket during the outage succeeded")
@@ -216,24 +216,22 @@ func libEveryProvider(t *testing.T, ctx context.Context) {
 
 // libChaosNotPropagated is LIB-9: chaos and injection set on CloudWatch only
 // do not reach EC2. RunInstances succeeds and its auto-metrics reach
-// CloudWatch's store through the provider wiring, while calls through the
-// wrapped CloudWatch get the fault.
+// CloudWatch's store through the provider wiring, while the caller's own
+// CloudWatch calls get the fault.
 func libChaosNotPropagated(t *testing.T, ctx context.Context) {
-	p := NewAWS()
-
 	engine := chaos.New(config.RealClock{})
 	defer engine.Stop()
 
-	engine.Apply(chaos.ServiceOutage("monitoring", time.Minute))
+	p := NewAWS(config.WithInterceptors(engine))
+	outage := engine.Apply(chaos.ServiceOutage("monitoring", time.Minute))
 
 	inj := inject.NewInjector()
 	inj.Set("monitoring", "ListMetrics", cerrors.New(cerrors.Unavailable, "injected"), inject.Always{})
 
-	chaotic := chaos.WrapMonitoring(p.CloudWatch, engine)
-	injected := monitoring.NewMonitoring(p.CloudWatch, monitoring.WithErrorInjection(inj))
+	injected := monitoring.NewMonitoring(p.CloudWatch.Mock, monitoring.WithErrorInjection(inj))
 
-	if _, err := chaotic.ListMetrics(ctx, "AWS/EC2"); err == nil {
-		t.Fatal("ListMetrics through the chaos wrapper succeeded during the outage")
+	if _, err := p.CloudWatch.ListMetrics(ctx, "AWS/EC2"); err == nil {
+		t.Fatal("ListMetrics succeeded during the monitoring outage")
 	}
 
 	if _, err := injected.ListMetrics(ctx, "AWS/EC2"); err == nil {
@@ -243,6 +241,8 @@ func libChaosNotPropagated(t *testing.T, ctx context.Context) {
 	if _, err := p.EC2.RunInstances(ctx, computedriver.InstanceConfig{ImageID: "ami-test", InstanceType: "t2.micro"}, 1); err != nil {
 		t.Fatalf("RunInstances with faults on CloudWatch only: %v", err)
 	}
+
+	outage.Stop()
 
 	names, err := p.CloudWatch.ListMetrics(ctx, "AWS/EC2")
 	if err != nil {

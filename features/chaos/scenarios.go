@@ -1,10 +1,11 @@
 package chaos
 
 import (
-	"sync/atomic"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 )
 
 // window holds the common "active from start to start+duration" timing logic.
@@ -24,16 +25,16 @@ func newWindow(duration time.Duration) window {
 	return window{duration: duration}
 }
 
-// bind stamps the window's start/end from now (the engine clock at Apply time).
+// bind stamps the window's start/end from the engine clock at Apply time.
 // It is idempotent: an already-bound window keeps its original start, so a
 // scenario is only ever anchored once.
-func (w *window) bind(now time.Time) {
+func (w *window) bind(clock config.Clock) {
 	if w.bound {
 		return
 	}
 
-	w.start = now
-	w.end = now.Add(w.duration)
+	w.start = clock.Now()
+	w.end = w.start.Add(w.duration)
 	w.bound = true
 }
 
@@ -45,28 +46,69 @@ func (w window) active(now time.Time) bool {
 	return !now.Before(w.start) && now.Before(w.end)
 }
 
+// Filter selects driver calls by their labels. Service is the capability label
+// ("storage") and Native the provider's own name for it ("s3", "gcs"). An empty
+// field matches any call.
+type Filter struct {
+	Cloud, Service, Native, Operation string
+}
+
+func (f Filter) matches(c *config.Call) bool {
+	return (f.Cloud == "" || f.Cloud == c.Cloud) &&
+		(f.Service == "" || f.Service == c.Service) &&
+		(f.Native == "" || f.Native == c.Native) &&
+		(f.Operation == "" || f.Operation == c.Operation)
+}
+
+// only applies the inner scenario to the calls the filter matches.
+type only struct {
+	Scenario
+	filter Filter
+}
+
+// Only narrows s to the calls f matches, for example an outage of storage in
+// one cloud when one engine serves several.
+func Only(f Filter, s Scenario) Scenario {
+	return &only{Scenario: s, filter: f}
+}
+
+func (o *only) EffectOn(now time.Time, c *config.Call) Effect {
+	if !o.filter.matches(c) {
+		return Effect{}
+	}
+
+	return o.Scenario.EffectOn(now, c)
+}
+
+func (o *only) bind(clock config.Clock) {
+	if b, ok := o.Scenario.(clockBinder); ok {
+		b.bind(clock)
+	}
+}
+
 // outage makes every operation on a service fail with ServiceUnavailable.
 type outage struct {
 	window
-	service string
+	filter Filter
 }
 
 // ServiceOutage simulates service svc being completely down for duration.
 // Every call to it returns a ServiceUnavailable error during the window;
-// after the window, calls succeed normally again.
+// after the window, calls succeed normally again. An empty svc takes every
+// service down.
 func ServiceOutage(svc string, duration time.Duration) Scenario {
 	return &outage{
-		window:  newWindow(duration),
-		service: svc,
+		window: newWindow(duration),
+		filter: Filter{Service: svc},
 	}
 }
 
-func (o *outage) EffectOn(_ time.Time, service, _ string) Effect {
-	if service != o.service {
+func (o *outage) EffectOn(_ time.Time, c *config.Call) Effect {
+	if !o.filter.matches(c) {
 		return Effect{}
 	}
 
-	return Effect{Error: cerrors.New(cerrors.Unavailable, o.service+": service unavailable (chaos)")}
+	return Effect{Error: injected(cerrors.Unavailable, c.Service+": service unavailable (chaos)")}
 }
 
 func (o *outage) Active(now time.Time) bool { return o.window.active(now) }
@@ -74,22 +116,22 @@ func (o *outage) Active(now time.Time) bool { return o.window.active(now) }
 // latencySpike adds extra latency to every op on a service.
 type latencySpike struct {
 	window
-	service string
-	extra   time.Duration
+	filter Filter
+	extra  time.Duration
 }
 
 // LatencySpike makes every call to service svc take an extra extra duration
 // for the next duration window. Useful for testing client-side timeouts.
 func LatencySpike(svc string, extra, duration time.Duration) Scenario {
 	return &latencySpike{
-		window:  newWindow(duration),
-		service: svc,
-		extra:   extra,
+		window: newWindow(duration),
+		filter: Filter{Service: svc},
+		extra:  extra,
 	}
 }
 
-func (l *latencySpike) EffectOn(_ time.Time, service, _ string) Effect {
-	if service != l.service {
+func (l *latencySpike) EffectOn(_ time.Time, c *config.Call) Effect {
+	if !l.filter.matches(c) {
 		return Effect{}
 	}
 
@@ -101,10 +143,9 @@ func (l *latencySpike) Active(now time.Time) bool { return l.window.active(now) 
 // probabilisticFailure injects err with probability p for the configured op.
 type probabilisticFailure struct {
 	window
-	service string
-	op      string
-	err     error
-	p       float64
+	filter Filter
+	err    error
+	p      float64
 }
 
 // ProbabilisticFailure injects err on a fraction p (0.0-1.0) of calls to
@@ -112,24 +153,15 @@ type probabilisticFailure struct {
 // to every operation on the service.
 func ProbabilisticFailure(svc, op string, err error, p float64, duration time.Duration) Scenario {
 	return &probabilisticFailure{
-		window:  newWindow(duration),
-		service: svc,
-		op:      op,
-		err:     err,
-		p:       p,
+		window: newWindow(duration),
+		filter: Filter{Service: svc, Operation: op},
+		err:    err,
+		p:      p,
 	}
 }
 
-func (f *probabilisticFailure) EffectOn(_ time.Time, service, op string) Effect {
-	if service != f.service {
-		return Effect{}
-	}
-
-	if f.op != "" && op != f.op {
-		return Effect{}
-	}
-
-	if randFloat() >= f.p {
+func (f *probabilisticFailure) EffectOn(_ time.Time, c *config.Call) Effect {
+	if !f.filter.matches(c) || randFloat() >= f.p {
 		return Effect{}
 	}
 
@@ -138,58 +170,45 @@ func (f *probabilisticFailure) EffectOn(_ time.Time, service, op string) Effect 
 
 func (f *probabilisticFailure) Active(now time.Time) bool { return f.window.active(now) }
 
-// throttle returns Throttled after a token-bucket-like rate is exceeded.
-// Uses a 1-second sliding count which is good enough for testing harnesses.
+// throttle returns Throttled once its token bucket is empty.
 type throttle struct {
 	window
-	service string
-	op      string
+	filter  Filter
 	qps     int
-
-	// state
-	startSec int64 // unix seconds of the current bucket
-	count    int64
+	limiter *ratelimit.Limiter // set by bind
 }
 
-// Throttle simulates rate-limit pressure on service.operation: once qps calls
-// are seen in any given 1-second wall-clock bucket, further calls in that
-// bucket return Throttled. Resets each second. Active for duration.
+// Throttle simulates rate-limit pressure on service.operation: a token bucket
+// of qps calls that refills at qps per second. Calls beyond it return
+// Throttled. If op is empty, every operation on the service shares the bucket.
+// Active for duration.
 func Throttle(svc, op string, qps int, duration time.Duration) Scenario {
 	if qps < 1 {
 		qps = 1
 	}
 
 	return &throttle{
-		window:  newWindow(duration),
-		service: svc,
-		op:      op,
-		qps:     qps,
+		window: newWindow(duration),
+		filter: Filter{Service: svc, Operation: op},
+		qps:    qps,
 	}
 }
 
-func (t *throttle) EffectOn(now time.Time, service, op string) Effect {
-	if service != t.service {
+func (t *throttle) bind(clock config.Clock) {
+	if t.bound {
+		return
+	}
+
+	t.window.bind(clock)
+	t.limiter = ratelimit.New(float64(t.qps), t.qps, clock)
+}
+
+func (t *throttle) EffectOn(_ time.Time, c *config.Call) Effect {
+	if !t.filter.matches(c) || t.limiter == nil || t.limiter.Allow() == nil {
 		return Effect{}
 	}
 
-	if t.op != "" && op != t.op {
-		return Effect{}
-	}
-
-	sec := now.Unix()
-
-	// Reset bucket if we crossed a second boundary.
-	if atomic.LoadInt64(&t.startSec) != sec {
-		atomic.StoreInt64(&t.startSec, sec)
-		atomic.StoreInt64(&t.count, 0)
-	}
-
-	c := atomic.AddInt64(&t.count, 1)
-	if c <= int64(t.qps) {
-		return Effect{}
-	}
-
-	return Effect{Error: cerrors.New(cerrors.Throttled, t.service+": throttled (chaos)")}
+	return Effect{Error: injected(cerrors.Throttled, c.Service+": throttled (chaos)")}
 }
 
 func (t *throttle) Active(now time.Time) bool { return t.window.active(now) }
@@ -206,11 +225,11 @@ func Composite(scenarios ...Scenario) Scenario {
 	return &composite{scenarios: scenarios}
 }
 
-func (c *composite) EffectOn(now time.Time, service, operation string) Effect {
+func (c *composite) EffectOn(now time.Time, call *config.Call) Effect {
 	var out Effect
 
 	for _, s := range c.scenarios {
-		eff := s.EffectOn(now, service, operation)
+		eff := s.EffectOn(now, call)
 		out.Latency += eff.Latency
 
 		if out.Error == nil && eff.Error != nil {
@@ -233,10 +252,10 @@ func (c *composite) Active(now time.Time) bool {
 
 // bind propagates the engine clock to every child that has a time-bounded
 // window, so a composite anchors all its children at Apply time.
-func (c *composite) bind(now time.Time) {
+func (c *composite) bind(clock config.Clock) {
 	for _, s := range c.scenarios {
 		if b, ok := s.(clockBinder); ok {
-			b.bind(now)
+			b.bind(clock)
 		}
 	}
 }
