@@ -40,6 +40,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
@@ -259,8 +260,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case actionListTagsForResource:
 		h.listTagsForResource(w, r)
 	default:
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest,
-			"InvalidAction", "unknown SNS action: "+action)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown SNS action: "+action))
 	}
 }
 

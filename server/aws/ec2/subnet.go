@@ -125,8 +125,7 @@ func (h *Handler) describeSubnets(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) modifySubnetAttribute(w http.ResponseWriter, r *http.Request) {
 	attrs, ok := h.vpc.(netdriver.SubnetAttributes)
 	if !ok {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidAction",
-			"this driver does not model subnet attributes")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "this driver does not model subnet attributes"))
 
 		return
 	}
@@ -240,7 +239,7 @@ func subnetFilterMatch(s *netdriver.SubnetInfo, f awsquery.Filter) (matched, kno
 }
 
 func writeSubnetErr(w http.ResponseWriter, err error) {
-	writeErrWithNotFound(w, err, "InvalidSubnetID.NotFound", "DependencyViolation")
+	writeErrWithNotFound(w, err, codeSubnetNotFound, "DependencyViolation")
 }
 
 // writeCreateSubnetErr adds the CreateSubnet-only codes: InvalidSubnet.Conflict
@@ -255,16 +254,16 @@ func writeCreateSubnetErr(w http.ResponseWriter, err error) {
 	}
 
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidSubnet.Conflict",
-			stripCodePrefix(cerrors.Message(err), "InvalidSubnet.Conflict: "))
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidSubnet.Conflict",
+			stripCodePrefix(cerrors.Message(err), "InvalidSubnet.Conflict: ")))
 		return
 	}
 
 	// A subnet CIDR outside the VPC's CIDR block is InvalidSubnet.Range, not the
 	// generic InvalidParameterValue the shared mapper would emit.
 	if cerrors.IsInvalidArgument(err) && strings.Contains(err.Error(), "InvalidSubnet.Range:") {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidSubnet.Range",
-			stripCodePrefix(cerrors.Message(err), "InvalidSubnet.Range: "))
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidSubnet.Range",
+			stripCodePrefix(cerrors.Message(err), "InvalidSubnet.Range: ")))
 		return
 	}
 

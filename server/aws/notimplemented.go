@@ -11,10 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 )
 
-const (
-	codeUnknownOperation = "UnknownOperationException"
-	codeInvalidAction    = "InvalidAction"
-)
+const codeUnknownOperation = "UnknownOperationException"
 
 // writeUnknownOperation answers a request no registered handler claimed with
 // the error envelope of the protocol the caller spoke, so SDKs and the CLI
@@ -45,8 +42,8 @@ func writeUnknownOperation(w http.ResponseWriter, r *http.Request) {
 	case r.Header.Get(awscbor.ProtocolHeader) == awscbor.Protocol:
 		awscbor.WriteCErr(w, awscbor.Errors(), cerrors.New(cerrors.Unimplemented, "cloudemu does not implement this operation."))
 	case r.FormValue("Action") != "":
-		awsquery.WriteRequestError(w, r, http.StatusBadRequest, codeInvalidAction,
-			"The action "+r.FormValue("Action")+" is not valid for this web service.")
+		awsquery.WriteRequestCErr(w, r,
+			cerrors.New(cerrors.Unimplemented, "The action "+r.FormValue("Action")+" is not valid for this web service."))
 	case wantsJSON(r):
 		awsjson.WriteError(w, http.StatusNotFound, codeUnknownOperation,
 			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")

@@ -5,7 +5,6 @@ server/aws/bedrock/errors.go:writeErr	debt	F1	WS3-14
 server/aws/bedrockagent/errors.go:writeErr	debt	F1	WS3-14
 server/aws/bedrockagentruntime/errors.go:writeErr	debt	F1	WS3-14
 server/aws/codeartifact/errors.go:Handler.WriteAccessDenied	debt	F2	WS3-31
-server/aws/ec2/authz.go:Handler.WriteAccessDenied	debt	F2	WS3-31	2
 server/aws/ec2/availability_zone.go:regionFromRequest	debt	D1	WS3-31
 server/aws/ecr/dataplane.go:DataPlane.PublicRequest	debt	D2	WS3-33
 server/aws/ecr/dataplane.go:DataPlane.WriteAccessDenied	debt	D2	WS3-33
@@ -20,8 +19,6 @@ server/aws/kafka/errors.go:statusForException	debt	F1	WS3-14
 server/aws/lambda/authz.go:writeAccessDenied	debt	F2	WS3-31
 server/aws/lambda/authz.go:writeFunctionURLForbidden	debt	D2	WS3-33
 server/aws/location/errors.go:statusForException	debt	F1	WS3-14
-server/aws/sts/operations.go:Handler.assumeRole	debt	D1	WS3-31
-server/aws/sts/trust.go:refusedUnderEnforceAuth	debt	D1	WS3-31
 server/aws/vpclattice/errors.go:writeErr	debt	F1	WS3-14
 server/azure/acr/auth.go:challenge	debt	D2	WS3-33
 server/azure/acr/handler.go:Handler.ServeHTTP	debt	D2	WS3-33	2

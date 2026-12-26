@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	sqsprov "github.com/stackshy/cloudemu/v2/providers/aws/sqs"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -34,7 +35,7 @@ func (e *paramError) Error() string {
 // reply as XML, so both protocols run one implementation of each operation.
 func (h *Handler) serveQuery(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		writeQueryError(w, http.StatusBadRequest, awsquery.FaultSender, "MalformedQueryString", err.Error())
+		writeQueryErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeMalformedQueryString, err.Error()))
 		return
 	}
 
@@ -42,15 +43,13 @@ func (h *Handler) serveQuery(w http.ResponseWriter, r *http.Request) {
 
 	ref, ok := queueOps[action]
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, awsquery.FaultSender, "InvalidAction",
-			"The action "+action+" is not valid for this web service.")
-
+		writeQueryErr(w, cerrors.New(cerrors.Unimplemented, "The action "+action+" is not valid for this web service."))
 		return
 	}
 
 	body, err := jsonRequest(r, action, ref)
 	if err != nil {
-		writeQueryError(w, http.StatusBadRequest, awsquery.FaultSender, "InvalidParameterValue", err.Error())
+		writeQueryErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 
@@ -439,11 +438,6 @@ func escapeXML(s string) string {
 	return b.String()
 }
 
-// writeQueryError writes an SQS query error.
-func writeQueryError(w http.ResponseWriter, status int, fault, code, msg string) {
-	awsquery.WriteErrorResponse(w, status, queryNamespace, fault, code, msg)
-}
-
 // writeQueryErrorFromJSON renders a JSON error reply as the query error: the
 // legacy query code from X-Amzn-Query-Error when the JSON error carries one,
 // else its __type.
@@ -455,19 +449,10 @@ func writeQueryErrorFromJSON(w http.ResponseWriter, rec *httptest.ResponseRecord
 
 	_ = json.Unmarshal(rec.Body.Bytes(), &body)
 
-	code, fault := body.Type, awsquery.FaultSender
-	if rec.Code >= http.StatusInternalServerError {
-		fault = awsquery.FaultReceiver
+	code := body.Type
+	if legacy, _, _ := strings.Cut(rec.Header().Get("X-Amzn-Query-Error"), ";"); legacy != "" {
+		code = legacy
 	}
 
-	if legacy := rec.Header().Get("X-Amzn-Query-Error"); legacy != "" {
-		c, f, _ := strings.Cut(legacy, ";")
-		code = c
-
-		if f != "" {
-			fault = f
-		}
-	}
-
-	writeQueryError(w, rec.Code, fault, code, body.Message)
+	awsquery.WriteQueryEntry(w, queryNamespace, awsquery.Entry{Status: rec.Code, Code: code}, body.Message)
 }

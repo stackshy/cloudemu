@@ -108,25 +108,26 @@ func TestErrorsGolden(t *testing.T) {
 		writeEventSubErr(w, cerrors.New(cerrors.FailedPrecondition, "subnet group"))
 	})
 	pair("awsquery.WriteQueryError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 400, "InvalidAction", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 400 InvalidParameterCombination", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 400, "InvalidParameterCombination", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameterCombination", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 400 InvalidParameterValue", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 400, "InvalidParameterValue", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 400 SNSInvalidTopic", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 400, "SNSInvalidTopic", servetest.ErrorGoldenMessage)
+		awsquery.WriteQueryCErr(w, Namespace, eventSubErrorTable(cerrors.New(cerrors.InvalidArgument, "SNS topic ARN")),
+			cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 400 SubscriptionAlreadyExist", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 400, "SubscriptionAlreadyExist", servetest.ErrorGoldenMessage)
+		writeEventSubErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 400 TagLimitExceededFault", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 400, "TagLimitExceededFault", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 500, "InternalFailure", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

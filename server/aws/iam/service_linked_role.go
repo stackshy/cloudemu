@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -31,7 +32,7 @@ type createServiceLinkedRoleResult struct {
 func (h *Handler) createServiceLinkedRole(w http.ResponseWriter, r *http.Request) {
 	creator, ok := h.iam.(serviceLinkedRoleCreator)
 	if !ok {
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "service-linked roles not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "service-linked roles not supported"))
 		return
 	}
 
