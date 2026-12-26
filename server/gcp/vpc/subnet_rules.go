@@ -79,7 +79,8 @@ func subnetRole(tags map[string]string) string {
 }
 
 // checkSubnetBody validates the fields of a subnetwork insert that do not
-// depend on other resources: range syntax, purpose, stack type and role.
+// depend on other resources: range syntax, purpose, stack type,
+// role and flow log settings.
 func checkSubnetBody(w http.ResponseWriter, req *subnetworkRequest) bool {
 	if req.IPCIDRRange != "" {
 		n, ok := parseCIDR(req.IPCIDRRange)
@@ -94,7 +95,8 @@ func checkSubnetBody(w http.ResponseWriter, req *subnetworkRequest) bool {
 		}
 	}
 
-	return checkSubnetEnums(w, req) && checkSubnetRole(w, req.Role, req.Purpose)
+	return checkSubnetEnums(w, req) && checkSubnetRole(w, req.Role, req.Purpose) &&
+		checkFlowLogs(w, req, nil, req.Purpose)
 }
 
 // validSubnetMask reports whether n is an IPv4 range of a size a subnetwork may

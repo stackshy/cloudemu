@@ -755,6 +755,10 @@ func subnetTags(req *subnetworkRequest) map[string]string {
 		tags[subnetRoleTag] = req.Role
 	}
 
+	if req.flowLogs != "" {
+		tags[subnetLogConfigTag] = req.flowLogs
+	}
+
 	if len(req.SecondaryIPRanges) > 0 {
 		if b, err := json.Marshal(req.SecondaryIPRanges); err == nil {
 			tags[subnetSecondaryTag] = string(b)
@@ -850,7 +854,7 @@ func (h *Handler) deleteSubnetwork(w http.ResponseWriter, r *http.Request, rp gc
 }
 
 // patchSubnetwork applies merge-patch semantics to the mutable subnetwork
-// fields (privateIpGoogleAccess, secondaryIpRanges, description). GCP guards
+// fields (privateIpGoogleAccess, secondaryIpRanges, logConfig, description). GCP guards
 // the patch with the resource fingerprint: a caller echoes the fingerprint it
 // read, and a stale one (the subnet changed underneath it) is rejected 412.
 //
@@ -894,7 +898,7 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 
 // checkSubnetPatch validates a subnetwork patch against the live resource: the
 // fingerprint must be current (412 otherwise), the purpose and stack type known,
-// the role valid for the purpose, and any new secondary ranges free of overlap.
+// the role valid for the purpose, the flow log settings valid, and any new secondary ranges free of overlap.
 func (h *Handler) checkSubnetPatch(w http.ResponseWriter, r *http.Request, s *netdriver.SubnetInfo, req *subnetworkRequest) bool {
 	if req.Fingerprint == "" {
 		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet",
@@ -908,7 +912,8 @@ func (h *Handler) checkSubnetPatch(w http.ResponseWriter, r *http.Request, s *ne
 		return false
 	}
 
-	if !checkSubnetEnums(w, req) || !checkSubnetRole(w, req.Role, s.Tags[subnetPurposeTag]) {
+	if !checkSubnetEnums(w, req) || !checkSubnetRole(w, req.Role, s.Tags[subnetPurposeTag]) ||
+		!checkFlowLogs(w, req, s.Tags, s.Tags[subnetPurposeTag]) {
 		return false
 	}
 
@@ -1009,6 +1014,12 @@ func subnetPatchTags(req *subnetworkRequest) (set map[string]string, remove []st
 
 	if req.Role != "" {
 		set[subnetRoleTag] = req.Role
+	}
+
+	if req.flowLogs != "" {
+		set[subnetLogConfigTag] = req.flowLogs
+	} else if len(req.LogConfig) > 0 {
+		remove = append(remove, subnetLogConfigTag)
 	}
 
 	return set, remove
@@ -1841,6 +1852,11 @@ func toSubnetworkResponse(info *netdriver.SubnetInfo, rp gcprest.ResourcePath, h
 		Fingerprint:           subnetFingerprint(info),
 		Role:                  subnetRole(info.Tags),
 		CreationTimestamp:     info.Tags[createdAtTag],
+	}
+
+	if c := storedLogConfig(info.Tags); c != nil {
+		resp.LogConfig = c
+		resp.EnableFlowLogs = c.Enable
 	}
 
 	if s := info.Tags[subnetSecondaryTag]; s != "" {

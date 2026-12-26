@@ -71,9 +71,15 @@ type subnetworkRequest struct {
 	PrivateIPGoogleAccess *bool            `json:"privateIpGoogleAccess,omitempty"`
 	SecondaryIPRanges     []secondaryRange `json:"secondaryIpRanges,omitempty"`
 	Role                  string           `json:"role,omitempty"`
+	EnableFlowLogs        *bool            `json:"enableFlowLogs,omitempty"`
+	// LogConfig stays raw so a patch can tell an omitted setting from a null one.
+	LogConfig json.RawMessage `json:"logConfig,omitempty"`
 	// Fingerprint is the concurrency token a caller echoes back on patch; GCP
 	// rejects a patch whose fingerprint no longer matches the live resource.
 	Fingerprint string `json:"fingerprint,omitempty"`
+	// flowLogs is the flow log settings to store, as JSON, set by checkFlowLogs.
+	// It is empty when the body has none or clears them.
+	flowLogs string
 }
 
 type subnetworkResponse struct {
@@ -91,6 +97,8 @@ type subnetworkResponse struct {
 	PrivateIPGoogleAccess bool             `json:"privateIpGoogleAccess"`
 	SecondaryIPRanges     []secondaryRange `json:"secondaryIpRanges,omitempty"`
 	Role                  string           `json:"role,omitempty"`
+	EnableFlowLogs        *bool            `json:"enableFlowLogs,omitempty"`
+	LogConfig             *subnetLogConfig `json:"logConfig,omitempty"`
 	Fingerprint           string           `json:"fingerprint,omitempty"`
 	CreationTimestamp     string           `json:"creationTimestamp,omitempty"`
 }
