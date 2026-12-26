@@ -10,7 +10,8 @@ import (
 
 // Holds returns the id of a server in the resource group in, or "".
 func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
-	return containers.HeldValue(m.instances, in, "Microsoft.DBforPostgreSQL", "flexibleServers", func(v *rdsdriver.Instance) (scope.Scope, string) {
-		return v.Scope, v.ID
-	}), nil
+	return containers.HeldValue(m.instances, in, "Microsoft.DBforPostgreSQL", "flexibleServers",
+		func(v *rdsdriver.Instance) (scope.Scope, string) {
+			return v.Scope, v.ID
+		}), nil
 }

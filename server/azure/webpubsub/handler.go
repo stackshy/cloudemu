@@ -10,7 +10,6 @@
 package webpubsub
 
 import (
-	"context"
 	"net/http"
 	"strings"
 

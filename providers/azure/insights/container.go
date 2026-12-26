@@ -2,6 +2,7 @@ package insights
 
 import (
 	"context"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/insights/driver"
@@ -17,7 +18,7 @@ func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 		return "", nil
 	}
 
-	return idgen.AzureID(in.Subscription, in.ResourceGroup, "Microsoft.Insights", held[0].Type, held[0].Name), nil
+	return idgen.AzureID(in.Subscription, in.ResourceGroup, ProviderOf(held[0].Type), held[0].Type, held[0].Name), nil
 }
 
 // AllResources returns every resource of every subscription, for the resource
@@ -29,4 +30,13 @@ func (m *Mock) AllResources() []driver.Resource {
 	}
 
 	return found
+}
+
+// ProviderOf returns the ARM namespace of a resource type of this service.
+func ProviderOf(typ string) string {
+	if strings.EqualFold(typ, driver.TypeSolutions) {
+		return driver.ProviderOperations
+	}
+
+	return driver.ProviderInsights
 }

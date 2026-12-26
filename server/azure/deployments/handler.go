@@ -29,7 +29,6 @@
 package deployments
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"time"

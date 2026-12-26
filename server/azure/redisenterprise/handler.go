@@ -15,7 +15,6 @@
 package redisenterprise
 
 import (
-	"context"
 	"net/http"
 	"strings"
 

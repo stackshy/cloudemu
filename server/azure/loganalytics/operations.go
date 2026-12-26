@@ -2,7 +2,6 @@ package loganalytics
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 

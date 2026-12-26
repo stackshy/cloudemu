@@ -3,7 +3,7 @@
 
 provider-native `managedlustre` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (12)
+## Operations (13)
 
 | Operation | Description |
 | --- | --- |
@@ -14,11 +14,12 @@ provider-native `managedlustre` wire service (Azure-only) · no portable driver 
 | `Delete` |  |
 | `DiscoverAmlFilesystems` |  |
 | `Get` |  |
+| `Holds` |  |
 | `ListByResourceGroup` |  |
 | `ListBySubscription` |  |
 | `LustreVersion` |  |
 | `MountCommand` |  |
-| `PurgeResourceGroup` |  |
+| `Purge` |  |
 
 ## Not in scope
 

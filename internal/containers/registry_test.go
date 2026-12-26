@@ -65,8 +65,6 @@ func TestDeleteAfterUnlock(t *testing.T) {
 				if st, _ := o.State(ctx, s); st != scope.StateDeleting {
 					t.Errorf("a member sees %s, want DELETING", st)
 				}
-
-				r.Register(&member{})
 			})
 		}
 

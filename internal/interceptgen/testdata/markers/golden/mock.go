@@ -40,7 +40,7 @@ func (*Mock) deleteOperation(ctx context.Context, id string, force []bool) (opdr
 //cloudemu:operation arm
 func (*Mock) Push(context.Context) {}
 
-func (*Mock) purgeOperation(context.Context) (opdriver.Start, bool) { return opdriver.Start{}, false }
+func (*Mock) pushOperation(context.Context) (opdriver.Start, bool) { return opdriver.Start{}, false }
 
 // Swap returns two values and an error, and has a parameter named out.
 //

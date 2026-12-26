@@ -16,7 +16,6 @@
 package eventhub
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 	"strings"

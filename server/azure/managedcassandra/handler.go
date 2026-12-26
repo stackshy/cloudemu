@@ -10,11 +10,8 @@
 package managedcassandra
 
 import (
-	"context"
-	"errors"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mcdriver "github.com/stackshy/cloudemu/v2/services/managedcassandra/driver"

@@ -14,7 +14,6 @@
 package sqlvirtualmachine
 
 import (
-	"context"
 	"net/http"
 	"strings"
 

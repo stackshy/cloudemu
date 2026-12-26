@@ -620,21 +620,6 @@ func (a *API) ListUsers(ctx context.Context) ([]driver.UserInfo, error) {
 		func(ctx context.Context) ([]driver.UserInfo, error) { return a.Mock.ListUsers(ctx) })
 }
 
-func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any {
-			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup}
-		},
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup) })
-}
-
 func (a *API) PutRoleAssignment(ctx context.Context, cfg *RoleAssignmentConfig) (*RoleAssignmentInfo, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

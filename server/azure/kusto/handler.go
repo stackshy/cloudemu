@@ -7,7 +7,6 @@
 package kusto
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 	"strings"

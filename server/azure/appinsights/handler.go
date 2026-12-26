@@ -14,7 +14,6 @@
 package appinsights
 
 import (
-	"context"
 	"net/http"
 	"strings"
 

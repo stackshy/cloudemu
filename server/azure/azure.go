@@ -1188,7 +1188,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// Kusto claims Microsoft.Kusto and the query endpoint's /v1|v2/rest paths.
 	// No other handler serves them, so their registration order does not matter.
 	if d.Kusto != nil {
-		hs = append(hs, kustosrv.New(d.Kusto)), kustosrv.NewDataPlane(d.Kusto)
+		hs = append(hs, kustosrv.New(d.Kusto), kustosrv.NewDataPlane(d.Kusto))
 	}
 
 	// Synapse claims Microsoft.Synapse, which no other handler serves, so its

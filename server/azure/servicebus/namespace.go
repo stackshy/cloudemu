@@ -1,7 +1,6 @@
 package servicebus
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 

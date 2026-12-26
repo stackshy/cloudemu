@@ -192,16 +192,3 @@ func (a *API) ListKeys(ctx context.Context, sub string, rg string, name string) 
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
 		func(ctx context.Context) ([]SharedAccessPolicy, error) { return a.Mock.ListKeys(ctx, sub, rg, name) })
 }
-
-func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "iothub", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, sub, rg) })
-}

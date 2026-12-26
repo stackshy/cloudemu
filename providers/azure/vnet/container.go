@@ -169,7 +169,7 @@ func (m *Mock) purgeNative(ctx context.Context, rg string) {
 		m.DeleteAzureVirtualNetworkGateway(ctx, v.ResourceGroup, v.Name)
 	}
 
-	for _, v := range m.ListAzureLocalNetworkGateways(ctx, rg) { //nolint:gocritic // rangeValCopy: a few gateways
+	for _, v := range m.ListAzureLocalNetworkGateways(ctx, rg) {
 		m.DeleteAzureLocalNetworkGateway(ctx, v.ResourceGroup, v.Name)
 	}
 
@@ -182,7 +182,7 @@ func (m *Mock) purgeNative(ctx context.Context, rg string) {
 	}
 
 	for _, t := range resourceTypes() {
-		for _, v := range m.ListAzureNetworkResources(ctx, t, rg) { //nolint:gocritic // rangeValCopy: a few resources
+		for _, v := range m.ListAzureNetworkResources(ctx, t, rg) {
 			_ = m.DeleteAzureNetworkResource(ctx, t, v.ResourceGroup, v.Name)
 		}
 	}

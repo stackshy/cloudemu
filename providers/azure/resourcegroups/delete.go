@@ -26,13 +26,10 @@ func (m *Mock) DeleteResourceGroup(ctx context.Context, sub, name string) (exist
 
 	err = m.members.Delete(opdriver.WithoutSlot(ctx), scope.Scope{Subscription: sub, ResourceGroup: name},
 		func(st scope.State) error {
-			if err := m.mark(k, name, st); err != nil {
-				return err
-			}
+			merr := m.mark(k, name, st)
+			started = started || merr == nil
 
-			started = true
-
-			return nil
+			return merr
 		})
 
 	switch {

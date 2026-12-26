@@ -58,6 +58,9 @@ func (a *API) Delete(ctx context.Context, id string, force ...bool) error {
 }
 
 func (a *API) Drop(ctx context.Context, id string) bool {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Drop(ctx, id)
 	}
@@ -94,7 +97,7 @@ func (a *API) Push(ctx context.Context) {
 	intercept.Call0Op(ctx, a.chain, config.Op{Service: "golden", Native: a.native, Operation: "Push", OpKind: "arm"},
 		nil,
 		func(ctx context.Context) { a.Mock.Push(ctx) },
-		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.purgeOperation(ctx) })
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.pushOperation(ctx) })
 }
 
 func (a *API) Swap(ctx context.Context, out string) (*Item, *Item, error) {

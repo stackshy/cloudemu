@@ -407,19 +407,6 @@ func (a *API) PurgeDeletedService(ctx context.Context, sub string, location stri
 		})
 }
 
-func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, sub, rg) })
-}
-
 func (a *API) PutPolicy(ctx context.Context, sub string, rg string, svc string, value string, format string, ifMatch string) (driver.ChildResource, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

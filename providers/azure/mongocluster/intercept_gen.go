@@ -179,16 +179,3 @@ func (a *API) ListFirewallRules(ctx context.Context, sub string, rg string, clus
 			return a.Mock.ListFirewallRules(ctx, sub, rg, cluster)
 		})
 }
-
-func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "mongocluster", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, sub, rg) })
-}

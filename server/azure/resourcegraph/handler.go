@@ -426,6 +426,9 @@ func rewriteSubscription(arn, sub string) string {
 	return prefix + sub
 }
 
+// typeMetricAlerts is the type of a metric alert and of the alarm behind one.
+const typeMetricAlerts = "microsoft.insights/metricalerts"
+
 // portableToAzureTypeMap is the inverse of mapAzureType's mapping: the engine's
 // (service, type) pair back to the dotted Azure type string a real ARG response
 // carries. A map lookup rather than a switch keeps gocyclo under the gate as the
@@ -462,7 +465,7 @@ var portableToAzureTypeMap = map[string]string{ //nolint:gochecknoglobals // sta
 	"logging/LogGroup":                           "microsoft.operationalinsights/workspaces",
 	"cache/CacheCluster":                         "microsoft.cache/redis",
 	"loadbalancer/LoadBalancer":                  "microsoft.network/loadbalancers",
-	"monitoring/Alarm":                           "microsoft.insights/metricalerts",
+	"monitoring/Alarm":                           typeMetricAlerts,
 	"iam/UserAssignedIdentity":                   "microsoft.managedidentity/userassignedidentities",
 	"iam/Role":                                   "microsoft.authorization/roledefinitions",
 	"networking/NatGateway":                      "microsoft.network/natgateways",
@@ -522,6 +525,19 @@ var portableToAzureTypeMap = map[string]string{ //nolint:gochecknoglobals // sta
 	"networking/VirtualNetworkGatewayConnection": "microsoft.network/connections",
 	"networking/PrivateEndpoint":                 "microsoft.network/privateendpoints",
 	"networking/PrivateLinkService":              "microsoft.network/privatelinkservices",
+	"networking/networkWatchers":                 "microsoft.network/networkwatchers",
+	"networking/ddosProtectionPlans":             "microsoft.network/ddosprotectionplans",
+	"networking/virtualWans":                     "microsoft.network/virtualwans",
+	"networking/ipGroups":                        "microsoft.network/ipgroups",
+	"networking/serviceEndpointPolicies":         "microsoft.network/serviceendpointpolicies",
+	"insights/metricAlerts":                      typeMetricAlerts,
+	"insights/actionGroups":                      "microsoft.insights/actiongroups",
+	"insights/activityLogAlerts":                 "microsoft.insights/activitylogalerts",
+	"insights/autoscaleSettings":                 "microsoft.insights/autoscalesettings",
+	"insights/scheduledQueryRules":               "microsoft.insights/scheduledqueryrules",
+	"insights/dataCollectionRules":               "microsoft.insights/datacollectionrules",
+	"insights/webtests":                          "microsoft.insights/webtests",
+	"insights/solutions":                         "microsoft.operationsmanagement/solutions",
 }
 
 func portableToAzureType(service, typ string) string {

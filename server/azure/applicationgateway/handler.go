@@ -40,12 +40,10 @@
 package applicationgateway
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
-	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	agdriver "github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
 )

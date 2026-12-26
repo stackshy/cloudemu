@@ -197,19 +197,6 @@ func (a *API) ListVaultsBySubscription(ctx context.Context, sub string) ([]drive
 		func(ctx context.Context) ([]driver.Vault, error) { return a.Mock.ListVaultsBySubscription(ctx, sub) })
 }
 
-func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "recoveryservices", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, sub, rg) })
-}
-
 func (a *API) UpdateStorageConfig(ctx context.Context, sub string, rg string, vault string, props json.RawMessage) (driver.Config, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

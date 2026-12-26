@@ -8,7 +8,6 @@
 package purview
 
 import (
-	"context"
 	"net/http"
 	"strings"
 

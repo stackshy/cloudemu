@@ -402,7 +402,9 @@ func withSQL(*resourcediscovery.Drivers) {}
 // service joins the group delete and the resource inventory with a line here.
 func (p *Provider) members() []member {
 	return []member{
-		{storageMember{p.BlobStorage.Mock, p.QueueStorage.Mock, p.TableStorage.Mock}, func(d *resourcediscovery.Drivers) { d.Storage = p.BlobStorage.Mock }},
+		{storageMember{p.BlobStorage.Mock, p.QueueStorage.Mock, p.TableStorage.Mock}, func(d *resourcediscovery.Drivers) {
+			d.Storage = p.BlobStorage.Mock
+		}},
 		{p.VirtualMachines.Mock, func(d *resourcediscovery.Drivers) {
 			d.Compute = p.VirtualMachines.Mock
 			d.ScaleSets = vmssDiscovery{p.VirtualMachines.Mock}

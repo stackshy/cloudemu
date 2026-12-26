@@ -8,7 +8,6 @@
 package signalr
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
