@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/container/containerengine"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -130,4 +134,69 @@ func (m *Mock) restoreStores(snap *ecsSnapshot) error {
 	}
 
 	return nil
+}
+
+// ReconcileEngines runs the containers of every engine-backed task again and
+// records the new handles. A task that ran to completion has no handle and
+// stays as it ended.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.ContainerEngine == nil {
+		return nil
+	}
+
+	return reconcile.Each("task", m.engineHandles.Keys(), func(arn string) error { return m.rerunTask(ctx, arn) })
+}
+
+func (m *Mock) rerunTask(ctx context.Context, arn string) error {
+	// Whoever drops the handle owns the task's containers (see stopEngineTask).
+	if !m.engineHandles.Delete(arn) {
+		return nil
+	}
+
+	task, ok := m.tasks.Get(arn)
+	if !ok || task.LastStatus == statusStopped {
+		return nil
+	}
+
+	td, ok := m.resolveTaskDef(task.TaskDefinitionARN)
+	if !ok {
+		return errors.Newf(errors.NotFound, "task definition %q not found", task.TaskDefinitionARN)
+	}
+
+	handle, _, err := containerengine.Run(ctx, m.opts.ContainerEngine, config.ContainerRunSpec{
+		Name: trailingID(arn), Containers: engineContainers(td),
+	})
+	if err != nil || handle == "" {
+		return err
+	}
+
+	m.engineHandles.Set(arn, handle)
+
+	if !m.setRuntimeID(arn, handle) {
+		// Stopped meanwhile, and the stop found no handle.
+		m.reapEngine(ctx, arn)
+	}
+
+	return nil
+}
+
+// setRuntimeID records the engine handle on the containers of a task and
+// reports whether the task still runs.
+func (m *Mock) setRuntimeID(arn, handle string) bool {
+	m.placeMu.Lock()
+	defer m.placeMu.Unlock()
+
+	task, ok := m.tasks.Get(arn)
+	if !ok || task.LastStatus == statusStopped {
+		return false
+	}
+
+	updated := task.Clone()
+	for i := range updated.Containers {
+		updated.Containers[i].RuntimeID = handle
+	}
+
+	m.tasks.Set(arn, updated)
+
+	return true
 }

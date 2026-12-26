@@ -94,3 +94,22 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	return nil
 }
+
+// ReconcileEngines drops the container handles a restore brought back: the
+// engine is empty, and a stale handle could name a new container. Nothing runs
+// again. An execution is stored once it ran to completion, and a second run
+// would repeat what the job did.
+func (m *Mock) ReconcileEngines(context.Context) error {
+	if m.opts.ContainerEngine == nil {
+		return nil
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for _, job := range m.engineHandles.Keys() {
+		m.engineHandles.Delete(job)
+	}
+
+	return nil
+}

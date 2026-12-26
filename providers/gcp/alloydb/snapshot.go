@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
@@ -130,6 +131,52 @@ func (m *Mock) restoreStores(snap *alloydbSnapshot) error {
 		if err := l.fn(l.src); err != nil {
 			return fmt.Errorf("alloydb: restore store: %w", err)
 		}
+	}
+
+	return nil
+}
+
+// ReconcileEngines gives every instance an empty real database with its
+// cluster's initial user.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.DatabaseEngine == nil {
+		return nil
+	}
+
+	return reconcile.Each("instance", m.instances.Keys(), func(key string) error {
+		return m.reconcileInstance(ctx, key)
+	})
+}
+
+func (m *Mock) reconcileInstance(ctx context.Context, key string) error {
+	inst, ok := m.instances.Get(key)
+	if !ok {
+		return nil
+	}
+
+	release := m.engineOps.HoldKeys(ctx, inst.ClusterID)
+	defer release()
+
+	// It may have been deleted while this waited for the key.
+	if !m.instances.Has(key) {
+		return nil
+	}
+
+	host, err := m.provisionInstanceEngine(ctx, inst.ClusterID, inst.ID)
+	if err != nil || host == "" {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if cur, ok := m.instances.Get(key); ok {
+		cur.Endpoint = host
+		m.instances.Set(key, cur)
+
+		extra := m.instanceExtra[key]
+		extra.IPAddress = host
+		m.instanceExtra[key] = extra
 	}
 
 	return nil

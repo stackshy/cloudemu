@@ -6,7 +6,9 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -53,6 +55,7 @@ type instanceSnapshot struct {
 	Tags           map[string]string `json:"tags,omitempty"`
 	LaunchTime     string            `json:"launchTime,omitempty"`
 	EngineBacked   bool              `json:"engineBacked,omitempty"`
+	BootScript     string            `json:"bootScript,omitempty"`
 	LeasedIP       string            `json:"leasedIp,omitempty"`
 	LeaseHolder    string            `json:"leaseHolder,omitempty"`
 }
@@ -93,7 +96,7 @@ func (m *Mock) snapshotInstances() map[string]*instanceSnapshot {
 			ID: d.ID, ImageID: d.ImageID, InstanceType: d.InstanceType, State: d.State,
 			PrivateIP: d.PrivateIP, PublicIP: d.PublicIP, SubnetID: d.SubnetID, VPCID: d.VPCID,
 			SecurityGroups: d.SecurityGroups, Tags: d.Tags, LaunchTime: d.LaunchTime,
-			EngineBacked: d.engineBacked, LeasedIP: d.LeasedIP, LeaseHolder: d.LeaseHolder,
+			EngineBacked: d.engineBacked, BootScript: d.bootScript, LeasedIP: d.LeasedIP, LeaseHolder: d.LeaseHolder,
 		}
 	}
 
@@ -182,7 +185,7 @@ func (m *Mock) restoreInstances(instances map[string]*instanceSnapshot) {
 			ID: s.ID, ImageID: s.ImageID, InstanceType: s.InstanceType, State: s.State,
 			PrivateIP: s.PrivateIP, PublicIP: s.PublicIP, SubnetID: s.SubnetID, VPCID: s.VPCID,
 			SecurityGroups: s.SecurityGroups, Tags: s.Tags, LaunchTime: s.LaunchTime,
-			engineBacked: s.EngineBacked, LeasedIP: s.LeasedIP, LeaseHolder: s.LeaseHolder,
+			engineBacked: s.EngineBacked, bootScript: s.BootScript, LeasedIP: s.LeasedIP, LeaseHolder: s.LeaseHolder,
 		})
 		// Re-register with the state machine so lifecycle transitions
 		// (Start/Stop/Terminate) validate against the restored state.
@@ -232,4 +235,42 @@ func (m *Mock) restoreASGs(asgs map[string]*asgSnapshot) error {
 	}
 
 	return nil
+}
+
+// ReconcileEngines starts every engine-backed instance again with its startup script.
+// Stopping an instance leaves its backing alone, so a stopped one gets one too.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.ComputeEngine == nil {
+		return nil
+	}
+
+	return reconcile.Each("instance", m.instances.Keys(), func(id string) error {
+		inst, ok := m.instances.Get(id)
+		if !ok || !inst.engineBacked {
+			return nil
+		}
+
+		di := driver.Instance{ID: id, PrivateIP: inst.PrivateIP}
+		if err := computeengine.Provision(ctx, m.opts.ComputeEngine, &di, &driver.InstanceConfig{
+			ImageID: inst.ImageID, UserData: inst.bootScript,
+		}); err != nil {
+			return err
+		}
+
+		kept := false
+		_, _ = m.instances.Mutate(id, func(p **instanceData) error {
+			if kept = (*p).State != driver.StateTerminated; kept {
+				(*p).PrivateIP = di.PrivateIP
+			}
+
+			return nil
+		})
+
+		if kept {
+			return nil
+		}
+
+		// Terminated meanwhile: nobody would remove this backing.
+		return computeengine.Deprovision(ctx, m.opts.ComputeEngine, &di)
+	})
 }

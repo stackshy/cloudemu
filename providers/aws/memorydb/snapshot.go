@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/cache/cacheengine"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	mdbdriver "github.com/stackshy/cloudemu/v2/services/memorydb/driver"
 )
 
@@ -152,4 +155,48 @@ func (m *Mock) restoreScalarState(snap *memorydbSnapshot) {
 	if snap.Events != nil {
 		m.events = snap.Events
 	}
+}
+
+// ReconcileEngines gives every cluster an empty real Redis.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.CacheEngine == nil {
+		return nil
+	}
+
+	return reconcile.Each("cluster", m.clusters.Keys(), func(name string) error {
+		c, ok := m.clusters.Get(name)
+		if !ok {
+			return nil
+		}
+
+		host, port, err := m.provisionClusterEngine(ctx, name, c.ClusterEndpoint)
+		if err != nil {
+			return err
+		}
+
+		if !m.moveCluster(name, host, port) {
+			// Deleted meanwhile: nobody would remove this server.
+			return cacheengine.Deprovision(ctx, m.opts.CacheEngine, &cachedriver.CacheInfo{Name: name, Engine: engineRedisFamily})
+		}
+
+		return nil
+	})
+}
+
+// moveCluster points a stored cluster at host:port and reports whether it is
+// still there.
+func (m *Mock) moveCluster(name, host string, port int) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	stored, ok := m.clusters.Get(name)
+	if !ok {
+		return false
+	}
+
+	next := cloneCluster(&stored)
+	setEndpoints(&next, host, port)
+	m.clusters.Set(name, next)
+
+	return true
 }

@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -122,4 +125,56 @@ func (m *Mock) snapshotDumps(snap *computeSnapshot) []storeDump {
 		{&snap.Scopes, m.scopes.Snapshot, m.scopes.LoadSnapshot},
 		{&snap.Created, m.created.Snapshot, m.created.LoadSnapshot},
 	}
+}
+
+// ReconcileEngines starts every engine-backed instance again with its user
+// data. Stopping an instance leaves its backing alone, so a stopped one gets
+// one too.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.ComputeEngine == nil {
+		return nil
+	}
+
+	return reconcile.Each("instance", m.instances.Keys(), func(id string) error {
+		inst, cfg, ok := m.engineRequest(id)
+		if !ok {
+			return nil
+		}
+
+		if err := computeengine.Provision(ctx, m.opts.ComputeEngine, &inst, &cfg); err != nil {
+			return err
+		}
+
+		m.mu.Lock()
+		kept := m.instances.Update(id, func(v *instanceData) *instanceData {
+			v.PrivateIP = inst.PrivateIP
+
+			return v
+		})
+		m.mu.Unlock()
+
+		if kept {
+			return nil
+		}
+
+		// Terminated meanwhile: nobody would remove this backing.
+		return computeengine.Deprovision(ctx, m.opts.ComputeEngine, &inst)
+	})
+}
+
+// engineRequest returns an engine-backed instance and what its backing was
+// launched with.
+func (m *Mock) engineRequest(id string) (driver.Instance, driver.InstanceConfig, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	inst, ok := m.instances.Get(id)
+	if !ok || !inst.EngineBacked {
+		return driver.Instance{}, driver.InstanceConfig{}, false
+	}
+
+	details, _ := m.details.Get(id)
+
+	return driver.Instance{ID: id, ImageID: inst.ImageID, PrivateIP: inst.PrivateIP},
+		driver.InstanceConfig{ImageID: inst.ImageID, UserData: details.Metadata[metadataUserData]}, true
 }

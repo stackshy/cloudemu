@@ -27,6 +27,16 @@ All engines default to `off`. The startup banner prints each engine as `real`, `
 
 Known issue: `--db=postgres` fails inside the Docker image because Postgres refuses to initialize as root ([#1819](https://github.com/stackshy/cloudemu/issues/1819)).
 
+## Restore and restart
+
+A snapshot holds the resources, not the data inside an engine. After a restore, a rewind, `cloudemu snapshot load` or a start with `--persist`, serve starts what the state needs:
+
+- Databases and caches run again and are empty. The master user, its password and the database name are the ones they had. The snapshot holds the password, so keep the file private.
+- Functions get their stored code. A snapshot without object bytes (`--persist-metadata-only`) has no code; invoking such a function fails until you deploy it again.
+- VMs boot again with their boot script. Running ECS tasks and Azure container groups with restart policy `Always` start again. Containers that ran to completion, Cloud Run jobs included, do not.
+
+The host and port of a resource can change, so read them again. A resource that does not start stays in the state, and the answer names it under `warnings`.
+
 ## From Go
 
 Wire engines in with `config.With<X>Engine(...)`:
@@ -37,3 +47,5 @@ Wire engines in with `config.With<X>Engine(...)`:
 You own the engines you pass in: `Provider.Close()` never closes them, so close each one yourself when you are done.
 Under `serve` the server owns them. `POST /_cloudemu/reset` empties them (drops the provisioned databases, stops the
 caches and containers, removes deployed functions) and keeps them running; shutdown closes them once, after the final save.
+After `persist.Apply` or a mock's `Restore`, call `ReconcileEngines(ctx)` (`config.EngineReconciler`) on the services that
+have it to start their resources.

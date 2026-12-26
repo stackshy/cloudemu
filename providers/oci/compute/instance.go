@@ -353,6 +353,9 @@ func (m *Mock) storeInstance(cfg driver.InstanceConfig, at placement) (*instance
 	return inst, nil
 }
 
+// metadataUserData is the metadata key OCI reads an instance's user data from.
+const metadataUserData = "user_data"
+
 // launchMetadata carries the portable UserData into OCI's instance metadata,
 // which is where cloud-init reads it from.
 func launchMetadata(userData string) map[string]string {
@@ -360,7 +363,7 @@ func launchMetadata(userData string) map[string]string {
 		return map[string]string{}
 	}
 
-	return map[string]string{"user_data": userData}
+	return map[string]string{metadataUserData: userData}
 }
 
 // StartInstances starts stopped instances. Starting a running one is a no-op,

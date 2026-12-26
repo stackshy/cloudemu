@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -17,12 +20,13 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // a real DatabaseEngine backs the cluster) is captured beside them. The wired
 // opts are not serialized.
 type cpgSnapshot struct {
-	Clusters      json.RawMessage   `json:"clusters,omitempty"`
-	FirewallRules json.RawMessage   `json:"firewallRules,omitempty"`
-	Roles         json.RawMessage   `json:"roles,omitempty"`
-	PrivateEPs    json.RawMessage   `json:"privateEps,omitempty"`
-	ServerConfigs json.RawMessage   `json:"serverConfigs,omitempty"`
-	Coordinators  map[string]string `json:"coordinators,omitempty"`
+	Clusters       json.RawMessage   `json:"clusters,omitempty"`
+	FirewallRules  json.RawMessage   `json:"firewallRules,omitempty"`
+	Roles          json.RawMessage   `json:"roles,omitempty"`
+	PrivateEPs     json.RawMessage   `json:"privateEps,omitempty"`
+	ServerConfigs  json.RawMessage   `json:"serverConfigs,omitempty"`
+	AdminPasswords json.RawMessage   `json:"adminPasswords,omitempty"`
+	Coordinators   map[string]string `json:"coordinators,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
@@ -39,6 +43,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		{&snap.Roles, m.roles.Snapshot},
 		{&snap.PrivateEPs, m.privateEPs.Snapshot},
 		{&snap.ServerConfigs, m.serverConfigs.Snapshot},
+		{&snap.AdminPasswords, m.adminPasswords.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -77,6 +82,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		{snap.Roles, m.roles.LoadSnapshot},
 		{snap.PrivateEPs, m.privateEPs.LoadSnapshot},
 		{snap.ServerConfigs, m.serverConfigs.LoadSnapshot},
+		{snap.AdminPasswords, m.adminPasswords.LoadSnapshot},
 	}
 
 	for _, l := range loads {
@@ -96,4 +102,48 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	return nil
+}
+
+// ReconcileEngines gives every cluster that had a real database an empty one. A
+// read replica never has one.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.DatabaseEngine == nil {
+		return nil
+	}
+
+	return reconcile.Each("cluster", m.clusters.Keys(), func(key string) error { return m.reconcileCluster(ctx, key) })
+}
+
+func (m *Mock) reconcileCluster(ctx context.Context, key string) error {
+	m.mu.RLock()
+	c, ok := m.clusters.Get(key)
+	password, backed := m.adminPasswords.Get(key)
+	// A host without a password was backed too.
+	backed = ok && (backed || m.coordinatorHosts[key] != "")
+	m.mu.RUnlock()
+
+	if !backed {
+		return nil
+	}
+
+	host, err := m.provisionCoordinator(ctx, c.Name, password)
+	if err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+
+	kept := m.clusters.Has(key)
+	if kept {
+		m.coordinatorHosts[key] = host
+	}
+
+	m.mu.Unlock()
+
+	if kept {
+		return nil
+	}
+
+	// Deleted meanwhile: nobody would remove this database.
+	return dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &rdsdriver.Instance{ID: c.Name, Engine: enginePostgres})
 }

@@ -63,6 +63,11 @@ type Mock struct {
 	// Guarded by mu.
 	coordinatorHosts map[string]string
 
+	// adminPasswords holds the administrator password of each cluster with a
+	// real database, by clusterKey, to make that again after a restore. No
+	// operation returns it.
+	adminPasswords *memstore.Store[string]
+
 	opts *config.Options
 }
 
@@ -75,6 +80,7 @@ func New(opts *config.Options) *Mock {
 		privateEPs:       memstore.New[cpgdriver.PrivateEndpointConnection](),
 		serverConfigs:    memstore.New[cpgdriver.ServerConfiguration](),
 		coordinatorHosts: map[string]string{},
+		adminPasswords:   memstore.New[string](),
 		opts:             opts,
 	}
 }
@@ -273,27 +279,30 @@ func (m *Mock) backClusterWithEngine(ctx context.Context, cfg *cpgdriver.CreateC
 		return nil
 	}
 
-	// Cosmos DB for PostgreSQL is Citus Postgres: the coordinator node serves the
-	// Postgres wire protocol as the fixed "citus" superuser. Reuse the shared
-	// Postgres engine through a throwaway relational instance.
-	inst := rdsdriver.Instance{ID: cfg.Name, Engine: enginePostgres}
-	provCfg := rdsdriver.InstanceConfig{
-		ID:                 cfg.Name,
-		Engine:             enginePostgres,
-		DBName:             citusRole,
-		MasterUsername:     citusRole,
-		MasterUserPassword: cfg.AdministratorLoginPassword,
-	}
-
-	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &inst, &provCfg); err != nil {
+	host, err := m.provisionCoordinator(ctx, cfg.Name, cfg.AdministratorLoginPassword)
+	if err != nil {
 		m.removeCluster(cfg.ResourceGroup, cfg.Name)
 
 		return err
 	}
 
-	m.setCoordinatorHost(clusterKey(cfg.ResourceGroup, cfg.Name), inst.Endpoint)
+	key := clusterKey(cfg.ResourceGroup, cfg.Name)
+	m.setCoordinatorHost(key, host)
+	m.adminPasswords.Set(key, cfg.AdministratorLoginPassword)
 
 	return nil
+}
+
+// provisionCoordinator makes the real database of a cluster and returns its
+// host. Cosmos DB for PostgreSQL is Citus Postgres: the coordinator node serves
+// the Postgres wire protocol as the fixed "citus" superuser.
+func (m *Mock) provisionCoordinator(ctx context.Context, cluster, password string) (string, error) {
+	inst := rdsdriver.Instance{ID: cluster, Engine: enginePostgres, DBName: citusRole, MasterUsername: citusRole}
+	if err := dbengine.Reprovision(ctx, m.opts.DatabaseEngine, &inst, password); err != nil {
+		return "", err
+	}
+
+	return inst.Endpoint, nil
 }
 
 // setCoordinatorHost records the reachable coordinator host for a cluster.
@@ -590,6 +599,7 @@ func (m *Mock) deleteClusterLocked(rg, name string) {
 	}
 
 	delete(m.coordinatorHosts, key)
+	m.adminPasswords.Delete(key)
 
 	// Keep replica links consistent: if this is a replica, drop it from its
 	// source's list; if it's a source, orphan its replicas (clear their link).

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -113,4 +115,34 @@ func (m *Mock) restoreStores(snap *cloudsqlSnapshot) error {
 	}
 
 	return nil
+}
+
+// ReconcileEngines gives every instance an empty real database with the root
+// password it had.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.DatabaseEngine == nil {
+		return nil
+	}
+
+	return reconcile.Each("instance", m.instances.Keys(), func(id string) error {
+		release := m.engineOps.HoldKeys(ctx, id)
+		defer release()
+
+		m.mu.RLock()
+		inst, ok := m.instances.Get(id)
+		password := m.rootPasswords[id]
+		m.mu.RUnlock()
+
+		if !ok {
+			return nil
+		}
+
+		if err := dbengine.Reprovision(ctx, m.opts.DatabaseEngine, &inst, password); err != nil {
+			return err
+		}
+
+		m.finalizeInstance(id, inst)
+
+		return nil
+	})
 }
