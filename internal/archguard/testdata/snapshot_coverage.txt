@@ -31,7 +31,6 @@ providers/aws/cognito.Mock.sessions	transient	-	auth challenge sessions, minutes
 providers/aws/dynamodb.Mock.gsiSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/dynamodb.Mock.pendingStream	transient	-	stream records queued until the lock is released
 providers/aws/dynamodb.Mock.tableSettle	transient	-	settle window; a restored resource reports its settled state
-providers/aws/dynamodb.tableData.order	derived	-	Restore rebuilds it from the saved items through setItem
 providers/aws/ec2.Mock.clientTokenInflight	transient	-	launches in flight
 providers/aws/ec2.Mock.sm	derived	-	restoreInstances sets each state
 providers/aws/ec2.Mock.volSettle	transient	-	settle window; a restored resource reports its settled state

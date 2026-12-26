@@ -13,8 +13,8 @@ type Cloner[V any] interface{ Clone() V }
 
 // Store is a generic thread-safe in-memory key-value store.
 //
-// Values handed out by Get, All, Filter, Any, SortedValues, Page and
-// RangeFrom are shared with the store and with every other reader: they are
+// Values handed out by Get, All, Filter, Any, SortedValues, Page and the
+// ranges are shared with the store and with every other reader: they are
 // read-only. A write goes through Set, Update, UpdateOrDelete or Mutate. When
 // V implements Cloner[V], Update, UpdateOrDelete and Mutate give fn a clone,
 // so a reader never sees a value change under it.
@@ -22,7 +22,7 @@ type Store[V any] struct {
 	mu    sync.RWMutex
 	items map[string]V
 	clone func(V) V // nil when V is not a Cloner
-	idx   *btree    // ordered key index; nil until the first Page or RangeFrom
+	idx   indexes[V]
 }
 
 // New creates a new empty Store. It checks once whether V implements
@@ -66,11 +66,21 @@ func (s *Store[V]) Set(key string, value V) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.items[key] = value
+	s.put(key, value)
+}
 
-	if s.idx != nil {
-		s.idx.insert(key)
-	}
+// put stores v under key and keeps the key index and the views in step. The
+// caller holds the write lock.
+func (s *Store[V]) put(key string, v V) {
+	s.items[key] = v
+	s.idx.put(key, v)
+}
+
+// remove deletes key from the store, the key index and the views. The caller
+// holds the write lock.
+func (s *Store[V]) remove(key string) {
+	delete(s.items, key)
+	s.idx.remove(key)
 }
 
 // Delete removes a value by key. Returns true if the key was present.
@@ -80,11 +90,7 @@ func (s *Store[V]) Delete(key string) bool {
 
 	_, ok := s.items[key]
 	if ok {
-		delete(s.items, key)
-
-		if s.idx != nil {
-			s.idx.delete(key)
-		}
+		s.remove(key)
 	}
 
 	return ok
@@ -147,7 +153,7 @@ func (s *Store[V]) Update(key string, fn func(V) V) bool {
 		return false
 	}
 
-	s.items[key] = fn(copyOf(s.clone, v))
+	s.put(key, fn(copyOf(s.clone, v)))
 
 	return true
 }
@@ -171,7 +177,7 @@ func (s *Store[V]) Mutate(key string, fn func(*V) error) (found bool, err error)
 		return true, err
 	}
 
-	s.items[key] = c
+	s.put(key, c)
 
 	return true, nil
 }
@@ -194,13 +200,9 @@ func (s *Store[V]) UpdateOrDelete(key string, fn func(V) (V, bool)) bool {
 	}
 
 	if nv, keep := fn(copyOf(s.clone, v)); keep {
-		s.items[key] = nv
+		s.put(key, nv)
 	} else {
-		delete(s.items, key)
-
-		if s.idx != nil {
-			s.idx.delete(key)
-		}
+		s.remove(key)
 	}
 
 	return true
@@ -227,11 +229,7 @@ func (s *Store[V]) DeleteWhere(match func(key string, value V) (bool, error)) ([
 	}
 
 	for _, k := range keys {
-		delete(s.items, k)
-
-		if s.idx != nil {
-			s.idx.delete(k)
-		}
+		s.remove(k)
 	}
 
 	return keys, nil
@@ -262,22 +260,19 @@ func (s *Store[V]) SetIfAbsent(key string, value V) bool {
 		return false
 	}
 
-	s.items[key] = value
-
-	if s.idx != nil {
-		s.idx.insert(key)
-	}
+	s.put(key, value)
 
 	return true
 }
 
-// Clear removes all items from the store and drops the key index.
+// Clear removes all items from the store, drops the key index and empties the
+// views.
 func (s *Store[V]) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.items = make(map[string]V)
-	s.idx = nil
+	s.idx.clear()
 }
 
 // Filter returns all values matching the predicate. The values are shared
@@ -320,11 +315,11 @@ func (s *Store[V]) LoadSnapshot(data []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for k, v := range items {
-		s.items[k] = v
-	}
+	s.idx.keys = nil
 
-	s.idx = nil
+	for k, v := range items {
+		s.put(k, v)
+	}
 
 	return nil
 }

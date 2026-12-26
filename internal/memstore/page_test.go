@@ -53,11 +53,11 @@ func TestPage(t *testing.T) {
 func TestPageIndexLifecycle(t *testing.T) {
 	s := lettered("b", "a")
 
-	require.Nil(t, s.idx, "no index before the first ordered read")
+	require.Nil(t, s.idx.keys, "no index before the first ordered read")
 
 	items, _ := s.Page("", 0, nil)
 	require.Equal(t, []string{"v-a", "v-b"}, items)
-	require.NotNil(t, s.idx, "the first ordered read builds the index")
+	require.NotNil(t, s.idx.keys, "the first ordered read builds the index")
 
 	s.Set("c", "v-c")
 	require.True(t, s.SetIfAbsent("0", "v-0"))
@@ -77,13 +77,13 @@ func TestPageIndexLifecycle(t *testing.T) {
 	require.Equal(t, []string{"v-0", "v-c2"}, items, "DeleteWhere keeps the index in step")
 
 	require.NoError(t, s.LoadSnapshot([]byte(`{"z":"v-z","a":"v-a"}`)))
-	require.Nil(t, s.idx, "LoadSnapshot drops the index")
+	require.Nil(t, s.idx.keys, "LoadSnapshot drops the index")
 
 	items, _ = s.Page("", 0, nil)
 	require.Equal(t, []string{"v-0", "v-a", "v-c2", "v-z"}, items, "the next ordered read rebuilds it")
 
 	s.Clear()
-	require.Nil(t, s.idx, "Clear drops the index")
+	require.Nil(t, s.idx.keys, "Clear drops the index")
 
 	items, next := s.Page("", 1, nil)
 	require.Empty(t, items)
@@ -259,6 +259,6 @@ func TestPageConcurrent(t *testing.T) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	keys := checkBTree(t, s.idx)
+	keys := checkBTree(t, s.idx.keys)
 	assert.Len(t, keys, len(s.items), "the index holds every key after the writers stop")
 }

@@ -1371,9 +1371,9 @@ func (h *Handler) getDocument(w http.ResponseWriter, r *http.Request, p firestor
 // truncating at the driver's default limit), the optional orderBy, and
 // mask.fieldPaths field projection.
 func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request, p firestorePath) {
-	// Fetch the whole collection, then order + page in the handler so orderBy
-	// stays correct across page boundaries.
-	result, err := h.db.Scan(r.Context(), dbdriver.ScanInput{Table: p.tableKey(), Limit: allResults})
+	q := r.URL.Query()
+
+	page, err := h.documentsPage(r.Context(), p.tableKey(), q.Get("orderBy"), q.Get("pageToken"), atoiOr(q.Get("pageSize"), 0))
 	if err != nil {
 		// A never-written (sub)collection has no driver table; real Firestore
 		// lists it as empty rather than erroring.
@@ -1383,17 +1383,6 @@ func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request, p firest
 		}
 
 		writeErr(w, err)
-		return
-	}
-
-	q := r.URL.Query()
-
-	items := result.Items
-	applyListOrderBy(items, q.Get("orderBy"))
-
-	page, perr := pagination.Paginate(items, q.Get("pageToken"), atoiOr(q.Get("pageSize"), 0))
-	if perr != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid pageToken")
 		return
 	}
 
@@ -1409,6 +1398,36 @@ func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request, p firest
 	}
 
 	writeJSON(w, http.StatusOK, out)
+}
+
+// documentsPage returns one page of a collection. In document id order the
+// driver pages it after the last document of the previous page; an orderBy
+// needs the whole collection, and its token is an offset into the result.
+func (h *Handler) documentsPage(ctx context.Context, table, orderBy, token string, size int) (pagination.Page[map[string]any], error) {
+	var page pagination.Page[map[string]any]
+
+	in := dbdriver.ScanInput{Table: table, Limit: size, PageToken: token}
+	if orderBy != "" {
+		in.Limit, in.PageToken = allResults, ""
+	}
+
+	result, err := h.db.Scan(ctx, in)
+	if err != nil {
+		return page, err
+	}
+
+	if orderBy == "" {
+		return pagination.Page[map[string]any]{Items: result.Items, NextPageToken: result.NextPageToken}, nil
+	}
+
+	applyListOrderBy(result.Items, orderBy)
+
+	page, err = pagination.Paginate(result.Items, token, size)
+	if err != nil {
+		return page, cerrors.Newf(cerrors.InvalidArgument, "invalid pageToken: %v", err)
+	}
+
+	return page, nil
 }
 
 // applyListOrderBy sorts items by a ListDocuments orderBy clause: a

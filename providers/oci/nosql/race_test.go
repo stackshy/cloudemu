@@ -167,14 +167,14 @@ func TestConcurrentQueryDelete(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			_, err := m.QueryOCI(ctx, compartmentA, fmt.Sprintf("DELETE FROM users WHERE id = %d", i), 0)
+			_, _, err := m.QueryOCI(ctx, compartmentA, fmt.Sprintf("DELETE FROM users WHERE id = %d", i), "", 0)
 			assert.NoError(t, err)
 		}()
 	}
 
 	wg.Wait()
 
-	_, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM users", 0)
+	_, _, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM users", "", 0)
 	assert.NoError(t, err)
 	assert.Equal(t, cerrors.OK, cerrors.GetCode(err))
 }
