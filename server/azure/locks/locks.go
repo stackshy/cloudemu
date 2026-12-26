@@ -26,18 +26,17 @@
 // per-handler edits. Keeping the method→level policy here (not in the gate)
 // keeps all lock semantics cohesive and unit-testable without a server.
 //
-// Locks are a pure management-plane concept with no per-provider driver
-// counterpart (there is no AWS/GCP analog), so there is no services/*/driver
-// interface; the lock records live in providers/azure/locks so they persist.
+// The lock records and their rules live in providers/azure/managementlocks,
+// behind services/managementlocks/driver.
 package locks
 
 import (
 	"net/http"
 	"strings"
 
-	lockprov "github.com/stackshy/cloudemu/v2/providers/azure/managementlocks"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/managementlocks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -52,26 +51,23 @@ const (
 
 	// armType is the ARM resource type reported on every lock.
 	armType = "Microsoft.Authorization/locks"
-
-	// The two Azure lock levels. Compared case-insensitively since SDKs and
-	// hand-built requests vary the casing.
-	levelCanNotDelete = "CanNotDelete"
-	levelReadOnly     = "ReadOnly"
 )
+
+// Backend is what the handler needs of the lock provider: the lock operations,
+// and the lookups the enforcement gate makes on other requests.
+type Backend interface {
+	driver.Locks
+	driver.Enforcement
+}
 
 // Handler serves Microsoft.Authorization/locks ARM requests from the provider's
 // persisted lock store, keyed by (scope, lockName).
 type Handler struct {
-	store *lockprov.Mock
+	store Backend
 }
 
-// New returns a locks handler over store. A nil store gives the handler a
-// private one.
-func New(store *lockprov.Mock) *Handler {
-	if store == nil {
-		store = lockprov.New()
-	}
-
+// New returns a locks handler over store.
+func New(store Backend) *Handler {
 	return &Handler{store: store}
 }
 
@@ -101,7 +97,7 @@ func (h *Handler) Enforce(resourcePath, method string) (lockedScope, level strin
 
 		// A delete of a container (RG/subscription/parent resource) is blocked
 		// if any lock sits at or below the target; reuse the downward list.
-		if l, ok := mostSpecificBlocking(h.store.List(path), blocksDelete); ok {
+		if l, ok := mostSpecificBlocking(h.store.Under(path), blocksDelete); ok {
 			return l.Scope, l.Level, true
 		}
 	case http.MethodPut, http.MethodPatch, http.MethodPost:
@@ -116,22 +112,22 @@ func (h *Handler) Enforce(resourcePath, method string) (lockedScope, level strin
 // blocksDelete reports whether a lock of the given level blocks a DELETE. Both
 // levels do.
 func blocksDelete(level string) bool {
-	return strings.EqualFold(level, levelCanNotDelete) || strings.EqualFold(level, levelReadOnly)
+	return strings.EqualFold(level, driver.LevelCanNotDelete) || strings.EqualFold(level, driver.LevelReadOnly)
 }
 
 // blocksWrite reports whether a lock of the given level blocks a
 // PUT/PATCH/POST. Only ReadOnly does.
 func blocksWrite(level string) bool {
-	return strings.EqualFold(level, levelReadOnly)
+	return strings.EqualFold(level, driver.LevelReadOnly)
 }
 
 // mostSpecificBlocking returns the blocking lock with the longest scope (ties
 // broken by scope then name for determinism) among those whose level satisfies
 // the predicate. The longest scope is the tightest lock, giving the most
 // faithful error message.
-func mostSpecificBlocking(candidates []lockprov.Lock, blocks func(string) bool) (lockprov.Lock, bool) {
+func mostSpecificBlocking(candidates []driver.Lock, blocks func(string) bool) (driver.Lock, bool) {
 	var (
-		best  lockprov.Lock
+		best  driver.Lock
 		found bool
 	)
 
@@ -152,7 +148,7 @@ func mostSpecificBlocking(candidates []lockprov.Lock, blocks func(string) bool) 
 // moreSpecific reports whether lock a should be preferred over b as the named
 // blocking lock: a longer scope wins; equal-length scopes break to the
 // lexicographically smaller (scope, name) so the choice is stable.
-func moreSpecific(a, b lockprov.Lock) bool {
+func moreSpecific(a, b driver.Lock) bool {
 	if len(a.Scope) != len(b.Scope) {
 		return len(a.Scope) > len(b.Scope)
 	}
@@ -202,9 +198,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPut:
 		h.createOrUpdate(w, r, scope, name)
 	case http.MethodGet:
-		h.get(w, scope, name)
+		h.get(w, r, scope, name)
 	case http.MethodDelete:
-		h.delete(w, scope, name)
+		h.delete(w, r, scope, name)
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
@@ -216,7 +212,9 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, scope, 
 		return
 	}
 
-	l, created, err := h.store.PutChecked(scope, name, req.Properties.Level, req.Properties.Notes)
+	l, created, err := h.store.CreateOrUpdateLock(r.Context(), driver.Lock{
+		Scope: scope, Name: name, Level: req.Properties.Level, Notes: req.Properties.Notes,
+	})
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -227,23 +225,29 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, scope, 
 		status = http.StatusCreated
 	}
 
-	azurearm.WriteJSON(w, status, toResponse(l))
+	azurearm.WriteJSON(w, status, toResponse(*l))
 }
 
-func (h *Handler) get(w http.ResponseWriter, scope, name string) {
-	l, ok := h.store.Get(scope, name)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "management lock not found: "+name)
+func (h *Handler) get(w http.ResponseWriter, r *http.Request, lockScope, name string) {
+	l, err := h.store.GetLock(r.Context(), lockScope, name)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toResponse(l))
+	azurearm.WriteJSON(w, http.StatusOK, toResponse(*l))
 }
 
-func (h *Handler) delete(w http.ResponseWriter, scope, name string) {
+func (h *Handler) delete(w http.ResponseWriter, r *http.Request, lockScope, name string) {
+	existed, err := h.store.DeleteLock(r.Context(), lockScope, name)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
 	// ARM DELETE is idempotent: a removed lock returns 200 OK, a missing one
 	// 204 No Content. The armlocks client accepts both.
-	if h.store.Delete(scope, name) {
+	if existed {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
@@ -260,9 +264,15 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, scope string) {
 	// $filter=atScope() asks for the locks that apply at the scope: the ones
 	// on it and on every scope above it. Without it the listing is the scope
 	// and everything below it.
-	stored := h.store.List(scope)
+	list := h.store.ListLocks
 	if isAtScopeFilter(r.URL.Query().Get("$filter")) {
-		stored = h.store.AtScope(scope)
+		list = h.store.ListLocksAtScope
+	}
+
+	stored, err := list(r.Context(), scope)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
 	}
 
 	out := listResponse{Value: make([]lockResponse, 0, len(stored))}

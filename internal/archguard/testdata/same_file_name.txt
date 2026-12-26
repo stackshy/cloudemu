@@ -549,7 +549,6 @@ providers/azure/managedcassandra/snapshot.go	drift	-	predates the rule; docs/STR
 providers/azure/managedgrafana/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/managedidentity/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/managedlustre/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/azure/managementlocks/atscope.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/managementlocks/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/mongocluster/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/monitor/actiongroups.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line

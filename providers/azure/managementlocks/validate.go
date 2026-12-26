@@ -4,13 +4,12 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/managementlocks/driver"
 )
 
-// Lock levels a caller can set. The API enum also lists NotSpecified, which
-// is the absence of a level and is refused on create like a missing one.
 const (
-	LevelCanNotDelete = "CanNotDelete"
-	LevelReadOnly     = "ReadOnly"
+	// levelNotSpecified is in the API enum too, but it is the absence of a
+	// level and is refused on create like a missing one.
 	levelNotSpecified = "NotSpecified"
 
 	maxNameLen  = 260
@@ -25,10 +24,10 @@ const (
 // are InvalidArgument.
 func CanonicalLevel(level string) (string, error) {
 	switch {
-	case strings.EqualFold(level, LevelCanNotDelete):
-		return LevelCanNotDelete, nil
-	case strings.EqualFold(level, LevelReadOnly):
-		return LevelReadOnly, nil
+	case strings.EqualFold(level, driver.LevelCanNotDelete):
+		return driver.LevelCanNotDelete, nil
+	case strings.EqualFold(level, driver.LevelReadOnly):
+		return driver.LevelReadOnly, nil
 	case level == "" || strings.EqualFold(level, levelNotSpecified):
 		return "", cerrors.New(cerrors.InvalidArgument,
 			"The lock level must be specified. Supported lock levels are 'CanNotDelete' and 'ReadOnly'.")

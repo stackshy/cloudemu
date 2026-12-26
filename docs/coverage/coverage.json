@@ -1814,6 +1814,46 @@
     }
   },
   {
+    "service": "armdeployments",
+    "interface": "Deployments",
+    "operations": [
+      {
+        "name": "CreateOrUpdateDeployment",
+        "doc": "CreateOrUpdateDeployment stores a finished deployment and reports whether"
+      },
+      {
+        "name": "DeleteDeployment",
+        "doc": "DeleteDeployment reports whether the deployment existed."
+      },
+      {
+        "name": "GetDeployment"
+      },
+      {
+        "name": "ListDeployments",
+        "doc": "ListDeployments lists the deployments of one scope, newest first."
+      },
+      {
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every deployment of a resource group."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "History",
+        "doc": "History is what the template engine reads while it runs another operation. It",
+        "operations": [
+          {
+            "name": "Recorded",
+            "doc": "Recorded returns the stored deployment, if there is one."
+          }
+        ]
+      }
+    ],
+    "providers": {
+      "azure": "ARMDeployments"
+    }
+  },
+  {
     "service": "aro",
     "interface": "provider-native",
     "operations": [
@@ -14332,6 +14372,54 @@
     }
   },
   {
+    "service": "managementlocks",
+    "interface": "Locks",
+    "operations": [
+      {
+        "name": "CreateOrUpdateLock",
+        "doc": "CreateOrUpdateLock validates and stores a lock and reports whether it is new."
+      },
+      {
+        "name": "DeleteLock",
+        "doc": "DeleteLock reports whether the lock existed."
+      },
+      {
+        "name": "GetLock"
+      },
+      {
+        "name": "ListLocks",
+        "doc": "ListLocks lists the locks on a scope and on every scope beneath it."
+      },
+      {
+        "name": "ListLocksAtScope",
+        "doc": "ListLocksAtScope lists the locks that apply at a scope: the ones on it and"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Enforcement",
+        "doc": "Enforcement is what the server reads and keeps up to date on requests that",
+        "operations": [
+          {
+            "name": "Covering",
+            "doc": "Covering returns the locks on path and on every scope above it."
+          },
+          {
+            "name": "MoveTree",
+            "doc": "MoveTree moves the locks of a resource that moved to another group."
+          },
+          {
+            "name": "Under",
+            "doc": "Under returns the locks on path and on every scope beneath it."
+          }
+        ]
+      }
+    ],
+    "providers": {
+      "azure": "ManagementLocks"
+    }
+  },
+  {
     "service": "memorydb",
     "interface": "MemoryDB",
     "operations": [
@@ -17411,6 +17499,35 @@
     }
   },
   {
+    "service": "predefinedtags",
+    "interface": "PredefinedTags",
+    "operations": [
+      {
+        "name": "CreateOrUpdateTagName",
+        "doc": "CreateOrUpdateTagName reports whether the name is new; an existing one is"
+      },
+      {
+        "name": "CreateOrUpdateTagValue",
+        "doc": "CreateOrUpdateTagValue predefines the name too when needed and reports"
+      },
+      {
+        "name": "DeleteTagName",
+        "doc": "DeleteTagName reports whether the name existed. inUse says that a resource"
+      },
+      {
+        "name": "DeleteTagValue",
+        "doc": "DeleteTagValue reports whether the value existed. inUse says that a"
+      },
+      {
+        "name": "ListTagNames",
+        "doc": "ListTagNames lists a subscription's predefined names, ordered by name."
+      }
+    ],
+    "providers": {
+      "azure": "PredefinedTags"
+    }
+  },
+  {
     "service": "privateca",
     "interface": "PrivateCA",
     "operations": [
@@ -18617,28 +18734,53 @@
   },
   {
     "service": "resourcegroups",
-    "interface": "provider-native",
+    "interface": "ResourceGroups",
     "operations": [
       {
-        "name": "CheckExistence"
+        "name": "CheckResourceGroupExistence",
+        "doc": "CheckResourceGroupExistence reports whether the group exists."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "CreateOrUpdateResourceGroup",
+        "doc": "CreateOrUpdateResourceGroup stores body as the group and reports whether it"
       },
       {
-        "name": "Delete"
+        "name": "DeleteResourceGroup",
+        "doc": "DeleteResourceGroup deletes the group record, not the resources in it, and"
       },
       {
-        "name": "ExportTemplate"
+        "name": "GetResourceGroup"
       },
       {
-        "name": "Get"
+        "name": "ListResourceGroups",
+        "doc": "ListResourceGroups lists a subscription's groups, ordered by name."
       },
       {
-        "name": "List"
-      },
+        "name": "UpdateResourceGroup",
+        "doc": "UpdateResourceGroup sets the top-level members of an existing group that"
+      }
+    ],
+    "optionalCapabilities": [
       {
-        "name": "Update"
+        "name": "Membership",
+        "doc": "Membership is what the server reads on requests that are no resource group",
+        "operations": [
+          {
+            "name": "Exists"
+          },
+          {
+            "name": "Get",
+            "doc": "Get returns a copy of the group's body."
+          },
+          {
+            "name": "List",
+            "doc": "List returns copies of a subscription's groups, ordered by name."
+          },
+          {
+            "name": "Put",
+            "doc": "Put stores body as the group and reports whether it replaced one."
+          }
+        ]
       }
     ],
     "providers": {
@@ -19218,6 +19360,46 @@
     ],
     "providers": {
       "aws": "Route53Resolver"
+    }
+  },
+  {
+    "service": "rpregistration",
+    "interface": "Registrations",
+    "operations": [
+      {
+        "name": "GetRegistration",
+        "doc": "GetRegistration returns NotFound for a namespace whose state never changed"
+      },
+      {
+        "name": "ListRegistrations",
+        "doc": "ListRegistrations lists the namespaces whose state changed in the"
+      },
+      {
+        "name": "RegisterProvider"
+      },
+      {
+        "name": "UnregisterProvider",
+        "doc": "UnregisterProvider refuses with FailedPrecondition when inUse says that the"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Admission",
+        "doc": "Admission is what the server asks on requests that are no registration",
+        "operations": [
+          {
+            "name": "AdmitWrite",
+            "doc": "AdmitWrite decides whether a create, update or action may run in a"
+          },
+          {
+            "name": "RegisterForDeployment",
+            "doc": "RegisterForDeployment registers a namespace a template deployment uses."
+          }
+        ]
+      }
+    ],
+    "providers": {
+      "azure": "RPRegistration"
     }
   },
   {

@@ -8,10 +8,10 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	"github.com/stackshy/cloudemu/v2/server/azure/deployments/template"
 	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 )
 
 const (
@@ -106,7 +106,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 type apiError struct {
 	status  int
 	body    errorBody
-	details []armdeployments.ErrorDetail
+	details []driver.ErrorDetail
 }
 
 func newAPIError(status int, code, message string) *apiError {
@@ -242,7 +242,7 @@ func invalidTemplate(rt *route, err error) *apiError {
 	e := newAPIError(http.StatusBadRequest, "InvalidTemplateDeployment",
 		"The template deployment '"+rt.name+"' is not valid according to the validation procedure. "+
 			"The tracking id is '"+newGUID()+"'. See inner errors for details.")
-	e.details = []armdeployments.ErrorDetail{{Code: code, Message: "Deployment template validation failed: '" + msg + "'."}}
+	e.details = []driver.ErrorDetail{{Code: code, Message: "Deployment template validation failed: '" + msg + "'."}}
 
 	return e
 }
@@ -296,7 +296,12 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request, rt *route) {
 	h.registerProviders(h.flatten(r, p, 0))
 
 	d := h.execute(r, rt, p)
-	existed := h.store.Put(d)
+
+	existed, err := h.store.CreateOrUpdateDeployment(r.Context(), d)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
 	status := http.StatusCreated
 	if existed {
@@ -321,36 +326,27 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request, rt *route) {
 // execute deploys the plan in dependency order and returns the deployment
 // record. Independent resources keep deploying after a failure; the resources
 // that depend on a failed one are skipped, as in ARM.
-func (h *Handler) execute(r *http.Request, rt *route, p *prepared) *armdeployments.Deployment {
+func (h *Handler) execute(r *http.Request, rt *route, p *prepared) *driver.Deployment {
 	start := h.now()
 
-	d := &armdeployments.Deployment{
+	d := &driver.Deployment{
 		Subscription:       rt.sub,
 		ResourceGroup:      rt.rg,
 		Name:               rt.name,
 		Location:           p.location,
 		Tags:               p.req.Tags,
 		Template:           p.req.Properties.Template,
-		ResolvedParameters: map[string]armdeployments.Parameter{},
+		ResolvedParameters: storedParameters(p),
 		Mode:               p.req.Properties.Mode,
 		Timestamp:          start.UTC(),
 		CorrelationID:      newGUID(),
 		TemplateHash:       p.template.Hash(),
 	}
 
-	for name, prm := range p.session.Parameters() {
-		stored := armdeployments.Parameter{Type: prm.Type, Value: prm.Value, Secure: prm.Secure}
-		if prm.Secure {
-			stored.Value = nil // a secure value is never persisted
-		}
-
-		d.ResolvedParameters[name] = stored
-	}
-
 	failed := map[string]bool{}
 
 	for _, res := range p.plan {
-		d.Dependencies = append(d.Dependencies, armdeployments.Dependency{
+		d.Dependencies = append(d.Dependencies, driver.Dependency{
 			ID: res.ID, ResourceType: res.Type, ResourceName: res.Name, DependsOn: res.DependsOn,
 		})
 
@@ -365,7 +361,7 @@ func (h *Handler) execute(r *http.Request, rt *route, p *prepared) *armdeploymen
 		if op.State == stateFailed {
 			failed[res.ID] = true
 
-			d.ErrorDetails = append(d.ErrorDetails, armdeployments.ErrorDetail{
+			d.ErrorDetails = append(d.ErrorDetails, driver.ErrorDetail{
 				Code: op.ErrorCode, Message: op.ErrorMessage, Target: res.ID,
 			})
 
@@ -395,6 +391,22 @@ func (h *Handler) execute(r *http.Request, rt *route, p *prepared) *armdeploymen
 	return d
 }
 
+// storedParameters returns the resolved parameters as the record keeps them.
+func storedParameters(p *prepared) map[string]driver.Parameter {
+	out := map[string]driver.Parameter{}
+
+	for name, prm := range p.session.Parameters() {
+		stored := driver.Parameter{Type: prm.Type, Value: prm.Value, Secure: prm.Secure}
+		if prm.Secure {
+			stored.Value = nil // a secure value is never persisted
+		}
+
+		out[name] = stored
+	}
+
+	return out
+}
+
 func anyFailed(ids []string, failed map[string]bool) bool {
 	for _, id := range ids {
 		if failed[id] {
@@ -407,7 +419,7 @@ func anyFailed(ids []string, failed map[string]bool) bool {
 
 // evaluateOutputs evaluates the template outputs into d, or fails the
 // deployment the way ARM does when an output cannot be evaluated.
-func evaluateOutputs(p *prepared, d *armdeployments.Deployment) {
+func evaluateOutputs(p *prepared, d *driver.Deployment) {
 	outs, err := p.session.Outputs()
 	if err != nil {
 		inner, msg := template.CodeInvalidTemplate, err.Error()
@@ -419,23 +431,23 @@ func evaluateOutputs(p *prepared, d *armdeployments.Deployment) {
 
 		d.ErrorCode = "DeploymentOutputEvaluationFailed"
 		d.ErrorMessage = "Unable to evaluate template outputs: '" + msg + "'. Please see the details for more information."
-		d.ErrorDetails = append(d.ErrorDetails, armdeployments.ErrorDetail{Code: inner, Message: msg})
+		d.ErrorDetails = append(d.ErrorDetails, driver.ErrorDetail{Code: inner, Message: msg})
 
 		return
 	}
 
-	d.Outputs = make(map[string]armdeployments.Output, len(outs))
+	d.Outputs = make(map[string]driver.Output, len(outs))
 	for name, o := range outs {
-		d.Outputs[name] = armdeployments.Output{Type: o.Type, Value: o.Value}
+		d.Outputs[name] = driver.Output{Type: o.Type, Value: o.Value}
 	}
 }
 
 // deployResource creates one resource by sending its PUT through the ARM
 // router and records the outcome as a deployment operation.
-func (h *Handler) deployResource(r *http.Request, rt *route, p *prepared, res *template.Resource) armdeployments.Operation {
+func (h *Handler) deployResource(r *http.Request, rt *route, p *prepared, res *template.Resource) driver.Operation {
 	started := h.now()
 
-	op := armdeployments.Operation{
+	op := driver.Operation{
 		OperationID:      operationID(rt, res.ID),
 		ResourceID:       res.ID,
 		ResourceType:     res.Type,
@@ -551,7 +563,7 @@ func (h *Handler) deploymentLocation(rt *route, req *deploymentRequest) (string,
 
 	canonical := subscriptions.CanonicalLocation(loc)
 
-	if prev, ok := h.store.Get(rt.sub, rt.rg, rt.name); ok && prev.Location != "" &&
+	if prev, ok := h.store.Recorded(rt.sub, rt.rg, rt.name); ok && prev.Location != "" &&
 		subscriptions.NormalizeLocation(prev.Location) != subscriptions.NormalizeLocation(canonical) {
 		return "", newAPIError(http.StatusBadRequest, "InvalidDeploymentLocation",
 			"Invalid deployment location '"+canonical+"'. The deployment '"+rt.name+"' already exists in location '"+

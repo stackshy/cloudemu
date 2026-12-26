@@ -12,7 +12,7 @@ import (
 func TestConcurrentTagValues(t *testing.T) {
 	m := New()
 
-	if _, _, err := m.CreateName("sub", "env"); err != nil {
+	if _, _, err := m.CreateOrUpdateTagName(t.Context(), "sub", "env"); err != nil {
 		t.Fatalf("create name: %v", err)
 	}
 
@@ -27,7 +27,7 @@ func TestConcurrentTagValues(t *testing.T) {
 			defer wg.Done()
 
 			for i := range iterations {
-				if _, _, err := m.CreateValue("sub", "env", fmt.Sprintf("v%d-%d", w, i)); err != nil {
+				if _, _, err := m.CreateOrUpdateTagValue(t.Context(), "sub", "env", fmt.Sprintf("v%d-%d", w, i)); err != nil {
 					t.Errorf("write: %v", err)
 					return
 				}
@@ -38,15 +38,18 @@ func TestConcurrentTagValues(t *testing.T) {
 			defer wg.Done()
 
 			for range iterations {
-				_ = m.List("sub")
+				if _, err := m.ListTagNames(t.Context(), "sub"); err != nil {
+					t.Errorf("list: %v", err)
+					return
+				}
 			}
 		}()
 	}
 
 	wg.Wait()
 
-	names := m.List("sub")
-	if len(names) != 1 {
+	names, err := m.ListTagNames(t.Context(), "sub")
+	if err != nil || len(names) != 1 {
 		t.Fatalf("names = %d, want 1", len(names))
 	}
 

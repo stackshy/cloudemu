@@ -1,6 +1,6 @@
 package providers
 
-import "github.com/stackshy/cloudemu/v2/providers/azure/rpregistration"
+import "github.com/stackshy/cloudemu/v2/services/rpregistration/driver"
 
 // defaultProviders returns the seed catalog of resource providers the
 // emulator serves. The resourceTypes lists are representative (the types
@@ -13,41 +13,41 @@ func defaultProviders() []providerEntry {
 	global := []string{"global"}
 
 	return []providerEntry{
-		newProvider("Microsoft.Resources", rpregistration.StateRegistered, global,
+		newProvider("Microsoft.Resources", driver.StateRegistered, global,
 			"resourceGroups", "subscriptions", "tenants", "providers", "deployments", "deployments/operations", "tags"),
-		newProvider("Microsoft.Authorization", rpregistration.StateRegistered, global,
+		newProvider("Microsoft.Authorization", driver.StateRegistered, global,
 			"roleDefinitions", "roleAssignments", "locks"),
-		newProvider("Microsoft.Insights", rpregistration.StateRegistered, regional,
+		newProvider("Microsoft.Insights", driver.StateRegistered, regional,
 			"components", "metricAlerts", "diagnosticSettings"),
-		newProvider("Microsoft.Compute", rpregistration.StateRegistered, regional,
+		newProvider("Microsoft.Compute", driver.StateRegistered, regional,
 			"virtualMachines", "disks", "snapshots", "images", "sshPublicKeys",
 			"availabilitySets", "proximityPlacementGroups", "diskEncryptionSets",
 			"hostGroups", "hostGroups/hosts", "capacityReservationGroups", "capacityReservationGroups/capacityReservations",
 			"galleries", "galleries/images", "galleries/images/versions"),
-		newProvider("Microsoft.Network", rpregistration.StateRegistered, regional,
+		newProvider("Microsoft.Network", driver.StateRegistered, regional,
 			"virtualNetworks", "networkSecurityGroups", "networkInterfaces",
 			"publicIPAddresses", "loadBalancers", "dnsZones", "applicationSecurityGroups"),
-		newProvider("Microsoft.Storage", rpregistration.StateRegistered, regional, "storageAccounts"),
-		newProvider("Microsoft.Sql", rpregistration.StateNotRegistered, regional, "servers", "servers/databases"),
-		newProvider("Microsoft.KeyVault", rpregistration.StateNotRegistered, regional, "vaults"),
-		newProvider("Microsoft.DocumentDB", rpregistration.StateNotRegistered, regional,
+		newProvider("Microsoft.Storage", driver.StateRegistered, regional, "storageAccounts"),
+		newProvider("Microsoft.Sql", driver.StateNotRegistered, regional, "servers", "servers/databases"),
+		newProvider("Microsoft.KeyVault", driver.StateNotRegistered, regional, "vaults"),
+		newProvider("Microsoft.DocumentDB", driver.StateNotRegistered, regional,
 			"databaseAccounts", "cassandraClusters"),
-		newProvider("Microsoft.ServiceBus", rpregistration.StateNotRegistered, regional, "namespaces"),
-		newProvider("Microsoft.ManagedIdentity", rpregistration.StateNotRegistered, regional, "userAssignedIdentities"),
-		newProvider("Microsoft.ContainerService", rpregistration.StateNotRegistered, regional, "managedClusters"),
-		newProvider("Microsoft.ContainerRegistry", rpregistration.StateNotRegistered, regional, "registries"),
-		newProvider("Microsoft.ContainerInstance", rpregistration.StateNotRegistered, regional, "containerGroups"),
-		newProvider("Microsoft.Cache", rpregistration.StateNotRegistered, regional, "redis"),
-		newProvider("Microsoft.EventGrid", rpregistration.StateNotRegistered, regional, "topics"),
-		newProvider("Microsoft.OperationalInsights", rpregistration.StateNotRegistered, regional, "workspaces"),
-		newProvider("Microsoft.App", rpregistration.StateNotRegistered, regional,
+		newProvider("Microsoft.ServiceBus", driver.StateNotRegistered, regional, "namespaces"),
+		newProvider("Microsoft.ManagedIdentity", driver.StateNotRegistered, regional, "userAssignedIdentities"),
+		newProvider("Microsoft.ContainerService", driver.StateNotRegistered, regional, "managedClusters"),
+		newProvider("Microsoft.ContainerRegistry", driver.StateNotRegistered, regional, "registries"),
+		newProvider("Microsoft.ContainerInstance", driver.StateNotRegistered, regional, "containerGroups"),
+		newProvider("Microsoft.Cache", driver.StateNotRegistered, regional, "redis"),
+		newProvider("Microsoft.EventGrid", driver.StateNotRegistered, regional, "topics"),
+		newProvider("Microsoft.OperationalInsights", driver.StateNotRegistered, regional, "workspaces"),
+		newProvider("Microsoft.App", driver.StateNotRegistered, regional,
 			"managedEnvironments", "containerApps", "jobs"),
-		newProvider("Microsoft.Web", rpregistration.StateNotRegistered, regional, "sites"),
-		newProvider("Microsoft.NotificationHubs", rpregistration.StateNotRegistered, regional, "namespaces"),
-		newProvider("Microsoft.DBforPostgreSQL", rpregistration.StateNotRegistered, regional,
+		newProvider("Microsoft.Web", driver.StateNotRegistered, regional, "sites"),
+		newProvider("Microsoft.NotificationHubs", driver.StateNotRegistered, regional, "namespaces"),
+		newProvider("Microsoft.DBforPostgreSQL", driver.StateNotRegistered, regional,
 			"flexibleServers", "serverGroupsv2"),
-		newProvider("Microsoft.DBforMySQL", rpregistration.StateNotRegistered, regional, "flexibleServers"),
-		newProvider("Microsoft.Databricks", rpregistration.StateNotRegistered, regional, "workspaces"),
+		newProvider("Microsoft.DBforMySQL", driver.StateNotRegistered, regional, "flexibleServers"),
+		newProvider("Microsoft.Databricks", driver.StateNotRegistered, regional, "workspaces"),
 	}
 }
 

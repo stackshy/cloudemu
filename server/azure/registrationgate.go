@@ -13,8 +13,13 @@ import (
 // MissingSubscriptionRegistration ARM returns, see
 // https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/error-register-resource-provider.
 // Reads and deletes pass. The rule itself (including registration on first
-// use) lives in providers/azure/rpregistration.
+// use) lives in providers/azure/rpregistration. Without a providers handler there
+// is no gate.
 func newRegistrationGate(p *providers.Handler) preDispatch {
+	if p == nil {
+		return nil
+	}
+
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodDelete ||
 			!isControlPlane(r.URL.Path) {
