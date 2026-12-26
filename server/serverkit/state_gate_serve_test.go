@@ -179,7 +179,7 @@ func TestSlowOutboundCallDoesNotBlockInstall(t *testing.T) {
 
 	<-entered
 
-	servetest.Expect(t, &servetest.Gap{Issues: []string{"B3"}, Symptom: "status 503"}, "restore", func() error {
+	servetest.Expect(t, nil, "restore", func() error {
 		start := time.Now()
 		code, body := postAdmin(t, srv, "snapshot", bundle)
 

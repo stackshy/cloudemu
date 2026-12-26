@@ -22,8 +22,8 @@ type alertFire struct {
 // Tick evaluates every alert rule that is due at now and applies the metric
 // retention, also to series nothing reads. It reports whether any of that
 // changed state.
-func (m *Mock) Tick(_ context.Context, now time.Time) bool {
-	changed := m.evaluateDue(now)
+func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
+	changed := m.evaluateDue(ctx, now)
 
 	return m.metrics.Compact(now) || changed
 }
@@ -33,7 +33,7 @@ func (*Mock) TickPhase() int { return config.TickPhaseMonitor }
 
 // evaluateDue evaluates each alert rule whose evaluation interval has passed
 // since it was last evaluated. It reports whether any rule changed state.
-func (m *Mock) evaluateDue(now time.Time) bool {
+func (m *Mock) evaluateDue(ctx context.Context, now time.Time) bool {
 	var (
 		fires   []*alertFire
 		changed bool
@@ -53,14 +53,14 @@ func (m *Mock) evaluateDue(now time.Time) bool {
 
 	m.alarmMu.Unlock()
 
-	m.deliver(fires)
+	m.deliver(ctx, fires)
 
 	return changed
 }
 
 // evaluateMetricAlarms evaluates, right away, every alert rule on one of the
 // given metrics.
-func (m *Mock) evaluateMetricAlarms(metrics map[metricstore.Metric]bool) {
+func (m *Mock) evaluateMetricAlarms(ctx context.Context, metrics map[metricstore.Metric]bool) {
 	now := m.opts.Clock.Now()
 
 	var fires []*alertFire
@@ -76,7 +76,7 @@ func (m *Mock) evaluateMetricAlarms(metrics map[metricstore.Metric]bool) {
 
 	m.alarmMu.Unlock()
 
-	m.deliver(fires)
+	m.deliver(ctx, fires)
 }
 
 // alarmParams projects an alert rule's thresholds onto the shared evaluator's Params.
@@ -163,10 +163,10 @@ func (m *Mock) transitionLocked(alarm *alarmData, newState, reason string, now t
 
 // deliver fires the action groups of each pending transition. Callers must
 // not hold alarmMu or mu, because a receiver may call back into this mock.
-func (m *Mock) deliver(fires []*alertFire) {
+func (m *Mock) deliver(ctx context.Context, fires []*alertFire) {
 	for _, f := range fires {
 		if f != nil {
-			m.fireActionGroups(&f.alarm, f.newState, f.now)
+			m.fireActionGroups(ctx, &f.alarm, f.newState, f.now)
 		}
 	}
 }

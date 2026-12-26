@@ -30,7 +30,7 @@ var (
 )
 
 func apiDestinationMethods() []string {
-	return []string{httpPOST, httpGET, "HEAD", "OPTIONS", httpPUT, "PATCH", "DELETE"}
+	return []string{httpPOST, httpGET, httpHEAD, "OPTIONS", httpPUT, "PATCH", "DELETE"}
 }
 
 func errDestinationNotExist(name string) error {
