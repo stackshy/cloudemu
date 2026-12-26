@@ -35,6 +35,7 @@ func newServer(t *testing.T) *httptest.Server {
 	srv := gcpserver.New(gcpserver.Drivers{
 		Filestore:   cloud.Filestore,
 		Memorystore: cloud.Memorystore,
+		Operations:  cloud.Operations,
 		Firestore:   cloud.Firestore,
 		Clock:       clock,
 	})

@@ -89,6 +89,7 @@ func (m *Mock) clusterHasPrimary(cluster string) bool {
 
 // CreateAlloyDBCluster creates a PRIMARY cluster with AlloyDB-specific config.
 //
+//cloudemu:operation lro
 //nolint:gocritic // cfg matches the AlloyDB capability signature.
 func (m *Mock) CreateAlloyDBCluster(
 	_ context.Context, cfg rdsdriver.AlloyDBClusterConfig,
@@ -157,6 +158,8 @@ func (m *Mock) CreateAlloyDBCluster(
 }
 
 // CreateSecondaryCluster creates a cross-region SECONDARY cluster from a PRIMARY.
+//
+//cloudemu:operation lro
 func (m *Mock) CreateSecondaryCluster(
 	_ context.Context, cfg rdsdriver.SecondaryClusterConfig,
 ) (*rdsdriver.Cluster, error) {
@@ -209,6 +212,8 @@ func (m *Mock) CreateSecondaryCluster(
 }
 
 // PromoteCluster promotes a SECONDARY cluster to PRIMARY (standalone).
+//
+//cloudemu:operation lro
 func (m *Mock) PromoteCluster(_ context.Context, id string) (*rdsdriver.Cluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -235,6 +240,7 @@ func (m *Mock) PromoteCluster(_ context.Context, id string) (*rdsdriver.Cluster,
 
 // CreateAlloyDBInstance creates an instance of the given type under a cluster.
 //
+//cloudemu:operation lro
 //nolint:gocritic // cfg matches the AlloyDB capability signature.
 func (m *Mock) CreateAlloyDBInstance(
 	ctx context.Context, cfg rdsdriver.AlloyDBInstanceConfig,
@@ -392,12 +398,16 @@ func (m *Mock) instanceZone(clusterID, availability, requested string) string {
 // FailoverInstance triggers a failover of the cluster's PRIMARY instance. Real
 // AlloyDB failover is valid only on a PRIMARY, so a READ_POOL/SECONDARY target
 // is rejected. The instance stays available otherwise.
+//
+//cloudemu:operation lro
 func (m *Mock) FailoverInstance(_ context.Context, clusterID, instanceID string) (*rdsdriver.Instance, error) {
 	return m.instanceAction(clusterID, instanceID, true)
 }
 
 // RestartInstance restarts an instance (the instances.restart action), valid on
 // any instance type.
+//
+//cloudemu:operation lro
 func (m *Mock) RestartInstance(_ context.Context, clusterID, instanceID string) (*rdsdriver.Instance, error) {
 	return m.instanceAction(clusterID, instanceID, false)
 }
