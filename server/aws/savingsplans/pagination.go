@@ -32,7 +32,7 @@ type pageRequest struct {
 // An omitted maxResults, or 0 where the operation allows it, returns every
 // remaining item. A maxResults outside [minResults, 1000] or a token this
 // handler did not issue is a ValidationException.
-func paginate[T any](items []T, key func(T) string, pr pageRequest) (page []T, next string, err error) {
+func paginate[T any](items []T, key func(*T) string, pr pageRequest) (page []T, next string, err error) {
 	if pr.set && (pr.maxResults < pr.minResults || pr.maxResults > maxDescribePageResults) {
 		return nil, "", cerrors.Newf(cerrors.InvalidArgument,
 			"maxResults must be between %d and %d, got %d", pr.minResults, maxDescribePageResults, pr.maxResults)
@@ -46,13 +46,13 @@ func paginate[T any](items []T, key func(T) string, pr pageRequest) (page []T, n
 			return nil, "", cerrors.Newf(cerrors.InvalidArgument, "invalid nextToken: %s", pr.nextToken)
 		}
 
-		start = sort.Search(len(items), func(i int) bool { return key(items[i]) > after })
+		start = sort.Search(len(items), func(i int) bool { return key(&items[i]) > after })
 	}
 
 	end := len(items)
 	if pr.maxResults > 0 && start+pr.maxResults < end {
 		end = start + pr.maxResults
-		next = encodeCursor(key(items[end-1]))
+		next = encodeCursor(key(&items[end-1]))
 	}
 
 	return items[start:end], next, nil
