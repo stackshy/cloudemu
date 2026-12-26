@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -317,5 +318,37 @@ func TestSDKPubSubTestIamPermissionsMissingResource(t *testing.T) {
 		if len(got.Permissions) != 0 {
 			t.Errorf("%s: permissions = %v, want none", kind, got.Permissions)
 		}
+	}
+}
+
+// TestSDKPubSubTopicSnapshotsPagination walks topics.snapshots.list one name at
+// a time: every snapshot comes back once, in order.
+func TestSDKPubSubTopicSnapshotsPagination(t *testing.T) {
+	svc := newSDKService(t)
+
+	mustTopic(t, svc, retTopic)
+	mustSub(t, svc, retSub, &pubsubv1.Subscription{Topic: retTopic})
+
+	want := []string{"projects/demo/snapshots/pg-1", "projects/demo/snapshots/pg-2", "projects/demo/snapshots/pg-3"}
+	for _, name := range []string{want[2], want[0], want[1]} {
+		if _, err := svc.Projects.Snapshots.Create(name, &pubsubv1.CreateSnapshotRequest{Subscription: retSub}).Do(); err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+	}
+
+	var got []string
+
+	err := svc.Projects.Topics.Snapshots.List(retTopic).PageSize(1).Pages(context.Background(),
+		func(page *pubsubv1.ListTopicSnapshotsResponse) error {
+			if len(page.Snapshots) != 1 {
+				t.Errorf("page = %v, want one name", page.Snapshots)
+			}
+
+			got = append(got, page.Snapshots...)
+
+			return nil
+		})
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("paged names = %v, %v; want %v", got, err, want)
 	}
 }
