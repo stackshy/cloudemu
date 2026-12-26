@@ -109,6 +109,18 @@ func TestCLIRestart(t *testing.T) {
 			want: `(?m)^1$`,
 		},
 		cliLayerRow(t),
+		{
+			name: "gcloud-sql-operations", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "sql", "instances", "create", "cli-sql-ops", "--database-version=POSTGRES_15",
+				"--tier=db-f1-micro", "--region=us-central1", "--async",
+			}},
+			after: [][]string{{
+				"gcloud", "sql", "operations", "list", "--instance=cli-sql-ops", "--format=value(operationType,status)",
+			}},
+			want: `(?m)^CREATE\s+DONE$`,
+			gap:  &servetest.Gap{Issues: []string{"C1"}, Symptom: `operations list .*printed ""`},
+		},
 	})
 }
 
@@ -220,6 +232,7 @@ func cliRestartTools() map[string]cliTool {
 
 			return azCLI(ctx, t, inst)
 		}},
+		"gcloud": {cloud: servetest.GCP, setup: gcloudCLI},
 	}
 }
 
@@ -761,27 +774,41 @@ func azCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, er
 	return az, nil
 }
 
-// cliGcloud is CL5: gcloud with a private config dir on every call, a fake
-// token and endpoint overrides creates and lists Pub/Sub topics and Cloud
-// Storage buckets in the default project, and updates a custom IAM role.
-func cliGcloud(t *testing.T, inst *servetest.Instance) error {
-	ctx := t.Context()
+// gcloudCLI is gcloud pointed at inst: a private config dir, a fake token and
+// an endpoint override for every API the rows call.
+func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
 	gcp := inst.URL[servetest.GCP]
 	gcloud := cli{path: servetest.RequireTool(t, "gcloud"), env: append(servetest.CLIEnv(t, inst, servetest.GCP),
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_SQL="+gcp+"/",
 		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
 		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
 
 	// The config dir is private, so it holds no account; stop if it does.
 	account, err := gcloud.ok(ctx, "config", "list", "--format=value(core.account)")
 	if err != nil {
-		return err
+		return cli{}, err
 	}
 
 	if strings.TrimSpace(account) != "" {
 		t.Fatalf("STOP: gcloud sees account %q in its private config", strings.TrimSpace(account))
+	}
+
+	return gcloud, nil
+}
+
+// cliGcloud is CL5: gcloud with a private config dir on every call, a fake
+// token and endpoint overrides creates and lists Pub/Sub topics and Cloud
+// Storage buckets in the default project, and updates a custom IAM role.
+func cliGcloud(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	gcp := inst.URL[servetest.GCP]
+
+	gcloud, err := gcloudCLI(ctx, t, inst)
+	if err != nil {
+		return err
 	}
 
 	for _, args := range [][]string{
