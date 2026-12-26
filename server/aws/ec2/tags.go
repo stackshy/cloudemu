@@ -390,7 +390,7 @@ func validateUserTags(tags map[string]string) (code, msg string, ok bool) {
 
 	for k, v := range tags {
 		if strings.HasPrefix(k, reservedTagPrefix) {
-			return "InvalidTagKey.Malformed",
+			return codeTagKeyMalformed,
 				"The specified tag key is not valid. Tag keys cannot be empty or null, and cannot start with aws:", false
 		}
 

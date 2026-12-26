@@ -36,6 +36,8 @@ const (
 	codeNatGatewayNotFound        = "InvalidNatGatewayID.NotFound"
 	codeSecurityGroupRuleNotFound = "InvalidSecurityGroupRuleId.NotFound"
 	codeSubnetNotFound            = "InvalidSubnetID.NotFound"
+	codeTagKeyMalformed           = "InvalidTagKey.Malformed"
+	codeVpcPeeringNotFound        = "InvalidVpcPeeringConnectionID.NotFound"
 	codeVpcNotFound               = "InvalidVpcID.NotFound"
 )
 
@@ -52,8 +54,8 @@ func requestReasons() map[string]awsquery.Entry {
 			codeNatGatewayNotFound, "InvalidNetworkInterface.InUse", "InvalidNetworkInterfaceID.NotFound",
 			"InvalidParameterCombination", "InvalidPermission.Duplicate", "InvalidPlacementGroup.Duplicate", "InvalidRequest",
 			"InvalidRoute.NotFound", "InvalidRouteTableID.NotFound", codeSecurityGroupRuleNotFound, "InvalidSnapshot.InUse",
-			"InvalidSubnet.Conflict", "InvalidSubnet.Range", codeSubnetNotFound, "InvalidTagKey.Malformed",
-			"InvalidVolume.ZoneMismatch", codeVpcNotFound, "InvalidVpcPeeringConnectionID.NotFound", "InvalidVpcRange",
+			"InvalidSubnet.Conflict", "InvalidSubnet.Range", codeSubnetNotFound, codeTagKeyMalformed,
+			"InvalidVolume.ZoneMismatch", codeVpcNotFound, codeVpcPeeringNotFound, "InvalidVpcRange",
 			"MissingParameter", "OperationNotPermitted", "Resource.AlreadyAssociated", "RouteAlreadyExists", "VolumeInUse",
 		},
 		denied: {"AccessDenied"},

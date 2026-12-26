@@ -101,7 +101,7 @@ func (h *Handler) getObjectLockConfiguration(w http.ResponseWriter, r *http.Requ
 	cfg, err := h.objectLock.GetObjectLockConfiguration(r.Context(), bucket)
 	if err != nil {
 		if errors.Is(err, driver.ErrNoObjectLockConfiguration) {
-			writeErr(w, cerrors.NewReason(cerrors.NotFound, "ObjectLockConfigurationNotFoundError", driver.ErrNoObjectLockConfiguration.Message))
+			writeErr(w, cerrors.NewReason(cerrors.NotFound, codeObjectLockConfigurationNotFound, driver.ErrNoObjectLockConfiguration.Message))
 			return
 		}
 

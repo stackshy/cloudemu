@@ -458,7 +458,7 @@ func tagSetMap(set []tagXML) (map[string]string, error) {
 
 	for _, t := range set {
 		if _, dup := tags[t.Key]; dup {
-			return nil, &driver.TagError{Code: "InvalidTag", Message: "Cannot provide multiple Tags with the same key"}
+			return nil, &driver.TagError{Code: codeInvalidTag, Message: "Cannot provide multiple Tags with the same key"}
 		}
 
 		tags[t.Key] = t.Value

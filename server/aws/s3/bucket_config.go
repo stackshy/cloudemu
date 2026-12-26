@@ -58,14 +58,14 @@ const transitionDefaultMinimumObjectSizeDefault = "all_storage_classes_128K"
 //
 //nolint:gochecknoglobals // static lookup table
 var notConfiguredErr = map[string]string{
-	"policy":            codeNoSuchBucketPolicy,
-	"cors":              "NoSuchCORSConfiguration",
-	"website":           "NoSuchWebsiteConfiguration",
-	subLifecycle:        "NoSuchLifecycleConfiguration",
-	"replication":       "ReplicationConfigurationNotFoundError",
-	"object-lock":       "ObjectLockConfigurationNotFoundError",
-	"publicAccessBlock": codeNoSuchPublicAccessBlock,
-	"ownershipControls": codeOwnershipControlsNotFound,
+	subPolicy:            codeNoSuchBucketPolicy,
+	subCORS:              codeNoSuchCORSConfiguration,
+	subWebsite:           codeNoSuchWebsiteConfiguration,
+	subLifecycle:         codeNoSuchLifecycleConfiguration,
+	subReplication:       codeReplicationConfigurationNotFound,
+	subObjectLock:        codeObjectLockConfigurationNotFound,
+	subPublicAccessBlock: codeNoSuchPublicAccessBlock,
+	subOwnershipControls: codeOwnershipControlsNotFound,
 }
 
 // subEncryption is the ?encryption sub-resource key (Get/PutBucketEncryption).

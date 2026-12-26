@@ -12,12 +12,18 @@ import (
 )
 
 const (
-	codeInvalidObjectState        = "InvalidObjectState"
-	codeInvalidRequest            = "InvalidRequest"
-	codeNoSuchBucket              = "NoSuchBucket"
-	codeNoSuchBucketPolicy        = "NoSuchBucketPolicy"
-	codeNoSuchPublicAccessBlock   = "NoSuchPublicAccessBlockConfiguration"
-	codeOwnershipControlsNotFound = "OwnershipControlsNotFoundError"
+	codeInvalidObjectState               = "InvalidObjectState"
+	codeInvalidRequest                   = "InvalidRequest"
+	codeInvalidTag                       = "InvalidTag"
+	codeNoSuchBucket                     = "NoSuchBucket"
+	codeNoSuchBucketPolicy               = "NoSuchBucketPolicy"
+	codeNoSuchCORSConfiguration          = "NoSuchCORSConfiguration"
+	codeNoSuchLifecycleConfiguration     = "NoSuchLifecycleConfiguration"
+	codeNoSuchPublicAccessBlock          = "NoSuchPublicAccessBlockConfiguration"
+	codeNoSuchWebsiteConfiguration       = "NoSuchWebsiteConfiguration"
+	codeObjectLockConfigurationNotFound  = "ObjectLockConfigurationNotFoundError"
+	codeOwnershipControlsNotFound        = "OwnershipControlsNotFoundError"
+	codeReplicationConfigurationNotFound = "ReplicationConfigurationNotFoundError"
 )
 
 // errorTable holds the S3 answers and the codes of the errors a handler finds
@@ -29,13 +35,13 @@ func errorTable() wire.Table[awsrestxml.Entry] {
 	return base.With(wire.Table[awsrestxml.Entry]{Reasons: awsrestxml.Reasons(map[int][]string{
 		http.StatusBadRequest: {
 			"BadDigest", "BadRequest", "IllegalVersioningConfigurationException", "IncompleteBody", "InvalidBucketName", "InvalidDigest",
-			codeInvalidRequest, "InvalidTag", "MalformedXML",
+			codeInvalidRequest, codeInvalidTag, "MalformedXML",
 		},
 		denied: {codeInvalidObjectState, "ObjectAlreadyInActiveTierError"},
 		http.StatusNotFound: {
-			codeNoSuchBucket, codeNoSuchBucketPolicy, "NoSuchCORSConfiguration", "NoSuchLifecycleConfiguration", "NoSuchObjectLockConfiguration",
-			codeNoSuchPublicAccessBlock, "NoSuchTagSet", "NoSuchWebsiteConfiguration", "ObjectLockConfigurationNotFoundError",
-			codeOwnershipControlsNotFound, "ReplicationConfigurationNotFoundError",
+			codeNoSuchBucket, codeNoSuchBucketPolicy, codeNoSuchCORSConfiguration, codeNoSuchLifecycleConfiguration,
+			"NoSuchObjectLockConfiguration", codeNoSuchPublicAccessBlock, "NoSuchTagSet", codeNoSuchWebsiteConfiguration,
+			codeObjectLockConfigurationNotFound, codeOwnershipControlsNotFound, codeReplicationConfigurationNotFound,
 		},
 		http.StatusMethodNotAllowed:             {"MethodNotAllowed"},
 		http.StatusConflict:                     {"InvalidBucketState", "RestoreAlreadyInProgress"},

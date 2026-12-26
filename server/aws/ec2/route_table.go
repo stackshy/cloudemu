@@ -539,7 +539,7 @@ func routeTargetNotFoundCode(err error) (string, bool) {
 	for _, code := range []string{
 		codeInternetGatewayNotFound,
 		codeNatGatewayNotFound,
-		"InvalidVpcPeeringConnectionID.NotFound",
+		codeVpcPeeringNotFound,
 	} {
 		if strings.Contains(err.Error(), code+":") {
 			return code, true
