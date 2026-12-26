@@ -3,7 +3,7 @@ package eventgrid
 import (
 	"context"
 	"encoding/json"
-	"slices"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -52,30 +52,8 @@ func dataVersionOrDefault(v string) string {
 // when a test endpoint is dead.
 const webhookDeliveryTimeout = 10 * time.Second
 
-// maxDeliveries is how many webhook deliveries and background publishes run at
-// once.
+// maxDeliveries is how many webhook deliveries run at once.
 const maxDeliveries = 64
-
-// PublishInBackground publishes events after the caller has returned, the way
-// Event Grid delivers the Azure Resource Manager events of a system topic. The
-// publish runs on the provider's pool, so it stops when the provider closes on
-// a reset or shutdown. When the queue is full the events are dropped and
-// counted as DroppedEventCount on their topic.
-func (m *Mock) PublishInBackground(ctx context.Context, events []driver.Event) {
-	depth := recursionguard.Depth(ctx)
-	events = slices.Clone(events) // PutEvents fills in ids and times
-
-	queued := m.deliveries.Submit(func(poolCtx context.Context) {
-		_, _ = m.PutEvents(recursionguard.WithDepth(poolCtx, depth), events)
-	})
-	if queued {
-		return
-	}
-
-	for i := range events {
-		m.countDropped(events[i].EventBus)
-	}
-}
 
 // countDropped counts an event the full delivery queue did not take, as Event
 // Grid counts an event it gives up on:
@@ -84,10 +62,10 @@ func (m *Mock) countDropped(topicName string) {
 	m.emitMetric(topicName, map[string]float64{"DroppedEventCount": 1})
 }
 
-// Close stops the deliveries and background publishes: queued ones are dropped
-// and the ones in flight are canceled.
+// Close stops the resource event publishes and the deliveries: queued ones are
+// dropped and the ones in flight are canceled.
 func (m *Mock) Close() error {
-	return m.deliveries.Close()
+	return errors.Join(m.resourceEvents.Close(), m.deliveries.Close())
 }
 
 // subscriptionDestination is the parsed form of an ARM
@@ -158,11 +136,10 @@ type deliveryEvent struct {
 // the peer Azure Queue Storage queue). All destinations receive the same
 // rendered EventGridEvent envelope. A WebHook delivery is queued, so a publish
 // never waits for a subscriber's endpoint; the in-process destinations get the
-// event before PutEvents returns. Delivery is decoupled from the caller's
-// context, so a client that cancels its publish does not abort it. The caller ctx's re-entrant delivery
-// depth is carried forward so a self-referential chain (a WebHook that points
-// back at this emulator, or a Function that re-publishes) stays bounded, the
-// cap is enforced in queueWebhook / functions.InvokeExternal, mirroring
+// event before PutEvents returns. ctx is a pool's context, not the
+// publisher's, and carries the re-entrant delivery depth, so a self-referential
+// chain (a WebHook that points back at this emulator, or a Function that
+// re-publishes) stays bounded; the cap is enforced in queueWebhook / functions.InvokeExternal, mirroring
 // lambda.InvokeExternal. EventHub and HybridConnection destinations are parsed
 // and round-trip on the subscription resource but are not delivered to (no
 // peer mock; see PR notes). Filters are already applied by matchedRuleData, so
@@ -171,11 +148,6 @@ func (m *Mock) deliverToTargets(ctx context.Context, matched []*ruleData, event 
 	if len(matched) == 0 {
 		return
 	}
-
-	// Decouple delivery from the caller's cancellation/deadline while carrying
-	// the re-entrant delivery depth forward. The delivery still ends when the
-	// provider closes on a reset or shutdown.
-	dctx := recursionguard.WithDepth(m.deliveries.Context(), recursionguard.Depth(ctx))
 
 	// A system-topic producer stamps the source resource id on event.Topic (real
 	// Azure delivers the storage account id, not the Event Grid topic resource);
@@ -196,7 +168,7 @@ func (m *Mock) deliverToTargets(ctx context.Context, matched []*ruleData, event 
 			n.body, n.contentType = ceBody, cloudEventContentType
 		}
 
-		m.dispatchDestination(dctx, &rd.dest, n)
+		m.dispatchDestination(ctx, &rd.dest, n)
 	}
 }
 

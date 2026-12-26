@@ -24,6 +24,113 @@ Azure's `eventbus` service · portable interface `driver.EventBus` · [Azure ind
 | `RemoveTargets` |  |
 | `UpdateEventBus` | UpdateEventBus replaces the mutable fields (tags) of an existing |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### EventGrid
+
+EventGrid is what Azure Event Grid adds to the portable driver: the resources
+
+| Operation | Description |
+| --- | --- |
+| `CreateOrUpdateDomain` | CreateOrUpdateDomain creates or replaces a domain. |
+| `CreateOrUpdateSystemTopic` | CreateOrUpdateSystemTopic creates or replaces a system topic. |
+| `DeleteDomain` | DeleteDomain deletes a domain with its topics. |
+| `DeleteDomainTopic` | DeleteDomainTopic deletes a topic of a domain. |
+| `DeleteScopedSubscription` | DeleteScopedSubscription deletes an event subscription. |
+| `DeleteScopedSubscriptionsUnder` | DeleteScopedSubscriptionsUnder deletes the event subscriptions of a deleted |
+| `DeleteSystemTopic` | DeleteSystemTopic deletes a system topic with its event subscriptions. |
+| `DeleteSystemTopicSubscription` | DeleteSystemTopicSubscription deletes an event subscription. |
+| `DomainKeys` | DomainKeys returns the shared access keys of a domain. |
+| `GetDomain` | GetDomain returns one domain. |
+| `GetDomainTopic` | GetDomainTopic returns NotFound when the domain or its topic is absent. |
+| `GetScopedSubscription` | GetScopedSubscription returns one event subscription. |
+| `GetSystemTopic` | GetSystemTopic returns one system topic. |
+| `GetSystemTopicSubscription` | GetSystemTopicSubscription returns one event subscription. |
+| `ListDomainTopics` | ListDomainTopics returns the names of a domain's topics in order. |
+| `ListDomains` | ListDomains returns a resource group's domains, or a subscription's when |
+| `ListScopedSubscriptions` | ListScopedSubscriptions returns the event subscriptions of a resource. For |
+| `ListSystemTopicSubscriptions` | ListSystemTopicSubscriptions returns a system topic's event subscriptions, |
+| `ListSystemTopics` | ListSystemTopics returns a resource group's system topics, or a |
+| `MoveScopedSubscriptions` | MoveScopedSubscriptions moves the event subscriptions of a resource that |
+| `PublishResourceEvents` | PublishResourceEvents raises the event of a completed Resource Manager |
+| `PurgeResourceGroup` | PurgeResourceGroup deletes everything a resource group holds. |
+| `PutDomainTopic` | PutDomainTopic makes sure the domain has a topic of that name. |
+| `PutScopedSubscription` | PutScopedSubscription creates or replaces an event subscription. |
+| `PutSystemTopicSubscription` | PutSystemTopicSubscription creates or replaces an event subscription. From |
+| `RegenerateDomainKey` | RegenerateDomainKey rotates key1 or key2 and returns both keys. |
+| `RegenerateTopicKey` | RegenerateTopicKey rotates key1 or key2 and returns both keys. |
+| `SetSystemTopicTags` | SetSystemTopicTags replaces the tags of a system topic. |
+| `TopicKeys` | TopicKeys returns the shared access keys of a topic. |
+| `UpdateDomain` | UpdateDomain changes only the fields the input sets. |
+| `UpdateScopedSubscription` | UpdateScopedSubscription merges patch into the properties. |
+
+### EventGridDomains
+
+EventGridDomains manages Azure Event Grid domains and their topics. Domains
+
+| Operation | Description |
+| --- | --- |
+| `CreateOrUpdateDomain` | CreateOrUpdateDomain creates or replaces a domain. |
+| `DeleteDomain` | DeleteDomain deletes a domain with its topics. |
+| `DeleteDomainTopic` | DeleteDomainTopic deletes a topic of a domain. |
+| `DomainKeys` | DomainKeys returns the shared access keys of a domain. |
+| `GetDomain` | GetDomain returns one domain. |
+| `GetDomainTopic` | GetDomainTopic returns NotFound when the domain or its topic is absent. |
+| `ListDomainTopics` | ListDomainTopics returns the names of a domain's topics in order. |
+| `ListDomains` | ListDomains returns a resource group's domains, or a subscription's when |
+| `PutDomainTopic` | PutDomainTopic makes sure the domain has a topic of that name. |
+| `RegenerateDomainKey` | RegenerateDomainKey rotates key1 or key2 and returns both keys. |
+| `UpdateDomain` | UpdateDomain changes only the fields the input sets. |
+
+### EventGridResourceEvents
+
+EventGridResourceEvents publishes the events Azure Resource Manager raises.
+
+| Operation | Description |
+| --- | --- |
+| `PublishResourceEvents` | PublishResourceEvents raises the event of a completed Resource Manager |
+
+### EventGridScopedSubscriptions
+
+EventGridScopedSubscriptions manages Azure event subscriptions created as an
+
+| Operation | Description |
+| --- | --- |
+| `DeleteScopedSubscription` | DeleteScopedSubscription deletes an event subscription. |
+| `DeleteScopedSubscriptionsUnder` | DeleteScopedSubscriptionsUnder deletes the event subscriptions of a deleted |
+| `GetScopedSubscription` | GetScopedSubscription returns one event subscription. |
+| `ListScopedSubscriptions` | ListScopedSubscriptions returns the event subscriptions of a resource. For |
+| `MoveScopedSubscriptions` | MoveScopedSubscriptions moves the event subscriptions of a resource that |
+| `PutScopedSubscription` | PutScopedSubscription creates or replaces an event subscription. |
+| `UpdateScopedSubscription` | UpdateScopedSubscription merges patch into the properties. |
+
+### EventGridSystemTopics
+
+EventGridSystemTopics manages Azure Event Grid system topics, which stand for
+
+| Operation | Description |
+| --- | --- |
+| `CreateOrUpdateSystemTopic` | CreateOrUpdateSystemTopic creates or replaces a system topic. |
+| `DeleteSystemTopic` | DeleteSystemTopic deletes a system topic with its event subscriptions. |
+| `DeleteSystemTopicSubscription` | DeleteSystemTopicSubscription deletes an event subscription. |
+| `GetSystemTopic` | GetSystemTopic returns one system topic. |
+| `GetSystemTopicSubscription` | GetSystemTopicSubscription returns one event subscription. |
+| `ListSystemTopicSubscriptions` | ListSystemTopicSubscriptions returns a system topic's event subscriptions, |
+| `ListSystemTopics` | ListSystemTopics returns a resource group's system topics, or a |
+| `PutSystemTopicSubscription` | PutSystemTopicSubscription creates or replaces an event subscription. From |
+| `SetSystemTopicTags` | SetSystemTopicTags replaces the tags of a system topic. |
+
+### EventGridTopicKeys
+
+EventGridTopicKeys reads and rotates the shared access keys of an Azure Event
+
+| Operation | Description |
+| --- | --- |
+| `RegenerateTopicKey` | RegenerateTopicKey rotates key1 or key2 and returns both keys. |
+| `TopicKeys` | TopicKeys returns the shared access keys of a topic. |
+
 ## Not in scope
 
 - AWS: API destination targets are called in the background after `PutEvents` returns, at most 64 deliveries at a time per emulator. A failed call is retried 2 times by default (AWS retries up to 185 times over 24 hours); an explicit `RetryPolicy.MaximumRetryAttempts` is honored. A `Retry-After` from the endpoint delays the next attempt by at most 5 seconds, and one delivery stops retrying after 30 seconds, whatever `MaximumEventAgeInSeconds` says. Then the event goes to the target's dead-letter queue.
