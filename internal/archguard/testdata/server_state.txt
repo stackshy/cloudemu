@@ -149,10 +149,6 @@ server/gcp/pubsub.Handler.triggerCtx	debt	I1	WS2-52
 server/gcp/pubsub.Handler.triggerGen	debt	I1	WS2-52
 server/gcp/pubsub.Handler.triggerQueue	debt	I1	WS2-52
 server/gcp/pubsub.Handler.triggerWorkers	debt	I1	WS2-52
-server/oci/workrequest.Store.mu	debt	C1	WS2-14
-server/oci/workrequest.Store.order	debt	C1	WS2-14
-server/oci/workrequest.Store.requests	debt	C1	WS2-14
-server/oci/workrequest/workrequest.go:New:memstore.New	debt	C1	WS2-14
 server/serverkit.App.adminToken	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.exportMu	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.providerSet	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring

@@ -27,7 +27,7 @@ type natGatewayData struct {
 // CreateInternetGateway creates an internet gateway. OCI attaches it to a VCN
 // in the same call; the portable driver splits creation from attachment, so a
 // gateway starts detached.
-func (m *Mock) CreateInternetGateway(_ context.Context, cfg driver.InternetGatewayConfig) (*driver.InternetGateway, error) {
+func (m *Mock) CreateInternetGateway(ctx context.Context, cfg driver.InternetGatewayConfig) (*driver.InternetGateway, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -39,7 +39,7 @@ func (m *Mock) CreateInternetGateway(_ context.Context, cfg driver.InternetGatew
 	}
 
 	m.igws.Set(id, igw)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toIGWInfo(igw)
 
@@ -121,7 +121,9 @@ func igwNotFound(id string) error {
 // CreateNATGateway creates a NAT gateway. OCI hangs a NAT gateway off the VCN
 // rather than a subnet, so cfg.SubnetID may name either and the VCN is
 // resolved from whichever it is.
-func (m *Mock) CreateNATGateway(_ context.Context, cfg driver.NATGatewayConfig) (*driver.NATGateway, error) {
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
+func (m *Mock) CreateNATGateway(ctx context.Context, cfg driver.NATGatewayConfig) (*driver.NATGateway, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -146,7 +148,7 @@ func (m *Mock) CreateNATGateway(_ context.Context, cfg driver.NATGatewayConfig) 
 	}
 
 	m.natGateways.Set(id, nat)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toNATGatewayInfo(nat)
 

@@ -48,6 +48,8 @@ type compartment struct {
 }
 
 // CreateCompartment creates a compartment under an existing parent.
+//
+//cloudemu:operation workrequest
 func (m *Mock) CreateCompartment(_ context.Context, spec CompartmentSpec) (*CompartmentInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -168,23 +170,26 @@ func (m *Mock) UpdateCompartment(
 }
 
 // DeleteCompartment deletes an empty compartment. Real OCI refuses while
-// anything still lives in it.
-func (m *Mock) DeleteCompartment(_ context.Context, id string) error {
+// anything still lives in it. It returns the compartment it deleted.
+//
+//cloudemu:operation workrequest
+func (m *Mock) DeleteCompartment(_ context.Context, id string) (*CompartmentInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.compartments.Has(id) {
-		return cerrors.Newf(cerrors.NotFound, "compartment %q not found", id)
+	c, ok := m.compartments.Get(id)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "compartment %q not found", id)
 	}
 
 	if occupant := m.occupantOf(id); occupant != "" {
-		return cerrors.Newf(cerrors.FailedPrecondition,
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
 			"compartment %q still contains %s", id, occupant)
 	}
 
 	m.compartments.Delete(id)
 
-	return nil
+	return toCompartmentInfo(c), nil
 }
 
 // occupantOf names the first resource still living in a compartment, or "" if

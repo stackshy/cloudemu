@@ -20,7 +20,7 @@ type nsgData struct {
 
 // CreateSecurityGroup creates a network security group in a VCN. An NSG is
 // empty on creation; OCI's default-allow rules live on the security list.
-func (m *Mock) CreateSecurityGroup(_ context.Context, cfg driver.SecurityGroupConfig) (*driver.SecurityGroupInfo, error) {
+func (m *Mock) CreateSecurityGroup(ctx context.Context, cfg driver.SecurityGroupConfig) (*driver.SecurityGroupInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -44,7 +44,7 @@ func (m *Mock) CreateSecurityGroup(_ context.Context, cfg driver.SecurityGroupCo
 	}
 
 	m.nsgs.Set(id, nsg)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toNSGInfo(nsg)
 

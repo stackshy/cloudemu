@@ -2227,7 +2227,7 @@ ONS's 64 KB.
 
 `DeleteTopic` answers `204` and `ChangeTopicCompartment` answers `202`. Real
 ONS returns only an `opc-request-id` for both; CloudEmu additionally records a
-work request for each, resolvable through `server/oci/workrequest`, and returns
+work request for each, which the shared poller serves, and returns
 its `opc-work-request-id`, which SDK clients ignore. Every subscription
 mutation is synchronous.
 

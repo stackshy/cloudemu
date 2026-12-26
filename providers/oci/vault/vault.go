@@ -5,6 +5,7 @@
 package vault
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"time"
@@ -171,7 +172,9 @@ func (m *Mock) now() string {
 
 // CreateVault creates a vault. Real OCI runs this asynchronously; CloudEmu
 // completes it before returning and the wire layer records the work request.
-func (m *Mock) CreateVault(spec *VaultSpec) (*VaultInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CreateVault(_ context.Context, spec *VaultSpec) (*VaultInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -256,8 +259,8 @@ func (m *Mock) ListVaults(compartmentID string) ([]VaultInfo, error) {
 
 // UpdateVault replaces a vault's display name and freeform tags.
 //
-//cloudemu:nointercept H1-def-driverless-providers: the Vault and key operations have no driver
-func (m *Mock) UpdateVault(id string, upd Update) (*VaultInfo, error) {
+//cloudemu:operation workrequest
+func (m *Mock) UpdateVault(_ context.Context, id string, upd Update) (*VaultInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -297,7 +300,9 @@ func (m *Mock) changeVaultLocked(id string, fn func(*vaultData)) *VaultInfo {
 // real OCI does. Every key in the vault not already pending deletion follows
 // it; a key already due after the vault is refused. Nothing reaps the vault:
 // it stays PENDING_DELETION until the deletion is canceled.
-func (m *Mock) ScheduleVaultDeletion(id, at, ifMatch string) (*VaultInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) ScheduleVaultDeletion(_ context.Context, id, at, ifMatch string) (*VaultInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -340,7 +345,9 @@ func (m *Mock) ScheduleVaultDeletion(id, at, ifMatch string) (*VaultInfo, error)
 
 // CancelVaultDeletion returns a vault scheduled for deletion to ACTIVE, and
 // restores the keys its scheduling moved to the states they were in.
-func (m *Mock) CancelVaultDeletion(id, ifMatch string) (*VaultInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CancelVaultDeletion(_ context.Context, id, ifMatch string) (*VaultInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -368,7 +375,9 @@ func (m *Mock) CancelVaultDeletion(id, ifMatch string) (*VaultInfo, error) {
 // ChangeVaultCompartment moves a vault to another compartment. The keys and
 // secrets it holds keep the compartment they were created in, as in real OCI.
 // It returns the vault's new etag.
-func (m *Mock) ChangeVaultCompartment(id, compartmentID, ifMatch string) (string, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) ChangeVaultCompartment(_ context.Context, id, compartmentID, ifMatch string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

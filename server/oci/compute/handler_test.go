@@ -13,11 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest/workrequests"
 	computeprovider "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	ocicompute "github.com/stackshy/cloudemu/v2/server/oci/compute"
 	ocivcn "github.com/stackshy/cloudemu/v2/server/oci/vcn"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -51,18 +51,18 @@ func newHarness(t *testing.T) *harness {
 	computeMock := computeprovider.New(opts)
 	computeMock.SetNetworking(vcnMock)
 
-	work := workrequest.New(opts)
+	work := workrequests.New(opts)
 
 	mux := http.NewServeMux()
-	vcnHandler := ocivcn.New(vcnMock, work)
-	computeHandler := ocicompute.New(computeMock, work)
+	vcnHandler := ocivcn.New(vcnprovider.NewAPI(vcnMock, work.Chain, "vcn"))
+	computeHandler := ocicompute.New(computeprovider.NewAPI(computeMock, work.Chain, "compute"))
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case vcnHandler.Matches(r):
-			vcnHandler.ServeHTTP(w, r)
+			workrequests.Serve(vcnHandler).ServeHTTP(w, r)
 		case computeHandler.Matches(r):
-			computeHandler.ServeHTTP(w, r)
+			workrequests.Serve(computeHandler).ServeHTTP(w, r)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -132,7 +132,7 @@ func (h *harness) decodeList(resp *http.Response, out any) {
 }
 
 func TestMatchesClaimsOnlyComputeCollections(t *testing.T) {
-	h := ocicompute.New(nil, nil)
+	h := ocicompute.New(nil)
 
 	tests := []struct {
 		name   string
@@ -199,10 +199,10 @@ func TestVCNTrafficIsNotSwallowed(t *testing.T) {
 }
 
 func TestDriverWithoutExtrasIsNotImplemented(t *testing.T) {
-	h := ocicompute.New(bareDriver{}, nil)
+	h := ocicompute.New(bareDriver{})
 	rec := httptest.NewRecorder()
 
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/20160918/instances?compartmentId=x", nil))
+	workrequests.Serve(h).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/20160918/instances?compartmentId=x", nil))
 
 	assert.Equal(t, http.StatusNotImplemented, rec.Code)
 	assert.Contains(t, rec.Body.String(), "does not implement OCI compartments")
