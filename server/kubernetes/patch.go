@@ -21,7 +21,7 @@ func readBody(r *http.Request, req *k8s.Request) error {
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		return badRequest("k8s api: read body: " + err.Error())
+		return badRequest("read body: " + err.Error())
 	}
 
 	if req.Verb == k8s.VerbPatch {
