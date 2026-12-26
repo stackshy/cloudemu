@@ -99,9 +99,9 @@ func TestServeWireErrors(t *testing.T) {
 		{Label: "x06a", Name: "aws/error/s3-bucket-already-owned", Code: "BucketAlreadyOwnedByYou", Status: http.StatusConflict,
 			Call: s3BucketAlreadyOwned},
 		{Label: "injected-s3-unavailable", Name: "aws/error/s3-unavailable", Code: "ServiceUnavailable",
-			Status: http.StatusServiceUnavailable, Gap: f1Gap(`SDK code "InternalError"`), Call: s3InjectedUnavailable},
+			Status: http.StatusServiceUnavailable, Call: s3InjectedUnavailable},
 		{Label: "injected-cloudwatch-throttled", Name: "aws/error/cloudwatch-throttled", Code: "ThrottlingException",
-			Status: http.StatusBadRequest, Gap: f1Gap(`SDK code "InternalServiceError"`), Call: cloudWatchInjectedThrottled},
+			Status: http.StatusBadRequest, Call: cloudWatchInjectedThrottled},
 		{Label: "x09a", Name: "azure/error/arm-not-found", Code: "ResourceNotFound", Status: http.StatusNotFound, Call: armNotFound},
 		// Real ARM answers StorageAccountInAnotherResourceGroup when the name
 		// is taken in the same subscription (StorageAccountAlreadyTaken when
@@ -144,11 +144,6 @@ func TestServeWireErrors(t *testing.T) {
 	}
 
 	runServeRows(t, serveRows)
-}
-
-// f1Gap marks a row whose codec does not answer as documented yet.
-func f1Gap(symptom string) *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"F1"}, Symptom: symptom}
 }
 
 func (r wireErrorRow) serveRow() serveRow {
@@ -251,11 +246,8 @@ func faultCells() []faultCell {
 		{Codec: "sns-query", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "sns", Operation: "Publish"}, Call: snsPublish},
 		{Codec: "lambda-restjson", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "lambda", Operation: "ListFunctions"},
 			Call: lambdaListFunctions},
-		// The error arrives, but as an InternalServiceFault, whose text the SDK
-		// reads from "Message" while the codec sends "message".
 		{Codec: "cbor", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "cloudwatch", Operation: "PutMetricData"},
-			Call:    cloudWatchPutMetricData,
-			Reached: &servetest.Gap{Issues: []string{"F1"}, Symptom: `failed without the injected message .*InternalServiceError`}},
+			Call: cloudWatchPutMetricData},
 		// Resource groups have no driver API a rule can select, so the ARM
 		// cell lists virtual networks.
 		{Codec: "azure-arm", Leg: servetest.LegAzure, Clouds: onAzure, Fault: servetest.Fault{Native: "vnet", Operation: "DescribeVPCs"},
@@ -271,7 +263,7 @@ func faultCells() []faultCell {
 	// code has no cell.
 	answers := map[string]struct{ throttled, denied wireAnswer }{
 		"s3": {
-			wireAnswer{"SlowDown", http.StatusServiceUnavailable, `SDK code "InternalError"`},
+			wireAnswer{"SlowDown", http.StatusServiceUnavailable, ""},
 			wireAnswer{"AccessDenied", http.StatusForbidden, ""},
 		},
 		"dynamodb": {
@@ -289,7 +281,7 @@ func faultCells() []faultCell {
 			},
 		},
 		"cbor": {
-			throttled: wireAnswer{"ThrottlingException", http.StatusBadRequest, `SDK code "InternalServiceError"`},
+			throttled: wireAnswer{"ThrottlingException", http.StatusBadRequest, ""},
 		},
 		"azure-arm": {
 			wireAnswer{"TooManyRequests", http.StatusTooManyRequests, ""},

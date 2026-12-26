@@ -7,23 +7,9 @@ import (
 	"strings"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
-
-// writeObjectLockErr maps a retention/legal-hold driver error: a bucket that was
-// not created with Object Lock enabled surfaces as 400 InvalidRequest (real S3);
-// everything else (a WORM protection denial → 403 AccessDenied, missing
-// bucket/key → NoSuchBucket/NoSuchKey) follows the standard mapping.
-func writeObjectLockErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		writeError(w, http.StatusBadRequest, "InvalidRequest", cerrors.Message(err))
-		return
-	}
-
-	writeErr(w, err)
-}
 
 // Object Lock request/response headers and status values.
 const (

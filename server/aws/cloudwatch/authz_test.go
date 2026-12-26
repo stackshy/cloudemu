@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
+	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
 )
 
 const monitoringAuth = "AWS4-HMAC-SHA256 Credential=AKID/20260101/us-east-1/monitoring/aws4_request, SignedHeaders=host, Signature=0"
@@ -37,7 +38,7 @@ func gzipBytes(s string) string {
 
 func TestIAMChecksFollowsDispatch(t *testing.T) {
 	h := New(nil)
-	cbor := map[string]string{protocolHeader: protocolValue}
+	cbor := map[string]string{awscbor.ProtocolHeader: awscbor.Protocol}
 	target := map[string]string{jsonTargetHeader: jsonTargetPrefix + "PutMetricData"}
 
 	cases := []struct {
@@ -88,7 +89,7 @@ func TestWriteAccessDeniedPerProtocol(t *testing.T) {
 		"json": {cwRequest("/", "application/x-amz-json-1.0", "{}", map[string]string{jsonTargetHeader: jsonTargetPrefix + "PutMetricData"}),
 			jsonContentType, "AccessDeniedException"},
 		"cbor": {cwRequest(pathPrefix+"GraniteServiceVersion20100801/operation/PutMetricData", "application/cbor", "",
-			map[string]string{protocolHeader: protocolValue}), "application/cbor", "AccessDeniedException"},
+			map[string]string{awscbor.ProtocolHeader: awscbor.Protocol}), "application/cbor", "AccessDeniedException"},
 	} {
 		rec := httptest.NewRecorder()
 		h.WriteAccessDenied(rec, tc.req, "denied")

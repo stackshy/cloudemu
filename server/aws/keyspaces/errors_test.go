@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
@@ -57,17 +58,17 @@ func TestErrorsGolden(t *testing.T) {
 	pair("awsjson.WriteError 500 InternalServerException", func(w http.ResponseWriter, r *http.Request) {
 		awsjson.WriteError(w, 500, "InternalServerException", servetest.ErrorGoldenMessage)
 	})
-	pair("writeCBORError 400 SerializationException", func(w http.ResponseWriter, r *http.Request) {
-		writeCBORError(w, 400, "SerializationException", servetest.ErrorGoldenMessage)
+	pair("awscbor.WriteError 400 SerializationException", func(w http.ResponseWriter, r *http.Request) {
+		awscbor.WriteError(w, 400, "SerializationException", servetest.ErrorGoldenMessage)
 	})
-	pair("writeCBORError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) {
-		writeCBORError(w, 400, "ValidationException", servetest.ErrorGoldenMessage)
+	pair("awscbor.WriteError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) {
+		awscbor.WriteError(w, 400, "ValidationException", servetest.ErrorGoldenMessage)
 	})
-	pair("writeCBORError 403 AccessDeniedException", func(w http.ResponseWriter, r *http.Request) {
-		writeCBORError(w, 403, "AccessDeniedException", servetest.ErrorGoldenMessage)
+	pair("awscbor.WriteError 403 AccessDeniedException", func(w http.ResponseWriter, r *http.Request) {
+		awscbor.WriteError(w, 403, "AccessDeniedException", servetest.ErrorGoldenMessage)
 	})
-	pair("writeCBORError 500 InternalServerException", func(w http.ResponseWriter, r *http.Request) {
-		writeCBORError(w, 500, "InternalServerException", servetest.ErrorGoldenMessage)
+	pair("awscbor.WriteError 500 InternalServerException", func(w http.ResponseWriter, r *http.Request) {
+		awscbor.WriteError(w, 500, "InternalServerException", servetest.ErrorGoldenMessage)
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

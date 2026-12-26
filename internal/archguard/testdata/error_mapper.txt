@@ -3,8 +3,6 @@ server/aws/apigatewayv2/handler.go:writeErr	debt	F1	WS3-05
 server/aws/bedrock/errors.go:writeErr	debt	F1	WS3-05
 server/aws/bedrockagent/errors.go:writeErr	debt	F1	WS3-05
 server/aws/bedrockagentruntime/errors.go:writeErr	debt	F1	WS3-05
-server/aws/cloudwatch/handler.go:writeDriverErr	debt	F1	WS3-06
-server/aws/cloudwatch/metric_streams.go:writeMetricStreamDriverErr	debt	F1	WS3-06
 server/aws/codeartifact/errors.go:exceptionForCode	debt	F1	WS3-04
 server/aws/ecr/dataplane.go:ociStatus	debt	F1	WS3-04
 server/aws/ecr/dataplane_blobs.go:writePresignedErr	debt	F1	WS3-04
@@ -17,12 +15,6 @@ server/aws/lambda/handler.go:writeErr	debt	F1	WS3-05
 server/aws/mq/errors.go:exceptionForCode	debt	F1	WS3-04
 server/aws/opensearch/errors.go:exceptionForCode	debt	F1	WS3-05
 server/aws/resourceexplorer2/handler.go:writeErr	debt	F1	WS3-05
-server/aws/route53/health_check.go:writeHealthCheckErr	debt	F1	WS3-06
-server/aws/route53/operations.go:writeChangeErr	debt	F1	WS3-06
-server/aws/route53/operations.go:writeErr	debt	F1	WS3-06
-server/aws/s3/handler.go:writeCompleteMultipartErr	debt	F1	WS3-06
-server/aws/s3/handler.go:writeErr	debt	F1	WS3-06
-server/aws/s3control/handler.go:writeErr	debt	F1	WS3-06
 server/aws/sesv2/errors.go:exceptionFor	debt	F1	WS3-05
 server/gcp/alloydb/helpers.go:writeCErr	debt	F1	WS3-08
 server/gcp/cloudasset/handler.go:writeCErr	debt	F1	WS3-08

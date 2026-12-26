@@ -569,18 +569,6 @@ func recordConfig(zoneID string, rr *resourceRecordSetXML) dnsdriver.RecordConfi
 	return cfg
 }
 
-// cleanMsg returns a cloudemu error's message without the leading canonical
-// "Code: " prefix its Error() string carries, so the wire message doesn't leak
-// an internal code (e.g. "NotFound:") alongside the AWS error code element.
-func cleanMsg(err error) string {
-	msg := err.Error()
-	if i := strings.Index(msg, ": "); i >= 0 {
-		return msg[i+2:]
-	}
-
-	return msg
-}
-
 // decodeXML reads an XML request body into v, writing an InvalidInput error and
 // returning false on a decode failure.
 func decodeXML(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -590,70 +578,4 @@ func decodeXML(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 
 	return true
-}
-
-// writeError writes a Route 53 XML error response with the given status.
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	wire.WriteXML(w, status, errorResponse{
-		Xmlns: xmlns,
-		Error: errorXML{Code: code, Message: msg},
-	})
-}
-
-// invalidDomainNamePrefix marks a zone name the provider rejected. It must
-// match the prefix the Route 53 provider puts on that error.
-const invalidDomainNamePrefix = "InvalidDomainName: "
-
-// writeInvalidArgument writes a 400 InvalidInput, or InvalidDomainName when the
-// provider rejected a zone name.
-func writeInvalidArgument(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-	if rest, ok := strings.CutPrefix(msg, invalidDomainNamePrefix); ok {
-		writeError(w, http.StatusBadRequest, "InvalidDomainName", rest)
-		return
-	}
-
-	writeError(w, http.StatusBadRequest, "InvalidInput", msg)
-}
-
-// writeInvalidChangeBatch writes a 400 InvalidChangeBatch in the shape real
-// Route 53 uses, with the reason in Messages.
-func writeInvalidChangeBatch(w http.ResponseWriter, msg string) {
-	wire.WriteXML(w, http.StatusBadRequest, invalidChangeBatchResponse{
-		Xmlns:    xmlns,
-		Messages: []string{msg},
-	})
-}
-
-// writeErr maps a canonical cloudemu error to a Route 53 XML error response.
-// It is for zone-level operations (Get/Delete/CreateHostedZone), where a
-// missing or duplicate resource is the zone itself.
-func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NoSuchHostedZone", cleanMsg(err))
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "HostedZoneAlreadyExists", cleanMsg(err))
-	case cerrors.IsInvalidArgument(err):
-		writeInvalidArgument(w, err)
-	case cerrors.IsFailedPrecondition(err):
-		writeInvalidChangeBatch(w, cleanMsg(err))
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalError", cleanMsg(err))
-	}
-}
-
-// writeChangeErr maps a driver error from a ChangeResourceRecordSets batch. The
-// zone is known to exist here, so a missing/duplicate *record* is a bad change
-// batch. Real Route 53 returns InvalidChangeBatch (400), not the zone-level
-// NoSuchHostedZone/HostedZoneAlreadyExists codes.
-func writeChangeErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err), cerrors.IsAlreadyExists(err), cerrors.IsFailedPrecondition(err):
-		writeInvalidChangeBatch(w, cleanMsg(err))
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "InvalidInput", cleanMsg(err))
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalError", cleanMsg(err))
-	}
 }

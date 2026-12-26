@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
@@ -335,17 +334,6 @@ func toHealthCheckXML(info *dnsdriver.HealthCheckInfo) healthCheckXML {
 
 	return healthCheckXML{
 		ID: info.ID, CallerReference: info.CallerReference, HealthCheckConfig: cfg, HealthCheckVersion: healthCheckVersion,
-	}
-}
-
-func writeHealthCheckErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NoSuchHealthCheck", cleanMsg(err))
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "InvalidInput", cleanMsg(err))
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalError", cleanMsg(err))
 	}
 }
 
