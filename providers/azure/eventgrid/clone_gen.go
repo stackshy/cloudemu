@@ -20,6 +20,19 @@ func (x *busData) Clone() *busData {
 }
 
 // Clone returns a deep copy of x.
+func (x *domainData) Clone() *domainData {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Domain = c.Domain.Clone()
+	c.Topics = maps.Clone(c.Topics)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
 func (x *ruleData) Clone() *ruleData {
 	if x == nil {
 		return nil
@@ -35,6 +48,23 @@ func (x *ruleData) Clone() *ruleData {
 	for i2 := range c.filter.AdvancedFilters {
 		c.filter.AdvancedFilters[i2].Value = slices.Clone(c.filter.AdvancedFilters[i2].Value)
 		c.filter.AdvancedFilters[i2].Values = slices.Clone(c.filter.AdvancedFilters[i2].Values)
+	}
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *systemTopicData) Clone() *systemTopicData {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Topic = c.Topic.Clone()
+	c.Subscriptions = maps.Clone(c.Subscriptions)
+	for k1, v2 := range c.Subscriptions {
+		v2 = slices.Clone(v2)
+		c.Subscriptions[k1] = v2
 	}
 
 	return &c

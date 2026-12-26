@@ -11,7 +11,6 @@ server/azure/azure.go:databricksDataPlane:azure/databricks/token	debt	A5	WS2-31	
 server/azure/azure.go:databricksDataPlane:azure/databricks/ucstorage	debt	A5	WS2-34	2
 server/azure/azure.go:databricksDataPlane:azure/databricks/unitycatalog	debt	A5	WS2-34	2
 server/azure/azure.go:databricksDataPlane:azure/databricks/wsfs	debt	A5	WS2-32	2
-server/azure/azure.go:handlers:azure/eventgrid	debt	A1	WS2-45	2
 server/azure/azure.go:handlers:azure/resourcegroup-operations	debt	C1	WS2-15	2
 server/azure/azure.go:persistHandlerState	debt	A1	WS2-46	2
 server/gcp/pubsub/model.go:New:AttachWireState	debt	A1	WS2-51

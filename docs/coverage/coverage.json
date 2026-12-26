@@ -9574,6 +9574,286 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "EventGrid",
+        "doc": "EventGrid is what Azure Event Grid adds to the portable driver: the resources",
+        "operations": [
+          {
+            "name": "CreateOrUpdateDomain",
+            "doc": "CreateOrUpdateDomain creates or replaces a domain."
+          },
+          {
+            "name": "CreateOrUpdateSystemTopic",
+            "doc": "CreateOrUpdateSystemTopic creates or replaces a system topic."
+          },
+          {
+            "name": "DeleteDomain",
+            "doc": "DeleteDomain deletes a domain with its topics."
+          },
+          {
+            "name": "DeleteDomainTopic",
+            "doc": "DeleteDomainTopic deletes a topic of a domain."
+          },
+          {
+            "name": "DeleteScopedSubscription",
+            "doc": "DeleteScopedSubscription deletes an event subscription."
+          },
+          {
+            "name": "DeleteScopedSubscriptionsUnder",
+            "doc": "DeleteScopedSubscriptionsUnder deletes the event subscriptions of a deleted"
+          },
+          {
+            "name": "DeleteSystemTopic",
+            "doc": "DeleteSystemTopic deletes a system topic with its event subscriptions."
+          },
+          {
+            "name": "DeleteSystemTopicSubscription",
+            "doc": "DeleteSystemTopicSubscription deletes an event subscription."
+          },
+          {
+            "name": "DomainKeys",
+            "doc": "DomainKeys returns the shared access keys of a domain."
+          },
+          {
+            "name": "GetDomain",
+            "doc": "GetDomain returns one domain."
+          },
+          {
+            "name": "GetDomainTopic",
+            "doc": "GetDomainTopic returns NotFound when the domain or its topic is absent."
+          },
+          {
+            "name": "GetScopedSubscription",
+            "doc": "GetScopedSubscription returns one event subscription."
+          },
+          {
+            "name": "GetSystemTopic",
+            "doc": "GetSystemTopic returns one system topic."
+          },
+          {
+            "name": "GetSystemTopicSubscription",
+            "doc": "GetSystemTopicSubscription returns one event subscription."
+          },
+          {
+            "name": "ListDomainTopics",
+            "doc": "ListDomainTopics returns the names of a domain's topics in order."
+          },
+          {
+            "name": "ListDomains",
+            "doc": "ListDomains returns a resource group's domains, or a subscription's when"
+          },
+          {
+            "name": "ListScopedSubscriptions",
+            "doc": "ListScopedSubscriptions returns the event subscriptions of a resource. For"
+          },
+          {
+            "name": "ListSystemTopicSubscriptions",
+            "doc": "ListSystemTopicSubscriptions returns a system topic's event subscriptions,"
+          },
+          {
+            "name": "ListSystemTopics",
+            "doc": "ListSystemTopics returns a resource group's system topics, or a"
+          },
+          {
+            "name": "MoveScopedSubscriptions",
+            "doc": "MoveScopedSubscriptions moves the event subscriptions of a resource that"
+          },
+          {
+            "name": "PublishResourceEvents",
+            "doc": "PublishResourceEvents raises the event of a completed Resource Manager"
+          },
+          {
+            "name": "PurgeResourceGroup",
+            "doc": "PurgeResourceGroup deletes everything a resource group holds."
+          },
+          {
+            "name": "PutDomainTopic",
+            "doc": "PutDomainTopic makes sure the domain has a topic of that name."
+          },
+          {
+            "name": "PutScopedSubscription",
+            "doc": "PutScopedSubscription creates or replaces an event subscription."
+          },
+          {
+            "name": "PutSystemTopicSubscription",
+            "doc": "PutSystemTopicSubscription creates or replaces an event subscription. From"
+          },
+          {
+            "name": "RegenerateDomainKey",
+            "doc": "RegenerateDomainKey rotates key1 or key2 and returns both keys."
+          },
+          {
+            "name": "RegenerateTopicKey",
+            "doc": "RegenerateTopicKey rotates key1 or key2 and returns both keys."
+          },
+          {
+            "name": "SetSystemTopicTags",
+            "doc": "SetSystemTopicTags replaces the tags of a system topic."
+          },
+          {
+            "name": "TopicKeys",
+            "doc": "TopicKeys returns the shared access keys of a topic."
+          },
+          {
+            "name": "UpdateDomain",
+            "doc": "UpdateDomain changes only the fields the input sets."
+          },
+          {
+            "name": "UpdateScopedSubscription",
+            "doc": "UpdateScopedSubscription merges patch into the properties."
+          }
+        ]
+      },
+      {
+        "name": "EventGridDomains",
+        "doc": "EventGridDomains manages Azure Event Grid domains and their topics. Domains",
+        "operations": [
+          {
+            "name": "CreateOrUpdateDomain",
+            "doc": "CreateOrUpdateDomain creates or replaces a domain."
+          },
+          {
+            "name": "DeleteDomain",
+            "doc": "DeleteDomain deletes a domain with its topics."
+          },
+          {
+            "name": "DeleteDomainTopic",
+            "doc": "DeleteDomainTopic deletes a topic of a domain."
+          },
+          {
+            "name": "DomainKeys",
+            "doc": "DomainKeys returns the shared access keys of a domain."
+          },
+          {
+            "name": "GetDomain",
+            "doc": "GetDomain returns one domain."
+          },
+          {
+            "name": "GetDomainTopic",
+            "doc": "GetDomainTopic returns NotFound when the domain or its topic is absent."
+          },
+          {
+            "name": "ListDomainTopics",
+            "doc": "ListDomainTopics returns the names of a domain's topics in order."
+          },
+          {
+            "name": "ListDomains",
+            "doc": "ListDomains returns a resource group's domains, or a subscription's when"
+          },
+          {
+            "name": "PutDomainTopic",
+            "doc": "PutDomainTopic makes sure the domain has a topic of that name."
+          },
+          {
+            "name": "RegenerateDomainKey",
+            "doc": "RegenerateDomainKey rotates key1 or key2 and returns both keys."
+          },
+          {
+            "name": "UpdateDomain",
+            "doc": "UpdateDomain changes only the fields the input sets."
+          }
+        ]
+      },
+      {
+        "name": "EventGridResourceEvents",
+        "doc": "EventGridResourceEvents publishes the events Azure Resource Manager raises.",
+        "operations": [
+          {
+            "name": "PublishResourceEvents",
+            "doc": "PublishResourceEvents raises the event of a completed Resource Manager"
+          }
+        ]
+      },
+      {
+        "name": "EventGridScopedSubscriptions",
+        "doc": "EventGridScopedSubscriptions manages Azure event subscriptions created as an",
+        "operations": [
+          {
+            "name": "DeleteScopedSubscription",
+            "doc": "DeleteScopedSubscription deletes an event subscription."
+          },
+          {
+            "name": "DeleteScopedSubscriptionsUnder",
+            "doc": "DeleteScopedSubscriptionsUnder deletes the event subscriptions of a deleted"
+          },
+          {
+            "name": "GetScopedSubscription",
+            "doc": "GetScopedSubscription returns one event subscription."
+          },
+          {
+            "name": "ListScopedSubscriptions",
+            "doc": "ListScopedSubscriptions returns the event subscriptions of a resource. For"
+          },
+          {
+            "name": "MoveScopedSubscriptions",
+            "doc": "MoveScopedSubscriptions moves the event subscriptions of a resource that"
+          },
+          {
+            "name": "PutScopedSubscription",
+            "doc": "PutScopedSubscription creates or replaces an event subscription."
+          },
+          {
+            "name": "UpdateScopedSubscription",
+            "doc": "UpdateScopedSubscription merges patch into the properties."
+          }
+        ]
+      },
+      {
+        "name": "EventGridSystemTopics",
+        "doc": "EventGridSystemTopics manages Azure Event Grid system topics, which stand for",
+        "operations": [
+          {
+            "name": "CreateOrUpdateSystemTopic",
+            "doc": "CreateOrUpdateSystemTopic creates or replaces a system topic."
+          },
+          {
+            "name": "DeleteSystemTopic",
+            "doc": "DeleteSystemTopic deletes a system topic with its event subscriptions."
+          },
+          {
+            "name": "DeleteSystemTopicSubscription",
+            "doc": "DeleteSystemTopicSubscription deletes an event subscription."
+          },
+          {
+            "name": "GetSystemTopic",
+            "doc": "GetSystemTopic returns one system topic."
+          },
+          {
+            "name": "GetSystemTopicSubscription",
+            "doc": "GetSystemTopicSubscription returns one event subscription."
+          },
+          {
+            "name": "ListSystemTopicSubscriptions",
+            "doc": "ListSystemTopicSubscriptions returns a system topic's event subscriptions,"
+          },
+          {
+            "name": "ListSystemTopics",
+            "doc": "ListSystemTopics returns a resource group's system topics, or a"
+          },
+          {
+            "name": "PutSystemTopicSubscription",
+            "doc": "PutSystemTopicSubscription creates or replaces an event subscription. From"
+          },
+          {
+            "name": "SetSystemTopicTags",
+            "doc": "SetSystemTopicTags replaces the tags of a system topic."
+          }
+        ]
+      },
+      {
+        "name": "EventGridTopicKeys",
+        "doc": "EventGridTopicKeys reads and rotates the shared access keys of an Azure Event",
+        "operations": [
+          {
+            "name": "RegenerateTopicKey",
+            "doc": "RegenerateTopicKey rotates key1 or key2 and returns both keys."
+          },
+          {
+            "name": "TopicKeys",
+            "doc": "TopicKeys returns the shared access keys of a topic."
+          }
+        ]
+      },
+      {
         "name": "EventarcResources",
         "doc": "EventarcResources serves GCP Eventarc's channels and Advanced resources.",
         "operations": [

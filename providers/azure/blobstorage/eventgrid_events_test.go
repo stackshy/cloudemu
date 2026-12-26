@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/azure/eventgrid"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -98,6 +99,9 @@ func blobSubscriptionProps(endpointURL string, filter map[string]any) string {
 	return string(b)
 }
 
+// accountTopic is the system topic of the storage account.
+var accountTopic = ebdriver.EventGridRef{Subscription: "s", ResourceGroup: "rg", Name: "account"}
+
 // newWiredMocks builds a blob mock wired to an Event Grid mock that share a
 // clock, plus a system topic (a bus named for the storage account) that blob
 // events route to.
@@ -112,9 +116,12 @@ func newWiredMocks(t *testing.T) (*Mock, *eventgrid.Mock) {
 	bm.SetEventGridPublisher(eg)
 
 	// Blob events are system-topic-sourced (they carry the account id on Topic),
-	// so delivery flows through the isolated system-delivery store, not the
-	// user-facing custom-topic buses.
-	eg.EnsureSystemDeliveryBus(AccountName)
+	// so they reach the subscribers of the account's system topic, not of a
+	// custom topic.
+	_, err := eg.CreateOrUpdateSystemTopic(context.Background(), accountTopic, ebdriver.EventGridSystemTopicInput{
+		Source: "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/" + AccountName,
+	})
+	require.NoError(t, err)
 
 	return bm, eg
 }
@@ -122,7 +129,9 @@ func newWiredMocks(t *testing.T) (*Mock, *eventgrid.Mock) {
 func subscribe(t *testing.T, eg *eventgrid.Mock, name, url string, filter map[string]any) {
 	t.Helper()
 
-	require.NoError(t, eg.PutSystemDeliveryRule(AccountName, name, blobSubscriptionProps(url, filter)))
+	require.NoError(t, eg.PutSystemTopicSubscription(context.Background(), accountTopic, ebdriver.EventGridSubscription{
+		Name: name, Properties: json.RawMessage(blobSubscriptionProps(url, filter)),
+	}))
 }
 
 // TestBlobCreatedEmitsToSubscriber covers case (a): a PUT delivers a

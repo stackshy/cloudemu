@@ -56,7 +56,8 @@ type topicListResult struct {
 	Value []topicJSON `json:"value"`
 }
 
-// topicSharedAccessKeys is the Topics.ListSharedAccessKeys response.
+// topicSharedAccessKeys is the ListSharedAccessKeys and RegenerateKey response
+// of a topic, domain or namespace.
 type topicSharedAccessKeys struct {
 	Key1 string `json:"key1"`
 	Key2 string `json:"key2"`

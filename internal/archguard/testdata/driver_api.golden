@@ -1938,6 +1938,42 @@ services/eventbus/driver.EventBus.PutRule(context.Context, *RuleConfig) (*Rule, 
 services/eventbus/driver.EventBus.PutTargets(context.Context, string, string, []Target) error
 services/eventbus/driver.EventBus.RemoveTargets(context.Context, string, string, []string) error
 services/eventbus/driver.EventBus.UpdateEventBus(context.Context, EventBusConfig) (*EventBusInfo, error)
+services/eventbus/driver.EventGrid embeds EventGridDomains
+services/eventbus/driver.EventGrid embeds EventGridResourceEvents
+services/eventbus/driver.EventGrid embeds EventGridScopedSubscriptions
+services/eventbus/driver.EventGrid embeds EventGridSystemTopics
+services/eventbus/driver.EventGrid embeds EventGridTopicKeys
+services/eventbus/driver.EventGrid.PurgeResourceGroup(context.Context, string, string) error
+services/eventbus/driver.EventGridDomains.CreateOrUpdateDomain(context.Context, EventGridRef, EventGridDomainInput) (*EventGridDomain, error)
+services/eventbus/driver.EventGridDomains.DeleteDomain(context.Context, EventGridRef) (bool, error)
+services/eventbus/driver.EventGridDomains.DeleteDomainTopic(context.Context, EventGridRef, string) (bool, error)
+services/eventbus/driver.EventGridDomains.DomainKeys(context.Context, EventGridRef) (*EventGridKeys, error)
+services/eventbus/driver.EventGridDomains.GetDomain(context.Context, EventGridRef) (*EventGridDomain, error)
+services/eventbus/driver.EventGridDomains.GetDomainTopic(context.Context, EventGridRef, string) error
+services/eventbus/driver.EventGridDomains.ListDomainTopics(context.Context, EventGridRef) ([]string, error)
+services/eventbus/driver.EventGridDomains.ListDomains(context.Context, string, string) ([]EventGridDomain, error)
+services/eventbus/driver.EventGridDomains.PutDomainTopic(context.Context, EventGridRef, string) error
+services/eventbus/driver.EventGridDomains.RegenerateDomainKey(context.Context, EventGridRef, string) (*EventGridKeys, error)
+services/eventbus/driver.EventGridDomains.UpdateDomain(context.Context, EventGridRef, EventGridDomainInput) (*EventGridDomain, error)
+services/eventbus/driver.EventGridResourceEvents.PublishResourceEvents(context.Context, *ResourceOperation) error
+services/eventbus/driver.EventGridScopedSubscriptions.DeleteScopedSubscription(context.Context, string, string) (bool, error)
+services/eventbus/driver.EventGridScopedSubscriptions.DeleteScopedSubscriptionsUnder(context.Context, string) error
+services/eventbus/driver.EventGridScopedSubscriptions.GetScopedSubscription(context.Context, string, string) (*EventGridScopedSubscription, error)
+services/eventbus/driver.EventGridScopedSubscriptions.ListScopedSubscriptions(context.Context, string) ([]EventGridScopedSubscription, error)
+services/eventbus/driver.EventGridScopedSubscriptions.MoveScopedSubscriptions(context.Context, scope.Move) error
+services/eventbus/driver.EventGridScopedSubscriptions.PutScopedSubscription(context.Context, string, EventGridSubscription) (*EventGridScopedSubscription, error)
+services/eventbus/driver.EventGridScopedSubscriptions.UpdateScopedSubscription(context.Context, string, string, json.RawMessage) (*EventGridScopedSubscription, error)
+services/eventbus/driver.EventGridSystemTopics.CreateOrUpdateSystemTopic(context.Context, EventGridRef, EventGridSystemTopicInput) (*EventGridSystemTopic, error)
+services/eventbus/driver.EventGridSystemTopics.DeleteSystemTopic(context.Context, EventGridRef) (bool, error)
+services/eventbus/driver.EventGridSystemTopics.DeleteSystemTopicSubscription(context.Context, EventGridRef, string) (bool, error)
+services/eventbus/driver.EventGridSystemTopics.GetSystemTopic(context.Context, EventGridRef) (*EventGridSystemTopic, error)
+services/eventbus/driver.EventGridSystemTopics.GetSystemTopicSubscription(context.Context, EventGridRef, string) (*EventGridSubscription, error)
+services/eventbus/driver.EventGridSystemTopics.ListSystemTopicSubscriptions(context.Context, EventGridRef) ([]EventGridSubscription, error)
+services/eventbus/driver.EventGridSystemTopics.ListSystemTopics(context.Context, string, string) ([]EventGridSystemTopic, error)
+services/eventbus/driver.EventGridSystemTopics.PutSystemTopicSubscription(context.Context, EventGridRef, EventGridSubscription) error
+services/eventbus/driver.EventGridSystemTopics.SetSystemTopicTags(context.Context, EventGridRef, map[string]string) (*EventGridSystemTopic, error)
+services/eventbus/driver.EventGridTopicKeys.RegenerateTopicKey(context.Context, string, string) (*EventGridKeys, error)
+services/eventbus/driver.EventGridTopicKeys.TopicKeys(context.Context, string) (*EventGridKeys, error)
 services/eventbus/driver.EventarcResources.CreateEventarcResource(context.Context, EventarcRef, map[string]any, bool) (*EventarcResource, error)
 services/eventbus/driver.EventarcResources.DeleteEventarcResource(context.Context, EventarcRef, string, bool) (*EventarcResource, error)
 services/eventbus/driver.EventarcResources.EventarcProviders(context.Context) []EventarcProvider

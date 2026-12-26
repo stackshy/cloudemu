@@ -1,12 +1,14 @@
 package eventgrid
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
-	"sort"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -27,18 +29,6 @@ type scopedSubPath struct {
 	resourceGroup string
 	topicName     string // set only when {scope} is a Microsoft.EventGrid topic
 	action        string // getFullUrl or getDeliveryAttributes; empty otherwise
-}
-
-// scopedSubRecord is a wire-handler-owned event subscription attached to a
-// non-topic scope. It has no eventbus-driver topic to hang off, so, like
-// systemTopics and domains, the handler owns its state; the raw ARM
-// properties round-trip verbatim.
-type scopedSubRecord struct {
-	scope         string
-	name          string
-	subscription  string
-	resourceGroup string
-	properties    json.RawMessage
 }
 
 // scopedSubMarker returns the index of the "providers" segment of the trailing
@@ -108,10 +98,6 @@ func parseScopeContainers(segs []string, sp *scopedSubPath) {
 	}
 }
 
-func scopedSubKey(scope, name string) string {
-	return scope + "\x00" + name
-}
-
 // serveScopedEventSubscription handles CRUD + list for scope-bound event
 // subscriptions.
 func (h *Handler) serveScopedEventSubscription(w http.ResponseWriter, r *http.Request, sp *scopedSubPath) {
@@ -134,18 +120,12 @@ func (h *Handler) serveScopedEventSubscription(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	if !h.requireGrid(w) {
+		return
+	}
+
 	if sp.action != "" {
-		h.mu.RLock()
-		rec, ok := h.scopedSubs[scopedSubKey(sp.scope, sp.name)]
-
-		var props json.RawMessage
-		if ok {
-			props = rec.properties
-		}
-		h.mu.RUnlock()
-
-		serveEventSubAction(w, r, sp.action, props, ok)
-
+		h.serveScopedSubAction(w, r, sp)
 		return
 	}
 
@@ -155,7 +135,7 @@ func (h *Handler) serveScopedEventSubscription(w http.ResponseWriter, r *http.Re
 			return
 		}
 
-		h.listScopedEventSubscriptions(w, sp)
+		h.listScopedEventSubscriptions(w, r, sp)
 
 		return
 	}
@@ -166,9 +146,9 @@ func (h *Handler) serveScopedEventSubscription(w http.ResponseWriter, r *http.Re
 	case http.MethodPatch:
 		h.patchScopedEventSubscription(w, r, sp)
 	case http.MethodGet:
-		h.getScopedEventSubscription(w, sp)
+		h.getScopedEventSubscription(w, r, sp)
 	case http.MethodDelete:
-		h.deleteScopedEventSubscription(w, sp)
+		h.deleteScopedEventSubscription(w, r, sp)
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -187,149 +167,116 @@ func (h *Handler) putScopedEventSubscription(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	rec := &scopedSubRecord{
-		scope:         sp.scope,
-		name:          sp.name,
-		subscription:  sp.subscription,
-		resourceGroup: sp.resourceGroup,
-		properties:    body.Properties,
-	}
-
-	h.mu.Lock()
-	h.scopedSubs[scopedSubKey(sp.scope, sp.name)] = rec
-	h.mu.Unlock()
-
-	h.registerScopedSubscription(rec)
-
-	azurearm.WriteJSON(w, http.StatusCreated, toScopedSubJSON(rec))
+	sub := ebdriver.EventGridSubscription{Name: sp.name, Properties: body.Properties}
+	out, err := h.grid.PutScopedSubscription(r.Context(), sp.scope, sub)
+	writeScopedSub(w, http.StatusCreated, out, err)
 }
 
-// patchScopedEventSubscription maps EventSubscriptions.Update (PATCH) onto a
-// wire-owned scope-bound subscription: it merges the supplied properties onto
-// the stored ones, preserving fields the caller omitted, and returns the updated
-// subscription (200). 404 when the subscription does not exist, before any write.
+// writeScopedSub answers with sub, or with the error of the call that returned
+// it.
+func writeScopedSub(w http.ResponseWriter, status int, sub *ebdriver.EventGridScopedSubscription, err error) {
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, status, toScopedSubJSON(sub))
+}
+
+// serveScopedSubAction answers a POST action on a scope-bound event
+// subscription.
+func (h *Handler) serveScopedSubAction(w http.ResponseWriter, r *http.Request, sp *scopedSubPath) {
+	var sub *ebdriver.EventGridSubscription
+
+	got, err := h.grid.GetScopedSubscription(r.Context(), sp.scope, sp.name)
+	if err == nil {
+		sub = &ebdriver.EventGridSubscription{Name: got.Name, Properties: got.Properties}
+	}
+
+	serveGridSubAction(w, r, sp.action, sub, err)
+}
+
+// patchScopedEventSubscription serves EventSubscriptions.Update (PATCH): the
+// supplied properties replace the stored ones, and those the caller left out
+// stay.
 func (h *Handler) patchScopedEventSubscription(w http.ResponseWriter, r *http.Request, sp *scopedSubPath) {
 	var patch json.RawMessage
 	if !azurearm.DecodeJSON(w, r, &patch) {
 		return
 	}
 
-	h.mu.Lock()
-
-	rec, ok := h.scopedSubs[scopedSubKey(sp.scope, sp.name)]
-	if !ok {
-		h.mu.Unlock()
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "event subscription not found")
-
-		return
-	}
-
-	rec.properties = mergeRawProperties(rec.properties, patch)
-
-	out := toScopedSubJSON(rec)
-	h.mu.Unlock()
-
-	h.registerScopedSubscription(rec)
-
 	// The armeventgrid EventSubscriptions Update LRO poller accepts only 201;
 	// the enriched terminal provisioningState completes it inline.
-	azurearm.WriteJSON(w, http.StatusCreated, out)
+	out, err := h.grid.UpdateScopedSubscription(r.Context(), sp.scope, sp.name, patch)
+	writeScopedSub(w, http.StatusCreated, out, err)
 }
 
-func (h *Handler) getScopedEventSubscription(w http.ResponseWriter, sp *scopedSubPath) {
-	h.mu.RLock()
-	rec, ok := h.scopedSubs[scopedSubKey(sp.scope, sp.name)]
-	h.mu.RUnlock()
-
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "event subscription not found")
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, toScopedSubJSON(rec))
+func (h *Handler) getScopedEventSubscription(w http.ResponseWriter, r *http.Request, sp *scopedSubPath) {
+	out, err := h.grid.GetScopedSubscription(r.Context(), sp.scope, sp.name)
+	writeScopedSub(w, http.StatusOK, out, err)
 }
 
 // deleteScopedEventSubscription removes the subscription. Delete is idempotent:
 // a missing subscription returns 204, matching ARM (the SDK BeginDelete LRO
 // accepts 200/202/204).
-func (h *Handler) deleteScopedEventSubscription(w http.ResponseWriter, sp *scopedSubPath) {
-	key := scopedSubKey(sp.scope, sp.name)
-
-	h.mu.Lock()
-	rec, ok := h.scopedSubs[key]
-	delete(h.scopedSubs, key)
-	h.mu.Unlock()
-
-	if ok {
-		h.unregisterScopedSubscription(rec)
-	}
-
-	if !ok {
-		w.WriteHeader(http.StatusNoContent)
+func (h *Handler) deleteScopedEventSubscription(w http.ResponseWriter, r *http.Request, sp *scopedSubPath) {
+	existed, err := h.grid.DeleteScopedSubscription(r.Context(), sp.scope, sp.name)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	w.WriteHeader(http.StatusOK)
+	writeDeleteStatus(w, existed)
 }
 
-func (h *Handler) listScopedEventSubscriptions(w http.ResponseWriter, sp *scopedSubPath) {
-	h.mu.RLock()
-
-	recs := make([]*scopedSubRecord, 0, len(h.scopedSubs))
-
-	for _, rec := range h.scopedSubs {
-		if scopedSubInListScope(rec, sp) {
-			recs = append(recs, rec)
-		}
+func (h *Handler) listScopedEventSubscriptions(w http.ResponseWriter, r *http.Request, sp *scopedSubPath) {
+	subs, err := h.grid.ListScopedSubscriptions(r.Context(), sp.scope)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
 	}
 
-	h.mu.RUnlock()
-
-	sort.Slice(recs, func(i, j int) bool { return recs[i].name < recs[j].name })
-
-	out := make([]eventSubscriptionJSON, 0, len(recs))
-	for _, rec := range recs {
-		out = append(out, toScopedSubJSON(rec))
+	out := make([]eventSubscriptionJSON, 0, len(subs))
+	for i := range subs {
+		out = append(out, toScopedSubJSON(&subs[i]))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, eventSubscriptionListResult{Value: out})
 }
 
-// scopedSubInListScope reports whether rec belongs in the list requested at sp.
-// A resource-extension scope (containing a nested /providers/) matches exactly
-// (ListByResource). The global list operations (ListGlobalBySubscription /
-// ListGlobalByResourceGroup) return only global subscription/resource-group
-// scoped subs, never regional resource-scoped ones, so those branches exclude
-// records whose own scope carries a nested resource /providers/ segment.
-func scopedSubInListScope(rec *scopedSubRecord, sp *scopedSubPath) bool {
-	if strings.Contains(sp.scope, "/providers/") {
-		return rec.scope == sp.scope
+// EvictTree drops the extension event subscriptions attached to id or to a
+// resource nested under it. The server calls it after a successful delete, so
+// deleting a storage account removes the event subscriptions on it, as in
+// Azure.
+func (h *Handler) EvictTree(id string) {
+	if h.grid != nil {
+		_ = h.grid.DeleteScopedSubscriptionsUnder(context.Background(), id)
 	}
-
-	if isResourceScoped(rec.scope) {
-		return false
-	}
-
-	if sp.resourceGroup != "" {
-		return rec.subscription == sp.subscription && rec.resourceGroup == sp.resourceGroup
-	}
-
-	return rec.subscription == sp.subscription
 }
 
-// isResourceScoped reports whether scope is a regional resource-extension scope
+// MoveTree moves the event subscriptions scoped on a resource that moved to
+// another resource group, or on anything nested under it, along with it. Azure
+// moves an event subscription with the resource it is scoped on, so it answers
+// at the resource's new id and is gone from the old one.
+func (h *Handler) MoveTree(mv scope.Move) {
+	if h.grid != nil {
+		_ = h.grid.MoveScopedSubscriptions(context.Background(), mv)
+	}
+}
+
+// isResourceScoped reports whether id is a regional resource-extension scope
 // (e.g. .../providers/Microsoft.Storage/storageAccounts/acct1) rather than a
 // global subscription (/subscriptions/{s}) or resource-group
 // (/subscriptions/{s}/resourceGroups/{rg}) scope.
-func isResourceScoped(scope string) bool {
-	return strings.Contains(scope, "/providers/")
+func isResourceScoped(id string) bool {
+	return strings.Contains(id, "/providers/")
 }
 
-func toScopedSubJSON(rec *scopedSubRecord) eventSubscriptionJSON {
+func toScopedSubJSON(sub *ebdriver.EventGridScopedSubscription) eventSubscriptionJSON {
 	return eventSubscriptionJSON{
-		ID:         rec.scope + "/providers/" + providerName + "/" + subEventSubscriptions + "/" + rec.name,
-		Name:       rec.name,
+		ID:         sub.Scope + "/providers/" + providerName + "/" + subEventSubscriptions + "/" + sub.Name,
+		Name:       sub.Name,
 		Type:       scopedSubscriptionResourceType,
-		Properties: enrichSubscriptionProperties(rec.properties, rec.scope),
+		Properties: enrichSubscriptionProperties(sub.Properties, sub.Scope),
 	}
 }
