@@ -32,7 +32,6 @@ import (
 	"context"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
@@ -67,6 +66,9 @@ type Store interface {
 	List(sub, rg string) []armdeployments.Deployment
 	Delete(sub, rg, name string) (existed bool)
 	DeleteGroup(sub, rg string)
+	PutDeployment(ctx context.Context, d *armdeployments.Deployment) (existed bool, err error)
+	DeleteDeployment(ctx context.Context, sub, rg, name string) (existed bool, err error)
+	RecordWhatIf(ctx context.Context, scope string, res whatIfResult) (*whatIfResult, error)
 }
 
 // Handler serves resource-group deployments.
@@ -79,20 +81,16 @@ type Handler struct {
 	// reports whether a lock forbids deleting a resource. Both are optional.
 	register func(sub, namespace string)
 	locked   func(resourceID string) bool
-
-	mu         sync.Mutex
-	whatIf     map[string]whatIfResult
-	whatIfKeys []string
 }
 
 // New returns a deployments handler over store. A nil store gives the handler a
 // private one. tenantID is what subscription().tenantId evaluates to.
 func New(store Store, tenantID string) *Handler {
 	if store == nil {
-		store = armdeployments.New()
+		store = armdeployments.NewDefault()
 	}
 
-	return &Handler{store: store, tenant: tenantID, now: time.Now, whatIf: map[string]whatIfResult{}}
+	return &Handler{store: store, tenant: tenantID, now: time.Now}
 }
 
 // SetRouter installs the ARM router that deployed resources are created
@@ -220,10 +218,11 @@ func (h *Handler) Matches(r *http.Request) bool {
 	return h.claims(r)
 }
 
-// claims accepts deployments requests at resource-group and subscription scope.
+// claims accepts deployments requests at resource-group and subscription
+// scope, but for the polls of their operations, which are not the handler's.
 func (*Handler) claims(r *http.Request) bool {
-	_, ok := parseRoute(r.URL.Path)
-	return ok
+	rt, ok := parseRoute(r.URL.Path)
+	return ok && !strings.EqualFold(rt.action, "operationStatuses") && !strings.EqualFold(rt.action, "whatIfOperationResults")
 }
 
 // Routes declares the deployments resource type and the provider-less
@@ -287,13 +286,11 @@ type action struct {
 //
 //nolint:gochecknoglobals // read-only routing table
 var actions = map[string]action{
-	"validate":               {http.MethodPost, depthAction, (*Handler).validate},
-	"whatif":                 {http.MethodPost, depthAction, (*Handler).startWhatIf},
-	"exporttemplate":         {http.MethodPost, depthAction, (*Handler).exportTemplate},
-	"cancel":                 {http.MethodPost, depthAction, (*Handler).cancel},
-	"operations":             {http.MethodGet, 0, (*Handler).operations},
-	"operationstatuses":      {http.MethodGet, depthActionID, (*Handler).operationStatus},
-	"whatifoperationresults": {http.MethodGet, depthActionID, (*Handler).whatIfPoll},
+	"validate":       {http.MethodPost, depthAction, (*Handler).validate},
+	"whatif":         {http.MethodPost, depthAction, (*Handler).startWhatIf},
+	"exporttemplate": {http.MethodPost, depthAction, (*Handler).exportTemplate},
+	"cancel":         {http.MethodPost, depthAction, (*Handler).cancel},
+	"operations":     {http.MethodGet, 0, (*Handler).operations},
 }
 
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -341,13 +338,18 @@ func notFound(w http.ResponseWriter, rt *route) {
 // answers 202 with a Location the SDK polls, and 204 when there is nothing to
 // delete.
 func (h *Handler) remove(w http.ResponseWriter, r *http.Request, rt *route) {
-	if !h.store.Delete(rt.sub, rt.rg, rt.name) {
+	existed, err := h.store.DeleteDeployment(r.Context(), rt.sub, rt.rg, rt.name)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	if !existed {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 
-	w.Header().Set("Location", statusURL(r, rt, "del-"+rt.name))
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	w.WriteHeader(http.StatusAccepted)
 }
 

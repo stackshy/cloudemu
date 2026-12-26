@@ -128,22 +128,6 @@ func operationID(rt *route, resourceID string) string {
 	return strings.ToUpper(hex.EncodeToString(h.Sum(nil)))
 }
 
-// absoluteURL returns scheme://host for the request.
-func absoluteURL(r *http.Request) string {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-
-	return scheme + "://" + r.Host
-}
-
-// statusURL is the poll URL for operation opID on a deployment.
-func statusURL(r *http.Request, rt *route, opID string) string {
-	return absoluteURL(r) + rt.base("resourcegroups") + "/operationStatuses/" + opID +
-		"?api-version=" + apiVersion(r)
-}
-
 func apiVersion(r *http.Request) string {
 	if v := r.URL.Query().Get("api-version"); v != "" {
 		return v

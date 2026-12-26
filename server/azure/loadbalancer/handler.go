@@ -170,12 +170,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodPut && rp.ResourceName != "" {
-		azurearm.ServePut(w, r, rp,
-			azurearm.PutTarget{Provider: providerName, DefaultLocation: defaultLBLocation, OperationID: idgen.UUID},
-			func(pw http.ResponseWriter, pr *http.Request) {
-				prp, _ := azurearm.ParsePath(pr.URL.Path)
-				h.route(pw, pr, &prp)
-			})
+		azurearm.ServePut(w, r, func(pw http.ResponseWriter, pr *http.Request) {
+			prp, _ := azurearm.ParsePath(pr.URL.Path)
+			h.route(pw, pr, &prp)
+		})
 
 		return
 	}

@@ -18,6 +18,6 @@ resource "azurerm_snapshot" "snap" {
   resource_group_name = azurerm_resource_group.rg.name
   location            = azurerm_resource_group.rg.location
   create_option       = "Copy"
-  source_uri          = azurerm_managed_disk.disk.id
+  source_resource_id  = azurerm_managed_disk.disk.id
   tags                = { env = var.tag_value }
 }

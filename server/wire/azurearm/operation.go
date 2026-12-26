@@ -2,7 +2,6 @@ package azurearm
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -29,6 +28,14 @@ type ResultRenderer interface {
 	// RenderOperationResult returns the JSON body the result URL answers, nil
 	// when the operation has none.
 	RenderOperationResult(op *opdriver.Operation) (json.RawMessage, error)
+}
+
+// DetailRenderer is a ResultRenderer of a service whose failed operations
+// report inner errors.
+type DetailRenderer interface {
+	// RenderErrorDetails returns the JSON of error.details, from the Detail of
+	// the record.
+	RenderErrorDetails(op *opdriver.Operation) (json.RawMessage, error)
 }
 
 // AcceptAsync points the client at the operation that r's driver call
@@ -70,16 +77,23 @@ func AcceptAsync(w http.ResponseWriter, r *http.Request) {
 
 // operationStatus is the body of an operation status poll.
 type operationStatus struct {
-	EndTime   string     `json:"endTime"`
-	Error     *errorBody `json:"error,omitempty"`
-	Name      string     `json:"name"`
-	StartTime string     `json:"startTime"`
-	Status    string     `json:"status"`
+	EndTime   string          `json:"endTime"`
+	Error     *operationFault `json:"error,omitempty"`
+	Name      string          `json:"name"`
+	StartTime string          `json:"startTime"`
+	Status    string          `json:"status"`
+}
+
+// operationFault is the error of a failed operation.
+type operationFault struct {
+	errorBody
+	Details json.RawMessage `json:"details,omitempty"`
 }
 
 // WriteOperationStatus answers a poll of op's status URL. The poll itself
 // succeeds whatever became of the operation, so the reply is always 200.
-func WriteOperationStatus(w http.ResponseWriter, op *opdriver.Operation) {
+// details are the inner errors of a failed operation, nil when it has none.
+func WriteOperationStatus(w http.ResponseWriter, op *opdriver.Operation, details json.RawMessage) {
 	body := operationStatus{
 		EndTime:   op.Ended.UTC().Format(time.RFC3339),
 		Name:      path.Base(op.Name),
@@ -93,7 +107,7 @@ func WriteOperationStatus(w http.ResponseWriter, op *opdriver.Operation) {
 	case op.Err != nil:
 		_, code := operationError(op.Err)
 		body.Status = statusFailed
-		body.Error = &errorBody{Code: code, Message: op.Err.Message}
+		body.Error = &operationFault{errorBody: errorBody{Code: code, Message: op.Err.Message}, Details: details}
 	}
 
 	WriteJSON(w, http.StatusOK, body)
@@ -134,21 +148,4 @@ func operationError(e *opdriver.Error) (status int, code string) {
 	status, code = statusFor(e.Code)
 
 	return status, cmp.Or(e.Reason, code)
-}
-
-type operationStartKey struct{}
-
-// WithOperationStart returns ctx carrying the time an asynchronous operation
-// was issued, so the handler that answers its status poll can report when it
-// started instead of inventing a timestamp.
-func WithOperationStart(ctx context.Context, start time.Time) context.Context {
-	return context.WithValue(ctx, operationStartKey{}, start)
-}
-
-// OperationStart returns the issue time of the operation a poll request asks
-// about. ok is false when the poll did not go through the operation registry.
-func OperationStart(ctx context.Context) (time.Time, bool) {
-	t, ok := ctx.Value(operationStartKey{}).(time.Time)
-
-	return t, ok
 }

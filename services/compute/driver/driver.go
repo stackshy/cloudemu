@@ -784,6 +784,19 @@ type AzureResourceGroupPurger interface {
 	PurgeComputeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 }
 
+// AzureCommandOutput is what a run command printed in the guest of a VM.
+type AzureCommandOutput struct {
+	Stdout string `json:"stdout"`
+	Stderr string `json:"stderr"`
+}
+
+// AzurePatchAssessment is the outcome of a patch assessment of a VM.
+type AzurePatchAssessment struct {
+	InstanceID string    `json:"instanceId"`
+	OSType     string    `json:"osType"`
+	Started    time.Time `json:"started"`
+}
+
 // AzureVMController is an optional Azure-only capability supporting the ARM
 // virtualMachines operations that have no AWS/GCP equivalent: the PowerOff vs
 // Deallocate distinction (PowerOff stops the guest but keeps the VM allocated;

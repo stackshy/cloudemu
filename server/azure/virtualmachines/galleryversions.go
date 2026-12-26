@@ -130,8 +130,7 @@ func (h *Handler) serveGalleryImageVersion(
 		withStatus := strings.EqualFold(r.URL.Query().Get(expandParam), expandReplicationStatus)
 		azurearm.WriteJSON(w, http.StatusOK, toVersionResponse(v, withStatus))
 	case r.Method == http.MethodDelete:
-		writeAsyncDelete(w, r, rp.Subscription,
-			store.DeleteGalleryImageVersion(ctx, rp.Subscription, rp.ResourceGroup, gallery, image, name), codeCannotDeleteResource)
+		writeAsyncDelete(w, r, store.DeleteGalleryImageVersion(ctx, rp.Subscription, rp.ResourceGroup, gallery, image, name), codeCannotDeleteResource)
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 	}
@@ -189,7 +188,7 @@ func (h *Handler) putGalleryImageVersion(
 		return
 	}
 
-	writeAsyncPut(w, r, rp.Subscription, putStatus(getErr != nil), toVersionResponse(stored, false))
+	writeAsyncPut(w, r, putStatus(getErr != nil), toVersionResponse(stored, false))
 }
 
 // mergeInto copies the fields the request carries onto v. A PUT replaces the

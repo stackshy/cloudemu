@@ -49,6 +49,11 @@ func computeAsyncCalls() []asyncCall {
 	)
 
 	calls := []asyncCall{
+		{http.MethodPut, "Microsoft.Network/virtualNetworks/vmnet", `{"location":"westus2","properties":{` +
+			`"addressSpace":{"addressPrefixes":["10.8.0.0/16"]},"subnets":[{"name":"s","properties":{"addressPrefix":"10.8.1.0/24"}}]}}`},
+		{http.MethodPut, "Microsoft.Network/networkInterfaces/vmnic", `{"location":"westus2","properties":{` +
+			`"ipConfigurations":[{"name":"ip","properties":{"primary":true,"subnet":{"id":"` + goldenRP +
+			`Microsoft.Network/virtualNetworks/vmnet/subnets/s"}}}]}}`},
 		{http.MethodPut, compute + "disks/d", disk},
 		{http.MethodPut, compute + "disks/d", disk},
 		{http.MethodPost, compute + "disks/d/beginGetAccess", `{"access":"Read","durationInSeconds":60}`},

@@ -175,7 +175,10 @@ func TestAPIManagementOperations(t *testing.T) {
 	checkOperations(t, "Microsoft.ApiManagement", func(e opEnv) []opStep {
 		m := apimanagement.NewAPI(apimanagement.New(e.opts), e.chain, "apimanagement")
 		sku, capacity := "Developer", int32(1)
-		in := &apimanagement.ServiceInput{SkuName: &sku, SkuCapacity: &capacity}
+		in := &apimanagement.ServiceInput{
+			SkuName: &sku, SkuCapacity: &capacity,
+			Properties: json.RawMessage(`{"publisherName":"p","publisherEmail":"p@example.com"}`),
+		}
 		create := func(ctx context.Context) error {
 			return errOf2(m.CreateOrUpdateService(ctx, opSub, opRG, "api", west, in))
 		}
@@ -537,13 +540,13 @@ func TestNetworkOperations(t *testing.T) {
 			remove("zone group", "/privateDnsZoneGroups/z", func(ctx context.Context) error {
 				return m.DeleteAzurePrivateDNSZoneGroup(ctx, opRG, "pe", "z")
 			}),
-			put("generic", west, "/firewallPolicies/fp", func(ctx context.Context) error {
+			put("generic", west, "/ipGroups/group", func(ctx context.Context) error {
 				return errOf2(m.PutAzureNetworkResource(ctx, netdriver.AzureNetworkResource{
-					Type: "firewallPolicies", Name: "fp", ResourceGroup: opRG, Location: west,
+					Type: netdriver.AzureTypeIPGroups, Name: "group", ResourceGroup: opRG, Location: west,
 				}))
 			}),
-			remove("generic", "/firewallPolicies/fp", func(ctx context.Context) error {
-				return m.DeleteAzureNetworkResource(ctx, "firewallPolicies", opRG, "fp")
+			remove("generic", "/ipGroups/group", func(ctx context.Context) error {
+				return m.DeleteAzureNetworkResource(ctx, netdriver.AzureTypeIPGroups, opRG, "group")
 			}),
 			remove("nat", "", func(ctx context.Context) error { return m.DeleteNATGateway(ctx, nat) }),
 			remove("public ip", "", func(ctx context.Context) error { return m.ReleaseAddress(ctx, ip) }),
@@ -603,7 +606,7 @@ func TestComputeOperations(t *testing.T) {
 			put("gallery image", "eastus", "/galleries/g/images/i", func(ctx context.Context) error {
 				return errOf(m.PutGalleryImage(ctx, computedriver.AzureGalleryImage{
 					Name: "i", Subscription: opSub, ResourceGroup: opRG, Gallery: "g", Location: west,
-					Publisher: "p", Offer: "o", SKU: "s",
+					Publisher: "p", Offer: "o", SKU: "s", OSType: "Linux", OSState: "Generalized",
 				}))
 			}),
 			remove("gallery image", "/galleries/g/images/i", func(ctx context.Context) error {

@@ -182,6 +182,7 @@ func (m *Mock) createOrUpdateNetworkInterfaceOperation(
 	return m.putOperation(ctx, out.Location, m.resourceID(ctx, out.ResourceGroup, "networkInterfaces", out.Name)), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) putAzurePrivateEndpointOperation(ctx context.Context, _, out driver.AzurePrivateEndpoint) (opdriver.Start, bool) {
 	return m.putOperation(ctx, out.Location, m.resourceID(ctx, out.ResourceGroup, "privateEndpoints", out.Name)), true
 }
@@ -191,6 +192,7 @@ func (m *Mock) putAzurePrivateLinkServiceOperation(ctx context.Context, _, out d
 	return m.putOperation(ctx, out.Location, m.resourceID(ctx, out.ResourceGroup, "privateLinkServices", out.Name)), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) putAzurePublicIPPrefixOperation(ctx context.Context, _, out driver.AzurePublicIPPrefix) (opdriver.Start, bool) {
 	return m.putOperation(ctx, out.Location, m.resourceID(ctx, out.ResourceGroup, "publicIPPrefixes", out.Name)), true
 }

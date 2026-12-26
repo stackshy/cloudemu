@@ -186,16 +186,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveLocation routes the Microsoft.Compute/locations/{l}/... endpoints:
-// async operation status/results, the per-location vmSizes listing and the
+// the per-location vmSizes listing and the
 // marketplace VM image catalog.
 //
 //nolint:gocritic // rp is a request-scoped value
 func serveLocation(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	switch strings.ToLower(rp.SubResource) {
-	case "operationstatuses":
-		serveOperationStatus(w, r, rp)
-	case resultSegment:
-		serveOperationResult(w, rp.SubResourceName)
 	case "vmsizes":
 		serveLocationVMSizes(w, r)
 	case "publishers":
@@ -216,29 +212,6 @@ func catalogSegments(urlPath string) []string {
 	}
 
 	return nil
-}
-
-// serveOperationStatus answers the async-operation polling endpoint that the
-// Azure SDK hits after we 202-Accepted a long-running op. Since our backing
-// driver is synchronous, we always return Succeeded, and the operation ended
-// when it was issued. The issue time comes from the operation registry; a poll
-// that did not go through it carries no times.
-//
-//nolint:gocritic // rp is a request-scoped value
-func serveOperationStatus(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	if r.Method != http.MethodGet {
-		writeNotImplemented(w, r.Method+" "+r.URL.Path)
-		return
-	}
-
-	body := map[string]string{"name": rp.SubResourceName, "status": provisioningSucceeded}
-
-	if start, ok := azurearm.OperationStart(r.Context()); ok {
-		body["startTime"] = start.UTC().Format(time.RFC3339)
-		body["endTime"] = body["startTime"]
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, body)
 }
 
 //nolint:gocritic // rp travels through the dispatch chain once per request

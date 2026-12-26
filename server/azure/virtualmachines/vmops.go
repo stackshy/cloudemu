@@ -16,10 +16,6 @@ import (
 const (
 	priorityTagSpot = "Spot"
 
-	// resultSegment is the Location-header endpoint that serves the final
-	// result of a long-running POST action (runCommand, assessPatches).
-	resultSegment = "operationresults"
-
 	errOperationNotAllowed = "OperationNotAllowed"
 
 	displayProvisioningSucceeded = "Provisioning succeeded"
@@ -41,26 +37,6 @@ var windowsRunCommandIDs = []string{
 type runCommandInput struct {
 	CommandID string   `json:"commandId"`
 	Script    []string `json:"script,omitempty"`
-}
-
-// runCommandResult is RunCommandResult: one status entry per output stream.
-type runCommandResult struct {
-	Value []instanceViewStatus `json:"value"`
-}
-
-// assessPatchesResult is VirtualMachineAssessPatchesResult.
-type assessPatchesResult struct {
-	Status                        string `json:"status"`
-	AssessmentActivityID          string `json:"assessmentActivityId"`
-	RebootPending                 bool   `json:"rebootPending"`
-	CriticalAndSecurityPatchCount int    `json:"criticalAndSecurityPatchCount"`
-	OtherPatchCount               int    `json:"otherPatchCount"`
-	StartDateTime                 string `json:"startDateTime"`
-	LastModifiedDateTime          string `json:"lastModifiedDateTime"`
-	StartedBy                     string `json:"startedBy"`
-	PatchServiceUsed              string `json:"patchServiceUsed"`
-	OSType                        string `json:"osType"`
-	AvailablePatches              []any  `json:"availablePatches"`
 }
 
 // runningVM resolves the VM and requires it to be running, as the guest-agent
@@ -86,15 +62,19 @@ func (h *Handler) runningVM(w http.ResponseWriter, r *http.Request, rp azurearm.
 
 func isWindows(inst *computedriver.Instance) bool { return strings.EqualFold(inst.OSType, osWindows) }
 
-// runCommand handles POST virtualMachines/{name}/runCommand. CloudEmu has no
-// guest to execute scripts in, so a valid command succeeds with an empty
-// stdout/stderr, shaped like the Compute guest-agent reply.
+// runCommand handles POST virtualMachines/{name}/runCommand.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) runCommand(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	var in runCommandInput
 
 	if !azurearm.DecodeJSON(w, r, &in) {
+		return
+	}
+
+	actions, ok := h.compute.(vmActions)
+	if !ok {
+		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
 	}
 
@@ -125,11 +105,12 @@ func (h *Handler) runCommand(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
-	writeResultLRO(w, r, rp, inst, runCommandResult{Value: []instanceViewStatus{
-		{Code: "ComponentStatus/StdOut/succeeded", Level: statusLevelInfo, DisplayStatus: displayProvisioningSucceeded,
-			Message: "Enable succeeded: \n[stdout]\n\n[stderr]\n"},
-		{Code: "ComponentStatus/StdErr/succeeded", Level: statusLevelInfo, DisplayStatus: displayProvisioningSucceeded, Message: ""},
-	}})
+	if _, err := actions.RunCommand(r.Context(), inst.ID); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	writeAcceptedAsync(w, r)
 }
 
 func osLabel(inst *computedriver.Instance) string {
@@ -150,17 +131,18 @@ func containsFold(list []string, v string) bool {
 	return false
 }
 
-// patchAssessor is the Azure-only assessPatches capability of the compute
-// provider.
-type patchAssessor interface {
+// vmActions are the Azure-only actions of the compute provider on a VM.
+type vmActions interface {
 	AssessPatches(ctx context.Context, instanceID string) (time.Time, error)
+	RunCommand(ctx context.Context, instanceID string) (*computedriver.AzureCommandOutput, error)
+	Reapply(ctx context.Context, instanceID string) error
 }
 
 // assessPatches handles POST virtualMachines/{name}/assessPatches.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) assessPatches(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	assessor, ok := h.compute.(patchAssessor)
+	actions, ok := h.compute.(vmActions)
 	if !ok {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
@@ -171,37 +153,37 @@ func (h *Handler) assessPatches(w http.ResponseWriter, r *http.Request, rp azure
 		return
 	}
 
-	started, err := assessor.AssessPatches(r.Context(), inst.ID)
+	if _, err := actions.AssessPatches(r.Context(), inst.ID); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	writeAcceptedAsync(w, r)
+}
+
+// reapply handles POST virtualMachines/{name}/reapply: re-provisions the VM
+// against its model.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) reapply(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
+	actions, ok := h.compute.(vmActions)
+	if !ok {
+		writeNotImplemented(w, r.Method+" "+r.URL.Path)
+		return
+	}
+
+	inst, err := findByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	now := started.Format(time.RFC3339)
-	service := "APT"
-
-	if isWindows(inst) {
-		service = "WU"
-	}
-
-	writeResultLRO(w, r, rp, inst, assessPatchesResult{
-		Status: provisioningSucceeded, AssessmentActivityID: azurearm.ETag(inst.ID, now), StartDateTime: now,
-		LastModifiedDateTime: now, StartedBy: "User", PatchServiceUsed: service, OSType: osLabel(inst),
-		AvailablePatches: []any{},
-	})
-}
-
-// reapply handles POST virtualMachines/{name}/reapply: re-provisions the VM
-// against its model. The VM keeps its state, so it is an accepted no-op.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) reapply(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	if _, err := findByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName); err != nil {
+	if err := actions.Reapply(r.Context(), inst.ID); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, rp.SubResource+"-"+rp.ResourceName)
+	writeAcceptedAsync(w, r)
 }
 
 // simulateEviction handles POST virtualMachines/{name}/simulateEviction. Only a
@@ -248,43 +230,4 @@ func (h *Handler) vmSizes(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, vmSizeList())
-}
-
-// writeResultLRO replies 202 to a result-bearing POST action. The Location
-// header points at the operationresults endpoint; the result itself rides in
-// the URL token (base64url JSON) so the LRO needs no server-side state.
-//
-//nolint:gocritic // rp is a request-scoped value
-func writeResultLRO(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, inst *computedriver.Instance, result any,
-) {
-	payload, err := json.Marshal(result)
-	if err != nil {
-		azurearm.WriteError(w, http.StatusInternalServerError, "InternalError", err.Error())
-		return
-	}
-
-	base := requestScheme(r) + "://" + r.Host + "/subscriptions/" + rp.Subscription +
-		"/providers/" + providerName + "/locations/" + defaultIfEmpty(inst.Region, defaultRegion)
-
-	opID := rp.SubResource + "-" + rp.ResourceName
-
-	w.Header().Set("Azure-AsyncOperation", base+"/operationStatuses/"+opID+"?api-version=2023-09-01")
-	w.Header().Set("Location", base+"/"+resultSegment+"/"+base64.RawURLEncoding.EncodeToString(payload)+"?api-version=2023-09-01")
-	w.Header().Set("Retry-After", "0")
-	w.WriteHeader(http.StatusAccepted)
-}
-
-// serveOperationResult answers GET locations/{l}/operationresults/{token} with
-// the result a result-bearing POST action stashed in its Location URL.
-func serveOperationResult(w http.ResponseWriter, token string) {
-	raw, err := base64.RawURLEncoding.DecodeString(token)
-	if err != nil || !json.Valid(raw) {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "operation result not found"))
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(raw)
 }

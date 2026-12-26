@@ -59,12 +59,11 @@ func toDeletedVaultJSON(sub string, dv *secretsdriver.KVDeletedVault) deletedVau
 }
 
 // isDeletedVaultsPath reports whether rp is the deleted-vault surface:
-// locations/{l}/deletedVaults[/{n}[/purge]], the subscription deletedVaults
-// list, or the purge operation-result poll locations/{l}/operationResults/{id}.
+// locations/{l}/deletedVaults[/{n}[/purge]], or the subscription deletedVaults
+// list.
 func isDeletedVaultsPath(rp *azurearm.ResourcePath) bool {
 	return rp.ResourceType == typeDeletedVaults ||
-		(rp.ResourceType == resourceLocations &&
-			(rp.SubResource == typeDeletedVaults || rp.SubResource == subOperationResults))
+		(rp.ResourceType == resourceLocations && rp.SubResource == typeDeletedVaults)
 }
 
 // serveDeletedVaults answers the deleted-vault surface (Vaults.GetDeleted,
@@ -74,8 +73,6 @@ func (h *VaultARMHandler) serveDeletedVaults(w http.ResponseWriter, r *http.Requ
 	case rp.ResourceType == typeDeletedVaults && rp.ResourceName == "",
 		rp.SubResource == typeDeletedVaults && rp.SubResourceName == "":
 		h.listDeletedVaults(w, r, rp)
-	case rp.SubResource == subOperationResults:
-		h.purgeOperationResult(w, r)
 	case rp.SubResourceAction == actionPurge:
 		h.purgeDeletedVault(w, r, rp)
 	case rp.SubResourceName != "" && rp.SubResourceAction == "":
@@ -121,8 +118,7 @@ func (h *VaultARMHandler) getDeletedVault(w http.ResponseWriter, r *http.Request
 }
 
 // purgeDeletedVault handles POST .../purge. Real ARM answers 202 with a
-// Location the SDK polls; the purge already ran in memory, so the poll
-// endpoint reports success at once.
+// Location the SDK polls.
 func (h *VaultARMHandler) purgeDeletedVault(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
@@ -134,24 +130,8 @@ func (h *VaultARMHandler) purgeDeletedVault(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	base := "http://" + r.Host
-	if r.TLS != nil {
-		base = "https://" + r.Host
-	}
-
-	w.Header().Set("Location", base+"/subscriptions/"+rp.Subscription+"/providers/"+vaultProviderName+
-		"/locations/"+rp.ResourceName+"/"+subOperationResults+"/"+purgeOperationID)
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	w.WriteHeader(http.StatusAccepted)
-}
-
-func (*VaultARMHandler) purgeOperationResult(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
 }
 
 // writeDeletedVaultErr maps a purge failure: a purge-protected vault is a 409

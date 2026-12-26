@@ -130,12 +130,6 @@ func parseSBPath(urlPath string) (sbPath, pathKind, bool) {
 		return sp, kindCheckName, true
 	}
 
-	if isOpStatusPath(rest) {
-		sp.segs = rest
-
-		return sp, kindOpStatus, true
-	}
-
 	if len(rest) == 0 || !strings.EqualFold(rest[0], resourceType) {
 		return sbPath{}, kindResource, false
 	}
@@ -224,7 +218,7 @@ func (h *Handler) claims(r *http.Request) bool {
 // Bus entity or a storage queue shows only in stored state, so the data plane
 // is a group the router asks.
 func (h *Handler) Routes() []server.Route {
-	return append(server.ARMRoutes(providerName, claimsARM, resourceType, checkNamePath, "locations/operationStatuses"),
+	return append(server.ARMRoutes(providerName, claimsARM, resourceType, checkNamePath),
 		server.Route{Service: providerName, Group: dataPlaneGroup, Owns: isEntityPath, Probe: h.claims})
 }
 
@@ -340,8 +334,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case kind == kindCheckName:
 		h.checkNameAvailability(w, r)
-	case kind == kindOpStatus:
-		serveOpStatus(w, r, sp)
 	case sp.namespace == "":
 		h.listNamespaces(w, r, sp)
 	case len(sp.segs) == 0:

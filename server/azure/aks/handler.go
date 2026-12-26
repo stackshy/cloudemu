@@ -113,7 +113,7 @@ func (h *Handler) Matches(r *http.Request) bool {
 }
 
 // claims returns true for ARM Microsoft.ContainerService managedClusters
-// paths, plus the locations/operationStatuses paths start/stop cluster poll.
+// paths.
 // AKS uses a mix of "managedClusters" and "managedclusters" in URL templates
 // across SDK operations, so the match is case-insensitive on the resource type.
 func (*Handler) claims(r *http.Request) bool {
@@ -126,17 +126,12 @@ func (*Handler) claims(r *http.Request) bool {
 		return false
 	}
 
-	if strings.EqualFold(rp.ResourceType, resourceTypeLocations) &&
-		strings.EqualFold(rp.SubResource, subOperationStatuses) {
-		return true
-	}
-
 	return strings.EqualFold(rp.ResourceType, resourceTypeManagedClusters)
 }
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, resourceTypeManagedClusters, resourceTypeLocations+"/"+subOperationStatuses)
+	return server.ARMRoutes(providerName, h.claims, resourceTypeManagedClusters)
 }
 
 // ServeHTTP routes the request based on path shape and method.
@@ -144,12 +139,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
-		return
-	}
-
-	// LRO status poll for start/stop: .../locations/{loc}/operationStatuses/{id}.
-	if strings.EqualFold(rp.ResourceType, resourceTypeLocations) {
-		h.operationStatus(w, r)
 		return
 	}
 

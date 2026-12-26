@@ -3,8 +3,11 @@ package azurearm
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Headers of an ARM long-running operation reply. Azure-AsyncOperation is kept
@@ -61,25 +64,17 @@ func get(r *http.Request, path string, serve http.HandlerFunc) *recorder {
 	return rec
 }
 
-// PutTarget names the operation-status endpoint of a resource provider.
-type PutTarget struct {
-	Provider        string // e.g. "Microsoft.Network"
-	DefaultLocation string // used when neither the resource nor its parent has a location
-	OperationID     func() string
-}
-
 // ServePut serves a createOrUpdate PUT the way ARM answers it. Before the
 // write it checks with a GET whether the resource exists; the reply is then
-// 201 for a create and 200 for a replace, each with an Azure-AsyncOperation
-// header naming the resource's region. Other replies (errors, 202) keep their
+// 201 for a create and 200 for a replace, each with the poll URL of the
+// operation the write started. The write runs with the location of the body as
+// its region, so the poll URL names it. Other replies (errors, 202) keep their
 // status. Bodies leave only as JSON.
-//
-//nolint:gocritic // rp is a request-scoped value
-func ServePut(w http.ResponseWriter, r *http.Request, rp ResourcePath, target PutTarget, serve http.HandlerFunc) {
+func ServePut(w http.ResponseWriter, r *http.Request, serve http.HandlerFunc) {
 	created := get(r, "", serve).status != http.StatusOK
 
 	rec := newRecorder()
-	serve(rec, r)
+	serve(rec, withBodyRegion(r))
 
 	status := rec.status
 	if status == 0 {
@@ -94,9 +89,7 @@ func ServePut(w http.ResponseWriter, r *http.Request, rp ResourcePath, target Pu
 			status = http.StatusCreated
 		}
 
-		setAsyncOperation(w.Header(), func() string {
-			return OperationStatusURL(r, rp.Subscription, target.Provider, putLocation(r, rp, rec, target, serve), target.OperationID())
-		})
+		AcceptAsync(w, r)
 	}
 
 	writeRecorded(w, status, rec.body.Bytes())
@@ -112,39 +105,6 @@ func copyHeaders(dst, src http.Header) {
 	}
 }
 
-// putLocation is the region of the resource a PUT wrote: its own location,
-// else its parent's, else the provider default.
-//
-//nolint:gocritic // rp is a request-scoped value
-func putLocation(r *http.Request, rp ResourcePath, rec *recorder, target PutTarget, serve http.HandlerFunc) string {
-	loc := locationOf(rec.body.Bytes())
-	if loc == "" && rp.SubResource != "" {
-		parent := BuildResourceID(rp.Subscription, rp.ResourceGroup, rp.Provider, rp.ResourceType, rp.ResourceName)
-		loc = locationOf(get(r, parent, serve).body.Bytes())
-	}
-
-	if loc == "" {
-		loc = target.DefaultLocation
-	}
-
-	return loc
-}
-
-// setAsyncOperation adds Azure-AsyncOperation and Retry-After: 0 (the
-// operation has already finished) unless the handler set them.
-func setAsyncOperation(h http.Header, opURL func() string) {
-	//nolint:staticcheck // handlers may set the header under ARM's spelling, a non-canonical key
-	if len(h[asyncOperationHeader]) > 0 || h.Get(http.CanonicalHeaderKey(asyncOperationHeader)) != "" {
-		return
-	}
-
-	h[asyncOperationHeader] = []string{opURL()}
-
-	if h.Get(retryAfterHeader) == "" {
-		h.Set(retryAfterHeader, "0")
-	}
-}
-
 // writeRecorded sends a recorded reply. A JSON body goes out through the JSON
 // encoder; anything else is dropped, since every ARM reply body is JSON.
 func writeRecorded(w http.ResponseWriter, status int, body []byte) {
@@ -154,6 +114,23 @@ func writeRecorded(w http.ResponseWriter, status int, body []byte) {
 	}
 
 	WriteJSON(w, status, json.RawMessage(body))
+}
+
+// withBodyRegion returns r with the location of its JSON body stamped as the
+// region. The body stays readable.
+func withBodyRegion(r *http.Request) *http.Request {
+	// A body over the limit, or one that fails to read, is left to serve.
+	head, err := io.ReadAll(io.LimitReader(r.Body, MaxBodyBytes))
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), r.Body), r.Body}
+
+	if err != nil {
+		return r
+	}
+
+	return r.WithContext(scope.WithRegion(r.Context(), locationOf(head)))
 }
 
 // locationOf reads the top-level location of a JSON resource body.
@@ -167,13 +144,6 @@ func locationOf(body []byte) string {
 	}
 
 	return strings.ReplaceAll(strings.ToLower(res.Location), " ", "")
-}
-
-// OperationStatusURL is the locations/{location}/operationStatuses URL of an
-// operation under provider, on the host the request came in on.
-func OperationStatusURL(r *http.Request, subscription, provider, location, opID string) string {
-	return requestScheme(r) + "://" + r.Host + "/subscriptions/" + subscription + "/providers/" + provider +
-		"/locations/" + location + "/operationStatuses/" + opID + "?api-version=2024-05-01"
 }
 
 // requestScheme is the scheme the request came in on.

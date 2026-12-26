@@ -1,0 +1,3 @@
+go generate ./... && git diff --stat | tail -3
+git diff -- "*intercept_gen.go"
+go vet ./server/azure/... ./server/wire/azurearm ./providers/azure/... ./services/...
