@@ -230,7 +230,8 @@ func writeBatchPart(mw *multipart.Writer, callID string, resp *batchResponse) er
 
 	fmt.Fprintf(&head, "HTTP/1.1 %d %s\r\n", resp.status, http.StatusText(resp.status))
 
-	if err = resp.header.Write(&head); err != nil {
+	err = resp.header.Write(&head)
+	if err != nil {
 		return err
 	}
 
