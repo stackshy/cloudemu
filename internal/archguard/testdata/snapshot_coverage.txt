@@ -96,6 +96,7 @@ providers/aws/lambda.Mock.drains	transient	-	deployment removals waiting in this
 providers/aws/lambda.Mock.engineOps	transient	-	engine calls in flight
 providers/aws/lambda.Mock.engineSeq	transient	-	engine calls in flight
 providers/aws/lambda.Mock.inflight	transient	-	invocations in flight
+providers/aws/lambda.Mock.locationKey	transient	-	signs layer download links that live 10 minutes; a restart signs new ones
 providers/aws/lambda.Mock.pins	transient	-	deployments in flight
 providers/aws/lambda.Mock.updateSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/lambda.priorRevision.window	transient	-	settle window; a restored resource reports its settled state

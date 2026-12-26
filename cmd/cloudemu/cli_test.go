@@ -199,7 +199,6 @@ func cliLayerDownloadRow(t *testing.T) cliRestartRow {
 			},
 		},
 		want: "^" + regexp.QuoteMeta(base64.StdEncoding.EncodeToString(sum[:])) + `\s*$`,
-		gap:  &servetest.Gap{Issues: []string{"def-lambda-layer-location"}, Symptom: "curl .*cloudemu-mock.* exited"},
 	}
 }
 
@@ -597,10 +596,26 @@ spec:
         image: nginx:1.27
 `
 
+// cl2CRD is the crd.yaml of CL2.
+const cl2CRD = `apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: widgets.example.com
+spec:
+  group: example.com
+  scope: Namespaced
+  names: {plural: widgets, singular: widget, kind: Widget, listKind: WidgetList}
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}
+`
+
 // cliKubectl is CL2: an EKS cluster from the aws CLI and `aws eks
 // update-kubeconfig`, then kubectl as a user runs it, one sub-case per
-// command. An explain sub-case waits for def-kubectl-explain in
-// docs/architecture.md.
+// command.
 func cliKubectl(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
 	aws := awsCLI(t, inst)
@@ -620,14 +635,23 @@ func cliKubectl(t *testing.T, inst *servetest.Instance) error {
 	for _, sc := range []struct {
 		name string
 		run  func(context.Context, *testing.T, cli) error
+		gap  *servetest.Gap
 	}{
-		{"apply-deploy-yaml", cliKubectlApply},
+		{name: "apply-deploy-yaml", run: cliKubectlApply},
+		{
+			name: "explain-deployment", run: cliKubectlExplain,
+			gap: &servetest.Gap{Issues: []string{"def-kubectl-explain"}, Symptom: "Resource=deployments\\) not found in OpenAPI schema"},
+		},
+		{
+			name: "explain-crd", run: cliKubectlExplainCRD,
+			gap: &servetest.Gap{Issues: []string{"def-kubectl-explain"}, Symptom: `couldn't find resource for "example.com/v1, Resource=widgets"`},
+		},
 	} {
 		t.Run(sc.name, func(t *testing.T) {
-			if err := sc.run(t.Context(), t, kubectl); err != nil {
-				failed = append(failed, sc.name)
+			servetest.Expect(t, sc.gap, "CL2/"+sc.name, func() error { return sc.run(t.Context(), t, kubectl) })
 
-				t.Error(err)
+			if t.Failed() {
+				failed = append(failed, sc.name)
 			}
 		})
 	}
@@ -660,6 +684,51 @@ func cliKubectlApply(ctx context.Context, t *testing.T, kubectl cli) error {
 	}
 
 	return waitPhase(ctx, kubectl, "")
+}
+
+// cliKubectlExplain is CL2/explain-deployment: `kubectl explain` prints the
+// kind, its description and its fields.
+func cliKubectlExplain(ctx context.Context, _ *testing.T, kubectl cli) error {
+	return wantExplain(ctx, kubectl, "deployment",
+		`(?m)^GROUP: +apps$`, `(?m)^KIND: +Deployment$`, `(?m)^VERSION: +v1$`,
+		`Deployment enables declarative updates for Pods and ReplicaSets`,
+		`(?m)^  apiVersion\t<string>$`, `(?m)^  spec\t<Object>$`, `(?m)^  status\t<Object>$`)
+}
+
+// cliKubectlExplainCRD is CL2/explain-crd: a kind added by a CRD can be
+// explained too.
+func cliKubectlExplainCRD(ctx context.Context, t *testing.T, kubectl cli) error {
+	manifest := filepath.Join(t.TempDir(), "crd.yaml")
+	if err := os.WriteFile(manifest, []byte(cl2CRD), 0o600); err != nil {
+		return err
+	}
+
+	if _, err := kubectl.ok(ctx, "apply", "-f", manifest); err != nil {
+		return err
+	}
+
+	if _, err := kubectl.ok(ctx, "wait", "--for=condition=Established", "crd/widgets.example.com", "--timeout=30s"); err != nil {
+		return err
+	}
+
+	return wantExplain(ctx, kubectl, "widgets.example.com",
+		`(?m)^GROUP: +example\.com$`, `(?m)^KIND: +Widget$`, `(?m)^VERSION: +v1$`, `(?m)^  metadata\t<Object>$`)
+}
+
+// wantExplain runs `kubectl explain` and checks its output against patterns.
+func wantExplain(ctx context.Context, kubectl cli, resource string, patterns ...string) error {
+	out, err := kubectl.ok(ctx, "explain", resource)
+	if err != nil {
+		return err
+	}
+
+	for _, p := range patterns {
+		if !regexp.MustCompile(p).MatchString(out) {
+			return fmt.Errorf("%w: kubectl explain %s has no match for %s:\n%s", errUnexpected, resource, p, out)
+		}
+	}
+
+	return nil
 }
 
 // waitPhase polls the phases of the cl2 pods until they are want ("" means
