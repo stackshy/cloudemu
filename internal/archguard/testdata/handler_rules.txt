@@ -73,7 +73,6 @@ server/azure/functions	debt	G1	G1-def-server-rules	11
 server/azure/iam	debt	G1	G1-def-server-rules	7
 server/azure/images	debt	G1	G1-def-server-rules	12
 server/azure/keyvault	debt	G1	G1-def-server-rules	15
-server/azure/kusto	debt	G1	G1-def-server-rules
 server/azure/loadbalancer	debt	G1	G1-def-server-rules	16
 server/azure/loganalytics	debt	G1	G1-def-server-rules
 server/azure/logic	debt	G1	G1-def-server-rules

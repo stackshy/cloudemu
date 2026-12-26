@@ -69,14 +69,8 @@ func TestServeScope(t *testing.T) {
 		{Name: "azure/databricks/scim-user", Run: dbxIdentityScope},
 		{Name: "azure/databricks/pipeline-isolation", Run: dbxPipelineScope},
 		{Name: "azure/databricks/serving-endpoint-isolation", Run: dbxServingScope},
-		{
-			Name: "azure/kusto/cluster-isolation", Run: azKustoClusterIsolation,
-			Gap: &servetest.Gap{Issues: []string{"A2", "A5"}, Symptom: "table visible"},
-		},
-		{
-			Name: "azure/kusto/unknown-database-and-recreate", Run: azKustoUnknownDatabase,
-			Gap: &servetest.Gap{Issues: []string{"A2"}, Symptom: "unknown database accepted, tables survived recreate"},
-		},
+		{Name: "azure/kusto/cluster-isolation", Run: azKustoClusterIsolation},
+		{Name: "azure/kusto/unknown-database-and-recreate", Run: azKustoUnknownDatabase},
 	})
 }
 

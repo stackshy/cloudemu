@@ -32,6 +32,13 @@ func (m *Mock) RunControlCommand(_ context.Context, db driver.QueryDatabase, com
 		return nil, cerrors.New(cerrors.InvalidArgument, "a control command (csl) must begin with '.'")
 	}
 
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if err := m.requireDatabase(db); err != nil {
+		return nil, err
+	}
+
 	body = strings.TrimSpace(body)
 	lower := strings.ToLower(body)
 

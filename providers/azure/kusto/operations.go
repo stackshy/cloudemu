@@ -2,7 +2,6 @@ package kusto
 
 import (
 	"context"
-	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
@@ -15,9 +14,9 @@ const providerNamespace = "Microsoft.Kusto"
 // operation ARM answers each call with.
 
 func operation(ref driver.ClusterRef, location, verb, child string) opdriver.Start {
-	loc := strings.ToLower(strings.ReplaceAll(location, " ", ""))
+	path := idgen.AzureOperationPath(ref.Subscription, region(location), providerNamespace, idgen.UUID())
 
-	return opdriver.ARMStart(idgen.AzureOperationPath(ref.Subscription, loc, providerNamespace, idgen.UUID()), providerNamespace, verb,
+	return opdriver.ARMStart(path, providerNamespace, verb,
 		idgen.AzureID(ref.Subscription, ref.ResourceGroup, providerNamespace, "clusters", ref.Name)+child)
 }
 

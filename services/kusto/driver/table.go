@@ -2,8 +2,16 @@ package driver
 
 import "context"
 
+// ReasonEntityNotFound is the reason of the NotFound error of a call on a
+// database or table that does not exist.
+const ReasonEntityNotFound = "EntityNotFound"
+
 // Tables is the query data plane.
 type Tables interface {
+	// ResolveCluster finds the cluster a query host names, such as adx.eastus.
+	// It returns its QueryDatabase.Cluster. The empty name is the default
+	// cluster, for clients that name none. An unknown cluster is NotFound.
+	ResolveCluster(ctx context.Context, name string) (string, error)
 	// RunControlCommand runs a control command, such as .create table or
 	// .show tables, on a database and returns its result tables. A command it
 	// does not know is InvalidArgument.
@@ -14,7 +22,8 @@ type Tables interface {
 }
 
 // QueryDatabase names a database the way a query client does. Cluster is the
-// cluster part of the query host, <name>.<region>.
+// cluster part of the query host, <name>.<region>, and the database must exist
+// there. An empty Cluster is the default cluster, which has every database.
 type QueryDatabase struct {
 	Cluster string
 	Name    string

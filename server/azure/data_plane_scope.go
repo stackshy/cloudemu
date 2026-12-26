@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
 	eventgridsrv "github.com/stackshy/cloudemu/v2/server/azure/eventgrid"
 	keyvaultsrv "github.com/stackshy/cloudemu/v2/server/azure/keyvault"
+	kustosrv "github.com/stackshy/cloudemu/v2/server/azure/kusto"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -118,6 +119,10 @@ func dataPlaneMembers(d *Drivers) map[string]dataPlaneMember {
 
 	if ws, ok := d.DatabricksDataPlane.(dbxdriver.WorkspaceResolver); ok {
 		members[scope.DataPlaneDatabricks] = dataPlaneMember{id: ws.ResolveWorkspace, writeError: databricks.WriteDataPlaneError}
+	}
+
+	if d.Kusto != nil {
+		members[scope.DataPlaneKusto] = dataPlaneMember{id: d.Kusto.ResolveCluster, writeError: kustosrv.WriteError}
 	}
 
 	return members

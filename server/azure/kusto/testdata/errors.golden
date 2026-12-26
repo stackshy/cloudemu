@@ -264,6 +264,18 @@ Content-Type: application/json
   }
 }
 
+[reasons]
+## writeMgmtError EntityNotFound
+status: 400
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "BadRequest_EntityNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
 [pairs]
 ## azurearm.WriteError 400 InvalidPath
 status: 400
@@ -327,6 +339,17 @@ Content-Type: application/json; charset=utf-8
 {
   "error": {
     "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDataError 400 BadRequest_EntityNotFound
+status: 400
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "BadRequest_EntityNotFound",
     "message": "golden \"msg\" & <tag>"
   }
 }

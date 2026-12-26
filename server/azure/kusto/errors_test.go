@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -39,6 +40,9 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeMgmtError", func(w http.ResponseWriter, r *http.Request, err error) { writeMgmtError(w, err) })
+	add(servetest.ErrorSectionReasons, "writeMgmtError "+driver.ReasonEntityNotFound, func(w http.ResponseWriter, r *http.Request) {
+		writeMgmtError(w, cerrors.NewReason(cerrors.NotFound, driver.ReasonEntityNotFound, servetest.ErrorGoldenMessage))
+	})
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)
@@ -57,6 +61,9 @@ func TestErrorsGolden(t *testing.T) {
 	})
 	pair("writeDataError 400 BadRequest", func(w http.ResponseWriter, r *http.Request) {
 		writeDataError(w, 400, "BadRequest", servetest.ErrorGoldenMessage)
+	})
+	pair("writeDataError 400 BadRequest_EntityNotFound", func(w http.ResponseWriter, r *http.Request) {
+		writeDataError(w, 400, "BadRequest_EntityNotFound", servetest.ErrorGoldenMessage)
 	})
 	pair("writeDataError 404 EntityNotFound", func(w http.ResponseWriter, r *http.Request) {
 		writeDataError(w, 404, "EntityNotFound", servetest.ErrorGoldenMessage)

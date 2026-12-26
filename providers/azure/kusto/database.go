@@ -111,18 +111,28 @@ func (m *Mock) ListDatabases(_ context.Context, cluster driver.ClusterRef) ([]dr
 	return out, nil
 }
 
-// DeleteDatabase deletes a database.
+// DeleteDatabase deletes a database with its tables.
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteDatabase(_ context.Context, cluster driver.ClusterRef, name string) (existed bool, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var query string
+
 	err = m.mutateDatabases(cluster, func(d *clusterData) error {
 		_, existed = d.Databases[databaseKey(name)]
 		delete(d.Databases, databaseKey(name))
 
+		query = queryName(&d.Cluster)
+
 		return nil
 	})
+	if err != nil {
+		return false, err
+	}
 
-	return existed, err
+	return existed, m.purgeTables(databasePrefix(driver.QueryDatabase{Cluster: query, Name: name}))
 }
 
 // mutateDatabases changes the databases of a cluster with fn.

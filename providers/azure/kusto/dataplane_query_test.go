@@ -29,7 +29,7 @@ func query(t *testing.T, m *Mock, csl string) *driver.Table {
 // number holds exactly as a float.
 func TestIngestedRowsSurviveSnapshot(t *testing.T) {
 	ctx := context.Background()
-	src, _ := newTestMock()
+	src := newDatabaseMock(t)
 	mustRun(t, src, createTyped)
 
 	ingested := mustRun(t, src, `.ingest inline into table Typed with (format='csv') <| 9007199254740993,7,"a,b",1.5,true,2026-03-01 10:00:00,`+
@@ -72,7 +72,7 @@ func TestIngestedRowsSurviveSnapshot(t *testing.T) {
 }
 
 func TestIngestErrors(t *testing.T) {
-	m, _ := newTestMock()
+	m := newDatabaseMock(t)
 	mustRun(t, m, ".create table T (a:long, b:long)")
 
 	invalid := []string{
@@ -97,7 +97,7 @@ func TestIngestErrors(t *testing.T) {
 
 func TestQueryErrors(t *testing.T) {
 	ctx := context.Background()
-	m, _ := newTestMock()
+	m := newDatabaseMock(t)
 
 	_, err := m.RunQuery(ctx, testDatabase(), "Missing")
 	assertCode(t, "query of a missing table", err, cerrors.InvalidArgument)

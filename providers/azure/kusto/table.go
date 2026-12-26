@@ -20,12 +20,6 @@ type tableData struct {
 	Rows    [][]string      `json:"rows,omitempty"`
 }
 
-// databasePrefix starts the store key of every table of db. Kusto names are
-// case-insensitive, and the escaping keeps "/" out of them.
-func databasePrefix(db driver.QueryDatabase) string {
-	return url.PathEscape(strings.ToLower(db.Cluster)) + "/" + url.PathEscape(strings.ToLower(db.Name)) + "/"
-}
-
 func tableKey(db driver.QueryDatabase, name string) string {
 	return databasePrefix(db) + url.PathEscape(strings.ToLower(name))
 }
@@ -90,5 +84,5 @@ func (m *Mock) listTables(db driver.QueryDatabase) []tableData {
 }
 
 func tableNotFound(name string) error {
-	return cerrors.Newf(cerrors.NotFound, "table not found: %s", name)
+	return entityNotFound("Table", name)
 }

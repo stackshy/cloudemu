@@ -11,6 +11,10 @@ import (
 // RunQuery returns all rows of the table a query names. No operator is
 // evaluated: any other query is Unimplemented.
 func (m *Mock) RunQuery(_ context.Context, db driver.QueryDatabase, query string) (*driver.Table, error) {
+	if err := m.requireDatabase(db); err != nil {
+		return nil, err
+	}
+
 	name, ok := kql.TableName(query)
 	if !ok {
 		return nil, cerrors.New(cerrors.Unimplemented,

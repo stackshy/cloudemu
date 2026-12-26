@@ -1322,6 +1322,10 @@ func azKustoTableWant() servetest.Observed {
 func azKustoTableRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
 	tables, err := azKustoMgmt(ctx, e.Inst, s46Host, s46Database, ".show tables")
 	if err != nil {
+		if wantKustoError("show tables", err, http.StatusNotFound, "EntityNotFound") == nil {
+			return nil, fmt.Errorf("%w: the cluster is gone: %w", servetest.ErrNotFound, err)
+		}
+
 		return nil, err
 	}
 

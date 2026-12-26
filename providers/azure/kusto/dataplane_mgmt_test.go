@@ -12,6 +12,18 @@ func testDatabase() driver.QueryDatabase {
 	return driver.QueryDatabase{Cluster: "adx.eastus", Name: "db"}
 }
 
+// newDatabaseMock returns a mock with the cluster and the database of
+// testDatabase.
+func newDatabaseMock(t *testing.T) *Mock {
+	t.Helper()
+
+	m, _ := newTestMock()
+	mustCluster(t, m, ref("rg", "adx"), driver.ClusterInput{})
+	mustDatabase(t, m, ref("rg", "adx"), "db")
+
+	return m
+}
+
 func run(m *Mock, command string) ([]driver.Table, error) {
 	return m.RunControlCommand(context.Background(), testDatabase(), command)
 }
@@ -62,7 +74,7 @@ func TestUnquoteName(t *testing.T) {
 }
 
 func TestControlCommandTableLifecycle(t *testing.T) {
-	m, _ := newTestMock()
+	m := newDatabaseMock(t)
 
 	mustRun(t, m, "  .create table Events (id:long, name:string)")
 
@@ -87,7 +99,7 @@ func TestControlCommandTableLifecycle(t *testing.T) {
 }
 
 func TestControlCommandSchemas(t *testing.T) {
-	m, _ := newTestMock()
+	m := newDatabaseMock(t)
 	mustRun(t, m, ".create table T (a:long, b:string)")
 
 	if got := mustRun(t, m, ".show table T cslschema")[0].Rows[0][1]; got != "a:long,b:string" {
@@ -111,7 +123,7 @@ func TestControlCommandSchemas(t *testing.T) {
 }
 
 func TestControlCommandErrors(t *testing.T) {
-	m, _ := newTestMock()
+	m := newDatabaseMock(t)
 
 	invalid := []string{
 		"Events | count", "", ".create table Bad", ".create table (a:long)", ".create table Bad (a:nope)",
@@ -132,7 +144,15 @@ func TestTablesAreKeptPerQueryDatabase(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestMock()
 
+	for _, c := range []struct{ name, database string }{
+		{"clusterA", "db1"}, {"clusterA", "db2"}, {"clusterB", "db1"}, {"a/b", "c"}, {"a", "b/c"},
+	} {
+		mustCluster(t, m, ref("rg", c.name), driver.ClusterInput{})
+		mustDatabase(t, m, ref("rg", c.name), c.database)
+	}
+
 	create := func(cluster, name string) error {
+		cluster += ".eastus"
 		_, err := m.RunControlCommand(ctx, driver.QueryDatabase{Cluster: cluster, Name: name}, ".create table T (a:long)")
 		return err
 	}

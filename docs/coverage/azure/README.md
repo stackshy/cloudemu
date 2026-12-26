@@ -46,7 +46,7 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [Insights](./insights.md) | `insights` | 13 |
 | [IoTHub](./iothub.md) | `iothub` | 12 |
 | [KeyVault](./keyvault.md) | `secrets` | 7 |
-| [Kusto](./kusto.md) | `kusto` | 15 |
+| [Kusto](./kusto.md) | `kusto` | 16 |
 | [LB](./lb.md) | `loadbalancer` | 19 |
 | [LoadTesting](./loadtesting.md) | `loadtesting` | 6 |
 | [Locks](./locks.md) | (provider-native) | 4 |

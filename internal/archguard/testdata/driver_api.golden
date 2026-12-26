@@ -2762,6 +2762,7 @@ services/kusto/driver.Databases.UpdateDatabase(context.Context, ClusterRef, stri
 services/kusto/driver.Kusto embeds Clusters
 services/kusto/driver.Kusto embeds Databases
 services/kusto/driver.Kusto embeds Tables
+services/kusto/driver.Tables.ResolveCluster(context.Context, string) (string, error)
 services/kusto/driver.Tables.RunControlCommand(context.Context, QueryDatabase, string) ([]Table, error)
 services/kusto/driver.Tables.RunQuery(context.Context, QueryDatabase, string) (*Table, error)
 services/loadbalancer/driver.AccountLimitsDescriber.DescribeAccountLimits(context.Context) ([]AccountLimit, error)

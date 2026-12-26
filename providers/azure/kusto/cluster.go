@@ -40,8 +40,8 @@ func (m *Mock) CreateOrUpdateCluster(
 		in.Location = defaultLocation
 	}
 
-	m.createMu.Lock()
-	defer m.createMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	var out driver.Cluster
 
@@ -86,8 +86,8 @@ func (m *Mock) configure(c *driver.Cluster, in *driver.ClusterInput) {
 	c.Zones = slices.Clone(in.Zones)
 	c.SKU = withSKUDefaults(in.SKU)
 	c.Settings = withDefaults(&in.Settings)
-	c.URI = "https://" + c.Name + "." + c.Location + queryHostSuffix
-	c.DataIngestionURI = "https://" + ingestPrefix + c.Name + "." + c.Location + queryHostSuffix
+	c.URI = "https://" + c.Name + "." + region(c.Location) + queryHostSuffix
+	c.DataIngestionURI = "https://" + ingestPrefix + c.Name + "." + region(c.Location) + queryHostSuffix
 	c.UpdatedAt = m.now()
 }
 
@@ -159,11 +159,19 @@ func (m *Mock) ListClusters(_ context.Context, subscription, resourceGroup strin
 	return out, nil
 }
 
-// DeleteCluster deletes a cluster with its databases.
+// DeleteCluster deletes a cluster with its databases and their tables.
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteCluster(_ context.Context, ref driver.ClusterRef) (bool, error) {
-	return m.clusters.Delete(clusterKey(ref)), nil
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	d, ok := m.clusters.Get(clusterKey(ref))
+	if !ok {
+		return false, nil
+	}
+
+	return true, m.dropCluster(&d.Cluster)
 }
 
 // StartCluster sets a cluster to Running.
@@ -191,12 +199,25 @@ func (m *Mock) setState(ref driver.ClusterRef, state string) error {
 	return err
 }
 
+// dropCluster deletes c and the tables of its databases. The caller holds m.mu
+// for writing.
+func (m *Mock) dropCluster(c *driver.Cluster) error {
+	m.clusters.Delete(clusterKey(driver.ClusterRef{Subscription: c.Subscription, ResourceGroup: c.ResourceGroup, Name: c.Name}))
+
+	return m.purgeTables(clusterPrefix(queryName(c)))
+}
+
 // PurgeResourceGroup deletes every cluster of a resource group.
 func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
-	for key, d := range m.clusters.All() { //nolint:gocritic // rangeValCopy: a map of a few clusters
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for _, d := range m.clusters.All() { //nolint:gocritic // rangeValCopy: a map of a few clusters
 		sc := scope.Scope{Subscription: d.Cluster.Subscription, ResourceGroup: d.Cluster.ResourceGroup}
 		if sc.InResourceGroup(subscription, resourceGroup) {
-			m.clusters.Delete(key)
+			if err := m.dropCluster(&d.Cluster); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -246,13 +267,11 @@ func locationChange(current, requested string) error {
 		"The provided location '%s' is not the same as the existing resource location '%s'.", requested, current)
 }
 
-// sameLocation compares region names as ARM does: "West US" and "westus" are
-// one region.
-func sameLocation(a, b string) bool {
-	norm := func(s string) string { return strings.ToLower(strings.ReplaceAll(s, " ", "")) }
+// region returns the region name of a location: "West US" and "westus" are one
+// region to ARM.
+func region(location string) string { return strings.ToLower(strings.ReplaceAll(location, " ", "")) }
 
-	return norm(a) == norm(b)
-}
+func sameLocation(a, b string) bool { return region(a) == region(b) }
 
 func withSKUDefaults(in *driver.SKU) driver.SKU {
 	if in == nil || in.Name == "" {

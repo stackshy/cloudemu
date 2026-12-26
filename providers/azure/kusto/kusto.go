@@ -26,14 +26,12 @@ var (
 type Mock struct {
 	clock config.Clock
 
-	// createMu makes the check that a cluster name is free in its location and
-	// the write of the cluster one step.
-	createMu sync.Mutex
+	// mu keeps clusters, databases and tables in step. Control commands hold it
+	// for reading. Making a cluster, a delete with its tables, and a snapshot
+	// hold it for writing.
+	mu       sync.RWMutex
 	clusters *memstore.Store[clusterData] // by clusterKey
-
-	// tables are the tables of every query database, by tableKey. A client
-	// names a database by query host, so they are not tied to clusters.
-	tables *memstore.Store[tableData]
+	tables   *memstore.Store[tableData]   // by tableKey
 }
 
 // clusterData is a cluster with its databases by lower-cased name.
@@ -64,6 +62,9 @@ type kustoSnapshot struct {
 
 // Snapshot saves the clusters, databases and tables.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	clusters, err := m.clusters.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("kusto: snapshot clusters: %w", err)
@@ -87,6 +88,9 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	if err := json.Unmarshal(seg.State, &in); err != nil {
 		return fmt.Errorf("kusto: parse snapshot: %w", err)
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	if err := m.clusters.LoadSnapshot(in.Clusters); err != nil {
 		return fmt.Errorf("kusto: restore clusters: %w", err)

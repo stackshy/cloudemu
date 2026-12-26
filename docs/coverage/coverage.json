@@ -14151,6 +14151,10 @@
         "doc": "PurgeResourceGroup deletes every cluster of a resource group."
       },
       {
+        "name": "ResolveCluster",
+        "doc": "ResolveCluster finds the cluster a query host names, such as adx.eastus."
+      },
+      {
         "name": "RunControlCommand",
         "doc": "RunControlCommand runs a control command, such as .create table or"
       },
@@ -14244,6 +14248,10 @@
         "name": "Tables",
         "doc": "Tables is the query data plane.",
         "operations": [
+          {
+            "name": "ResolveCluster",
+            "doc": "ResolveCluster finds the cluster a query host names, such as adx.eastus."
+          },
           {
             "name": "RunControlCommand",
             "doc": "RunControlCommand runs a control command, such as .create table or"
