@@ -35,6 +35,7 @@ import (
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
@@ -69,6 +70,9 @@ func enforceAuthRows() []serveRow {
 		{Name: "aws/auth/unsigned", Opts: auth, Run: awsUnsignedRejected},
 		{Name: "aws/auth/seeded-key", Opts: auth, Run: awsSeededKeyWorks},
 		{Name: "aws/auth/bad-signature", Opts: auth, Run: awsBadSignature},
+		{Name: "aws/auth/s3-shape", Opts: auth, Gap: xmlAuthErrorGap(), Run: awsS3AuthShape},
+		{Name: "aws/auth/lambda-shape", Opts: auth, Gap: xmlAuthErrorGap(), Run: awsLambdaAuthShape},
+		{Name: "aws/auth/eks-shape", Opts: auth, Gap: xmlAuthErrorGap(), Run: awsEKSAuthShape},
 		{Name: "aws/auth/dynamodb-shape", Opts: auth, Run: awsDynamoDBAuthShape},
 		{Name: "aws/auth/query-forms", Opts: auth, Run: awsQueryFormsAuthorized},
 		{Name: "azure/auth/bearer", Opts: auth, Run: azureBearer},
@@ -212,6 +216,91 @@ func awsBadSignature(t *testing.T, inst *servetest.Instance) error {
 	_, err = dynamodb.NewFromConfig(cfg).ListTables(ctx, &dynamodb.ListTablesInput{})
 
 	return wantAPIError("ListTables with a wrong secret", err, http.StatusForbidden, "SignatureDoesNotMatch")
+}
+
+// xmlAuthErrorGap: under --enforce-auth an unsigned REST call is answered in the
+// EC2 error envelope, whatever protocol the service speaks.
+func xmlAuthErrorGap() *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"F2"}, Symptom: "<Response><Errors>"}
+}
+
+// anonymousAWS is an aws-sdk-go-v2 config that signs nothing.
+func anonymousAWS(inst *servetest.Instance) aws.Config {
+	cfg := awsConfig(inst, "us-east-1", fakeAWSKey)
+	cfg.Credentials = aws.AnonymousCredentials{}
+
+	return cfg
+}
+
+// awsS3AuthShape is G04: S3 refuses an unsigned ListBuckets with its own
+// <Error> document, and the SDK reads the code.
+func awsS3AuthShape(t *testing.T, inst *servetest.Instance) error {
+	resp, err := rawCall(t.Context(), inst, http.MethodGet, inst.URL[servetest.AWS]+"/?x-id=ListBuckets", "", nil)
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("unsigned ListBuckets", http.StatusForbidden); err != nil {
+		return err
+	}
+
+	if err := bodyContains(resp, "<Error><Code>AccessDenied</Code>"); err != nil {
+		return err
+	}
+
+	anon := s3.NewFromConfig(anonymousAWS(inst), func(o *s3.Options) { o.UsePathStyle = true })
+
+	_, err = anon.ListBuckets(t.Context(), &s3.ListBucketsInput{})
+
+	return wantAPIError("anonymous ListBuckets", err, http.StatusForbidden, "AccessDenied")
+}
+
+// awsLambdaAuthShape is G05: Lambda refuses an unsigned ListFunctions in the
+// REST-JSON error shape.
+func awsLambdaAuthShape(t *testing.T, inst *servetest.Instance) error {
+	if err := restJSONAuthShape(t.Context(), inst, "/2015-03-31/functions/"); err != nil {
+		return err
+	}
+
+	_, err := lambda.NewFromConfig(anonymousAWS(inst)).ListFunctions(t.Context(), &lambda.ListFunctionsInput{})
+
+	return wantAPIError("anonymous ListFunctions", err, http.StatusForbidden, "MissingAuthenticationTokenException")
+}
+
+// awsEKSAuthShape is G06a: EKS refuses an unsigned ListClusters in the
+// REST-JSON error shape.
+func awsEKSAuthShape(t *testing.T, inst *servetest.Instance) error {
+	if err := restJSONAuthShape(t.Context(), inst, "/clusters"); err != nil {
+		return err
+	}
+
+	_, err := awseks.NewFromConfig(anonymousAWS(inst)).ListClusters(t.Context(), &awseks.ListClustersInput{})
+
+	return wantAPIError("anonymous ListClusters", err, http.StatusForbidden, "MissingAuthenticationTokenException")
+}
+
+// restJSONAuthShape sends an unsigned GET of path, which must get 403 with
+// X-Amzn-ErrorType MissingAuthenticationTokenException and a JSON body.
+func restJSONAuthShape(ctx context.Context, inst *servetest.Instance, path string) error {
+	resp, err := rawCall(ctx, inst, http.MethodGet, inst.URL[servetest.AWS]+path, "", nil)
+	if err != nil {
+		return err
+	}
+
+	op := "unsigned GET " + path
+	if err := resp.want(op, http.StatusForbidden); err != nil {
+		return err
+	}
+
+	if got := resp.Header.Get("X-Amzn-Errortype"); got != "MissingAuthenticationTokenException" {
+		return fmt.Errorf("%w: %s: X-Amzn-ErrorType %q, want MissingAuthenticationTokenException: %s", errUnexpected, op, got, resp.Body)
+	}
+
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") || resp.jsonField("message") == nil {
+		return fmt.Errorf("%w: %s: Content-Type %q, want a JSON body with a message: %s", errUnexpected, op, ct, resp.Body)
+	}
+
+	return nil
 }
 
 // awsDynamoDBAuthShape is G07: an unsigned DynamoDB call is refused in the
