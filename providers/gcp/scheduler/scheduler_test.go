@@ -2,6 +2,8 @@ package scheduler_test
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"testing"
@@ -751,5 +753,49 @@ func TestPauseRequiresEnabled(t *testing.T) {
 	resumed, err := m.ResumeJob(ctx, name)
 	if err != nil || resumed.State != driver.StateEnabled || !resumed.UserUpdateTime.Equal(clock.Now()) {
 		t.Fatalf("ResumeJob = %+v, %v; want ENABLED with userUpdateTime %v", resumed, err, clock.Now())
+	}
+}
+
+// TestSystemHeadersIgnoreCase: header names are case-insensitive. Cloud
+// Scheduler always sends its own User-Agent on an HTTP target, and defaults
+// Content-Type only when the user set none.
+func TestSystemHeadersIgnoreCase(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	for i, tc := range []struct{ in, want map[string]string }{
+		{
+			map[string]string{"user-agent": "MyUA/1.0", "content-type": "application/json", "X-A": "1"},
+			map[string]string{"User-Agent": "Google-Cloud-Scheduler", "content-type": "application/json", "X-A": "1"},
+		},
+		{
+			map[string]string{"User-Agent": ""},
+			map[string]string{"User-Agent": "Google-Cloud-Scheduler", "Content-Type": "application/octet-stream"},
+		},
+	} {
+		cfg := httpCfg(fmt.Sprintf("%s/jobs/h%d", parent, i))
+		cfg.HTTPTarget.Headers, cfg.HTTPTarget.Body = tc.in, []byte("{}")
+
+		job, err := m.CreateJob(ctx, cfg)
+		if err != nil {
+			t.Fatalf("CreateJob: %v", err)
+		}
+
+		if !maps.Equal(job.HTTPTarget.Headers, tc.want) {
+			t.Errorf("headers %v stored as %v, want %v", tc.in, job.HTTPTarget.Headers, tc.want)
+		}
+	}
+
+	// An App Engine target keeps the user's User-Agent, without a second one.
+	ae, err := m.CreateJob(ctx, driver.JobConfig{
+		Name: parent + "/jobs/ae", Schedule: "0 * * * *",
+		AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{RelativeURI: "/", Headers: map[string]string{"user-agent": "MyUA/1.0"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	if want := map[string]string{"user-agent": "MyUA/1.0"}; !maps.Equal(ae.AppEngineHTTPTarget.Headers, want) {
+		t.Errorf("App Engine headers = %v, want %v", ae.AppEngineHTTPTarget.Headers, want)
 	}
 }

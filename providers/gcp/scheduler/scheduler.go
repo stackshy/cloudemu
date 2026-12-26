@@ -12,6 +12,7 @@ package scheduler
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"sync"
 
@@ -285,12 +286,14 @@ func applyDefaults(j *driver.Job) {
 }
 
 // injectSystemHeaders ensures an HTTP or App Engine target carries the system
-// headers Cloud Scheduler adds (a non-nil headers map with User-Agent, plus
-// Content-Type when a body is present), without overwriting any header the user
-// set. This mirrors the real service and keeps the headers map present for
-// clients that assume it always is.
+// headers Cloud Scheduler adds: a non-nil headers map with User-Agent, plus
+// Content-Type when a body is present and the user set none. This keeps the
+// headers map present for clients that assume it always is. Header names are
+// matched case-insensitively.
 func injectSystemHeaders(j *driver.Job) {
 	if t := j.HTTPTarget; t != nil {
+		// On an HTTP target Cloud Scheduler replaces the user's User-Agent.
+		maps.DeleteFunc(t.Headers, func(name, _ string) bool { return strings.EqualFold(name, headerUserAgent) })
 		t.Headers = systemHeaders(t.Headers, userAgentHTTP, len(t.Body) > 0)
 	}
 
@@ -300,21 +303,32 @@ func injectSystemHeaders(j *driver.Job) {
 }
 
 // systemHeaders returns headers with User-Agent (and Content-Type when hasBody)
-// filled in for any key the caller did not already set.
+// filled in for any header not already set.
 func systemHeaders(headers map[string]string, userAgent string, hasBody bool) map[string]string {
 	if headers == nil {
 		headers = map[string]string{}
 	}
 
-	if _, ok := headers[headerUserAgent]; !ok {
+	if !hasHeader(headers, headerUserAgent) {
 		headers[headerUserAgent] = userAgent
 	}
 
-	if _, ok := headers[headerContentType]; !ok && hasBody {
+	if hasBody && !hasHeader(headers, headerContentType) {
 		headers[headerContentType] = contentTypeOctet
 	}
 
 	return headers
+}
+
+// hasHeader reports whether headers holds name in any letter case.
+func hasHeader(headers map[string]string, name string) bool {
+	for h := range headers {
+		if strings.EqualFold(h, name) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // jobFromConfig materializes a Job from a create config (deep-copying targets).
