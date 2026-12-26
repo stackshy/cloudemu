@@ -35,13 +35,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/elasticsan/driver"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.ElasticSan"
-	// resourceType is the ARM resource type segment.
-	resourceType = "elasticSans"
 	// stateSucceeded is the terminal provisioning state a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
@@ -58,71 +55,20 @@ const (
 	mbpsPerBaseTiB = 200
 )
 
-// Sku is the pricing tier of an Elastic SAN. Name is required (Premium_LRS or
-// Premium_ZRS); Tier defaults to Premium and is echoed back to match real Azure.
-type Sku struct {
-	Name string `json:"name"`
-	Tier string `json:"tier,omitempty"`
-}
-
-// ElasticSan is a stored Microsoft.ElasticSan/elasticSans resource. Subscription,
-// ResourceGroup and Name preserve the caller's casing; the computed total_*
-// fields are minted from the sizes at create/update and never regenerated on a
-// read.
-type ElasticSan struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	Sku           *Sku              `json:"sku,omitempty"`
-	Zones         []string          `json:"zones,omitempty"`
-
-	// Writable properties.
-	BaseSizeTiB         int64  `json:"baseSizeTiB"`
-	ExtendedSizeTiB     int64  `json:"extendedCapacitySizeTiB"`
-	PublicNetworkAccess string `json:"publicNetworkAccess"`
-
-	// Computed, stable fields: derived from the sizes and sku.
-	ProvisioningState  string `json:"provisioningState"`
-	TotalIops          int64  `json:"totalIops"`
-	TotalMBps          int64  `json:"totalMBps"`
-	TotalSizeTiB       int64  `json:"totalSizeTiB"`
-	TotalVolumeSizeGiB int64  `json:"totalVolumeSizeGiB"`
-	VolumeGroupCount   int64  `json:"volumeGroupCount"`
-}
-
-// ARMID returns the fully-qualified ARM resource id.
-func (s *ElasticSan) ARMID() string {
-	return idgen.AzureID(s.Subscription, s.ResourceGroup, providerNamespace, resourceType, s.Name)
-}
-
-// Input carries the mutable fields of a create/update request. The pointer
-// fields distinguish "not supplied" (nil, preserve existing) from an explicit
-// value, so a PATCH overlays only what it names.
-type Input struct {
-	Tags                map[string]string
-	Sku                 *Sku
-	Zones               []string
-	BaseSizeTiB         *int64
-	ExtendedSizeTiB     *int64
-	PublicNetworkAccess *string
-}
-
 // Mock is the in-memory backend for Elastic SAN resources.
 type Mock struct {
 	mu    sync.RWMutex
-	store *memstore.Store[*ElasticSan]
+	store *memstore.Store[*driver.ElasticSan]
 }
 
 // New creates an empty Elastic SAN mock.
 func New(_ *config.Options) *Mock {
-	return &Mock{store: memstore.New[*ElasticSan]()}
+	return &Mock{store: memstore.New[*driver.ElasticSan]()}
 }
 
 // key is the case-insensitive store key for a resource.
 func key(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 }
 
 // CreateOrUpdate creates a new Elastic SAN or updates an existing one. The
@@ -130,7 +76,7 @@ func key(sub, rg, name string) string {
 // extended sizes so they stay consistent with what real Azure reports. Location
 // is immutable and preserved on update. It returns the stored resource and
 // whether it was newly created.
-func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string, in *Input) (ElasticSan, bool, error) {
+func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string, in *driver.Input) (driver.ElasticSan, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -139,7 +85,7 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string,
 	existing, existed := m.store.Get(k)
 	created := !existed
 
-	var s ElasticSan
+	var s driver.ElasticSan
 	if existed {
 		s = *existing
 	} else {
@@ -147,7 +93,7 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string,
 	}
 
 	if err := validate(sub, rg, name, in, created); err != nil {
-		return ElasticSan{}, false, err
+		return driver.ElasticSan{}, false, err
 	}
 
 	applyInput(&s, in)
@@ -160,8 +106,8 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string,
 
 // newElasticSan seeds a fresh resource with its immutable identity, location and
 // the ARM default publicNetworkAccess value.
-func newElasticSan(sub, rg, name, location string) ElasticSan {
-	return ElasticSan{
+func newElasticSan(sub, rg, name, location string) driver.ElasticSan {
+	return driver.ElasticSan{
 		Subscription:        sub,
 		ResourceGroup:       rg,
 		Name:                name,
@@ -172,13 +118,13 @@ func newElasticSan(sub, rg, name, location string) ElasticSan {
 }
 
 // Get returns the resource, or a NotFound error.
-func (m *Mock) Get(_ context.Context, sub, rg, name string) (ElasticSan, error) {
+func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.ElasticSan, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	s, ok := m.store.Get(key(sub, rg, name))
 	if !ok {
-		return ElasticSan{}, cerrors.Newf(cerrors.NotFound, "elastic san %q not found", name)
+		return driver.ElasticSan{}, cerrors.Newf(cerrors.NotFound, "elastic san %q not found", name)
 	}
 
 	return clone(s), nil
@@ -193,22 +139,22 @@ func (m *Mock) Delete(_ context.Context, sub, rg, name string) (bool, error) {
 }
 
 // ListByResourceGroup returns every resource in the group, sorted by name.
-func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]ElasticSan, error) {
-	return m.filter(func(s *ElasticSan) bool {
+func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]driver.ElasticSan, error) {
+	return m.filter(func(s *driver.ElasticSan) bool {
 		return strings.EqualFold(s.Subscription, sub) && strings.EqualFold(s.ResourceGroup, rg)
 	}), nil
 }
 
 // ListBySubscription returns every resource in the subscription, sorted by name.
-func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]ElasticSan, error) {
-	return m.filter(func(s *ElasticSan) bool {
+func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]driver.ElasticSan, error) {
+	return m.filter(func(s *driver.ElasticSan) bool {
 		return strings.EqualFold(s.Subscription, sub)
 	}), nil
 }
 
 // DiscoverElasticSans returns every stored resource, for the inventory walk.
-func (m *Mock) DiscoverElasticSans(_ context.Context) ([]ElasticSan, error) {
-	return m.filter(func(*ElasticSan) bool { return true }), nil
+func (m *Mock) DiscoverElasticSans(_ context.Context) ([]driver.ElasticSan, error) {
+	return m.filter(func(*driver.ElasticSan) bool { return true }), nil
 }
 
 // PurgeResourceGroup deletes every Elastic SAN under sub/rg, so a resource-group
@@ -227,11 +173,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filter returns the resources matching pred, sorted by name for a stable order.
-func (m *Mock) filter(pred func(*ElasticSan) bool) []ElasticSan {
+func (m *Mock) filter(pred func(*driver.ElasticSan) bool) []driver.ElasticSan {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []ElasticSan
+	var out []driver.ElasticSan
 
 	for _, s := range m.store.All() {
 		if pred(s) {
@@ -247,7 +193,7 @@ func (m *Mock) filter(pred func(*ElasticSan) bool) []ElasticSan {
 // applyInput overlays the mutable request fields onto s, leaving the immutable
 // location untouched. A nil pointer/slice field means "not supplied": the stored
 // value is preserved, so a PATCH merges only what it names.
-func applyInput(s *ElasticSan, in *Input) {
+func applyInput(s *driver.ElasticSan, in *driver.Input) {
 	if in.Tags != nil {
 		s.Tags = maps.Clone(in.Tags)
 	}
@@ -276,7 +222,7 @@ func applyInput(s *ElasticSan, in *Input) {
 // resolveSku normalizes an incoming sku, defaulting the tier to Premium so a read
 // echoes the same fields real Azure computes. A nil or nameless sku resolves to
 // nil.
-func resolveSku(in *Sku) *Sku {
+func resolveSku(in *driver.Sku) *driver.Sku {
 	if in == nil || in.Name == "" {
 		return nil
 	}
@@ -286,13 +232,13 @@ func resolveSku(in *Sku) *Sku {
 		tier = defaultSkuTier
 	}
 
-	return &Sku{Name: in.Name, Tier: tier}
+	return &driver.Sku{Name: in.Name, Tier: tier}
 }
 
 // mintComputed recomputes the stable, service-minted fields from the sizes. The
 // totals are derived deterministically so they stay consistent across reads and
 // recompute correctly when base/extended size changes on an update.
-func mintComputed(s *ElasticSan) {
+func mintComputed(s *driver.ElasticSan) {
 	s.ProvisioningState = stateSucceeded
 
 	if s.PublicNetworkAccess == "" {
@@ -327,7 +273,7 @@ func normalizeEnum(v string) string {
 // validate rejects a create/update with missing required fields. base_size_in_tib
 // and the sku name are required on create; a PATCH may omit them (preserving the
 // stored value), so they are only enforced when the resource is newly created.
-func validate(sub, rg, name string, in *Input, created bool) error {
+func validate(sub, rg, name string, in *driver.Input, created bool) error {
 	switch {
 	case sub == "":
 		return cerrors.New(cerrors.InvalidArgument, "subscription is required")
@@ -351,7 +297,7 @@ func validate(sub, rg, name string, in *Input, created bool) error {
 }
 
 // clone deep-copies a stored resource so callers never alias the backing store.
-func clone(s *ElasticSan) ElasticSan {
+func clone(s *driver.ElasticSan) driver.ElasticSan {
 	out := *s
 	out.Tags = maps.Clone(s.Tags)
 	out.Zones = slices.Clone(s.Zones)

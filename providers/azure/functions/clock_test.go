@@ -46,7 +46,7 @@ func TestSnapshotKeepsLastModified(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := m.UpsertSiteMeta(ctx, SiteMeta{Name: site, Subscription: "s", ResourceGroup: "rg"}); err != nil {
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: site, Subscription: "s", ResourceGroup: "rg"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -59,12 +59,12 @@ func TestSnapshotKeepsLastModified(t *testing.T) {
 		return fn.LastModified
 	}
 
-	changes := map[string]func() (*SiteMeta, error){
-		"stop": func() (*SiteMeta, error) { return m.SetSiteState(ctx, "s", "rg", site, "Stopped") },
-		"app settings": func() (*SiteMeta, error) {
+	changes := map[string]func() (*driver.SiteMeta, error){
+		"stop": func() (*driver.SiteMeta, error) { return m.SetSiteState(ctx, "s", "rg", site, "Stopped") },
+		"app settings": func() (*driver.SiteMeta, error) {
 			return m.UpdateAppSettings(ctx, "s", "rg", site, map[string]string{"A": "1"})
 		},
-		"publishing": func() (*SiteMeta, error) { return m.SetPublishingPolicy(ctx, "s", "rg", site, "ftp", false) },
+		"publishing": func() (*driver.SiteMeta, error) { return m.SetPublishingPolicy(ctx, "s", "rg", site, "ftp", false) },
 	}
 	for name, change := range changes {
 		clk.Advance(time.Minute)

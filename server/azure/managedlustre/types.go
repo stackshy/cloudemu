@@ -1,7 +1,7 @@
 package managedlustre
 
 import (
-	"github.com/stackshy/cloudemu/v2/providers/azure/managedlustre"
+	"github.com/stackshy/cloudemu/v2/services/managedlustre/driver"
 )
 
 // fsRequest is the ARM PUT/PATCH body. location, tags, sku, identity and zones
@@ -149,7 +149,7 @@ type listResponse struct {
 }
 
 // toResponse projects a stored resource onto its ARM wire representation.
-func toResponse(s *managedlustre.AmlFilesystem) fsResponse {
+func toResponse(s *driver.AmlFilesystem) fsResponse {
 	out := fsResponse{
 		ID:       s.ARMID(),
 		Name:     s.Name,
@@ -188,7 +188,7 @@ func toResponse(s *managedlustre.AmlFilesystem) fsResponse {
 }
 
 // maintenanceWindowToWire projects the stored maintenance window.
-func maintenanceWindowToWire(mw *managedlustre.MaintenanceWindow) *maintenanceWindowWire {
+func maintenanceWindowToWire(mw *driver.MaintenanceWindow) *maintenanceWindowWire {
 	if mw == nil {
 		return nil
 	}
@@ -197,7 +197,7 @@ func maintenanceWindowToWire(mw *managedlustre.MaintenanceWindow) *maintenanceWi
 }
 
 // hsmToWire projects the stored HSM settings and archive status.
-func hsmToWire(s *managedlustre.AmlFilesystem) *hsmWire {
+func hsmToWire(s *driver.AmlFilesystem) *hsmWire {
 	if s.Hsm == nil && len(s.ArchiveStatus) == 0 {
 		return nil
 	}
@@ -230,7 +230,7 @@ func hsmToWire(s *managedlustre.AmlFilesystem) *hsmWire {
 }
 
 // encryptionToWire projects the stored encryption settings.
-func encryptionToWire(e *managedlustre.EncryptionSettings) *encryptionWire {
+func encryptionToWire(e *driver.EncryptionSettings) *encryptionWire {
 	if e == nil || e.KeyEncryptionKey == nil {
 		return nil
 	}
@@ -244,7 +244,7 @@ func encryptionToWire(e *managedlustre.EncryptionSettings) *encryptionWire {
 }
 
 // identityToWire projects the stored managed identity.
-func identityToWire(id *managedlustre.Identity) *identityWire {
+func identityToWire(id *driver.Identity) *identityWire {
 	if id == nil {
 		return nil
 	}
@@ -265,11 +265,11 @@ func identityToWire(id *managedlustre.Identity) *identityWire {
 // slice fields are carried through verbatim so an absent field falls back to the
 // stored (or default) value in the driver, which makes a PATCH body, where every
 // field is optional, merge correctly on its own.
-func inputFromRequest(req *fsRequest) managedlustre.Input {
-	in := managedlustre.Input{Tags: req.Tags, Zones: req.Zones}
+func inputFromRequest(req *fsRequest) driver.Input {
+	in := driver.Input{Tags: req.Tags, Zones: req.Zones}
 
 	if req.Sku != nil {
-		in.Sku = &managedlustre.Sku{Name: req.Sku.Name}
+		in.Sku = &driver.Sku{Name: req.Sku.Name}
 	}
 
 	if req.Identity != nil {
@@ -284,19 +284,19 @@ func inputFromRequest(req *fsRequest) managedlustre.Input {
 }
 
 // applyProperties copies the properties sub-block onto the driver Input.
-func applyProperties(in *managedlustre.Input, p *propertiesRequest) {
+func applyProperties(in *driver.Input, p *propertiesRequest) {
 	in.StorageCapacityTiB = p.StorageCapacityTiB
 	in.FilesystemSubnet = p.FilesystemSubnet
 
 	if p.MaintenanceWindow != nil {
-		in.MaintenanceWindow = &managedlustre.MaintenanceWindow{
+		in.MaintenanceWindow = &driver.MaintenanceWindow{
 			DayOfWeek:    p.MaintenanceWindow.DayOfWeek,
 			TimeOfDayUTC: p.MaintenanceWindow.TimeOfDayUTC,
 		}
 	}
 
 	if p.Hsm != nil && p.Hsm.Settings != nil {
-		in.Hsm = &managedlustre.HsmSettings{
+		in.Hsm = &driver.HsmSettings{
 			Container:             p.Hsm.Settings.Container,
 			ImportPrefix:          p.Hsm.Settings.ImportPrefix,
 			LoggingContainer:      p.Hsm.Settings.LoggingContainer,
@@ -310,13 +310,13 @@ func applyProperties(in *managedlustre.Input, p *propertiesRequest) {
 }
 
 // identityFromWire maps a request identity block to the driver identity.
-func identityFromWire(w *identityWire) *managedlustre.Identity {
-	out := &managedlustre.Identity{Type: w.Type}
+func identityFromWire(w *identityWire) *driver.Identity {
+	out := &driver.Identity{Type: w.Type}
 
 	if len(w.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]managedlustre.UserAssignedValue, len(w.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(w.UserAssigned))
 		for k := range w.UserAssigned {
-			out.UserAssigned[k] = managedlustre.UserAssignedValue{}
+			out.UserAssigned[k] = driver.UserAssignedValue{}
 		}
 	}
 
@@ -324,11 +324,11 @@ func identityFromWire(w *identityWire) *managedlustre.Identity {
 }
 
 // encryptionFromWire maps a request encryption block to the driver settings.
-func encryptionFromWire(w *encryptionWire) *managedlustre.EncryptionSettings {
-	kek := &managedlustre.KeyVaultKeyReference{KeyURL: w.KeyEncryptionKey.KeyURL}
+func encryptionFromWire(w *encryptionWire) *driver.EncryptionSettings {
+	kek := &driver.KeyVaultKeyReference{KeyURL: w.KeyEncryptionKey.KeyURL}
 	if w.KeyEncryptionKey.SourceVault != nil {
 		kek.SourceVault = w.KeyEncryptionKey.SourceVault.ID
 	}
 
-	return &managedlustre.EncryptionSettings{KeyEncryptionKey: kek}
+	return &driver.EncryptionSettings{KeyEncryptionKey: kek}
 }
