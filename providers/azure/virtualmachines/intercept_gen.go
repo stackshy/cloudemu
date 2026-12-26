@@ -1654,6 +1654,9 @@ func (a *API) PutVMExtension(ctx context.Context, instanceID string, ext driver.
 }
 
 func (a *API) Reapply(ctx context.Context, instanceID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Reapply(ctx, instanceID)
 	}
@@ -1681,6 +1684,9 @@ func (a *API) RebootInstances(ctx context.Context, instanceIDs []string) error {
 }
 
 func (a *API) RedeployDedicatedHost(ctx context.Context, subscription string, resourceGroup string, group string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RedeployDedicatedHost(ctx, subscription, resourceGroup, group, name)
 	}
@@ -1752,6 +1758,9 @@ func (a *API) RevokeSnapshotAccess(ctx context.Context, id string) error {
 }
 
 func (a *API) RunCommand(ctx context.Context, instanceID string) (*driver.AzureCommandOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RunCommand(ctx, instanceID)
 	}
