@@ -20,8 +20,7 @@ type FieldTransformOp struct {
 // it stores implements it. Only the Firestore mock does, so it stays off the
 // cross-cloud Database interface.
 type DocumentValidator interface {
-	// ValidateDocument checks the field names and values of a document before it
-	// is stored.
+	// ValidateDocument checks the field names and values of a document to store.
 	ValidateDocument(fields map[string]any) error
 	// ValidateFieldTransforms checks field transforms before they are applied.
 	ValidateFieldTransforms(transforms []FieldTransform) error

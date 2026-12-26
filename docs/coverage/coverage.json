@@ -7745,6 +7745,20 @@
         ]
       },
       {
+        "name": "DocumentValidator",
+        "doc": "DocumentValidator is an OPTIONAL capability, discovered by type assertion",
+        "operations": [
+          {
+            "name": "ValidateDocument",
+            "doc": "ValidateDocument checks the field names and values of a document to store."
+          },
+          {
+            "name": "ValidateFieldTransforms",
+            "doc": "ValidateFieldTransforms checks field transforms before they are applied."
+          }
+        ]
+      },
+      {
         "name": "GlobalTabler",
         "doc": "GlobalTabler is an OPTIONAL capability, discovered by type assertion (like",
         "operations": [

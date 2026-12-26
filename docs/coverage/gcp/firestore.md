@@ -32,6 +32,19 @@ GCP's `database` service · portable interface `driver.Database` · [GCP index](
 | `UpdateStreamConfig` | Streams / Change Feed |
 | `UpdateTTL` | TTL |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### DocumentValidator
+
+DocumentValidator is an OPTIONAL capability, discovered by type assertion
+
+| Operation | Description |
+| --- | --- |
+| `ValidateDocument` | ValidateDocument checks the field names and values of a document to store. |
+| `ValidateFieldTransforms` | ValidateFieldTransforms checks field transforms before they are applied. |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._
