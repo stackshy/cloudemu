@@ -28,6 +28,9 @@ const (
 	srcOCIArchive  = "https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?partNumber=B91633&currencyCode=USD"
 )
 
+// classStandard is the default storage class of S3 and GCS.
+const classStandard = "STANDARD"
+
 // objectRate is the price of a stored GB for a month and the official price
 // list it comes from.
 type objectRate struct {
@@ -93,7 +96,7 @@ var objectGBMonth = map[string]objectRate{
 //
 //nolint:gochecknoglobals // static pricing table
 var defaultObjectClass = map[string]string{
-	provAWS: "STANDARD", provAzure: "Hot", provGCP: "STANDARD", provOCI: "Standard",
+	provAWS: classStandard, provAzure: "Hot", provGCP: classStandard, provOCI: "Standard",
 }
 
 // MonthlyResource is Monthly for a discovered resource. A bucket costs what it

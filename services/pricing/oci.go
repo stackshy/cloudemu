@@ -31,6 +31,9 @@ var ociShapeHourly = map[string]ociShapeRate{
 	"Standard2": {ocpuHour: 0.0638},
 }
 
+// ociLoadBalancerKey is the load balancer row of networkingHourly.
+const ociLoadBalancerKey = "oci:load-balancer"
+
 const (
 	// https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?partNumber=B91961&currencyCode=USD
 	ociBlockGBMonth = 0.0255

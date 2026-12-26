@@ -227,7 +227,7 @@ var flatHourly = map[string]float64{
 	"gcp:forwarding-rule":     0.025,
 	"gcp:gke-cluster":         0.1,
 	"gcp:static-ip-idle":      0.01,
-	"oci:load-balancer":       ociLoadBalancerHourly,
+	ociLoadBalancerKey:       ociLoadBalancerHourly,
 }
 
 // storageGBMonth holds per-GB-month disk rates, keyed by provider disk SKU.
@@ -334,7 +334,7 @@ func lbKey(provider string) string {
 	case provAzure:
 		return "azure:standard-lb"
 	case provOCI:
-		return "oci:load-balancer"
+		return ociLoadBalancerKey
 	default:
 		return ""
 	}
