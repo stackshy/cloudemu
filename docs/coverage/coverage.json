@@ -9505,6 +9505,16 @@
             "doc": "UpdateEventarcResource applies a field-masked update."
           }
         ]
+      },
+      {
+        "name": "EventarcTriggers",
+        "doc": "EventarcTriggers creates GCP Eventarc triggers.",
+        "operations": [
+          {
+            "name": "CreateEventarcTrigger",
+            "doc": "CreateEventarcTrigger stores a trigger whose name is free on its bus."
+          }
+        ]
       }
     ],
     "providers": {
