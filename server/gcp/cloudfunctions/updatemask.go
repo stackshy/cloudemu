@@ -89,6 +89,13 @@ func (m updateMask) covers(field string) bool {
 	}
 }
 
+// names reports whether the mask lists field itself, not only a parent of it.
+func (m updateMask) names(field string) bool {
+	_, ok := m.paths[field]
+
+	return ok
+}
+
 // explicit reports whether a mask was actually sent. When true, a covered field
 // missing from the body is cleared; when false (legacy), only non-zero values
 // are applied.

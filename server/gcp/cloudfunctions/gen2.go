@@ -523,14 +523,17 @@ func (h *Handler) redeployGen2(
 
 	key := p.fullName()
 
-	fn := h.loadGen2(key)
-	if fn == nil {
+	cur := h.loadGen2(key)
+	if cur == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", p.name)
 	}
 
-	fn.revisionSeq++
+	fn, err := mergeGen2(cur, body, mask)
+	if err != nil {
+		return nil, err
+	}
 
-	mergeGen2(fn, body, mask)
+	fn.revisionSeq++
 
 	if err := h.validateGen2(fn); err != nil {
 		return nil, err
@@ -704,96 +707,6 @@ func (h *Handler) generateUploadURLV2(w http.ResponseWriter, r *http.Request, p 
 	})
 }
 
-// mergeGen2 applies a patch body onto the stored function under the update mask.
-// A partial buildConfig/serviceConfig patch merges sub-fields rather than
-// replacing the whole object, so a mask that touches one sub-field (or omits a
-// mask entirely) never wipes the runtime, entryPoint or scaling the client left
-// unset.
-func mergeGen2(dst, src *gen2Function, mask updateMask) {
-	applyMaskedStr(mask, "description", &dst.Description, src.Description)
-
-	if mask.covers("labels") && (mask.explicit() || src.Labels != nil) {
-		dst.Labels = src.Labels
-	}
-
-	if src.BuildConfig != nil {
-		mergeBuildConfig(dst, src.BuildConfig, mask)
-	}
-
-	if src.ServiceConfig != nil {
-		mergeServiceConfig(dst, src.ServiceConfig, mask)
-	}
-
-	if src.EventTrigger != nil && mask.covers("eventTrigger") {
-		trigger := ""
-		if dst.EventTrigger != nil {
-			trigger = dst.EventTrigger.Trigger
-		}
-
-		dst.EventTrigger = src.EventTrigger
-		dst.EventTrigger.Trigger = trigger
-	}
-}
-
-// mergeBuildConfig merges the patch buildConfig sub-fields under the mask. The
-// build id is output-only (computeGen2Outputs recuts it) and is not merged here.
-func mergeBuildConfig(dst *gen2Function, bc *gen2BuildConfig, mask updateMask) {
-	if dst.BuildConfig == nil {
-		dst.BuildConfig = &gen2BuildConfig{}
-	}
-
-	d := dst.BuildConfig
-	applyMaskedStr(mask, "buildConfig.runtime", &d.Runtime, bc.Runtime)
-	applyMaskedStr(mask, "buildConfig.entryPoint", &d.EntryPoint, bc.EntryPoint)
-	applyMaskedStr(mask, "buildConfig.dockerRegistry", &d.DockerRegistry, bc.DockerRegistry)
-	applyMaskedStr(mask, "buildConfig.dockerRepository", &d.DockerRepository, bc.DockerRepository)
-	applyMaskedStr(mask, "buildConfig.serviceAccount", &d.ServiceAccount, bc.ServiceAccount)
-	applyMaskedStr(mask, "buildConfig.workerPool", &d.WorkerPool, bc.WorkerPool)
-
-	if mask.covers("buildConfig.environmentVariables") && (mask.explicit() || bc.EnvironmentVariables != nil) {
-		d.EnvironmentVariables = bc.EnvironmentVariables
-	}
-
-	if mask.covers("buildConfig.source") && bc.Source != nil {
-		d.Source = bc.Source
-	}
-}
-
-func mergeServiceConfig(dst *gen2Function, sc *gen2ServiceConfig, mask updateMask) {
-	if dst.ServiceConfig == nil {
-		dst.ServiceConfig = &gen2ServiceConfig{}
-	}
-
-	d := dst.ServiceConfig
-	resetDefaultCPU(d, sc, mask)
-	mergeConnections(d, sc, mask)
-	applyMaskedStr(mask, "serviceConfig.serviceAccountEmail", &d.ServiceAccountEmail, sc.ServiceAccountEmail)
-	applyMaskedStr(mask, "serviceConfig.availableMemory", &d.AvailableMemory, sc.AvailableMemory)
-	applyMaskedStr(mask, "serviceConfig.availableCpu", &d.AvailableCPU, sc.AvailableCPU)
-	applyMaskedInt(mask, "serviceConfig.timeoutSeconds", &d.TimeoutSeconds, sc.TimeoutSeconds)
-	applyMaskedStr(mask, "serviceConfig.ingressSettings", &d.IngressSettings, sc.IngressSettings)
-	applyMaskedInt(mask, "serviceConfig.maxInstanceCount", &d.MaxInstanceCount, sc.MaxInstanceCount)
-	applyMaskedInt(mask, "serviceConfig.minInstanceCount", &d.MinInstanceCount, sc.MinInstanceCount)
-	applyMaskedInt(mask, "serviceConfig.maxInstanceRequestConcurrency",
-		&d.MaxInstanceRequestConcurrency, sc.MaxInstanceRequestConcurrency)
-
-	if mask.covers("serviceConfig.environmentVariables") && (mask.explicit() || sc.EnvironmentVariables != nil) {
-		d.EnvironmentVariables = sc.EnvironmentVariables
-	}
-}
-
-// resetDefaultCPU drops a CPU that was derived from the old memory size when a
-// patch changes memory and says nothing about CPU, so it is derived again.
-func resetDefaultCPU(dst, src *gen2ServiceConfig, mask updateMask) {
-	if src.AvailableMemory == "" || src.AvailableCPU != "" || !mask.covers("serviceConfig.availableMemory") {
-		return
-	}
-
-	if dst.AvailableCPU == defaultCPUFor(dst.AvailableMemory) {
-		dst.AvailableCPU = ""
-	}
-}
-
 // defaultCPUFor is the CPU a function gets for its memory size when none is
 // set, following the memory and CPU tiers Cloud Functions publishes.
 func defaultCPUFor(memory string) string {
@@ -834,21 +747,6 @@ func memoryBytes(v string) (float64, bool) {
 	n, err := strconv.ParseFloat(v[:cut], 64)
 
 	return n * unit, known && err == nil
-}
-
-// mergeConnections merges the serviceConfig connector and secret fields.
-func mergeConnections(dst, src *gen2ServiceConfig, mask updateMask) {
-	applyMaskedStr(mask, "serviceConfig.vpcConnector", &dst.VPCConnector, src.VPCConnector)
-	applyMaskedStr(mask, "serviceConfig.vpcConnectorEgressSettings",
-		&dst.VPCConnectorEgressSettings, src.VPCConnectorEgressSettings)
-
-	if mask.covers("serviceConfig.secretEnvironmentVariables") && (mask.explicit() || src.SecretEnvironmentVariables != nil) {
-		dst.SecretEnvironmentVariables = src.SecretEnvironmentVariables
-	}
-
-	if mask.covers("serviceConfig.secretVolumes") && (mask.explicit() || src.SecretVolumes != nil) {
-		dst.SecretVolumes = src.SecretVolumes
-	}
 }
 
 // computeGen2Outputs fills the output-only fields real gen2 GCP reconciles a

@@ -2,6 +2,8 @@ package cloudfunctions_test
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"testing"
 
 	cloudfunctions "google.golang.org/api/cloudfunctions/v1"
@@ -294,4 +296,154 @@ func getGen2(t *testing.T, svc *cloudfunctions2.Service, id string) *cloudfuncti
 	}
 
 	return got
+}
+
+// patchGen2 patches a function and returns it as the next get reads it.
+func patchGen2(t *testing.T, svc *cloudfunctions2.Service, id, mask string, body *cloudfunctions2.Function) *cloudfunctions2.Function {
+	t.Helper()
+
+	call := svc.Projects.Locations.Functions.Patch(runParent+"/functions/"+id, body)
+	if mask != "" {
+		call = call.UpdateMask(mask)
+	}
+
+	if _, err := call.Do(); err != nil {
+		t.Fatalf("Patch %q: %v", mask, err)
+	}
+
+	return getGen2(t, svc, id)
+}
+
+func createPatchTarget(t *testing.T, svc *cloudfunctions2.Service) *cloudfunctions2.Function {
+	t.Helper()
+
+	if _, err := svc.Projects.Locations.Functions.Create(runParent, &cloudfunctions2.Function{
+		BuildConfig: &cloudfunctions2.BuildConfig{
+			Runtime: "nodejs22", EntryPoint: "h", AutomaticUpdatePolicy: &cloudfunctions2.AutomaticUpdatePolicy{},
+			Source: &cloudfunctions2.Source{StorageSource: &cloudfunctions2.StorageSource{Bucket: "b", Object: "o.zip"}},
+		},
+		ServiceConfig: &cloudfunctions2.ServiceConfig{
+			EnvironmentVariables: map[string]string{"X": "1"}, MaxInstanceCount: 5, MinInstanceCount: 1, AvailableMemory: "1Gi",
+		},
+		EventTrigger: &cloudfunctions2.EventTrigger{
+			EventType: "google.cloud.pubsub.topic.v1.messagePublished", PubsubTopic: "projects/demo/topics/t",
+			RetryPolicy: "RETRY_POLICY_RETRY",
+		},
+	}).FunctionId("fn").Do(); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	return getGen2(t, svc, "fn")
+}
+
+// TestSDKGen2PatchMaskSetsAndClears checks that each path of updateMask takes
+// the value of the body, and is cleared when the body has none.
+func TestSDKGen2PatchMaskSetsAndClears(t *testing.T) {
+	svc := newGCPV2Service(t)
+	before := createPatchTarget(t, svc)
+
+	const key = "projects/p/locations/us-central1/keyRings/k/cryptoKeys/c"
+	if got := patchGen2(t, svc, "fn", "kmsKeyName", &cloudfunctions2.Function{KmsKeyName: key}); got.KmsKeyName != key {
+		t.Errorf("kmsKeyName = %q, want %q", got.KmsKeyName, key)
+	}
+
+	got := patchGen2(t, svc, "fn", "event_trigger.retry_policy", &cloudfunctions2.Function{
+		EventTrigger: &cloudfunctions2.EventTrigger{RetryPolicy: "RETRY_POLICY_DO_NOT_RETRY"},
+	})
+	if et := got.EventTrigger; et.RetryPolicy != "RETRY_POLICY_DO_NOT_RETRY" || et.PubsubTopic == "" ||
+		et.Trigger != before.EventTrigger.Trigger {
+		t.Errorf("eventTrigger = %+v, want only retryPolicy changed", et)
+	}
+
+	got = patchGen2(t, svc, "fn", "serviceConfig.environmentVariables,serviceConfig.maxInstanceCount", &cloudfunctions2.Function{})
+	if sc := got.ServiceConfig; len(sc.EnvironmentVariables) != 0 || sc.MaxInstanceCount != 0 || sc.MinInstanceCount != 1 {
+		t.Errorf("serviceConfig = %+v, want env and maxInstanceCount cleared", sc)
+	}
+
+	got = patchGen2(t, svc, "fn", "serviceConfig.binaryAuthorizationPolicy", &cloudfunctions2.Function{
+		ServiceConfig: &cloudfunctions2.ServiceConfig{BinaryAuthorizationPolicy: "default"},
+	})
+	if got.ServiceConfig.BinaryAuthorizationPolicy != "default" {
+		t.Errorf("binaryAuthorizationPolicy = %q", got.ServiceConfig.BinaryAuthorizationPolicy)
+	}
+
+	if got = patchGen2(t, svc, "fn", "eventTrigger", &cloudfunctions2.Function{}); got.EventTrigger != nil {
+		t.Errorf("eventTrigger = %+v, want removed", got.EventTrigger)
+	}
+
+	if got.BuildConfig.Runtime != "nodejs22" || got.BuildConfig.Source.StorageSource == nil || got.CreateTime != before.CreateTime {
+		t.Errorf("function = %+v, want the unmasked fields kept", got)
+	}
+}
+
+// TestSDKGen2PatchMaskAllTraffic checks a false allTrafficOnLatestRevision, sent
+// as a value and, as proto clients do, left out of the body.
+func TestSDKGen2PatchMaskAllTraffic(t *testing.T) {
+	svc := newGCPV2Service(t)
+	createPatchTarget(t, svc)
+
+	const mask = "serviceConfig.allTrafficOnLatestRevision"
+
+	for _, body := range []*cloudfunctions2.ServiceConfig{
+		{ForceSendFields: []string{"AllTrafficOnLatestRevision"}}, nil,
+	} {
+		if got := patchGen2(t, svc, "fn", mask, &cloudfunctions2.Function{ServiceConfig: body}); got.ServiceConfig.AllTrafficOnLatestRevision {
+			t.Errorf("allTrafficOnLatestRevision = true after a patch to false (%+v)", body)
+		}
+
+		on := &cloudfunctions2.Function{ServiceConfig: &cloudfunctions2.ServiceConfig{AllTrafficOnLatestRevision: true}}
+		if got := patchGen2(t, svc, "fn", mask, on); !got.ServiceConfig.AllTrafficOnLatestRevision {
+			t.Error("allTrafficOnLatestRevision = false after a patch to true")
+		}
+	}
+}
+
+// TestSDKGen2PatchReplacesObjectAndUnion checks a mask that names a whole object
+// or one member of a union, and the CPU derived from the memory size.
+func TestSDKGen2PatchReplacesObjectAndUnion(t *testing.T) {
+	svc := newGCPV2Service(t)
+	before := createPatchTarget(t, svc)
+
+	got := patchGen2(t, svc, "fn", "serviceConfig", &cloudfunctions2.Function{
+		ServiceConfig: &cloudfunctions2.ServiceConfig{TimeoutSeconds: 30},
+	})
+	if sc := got.ServiceConfig; sc.TimeoutSeconds != 30 || sc.MaxInstanceCount != 0 || sc.AvailableMemory != "256M" ||
+		sc.AvailableCpu != "0.1666" || sc.Uri != before.ServiceConfig.Uri || !sc.AllTrafficOnLatestRevision {
+		t.Errorf("serviceConfig = %+v, want the defaults, timeout 30 and uri %q", sc, before.ServiceConfig.Uri)
+	}
+
+	got = patchGen2(t, svc, "fn", "buildConfig.onDeployUpdatePolicy,buildConfig.source.repoSource", &cloudfunctions2.Function{
+		BuildConfig: &cloudfunctions2.BuildConfig{
+			OnDeployUpdatePolicy: &cloudfunctions2.OnDeployUpdatePolicy{},
+			Source:               &cloudfunctions2.Source{RepoSource: &cloudfunctions2.RepoSource{RepoName: "r"}},
+		},
+	})
+	if bc := got.BuildConfig; bc.OnDeployUpdatePolicy == nil || bc.AutomaticUpdatePolicy != nil ||
+		bc.Source.RepoSource == nil || bc.Source.StorageSource != nil {
+		raw, _ := json.Marshal(bc)
+		t.Errorf("buildConfig = %s, want one member of each union", raw)
+	}
+}
+
+// TestSDKGen2PatchWithoutMask checks that a patch without a mask changes the
+// fields it carries and clears nothing, and that a bad result is rejected.
+func TestSDKGen2PatchWithoutMask(t *testing.T) {
+	svc := newGCPV2Service(t)
+	createPatchTarget(t, svc)
+
+	got := patchGen2(t, svc, "fn", "", &cloudfunctions2.Function{
+		Description: "d", ServiceConfig: &cloudfunctions2.ServiceConfig{MaxInstanceCount: 9},
+	})
+	if sc := got.ServiceConfig; got.Description != "d" || sc.MaxInstanceCount != 9 || sc.MinInstanceCount != 1 ||
+		sc.EnvironmentVariables["X"] != "1" || got.EventTrigger == nil || got.BuildConfig.EntryPoint != "h" {
+		t.Errorf("function = %+v, serviceConfig %+v", got, sc)
+	}
+
+	_, err := svc.Projects.Locations.Functions.Patch(runParent+"/functions/fn", &cloudfunctions2.Function{}).
+		UpdateMask("eventTrigger.eventType").Do()
+	wantAPIError(t, err, http.StatusBadRequest)
+
+	if got := getGen2(t, svc, "fn"); got.EventTrigger.EventType == "" {
+		t.Error("a rejected patch changed the function")
+	}
 }
