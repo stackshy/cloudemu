@@ -1816,7 +1816,7 @@ func (h *Handler) updateObject(w http.ResponseWriter, r *http.Request, bucket, k
 		Replace:            r.Method == http.MethodPut,
 	}
 
-	if err := withRetentionPatch(&upd, body.Retention, queryBool(r.URL.Query(), "overrideUnlockedRetention")); err != nil {
+	if err = withRetentionPatch(&upd, body.Retention, queryBool(r.URL.Query(), "overrideUnlockedRetention")); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
