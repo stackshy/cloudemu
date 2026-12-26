@@ -6,147 +6,89 @@
 package armdeployments
 
 import (
-	"encoding/json"
+	"context"
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 )
 
-// Parameter is one resolved deployment parameter. A secure parameter keeps its
-// type but never its value.
-type Parameter struct {
-	Type   string
-	Value  any
-	Secure bool
-}
-
-// Output is one evaluated template output.
-type Output struct {
-	Type  string
-	Value any
-}
-
-// Operation records what a deployment did to one resource.
-type Operation struct {
-	// ProvisioningOperation is what was done: Create (also when empty, as in
-	// records saved before the field existed) or Delete, for a resource a
-	// Complete-mode deployment removed.
-	ProvisioningOperation string
-	OperationID           string
-	ResourceID            string
-	ResourceType          string
-	ResourceName          string
-	State                 string
-	StatusCode            string
-	ErrorCode             string
-	ErrorMessage          string
-	Timestamp             time.Time
-	DurationMillis        int64
-	ServiceRequestID      string
-}
-
-// Dependency is one template resource and the template resources it waited on.
-type Dependency struct {
-	ID           string
-	ResourceType string
-	ResourceName string
-	DependsOn    []string
-}
-
-// ErrorDetail is one entry of a failed deployment's error details.
-type ErrorDetail struct {
-	Code    string
-	Message string
-	Target  string
-}
-
-// Deployment is one deployment record, at resource-group scope or, with an
-// empty ResourceGroup, at subscription scope.
-type Deployment struct {
-	Subscription  string
-	ResourceGroup string
-	Name          string
-	// Location is where a subscription-scope deployment stores its data; empty
-	// at resource-group scope.
-	Location string
-	Tags     map[string]string
-
-	// Template is the document exactly as submitted. Parameters are kept only
-	// as resolved values, with secure values left out.
-	Template json.RawMessage
-
-	ResolvedParameters map[string]Parameter
-	Mode               string
-	ProvisioningState  string
-	Timestamp          time.Time
-	DurationMillis     int64
-	CorrelationID      string
-	TemplateHash       string
-
-	Outputs         map[string]Output
-	OutputResources []string
-	Dependencies    []Dependency
-	Operations      []Operation
-
-	ErrorCode    string
-	ErrorMessage string
-	ErrorDetails []ErrorDetail
-}
+var (
+	_ driver.Deployments = (*Mock)(nil)
+	_ driver.History     = (*Mock)(nil)
+)
 
 // Mock is the deployment store, keyed case-insensitively by (subscription,
 // resource group, name), as ARM resolves them.
-//
-//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu    sync.Mutex
-	store *memstore.Store[Deployment]
+	store *memstore.Store[driver.Deployment]
 }
 
 // New returns an empty deployment store.
 func New() *Mock {
-	return &Mock{store: memstore.New[Deployment]()}
+	return &Mock{store: memstore.New[driver.Deployment]()}
 }
 
 func key(sub, rg, name string) string {
 	return strings.ToLower(sub) + "\x00" + strings.ToLower(rg) + "\x00" + strings.ToLower(name)
 }
 
-// Put creates or replaces a deployment, reporting whether it replaced one.
-func (m *Mock) Put(d *Deployment) (existed bool) {
+// CreateOrUpdateDeployment stores a deployment, reporting whether it replaced one.
+func (m *Mock) CreateOrUpdateDeployment(_ context.Context, d *driver.Deployment) (existed bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	k := key(d.Subscription, d.ResourceGroup, d.Name)
 	existed = m.store.Has(k)
-	m.store.Set(k, *d)
+	m.store.Set(k, d.Clone())
 
-	return existed
+	return existed, nil
 }
 
-// Get returns the deployment at (sub, rg, name).
-func (m *Mock) Get(sub, rg, name string) (Deployment, bool) {
-	return m.store.Get(key(sub, rg, name))
+// GetDeployment returns the deployment at (sub, rg, name).
+func (m *Mock) GetDeployment(_ context.Context, sub, rg, name string) (*driver.Deployment, error) {
+	d, ok := m.Recorded(sub, rg, name)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "Deployment '%s' could not be found.", name)
+	}
+
+	return d, nil
 }
 
-// Delete removes a deployment, reporting whether it existed.
-func (m *Mock) Delete(sub, rg, name string) bool {
-	return m.store.Delete(key(sub, rg, name))
+// Recorded returns the deployment at (sub, rg, name), if there is one.
+//
+//cloudemu:nointercept the template engine reads it inside a deployment; a fault must not change what the engine deletes
+func (m *Mock) Recorded(sub, rg, name string) (*driver.Deployment, bool) {
+	d, ok := m.store.Get(key(sub, rg, name))
+	if !ok {
+		return nil, false
+	}
+
+	d = d.Clone()
+
+	return &d, true
 }
 
-// List returns the deployments of one resource group, newest first.
-func (m *Mock) List(sub, rg string) []Deployment {
-	prefix := strings.ToLower(sub) + "\x00" + strings.ToLower(rg) + "\x00"
+// DeleteDeployment removes a deployment, reporting whether it existed.
+func (m *Mock) DeleteDeployment(_ context.Context, sub, rg, name string) (bool, error) {
+	return m.store.Delete(key(sub, rg, name)), nil
+}
 
-	var out []Deployment
+// ListDeployments returns the deployments of one scope, newest first.
+func (m *Mock) ListDeployments(_ context.Context, sub, rg string) ([]driver.Deployment, error) {
+	prefix := key(sub, rg, "")
+
+	var out []driver.Deployment
 
 	all := m.store.All()
 
 	for k := range all {
 		if strings.HasPrefix(k, prefix) {
-			out = append(out, all[k])
+			out = append(out, all[k].Clone())
 		}
 	}
 
@@ -158,14 +100,18 @@ func (m *Mock) List(sub, rg string) []Deployment {
 		return out[i].Name < out[j].Name
 	})
 
-	return out
+	return out, nil
 }
 
-// DeleteGroup removes every deployment of a resource group.
-func (m *Mock) DeleteGroup(sub, rg string) {
-	list := m.List(sub, rg)
+// PurgeResourceGroup removes every deployment of a resource group.
+func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+	prefix := key(sub, rg, "")
 
-	for i := range list {
-		m.Delete(list[i].Subscription, list[i].ResourceGroup, list[i].Name)
+	for k := range m.store.All() {
+		if strings.HasPrefix(k, prefix) {
+			m.store.Delete(k)
+		}
 	}
+
+	return nil
 }

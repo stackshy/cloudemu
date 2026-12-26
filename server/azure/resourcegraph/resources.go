@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/predefinedtags"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/predefinedtags/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -34,8 +34,9 @@ type ResourcesHandler struct {
 	// groupTags lists the tag sets of a subscription's resource groups for the
 	// tagNames listing. Nil counts resources only.
 	groupTags func(sub string) []map[string]string
-	// tags holds the subscription's predefined tag names and values.
-	tags *predefinedtags.Mock
+	// tags holds the subscription's predefined tag names and values. Nil serves
+	// no predefined tags.
+	tags driver.PredefinedTags
 }
 
 // NewResources returns a generic-resources handler backed by engine.
@@ -46,7 +47,7 @@ func NewResources(engine *resourcediscovery.Engine, subscriptionID string) *Reso
 		subscriptionID = engine.AccountID()
 	}
 
-	return &ResourcesHandler{engine: engine, subscriptionID: subscriptionID, tags: predefinedtags.New()}
+	return &ResourcesHandler{engine: engine, subscriptionID: subscriptionID}
 }
 
 // SetResourceGroupChecker installs a nil-safe resource-group existence check.
@@ -85,10 +86,11 @@ func (h *ResourcesHandler) Matches(r *http.Request) bool {
 	return h.claims(r)
 }
 
-// claims accepts a GET of the generic-resources listing at either scope.
-func (*ResourcesHandler) claims(r *http.Request) bool {
+// claims accepts a GET of the generic-resources listing at either scope, the
+// tag name listing and the predefined-tag writes.
+func (h *ResourcesHandler) claims(r *http.Request) bool {
 	if _, ok := parseTagWriteRoute(r.URL.Path); ok {
-		return r.Method == http.MethodPut || r.Method == http.MethodDelete
+		return h.tags != nil && (r.Method == http.MethodPut || r.Method == http.MethodDelete)
 	}
 
 	if r.Method != http.MethodGet {

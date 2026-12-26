@@ -220,11 +220,11 @@ type Provider struct {
 	ManagedGrafana     *managedgrafana.API     `snapshot:"managedgrafana"`
 	AppInsights        *insightscomponents.API `snapshot:"appinsights"`
 	Insights           *insights.API           `snapshot:"insights"`
-	ManagementLocks    *managementlocks.Mock   `snapshot:"managementlocks"`
-	ARMDeployments     *armdeployments.Mock    `snapshot:"armdeployments"`
+	ManagementLocks    *managementlocks.API    `snapshot:"managementlocks"`
+	ARMDeployments     *armdeployments.API     `snapshot:"armdeployments"`
 	ScopeTags          *tagsatscope.API        `snapshot:"scopetags"`
-	PredefinedTags     *predefinedtags.Mock    `snapshot:"predefinedtags"`
-	RPRegistration     *rpregistration.Mock    `snapshot:"rpregistration"`
+	PredefinedTags     *predefinedtags.API     `snapshot:"predefinedtags"`
+	RPRegistration     *rpregistration.API     `snapshot:"rpregistration"`
 	HandlerState       *handlerstate.Mock      `snapshot:"handlerstate"`
 	DevCenter          *devcenter.API          `snapshot:"devcenter"`
 	Purview            *purview.API            `snapshot:"purview"`
@@ -241,7 +241,7 @@ type Provider struct {
 	Logic              *logic.API              `snapshot:"logic"`
 	HealthcareApis     *healthcareapis.API     `snapshot:"healthcareapis"`
 	APIManagement      *apimanagement.API      `snapshot:"apimanagement"`
-	ResourceGroups     *resourcegroups.Mock    `snapshot:"resourcegroups"`
+	ResourceGroups     *resourcegroups.API     `snapshot:"resourcegroups"`
 	PropertyOverlay    *armoverlay.Mock        `snapshot:"propertyoverlay"`
 
 	ResourceDiscovery *resourcediscovery.Engine
@@ -318,11 +318,11 @@ func New(opts ...config.Option) *Provider {
 		ManagedGrafana:     managedgrafana.NewAPI(managedgrafana.New(o), chain, "managedgrafana"),
 		AppInsights:        insightscomponents.NewAPI(insightscomponents.New(o.Clock), chain, "insightscomponents"),
 		Insights:           insights.NewAPI(insights.New(o), chain, "insights"),
-		ManagementLocks:    managementlocks.New(),
-		ARMDeployments:     armdeployments.New(),
+		ManagementLocks:    managementlocks.NewAPI(managementlocks.New(), chain, "managementlocks"),
+		ARMDeployments:     armdeployments.NewAPI(armdeployments.New(), chain, "armdeployments"),
 		ScopeTags:          tagsatscope.NewAPI(tagsatscope.New(), chain, "tagsatscope"),
-		PredefinedTags:     predefinedtags.New(),
-		RPRegistration:     rpregistration.New(),
+		PredefinedTags:     predefinedtags.NewAPI(predefinedtags.New(), chain, "predefinedtags"),
+		RPRegistration:     rpregistration.NewAPI(rpregistration.New(), chain, "rpregistration"),
 		HandlerState:       handlerstate.New(),
 		DevCenter:          devcenter.NewAPI(devcenter.New(o), chain, "devcenter"),
 		Purview:            purview.NewAPI(purview.New(o), chain, "purview"),
@@ -339,7 +339,7 @@ func New(opts ...config.Option) *Provider {
 		Logic:              logic.NewAPI(logic.New(o), chain, "logic"),
 		HealthcareApis:     healthcareapis.NewAPI(healthcareapis.New(o), chain, "healthcareapis"),
 		APIManagement:      apimanagement.NewAPI(apimanagement.New(o), chain, "apimanagement"),
-		ResourceGroups:     resourcegroups.New(o),
+		ResourceGroups:     resourcegroups.NewAPI(resourcegroups.New(o), chain, "resourcegroups"),
 		PropertyOverlay:    armoverlay.New(o),
 		SubscriptionID:     o.AccountID,
 		Region:             o.Region,

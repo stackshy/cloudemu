@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
+	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 )
 
 // Complete mode, see
@@ -89,7 +89,7 @@ func (h *Handler) isLocked(id string) bool {
 // one still uses it) is retried after the others. A resource a lock protects
 // is kept and not attempted, as the deployment-modes page says complete mode
 // does not delete locked resources; what-if reports it as Ignore.
-func (h *Handler) deleteUndeclared(r *http.Request, rt *route, p *prepared, d *armdeployments.Deployment) {
+func (h *Handler) deleteUndeclared(r *http.Request, rt *route, p *prepared, d *driver.Deployment) {
 	tree := h.flatten(r, p, 0)
 
 	var pending []groupResource
@@ -103,7 +103,7 @@ func (h *Handler) deleteUndeclared(r *http.Request, rt *route, p *prepared, d *a
 	for len(pending) > 0 {
 		var retry []groupResource
 
-		var failures []armdeployments.Operation
+		var failures []driver.Operation
 
 		for _, g := range pending {
 			op := h.deleteResource(r, rt, g, apiVersionFor(g.Type, tree))
@@ -129,10 +129,10 @@ func (h *Handler) deleteUndeclared(r *http.Request, rt *route, p *prepared, d *a
 	}
 }
 
-func (*Handler) recordDeleteFailures(d *armdeployments.Deployment, failures []armdeployments.Operation) {
+func (*Handler) recordDeleteFailures(d *driver.Deployment, failures []driver.Operation) {
 	for i := range failures {
 		d.Operations = append(d.Operations, failures[i])
-		d.ErrorDetails = append(d.ErrorDetails, armdeployments.ErrorDetail{
+		d.ErrorDetails = append(d.ErrorDetails, driver.ErrorDetail{
 			Code: failures[i].ErrorCode, Message: failures[i].ErrorMessage, Target: failures[i].ResourceID,
 		})
 	}
@@ -140,10 +140,10 @@ func (*Handler) recordDeleteFailures(d *armdeployments.Deployment, failures []ar
 	d.ErrorCode, d.ErrorMessage = codeDeploymentFailed, failedMessage
 }
 
-func (h *Handler) deleteResource(r *http.Request, rt *route, g groupResource, apiVersion string) armdeployments.Operation {
+func (h *Handler) deleteResource(r *http.Request, rt *route, g groupResource, apiVersion string) driver.Operation {
 	started := h.now()
 
-	op := armdeployments.Operation{
+	op := driver.Operation{
 		ProvisioningOperation: provisioningDelete,
 		OperationID:           operationID(rt, "delete:"+g.ID),
 		ResourceID:            g.ID,
