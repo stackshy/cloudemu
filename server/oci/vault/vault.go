@@ -4,9 +4,9 @@ import (
 	"net"
 	"net/http"
 
-	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // Work request operations the vault mutations record.
@@ -97,7 +97,7 @@ func (h *Handler) createVault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.extras.CreateVault(&vaultprovider.VaultSpec{
+	info, err := h.extras.CreateVault(r.Context(), &secretsdriver.OCIVaultSpec{
 		CompartmentID: req.CompartmentID,
 		DisplayName:   deref(req.DisplayName),
 		VaultType:     req.VaultType,
@@ -121,17 +121,17 @@ func (h *Handler) listVaults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	infos, err := h.extras.ListVaults(compartmentID)
+	infos, err := h.extras.ListVaults(r.Context(), compartmentID)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
 	}
 
-	writeList(w, r, infos, func(info *vaultprovider.VaultInfo) vaultResponse { return h.toVaultResponse(r, info) })
+	writeList(w, r, infos, func(info *secretsdriver.OCIVaultInfo) vaultResponse { return h.toVaultResponse(r, info) })
 }
 
 func (h *Handler) getVault(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.extras.GetVault(id)
+	info, err := h.extras.GetVault(r.Context(), id)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -152,7 +152,7 @@ func (h *Handler) updateVault(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 
-	info, err := h.extras.UpdateVault(id, vaultprovider.Update{
+	info, err := h.extras.UpdateVault(r.Context(), id, secretsdriver.OCIVaultUpdate{
 		DisplayName:  req.DisplayName,
 		FreeformTags: req.FreeformTags,
 		IfMatch:      ifMatch(r),
@@ -167,13 +167,13 @@ func (h *Handler) scheduleVaultDeletion(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	info, err := h.extras.ScheduleVaultDeletion(id, at, ifMatch(r))
+	info, err := h.extras.ScheduleVaultDeletion(r.Context(), id, at, ifMatch(r))
 
 	h.writeVault(w, r, info, err, opScheduleVaultDeletion, workrequest.ActionUpdated)
 }
 
 func (h *Handler) cancelVaultDeletion(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.extras.CancelVaultDeletion(id, ifMatch(r))
+	info, err := h.extras.CancelVaultDeletion(r.Context(), id, ifMatch(r))
 
 	h.writeVault(w, r, info, err, opCancelVaultDeletion, workrequest.ActionUpdated)
 }
@@ -181,7 +181,7 @@ func (h *Handler) cancelVaultDeletion(w http.ResponseWriter, r *http.Request, id
 // writeVault records the work request for a vault mutation and writes the
 // vault it produced.
 func (h *Handler) writeVault(
-	w http.ResponseWriter, r *http.Request, info *vaultprovider.VaultInfo, err error, operation, actionType string,
+	w http.ResponseWriter, r *http.Request, info *secretsdriver.OCIVaultInfo, err error, operation, actionType string,
 ) {
 	if err != nil {
 		writeDriverError(w, r, err)
@@ -221,7 +221,7 @@ func (h *Handler) vaultEndpoint(r *http.Request, label, kind string) string {
 	return scheme + "://" + host
 }
 
-func (h *Handler) toVaultResponse(r *http.Request, info *vaultprovider.VaultInfo) vaultResponse {
+func (h *Handler) toVaultResponse(r *http.Request, info *secretsdriver.OCIVaultInfo) vaultResponse {
 	return vaultResponse{
 		ID:                 info.ID,
 		CompartmentID:      info.CompartmentID,

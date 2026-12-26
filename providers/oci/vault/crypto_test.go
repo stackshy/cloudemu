@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
@@ -15,22 +16,24 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 var (
-	aesShape  = KeyShape{Algorithm: AlgorithmAES, Length: 32}
-	rsaShape  = KeyShape{Algorithm: AlgorithmRSA, Length: 256}
-	p256Shape = KeyShape{Algorithm: AlgorithmECDSA, Length: 32, CurveID: CurveP256}
+	aesShape  = driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 32}
+	rsaShape  = driver.OCIKeyShape{Algorithm: AlgorithmRSA, Length: 256}
+	p256Shape = driver.OCIKeyShape{Algorithm: AlgorithmECDSA, Length: 32, CurveID: CurveP256}
 )
 
 // newKeyOf creates a key of the given shape in a vault of its own.
-func newKeyOf(t *testing.T, m *Mock, shape KeyShape) *KeyInfo {
+func newKeyOf(t *testing.T, m *Mock, shape driver.OCIKeyShape) *driver.OCIKeyInfo {
 	t.Helper()
 
-	v, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
+	ctx := t.Context()
+	v, err := m.CreateVault(ctx, &driver.OCIVaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
 	require.NoError(t, err)
 
-	k, err := m.CreateKey(&KeySpec{
+	k, err := m.CreateKey(ctx, &driver.OCIKeySpec{
 		CompartmentID: testCompartment, VaultID: v.ID, DisplayName: "k", Shape: shape,
 	})
 	require.NoError(t, err)
@@ -40,34 +43,36 @@ func newKeyOf(t *testing.T, m *Mock, shape KeyShape) *KeyInfo {
 
 // seal encrypts under the key's current version. An RSA request names what OCI
 // requires it to.
-func seal(t *testing.T, m *Mock, keyID, text string) *EncryptedData {
+func seal(t *testing.T, m *Mock, keyID, text string) *driver.OCIEncryptedData {
 	t.Helper()
 
-	k, err := m.GetKey(keyID)
+	ctx := t.Context()
+	k, err := m.GetKey(ctx, keyID)
 	require.NoError(t, err)
 
-	in := &EncryptInput{KeyID: keyID, Plaintext: []byte(text)}
+	in := &driver.OCIEncryptInput{KeyID: keyID, Plaintext: []byte(text)}
 	if k.Shape.Algorithm == AlgorithmRSA {
 		in.Algorithm, in.KeyVersionID = EncryptRSAOAEPSHA256, k.CurrentKeyVersion
 	}
 
-	out, err := m.Encrypt(in)
+	out, err := m.Encrypt(ctx, in)
 	require.NoError(t, err)
 
 	return out
 }
 
 func TestEncryptDecryptRoundTrip(t *testing.T) {
+	ctx := t.Context()
 	aad := map[string]string{"app": "billing", "env": "prod"}
 
 	tests := []struct {
 		name      string
-		shape     KeyShape
+		shape     driver.OCIKeyShape
 		algorithm string
 		want      string
 	}{
-		{"AES-128", KeyShape{Algorithm: AlgorithmAES, Length: 16}, "", EncryptAES256GCM},
-		{"AES-192", KeyShape{Algorithm: AlgorithmAES, Length: 24}, "", EncryptAES256GCM},
+		{"AES-128", driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 16}, "", EncryptAES256GCM},
+		{"AES-192", driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 24}, "", EncryptAES256GCM},
 		{"AES-256 named", aesShape, EncryptAES256GCM, EncryptAES256GCM},
 		{"RSA SHA-256", rsaShape, EncryptRSAOAEPSHA256, EncryptRSAOAEPSHA256},
 		{"RSA SHA-1", rsaShape, EncryptRSAOAEPSHA1, EncryptRSAOAEPSHA1},
@@ -78,7 +83,7 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 			m := newTestMock()
 			k := newKeyOf(t, m, tc.shape)
 
-			enc, err := m.Encrypt(&EncryptInput{
+			enc, err := m.Encrypt(ctx, &driver.OCIEncryptInput{
 				KeyID: k.ID, Algorithm: tc.algorithm, Plaintext: []byte("hello"), AssociatedData: aad,
 			})
 			require.NoError(t, err)
@@ -86,7 +91,7 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 			assert.Equal(t, k.CurrentKeyVersion, enc.KeyVersionID)
 			assert.NotContains(t, string(enc.Ciphertext), "hello")
 
-			dec, err := m.Decrypt(&DecryptInput{
+			dec, err := m.Decrypt(ctx, &driver.OCIDecryptInput{
 				KeyID: k.ID, Algorithm: tc.algorithm, Ciphertext: enc.Ciphertext, AssociatedData: aad,
 			})
 			require.NoError(t, err)
@@ -97,7 +102,7 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 			for name, other := range map[string]map[string]string{
 				"missing": nil, "changed": {"app": "billing", "env": "dev"},
 			} {
-				_, err = m.Decrypt(&DecryptInput{
+				_, err = m.Decrypt(ctx, &driver.OCIDecryptInput{
 					KeyID: k.ID, Algorithm: tc.algorithm, Ciphertext: enc.Ciphertext, AssociatedData: other,
 				})
 				assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), name)
@@ -119,16 +124,18 @@ func TestAssociatedDataEncoding(t *testing.T) {
 }
 
 func TestDecryptAfterRotation(t *testing.T) {
-	for _, shape := range []KeyShape{aesShape, rsaShape} {
+	ctx := t.Context()
+
+	for _, shape := range []driver.OCIKeyShape{aesShape, rsaShape} {
 		t.Run(shape.Algorithm, func(t *testing.T) {
 			m := newTestMock()
 			k := newKeyOf(t, m, shape)
 			old := seal(t, m, k.ID, "before")
 
-			rotated, err := m.CreateKeyVersion(k.ID)
+			rotated, err := m.CreateKeyVersion(ctx, k.ID)
 			require.NoError(t, err)
 
-			dec, err := m.Decrypt(&DecryptInput{
+			dec, err := m.Decrypt(ctx, &driver.OCIDecryptInput{
 				KeyID: k.ID, KeyVersionID: old.KeyVersionID, Algorithm: old.Algorithm, Ciphertext: old.Ciphertext,
 			})
 			require.NoError(t, err)
@@ -138,13 +145,13 @@ func TestDecryptAfterRotation(t *testing.T) {
 			assert.Equal(t, rotated.ID, seal(t, m, k.ID, "after").KeyVersionID)
 
 			// An earlier version can still be named to encrypt with.
-			pinned, err := m.Encrypt(&EncryptInput{
+			pinned, err := m.Encrypt(ctx, &driver.OCIEncryptInput{
 				KeyID: k.ID, KeyVersionID: k.CurrentKeyVersion, Algorithm: old.Algorithm, Plaintext: []byte("x"),
 			})
 			require.NoError(t, err)
 			assert.Equal(t, k.CurrentKeyVersion, pinned.KeyVersionID)
 
-			_, err = m.Decrypt(&DecryptInput{
+			_, err = m.Decrypt(ctx, &driver.OCIDecryptInput{
 				KeyID: k.ID, KeyVersionID: rotated.ID, Algorithm: old.Algorithm, Ciphertext: old.Ciphertext,
 			})
 			assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "a version other than the ciphertext's")
@@ -155,15 +162,16 @@ func TestDecryptAfterRotation(t *testing.T) {
 // OCI's encrypt and decrypt guides require --encryption-algorithm with an RSA
 // key, and --key-version-id once it has been rotated. An AES key needs neither.
 func TestRSANeedsItsAlgorithmAndVersion(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 	k, aesKey := newKeyOf(t, m, rsaShape), newKeyOf(t, m, aesShape)
 	sealed, aesSealed := seal(t, m, k.ID, "x"), seal(t, m, aesKey.ID, "x")
 
 	try := func(algorithm, versionID string) (encErr, decErr error) {
-		_, encErr = m.Encrypt(&EncryptInput{
+		_, encErr = m.Encrypt(ctx, &driver.OCIEncryptInput{
 			KeyID: k.ID, Algorithm: algorithm, KeyVersionID: versionID, Plaintext: []byte("x"),
 		})
-		_, decErr = m.Decrypt(&DecryptInput{
+		_, decErr = m.Decrypt(ctx, &driver.OCIDecryptInput{
 			KeyID: k.ID, Algorithm: algorithm, KeyVersionID: versionID, Ciphertext: sealed.Ciphertext,
 		})
 
@@ -187,7 +195,7 @@ func TestRSANeedsItsAlgorithmAndVersion(t *testing.T) {
 	require.NoError(t, decErr)
 
 	for _, id := range []string{k.ID, aesKey.ID} {
-		_, err := m.CreateKeyVersion(id)
+		_, err := m.CreateKeyVersion(ctx, id)
 		require.NoError(t, err)
 	}
 
@@ -201,11 +209,12 @@ func TestRSANeedsItsAlgorithmAndVersion(t *testing.T) {
 	require.NoError(t, encErr)
 	require.NoError(t, decErr)
 
-	_, err := m.Decrypt(&DecryptInput{KeyID: aesKey.ID, Ciphertext: aesSealed.Ciphertext})
+	_, err := m.Decrypt(ctx, &driver.OCIDecryptInput{KeyID: aesKey.ID, Ciphertext: aesSealed.Ciphertext})
 	require.NoError(t, err)
 }
 
 func TestDecryptRejectsBadCiphertext(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 	k := newKeyOf(t, m, aesShape)
 	rsaKey := newKeyOf(t, m, rsaShape)
@@ -236,7 +245,7 @@ func TestDecryptRejectsBadCiphertext(t *testing.T) {
 
 	for name, ct := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := m.Decrypt(&DecryptInput{KeyID: k.ID, Ciphertext: ct})
+			_, err := m.Decrypt(ctx, &driver.OCIDecryptInput{KeyID: k.ID, Ciphertext: ct})
 			assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "%v", err)
 		})
 	}
@@ -244,17 +253,18 @@ func TestDecryptRejectsBadCiphertext(t *testing.T) {
 	// The tag of an RSA ciphertext does not open the other hash, nor GCM.
 	sealed := seal(t, m, rsaKey.ID, "x").Ciphertext
 	for _, tag := range []byte{tagAES256GCM, tagRSAOAEPSHA1} {
-		_, err := m.Decrypt(&DecryptInput{
+		_, err := m.Decrypt(ctx, &driver.OCIDecryptInput{
 			KeyID: rsaKey.ID, Algorithm: EncryptRSAOAEPSHA256, Ciphertext: append([]byte{tag}, sealed[1:]...),
 		})
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 	}
 
-	_, err := m.Decrypt(&DecryptInput{KeyID: rsaKey.ID, Algorithm: EncryptRSAOAEPSHA1, Ciphertext: sealed})
+	_, err := m.Decrypt(ctx, &driver.OCIDecryptInput{KeyID: rsaKey.ID, Algorithm: EncryptRSAOAEPSHA1, Ciphertext: sealed})
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "an algorithm other than the ciphertext's")
 }
 
 func TestEncryptRejections(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 	aesKey := newKeyOf(t, m, aesShape)
 	rsaKey := newKeyOf(t, m, rsaShape)
@@ -262,75 +272,79 @@ func TestEncryptRejections(t *testing.T) {
 
 	tests := []struct {
 		name string
-		in   EncryptInput
+		in   driver.OCIEncryptInput
 		want cerrors.Code
 	}{
-		{"unknown key", EncryptInput{KeyID: "ocid1.key.nope"}, cerrors.NotFound},
-		{"another key's version", EncryptInput{KeyID: aesKey.ID, KeyVersionID: rsaKey.CurrentKeyVersion}, cerrors.NotFound},
-		{"ECDSA key", EncryptInput{KeyID: ecKey.ID}, cerrors.InvalidArgument},
-		{"RSA algorithm on AES", EncryptInput{KeyID: aesKey.ID, Algorithm: EncryptRSAOAEPSHA256}, cerrors.InvalidArgument},
-		{"AES algorithm on RSA", EncryptInput{KeyID: rsaKey.ID, Algorithm: EncryptAES256GCM}, cerrors.InvalidArgument},
-		{"unknown algorithm", EncryptInput{KeyID: aesKey.ID, Algorithm: "ROT13"}, cerrors.InvalidArgument},
-		{"too long for RSA", EncryptInput{KeyID: rsaKey.ID, Algorithm: EncryptRSAOAEPSHA256, Plaintext: make([]byte, 256)}, cerrors.InvalidArgument},
+		{"unknown key", driver.OCIEncryptInput{KeyID: "ocid1.key.nope"}, cerrors.NotFound},
+		{"another key's version", driver.OCIEncryptInput{KeyID: aesKey.ID, KeyVersionID: rsaKey.CurrentKeyVersion}, cerrors.NotFound},
+		{"ECDSA key", driver.OCIEncryptInput{KeyID: ecKey.ID}, cerrors.InvalidArgument},
+		{"RSA algorithm on AES", driver.OCIEncryptInput{KeyID: aesKey.ID, Algorithm: EncryptRSAOAEPSHA256}, cerrors.InvalidArgument},
+		{"AES algorithm on RSA", driver.OCIEncryptInput{KeyID: rsaKey.ID, Algorithm: EncryptAES256GCM}, cerrors.InvalidArgument},
+		{"unknown algorithm", driver.OCIEncryptInput{KeyID: aesKey.ID, Algorithm: "ROT13"}, cerrors.InvalidArgument},
+		{"too long for RSA", driver.OCIEncryptInput{
+			KeyID: rsaKey.ID, Algorithm: EncryptRSAOAEPSHA256, Plaintext: make([]byte, 256),
+		}, cerrors.InvalidArgument},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := m.Encrypt(&tc.in)
+			_, err := m.Encrypt(ctx, &tc.in)
 			assert.Equal(t, tc.want, cerrors.GetCode(err), "%v", err)
 		})
 	}
 }
 
 func TestGenerateDataKey(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 	k := newKeyOf(t, m, aesShape)
 	aad := map[string]string{"file": "1"}
 
 	for _, length := range []int{16, 24, 32} {
-		dk, err := m.GenerateDataKey(&DataKeyInput{
-			KeyID: k.ID, Shape: KeyShape{Algorithm: AlgorithmAES, Length: length}, AssociatedData: aad,
+		dk, err := m.GenerateDataKey(ctx, &driver.OCIDataKeyInput{
+			KeyID: k.ID, Shape: driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: length}, AssociatedData: aad,
 		})
 		require.NoError(t, err)
 		assert.Len(t, dk.Plaintext, length)
 
-		dec, err := m.Decrypt(&DecryptInput{KeyID: k.ID, Ciphertext: dk.Ciphertext, AssociatedData: aad})
+		dec, err := m.Decrypt(ctx, &driver.OCIDecryptInput{KeyID: k.ID, Ciphertext: dk.Ciphertext, AssociatedData: aad})
 		require.NoError(t, err)
 		assert.Equal(t, dk.Plaintext, dec.Plaintext)
 	}
 
-	for name, in := range map[string]DataKeyInput{
-		"bad length":   {KeyID: k.ID, Shape: KeyShape{Algorithm: AlgorithmAES, Length: 17}},
+	for name, in := range map[string]driver.OCIDataKeyInput{
+		"bad length":   {KeyID: k.ID, Shape: driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 17}},
 		"RSA data key": {KeyID: k.ID, Shape: rsaShape},
 		"RSA master":   {KeyID: newKeyOf(t, m, rsaShape).ID, Shape: aesShape},
 	} {
-		_, err := m.GenerateDataKey(&in)
+		_, err := m.GenerateDataKey(ctx, &in)
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), name)
 	}
 }
 
 func TestSignAndVerify(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 	message := []byte("pay 10")
 
-	keys := map[string][]*KeyInfo{
+	keys := map[string][]*driver.OCIKeyInfo{
 		AlgorithmRSA: {newKeyOf(t, m, rsaShape)},
 		AlgorithmECDSA: {
 			newKeyOf(t, m, p256Shape),
-			newKeyOf(t, m, KeyShape{Algorithm: AlgorithmECDSA, Length: 48, CurveID: CurveP384}),
-			newKeyOf(t, m, KeyShape{Algorithm: AlgorithmECDSA, Length: 66, CurveID: CurveP521}),
+			newKeyOf(t, m, driver.OCIKeyShape{Algorithm: AlgorithmECDSA, Length: 48, CurveID: CurveP384}),
+			newKeyOf(t, m, driver.OCIKeyShape{Algorithm: AlgorithmECDSA, Length: 66, CurveID: CurveP521}),
 		},
 	}
 
 	for name, alg := range signingAlgorithms {
 		for _, k := range keys[alg.keyAlgorithm] {
 			t.Run(name+"/"+k.Shape.CurveID, func(t *testing.T) {
-				signed, err := m.Sign(&SignInput{KeyID: k.ID, Algorithm: name, Message: message})
+				signed, err := m.Sign(ctx, &driver.OCISignInput{KeyID: k.ID, Algorithm: name, Message: message})
 				require.NoError(t, err)
 				assert.Equal(t, k.CurrentKeyVersion, signed.KeyVersionID)
 
 				check := func(message []byte, kind string) bool {
-					ok, err := m.Verify(&SignInput{
+					ok, err := m.Verify(ctx, &driver.OCISignInput{
 						KeyID: k.ID, KeyVersionID: signed.KeyVersionID, Algorithm: name, MessageType: kind, Message: message,
 					}, signed.Signature)
 					require.NoError(t, err)
@@ -350,6 +364,7 @@ func TestSignAndVerify(t *testing.T) {
 }
 
 func TestSignRejections(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 	rsaKey := newKeyOf(t, m, rsaShape)
 	digest := sha256.Sum256([]byte("m"))
@@ -357,7 +372,7 @@ func TestSignRejections(t *testing.T) {
 
 	const alg = "SHA_256_RSA_PKCS_PSS"
 
-	tests := map[string]SignInput{
+	tests := map[string]driver.OCISignInput{
 		"AES key":           {KeyID: newKeyOf(t, m, aesShape).ID, Algorithm: alg},
 		"ECDSA alg on RSA":  {KeyID: rsaKey.ID, Algorithm: "ECDSA_SHA_256"},
 		"unknown algorithm": {KeyID: rsaKey.ID, Algorithm: "MD5"},
@@ -368,83 +383,86 @@ func TestSignRejections(t *testing.T) {
 
 	for name, in := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := m.Sign(&in)
+			_, err := m.Sign(ctx, &in)
 			assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "%v", err)
 		})
 	}
 
-	in := &SignInput{KeyID: rsaKey.ID, Algorithm: alg, MessageType: MessageTypeDigest, Message: digest[:]}
-	_, err := m.Verify(in, nil)
+	in := &driver.OCISignInput{KeyID: rsaKey.ID, Algorithm: alg, MessageType: MessageTypeDigest, Message: digest[:]}
+	_, err := m.Verify(ctx, in, nil)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "verify needs a key version")
 
 	in.KeyVersionID = rsaKey.CurrentKeyVersion
-	ok, err := m.Verify(in, []byte("junk"))
+	ok, err := m.Verify(ctx, in, []byte("junk"))
 	require.NoError(t, err)
 	assert.False(t, ok)
 }
 
 func TestVerifyAfterRotationNeedsTheSigningVersion(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 	k := newKeyOf(t, m, p256Shape)
-	in := &SignInput{KeyID: k.ID, Algorithm: "ECDSA_SHA_256", Message: []byte("m")}
+	in := &driver.OCISignInput{KeyID: k.ID, Algorithm: "ECDSA_SHA_256", Message: []byte("m")}
 
-	signed, err := m.Sign(in)
+	signed, err := m.Sign(ctx, in)
 	require.NoError(t, err)
 
-	rotated, err := m.CreateKeyVersion(k.ID)
+	rotated, err := m.CreateKeyVersion(ctx, k.ID)
 	require.NoError(t, err)
 
 	for version, want := range map[string]bool{signed.KeyVersionID: true, rotated.ID: false} {
 		in.KeyVersionID = version
-		ok, err := m.Verify(in, signed.Signature)
+		ok, err := m.Verify(ctx, in, signed.Signature)
 		require.NoError(t, err)
 		assert.Equal(t, want, ok)
 	}
 }
 
 // cryptoCalls runs every crypto operation the key's algorithm has.
-func cryptoCalls(m *Mock, k *KeyInfo, sealed []byte) map[string]error {
+func cryptoCalls(m *Mock, k *driver.OCIKeyInfo, sealed []byte) map[string]error {
+	ctx := context.Background()
 	out := map[string]error{}
 
 	if k.Shape.Algorithm == AlgorithmAES {
-		_, out["encrypt"] = m.Encrypt(&EncryptInput{KeyID: k.ID, Plaintext: []byte("x")})
-		_, out["decrypt"] = m.Decrypt(&DecryptInput{KeyID: k.ID, Ciphertext: sealed})
-		_, out["generate"] = m.GenerateDataKey(&DataKeyInput{KeyID: k.ID, Shape: aesShape})
+		_, out["encrypt"] = m.Encrypt(ctx, &driver.OCIEncryptInput{KeyID: k.ID, Plaintext: []byte("x")})
+		_, out["decrypt"] = m.Decrypt(ctx, &driver.OCIDecryptInput{KeyID: k.ID, Ciphertext: sealed})
+		_, out["generate"] = m.GenerateDataKey(ctx, &driver.OCIDataKeyInput{KeyID: k.ID, Shape: aesShape})
 
 		return out
 	}
 
-	in := &SignInput{KeyID: k.ID, KeyVersionID: k.CurrentKeyVersion, Algorithm: "ECDSA_SHA_256"}
-	_, out["sign"] = m.Sign(in)
-	_, out["verify"] = m.Verify(in, sealed)
+	in := &driver.OCISignInput{KeyID: k.ID, KeyVersionID: k.CurrentKeyVersion, Algorithm: "ECDSA_SHA_256"}
+	_, out["sign"] = m.Sign(ctx, in)
+	_, out["verify"] = m.Verify(ctx, in, sealed)
 
 	return out
 }
 
 func TestCryptoNeedsAUsableKey(t *testing.T) {
-	blocks := map[string]func(*testing.T, *Mock, *KeyInfo){
-		"disabled": func(t *testing.T, m *Mock, k *KeyInfo) {
-			_, err := m.DisableKey(k.ID, "")
+	ctx := t.Context()
+	blocks := map[string]func(*testing.T, *Mock, *driver.OCIKeyInfo){
+		"disabled": func(t *testing.T, m *Mock, k *driver.OCIKeyInfo) {
+			_, err := m.DisableKey(ctx, k.ID, "")
 			require.NoError(t, err)
 		},
-		"key pending deletion": func(t *testing.T, m *Mock, k *KeyInfo) {
-			_, err := m.ScheduleKeyDeletion(k.ID, "", "")
+		"key pending deletion": func(t *testing.T, m *Mock, k *driver.OCIKeyInfo) {
+			_, err := m.ScheduleKeyDeletion(ctx, k.ID, "", "")
 			require.NoError(t, err)
 		},
-		"vault pending deletion": func(t *testing.T, m *Mock, k *KeyInfo) {
-			_, err := m.ScheduleVaultDeletion(k.VaultID, "", "")
+		"vault pending deletion": func(t *testing.T, m *Mock, k *driver.OCIKeyInfo) {
+			_, err := m.ScheduleVaultDeletion(ctx, k.VaultID, "", "")
 			require.NoError(t, err)
 		},
-		"key restored in a pending vault": func(t *testing.T, m *Mock, k *KeyInfo) {
-			_, err := m.ScheduleVaultDeletion(k.VaultID, "", "")
+		"key restored in a pending vault": func(t *testing.T, m *Mock, k *driver.OCIKeyInfo) {
+			_, err := m.ScheduleVaultDeletion(ctx, k.VaultID, "", "")
 			require.NoError(t, err)
-			_, err = m.CancelKeyDeletion(k.ID, "")
+			_, err = m.CancelKeyDeletion(ctx, k.ID, "")
 			require.NoError(t, err)
 		},
 	}
 
 	for name, block := range blocks {
-		for _, shape := range []KeyShape{aesShape, p256Shape} {
+		for _, shape := range []driver.OCIKeyShape{aesShape, p256Shape} {
 			t.Run(name+"/"+shape.Algorithm, func(t *testing.T) {
 				m := newTestMock()
 				k := newKeyOf(t, m, shape)
@@ -469,48 +487,51 @@ func TestCryptoNeedsAUsableKey(t *testing.T) {
 }
 
 func TestCryptoRefusesAVersionPendingDeletion(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 	k := newKeyOf(t, m, aesShape)
 	old := seal(t, m, k.ID, "x").Ciphertext
 
-	_, err := m.CreateKeyVersion(k.ID)
+	_, err := m.CreateKeyVersion(ctx, k.ID)
 	require.NoError(t, err)
-	_, err = m.ScheduleKeyVersionDeletion(k.ID, k.CurrentKeyVersion, "", "")
+	_, err = m.ScheduleKeyVersionDeletion(ctx, k.ID, k.CurrentKeyVersion, "", "")
 	require.NoError(t, err)
 
-	_, err = m.Decrypt(&DecryptInput{KeyID: k.ID, Ciphertext: old})
+	_, err = m.Decrypt(ctx, &driver.OCIDecryptInput{KeyID: k.ID, Ciphertext: old})
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-	_, err = m.CancelKeyVersionDeletion(k.ID, k.CurrentKeyVersion, "")
+	_, err = m.CancelKeyVersionDeletion(ctx, k.ID, k.CurrentKeyVersion, "")
 	require.NoError(t, err)
 
-	_, err = m.Decrypt(&DecryptInput{KeyID: k.ID, Ciphertext: old})
+	_, err = m.Decrypt(ctx, &driver.OCIDecryptInput{KeyID: k.ID, Ciphertext: old})
 	require.NoError(t, err)
 }
 
 func TestCreateKeyChecksTheCurveAgainstTheLength(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
-	v, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
+	v, err := m.CreateVault(ctx, &driver.OCIVaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
 	require.NoError(t, err)
 
 	for _, curve := range []string{CurveP384, "secp256k1"} {
-		_, err = m.CreateKey(&KeySpec{
-			VaultID: v.ID, DisplayName: "k", Shape: KeyShape{Algorithm: AlgorithmECDSA, Length: 32, CurveID: curve},
+		_, err = m.CreateKey(ctx, &driver.OCIKeySpec{
+			VaultID: v.ID, DisplayName: "k", Shape: driver.OCIKeyShape{Algorithm: AlgorithmECDSA, Length: 32, CurveID: curve},
 		})
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), curve)
 	}
 }
 
 func TestSnapshotKeepsKeyMaterial(t *testing.T) {
+	ctx := t.Context()
 	src := newTestMock()
 	aesKey, ecKey, rsaKey := newKeyOf(t, src, aesShape), newKeyOf(t, src, p256Shape), newKeyOf(t, src, rsaShape)
 	old, wrapped := seal(t, src, aesKey.ID, "before"), seal(t, src, rsaKey.ID, "wrapped")
 
-	_, err := src.CreateKeyVersion(aesKey.ID)
+	_, err := src.CreateKeyVersion(ctx, aesKey.ID)
 	require.NoError(t, err)
 
-	in := &SignInput{KeyID: ecKey.ID, Algorithm: "ECDSA_SHA_256", Message: []byte("m")}
-	signed, err := src.Sign(in)
+	in := &driver.OCISignInput{KeyID: ecKey.ID, Algorithm: "ECDSA_SHA_256", Message: []byte("m")}
+	signed, err := src.Sign(ctx, in)
 	require.NoError(t, err)
 
 	data, err := snapshottest.Take(t.Context(), src, snapshot.Options{})
@@ -519,13 +540,13 @@ func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(t.Context(), data))
 
-	for keyID, enc := range map[string]*EncryptedData{aesKey.ID: old, rsaKey.ID: wrapped} {
-		_, err = dst.Decrypt(&DecryptInput{KeyID: keyID, Algorithm: enc.Algorithm, Ciphertext: enc.Ciphertext})
+	for keyID, enc := range map[string]*driver.OCIEncryptedData{aesKey.ID: old, rsaKey.ID: wrapped} {
+		_, err = dst.Decrypt(ctx, &driver.OCIDecryptInput{KeyID: keyID, Algorithm: enc.Algorithm, Ciphertext: enc.Ciphertext})
 		require.NoError(t, err)
 	}
 
 	in.KeyVersionID = signed.KeyVersionID
-	ok, err := dst.Verify(in, signed.Signature)
+	ok, err := dst.Verify(ctx, in, signed.Signature)
 	require.NoError(t, err)
 	assert.True(t, ok)
 }
@@ -534,6 +555,7 @@ func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 // is disabled and enabled, and is snapshotted. Every ciphertext must open once
 // the key is usable again.
 func TestConcurrentCryptoAndRotation(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 	k := newKeyOf(t, m, aesShape)
 
@@ -552,12 +574,12 @@ func TestConcurrentCryptoAndRotation(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			for range rounds {
-				enc, err := m.Encrypt(&EncryptInput{KeyID: k.ID, Plaintext: []byte("x")})
+				enc, err := m.Encrypt(ctx, &driver.OCIEncryptInput{KeyID: k.ID, Plaintext: []byte("x")})
 				if !assert.True(t, allowed(err), "%v", err) || err != nil {
 					continue
 				}
 
-				_, err = m.Decrypt(&DecryptInput{KeyID: k.ID, Ciphertext: enc.Ciphertext})
+				_, err = m.Decrypt(ctx, &driver.OCIDecryptInput{KeyID: k.ID, Ciphertext: enc.Ciphertext})
 				assert.True(t, allowed(err), "%v", err)
 
 				mu.Lock()
@@ -569,7 +591,7 @@ func TestConcurrentCryptoAndRotation(t *testing.T) {
 
 	wg.Go(func() {
 		for range rounds {
-			_, err := m.CreateKeyVersion(k.ID)
+			_, err := m.CreateKeyVersion(ctx, k.ID)
 			assert.True(t, allowed(err), "%v", err)
 			_, err = snapshottest.Take(t.Context(), m, snapshot.Options{})
 			assert.NoError(t, err)
@@ -578,9 +600,9 @@ func TestConcurrentCryptoAndRotation(t *testing.T) {
 
 	wg.Go(func() {
 		for range rounds {
-			_, err := m.DisableKey(k.ID, "")
+			_, err := m.DisableKey(ctx, k.ID, "")
 			assert.NoError(t, err)
-			_, err = m.EnableKey(k.ID, "")
+			_, err = m.EnableKey(ctx, k.ID, "")
 			assert.NoError(t, err)
 		}
 	})
@@ -588,7 +610,7 @@ func TestConcurrentCryptoAndRotation(t *testing.T) {
 	wg.Wait()
 
 	for _, ct := range sealed {
-		_, err := m.Decrypt(&DecryptInput{KeyID: k.ID, Ciphertext: ct})
+		_, err := m.Decrypt(ctx, &driver.OCIDecryptInput{KeyID: k.ID, Ciphertext: ct})
 		require.NoError(t, err)
 	}
 }
@@ -596,10 +618,11 @@ func TestConcurrentCryptoAndRotation(t *testing.T) {
 // TestInfoNeverCarriesMaterial checks what the mock reports about keys and
 // versions against the material it holds.
 func TestInfoNeverCarriesMaterial(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 	k := newKeyOf(t, m, aesShape)
 
-	versions, err := m.ListKeyVersions(k.ID)
+	versions, err := m.ListKeyVersions(ctx, k.ID)
 	require.NoError(t, err)
 
 	info, err := json.Marshal([]any{k, versions})

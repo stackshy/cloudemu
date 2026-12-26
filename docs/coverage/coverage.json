@@ -20758,6 +20758,165 @@
             "doc": "UpdateVaultAccessPolicies atomically adds, replaces or removes access"
           }
         ]
+      },
+      {
+        "name": "OCICrypto",
+        "doc": "OCICrypto is an optional capability: the crypto endpoint of an OCI vault.",
+        "operations": [
+          {
+            "name": "Decrypt"
+          },
+          {
+            "name": "Encrypt"
+          },
+          {
+            "name": "GenerateDataKey"
+          },
+          {
+            "name": "Sign"
+          },
+          {
+            "name": "Verify",
+            "doc": "Verify reports whether signature is valid; a mismatch is not an error."
+          }
+        ]
+      },
+      {
+        "name": "OCIKeys",
+        "doc": "OCIKeys is an optional capability: the master encryption keys of an OCI",
+        "operations": [
+          {
+            "name": "CancelKeyDeletion"
+          },
+          {
+            "name": "CancelKeyVersionDeletion"
+          },
+          {
+            "name": "ChangeKeyCompartment"
+          },
+          {
+            "name": "CreateKey"
+          },
+          {
+            "name": "CreateKeyVersion",
+            "doc": "CreateKeyVersion rotates a key: the new version becomes its current one."
+          },
+          {
+            "name": "DisableKey"
+          },
+          {
+            "name": "EnableKey"
+          },
+          {
+            "name": "GetKey"
+          },
+          {
+            "name": "GetKeyVersion"
+          },
+          {
+            "name": "KeyVaultID",
+            "doc": "KeyVaultID returns the vault that holds a key. The wire layer uses it to"
+          },
+          {
+            "name": "ListKeyVersions"
+          },
+          {
+            "name": "ListKeys"
+          },
+          {
+            "name": "ScheduleKeyDeletion",
+            "doc": "ScheduleKeyDeletion schedules a key for deletion at the RFC 3339 time"
+          },
+          {
+            "name": "ScheduleKeyVersionDeletion"
+          },
+          {
+            "name": "UpdateKey"
+          }
+        ]
+      },
+      {
+        "name": "OCISecrets",
+        "doc": "OCISecrets is an optional capability: secrets as OCI Vault models them. The",
+        "operations": [
+          {
+            "name": "CancelOCISecretDeletion"
+          },
+          {
+            "name": "CancelSecretVersionDeletion"
+          },
+          {
+            "name": "ChangeSecretCompartment"
+          },
+          {
+            "name": "CreateOCISecret"
+          },
+          {
+            "name": "GetOCISecret"
+          },
+          {
+            "name": "GetOCISecretVersion"
+          },
+          {
+            "name": "GetSecretBundle",
+            "doc": "The secret-retrieval data plane, which reads secret values."
+          },
+          {
+            "name": "GetSecretBundleByName"
+          },
+          {
+            "name": "ListOCISecretVersions"
+          },
+          {
+            "name": "ListOCISecrets",
+            "doc": "ListOCISecrets lists the secrets of a compartment. An empty vaultID or"
+          },
+          {
+            "name": "ListSecretBundleVersions"
+          },
+          {
+            "name": "ScheduleOCISecretDeletion",
+            "doc": "ScheduleOCISecretDeletion schedules a secret for deletion at the RFC"
+          },
+          {
+            "name": "ScheduleSecretVersionDeletion"
+          },
+          {
+            "name": "UpdateOCISecret"
+          }
+        ]
+      },
+      {
+        "name": "OCIVaults",
+        "doc": "OCIVaults is an optional capability: the vaults of OCI Vault, which the",
+        "operations": [
+          {
+            "name": "CancelVaultDeletion"
+          },
+          {
+            "name": "ChangeVaultCompartment"
+          },
+          {
+            "name": "CreateVault"
+          },
+          {
+            "name": "GetVault"
+          },
+          {
+            "name": "ListVaults"
+          },
+          {
+            "name": "ScheduleVaultDeletion",
+            "doc": "ScheduleVaultDeletion schedules the vault and its keys for deletion at"
+          },
+          {
+            "name": "UpdateVault"
+          },
+          {
+            "name": "VaultIDByLabel",
+            "doc": "VaultIDByLabel returns the vault whose OCIVaultInfo.EndpointLabel is"
+          }
+        ]
       }
     ],
     "providers": {

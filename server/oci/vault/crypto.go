@@ -7,8 +7,8 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // serveCrypto routes the KMS crypto endpoint. A request names its key in the
@@ -54,7 +54,7 @@ func (h *Handler) encrypt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := h.extras.Encrypt(&vaultprovider.EncryptInput{
+	out, err := h.extras.Encrypt(r.Context(), &secretsdriver.OCIEncryptInput{
 		KeyID:          req.KeyID,
 		KeyVersionID:   req.KeyVersionID,
 		Algorithm:      req.EncryptionAlgorithm,
@@ -86,7 +86,7 @@ func (h *Handler) decrypt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := h.extras.Decrypt(&vaultprovider.DecryptInput{
+	out, err := h.extras.Decrypt(r.Context(), &secretsdriver.OCIDecryptInput{
 		KeyID:          req.KeyID,
 		KeyVersionID:   req.KeyVersionID,
 		Algorithm:      req.EncryptionAlgorithm,
@@ -124,7 +124,7 @@ func (h *Handler) generateDataKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := h.extras.GenerateDataKey(&vaultprovider.DataKeyInput{
+	out, err := h.extras.GenerateDataKey(r.Context(), &secretsdriver.OCIDataKeyInput{
 		KeyID:          req.KeyID,
 		Shape:          toProviderShape(*req.KeyShape),
 		AssociatedData: req.AssociatedData,
@@ -156,7 +156,7 @@ func (h *Handler) sign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := h.extras.Sign(in)
+	out, err := h.extras.Sign(r.Context(), in)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -189,7 +189,7 @@ func (h *Handler) verify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	valid, err := h.extras.Verify(in, signature)
+	valid, err := h.extras.Verify(r.Context(), in, signature)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -199,7 +199,7 @@ func (h *Handler) verify(w http.ResponseWriter, r *http.Request) {
 }
 
 // toSignInput checks the fields sign and verify share.
-func (h *Handler) toSignInput(w http.ResponseWriter, r *http.Request, req *signRequest) (*vaultprovider.SignInput, bool) {
+func (h *Handler) toSignInput(w http.ResponseWriter, r *http.Request, req *signRequest) (*secretsdriver.OCISignInput, bool) {
 	if !h.requireKey(w, r, req.KeyID) ||
 		!requireField(w, r, "signingAlgorithm", req.SigningAlgorithm) {
 		return nil, false
@@ -210,7 +210,7 @@ func (h *Handler) toSignInput(w http.ResponseWriter, r *http.Request, req *signR
 		return nil, false
 	}
 
-	return &vaultprovider.SignInput{
+	return &secretsdriver.OCISignInput{
 		KeyID:        req.KeyID,
 		KeyVersionID: req.KeyVersionID,
 		Algorithm:    req.SigningAlgorithm,
@@ -231,12 +231,12 @@ func (h *Handler) requireKey(w http.ResponseWriter, r *http.Request, keyID strin
 		return true
 	}
 
-	key, err := h.extras.GetKey(keyID)
-	if err != nil {
+	keyVault, found := h.extras.KeyVaultID(r.Context(), keyID)
+	if !found {
 		return true
 	}
 
-	if vaultID, found := h.extras.VaultIDByLabel(label); !found || vaultID != key.VaultID {
+	if vaultID, found := h.extras.VaultIDByLabel(r.Context(), label); !found || vaultID != keyVault {
 		writeDriverError(w, r, cerrors.Newf(cerrors.NotFound, "key %s not found in the vault this endpoint serves", keyID))
 		return false
 	}

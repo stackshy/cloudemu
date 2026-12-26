@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // Curves an ECDSA key can name.
@@ -47,7 +48,7 @@ var curveOfLength = map[int]string{
 // newMaterial generates the key a version of the given shape holds: raw bytes
 // for AES, PKCS#8 DER for RSA and ECDSA. RSA generation is slow, so callers do
 // not hold mu.
-func newMaterial(shape KeyShape) ([]byte, error) {
+func newMaterial(shape driver.OCIKeyShape) ([]byte, error) {
 	var (
 		priv crypto.PrivateKey
 		err  error
@@ -124,7 +125,7 @@ func randomBytes(n int) []byte {
 type cryptoKey struct {
 	keyID     string
 	versionID string
-	shape     KeyShape
+	shape     driver.OCIKeyShape
 	material  []byte
 	rotated   bool // the key has more than one version
 }
