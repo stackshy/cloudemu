@@ -3,8 +3,10 @@ package secretmanager_test
 import (
 	"context"
 	"hash/crc32"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -266,4 +268,21 @@ func TestSDKLocationsFilter(t *testing.T) {
 
 	_, err = list("((")
 	assert.Equal(t, codes.InvalidArgument, status.Code(err), "%v", err)
+}
+
+// TestLocationsFilterNoMatchBody: a filter that matches nothing leaves the
+// locations out of the body instead of sending null, which the SDK hides (GCP-225).
+func TestLocationsFilterNoMatchBody(t *testing.T) {
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP())))
+	t.Cleanup(ts.Close)
+
+	resp, err := http.Get(ts.URL + "/secretmanager.googleapis.com/v1/" + parent + "/locations?filter=locationId%3Dmoon-1")
+	require.NoError(t, err)
+
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "{}", strings.TrimSpace(string(body)))
 }
