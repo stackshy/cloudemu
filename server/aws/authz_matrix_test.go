@@ -314,7 +314,7 @@ func TestAuthzMatrixProtocolMixing(t *testing.T) {
 			body: `{"Namespace":"Mixed","MetricData":[{"MetricName":"M","Value":1}]}`, service: "monitoring",
 			header: map[string]string{"X-Amz-Target": "GraniteServiceVersion20100801.PutMetricData"},
 		})
-		wantDenied(t, status, body, accessDeny)
+		wantDeniedRPC(t, status, body, "cloudwatch:PutMetricData")
 	})
 
 	if names, _ := cloud.CloudWatch.ListMetrics(context.Background(), "Mixed"); len(names) != 0 {
@@ -389,7 +389,7 @@ func TestAuthzMatrixJSONRPCPrefixes(t *testing.T) {
 		{"elasticmapreduce", "ElasticMapReduce.ListClusters"},
 	} {
 		t.Run(tc.service, func(t *testing.T) {
-			if status, typ := signedJSONRPC(t, ts, boot, tc.service, tc.target); status == http.StatusForbidden {
+			if _, typ := signedJSONRPC(t, ts, boot, tc.service, tc.target); typ == accessDeny {
 				t.Fatalf("%s denied: %s", tc.target, typ)
 			}
 		})
@@ -424,10 +424,10 @@ func TestAuthzMatrixREST(t *testing.T) {
 		rq    sreq
 		shape string
 	}{
-		{"lambda CreateFunction", sreq{path: lambdaPath, ctype: "application/json", body: lambdaCreate, service: "lambda"}, lambdaDeny},
-		{"apigateway CreateRestApi", sreq{path: "/restapis", ctype: "application/json", body: `{"name":"a"}`, service: "apigateway"}, accessDeny},
+		{"lambda CreateFunction", sreq{path: lambdaPath, ctype: "application/json", body: lambdaCreate, service: "lambda"}, restDeny},
+		{"apigateway CreateRestApi", sreq{path: "/restapis", ctype: "application/json", body: `{"name":"a"}`, service: "apigateway"}, restDeny},
 		{"eks CreateCluster", sreq{path: "/clusters", ctype: "application/json", service: "eks",
-			body: `{"name":"c1","roleArn":"arn:aws:iam::123456789012:role/r","resourcesVpcConfig":{}}`}, accessDeny},
+			body: `{"name":"c1","roleArn":"arn:aws:iam::123456789012:role/r","resourcesVpcConfig":{}}`}, restDeny},
 	} {
 		t.Run(tc.name+" by a dynamodb-only user", func(t *testing.T) {
 			status, body := doSigned(t, ts, dyn, tc.rq)
@@ -449,7 +449,7 @@ func TestAuthzMatrixREST(t *testing.T) {
 		u := userWithPolicy(t, cloud, "denyone", allowAllDenyRestAPI)
 		status, body := doSigned(t, ts, u, sreq{path: "/restapis", ctype: "application/json",
 			body: `{"name":"denyone"}`, service: "apigateway"})
-		wantDenied(t, status, body, accessDeny)
+		wantDenied(t, status, body, restDeny)
 	})
 
 	t.Run("allow-all with one deny on s3 denies only that operation", func(t *testing.T) {
