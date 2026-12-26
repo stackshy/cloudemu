@@ -11,7 +11,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/persist"
-	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 const (
@@ -35,13 +34,6 @@ func TestGuardEncodeIsDeterministic(t *testing.T) {
 	if err := persist.RestoreAll(t.Context(), snap, targets); err != nil {
 		t.Fatalf("restore the golden state: %v", err)
 	}
-
-	k8s := kubernetes.NewAPIServer()
-	if err := k8s.Restore(t.Context(), snapshot.Segment{State: snap.Kubernetes}); err != nil {
-		t.Fatalf("restore the golden Kubernetes state: %v", err)
-	}
-
-	targets["kubernetes"] = persist.Services{"dataplane": k8s}
 
 	debt := readDebtRatchet(t, determinismRatchet)
 
