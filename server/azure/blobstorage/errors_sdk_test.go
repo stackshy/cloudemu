@@ -15,7 +15,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -25,24 +24,21 @@ var errInjectedShape = errors.New("wrong answer to an injected error")
 // as the status and code of
 // https://learn.microsoft.com/en-us/rest/api/storageservices/common-rest-api-error-codes.
 func TestErrorsInjected(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `status 500 InternalError`}
-
 	for _, tt := range []struct {
 		code   cerrors.Code
 		status int
 		want   string
-		gap    *servetest.Gap
 	}{
-		{cerrors.Throttled, http.StatusServiceUnavailable, "ServerBusy", gap},
-		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServerBusy", gap},
-		{cerrors.Unauthenticated, http.StatusForbidden, "AuthenticationFailed", gap},
-		{cerrors.PermissionDenied, http.StatusForbidden, "AuthorizationFailure", gap},
-		{cerrors.InvalidArgument, http.StatusBadRequest, "InvalidInput", nil},
+		{cerrors.Throttled, http.StatusServiceUnavailable, "ServerBusy"},
+		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServerBusy"},
+		{cerrors.Unauthenticated, http.StatusForbidden, "AuthenticationFailed"},
+		{cerrors.PermissionDenied, http.StatusForbidden, "AuthorizationFailure"},
+		{cerrors.InvalidArgument, http.StatusBadRequest, "InvalidInput"},
 	} {
 		t.Run(tt.code.String(), func(t *testing.T) {
-			servetest.Expect(t, tt.gap, tt.code.String(), func() error {
-				return injectedDownload(t, tt.code, tt.status, tt.want)
-			})
+			if err := injectedDownload(t, tt.code, tt.status, tt.want); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }
