@@ -27,7 +27,7 @@
 //
 // Location-scoped operations: Secure Source Manager's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
+// poller owns. The route returns false for operation paths when a shared registry
 // is wired, letting that poller win; a standalone package server (no registry)
 // serves its own polls.
 //
@@ -236,11 +236,6 @@ func parseBranchRuleRoute(project, location string, rest []string) (route, bool)
 // serves.
 func knownResource(seg string) bool {
 	return seg == instancesColl || seg == repositoriesColl || seg == operationsSeg
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts /v1/projects/{p}/locations/{l}/{instances|repositories|

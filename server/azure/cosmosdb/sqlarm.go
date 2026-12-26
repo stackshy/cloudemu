@@ -87,11 +87,6 @@ func NewARM(h *Handler) *ARMHandler {
 	return &ARMHandler{h: h, spec: sqlAPISpec()}
 }
 
-// Matches reports whether the handler serves r.
-func (a *ARMHandler) Matches(r *http.Request) bool {
-	return a.claims(r)
-}
-
 // claims accepts only the sqlDatabases sub-tree of a database account
 // (.../databaseAccounts/{acct}/sqlDatabases/...). It never claims the
 // account-level path (create/get/delete/listKeys), which the cosmosaccount
@@ -179,7 +174,7 @@ func armTail(urlPath, account string) []string {
 }
 
 // parseDBSubtree classifies the segments under an API's databases tree. seg[0]
-// is always the databases segment (guaranteed by Matches). dbSeg/childSeg name
+// is always the databases segment (guaranteed by the route). dbSeg/childSeg name
 // the API's databases and child collection segments ("sqlDatabases"/"containers"
 // or "mongodbDatabases"/"collections").
 func parseDBSubtree(seg []string, dbSeg, childSeg string) (sqlTarget, bool) {

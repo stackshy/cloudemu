@@ -49,11 +49,6 @@ func NewCognitiveServices(svc csdriver.CognitiveServices) *CognitiveServicesHand
 	return &CognitiveServicesHandler{svc: svc}
 }
 
-// Matches reports whether the handler serves r.
-func (h *CognitiveServicesHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for ARM Microsoft.CognitiveServices/accounts paths.
 func (*CognitiveServicesHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)

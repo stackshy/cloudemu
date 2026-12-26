@@ -6,7 +6,7 @@
 //
 // CloudFormation shares the AWS query wire shape (POST + form-encoded body, XML
 // response) with EC2, RDS, IAM, SNS, and ElastiCache. To keep dispatch
-// unambiguous, Matches parses the form once and claims only requests whose
+// unambiguous, the route parses the form once and claims only requests whose
 // Action is one of the known CloudFormation operations. The EC2 handler is the
 // catch-all for other query-protocol actions, so this handler MUST register
 // before EC2.
@@ -58,10 +58,6 @@ import (
 // Namespace is the XML namespace for CloudFormation query responses.
 const Namespace = "http://cloudformation.amazonaws.com/doc/2010-05-15/"
 
-const (
-	maxFormBodyBytes = 8 << 20 // templates can be large
-)
-
 // cfnActions is the set of Action values this handler recognizes.
 var cfnActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
 	"CreateStack":            {},
@@ -104,22 +100,6 @@ func New(api cfn.API) *Handler {
 	return &Handler{api: api}
 }
 
-// Matches reports whether the request is an AWS CloudFormation query-protocol
-// call (POST + form-encoded body whose Action is one of the known operations).
-// Parsing the form here caches it on the request for ServeHTTP.
-func (*Handler) Matches(r *http.Request) bool {
-	if !awsquery.IsFormPost(r) {
-		return false
-	}
-
-	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	return claimsQuery(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "cloudformation"
 
@@ -141,7 +121,7 @@ func claimsQuery(r *http.Request) bool {
 	return ok
 }
 
-// ServeHTTP dispatches on Action. The form was parsed by Matches.
+// ServeHTTP dispatches on Action. The query normalizer has parsed the form.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Form.Get("Action") {
 	case "CreateStack":

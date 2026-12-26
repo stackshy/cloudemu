@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/aws/elasticache"
 )
 
@@ -43,7 +44,7 @@ func TestMatchesDescribeEvents(t *testing.T) {
 					tc.service+"/aws4_request, Signature=x")
 			}
 
-			if got := h.Matches(r); got != tc.want {
+			if got := servetest.Claims(h, r); got != tc.want {
 				t.Fatalf("Matches(DescribeEvents, scope=%q, version=%q) = %v, want %v",
 					tc.service, tc.version, got, tc.want)
 			}

@@ -102,17 +102,12 @@ func New(b storagedriver.Bucket) *Handler {
 	return &Handler{bucket: b}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for requests that look like Azure Blob calls. The
 // shape: path doesn't start with /subscriptions/ (that's ARM management
 // plane), and the request isn't a known REST style we delegate elsewhere.
 //
 // In practice this handler is registered as the data-plane fallback for the
-// Azure server, so Matches() is permissive.
+// Azure server, so its route is permissive.
 func (*Handler) claims(r *http.Request) bool {
 	return !strings.HasPrefix(r.URL.Path, "/subscriptions/")
 }

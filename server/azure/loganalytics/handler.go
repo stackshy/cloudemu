@@ -93,11 +93,6 @@ func isWorkspacesType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeWorkspaces)
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM URLs targeting Microsoft.OperationalInsights/workspaces.
 // Its provider name is disjoint from every other Azure handler, so registration
 // order is unconstrained. Registered before the BlobStorage fallback.

@@ -15,10 +15,6 @@ type Handler struct {
 	lockChecker    func(string) bool // want
 }
 
-func (h *Handler) Matches(r *http.Request) bool {
-	return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == "sqs"
-}
-
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !h.authorized(r) {
 		w.WriteHeader(http.StatusForbidden) // want

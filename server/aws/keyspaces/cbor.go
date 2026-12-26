@@ -91,11 +91,6 @@ func NewCBOR(db ksdriver.Keyspaces) *CBORHandler {
 	return &CBORHandler{json: New(db)}
 }
 
-// Matches claims rpc-v2-cbor requests addressed to the KeyspacesService.
-func (*CBORHandler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // Routes declares the Keyspaces rpc-v2-cbor protocol, whose operation is in
 // the path.
 func (*CBORHandler) Routes() []server.Route {

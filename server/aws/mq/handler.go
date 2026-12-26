@@ -7,7 +7,7 @@
 //
 // MQ routes by HTTP verb + path under the /v1/ prefix (e.g.
 // POST /v1/brokers, GET /v1/brokers/{brokerId}, POST /v1/configurations,
-// GET /v1/tags/{arn}); there is no X-Amz-Target header. Matches claims the
+// GET /v1/tags/{arn}); there is no X-Amz-Target header. The route claims the
 // /v1/brokers and /v1/configurations trees, and the /v1/tags paths carrying an
 // MQ (:mq:) ARN, so it runs before the S3 catch-all and never shadows a sibling
 // service's tag operations (Batch, AppSync and Kafka scope /v1/tags to their
@@ -60,13 +60,6 @@ type Handler struct {
 // New returns an MQ handler backed by d.
 func New(d driver.MQ) *Handler {
 	return &Handler{mq: d}
-}
-
-// Matches claims the MQ path shapes. The /v1/brokers and /v1/configurations
-// trees are unique to MQ. The /v1/tags root is shared with other restJson1
-// services, so it is claimed only for MQ ARNs; a non-MQ ARN falls through.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
 }
 
 // Routes declares the Amazon MQ REST API. /v1/configurations is shared with

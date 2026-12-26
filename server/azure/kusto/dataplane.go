@@ -44,11 +44,6 @@ func NewDataPlane(tables driver.Tables) *DataPlaneHandler {
 	return &DataPlaneHandler{tables: tables}
 }
 
-// Matches reports whether the handler serves r.
-func (h *DataPlaneHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the Kusto data-plane wire paths. Query is allowed over GET and
 // POST (as the SDK permits); mgmt is POST-only. Matching is case-insensitive and
 // tolerant of a trailing slash.

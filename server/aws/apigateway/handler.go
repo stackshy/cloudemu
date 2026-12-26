@@ -62,7 +62,7 @@ const (
 // Handler serves API Gateway requests against a driver.
 type Handler struct {
 	ag driver.APIGateway
-	// dataPlaneOnly restricts Matches to API invocations. The server registers one
+	// dataPlaneOnly restricts the route to API invocations. The server registers one
 	// such handler ahead of the query-protocol handlers.
 	dataPlaneOnly bool
 }
@@ -79,20 +79,6 @@ func New(d driver.APIGateway) *Handler {
 // control plane.
 func NewDataPlane(d driver.APIGateway) *Handler {
 	return &Handler{ag: d, dataPlaneOnly: true}
-}
-
-// Matches claims control-plane requests under /restapis and data-plane requests
-// addressed to an execute-api host. It must register before S3's REST catch-all;
-// an S3 bucket literally named "restapis" would be shadowed (documented, and not
-// a real bucket name).
-func (h *Handler) Matches(r *http.Request) bool {
-	p := r.URL.Path
-
-	if h.dataPlaneOnly {
-		return h.isInvocation(r)
-	}
-
-	return ownsControlPath(p) || strings.Contains(r.Host, executeAPIMarker) || h.isCustomDomain(r)
 }
 
 // Route groups shared with the HTTP API (v2) data plane, which registers

@@ -137,11 +137,6 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v2/projects/{p}/locations/{l}/queues[/…] paths. The queues
 // resource-type guard keeps it disjoint from Cloud Run (jobs|services on the
 // same /v2/ prefix) and every other handler, so registration order is

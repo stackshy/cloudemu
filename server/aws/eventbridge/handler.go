@@ -35,12 +35,6 @@ func New(b ebdriver.EventBus, accountID, region string) *Handler {
 	return &Handler{bus: b, accountID: accountID, region: region}
 }
 
-// Matches returns true for EventBridge-shaped requests, identified by an
-// X-Amz-Target header of "AWSEvents.<Operation>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "events"
 

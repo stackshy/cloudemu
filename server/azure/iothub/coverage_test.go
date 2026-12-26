@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/iothub"
 	iothubsrv "github.com/stackshy/cloudemu/v2/server/azure/iothub"
 )
@@ -15,18 +16,18 @@ func TestMatches(t *testing.T) {
 	h := iothubsrv.New(iothub.New(config.NewOptions()))
 
 	match := httptest.NewRequest(http.MethodGet, hubBase+"hub1"+apiVer, nil)
-	if !h.Matches(match) {
+	if !servetest.Claims(h, match) {
 		t.Error("expected match for IotHubs path")
 	}
 
 	other := httptest.NewRequest(http.MethodGet,
 		"/subscriptions/s/resourceGroups/r/providers/Microsoft.Storage/storageAccounts/x"+apiVer, nil)
-	if h.Matches(other) {
+	if servetest.Claims(h, other) {
 		t.Error("unexpected match for non-IotHubs path")
 	}
 
 	bad := httptest.NewRequest(http.MethodGet, "/not/an/arm/path", nil)
-	if h.Matches(bad) {
+	if servetest.Claims(h, bad) {
 		t.Error("unexpected match for malformed path")
 	}
 }

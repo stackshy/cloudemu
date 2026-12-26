@@ -67,11 +67,6 @@ func isAppGwsType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeAppGws)
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM URLs targeting Microsoft.Network/applicationGateways.
 // Disjoint from the network / dns / load-balancer handlers on the same provider,
 // so registration order between them is unconstrained. Registered before the

@@ -42,12 +42,6 @@ func NewListener(api *k8s.APIServer) *Handler {
 	return &Handler{api: api, listener: true}
 }
 
-// Matches reports whether r is rooted under the /k8s/ prefix. The cloud
-// servers use it to route requests into the data plane.
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.URL.Path, k8s.PathPrefix)
-}
-
 // openAPIPrefix roots the OpenAPI documents on the Kubernetes listener.
 const openAPIPrefix = "/openapi/"
 

@@ -113,3 +113,13 @@ func TestTokenEndpointRoutesToAAD(t *testing.T) {
 		t.Fatalf("access_token has %d segments, want a 3-part JWT", len(parts))
 	}
 }
+
+func fullAzureServer(t *testing.T) *httptest.Server {
+	t.Helper()
+
+	srv := azureserver.NewFromProvider(cloudemu.NewAzure())
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	return ts
+}

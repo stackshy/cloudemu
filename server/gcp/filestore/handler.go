@@ -145,11 +145,6 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts only genuinely-Filestore traffic on the /v1/projects/{p}/
 // locations/{l}/instances path it shares with Memorystore; see the package doc
 // for the content/ownership disambiguation.

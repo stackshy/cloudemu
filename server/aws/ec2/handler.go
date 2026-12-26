@@ -10,6 +10,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -62,20 +63,12 @@ func New(c computedriver.Compute, v netdriver.Networking, accountID string) *Han
 	}
 }
 
-// Matches returns true for EC2-shaped requests. EC2 uses the AWS query
-// protocol: either a POST with form-encoded body (the SDK default) or a GET
-// with ?Action=... on the URL. It never sets X-Amz-Target; that's reserved
-// for JSON-RPC services like DynamoDB.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "ec2"
 
 // Routes declares EC2 as the query service of last resort: every query call
-// no other query route claimed, as today, so the route is a predicate the
-// router tries in declared order.
+// no other query route claimed and that is not signed for another service, so
+// the route is a predicate the router tries in declared order.
 func (*Handler) Routes() []server.Route {
 	return []server.Route{
 		{Service: signingName, Owns: claimsRequest},
@@ -85,6 +78,10 @@ func (*Handler) Routes() []server.Route {
 // claimsRequest reports whether r is a request this handler serves.
 func claimsRequest(r *http.Request) bool {
 	if r.Header.Get("X-Amz-Target") != "" {
+		return false
+	}
+
+	if scope := sigv4.Service(r); scope != "" && scope != signingName {
 		return false
 	}
 

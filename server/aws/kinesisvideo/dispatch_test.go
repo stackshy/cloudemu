@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	kvsrv "github.com/stackshy/cloudemu/v2/server/aws/kinesisvideo"
 )
@@ -40,8 +41,8 @@ func TestMatchesUniquePaths(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := h.Matches(tc.req); got != tc.want {
-				t.Fatalf("Matches(%s) = %v, want %v", tc.name, got, tc.want)
+			if got := servetest.Claims(h, tc.req); got != tc.want {
+				t.Fatalf("claims(%s) = %v, want %v", tc.name, got, tc.want)
 			}
 		})
 	}
@@ -53,11 +54,11 @@ func TestMatchesSharedTagPathScopedByARN(t *testing.T) {
 	kvARN := `{"ResourceARN":"arn:aws:kinesisvideo:us-east-1:000000000000:channel/c/1700000000"}`
 	spARN := `{"resourceArn":"arn:aws:savingsplans::000000000000:savingsplan/sp-1"}`
 
-	if !h.Matches(post("/TagResource", kvARN)) {
+	if !servetest.Claims(h, post("/TagResource", kvARN)) {
 		t.Fatal("Matches(/TagResource) with a kinesisvideo ARN = false, want true")
 	}
 
-	if h.Matches(post("/TagResource", spARN)) {
+	if servetest.Claims(h, post("/TagResource", spARN)) {
 		t.Fatal("Matches(/TagResource) with a savingsplans ARN = true, want false (must fall through)")
 	}
 }
@@ -69,7 +70,7 @@ func TestMatchesRestoresBody(t *testing.T) {
 	body := `{"ResourceARN":"arn:aws:kinesisvideo:us-east-1:000000000000:channel/c/1700000000"}`
 	r := post("/TagResource", body)
 
-	_ = h.Matches(r)
+	_ = servetest.Claims(h, r)
 
 	got, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -77,7 +78,7 @@ func TestMatchesRestoresBody(t *testing.T) {
 	}
 
 	if string(got) != body {
-		t.Fatalf("body after Matches = %q, want %q", got, body)
+		t.Fatalf("body after claims = %q, want %q", got, body)
 	}
 }
 

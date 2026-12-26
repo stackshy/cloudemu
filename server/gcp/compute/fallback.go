@@ -19,11 +19,6 @@ type Fallback struct{}
 // NewFallback returns the compute-space catch-all handler.
 func NewFallback() *Fallback { return &Fallback{} }
 
-// Matches reports whether the handler serves r.
-func (h *Fallback) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims reports whether the request targets the compute API URL space.
 func (*Fallback) claims(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, gcprest.BasePrefix)

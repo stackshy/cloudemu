@@ -4,7 +4,7 @@
 // in-memory relationaldb driver.
 //
 // RDS shares the AWS query wire shape with EC2 (POST + form-encoded body, XML
-// response). To keep dispatch unambiguous, this handler's Matches predicate
+// response). To keep dispatch unambiguous, this handler's route
 // parses the form body once and only claims requests whose Action is one of
 // the known RDS operations. The EC2 handler is the catch-all for all other
 // query-protocol actions and so this handler MUST register first.
@@ -25,11 +25,7 @@ import (
 // Namespace is the XML namespace for AWS RDS responses.
 const Namespace = "http://rds.amazonaws.com/doc/2014-10-31/"
 
-const (
-	maxFormBodyBytes = 1 << 20
-)
-
-// rdsActions is the set of Action values this handler recognizes. Matches uses
+// rdsActions is the set of Action values this handler recognizes. The route uses
 // it to decide whether to claim a request.
 var rdsActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
 	"CreateDBSubnetGroup":                {},
@@ -128,23 +124,6 @@ func New(db rdsdriver.RelationalDB) *Handler {
 	return &Handler{db: db}
 }
 
-// Matches returns true if the request looks like an AWS RDS query-protocol
-// call (POST + form-encoded body whose Action is one of the known RDS
-// operations). Calling ParseForm here caches the parsed form on the request
-// so ServeHTTP can use it without re-reading the body.
-func (*Handler) Matches(r *http.Request) bool {
-	if !awsquery.IsFormPost(r) {
-		return false
-	}
-
-	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	return claimsQuery(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "rds"
 
@@ -219,7 +198,7 @@ var rdsAmbiguousTagActions = map[string]struct{}{ //nolint:gochecknoglobals // s
 	"ListTagsForResource":    {},
 }
 
-// ServeHTTP dispatches on Action. The form has already been parsed by Matches.
+// ServeHTTP dispatches on Action. The query normalizer has parsed the form.
 //
 //nolint:gocyclo,funlen // flat one-shot Action dispatch; a table of func values would obscure it more than the switch.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

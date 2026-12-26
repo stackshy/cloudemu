@@ -137,13 +137,6 @@ func md5Sum(data []byte) []byte {
 	return sum[:]
 }
 
-// Matches returns true for requests that look like S3 REST calls: no
-// X-Amz-Target header (that's JSON-RPC services like DynamoDB), no Action= in
-// the URL, and no form-encoded body (that's query-protocol services like EC2).
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // Routes declares S3 as the catch-all: bucket names are arbitrary, so S3 is
 // tried after every other route and declines requests of other protocols or
 // signed for another service.

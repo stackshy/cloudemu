@@ -61,11 +61,6 @@ func New(store Store) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims reports whether r targets a mongoClusters ARM URL. The provider and type
 // are matched case-insensitively; matching the mongoClusters resource type (not the
 // shared Microsoft.DocumentDB namespace) keeps this distinct from the Cosmos DB

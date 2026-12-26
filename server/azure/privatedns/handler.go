@@ -74,11 +74,6 @@ func isRecordType(seg string) bool {
 	return ok
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM URLs targeting Microsoft.Network/privateDnsZones. Disjoint
 // from the public DNS handler (dnsZones) and every other Microsoft.Network
 // handler, so registration order is unconstrained. Registered before the

@@ -7,7 +7,7 @@
 //
 // Batch routes by HTTP verb + a fixed operation path under the /v1/ prefix
 // (e.g. POST /v1/createcomputeenvironment); there is no X-Amz-Target header.
-// Matches claims only /v1/ paths whose first segment is a known Batch operation,
+// The route claims only /v1/ paths whose first segment is a known Batch operation,
 // so it never shadows the S3 catch-all and is disjoint from the MSK handler
 // (which also uses /v1/ but with different collection roots).
 package batch
@@ -87,13 +87,6 @@ var knownOps = map[string]bool{
 	opCancelJob:                   true,
 	opTerminateJob:                true,
 	opTags:                        true,
-}
-
-// Matches claims requests under /v1/ whose first segment is a known Batch
-// operation. The operation-name segments are disjoint from every other /v1/
-// handler, so this never shadows them or the S3 catch-all.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
 }
 
 // signingName is the SigV4 signing name of the service.

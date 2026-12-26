@@ -11,14 +11,25 @@ import (
 
 type pathHandler string
 
-func (p pathHandler) Matches(r *http.Request) bool { return r.URL.Path == string(p) }
+func (p pathHandler) Routes() []Route { return pathRoutes(string(p)) }
 
 func (pathHandler) ServeHTTP(http.ResponseWriter, *http.Request) {}
 
-// namedHandler matches a path; two with the same path differ by name.
+// noRoutes is a handler that declares nothing.
+type noRoutes struct{ pathHandler }
+
+func (noRoutes) Routes() []Route { return nil }
+
+// pathRoutes is one predicate route for the path p, so two handlers may claim
+// the same path and their order decides.
+func pathRoutes(p string) []Route {
+	return []Route{{Service: "test", Owns: func(r *http.Request) bool { return r.URL.Path == p }}}
+}
+
+// namedHandler serves a path; two with the same path differ by name.
 type namedHandler struct{ path, name string }
 
-func (h namedHandler) Matches(r *http.Request) bool { return r.URL.Path == h.path }
+func (h namedHandler) Routes() []Route { return pathRoutes(h.path) }
 
 func (namedHandler) ServeHTTP(http.ResponseWriter, *http.Request) {}
 
@@ -31,6 +42,7 @@ func TestNewRejectsBadGates(t *testing.T) {
 	}{
 		{name: "no cloud", gates: Gates{}, hs: []Handler{pathHandler("/a")}, wantErr: errNoCloud},
 		{name: "nil handler", gates: Gates{Cloud: "aws"}, hs: []Handler{pathHandler("/a"), nil}, wantErr: errNilHandler},
+		{name: "no routes", gates: Gates{Cloud: "aws"}, hs: []Handler{noRoutes{}}, wantErr: ErrBadRoute},
 		{name: "no handlers", gates: Gates{Cloud: "aws"}},
 		{name: "handlers", gates: Gates{Cloud: "aws"}, hs: []Handler{pathHandler("/a"), pathHandler("/b")}},
 	}
@@ -68,19 +80,19 @@ func TestNewKeepsOrderAndItsOwnCopy(t *testing.T) {
 
 	hs[0] = pathHandler("/x")
 
-	if got := s.Match(httptest.NewRequest(http.MethodGet, "/a", nil)); got != first {
-		t.Fatalf("Match(/a) = %v, want the first /a handler", got)
+	if _, _, got := s.Resolve(httptest.NewRequest(http.MethodGet, "/a", nil)); got != first {
+		t.Fatalf("Resolve(/a) = %v, want the first /a handler", got)
 	}
 
-	if got := s.Match(httptest.NewRequest(http.MethodGet, "/x", nil)); got != nil {
-		t.Fatalf("Match(/x) = %v: the caller's slice changed the server", got)
+	if _, _, got := s.Resolve(httptest.NewRequest(http.MethodGet, "/x", nil)); got != nil {
+		t.Fatalf("Resolve(/x) = %v: the caller's slice changed the server", got)
 	}
 }
 
-// TestRouterDecidesBeforeMatches: a router's choice wins over the handlers'
-// Matches, a decided nil gets the not-implemented answer, and an undecided
-// request goes to the handlers in order.
-func TestRouterDecidesBeforeMatches(t *testing.T) {
+// TestRouterDecidesBeforeRoutes: the choice of the hook of SetRouter wins over
+// the declared routes, a decided nil gets the not-implemented answer, and an
+// undecided request goes to the routes.
+func TestRouterDecidesBeforeRoutes(t *testing.T) {
 	claimed, routed := pathHandler("/x"), pathHandler("/routed")
 
 	srv := MustNew(Gates{Cloud: "aws"}, claimed)
@@ -107,8 +119,8 @@ func TestRouterDecidesBeforeMatches(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		if got := srv.Match(httptest.NewRequest(http.MethodGet, tc.target, nil)); got != tc.want {
-			t.Errorf("%s: Match = %v, want %v", tc.target, got, tc.want)
+		if _, _, got := srv.Resolve(httptest.NewRequest(http.MethodGet, tc.target, nil)); got != tc.want {
+			t.Errorf("%s: Resolve = %v, want %v", tc.target, got, tc.want)
 		}
 	}
 
@@ -121,15 +133,15 @@ func TestRouterDecidesBeforeMatches(t *testing.T) {
 
 	srv.SetRouter(nil)
 
-	if got := srv.Match(httptest.NewRequest(http.MethodGet, "/x?route=none", nil)); got != Handler(claimed) {
-		t.Fatalf("after SetRouter(nil): Match = %v, want the claiming handler", got)
+	if _, _, got := srv.Resolve(httptest.NewRequest(http.MethodGet, "/x?route=none", nil)); got != Handler(claimed) {
+		t.Fatalf("after SetRouter(nil): Resolve = %v, want the claiming handler", got)
 	}
 }
 
 // funcHandler serves the path /f.
 type funcHandler func(w http.ResponseWriter, r *http.Request)
 
-func (funcHandler) Matches(r *http.Request) bool { return r.URL.Path == "/f" }
+func (funcHandler) Routes() []Route { return pathRoutes("/f") }
 
 func (f funcHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) { f(w, r) }
 

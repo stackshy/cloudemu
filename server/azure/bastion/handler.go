@@ -48,11 +48,6 @@ func New(hosts bastiondriver.BastionHosts) *Handler {
 	return &Handler{hosts: hosts}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM URLs targeting Microsoft.Network/bastionHosts. Disjoint from
 // the network / dns / load-balancer / app-gateway / firewall handlers on the same
 // provider, so registration order relative to them is unconstrained. Registered

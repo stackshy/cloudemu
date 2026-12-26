@@ -118,6 +118,7 @@ func assemble(d Drivers) *server.Server {
 	}
 
 	srv := server.MustNew(server.Gates{Cloud: "oci"}, handlers(d)...)
+	srv.SetNotImplemented(writeNotImplemented)
 
 	if d.EnforceAuth {
 		keys, ok := d.Identity.(iamdriver.OCIAPIKeys)
@@ -202,7 +203,7 @@ func handlers(d Drivers) []server.Handler {
 		hs = append(hs, vaultHandler)
 	}
 
-	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
+	// Kubernetes data-plane API. It serves /k8s/{uid}/..., disjoint from every
 	// other OCI path, as on the AWS, Azure and GCP ports.
 	if d.K8sAPI != nil {
 		hs = append(hs, k8sserver.New(d.K8sAPI))

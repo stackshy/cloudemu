@@ -136,11 +136,6 @@ func isLBsType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeLBs)
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM URLs targeting Microsoft.Network/loadBalancers. Disjoint
 // from the network handler (virtualNetworks / networkSecurityGroups /
 // locations) and the dns handler (dnsZones) on the same provider, so

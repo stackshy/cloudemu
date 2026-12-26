@@ -72,11 +72,6 @@ func New(reg crdriver.ContainerRegistry) *Handler {
 	return &Handler{registry: reg}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /acr/v1/ data-plane requests, the OCI-distribution
 // /v2/{name}/manifests/{reference} manifest-content path, and the two
 // challenge-auth token endpoints. Disjoint from ARM (/subscriptions/…) and

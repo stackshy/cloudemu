@@ -5,9 +5,9 @@
 // against an in-memory driver.
 //
 // GuardDuty uses path + HTTP-method routing with NO API-version path prefix, so
-// its Matches predicate gates on the first path segment being a known GuardDuty
+// its route gates on the first path segment being a known GuardDuty
 // collection root. It MUST register before the S3 catch-all (see the doc on
-// Matches). ServeHTTP dispatches on the path shape below the root.
+// the route). ServeHTTP dispatches on the path shape below the root.
 package guardduty
 
 import (
@@ -20,7 +20,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/guardduty/driver"
 )
 
-// Path roots GuardDuty owns. Matches claims a request only when its first path
+// Path roots GuardDuty owns. The route claims a request only when its first path
 // segment is one of these.
 const (
 	rootDetector              = "detector"
@@ -57,28 +57,6 @@ func New(d driver.GuardDuty) *Handler {
 // disambiguates the shared REST tag endpoint (/tags/{ResourceArn}) from other
 // services (e.g. EKS) that use the same path with their own ARNs.
 const guarddutyARNPrefix = "arn:aws:guardduty:"
-
-// Matches claims requests whose first path segment is a known GuardDuty root.
-//
-// GuardDuty has no API-version path prefix, so this predicate is what gates
-// GuardDuty ahead of the S3 REST catch-all: it MUST be registered before S3.
-// Consequently an S3 bucket literally named one of the GuardDuty roots
-// ("detector", "admin", "invitation", "malware-scan", "malware-scans",
-// "malware-protection-plan", "object-malware-scan", "organization") would be
-// shadowed by this handler. That collision is accepted and documented: these
-// are unusual bucket names and full GuardDuty parity requires owning these
-// paths.
-//
-// The /tags/{ResourceArn} endpoint is shared with other services. VPCLattice
-// (registered before GuardDuty) and EKS (the greedy handler, registered last)
-// both serve bare /tags. For the "tags" root this handler only claims requests
-// whose ARN is a GuardDuty ARN, so VPCLattice/EKS/other tag requests fall
-// through to their own handlers. Ordering invariant: GuardDuty must register
-// before any handler that claims every /tags request (e.g. EKS); a greedy /tags
-// handler registered before GuardDuty would silently swallow GuardDuty tag ops.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
 
 // signingName is the SigV4 signing name of the service.
 const signingName = "guardduty"

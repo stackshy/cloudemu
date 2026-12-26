@@ -47,11 +47,6 @@ func (p *PublishHandler) SetKeySource(h *Handler) {
 	p.keys = h
 }
 
-// Matches reports whether the handler serves r.
-func (p *PublishHandler) Matches(r *http.Request) bool {
-	return p.claims(r)
-}
-
 // claims accepts POST requests to the /api/events publish path.
 func (*PublishHandler) claims(r *http.Request) bool {
 	return r.Method == http.MethodPost && r.URL.Path == publishPath

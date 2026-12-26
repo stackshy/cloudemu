@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	providerba "github.com/stackshy/cloudemu/v2/providers/aws/bedrockagent"
 	serverba "github.com/stackshy/cloudemu/v2/server/aws/bedrockagent"
 )
@@ -389,8 +390,8 @@ func TestMatchesAnchorsPrefixes(t *testing.T) {
 
 	for _, tc := range cases {
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
-		if got := h.Matches(req); got != tc.want {
-			t.Errorf("Matches(%q) = %v, want %v", tc.path, got, tc.want)
+		if got := servetest.Claims(h, req); got != tc.want {
+			t.Errorf("claims(%q) = %v, want %v", tc.path, got, tc.want)
 		}
 	}
 }

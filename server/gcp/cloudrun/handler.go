@@ -112,11 +112,6 @@ func (h *Handler) SetServiceIAMRival(f func(project, location, id string) bool) 
 	h.iamRival = f
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts Cloud Run v2 job and service paths, plus
 // any request addressed to a deployed service's generated *.run.app host. The
 // locations+{jobs,services} guard keeps the Admin API paths

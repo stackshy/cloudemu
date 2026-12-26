@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	datafusionprovider "github.com/stackshy/cloudemu/v2/providers/gcp/datafusion"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafusion/driver"
@@ -60,8 +61,8 @@ func TestMatchesNarrowing(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := h.Matches(request(tc.method, tc.path, tc.body)); got != tc.want {
-				t.Fatalf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+			if got := servetest.Claims(h, request(tc.method, tc.path, tc.body)); got != tc.want {
+				t.Fatalf("claims(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 			}
 		})
 	}
@@ -75,7 +76,7 @@ func TestMatchesOwnedItem(t *testing.T) {
 	h := New(mock)
 	base := "/v1/projects/p/locations/us-central1"
 
-	if h.Matches(request(http.MethodGet, base+"/instances/df", "")) {
+	if servetest.Claims(h, request(http.MethodGet, base+"/instances/df", "")) {
 		t.Fatalf("unowned item must not be claimed")
 	}
 
@@ -84,11 +85,11 @@ func TestMatchesOwnedItem(t *testing.T) {
 		t.Fatalf("seed create: %v", err)
 	}
 
-	if !h.Matches(request(http.MethodGet, base+"/instances/df", "")) {
+	if !servetest.Claims(h, request(http.MethodGet, base+"/instances/df", "")) {
 		t.Fatalf("owned item must be claimed")
 	}
 
-	if !h.Matches(request(http.MethodGet, base+"/instances", "")) {
+	if !servetest.Claims(h, request(http.MethodGet, base+"/instances", "")) {
 		t.Fatalf("bare list must be claimed once an instance is owned")
 	}
 }
@@ -101,14 +102,14 @@ func TestMatchesOperationsYieldToPoller(t *testing.T) {
 	standalone := newHandler()
 
 	opPath := "/v1/projects/p/locations/us-central1/operations/op-1"
-	if !standalone.Matches(request(http.MethodGet, opPath, "")) {
+	if !servetest.Claims(standalone, request(http.MethodGet, opPath, "")) {
 		t.Fatalf("standalone handler should claim its own operation polls")
 	}
 
 	shared := newHandler()
 	shared.SetOperationRegistry(lro.NewRegistry())
 
-	if shared.Matches(request(http.MethodGet, opPath, "")) {
+	if servetest.Claims(shared, request(http.MethodGet, opPath, "")) {
 		t.Fatalf("handler with shared registry must yield operation polls to the poller")
 	}
 }

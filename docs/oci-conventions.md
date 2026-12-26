@@ -32,7 +32,7 @@ capability too.
 | Layer | Path | Contains |
 |---|---|---|
 | Provider mock | `providers/oci/<service>/` | `Mock` over `memstore.Store[V]`, implements the driver; OCI-only value types |
-| Wire handler | `server/oci/<service>/` | `Matches`/`ServeHTTP`, speaks OCI REST; the `Extras` capability interface |
+| Wire handler | `server/oci/<service>/` | `Routes`/`ServeHTTP`, speaks OCI REST; the `Extras` capability interface |
 
 Start the mock with a compile-time interface check, as every other provider does:
 
@@ -128,11 +128,12 @@ across a compartment boundary.
 Do not verify request signatures. No provider in this repo authenticates, and
 the OCI SDK's signing is ignored the same way.
 
-### Matches
+### Routes
 
-Register the narrowest predicate that identifies your service. Handlers are
-evaluated in registration order and first match wins, so a broad `Matches` will
-silently swallow another service's traffic. If your paths overlap another
+Declare the narrowest routes that identify your service, by path template where
+one can say it. The router takes the most specific route, and building the
+server fails when two routes declare the same keys. A broad `Owns` predicate
+still swallows another service's traffic. If your paths overlap another
 service's, say so in the `Drivers` field comment. The GCP bundle
 does this for AlloyDB and GKE.
 
@@ -192,7 +193,7 @@ Cover, at minimum:
 - Driver CRUD, including the not-found and already-exists paths
 - Compartment filtering: a resource in another compartment must not list
 - OCID shape for each resource type the service mints
-- Handler routing: what `Matches` claims and, importantly, what it does not
+- Handler routing: what the routes claim and, importantly, what it does not
 - The wire response for one success and one error per operation family
 
 An SDK-compat test using `github.com/oracle/oci-go-sdk` against

@@ -218,11 +218,6 @@ func uploadPath(p string) (rest string, ok bool) {
 	return strings.CutPrefix(strings.TrimPrefix(p, resumablePathPrefix), uploadAPIPrefix)
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for /storage/v1/, the upload paths, and direct
 // /{bucket}/{object} media URLs (used by Reader.NewRangeReader).
 func (*Handler) claims(r *http.Request) bool {

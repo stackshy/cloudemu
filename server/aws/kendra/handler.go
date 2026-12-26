@@ -85,12 +85,6 @@ func handle[Req, Res any](h *Handler, call func(ctx context.Context, req *Req) (
 // ack is the result of an operation with an empty response body.
 func ack(err error) (struct{}, error) { return struct{}{}, err }
 
-// Matches returns true for Kendra requests (X-Amz-Target of
-// "AWSKendraFrontendService.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), TargetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "kendra"
 

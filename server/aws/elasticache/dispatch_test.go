@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/aws/elasticache"
 )
 
@@ -41,8 +42,8 @@ func TestMatchesScopeGatesSharedTagActions(t *testing.T) {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req.Header.Set("Authorization", tc.auth)
 
-			if got := h.Matches(req); got != tc.want {
-				t.Fatalf("Matches(%s, scope in %q) = %v, want %v", tc.action, tc.auth, got, tc.want)
+			if got := servetest.Claims(h, req); got != tc.want {
+				t.Fatalf("claims(%s, scope in %q) = %v, want %v", tc.action, tc.auth, got, tc.want)
 			}
 		})
 	}
@@ -81,8 +82,8 @@ func TestElastiCacheClaimsScopedSnapshotActions(t *testing.T) {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req.Header.Set("Authorization", tc.auth)
 
-			if got := h.Matches(req); got != tc.want {
-				t.Fatalf("Matches(%s, scope in %q) = %v, want %v", tc.action, tc.auth, got, tc.want)
+			if got := servetest.Claims(h, req); got != tc.want {
+				t.Fatalf("claims(%s, scope in %q) = %v, want %v", tc.action, tc.auth, got, tc.want)
 			}
 		})
 	}
@@ -129,8 +130,8 @@ func TestMatchesRoutesSharedUserVerbsByScopeAndVersion(t *testing.T) {
 				req.Header.Set("Authorization", tc.auth)
 			}
 
-			if got := h.Matches(req); got != tc.want {
-				t.Fatalf("Matches = %v, want %v", got, tc.want)
+			if got := servetest.Claims(h, req); got != tc.want {
+				t.Fatalf("claims = %v, want %v", got, tc.want)
 			}
 		})
 	}

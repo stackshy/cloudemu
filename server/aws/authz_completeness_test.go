@@ -127,7 +127,7 @@ func TestHandlerIAMServicesMatchTable(t *testing.T) {
 		req.Header.Set("X-Amz-Target", prefix+"Probe")
 		req.Header.Set("Content-Type", amzJSON11)
 
-		h := srv.Match(req)
+		_, _, h := srv.Resolve(req)
 		if h == nil {
 			t.Errorf("target prefix %s routes to no handler", prefix)
 			continue

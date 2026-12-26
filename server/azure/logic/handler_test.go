@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/logic"
 	logicsrv "github.com/stackshy/cloudemu/v2/server/azure/logic"
 )
@@ -263,8 +264,8 @@ func TestMatches(t *testing.T) {
 
 	for path, want := range cases {
 		req := httptest.NewRequest(http.MethodGet, path, http.NoBody)
-		if got := h.Matches(req); got != want {
-			t.Errorf("Matches(%s) = %v, want %v", path, got, want)
+		if got := servetest.Claims(h, req); got != want {
+			t.Errorf("claims(%s) = %v, want %v", path, got, want)
 		}
 	}
 }

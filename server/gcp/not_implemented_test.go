@@ -27,9 +27,7 @@ func TestUnknownAPINotImplemented(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gap := &servetest.Gap{Issues: []string{"E1"}, Symptom: "404"}
-
-	servetest.Expect(t, gap, "unknown API", func() error {
+	servetest.Expect(t, nil, "unknown API", func() error {
 		_, err := svc.ManagedZones.List("demo").Context(t.Context()).Do()
 
 		var gerr *googleapi.Error

@@ -122,6 +122,8 @@ type Handler struct {
 	// poller answers operation polls from ops in a standalone package server;
 	// nil once the shared registry is wired (the shared poller answers them).
 	poller *lro.Handler
+	// polls routes operation polls to poller.
+	polls *server.Router
 
 	// sibling is the service sharing the clusters path; nil when none is wired.
 	sibling ClusterSibling
@@ -134,12 +136,17 @@ func New(db mkdriver.ManagedKafka) *Handler {
 	poller := lro.New(nil, nil)
 	poller.SetOperationRegistry(reg)
 
-	return &Handler{db: db, ops: reg, poller: poller}
+	polls, err := server.NewRouter([]server.Handler{poller})
+	if err != nil {
+		panic(err) // the poller's routes are fixed
+	}
+
+	return &Handler{db: db, ops: reg, poller: poller, polls: polls}
 }
 
 // SetOperationRegistry wires the shared LRO poller so created operations are
 // resolvable (with their response and metadata) through the full server's
-// operations route, and switches Matches to the content+ownership mode an
+// operations route, and switches the route to the content+ownership mode an
 // assembled server needs.
 func (h *Handler) SetOperationRegistry(reg *lro.Registry) {
 	h.ops = reg
@@ -147,7 +154,7 @@ func (h *Handler) SetOperationRegistry(reg *lro.Registry) {
 }
 
 // SetClusterSibling wires the service (GKE or AlloyDB) that serves the same
-// clusters collection, so Matches and create route by ownership instead of
+// clusters collection, so routing and create go by ownership instead of
 // shadowing its clusters.
 func (h *Handler) SetClusterSibling(s ClusterSibling) { h.sibling = s }
 
@@ -207,15 +214,22 @@ func (rt *route) setRest(rest []string) bool {
 	return true
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
+// pollsOperation reports whether a standalone handler's own operation poller
+// has a route for r.
+func (h *Handler) pollsOperation(r *http.Request) bool {
+	if h.poller == nil {
+		return false
+	}
+
+	_, _, served := h.polls.Resolve(r)
+
+	return served != nil
 }
 
 // claims accepts Managed Kafka paths. See the package doc for how it shares the
 // clusters path with GKE and AlloyDB in an assembled server.
 func (h *Handler) claims(r *http.Request) bool {
-	if h.poller != nil && h.poller.Matches(r) {
+	if h.pollsOperation(r) {
 		return true
 	}
 
@@ -367,7 +381,7 @@ func foreignCreateID(r *http.Request, probe map[string]json.RawMessage) string {
 
 // ServeHTTP routes on the parsed path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if h.poller != nil && h.poller.Matches(r) {
+	if h.pollsOperation(r) {
 		h.poller.ServeHTTP(w, r)
 		return
 	}

@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 // do drives one request through the handler and returns the recorder.
@@ -247,7 +249,7 @@ func TestChildCreateUnderMissingPolicyNotFound(t *testing.T) {
 func TestRootOperationYieldsForForeignOps(t *testing.T) {
 	h := newHandler()
 
-	if h.Matches(request(http.MethodGet, "/v1/operations/foreign-123")) {
+	if servetest.Claims(h, request(http.MethodGet, "/v1/operations/foreign-123")) {
 		t.Fatalf("must not claim a foreign root operation")
 	}
 }

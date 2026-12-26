@@ -143,11 +143,6 @@ func (h *Handler) writeIfResourceMissing(w http.ResponseWriter, r *http.Request,
 	return missing
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM URLs targeting Microsoft.EventGrid topics, systemTopics,
 // and domains. Disjoint from every other Azure ARM provider, so registration
 // order is unconstrained. Registered before the BlobStorage fallback.

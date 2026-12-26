@@ -3,7 +3,7 @@
 // handler the same way they hit iaas.<region>.oraclecloud.com.
 //
 // The /20160918 prefix is the Core Services API version, shared with Compute
-// and Block Volume, so Matches claims only the networking collections:
+// and Block Volume, so its routes claim only the networking collections:
 //
 //	POST/GET             /20160918/vcns                      create, list
 //	GET/PUT/DELETE       /20160918/vcns/{id}                 get, update, delete
@@ -194,25 +194,6 @@ type route struct {
 	ID         string
 	Sub        string
 	Action     string
-}
-
-// Matches claims the networking collections under /20160918, and nothing else
-// sharing that prefix.
-func (*Handler) Matches(r *http.Request) bool {
-	rt, ok := parsePath(r.URL.Path)
-	if !ok {
-		return false
-	}
-
-	switch rt.Collection {
-	case segVCNs, segSubnets, segNSGs, segSecurityLists, segRouteTables,
-		segInternetGateways, segNATGateways, segServiceGateways,
-		segDHCPOptions, segVNICs, segPrivateIPs, segPublicIPs, segLPGs,
-		segDRGs, segDRGAttachments, segRemotePeerings:
-		return true
-	}
-
-	return false
 }
 
 // Routes declares the networking collections under /20160918, each with its

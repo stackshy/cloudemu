@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	nfmock "github.com/stackshy/cloudemu/v2/providers/aws/networkfirewall"
 	nfdriver "github.com/stackshy/cloudemu/v2/services/networkfirewall/driver"
 )
@@ -71,11 +72,11 @@ func TestMatches_TargetPrefix_And_RoutesTable(t *testing.T) {
 			req.Header.Set("X-Amz-Target", tc.target)
 		}
 
-		assert.Equal(t, tc.want, h.Matches(req), tc.target)
+		assert.Equal(t, tc.want, servetest.Claims(h, req), tc.target)
 	}
 
 	// A plain S3-style request is never claimed (the handler cannot shadow S3).
-	assert.False(t, h.Matches(httptest.NewRequest(http.MethodGet, "/bucket/key", nil)))
+	assert.False(t, servetest.Claims(h, httptest.NewRequest(http.MethodGet, "/bucket/key", nil)))
 
 	assert.Len(t, h.routes, len(supportedOps), "route table and supported-operation list agree")
 

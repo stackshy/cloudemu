@@ -5,7 +5,7 @@
 //
 // SNS shares the AWS query wire shape with EC2, RDS, Redshift, IAM, and
 // ElastiCache (POST + form-encoded body, XML response). To keep dispatch
-// unambiguous, this handler's Matches predicate parses the form body once and
+// unambiguous, this handler's route parses the form body once and
 // only claims requests whose Action is one of the known SNS operations. The
 // EC2 handler is the catch-all for all other query-protocol actions, so this
 // handler MUST register before EC2.
@@ -49,10 +49,6 @@ import (
 // Namespace is the XML namespace for AWS SNS responses.
 const Namespace = "http://sns.amazonaws.com/doc/2010-03-31/"
 
-const (
-	maxFormBodyBytes = 1 << 20
-)
-
 // SNS attribute-value literals and the pending subscription state.
 const (
 	statusPending = "pending"
@@ -62,7 +58,7 @@ const (
 
 // snsActions maps every Action this handler serves to where the request
 // names the topic it is authorized on, as listed under "Actions defined by
-// Amazon SNS". Matches uses it to decide whether to claim a request. Disjoint
+// Amazon SNS". The route uses it to decide whether to claim a request. Disjoint
 // from RDS / Redshift / IAM / EC2 / ElastiCache action sets.
 //
 //nolint:gochecknoglobals,goconst // static lookup table of the operation names the dispatch switch lists
@@ -91,7 +87,7 @@ var snsActions = map[string]topicRef{
 }
 
 // actionListTagsForResource is the generic tag-read verb SNS shares with other
-// query-protocol services; it's scope-gated in Matches.
+// query-protocol services; it's scope-gated in the route.
 const actionListTagsForResource = "ListTagsForResource"
 
 // topicTagger is the AWS-specific topic-tagging surface. It's not part of the
@@ -100,7 +96,7 @@ const actionListTagsForResource = "ListTagsForResource"
 //
 // ListTagsForResource collides with RDS in the shared query protocol (RDS
 // registers first), so both handlers claim it only for their own SigV4
-// credential scope; see Matches.
+// credential scope; see the route.
 type topicTagger interface {
 	TagTopic(ctx context.Context, topicName string, tags map[string]string) error
 	UntagTopic(ctx context.Context, topicName string, keys []string) error
@@ -129,31 +125,6 @@ type Handler struct {
 // New returns an SNS handler backed by n.
 func New(n notifdriver.Notification) *Handler {
 	return &Handler{notif: n}
-}
-
-// Matches returns true if the request looks like an AWS SNS query-protocol call
-// (POST + form-encoded body whose Action is one of the known SNS operations).
-// Calling ParseForm here caches the parsed form on the request so ServeHTTP can
-// use it without re-reading the body.
-func (*Handler) Matches(r *http.Request) bool {
-	if r.Header.Get("X-Amz-Target") != "" {
-		return false
-	}
-
-	if r.Method == http.MethodGet {
-		return matchesSubscriberLink(r)
-	}
-
-	if !awsquery.IsFormPost(r) {
-		return false
-	}
-
-	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	return claimsQuery(r)
 }
 
 // Routes declares the two links SNS hands subscribers, which they open
@@ -205,7 +176,7 @@ func claimsQuery(r *http.Request) bool {
 	return true
 }
 
-// ServeHTTP dispatches on Action. The form has already been parsed by Matches.
+// ServeHTTP dispatches on Action. The query normalizer has parsed the form.
 //
 //nolint:gocyclo // flat dispatch switch over the SNS action set
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

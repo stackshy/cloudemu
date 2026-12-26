@@ -5,7 +5,7 @@
 // in-memory driver.
 //
 // MSK uses path + HTTP-method routing under three version-path prefixes:
-// /v1/, /api/v2/, and /replication/v1/. Matches claims a request only when its
+// /v1/, /api/v2/, and /replication/v1/. The route claims a request only when its
 // path starts with one of those prefixes AND the next segment is a known MSK
 // collection root, so it is disjoint from every other handler and from the S3
 // catch-all. (A hypothetical S3 bucket literally named "v1", "api", or
@@ -37,7 +37,7 @@ const (
 )
 
 // mskRoots returns the known MSK collection roots below a version prefix.
-// Matches gates on these so the handler never claims an unrelated REST path.
+// The route gates on these so the handler never claims an unrelated REST path.
 func mskRoots() map[string]struct{} {
 	return map[string]struct{}{
 		rootClusters:                {},
@@ -74,12 +74,6 @@ func prefixOf(path string) string {
 	default:
 		return ""
 	}
-}
-
-// Matches claims requests under an MSK version prefix whose first segment below
-// the prefix is a known MSK collection root.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
 }
 
 // signingName is the SigV4 signing name of the service.

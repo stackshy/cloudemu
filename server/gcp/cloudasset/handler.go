@@ -70,11 +70,6 @@ func New(engine *resourcediscovery.Engine, assets driver.CloudAsset, projectID s
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "cloudasset"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts paths that are unambiguously Cloud Asset. We match
 // narrowly to avoid shadowing other GCP REST handlers (firestore claims
 // /v1/projects/ broadly), so registration order is forgiving.
@@ -661,6 +656,6 @@ func writeCErr(w http.ResponseWriter, err error) {
 
 // Compile-time check the handler implements the dispatch interface.
 var _ interface {
-	Matches(*http.Request) bool
+	Routes() []server.Route
 	http.Handler
 } = (*Handler)(nil)

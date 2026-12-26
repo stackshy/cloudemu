@@ -118,7 +118,7 @@ func (q *queryRouter) route(r *http.Request) (server.Handler, bool) {
 
 	h := q.handlers[api.name]
 	if h != nil {
-		// The query handlers dispatch on r.Form, which their Matches would
+		// The query handlers dispatch on r.Form, which routing would
 		// have parsed.
 		_ = r.ParseForm()
 	}

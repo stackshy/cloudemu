@@ -73,14 +73,6 @@ func New(d driver.APIGatewayV2) *Handler {
 	return h
 }
 
-// Matches claims control-plane requests under /v2/apis and the tagging API
-// under /v2/tags/{arn}. No other AWS service uses these prefixes, and they are
-// disjoint from API Gateway REST v1 (/restapis, /tags); they must register
-// before S3's permissive REST catch-all.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "apigateway"
 

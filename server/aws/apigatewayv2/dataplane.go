@@ -71,9 +71,9 @@ func apiIDFromHost(host string) (string, bool) {
 	return id, found && id != "" && !strings.Contains(id, ".")
 }
 
-// Matches claims an execute-api request addressed to an existing HTTP API, or a
-// request to a custom domain whose API mapping selects one.
-func (d *DataPlane) Matches(r *http.Request) bool {
+// serves reports, from stored state, whether r is addressed to an existing HTTP
+// API, or to a custom domain whose API mapping selects one.
+func (d *DataPlane) serves(r *http.Request) bool {
 	_, ok := d.resolve(r)
 
 	return ok
@@ -92,14 +92,14 @@ const (
 // that exists.
 func (d *DataPlane) Routes() []server.Route {
 	return []server.Route{
-		{Service: iamService, Group: groupExecuteAPI, Match: server.Match{Hosts: []string{"*" + executeAPIMarker + "*"}}, Probe: d.Matches},
-		{Service: iamService, Group: groupCustomDomain, Match: server.Match{Hosts: []string{"*"}}, Probe: d.Matches},
+		{Service: iamService, Group: groupExecuteAPI, Match: server.Match{Hosts: []string{"*" + executeAPIMarker + "*"}}, Probe: d.serves},
+		{Service: iamService, Group: groupCustomDomain, Match: server.Match{Hosts: []string{"*"}}, Probe: d.serves},
 	}
 }
 
 // PublicRequest reports that an API invocation needs no SigV4: route-level
 // authorization (JWT) is enforced by the data plane itself.
-func (d *DataPlane) PublicRequest(r *http.Request) bool { return d.Matches(r) }
+func (d *DataPlane) PublicRequest(r *http.Request) bool { return d.serves(r) }
 
 // IAMService is execute-api, the IAM service prefix of API invocation.
 func (*DataPlane) IAMService() string { return iamService }

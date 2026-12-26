@@ -35,11 +35,6 @@ func NewToken(tenantID string, tokens iamdriver.AzureTokens) *TokenHandler {
 	return &TokenHandler{tenantID: tenantID, tokens: tokens}
 }
 
-// Matches reports whether the handler serves r.
-func (h *TokenHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts POST requests to an OAuth2 token path.
 func (*TokenHandler) claims(r *http.Request) bool {
 	return r.Method == http.MethodPost && isTokenPath(r.URL.Path)

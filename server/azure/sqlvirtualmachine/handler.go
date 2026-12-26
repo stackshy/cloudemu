@@ -52,11 +52,6 @@ func New(store Store) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims reports whether r targets a sqlVirtualMachines ARM URL. The provider
 // and type are matched case-insensitively because SDK URL templates and
 // hand-written tooling differ in casing. The child sqlVirtualMachineGroups /
@@ -228,6 +223,6 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 
 // compile-time check that Handler satisfies the dispatch contract.
 var _ interface {
-	Matches(*http.Request) bool
+	Routes() []server.Route
 	http.Handler
 } = (*Handler)(nil)

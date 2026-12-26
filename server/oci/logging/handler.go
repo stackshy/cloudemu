@@ -4,7 +4,7 @@
 // logging.<region>.oci.oraclecloud.com and its ingestion and search siblings.
 //
 // OCI splits the service across three API surfaces, each with its own version
-// prefix. CloudEmu collapses them onto one server, so Matches claims each
+// prefix. CloudEmu collapses them onto one server, so its routes claim each
 // prefix's collections exactly and nothing else:
 //
 //	logging — the control plane, /20200531
@@ -23,7 +23,7 @@
 //
 // A log lives at a top-level /logs collection only under the ingestion prefix;
 // the control plane nests it under its log group. That is what keeps the two
-// apart, and Matches claims /logs for /20200831 alone.
+// apart, and the route claims /logs for /20200831 alone.
 //
 // Not emulated: /20200531/unifiedAgentConfigurations and
 // /20200531/logSavedSearches, which the logging driver has no shape for — the
@@ -167,29 +167,6 @@ type route struct {
 	// /logGroups/{id}/logs/{logId}/actions/changeLogGroup.
 	SubActions string
 	SubAction  string
-}
-
-// Matches claims each of the three Logging API surfaces at its own version
-// prefix, and nothing else. A top-level /logs collection belongs to the
-// ingestion plane alone — the control plane nests logs under their group.
-func (*Handler) Matches(r *http.Request) bool {
-	rt, ok := parsePath(r.URL.Path)
-	if !ok {
-		return false
-	}
-
-	switch rt.Version {
-	case versionControl:
-		return rt.Collection == segLogGroups ||
-			rt.Collection == segUnifiedAgent ||
-			rt.Collection == segSavedSearches
-	case versionIngestion:
-		return rt.Collection == segLogs
-	case versionSearch:
-		return rt.Collection == segSearch && rt.ID == ""
-	default:
-		return false
-	}
 }
 
 // Routes declares the three Logging surfaces: the control plane collections,

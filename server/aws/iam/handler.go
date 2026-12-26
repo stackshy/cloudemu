@@ -5,7 +5,7 @@
 //
 // IAM shares the AWS query wire shape with EC2, RDS, and Redshift (POST +
 // form-encoded body, XML response). To keep dispatch unambiguous, this
-// handler's Matches predicate parses the form body once and only claims
+// handler's route parses the form body once and only claims
 // requests whose Action is one of the known IAM operations. It MUST register
 // before the EC2 catch-all so iam-specific actions aren't swallowed first.
 package iam
@@ -25,13 +25,9 @@ import (
 // parse but copies this value back on round-trips).
 const Namespace = "https://iam.amazonaws.com/doc/2010-05-08/"
 
-const (
-	maxFormBodyBytes = 1 << 20
-)
-
 // iamActions maps every Action this handler serves to the IAM resource type
 // it is authorized on, as listed under "Actions defined by AWS Identity and
-// Access Management (IAM)". Matches uses it to decide whether to claim a
+// Access Management (IAM)". The route uses it to decide whether to claim a
 // request.
 //
 //nolint:gochecknoglobals,goconst // static lookup table of the operation names the dispatch switch lists
@@ -181,23 +177,6 @@ func New(drv iamdriver.IAM, accountID string) *Handler {
 	return &Handler{iam: drv, accountID: accountID}
 }
 
-// Matches returns true if the request looks like an AWS IAM query-protocol
-// call (POST + form-encoded body whose Action is one of the known IAM
-// operations). Calling ParseForm here caches the parsed form on the request
-// so ServeHTTP can use it without re-reading the body.
-func (*Handler) Matches(r *http.Request) bool {
-	if !awsquery.IsFormPost(r) {
-		return false
-	}
-
-	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	return claimsQuery(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "iam"
 
@@ -219,7 +198,7 @@ func claimsQuery(r *http.Request) bool {
 	return ok
 }
 
-// ServeHTTP dispatches on Action. The form has already been parsed by Matches.
+// ServeHTTP dispatches on Action. The query normalizer has parsed the form.
 //
 //nolint:gocyclo,funlen // 34 cases for one-shot dispatch; splitting into sub-routers would add more complexity than the switch.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

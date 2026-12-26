@@ -48,11 +48,6 @@ func New(df dfdriver.Factories) *Handler {
 	return &Handler{df: df}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM URLs targeting Microsoft.DataFactory/factories. The provider
 // namespace is disjoint from every other Azure handler, so registration order is
 // unconstrained; registered before the BlobStorage fallback.

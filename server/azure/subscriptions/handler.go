@@ -84,11 +84,6 @@ func route(urlPath string) (kind, id string, ok bool) {
 	return "", "", false
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts a GET of the subscriptions collection, a single subscription,
 // or a subscription's locations list. Deeper paths
 // (/subscriptions/{id}/resourceGroups/...) belong to the resource handlers.

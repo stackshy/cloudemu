@@ -38,11 +38,6 @@ func New(store *aiprov.Mock) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims reports whether r targets a Microsoft.Insights/components URL. The
 // provider is matched case-insensitively because armapplicationinsights emits
 // "Microsoft.Insights" while other tooling emits the lowercase form.

@@ -180,11 +180,6 @@ func parseScope(parts []string, providerIdx int) sbPath {
 	return sp
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts Service Bus ARM paths plus data-plane URLs ending in
 // /messages or /messages/head.
 //

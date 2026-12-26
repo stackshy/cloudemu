@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	ssmprovider "github.com/stackshy/cloudemu/v2/providers/gcp/securesourcemanager"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
@@ -50,34 +51,34 @@ func TestMatchesInstancesDisambiguation(t *testing.T) {
 	h, mock := newHandler(t)
 
 	// A Filestore create body (fileShares/networks) must NOT be claimed.
-	if h.Matches(request(t, http.MethodPost, scope+"/instances",
+	if servetest.Claims(h, request(t, http.MethodPost, scope+"/instances",
 		`{"fileShares":[{"name":"share1"}],"networks":[{"network":"default"}]}`)) {
 		t.Fatalf("claimed a Filestore create body (would steal Filestore traffic)")
 	}
 
 	// A Memorystore Redis create body (memorySizeGb/tier) must NOT be claimed.
-	if h.Matches(request(t, http.MethodPost, scope+"/instances",
+	if servetest.Claims(h, request(t, http.MethodPost, scope+"/instances",
 		`{"tier":"BASIC","memorySizeGb":1}`)) {
 		t.Fatalf("claimed a Redis create body (would steal Memorystore traffic)")
 	}
 
 	// A genuine Secure Source Manager create body (no sibling signal) is claimed.
-	if !h.Matches(request(t, http.MethodPost, scope+"/instances",
+	if !servetest.Claims(h, request(t, http.MethodPost, scope+"/instances",
 		`{"kmsKey":"projects/p/locations/us-central1/keyRings/r/cryptoKeys/k"}`)) {
 		t.Fatalf("did not claim a genuine Secure Source Manager instance create")
 	}
 
 	// An empty create body is a bare public instance -> claimed.
-	if !h.Matches(request(t, http.MethodPost, scope+"/instances", "")) {
+	if !servetest.Claims(h, request(t, http.MethodPost, scope+"/instances", "")) {
 		t.Fatalf("did not claim an empty instance create body")
 	}
 
 	// Item + bare LIST are claimed ONLY when this store owns the instance.
-	if h.Matches(request(t, http.MethodGet, scope+"/instances/inst", "")) {
+	if servetest.Claims(h, request(t, http.MethodGet, scope+"/instances/inst", "")) {
 		t.Fatalf("claimed an unowned instance item (would steal Filestore/Redis traffic)")
 	}
 
-	if h.Matches(request(t, http.MethodGet, scope+"/instances", "")) {
+	if servetest.Claims(h, request(t, http.MethodGet, scope+"/instances", "")) {
 		t.Fatalf("claimed a bare LIST with no owned instance in scope")
 	}
 
@@ -87,16 +88,16 @@ func TestMatchesInstancesDisambiguation(t *testing.T) {
 		t.Fatalf("seed instance: %v", err)
 	}
 
-	if !h.Matches(request(t, http.MethodGet, scope+"/instances/inst", "")) {
+	if !servetest.Claims(h, request(t, http.MethodGet, scope+"/instances/inst", "")) {
 		t.Fatalf("did not claim an owned instance item")
 	}
 
-	if !h.Matches(request(t, http.MethodGet, scope+"/instances", "")) {
+	if !servetest.Claims(h, request(t, http.MethodGet, scope+"/instances", "")) {
 		t.Fatalf("did not claim a LIST once an instance is owned in scope")
 	}
 
 	// An item in a scope where this store owns nothing still falls through.
-	if h.Matches(request(t, http.MethodGet, scope+"/instances/other", "")) {
+	if servetest.Claims(h, request(t, http.MethodGet, scope+"/instances/other", "")) {
 		t.Fatalf("claimed a different, unowned instance item")
 	}
 }
@@ -110,23 +111,23 @@ func TestMatchesRepositoriesDisambiguation(t *testing.T) {
 	h, mock := newHandler(t)
 
 	// An Artifact Registry create body (format, no instance) must NOT be claimed.
-	if h.Matches(request(t, http.MethodPost, scope+"/repositories",
+	if servetest.Claims(h, request(t, http.MethodPost, scope+"/repositories",
 		`{"format":"DOCKER","mode":"STANDARD_REPOSITORY"}`)) {
 		t.Fatalf("claimed an Artifact Registry create body (would steal AR traffic)")
 	}
 
 	// A Secure Source Manager create body (carries the instance reference) is claimed.
-	if !h.Matches(request(t, http.MethodPost, scope+"/repositories",
+	if !servetest.Claims(h, request(t, http.MethodPost, scope+"/repositories",
 		`{"instance":"projects/p/locations/us-central1/instances/inst"}`)) {
 		t.Fatalf("did not claim a genuine Secure Source Manager repository create")
 	}
 
 	// Item + bare LIST are claimed ONLY when this store owns the repository.
-	if h.Matches(request(t, http.MethodGet, scope+"/repositories/repo", "")) {
+	if servetest.Claims(h, request(t, http.MethodGet, scope+"/repositories/repo", "")) {
 		t.Fatalf("claimed an unowned repository item (would steal AR traffic)")
 	}
 
-	if h.Matches(request(t, http.MethodGet, scope+"/repositories", "")) {
+	if servetest.Claims(h, request(t, http.MethodGet, scope+"/repositories", "")) {
 		t.Fatalf("claimed a bare LIST with no owned repository in scope")
 	}
 
@@ -143,11 +144,11 @@ func TestMatchesRepositoriesDisambiguation(t *testing.T) {
 		t.Fatalf("seed repository: %v", err)
 	}
 
-	if !h.Matches(request(t, http.MethodGet, scope+"/repositories/repo", "")) {
+	if !servetest.Claims(h, request(t, http.MethodGet, scope+"/repositories/repo", "")) {
 		t.Fatalf("did not claim an owned repository item")
 	}
 
-	if !h.Matches(request(t, http.MethodGet, scope+"/repositories", "")) {
+	if !servetest.Claims(h, request(t, http.MethodGet, scope+"/repositories", "")) {
 		t.Fatalf("did not claim a LIST once a repository is owned in scope")
 	}
 }
@@ -162,7 +163,7 @@ func TestMatchesForeignSpaces(t *testing.T) {
 		"/v1/projects/p/locations/us-central1",
 		"/compute/v1/projects/p/locations/us-central1/repositories",
 	} {
-		if h.Matches(request(t, http.MethodGet, path, "")) {
+		if servetest.Claims(h, request(t, http.MethodGet, path, "")) {
 			t.Fatalf("claimed foreign path %s", path)
 		}
 	}
@@ -175,14 +176,14 @@ func TestMatchesOperationsYieldToPoller(t *testing.T) {
 	standalone, _ := newHandler(t)
 
 	opPath := scope + "/operations/op-1"
-	if !standalone.Matches(request(t, http.MethodGet, opPath, "")) {
+	if !servetest.Claims(standalone, request(t, http.MethodGet, opPath, "")) {
 		t.Fatalf("standalone handler should claim its own operation polls")
 	}
 
 	shared, _ := newHandler(t)
 	shared.SetOperationRegistry(lro.NewRegistry())
 
-	if shared.Matches(request(t, http.MethodGet, opPath, "")) {
+	if servetest.Claims(shared, request(t, http.MethodGet, opPath, "")) {
 		t.Fatalf("handler with shared registry must yield operation polls to the poller")
 	}
 }
@@ -197,7 +198,7 @@ func TestMatchesBranchRulesClaimedEvenForMissingRepo(t *testing.T) {
 		scope + "/repositories/ghost/branchRules",
 		scope + "/repositories/ghost/branchRules/b",
 	} {
-		if !h.Matches(request(t, http.MethodGet, p, "")) {
+		if !servetest.Claims(h, request(t, http.MethodGet, p, "")) {
 			t.Fatalf("not claimed: %s", p)
 		}
 	}
@@ -206,7 +207,7 @@ func TestMatchesBranchRulesClaimedEvenForMissingRepo(t *testing.T) {
 		scope + "/repositories/r/branchRules/b/extra",
 		scope + "/repositories/r/other/b",
 	} {
-		if h.Matches(request(t, http.MethodGet, p, "")) {
+		if servetest.Claims(h, request(t, http.MethodGet, p, "")) {
 			t.Fatalf("wrongly claimed: %s", p)
 		}
 	}

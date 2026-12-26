@@ -1,5 +1,5 @@
 # Routing golden of the OCI server as serve builds it: the handler type
-# srv.Match picks for each request. Format: internal/servetest/routing.go.
+# the router picks for each request. Format: internal/servetest/routing.go.
 # -update rewrites rows without an expected-after value; those are pinned by
 # hand.
 
@@ -67,11 +67,10 @@ GET - /20190301/secretbundles/ocid1.vaultsecret.oc1..x1 -> *vault.Handler
 # The Kubernetes data plane under /k8s/{uid}, as on every other cloud port.
 GET - /k8s/x1/api/v1/namespaces -> *kubernetes.Handler
 
-# E1: no handler claims an unknown OCI path, so it gets a plain-text 501. It
-# gets OCI's JSON NotImplemented once the router declares the cloud's
-# not-implemented route.
-GET - /20160918/frobs -> <nil> expected-after not-implemented
-GET - /frob/v1/x -> <nil> expected-after not-implemented
+# An unknown OCI path reaches no route and is answered with OCI's 501
+# NotImplemented.
+GET - /20160918/frobs -> <nil>
+GET - /frob/v1/x -> <nil>
 
 # Shapes from each handler's Matches test, so the declared routes keep the
 # same edges: other API versions, too many segments, other collections.

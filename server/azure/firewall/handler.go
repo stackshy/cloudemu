@@ -65,11 +65,6 @@ func isPoliciesType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeFirewallPolicies)
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM URLs targeting Microsoft.Network/azureFirewalls or
 // firewallPolicies. Disjoint from the network / dns / load-balancer / app-gateway
 // handlers on the same provider, so registration order between them is

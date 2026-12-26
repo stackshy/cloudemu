@@ -82,11 +82,6 @@ func New(lb lbdriver.LoadBalancer) *Handler {
 	return &Handler{lb: lb, iam: resourceiam.New()}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for the load-balancing resource types: backendServices,
 // backendBuckets (Cloud CDN),
 // forwardingRules, healthChecks, targetPools, urlMaps, the L7 front-end chain

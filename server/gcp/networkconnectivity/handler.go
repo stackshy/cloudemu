@@ -25,7 +25,7 @@
 // Terraform LRO wait terminates on the first poll instead of hanging.
 //
 // Location-scoped operations live under /v1/projects/{p}/locations/{l}/
-// operations, the same space the shared GCP LRO poller owns. Matches returns
+// operations, the same space the shared GCP LRO poller owns. The route returns
 // false for operation paths when a shared registry is wired, letting that poller
 // win; a standalone package server (no registry) serves its own polls. The
 // hubs/spokes resource-type guard keeps this handler disjoint from every other
@@ -159,11 +159,6 @@ func knownResource(seg string) bool {
 
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "networkconnectivity"
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
 
 // claims accepts /v1/projects/{p}/locations/{l}/{hubs|spokes|operations}[/…]
 // paths. The hubs/spokes guard keeps it disjoint from the other /v1/projects/

@@ -193,11 +193,6 @@ func isChildColl(seg string) bool {
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "accesscontextmanager"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/accessPolicies[/…] paths (always this handler's) and a
 // root /v1/operations/{id} path only when this backend minted that operation,
 // so Cloud Functions gen1's root operations fall through to it.

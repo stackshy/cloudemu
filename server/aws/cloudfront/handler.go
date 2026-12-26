@@ -109,13 +109,6 @@ func New(d cfdriver.CloudFront, opts ...Option) *Handler {
 	return h
 }
 
-// Matches claims CloudFront's own REST path space, which is disjoint from every
-// other AWS handler. Registered before the S3 REST fallback so those paths aren't
-// swallowed by the catch-all.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // Routes declares the CloudFront REST API, every path under its version
 // prefix.
 func (*Handler) Routes() []server.Route {

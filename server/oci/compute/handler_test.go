@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	computeprovider "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	ocicompute "github.com/stackshy/cloudemu/v2/server/oci/compute"
@@ -59,9 +60,9 @@ func newHarness(t *testing.T) *harness {
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case vcnHandler.Matches(r):
+		case servetest.Claims(vcnHandler, r):
 			vcnHandler.ServeHTTP(w, r)
-		case computeHandler.Matches(r):
+		case servetest.Claims(computeHandler, r):
 			computeHandler.ServeHTTP(w, r)
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -175,7 +176,7 @@ func TestMatchesClaimsOnlyComputeCollections(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
-			assert.Equal(t, tc.expect, h.Matches(req))
+			assert.Equal(t, tc.expect, servetest.Claims(h, req))
 		})
 	}
 }

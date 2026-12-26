@@ -35,9 +35,9 @@ type gateConfig struct {
 	scope    awsauthz.Scope
 	sessions *stssrv.SessionStore
 	clock    config.Clock
-	// match is the dispatcher's handler lookup. The public exemption and the
+	// resolve is the dispatcher's route lookup. The public exemption and the
 	// authorization plan are bound to the handler it returns.
-	match func(*http.Request) server.Handler
+	resolve func(*http.Request) (*http.Request, *server.Route, server.Handler)
 	// jsonRPC holds the handlers whose operation is named by X-Amz-Target
 	// (see jsonRPCServiceByTarget). The header is never read for any other
 	// handler, so a forged one cannot steer the authorized action.
@@ -49,7 +49,7 @@ type gateConfig struct {
 }
 
 // newAuthGate builds the SigV4 pre-dispatch hook. It buffers and restores the
-// request body (downstream Matches/ParseForm read it), finds the handler
+// request body (handlers read it), finds the handler
 // dispatch will pick, lets that handler's public (noAuth) operations through,
 // resolves the caller's secret via the IAM access-key resolver (long-term
 // AKIA keys) or the STS session store (temporary ASIA credentials), verifies
@@ -65,7 +65,7 @@ func newAuthGate(g *gateConfig) func(http.ResponseWriter, *http.Request) (*http.
 
 		restore()
 
-		probe, h, probed := probeRoute(r, body, g.match)
+		probe, h, probed := probeRoute(r, body, g.resolve)
 
 		if probed && servedPublicly(probe, h) {
 			return r, true

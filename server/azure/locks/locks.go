@@ -164,11 +164,6 @@ func moreSpecific(a, b lockprov.Lock) bool {
 	return a.Name < b.Name
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts any path carrying the /providers/Microsoft.Authorization/locks
 // segment (case-insensitive), whether a collection URL or a named lock. It does
 // not claim sibling Microsoft.Authorization resources such as roleAssignments or

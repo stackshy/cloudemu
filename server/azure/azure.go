@@ -464,13 +464,10 @@ func assemble(d Drivers) http.Handler {
 		authGate = newAuthGate(d.Tokens)
 	}
 
-	srv.SetNotImplemented(func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
-	})
+	srv.SetNotImplemented(writeNotImplemented)
 	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(d.Clock),
 		newRegistrationGate(providersHandler), newResourceGroupGate(rgHandler),
-		newLockGate(locksHandler), stampSubscription))
+		newLockGate(locksHandler, srv.Resolve), stampSubscription))
 
 	// When the monitoring backend can record Activity Log events, observe every
 	// served ARM request and log a management event so the Activity Log API
@@ -585,35 +582,25 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// emulator serves a single estate under one subscription and echoes it back.
 	hs = append(hs, subscriptions.New(d.SubscriptionID, tenantID))
 
-	// The global tenants list is a non-/subscriptions ARM path; register it
-	// before the permissive blob fallback so it isn't swallowed as a blob call.
 	hs = append(hs, tenants.New(tenantID))
 
 	// Resource-provider registration (Microsoft.Resources "providers" surface):
 	// the bare /subscriptions/{sub}/providers list, a single-namespace get, and
 	// the register / unregister actions CLIs and IaC tools call at startup. The
-	// registration state persists in providers/azure/rpregistration. Registered
-	// early so its strict path match wins; its Matches never claims the deeper
-	// /providers/{namespace}/{resourceType}/... paths owned by the service
-	// handlers, so it does not shadow them.
+	// registration state persists in providers/azure/rpregistration.
 	providersHandler := providerssrv.New(d.RPRegistration)
 	hs = append(hs, providersHandler)
 
 	// AAD bootstrap endpoints so an unmodified Terraform azurerm provider (and
 	// other SDKs resolving a custom cloud via ARM_METADATA_HOSTNAME) can discover
 	// the ARM + login endpoints and obtain a bearer token before any ARM call.
-	// Both live outside /subscriptions/: an exact /metadata/endpoints match and a
-	// /{tenant}/oauth2/...token suffix match, disjoint from every ARM and blob
-	// data-plane path. So they are registered here, ahead of the permissive blob
-	// fallback, and shadow nothing.
 	hs = append(hs, aad.NewMetadata())
 	if d.Tokens != nil {
 		hs = append(hs, aad.NewToken(tenantID, d.Tokens))
 	}
 	// OpenID Connect discovery (/{tenant}/[v2.0/].well-known/openid-configuration)
 	// and its keys: MSAL, and so `az login`, fetches the document to find the
-	// token endpoint above. Its paths are disjoint from ARM and from path-style
-	// blob URLs (see OpenIDHandler.Matches).
+	// token endpoint above.
 	hs = append(hs, aad.NewOpenID())
 	// The device code, authorize and logout endpoints the documents name answer
 	// an Entra-style JSON error (the emulator supports only client credentials).
@@ -621,16 +608,10 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// Management locks (Microsoft.Authorization/locks) attach at any scope,
 	// including a nested .../providers/{ns}/{type}/{name}/providers/Microsoft.
-	// Authorization/locks/{lock} on an individual resource. A resource-scope lock
-	// URL's leading /providers/{ns}/{type} pair is claimed by that resource type's
-	// own handler (whose azurearm.ParsePath match ignores the trailing locks
-	// segment), so the locks handler must register BEFORE the per-resource-type
-	// handlers to win first-match dispatch. Its Matches is a scope-agnostic
-	// substring test on /providers/microsoft.authorization/locks, a path no
-	// resource handler produces, so registering it early shadows nothing. Locks
-	// are a pure management-plane concept with no backing driver, so the handler
-	// is always registered (like subscriptions/tenants). This same instance
-	// backs the always-on enforcement gate wired via SetPreDispatch below.
+	// Authorization/locks/{lock} on an individual resource. Locks are a pure
+	// management-plane concept with no backing driver, so the handler is always
+	// registered (like subscriptions/tenants). This same instance backs the
+	// always-on enforcement gate wired via SetPreDispatch below.
 	hs = append(hs, locksHandler)
 	joined.rekeyers = append(joined.rekeyers, locksHandler)
 
@@ -640,7 +621,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// Authorization/roleAssignments/{id}). Like locks it must register before
 	// every per-resource-type handler, whose ParsePath match would otherwise
 	// claim the leading /providers/{ns}/{type} pair and apply the write to the
-	// parent resource. Its Matches is a substring test no resource handler
+	// parent resource. Its route is a substring test no resource handler
 	// produces, so registering it early shadows nothing.
 	//
 	// The Drivers.IAM field stays typed as the shared iamdriver.IAM (rather
@@ -725,34 +706,34 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	}
 
 	// Application Gateway is a resource-group-scoped Microsoft.Network resource,
-	// so its handler joins the purge cascade. Registered further below.
+	// so its handler joins the purge cascade.
 	if d.AppGateway != nil {
 		appGwHandler = appgatewaysrv.New(d.AppGateway)
 	}
 
 	// Azure Firewall + Firewall Policy are resource-group-scoped
 	// Microsoft.Network resources, so their handler joins the purge cascade.
-	// Registered further below.
+	//
 	if d.Firewall != nil {
 		firewallHandler = azurefirewallsrv.New(d.Firewall)
 	}
 
 	// Azure Bastion is a resource-group-scoped Microsoft.Network resource, so its
-	// handler joins the purge cascade. Registered further below.
+	// handler joins the purge cascade.
 	if d.Bastion != nil {
 		bastionHandler = bastionsrv.New(d.Bastion)
 	}
 
 	// Azure Front Door (Microsoft.Cdn/profiles) is a resource-group-scoped
 	// resource whose delete cascades its afdEndpoints and originGroups, so its
-	// handler joins the purge cascade. Registered further below.
+	// handler joins the purge cascade.
 	if d.FrontDoor != nil {
 		frontDoorHandler = frontdoorsrv.New(d.FrontDoor)
 	}
 
 	// Private DNS zones (and their vnet links and records) are resource-group-
 	// scoped Microsoft.Network resources, so their handler joins the purge
-	// cascade. Registered further below.
+	// cascade.
 	if d.PrivateDNS != nil {
 		privateDNS = privatednssrv.New(d.PrivateDNS)
 
@@ -772,91 +753,90 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	}
 
 	// User-assigned managed identities: a resource-group-scoped resource, so its
-	// handler joins the purge cascade. Registered further below.
+	// handler joins the purge cascade.
 	var managedIdentityHandler *managedidentitysrv.Handler
 	if d.ManagedIdentity != nil {
 		managedIdentityHandler = managedidentitysrv.New(d.ManagedIdentity)
 	}
 
 	// Load tests: a resource-group-scoped resource, so its handler joins the
-	// purge cascade. Registered further below.
+	// purge cascade.
 	var loadTestingHandler *loadtestingsrv.Handler
 	if d.LoadTesting != nil {
 		loadTestingHandler = loadtestingsrv.New(d.LoadTesting)
 	}
 
 	// SignalR: a resource-group-scoped resource, so its handler joins the purge
-	// cascade. Registered further below.
+	// cascade.
 	var signalRHandler *signalrsrv.Handler
 	if d.SignalR != nil {
 		signalRHandler = signalrsrv.New(d.SignalR)
 	}
 
 	// Web PubSub: a resource-group-scoped resource, so its handler joins the
-	// purge cascade. Registered further below.
+	// purge cascade.
 	var webPubSubHandler *webpubsubsrv.Handler
 	if d.WebPubSub != nil {
 		webPubSubHandler = webpubsubsrv.New(d.WebPubSub)
 	}
 
 	// Communication Services: a resource-group-scoped resource, so its handler
-	// joins the purge cascade. Registered further below.
+	// joins the purge cascade.
 	var communicationHandler *communicationsrv.Handler
 	if d.Communication != nil {
 		communicationHandler = communicationsrv.New(d.Communication)
 	}
 
-	// Digital Twins: a resource-group-scoped resource, so its handler joins the
-	// purge cascade. Registered further below.
+	//
 	var digitalTwinsHandler *digitaltwinssrv.Handler
 	if d.DigitalTwins != nil {
 		digitalTwinsHandler = digitaltwinssrv.New(d.DigitalTwins)
 	}
 
 	// Managed Grafana: a resource-group-scoped resource, so its handler joins the
-	// purge cascade. Registered further below.
+	// purge cascade.
 	var managedGrafanaHandler *managedgrafanasrv.Handler
 	if d.ManagedGrafana != nil {
 		managedGrafanaHandler = managedgrafanasrv.New(d.ManagedGrafana)
 	}
 
 	// Dev Center: a resource-group-scoped resource, so its handler joins the
-	// purge cascade. Registered further below.
+	// purge cascade.
 	var devCenterHandler *devcentersrv.Handler
 	if d.DevCenter != nil {
 		devCenterHandler = devcentersrv.New(d.DevCenter)
 	}
 
 	// Purview: a resource-group-scoped resource, so its handler joins the purge
-	// cascade. Registered further below.
+	// cascade.
 	var purviewHandler *purviewsrv.Handler
 	if d.Purview != nil {
 		purviewHandler = purviewsrv.New(d.Purview)
 	}
 
 	// Chaos Studio: a resource-group-scoped resource, so its handler joins the
-	// purge cascade. Registered further below.
+	// purge cascade.
 	var chaosStudioHandler *chaosstudiosrv.Handler
 	if d.ChaosStudio != nil {
 		chaosStudioHandler = chaosstudiosrv.New(d.ChaosStudio)
 	}
 
 	// Elastic SAN: a resource-group-scoped resource, so its handler joins the
-	// purge cascade. Registered further below.
+	// purge cascade.
 	var elasticSanHandler *elasticsansrv.Handler
 	if d.ElasticSan != nil {
 		elasticSanHandler = elasticsansrv.New(d.ElasticSan)
 	}
 
 	// Managed Lustre: a resource-group-scoped resource, so its handler joins the
-	// purge cascade. Registered further below.
+	// purge cascade.
 	var managedLustreHandler *managedlustresrv.Handler
 	if d.ManagedLustre != nil {
 		managedLustreHandler = managedlustresrv.New(d.ManagedLustre)
 	}
 
 	// App Configuration: a resource-group-scoped resource, so its handler joins
-	// the purge cascade. Registered further below.
+	// the purge cascade.
 	var appConfigHandler *appconfigsrv.Handler
 	if d.AppConfiguration != nil {
 		appConfigHandler = appconfigsrv.New(d.AppConfiguration)
@@ -864,7 +844,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// Redis Enterprise: a resource-group-scoped resource, so its handler joins the
 	// purge cascade. Deleting the group tears down every cluster and its databases.
-	// Registered further below.
+	//
 	var redisEnterpriseHandler *redisenterprisesrv.Handler
 	if d.RedisEnterprise != nil {
 		redisEnterpriseHandler = redisenterprisesrv.New(d.RedisEnterprise)
@@ -872,7 +852,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// Health Data Services: a resource-group-scoped resource, so its handler joins
 	// the purge cascade. Deleting the group tears down every workspace and its
-	// FHIR/DICOM services. Registered further below.
+	// FHIR/DICOM services.
 	var healthcareApisHandler *healthcareapissrv.Handler
 	if d.HealthcareApis != nil {
 		healthcareApisHandler = healthcareapissrv.New(d.HealthcareApis)
@@ -880,7 +860,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// Mongo clusters: a resource-group-scoped resource, so its handler joins the
 	// purge cascade. Deleting the group tears down every mongo cluster.
-	// Registered further below.
+	//
 	var mongoClusterHandler *mongoclustersrv.Handler
 	if d.MongoCluster != nil {
 		mongoClusterHandler = mongoclustersrv.New(d.MongoCluster)
@@ -888,7 +868,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// Batch: a resource-group-scoped resource, so its handler joins the purge
 	// cascade. Deleting the group tears down every account and its pools.
-	// Registered further below.
+	//
 	var batchHandler *batchsrv.Handler
 	if d.Batch != nil {
 		batchHandler = batchsrv.New(d.Batch)
@@ -896,7 +876,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// Stream Analytics: a resource-group-scoped resource, so its handler joins
 	// the purge cascade. Deleting the group tears down every job and its
-	// transformation/inputs/outputs/functions. Registered further below.
+	// transformation/inputs/outputs/functions.
 	var streamAnalyticsHandler *streamanalyticssrv.Handler
 	if d.StreamAnalytics != nil {
 		streamAnalyticsHandler = streamanalyticssrv.New(d.StreamAnalytics)
@@ -904,7 +884,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// Recovery Services: a resource-group-scoped resource, so its handler joins
 	// the purge cascade. Deleting the group tears down every vault and its backup
-	// policies / configs. Registered further below.
+	// policies / configs.
 	var recoveryServicesHandler *recoveryservicessrv.Handler
 	if d.RecoveryServices != nil {
 		recoveryServicesHandler = recoveryservicessrv.New(d.RecoveryServices)
@@ -912,7 +892,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// IoT Hub: a resource-group-scoped resource, so its handler joins the purge
 	// cascade. Deleting the group tears down every hub and its consumer groups.
-	// Registered further below.
+	//
 	var iotHubHandler *iothubsrv.Handler
 	if d.IoTHub != nil {
 		iotHubHandler = iothubsrv.New(d.IoTHub)
@@ -920,7 +900,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// API Management: a resource-group-scoped resource, so its handler joins the
 	// purge cascade. Deleting the group tears down every API Management service.
-	// Registered further below.
+	//
 	var apiManagementHandler *apimanagementsrv.Handler
 	if d.APIManagement != nil {
 		apiManagementHandler = apimanagementsrv.New(d.APIManagement)
@@ -936,14 +916,14 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// SQL virtual machines: a resource-group-scoped resource, so its handler
 	// joins the purge cascade. Deleting the group tears down the SQL-management
-	// overlay records but never the paired compute VMs. Registered further below.
+	// overlay records but never the paired compute VMs.
 	var sqlVMHandler *sqlvirtualmachinesrv.Handler
 	if d.SQLVirtualMachine != nil {
 		sqlVMHandler = sqlvirtualmachinesrv.New(d.SQLVirtualMachine)
 	}
 
 	// Container Apps (managed environments + container apps): resource-group-scoped
-	// resources, so their handler joins the purge cascade. Registered further below.
+	// resources, so their handler joins the purge cascade.
 	var containerAppsHandler *containerappssrv.Handler
 	if d.ContainerApps != nil {
 		containerAppsHandler = containerappssrv.New(d.ContainerApps)
@@ -951,11 +931,11 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// Application Insights components (Microsoft.Insights/components) are
 	// resource-group-scoped, so the (always-on, driverless) handler joins the
-	// purge cascade. Registered further below.
+	// purge cascade.
 	appInsightsHandler := appinsightssrv.New(d.AppInsights)
 
 	// Data Factory (Microsoft.DataFactory/factories) is a resource-group-scoped
-	// resource, so its handler joins the purge cascade. Registered further below.
+	// resource, so its handler joins the purge cascade.
 	var dataFactoryHandler *datafactorysrv.Handler
 	if d.DataFactory != nil {
 		dataFactoryHandler = datafactorysrv.New(d.DataFactory)
@@ -978,10 +958,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// Tags resource provider (Microsoft.Resources/tags/default). Resource-group
 	// and resource scopes read and write the resource's own tags through the
-	// router (wired at the end); the store keeps subscription tag sets. Its path suffix
-	// /providers/Microsoft.Resources/tags/default is disjoint from the
-	// resource-group paths above and the Microsoft.ResourceGraph/generic-resources
-	// listings, so registration order is unconstrained.
+	// router (wired at the end); the store keeps subscription tag sets.
 	scopeTags := d.ScopeTags
 	if scopeTags == nil {
 		scopeTags = tagsatscope.New()
@@ -990,16 +967,13 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	tagsHandler := tagssrv.New(scopeTags)
 	hs = append(hs, joined.purging(tagsHandler))
 
-	// ARM deployments (Microsoft.Resources/deployments) at resource-group and subscription scope.
-	// The path is disjoint from every other handler's; deployed resources are
-	// created through the router (wired at the end), and the handler joins the
-	// purge cascade so a group delete drops its deployment history.
+	// ARM deployments (Microsoft.Resources/deployments) at resource-group and
+	// subscription scope.
 	deploymentsHandler := deploymentssrv.New(d.ARMDeployments, tenantID)
 	hs = append(hs, joined.purging(deploymentsHandler))
 
 	// microsoft.insights extension resources (metrics, metricDefinitions,
-	// diagnosticSettings) hang off an arbitrary resource URI, so they must claim
-	// those paths before the underlying resource's own handler. Registered first.
+	// diagnosticSettings) hang off an arbitrary resource URI.
 	if d.Monitor != nil {
 		metricsHandler := monitor.NewMetricsHandler(d.Monitor)
 		hs = append(hs, metricsHandler)
@@ -1036,36 +1010,22 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		hs = append(hs, sshpublickeys.New(d.SSHPublicKeys))
 	}
 
-	// Cosmos DB matches on /dbs/* paths; register before the catch-all
-	// blob handler.
 	if d.CosmosDB != nil {
 		cosmosDataPlane := cosmosdb.New(d.CosmosDB)
 		hs = append(hs, cosmosDataPlane)
 		// Cosmos SQL-API ARM control plane (sqlDatabases / containers /
 		// throughputSettings). Shares cosmosDataPlane's state so a control-plane
-		// database/container/throughput is visible on the data plane and vice
-		// versa. Registered BEFORE cosmosaccount so it wins the first-match over
-		// the shared databaseAccounts path for the /sqlDatabases sub-tree; the
-		// account handler still serves the account-level path and its actions.
+		// database/container/throughput is visible on the data plane and vice versa.
 		hs = append(hs, cosmosdb.NewARM(cosmosDataPlane))
 		// Cosmos Mongo-API ARM control plane (mongodbDatabases / collections /
-		// throughputSettings). Shares cosmosDataPlane's state like the SQL plane;
-		// its mongodbDatabases sub-tree is disjoint from sqlDatabases, so order
-		// relative to the SQL handler is unconstrained. Registered before
-		// cosmosaccount so it wins the first-match over the shared databaseAccounts
-		// path for the /mongodbDatabases sub-tree.
+		// throughputSettings).
 		hs = append(hs, cosmosdb.NewMongoARM(cosmosDataPlane))
 		// Cosmos-account ARM control plane (Microsoft.DocumentDB/databaseAccounts).
-		// Claims only the /providers/Microsoft.DocumentDB/databaseAccounts/
-		// management path, disjoint from the /dbs data plane above and from
-		// managedcassandra (cassandraClusters), so order is unconstrained. Account
-		// DELETE is delegated to the data-plane handler so the account is torn
+		// Account DELETE is delegated to the data-plane handler so the account is torn
 		// down fully (tables, attributes and data-plane bookkeeping).
 		hs = append(hs, joined.purging(cosmosaccount.New(d.CosmosDB, cosmosDataPlane)))
 	}
 
-	// Managed Cassandra matches ARM Microsoft.DocumentDB/cassandraClusters paths
-	// (disjoint from every other Azure handler).
 	if d.ManagedCassandra != nil {
 		hs = append(hs, joined.purging(managedcassandra.New(d.ManagedCassandra)))
 	}
@@ -1078,67 +1038,34 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		hs = append(hs, joined.purging(vnetHandler))
 	}
 
-	// Azure DNS shares the Microsoft.Network ARM provider with the network
-	// handler above, but claims a disjoint resource type (dnsZones vs
-	// virtualNetworks / networkSecurityGroups / locations), so registration
-	// order relative to it is unconstrained. Registered before the BlobStorage
-	// fallback.
 	if d.DNS != nil {
 		hs = append(hs, joined.purging(dnssrv.New(d.DNS)))
 	}
 
-	// Azure Load Balancer shares the Microsoft.Network ARM provider with the
-	// network handler above and the DNS handler, but claims a disjoint resource
-	// type (loadBalancers vs virtualNetworks / networkSecurityGroups /
-	// locations / dnsZones), so registration order relative to them is
-	// unconstrained. Registered before the BlobStorage fallback.
 	if lbHandler != nil {
 		hs = append(hs, joined.purging(lbHandler))
 	}
 
-	// Application Gateway shares the Microsoft.Network ARM provider with the
-	// network / DNS / load-balancer handlers above but claims a disjoint resource
-	// type (applicationGateways), so registration order relative to them is
-	// unconstrained. Registered before the BlobStorage fallback.
 	if appGwHandler != nil {
 		hs = append(hs, joined.purging(appGwHandler))
 	}
 
-	// Azure Firewall shares the Microsoft.Network ARM provider with the network /
-	// DNS / load-balancer / app-gateway handlers above but claims two disjoint
-	// resource types (azureFirewalls, firewallPolicies), so registration order
-	// relative to them is unconstrained. Registered before the BlobStorage
-	// fallback.
 	if firewallHandler != nil {
 		hs = append(hs, joined.purging(firewallHandler))
 	}
 
-	// Azure Bastion shares the Microsoft.Network ARM provider with the network /
-	// DNS / load-balancer / app-gateway / firewall handlers above but claims a
-	// disjoint resource type (bastionHosts), so registration order relative to
-	// them is unconstrained. Registered before the BlobStorage fallback.
 	if bastionHandler != nil {
 		hs = append(hs, joined.purging(bastionHandler))
 	}
 
-	// Azure Front Door claims the new Microsoft.Cdn ARM provider namespace,
-	// disjoint from every existing handler, so registration order is
-	// unconstrained. Registered before the BlobStorage fallback.
 	if frontDoorHandler != nil {
 		hs = append(hs, joined.purging(frontDoorHandler))
 	}
 
-	// Private DNS claims Microsoft.Network/privateDnsZones, disjoint from the
-	// public DNS handler's dnsZones even case-insensitively, and from every other
-	// Microsoft.Network handler, so registration order relative to them is
-	// unconstrained. Registered before the BlobStorage fallback.
 	if privateDNS != nil {
 		hs = append(hs, joined.purging(privateDNS))
 	}
 
-	// Event Grid claims Microsoft.EventGrid/topics: a distinct ARM provider
-	// name from every other Azure handler, so registration order is
-	// unconstrained. Registered before the BlobStorage fallback.
 	if d.EventGrid != nil {
 		egHandler := eventgridsrv.New(d.EventGrid)
 		persistHandlerState(d.HandlerState, "azure/eventgrid", egHandler)
@@ -1147,8 +1074,8 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		joined.rekeyers = append(joined.rekeyers, egHandler)
 		joined.evicters = append(joined.evicters, egHandler)
 		joined.observers = append(joined.observers, egHandler)
-		// Data-plane publish endpoint (POST /api/events, topic taken from the
-		// request Host). Registered before the BlobStorage fallback.
+		// Data-plane publish endpoint (POST /api/events, topic taken from the request
+		// Host).
 		publish := eventgridsrv.NewPublishHandler(d.EventGrid)
 		publish.SetKeySource(egHandler)
 		hs = append(hs, publish)
@@ -1159,29 +1086,17 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		}
 	}
 
-	// Log Analytics matches on Microsoft.OperationalInsights/workspaces: a
-	// distinct ARM provider name from every other Azure handler, so registration
-	// order is unconstrained. Registered before the BlobStorage fallback.
 	if d.LogAnalytics != nil {
 		hs = append(hs, joined.purging(loganalyticssrv.New(d.LogAnalytics)))
 	}
 
-	// Azure Cache for Redis matches on the Microsoft.Cache ARM provider: a
-	// unique provider name among Azure handlers, so registration order is
-	// unconstrained. Registered before the BlobStorage fallback.
 	if d.Cache != nil {
 		hs = append(hs, joined.purging(cachesrv.New(d.Cache)))
 	}
 
-	// Notification Hubs matches on the Microsoft.NotificationHubs provider: a
-	// distinct ARM provider name from every other Azure handler, so
-	// registration order is unconstrained. Registered before the BlobStorage
-	// fallback.
 	if d.NotificationHubs != nil {
 		hs = append(hs, joined.purging(notificationhubssrv.New(d.NotificationHubs)))
-		// Data-plane device registration API on
-		// {namespace}.servicebus.windows.net. Registered before the BlobStorage
-		// fallback.
+		// Data-plane device registration API on {namespace}.servicebus.windows.net.
 		hs = append(hs, notificationhubssrv.NewRegistrationHandler(d.NotificationHubs))
 	}
 
@@ -1200,94 +1115,62 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		hs = append(hs, joined.purging(servicebus.New(d.ServiceBus)))
 	}
 
-	// Event Hubs claims Microsoft.EventHub, which no other handler serves, so
-	// its registration order does not matter.
 	if d.EventHub != nil {
 		hs = append(hs, joined.purging(eventhubsrv.New(d.EventHub)))
 	}
 
 	// Kusto claims Microsoft.Kusto and the query endpoint's /v1|v2/rest paths.
-	// No other handler serves them, so their registration order does not matter.
 	if d.Kusto != nil {
 		hs = append(hs, joined.purging(kustosrv.New(d.Kusto)), kustosrv.NewDataPlane(d.Kusto))
 	}
 
-	// Synapse claims Microsoft.Synapse, which no other handler serves, so its
-	// registration order does not matter.
 	if d.Synapse != nil {
 		hs = append(hs, joined.purging(synapsesrv.New(d.Synapse)))
 	}
 
-	// Application Insights components share the microsoft.insights ARM provider
-	// with the Azure Monitor handler above but claim the disjoint "components"
-	// resource type, so registration order relative to it is unconstrained.
-	// Driverless and always registered; must precede the BlobStorage fallback so
-	// a components request is not swallowed as a blob call. Created above and
-	// joined to the resource-group purge cascade.
+	// Created above and joined to the resource-group purge cascade.
 	hs = append(hs, joined.purging(appInsightsHandler))
 
-	// Microsoft.Sql provider: distinct ARM provider name from compute and
-	// network so registration order is unconstrained.
 	if d.SQL != nil {
 		hs = append(hs, joined.purging(sql.New(d.SQL)))
 	}
 
-	// Postgres Flex matches on a distinct provider name
-	// (Microsoft.DBforPostgreSQL) so registration order is unconstrained.
 	if d.PostgresFlex != nil {
 		hs = append(hs, joined.purging(postgresflex.New(d.PostgresFlex)))
 	}
 
-	// MySQL Flex matches on Microsoft.DBforMySQL provider: distinct from
-	// Postgres Flex and SQL, so registration order is unconstrained.
 	if d.MySQLFlex != nil {
 		hs = append(hs, joined.purging(mysqlflex.New(d.MySQLFlex)))
 	}
 
-	// AKS matches on Microsoft.ContainerService provider: distinct ARM
-	// provider name from compute / network / database, so registration order
-	// is unconstrained.
 	if d.AKS != nil {
 		hs = append(hs, joined.purging(aksserver.New(d.AKS)))
 	}
 
-	// ARO matches on Microsoft.RedHatOpenShift: a distinct ARM provider, so
-	// registration order relative to AKS/compute/etc. is unconstrained.
 	if d.ARO != nil {
 		hs = append(hs, joined.purging(aroserver.New(d.ARO)))
 	}
 
-	// Databricks matches on Microsoft.Databricks/workspaces: a distinct ARM
-	// provider name, so registration order is unconstrained.
 	if d.Databricks != nil {
 		hs = append(hs, joined.purging(databricks.New(d.Databricks)))
 	}
 
 	hs = append(hs, databricksDataPlane(&d)...)
 
-	// Data Factory matches on Microsoft.DataFactory/factories: a distinct ARM
-	// provider namespace, so registration order is unconstrained. Must precede the
-	// BlobStorage fallback so a factory request is not swallowed as a blob call.
 	// Created above and joined to the resource-group purge cascade.
 	if dataFactoryHandler != nil {
 		hs = append(hs, joined.purging(dataFactoryHandler))
 	}
 
-	// Cognitive Services matches on Microsoft.CognitiveServices/accounts: a
-	// distinct ARM provider name, so registration order is unconstrained.
 	if d.CognitiveServices != nil {
 		hs = append(hs, joined.purging(azureaiserver.NewCognitiveServices(d.CognitiveServices)))
 	}
 
-	// Azure ML matches on Microsoft.MachineLearningServices: a distinct ARM
-	// provider name, so registration order is unconstrained.
 	if d.MachineLearning != nil {
 		hs = append(hs, joined.purging(azureaiserver.NewMachineLearning(d.MachineLearning)))
 	}
 
 	// Azure AI data plane (Azure OpenAI inference + Assistants, AML scoring).
-	// Matches on /openai/ and /score, disjoint from the ARM /subscriptions/
-	// prefix, so registration order is unconstrained.
 	if d.AzureAIDataPlane != nil {
 		hs = append(hs, azureaiserver.NewDataPlane(d.AzureAIDataPlane))
 	}
@@ -1306,15 +1189,10 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		hs = append(hs, joined.purging(vmHandler))
 	}
 
-	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
-	// other Azure path. Registered before the BlobStorage fallback.
 	if d.K8sAPI != nil {
 		hs = append(hs, k8sserver.New(d.K8sAPI))
 	}
 
-	// Resource Graph matches /providers/Microsoft.ResourceGraph/...,
-	// distinct from any service-scoped ARM URL, so registration order is
-	// unconstrained relative to the resource handlers above.
 	if d.ResourceDiscovery != nil {
 		hs = append(hs, resourcegraph.New(d.ResourceDiscovery, d.SubscriptionID))
 		// Generic Microsoft.Resources listing (az resource list) at subscription
@@ -1330,17 +1208,10 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		// Unregister is refused while the subscription has resources of the
 		// namespace.
 		providersHandler.SetInventory(resourcesHandler.HasNamespace)
-		// Cost Management query matches any scope ending in
-		// /providers/Microsoft.CostManagement/query: a distinct ARM provider
-		// name from every other handler, so registration order is unconstrained.
 		// Backed by the same discovery engine, priced through services/cost.
 		hs = append(hs, costmanagement.New(d.ResourceDiscovery, d.Clock))
 	}
 
-	// Managed identities claim Microsoft.ManagedIdentity/userAssignedIdentities:
-	// a distinct ARM provider name from every other Azure handler, so
-	// registration order is unconstrained. Registered before the BlobStorage
-	// fallback.
 	if managedIdentityHandler != nil {
 		hs = append(hs, joined.purging(managedIdentityHandler))
 	}
@@ -1393,84 +1264,50 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		hs = append(hs, joined.purging(appConfigHandler))
 	}
 
-	// Redis Enterprise claims Microsoft.Cache/redisEnterprise: a distinct resource
-	// type from the standard Azure Cache for Redis (Microsoft.Cache/redis), so
-	// registration order relative to it is unconstrained.
 	if redisEnterpriseHandler != nil {
 		hs = append(hs, joined.purging(redisEnterpriseHandler))
 	}
 
-	// Health Data Services claims Microsoft.HealthcareApis/workspaces: a distinct
-	// provider namespace, so registration order relative to other services is
-	// unconstrained.
 	if healthcareApisHandler != nil {
 		hs = append(hs, joined.purging(healthcareApisHandler))
 	}
 
-	// Mongo clusters claim Microsoft.DocumentDB/mongoClusters: a distinct resource
-	// type from the Cosmos DB core (Microsoft.DocumentDB/databaseAccounts), so
-	// registration order relative to it is unconstrained.
 	if mongoClusterHandler != nil {
 		hs = append(hs, joined.purging(mongoClusterHandler))
 	}
 
-	// Batch claims Microsoft.Batch/batchAccounts: a distinct ARM provider name
-	// from every other Azure handler, so registration order is unconstrained.
 	if batchHandler != nil {
 		hs = append(hs, joined.purging(batchHandler))
 	}
 
-	// Stream Analytics claims Microsoft.StreamAnalytics/streamingjobs: a distinct
-	// ARM provider name from every other Azure handler, so registration order is
-	// unconstrained.
 	if streamAnalyticsHandler != nil {
 		hs = append(hs, joined.purging(streamAnalyticsHandler))
 	}
 
-	// Recovery Services claims Microsoft.RecoveryServices/vaults: a distinct ARM
-	// provider name from every other Azure handler, so registration order is
-	// unconstrained.
 	if recoveryServicesHandler != nil {
 		hs = append(hs, joined.purging(recoveryServicesHandler))
 	}
 
-	// IoT Hub claims Microsoft.Devices/IotHubs: a distinct ARM provider name from
-	// every other Azure handler, so registration order is unconstrained.
 	if iotHubHandler != nil {
 		hs = append(hs, joined.purging(iotHubHandler))
 	}
 
-	// API Management claims Microsoft.ApiManagement (service, deletedservices,
-	// locations/{l}/deletedservices, checkNameAvailability): a distinct ARM
-	// provider name from every other Azure handler, so registration order is
-	// unconstrained.
 	if apiManagementHandler != nil {
 		hs = append(hs, joined.purging(apiManagementHandler))
 	}
 
-	// Logic Apps claims Microsoft.Logic/workflows (and only its enable / disable
-	// actions): a distinct ARM provider name from every other Azure handler, so
-	// registration order is unconstrained.
 	if logicHandler != nil {
 		hs = append(hs, joined.purging(logicHandler))
 	}
 
-	// SQL virtual machines claim Microsoft.SqlVirtualMachine/sqlVirtualMachines:
-	// a distinct ARM provider name from every other Azure handler, so registration
-	// order is unconstrained. Registered before the BlobStorage fallback.
 	if sqlVMHandler != nil {
 		hs = append(hs, joined.purging(sqlVMHandler))
 	}
 
-	// Container Apps claim Microsoft.App/{managedEnvironments,containerApps,jobs}: a
-	// distinct ARM provider name from every other Azure handler, so registration
-	// order is unconstrained. Registered before the BlobStorage fallback.
 	if containerAppsHandler != nil {
 		hs = append(hs, joined.purging(containerAppsHandler))
 	}
 
-	// ACR data-plane catalog API matches /acr/v1/…, disjoint from ARM, and
-	// must register before the permissive BlobStorage fallback below.
 	if d.ACR != nil {
 		hs = append(hs, acr.New(d.ACR))
 
@@ -1482,47 +1319,26 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		}
 	}
 
-	// Azure Container Instances claims a unique ARM provider
-	// (Microsoft.ContainerInstance), so registration order is unconstrained;
-	// registered before the BlobStorage fallback.
 	if d.ContainerInstances != nil {
 		hs = append(hs, joined.purging(containerinstancessrv.New(d.ContainerInstances)))
 	}
 
-	// Key Vault secrets data-plane API matches /secrets/…, disjoint from ARM
-	// and from the Databricks secrets API (/api/{ver}/secrets), and must
-	// register before the permissive BlobStorage fallback below.
 	if d.KeyVault != nil {
 		hs = append(hs, keyvaultsrv.New(d.KeyVault))
-		// Key Vault ARM control plane (Microsoft.KeyVault/vaults). A unique ARM
-		// provider name among Azure handlers, so registration order is
-		// unconstrained; registered only when the backend implements the
-		// KeyVaultVaults surface. Disjoint from the /secrets, /keys and
-		// /certificates data-plane handlers below.
+		// Key Vault ARM control plane (Microsoft.KeyVault/vaults).
 		if vaults, ok := d.KeyVault.(secretsdriver.KeyVaultVaults); ok {
 			hs = append(hs, joined.purging(keyvaultsrv.NewVaultARM(vaults)))
 		}
-		// Keys data-plane matches /keys and /deletedkeys, disjoint from the
-		// /secrets surface above and from ARM. Registered only when the backend
-		// implements the KeyVaultKeys surface.
 		if _, ok := d.KeyVault.(secretsdriver.KeyVaultKeys); ok {
 			hs = append(hs, keyvaultsrv.NewKeys(d.KeyVault))
 		}
 		// Certificates data-plane matches /certificates and /deletedcertificates.
-		// Registering here, before the permissive Table/Blob storage fallbacks
-		// below, is the routing fix: without it certificate requests fall
-		// through to storage and return an odata error instead of a Key Vault
-		// response. Registered only when the backend implements the surface.
+		// Registered only when the backend implements the surface.
 		if _, ok := d.KeyVault.(secretsdriver.KeyVaultCertificates); ok {
 			hs = append(hs, keyvaultsrv.NewCerts(d.KeyVault))
 		}
 	}
 
-	// Table Storage matches the OData table surface (/Tables, /Tables('name'),
-	// /{table}(…) entity predicates, and POST /{table} inserts): path shapes
-	// that contain parentheses or a bare JSON POST, disjoint from Blob's
-	// container/blob paths and Queue's /messages surface. Registered before the
-	// permissive Blob fallback.
 	// Storage accounts scope the queue and table namespaces the same way they
 	// scope blob containers.
 	storageAccounts, _ := d.BlobStorage.(storagedriver.AzureStorageAccounts)
@@ -1531,27 +1347,18 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		hs = append(hs, tablesrv.New(d.TableStorage).WithAccounts(storageAccounts))
 	}
 
-	// Queue Storage matches the queue data-plane surface (/{queue}/messages,
-	// bare PUT/DELETE /{queue} without restype=container). These shapes are
-	// disjoint from Blob (which carries restype=container) and Table (which
-	// carries OData parentheses). Registered before the permissive Blob
-	// fallback.
+	// Queue Storage matches the queue data-plane surface (/{queue}/messages, bare
+	// PUT/DELETE /{queue} without restype=container).
 	if d.QueueStorage != nil {
 		hs = append(hs, queue.New(d.QueueStorage).WithAccounts(storageAccounts))
 	}
 
 	// Storage-account ARM control plane (Microsoft.Storage/storageAccounts).
-	// Claims only the /providers/Microsoft.Storage/storageAccounts/ management
-	// path (which starts with /subscriptions/), disjoint from the blob
-	// data-plane fallback below, so it must register before that fallback.
 	if storageHandler != nil {
 		hs = append(hs, joined.purging(storageHandler))
 		joined.movers = append(joined.movers, storageHandler)
 	}
 
-	// BlobStorage handler is the data-plane fallback for non-ARM URLs. It
-	// must register last so its permissive Matches() doesn't shadow the
-	// ARM-specific resource handlers.
 	if d.BlobStorage != nil {
 		hs = append(hs, blobstorage.New(d.BlobStorage))
 	}

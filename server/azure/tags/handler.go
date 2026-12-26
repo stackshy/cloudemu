@@ -84,11 +84,6 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims reports whether r targets a tags-at-scope URL. The suffix is matched
 // case-insensitively (SDK URL templates and hand-written tooling differ in
 // casing) and is disjoint from every other Azure handler, so registration order

@@ -241,7 +241,7 @@ func (h *Handler) dropContainer(table string) {
 // databaseAccount actually registered through the shared ARM control plane
 // (isAccount). Any other first segment ("dbs"/"offers" of the default account,
 // or a blob container/virtual-directory prefix when blob and cosmos share one
-// listener) is left unpeeled so Matches declines it and the request falls
+// listener) is left unpeeled so the route declines it and the request falls
 // through to the blob handler. This keeps an account literally named "dbs" or
 // "offers" reachable while never stealing a blob path.
 //
@@ -367,11 +367,6 @@ func isCosmosAuth(auth string) bool {
 
 	return strings.HasPrefix(auth, "type=master&") || strings.HasPrefix(auth, "type=resource&") ||
 		strings.HasPrefix(auth, "type=aad&")
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims returns true for the Cosmos data plane URLs we serve: the account

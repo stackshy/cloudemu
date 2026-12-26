@@ -35,11 +35,6 @@ func NewDataPlane(drv srchdriver.SearchDataPlane) *DataPlaneHandler {
 	return &DataPlaneHandler{dp: drv}
 }
 
-// Matches reports whether the handler serves r.
-func (h *DataPlaneHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the search data-plane roots. A storage account host is never
 // a Search request, so a blob container named "indexes" stays with storage.
 func (*DataPlaneHandler) claims(r *http.Request) bool {

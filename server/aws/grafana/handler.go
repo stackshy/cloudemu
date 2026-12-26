@@ -6,7 +6,7 @@
 //
 // Grafana routes by HTTP verb + path at the root (e.g. POST /workspaces,
 // GET /workspaces/{id}, PUT /workspaces/{id}/configuration, POST /tags/{arn});
-// there is no X-Amz-Target header and no version prefix. Matches claims the
+// there is no X-Amz-Target header and no version prefix. The route claims the
 // /workspaces tree, GET /versions when it is signed for Grafana, and the /tags
 // paths carrying a Grafana ARN (scoped by the ":grafana:" marker), so it runs
 // before the S3 catch-all and never shadows a sibling service.
@@ -140,13 +140,6 @@ func pathShape(segs []string) string {
 	}
 
 	return strings.Join(shape, "/")
-}
-
-// Matches claims the Grafana path shapes. The /tags root is shared with other
-// restJson1 services, so it is claimed only for Grafana ARNs; a non-Grafana ARN
-// falls through. An unknown sub-resource falls through to the S3 catch-all.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claimsRequest(r)
 }
 
 // Routes declares the Managed Grafana REST API. /workspaces is shared with

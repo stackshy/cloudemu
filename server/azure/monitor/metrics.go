@@ -55,11 +55,6 @@ func (h *MetricsHandler) now() time.Time {
 	return time.Time{}
 }
 
-// Matches reports whether the handler serves r.
-func (h *MetricsHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts GETs on {resourceUri}/providers/microsoft.insights/metrics,
 // .../metricDefinitions and .../metricNamespaces. The match is on the
 // lowercased path suffix, so it wins over the underlying resource's own

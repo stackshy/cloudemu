@@ -27,11 +27,6 @@ func New(db mdbdriver.MemoryDB) *Handler {
 	return &Handler{db: db}
 }
 
-// Matches claims requests whose X-Amz-Target names a MemoryDB operation.
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "memorydb"
 

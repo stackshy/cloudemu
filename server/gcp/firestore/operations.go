@@ -36,11 +36,6 @@ type OperationsHandler struct {
 // before the document handler, which claims every /v1/projects/ path.
 func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
 
-// Matches reports whether the handler serves r.
-func (h *OperationsHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the operation paths of a database.
 func (*OperationsHandler) claims(r *http.Request) bool {
 	_, ok := operationName(r.URL.Path)

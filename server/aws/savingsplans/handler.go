@@ -63,14 +63,6 @@ func New(sp Store) *Handler {
 	return h
 }
 
-// Matches returns true for Savings Plans requests: a POST to one of the known
-// /{OperationName} paths. The exact-path set keeps dispatch disjoint from the S3
-// REST catch-all (no real bucket path is one of these operation names), so this
-// handler must register before S3.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claimsRequest(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "savingsplans"
 

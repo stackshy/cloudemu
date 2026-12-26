@@ -8,7 +8,7 @@
 //
 // AWS Backup routes by HTTP verb + path (e.g. PUT /backup-vaults/{name},
 // POST /backup/plans, GET /backup/plans/{id}/versions); there is no
-// X-Amz-Target header and no version prefix. Matches claims the /backup-vaults
+// X-Amz-Target header and no version prefix. The route claims the /backup-vaults
 // and /backup/plans trees (distinctive to AWS Backup) and the shared /tags
 // and /untag paths only when the ARN names a Backup (:backup:) resource, so it
 // runs before the S3 catch-all and never shadows a sibling service's tag
@@ -62,14 +62,6 @@ type Handler struct {
 // New returns an AWS Backup handler backed by d.
 func New(d driver.Backup) *Handler {
 	return &Handler{backup: d}
-}
-
-// Matches claims the AWS Backup path shapes. The /backup-vaults and
-// /backup/plans trees are distinctive to Backup. The /tags and /untag roots are
-// shared with other restJson1 services, so they are claimed only for Backup
-// ARNs; a non-Backup ARN falls through.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
 }
 
 // signingName is the SigV4 signing name of the service.

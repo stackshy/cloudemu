@@ -61,11 +61,6 @@ func isProfilesType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeProfiles)
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM URLs targeting Microsoft.Cdn/profiles (and its afdEndpoints /
 // originGroups children). Microsoft.Cdn is a new provider namespace, so
 // registration order is unconstrained; registered before the BlobStorage fallback.

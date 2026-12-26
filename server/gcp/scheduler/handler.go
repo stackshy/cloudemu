@@ -99,11 +99,6 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/locations/{l}/jobs[/…] paths. The jobs
 // resource-type guard keeps it disjoint from Memorystore (instances|operations),
 // Eventarc (triggers), GKE (clusters), and the rest of the /v1/projects/ family,

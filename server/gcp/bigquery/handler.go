@@ -125,11 +125,6 @@ func parseTablesTail(parts []string, rt route) (route, bool) {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /bigquery/v2/projects/{p}/datasets[...] paths.
 func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)

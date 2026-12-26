@@ -26,7 +26,7 @@
 // Patch with settings.activationPolicy=ALWAYS|NEVER, matching real Cloud SQL.
 //
 // The /v1/projects/ prefix is shared with Cloud Functions, Pub/Sub, and
-// Firestore. Matches narrows by the third path segment so dispatch stays
+// Firestore. The route narrows by the third path segment so dispatch stays
 // unambiguous: it only claims "instances" or "operations"; anything else
 // (locations, topics, subscriptions, databases) falls through.
 package cloudsql
@@ -113,11 +113,6 @@ func trimProjectsPrefix(urlPath string) (string, bool) {
 	}
 
 	return "", false
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts /v1/projects/{p}/{instances|tiers}/... and the

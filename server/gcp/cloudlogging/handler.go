@@ -136,11 +136,6 @@ func parseBucketRoute(parent string, parts []string) (route, bool) {
 	return rt, true
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the logging.googleapis.com v2 URL space.
 func (*Handler) claims(r *http.Request) bool {
 	switch r.URL.Path {

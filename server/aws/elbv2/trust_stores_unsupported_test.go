@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/aws/elbv2"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -27,7 +28,7 @@ func TestTrustStoreOpsUnsupportedBackend(t *testing.T) {
 		req.Header.Set("Authorization",
 			"AWS4-HMAC-SHA256 Credential=t/20260101/us-east-1/elasticloadbalancing/aws4_request, SignedHeaders=host, Signature=x")
 
-		if !h.Matches(req) {
+		if !servetest.Claims(h, req) {
 			t.Fatalf("%s: handler does not claim the action", op)
 		}
 

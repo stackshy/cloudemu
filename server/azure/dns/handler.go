@@ -114,11 +114,6 @@ func isZonesType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeZones)
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM URLs targeting Microsoft.Network/dnsZones. Disjoint from
 // the network handler (virtualNetworks / networkSecurityGroups / locations) on
 // the same provider, so registration order between them is unconstrained.

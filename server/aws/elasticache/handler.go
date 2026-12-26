@@ -6,7 +6,7 @@
 //
 // ElastiCache shares the AWS query wire shape with EC2, RDS, Redshift, and IAM
 // (POST + form-encoded body, XML response). To keep dispatch unambiguous, this
-// handler's Matches predicate parses the form body once and only claims
+// handler's route parses the form body once and only claims
 // requests whose Action is one of the known ElastiCache operations. The EC2
 // handler is the catch-all for all other query-protocol actions, so this
 // handler MUST register before EC2. Verbs shared with other services (tags,
@@ -31,12 +31,8 @@ import (
 // Namespace is the XML namespace for AWS ElastiCache responses.
 const Namespace = "http://elasticache.amazonaws.com/doc/2015-02-02/"
 
-const (
-	maxFormBodyBytes = 1 << 20
-)
-
 // elastiCacheActions is the set of Action values this handler recognizes.
-// Matches uses it to decide whether to claim a request.
+// The route uses it to decide whether to claim a request.
 var elastiCacheActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
 	"CreateCacheSubnetGroup":       {},
 	"DescribeCacheSubnetGroups":    {},
@@ -72,7 +68,7 @@ var elastiCacheActions = map[string]struct{}{ //nolint:gochecknoglobals // stati
 
 // sharedTagActions are the generic tag verbs ElastiCache shares with other
 // query-protocol services on the same wire (RDS for all three; SNS also uses
-// ListTagsForResource). Matches claims them only when the SigV4 credential
+// ListTagsForResource). The route claims them only when the SigV4 credential
 // scope names "elasticache", otherwise they fall through to the owning handler.
 var sharedTagActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
 	"AddTagsToResource":      {},
@@ -83,7 +79,7 @@ var sharedTagActions = map[string]struct{}{ //nolint:gochecknoglobals // static 
 // sharedSnapshotActions are the snapshot verbs whose Action names collide with
 // EC2's EBS snapshots (CreateSnapshot / DescribeSnapshots) on the same query
 // wire. ElastiCache registers before EC2 (first-match-wins), so without a scope
-// gate this handler would steal every EBS snapshot call. Matches claims them
+// gate this handler would steal every EBS snapshot call. The route claims them
 // only when the SigV4 credential scope names "elasticache"; otherwise they fall
 // through to the EC2 EBS handler.
 var sharedSnapshotActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
@@ -104,23 +100,6 @@ type Handler struct {
 // New returns an ElastiCache handler backed by c.
 func New(c cachedriver.Cache) *Handler {
 	return &Handler{cache: c}
-}
-
-// Matches returns true if the request looks like an AWS ElastiCache
-// query-protocol call (POST + form-encoded body whose Action is one of the
-// known ElastiCache operations). Calling ParseForm here caches the parsed form
-// on the request so ServeHTTP can use it without re-reading the body.
-func (*Handler) Matches(r *http.Request) bool {
-	if !awsquery.IsFormPost(r) {
-		return false
-	}
-
-	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	return claimsQuery(r)
 }
 
 // Routes declares ElastiCache's query calls. The action is in the form body,
@@ -178,7 +157,7 @@ func ownsSharedRequest(r *http.Request) bool {
 	return v == "" || v == apiVersion
 }
 
-// ServeHTTP dispatches on Action. The form has already been parsed by Matches.
+// ServeHTTP dispatches on Action. The query normalizer has parsed the form.
 //
 //nolint:gocyclo,funlen // one case per action; the flat dispatch switch grows with the surface and reads clearer than sub-routers.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
