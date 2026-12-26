@@ -84,11 +84,7 @@ const (
 	defaultStackType     = "IPV4_ONLY"
 	internalNetCIDR      = "10.0.0.0/16"
 
-	directionIngress         = "INGRESS"
-	directionEgress          = "EGRESS"
-	defaultFirewallDirection = directionIngress
-	defaultFirewallPriority  = 1000
-	defaultFirewallNetwork   = "global/networks/default"
+	defaultFirewallPriority = 1000
 
 	// A modern (non-legacy) GCP network always reads back a routing mode and an
 	// MTU: a network created without them defaults to REGIONAL dynamic routing
@@ -1182,7 +1178,10 @@ func (h *Handler) insertFirewall(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	if !checkFirewallInsert(w, &req) {
+	if err := h.checkRules(func(rules netdriver.GCPNetworkRules) error {
+		return rules.CheckGCPFirewallInsert(r.Context(), firewallRulesSpec(&req))
+	}); err != nil {
+		writeRuleError(w, err)
 		return
 	}
 
@@ -1196,11 +1195,7 @@ func (h *Handler) insertFirewall(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	applyFirewallDefaults(&req)
-
-	if req.Network == "" {
-		req.Network = defaultFirewallNetwork
-	}
+	h.applyFirewallDefaults(r.Context(), &req)
 
 	// Firewalls map onto driver SecurityGroups; the driver requires a VPC ID.
 	// Real GCP defaults an omitted network to global/networks/default and
@@ -1301,20 +1296,12 @@ func (h *Handler) deleteFirewall(w http.ResponseWriter, r *http.Request, rp gcpr
 	gcprest.WriteJSON(w, http.StatusOK, op)
 }
 
-// applyFirewallDefaults stamps the defaults GCP fills in when a firewall body
-// omits them, so the resource reads back with a concrete direction/priority.
-// Priority 0 is a valid GCP value (highest precedence), so only an omitted
-// priority (nil) defaults to 1000; forcing 0 to 1000 would alter rule
-// precedence and drive a perpetual terraform diff.
-func applyFirewallDefaults(req *firewallRequest) {
-	if req.Direction == "" {
-		req.Direction = defaultFirewallDirection
-	}
-
-	if req.Priority == nil {
-		p := defaultFirewallPriority
-		req.Priority = &p
-	}
+// applyFirewallDefaults stamps the provider's defaults for the fields a checked
+// firewall body omits, so the resource reads back with a concrete network,
+// direction and priority.
+func (h *Handler) applyFirewallDefaults(ctx context.Context, req *firewallRequest) {
+	spec := h.rules.GCPFirewallDefaults(ctx, firewallRulesSpec(req))
+	req.Network, req.Direction, req.Priority = spec.Network, spec.Direction, spec.Priority
 }
 
 // patchFirewall applies GCP merge-patch semantics to the stored firewall spec:
@@ -1333,15 +1320,17 @@ func (h *Handler) patchFirewall(w http.ResponseWriter, r *http.Request, rp gcpre
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) updateFirewall(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	h.writeFirewall(w, r, rp, "update", replaceFirewallSpec)
+	h.writeFirewall(w, r, rp, "update", func(spec *firewallSpec, req *firewallRequest) {
+		h.replaceFirewallSpec(r.Context(), spec, req)
+	})
 }
 
 // replaceFirewallSpec overwrites spec with the full PUT body.
-func replaceFirewallSpec(spec *firewallSpec, req *firewallRequest) {
+func (h *Handler) replaceFirewallSpec(ctx context.Context, spec *firewallSpec, req *firewallRequest) {
 	network := spec.Network
 	req.Direction = spec.Direction
 
-	applyFirewallDefaults(req)
+	h.applyFirewallDefaults(ctx, req)
 
 	*spec = specFromFirewallRequest(req)
 	spec.Network = network
@@ -1370,15 +1359,20 @@ func (h *Handler) writeFirewall(w http.ResponseWriter, r *http.Request, rp gcpre
 
 	spec := h.storedFirewallSpec(r.Context(), f)
 
-	if !checkFirewallFields(w, &req) ||
-		!checkFirewallNetworkUnchanged(w, rp.Project, spec.Network, req.Network) ||
-		!checkFirewallDirectionUnchanged(w, spec.Direction, req.Direction) {
-		return
-	}
+	if err := h.checkRules(func(rules netdriver.GCPNetworkRules) error {
+		cur := storedRulesSpec(&spec)
+		if err := rules.CheckGCPFirewallChange(r.Context(), rp.Project, cur, firewallRulesSpec(&req)); err != nil {
+			return err
+		}
 
-	apply(&spec, &req)
+		// Rules stored without a direction in the spec have the default one.
+		spec.Direction = rules.GCPFirewallDefaults(r.Context(), cur).Direction
 
-	if !checkFirewallRules(w, spec.Allowed, spec.Denied) {
+		apply(&spec, &req)
+
+		return rules.CheckGCPFirewallActions(r.Context(), storedRulesSpec(&spec))
+	}); err != nil {
+		writeRuleError(w, err)
 		return
 	}
 
@@ -1400,6 +1394,34 @@ func (h *Handler) writeFirewall(w http.ResponseWriter, r *http.Request, rp gcpre
 	gcprest.WriteJSON(w, http.StatusOK, op)
 }
 
+// firewallRulesSpec returns the fields of a firewall request that the provider
+// checks.
+func firewallRulesSpec(req *firewallRequest) *netdriver.GCPFirewallSpec {
+	return &netdriver.GCPFirewallSpec{
+		Name: req.Name, Network: req.Network, Direction: req.Direction, Priority: req.Priority,
+		SourceRanges: req.SourceRanges, DestinationRanges: req.DestinationRanges,
+		Allowed: driverFirewallRules(req.Allowed), Denied: driverFirewallRules(req.Denied),
+	}
+}
+
+// storedRulesSpec returns the fields of a stored firewall spec that the provider
+// checks when the rule changes.
+func storedRulesSpec(spec *firewallSpec) *netdriver.GCPFirewallSpec {
+	return &netdriver.GCPFirewallSpec{
+		Network: spec.Network, Direction: spec.Direction,
+		Allowed: driverFirewallRules(spec.Allowed), Denied: driverFirewallRules(spec.Denied),
+	}
+}
+
+func driverFirewallRules(rules []firewallRule) []netdriver.GCPFirewallRule {
+	out := make([]netdriver.GCPFirewallRule, 0, len(rules))
+	for _, r := range rules {
+		out = append(out, netdriver.GCPFirewallRule(r))
+	}
+
+	return out
+}
+
 // storedFirewallSpec returns the stored spec of a firewall, with the fields that
 // a rule may have been stored without filled in from the security group.
 func (h *Handler) storedFirewallSpec(ctx context.Context, f *netdriver.SecurityGroupInfo) firewallSpec {
@@ -1414,11 +1436,6 @@ func (h *Handler) storedFirewallSpec(ctx context.Context, f *netdriver.SecurityG
 	if spec.Network == "" {
 		// Rules stored without a network in the spec still belong to one.
 		spec.Network = h.networkRef(ctx, f.VPCID)
-	}
-
-	if spec.Direction == "" {
-		// Rules stored without a direction in the spec have the default one.
-		spec.Direction = defaultFirewallDirection
 	}
 
 	return spec

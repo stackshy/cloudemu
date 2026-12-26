@@ -37,6 +37,18 @@ type GCPNetworkRules interface {
 	// CheckGCPSubnetworkExpansion checks that expanded is a valid primary range
 	// that strictly contains the current one.
 	CheckGCPSubnetworkExpansion(ctx context.Context, current, expanded string) error
+
+	// CheckGCPFirewallInsert checks the name and fields of a new firewall rule.
+	CheckGCPFirewallInsert(ctx context.Context, spec *GCPFirewallSpec) error
+	// CheckGCPFirewallChange checks the fields a patch or update sends for the
+	// firewall rule cur of project. The network and direction are immutable.
+	CheckGCPFirewallChange(ctx context.Context, project string, cur, spec *GCPFirewallSpec) error
+	// CheckGCPFirewallActions checks the allowed and denied lists of a firewall
+	// rule as a patch or update leaves it.
+	CheckGCPFirewallActions(ctx context.Context, spec *GCPFirewallSpec) error
+	// GCPFirewallDefaults returns spec with an omitted network, direction and
+	// priority filled in.
+	GCPFirewallDefaults(ctx context.Context, spec *GCPFirewallSpec) *GCPFirewallSpec
 }
 
 // GCPRequiredFieldError reports a required field that a request leaves out.
@@ -93,4 +105,23 @@ type GCPSubnetworkState struct {
 type GCPSecondaryRange struct {
 	RangeName   string
 	IPCIDRRange string
+}
+
+// GCPFirewallSpec holds the fields of a firewall rule that have rules. An unset
+// field is empty or nil.
+type GCPFirewallSpec struct {
+	Name              string
+	Network           string
+	Direction         string
+	Priority          *int
+	SourceRanges      []string
+	DestinationRanges []string
+	Allowed           []GCPFirewallRule
+	Denied            []GCPFirewallRule
+}
+
+// GCPFirewallRule is one entry of a firewall rule's allowed or denied list.
+type GCPFirewallRule struct {
+	IPProtocol string
+	Ports      []string
 }
