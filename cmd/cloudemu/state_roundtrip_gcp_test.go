@@ -81,6 +81,14 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/operation/resourcemanager", Create: crmOpCreate, Read: crmOpRead, Want: crmOpWant()},
 		{Name: "gcp/operation/cloudasset-export", Create: exportOpCreate, Read: exportOpRead, Want: exportOpWant()},
 		{Name: "gcp/operation/servicenetworking", Create: snOpCreate, Read: snOpRead, Want: snOpWant()},
+		{
+			Name: "gcp/operation/compute", Create: computeOpCreate, Read: computeOpRead, Want: computeOpWant(),
+			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: "404"},
+		},
+		{
+			Name: "gcp/operation/compute-zone", Create: zoneOpCreate, Read: zoneOpRead, Want: zoneOpWant(),
+			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: "404"},
+		},
 		{Name: "gcp/operation/sql", Create: sqlOpCreate, Read: sqlOpRead, Want: sqlOpWant()},
 		{
 			Name: "gcp/operation/name-not-reused-sql", Create: sqlNamesCreate, Read: sqlNamesRead, Check: sqlNamesCheck,
@@ -933,6 +941,116 @@ func sqlPostgres(name string) *sqladmin.DatabaseInstance {
 	return &sqladmin.DatabaseInstance{
 		Name: name, DatabaseVersion: "POSTGRES_15", Region: gcpRegion, Settings: &sqladmin.Settings{Tier: "db-f1-micro"},
 	}
+}
+
+const (
+	s74Network = "rt-op-net"
+	s106Disk   = "rt-op-disk"
+	// s106Zone is a zone no other row uses, so the aggregated list holds only
+	// what this row made there.
+	s106Zone = "europe-west4-b"
+)
+
+func computeService(ctx context.Context, e *servetest.Env) (*compute.Service, error) {
+	return compute.NewService(ctx, gcpOpts(e.Inst, "/compute/v1/")...)
+}
+
+// computeOpCreate inserts a network and keeps the name of its global operation.
+func computeOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := computeService(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.Networks.Insert(gcpProject, &compute.Network{
+		Name: s74Network, AutoCreateSubnetworks: false, ForceSendFields: []string{"AutoCreateSubnetworks"},
+	}).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"operation": op.Name}, nil
+}
+
+// computeOpWant is what computeOpCreate wrote, as computeOpRead reports it.
+func computeOpWant() servetest.Observed {
+	return servetest.Observed{"operation": "insert DONE networks/rt-op-net"}
+}
+
+func computeOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := computeService(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.GlobalOperations.Get(gcpProject, r["operation"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	return servetest.Observed{
+		"operation": computeOpLine(op), "operation.id": strconv.FormatUint(op.Id, 10), "operation.insertTime": op.InsertTime,
+	}, nil
+}
+
+// computeOpLine is the operation's type, status and target.
+func computeOpLine(op *compute.Operation) string {
+	target := strings.Split(op.TargetLink, "/")
+
+	return op.OperationType + " " + op.Status + " " + strings.Join(target[max(0, len(target)-2):], "/")
+}
+
+// zoneOpCreate inserts a disk and keeps the name of its zone operation.
+func zoneOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := computeService(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.Disks.Insert(gcpProject, s106Zone, &compute.Disk{Name: s106Disk, SizeGb: 10}).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"operation": op.Name}, nil
+}
+
+// zoneOpWant is what zoneOpCreate wrote, as zoneOpRead reports it.
+func zoneOpWant() servetest.Observed {
+	return servetest.Observed{"operation": "insert DONE disks/rt-op-disk", "aggregated": "insert DONE disks/rt-op-disk"}
+}
+
+// zoneOpRead gets the operation in its zone and finds it in the aggregated list.
+func zoneOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := computeService(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.ZoneOperations.Get(gcpProject, s106Zone, r["operation"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	list, err := svc.GlobalOperations.AggregatedList(gcpProject).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	var listed []string
+	for _, o := range list.Items["zones/"+s106Zone].Operations {
+		listed = append(listed, computeOpLine(o))
+	}
+
+	return servetest.Observed{"operation": computeOpLine(op), "aggregated": strings.Join(listed, ", ")}, nil
 }
 
 // sqlOpCreate inserts an instance and keeps the name of its operation.
