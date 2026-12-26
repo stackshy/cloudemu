@@ -3,6 +3,7 @@ package grafana_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -238,6 +239,36 @@ func TestTags(t *testing.T) {
 
 	if _, err := m.ListTagsForResource(ctx, "arn:aws:s3:::bucket"); err == nil {
 		t.Fatal("expected error for non-grafana ARN")
+	}
+}
+
+// The 50-tag limit applies to the workspace total, so a second TagResource
+// call cannot push it past 50, while overwriting an existing key at the
+// limit still works.
+func TestTagResourceEnforcesTotalTagLimit(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	w := createWS(t, m) // starts with one tag, "a"
+
+	batch := make(map[string]string, 49)
+	for i := range 49 {
+		batch[fmt.Sprintf("k%02d", i)] = "v"
+	}
+	requireNoError(t, m.TagResource(ctx, w.Arn, batch))
+
+	requireNoError(t, m.TagResource(ctx, w.Arn, map[string]string{"a": "2"}))
+
+	if err := m.TagResource(ctx, w.Arn, map[string]string{"one-too-many": "v"}); err == nil {
+		t.Fatal("expected error tagging past 50 total tags")
+	}
+
+	tags, err := m.ListTagsForResource(ctx, w.Arn)
+	requireNoError(t, err)
+	if len(tags) != 50 || tags["a"] != "2" {
+		t.Fatalf("tags = %d entries, a=%q; want 50 entries and a=2", len(tags), tags["a"])
+	}
+	if _, ok := tags["one-too-many"]; ok {
+		t.Fatal("rejected tag was stored")
 	}
 }
 
