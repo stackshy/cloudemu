@@ -172,6 +172,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	for url, qs := range snap.Queues {
 		m.queues.Set(url, restoreQueue(qs))
+		m.markActive(url) // Tick drops the ones that are not
 	}
 
 	for handle, ts := range snap.MoveTasks {

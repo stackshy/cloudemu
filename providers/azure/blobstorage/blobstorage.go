@@ -20,7 +20,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
@@ -725,112 +724,6 @@ func (m *Mock) HeadObject(_ context.Context, bucket, key string) (*driver.Object
 	info := objectInfo(obj)
 
 	return &info, nil
-}
-
-// listEntry is one item in the merged list stream (either a blob or a
-// delimiter-rolled-up common prefix) so both count toward maxresults and
-// paginate together (matching real Azure's List Blobs).
-type listEntry struct {
-	name     string
-	isPrefix bool
-	obj      *blobObject
-}
-
-// ListObjects lists blobs in a container with optional prefix/delimiter filtering.
-func (m *Mock) ListObjects(_ context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
-	ctr, ok := m.containers.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "container %q not found", bucket)
-	}
-
-	entries := collectListEntries(ctr, opts)
-
-	maxKeys := opts.MaxKeys
-	if maxKeys <= 0 {
-		maxKeys = blobDefaultMaxKeys
-	}
-
-	// Blobs and common prefixes fold into ONE sorted stream so both count
-	// toward maxresults and neither is duplicated nor skipped across pages.
-	page, err := pagination.PaginateSorted(entries, func(a, b listEntry) bool {
-		if a.name != b.name {
-			return a.name < b.name
-		}
-
-		return !a.isPrefix && b.isPrefix
-	}, opts.PageToken, maxKeys)
-	if err != nil {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid page token: %v", err)
-	}
-
-	objects, commonPrefixes := splitListPage(page.Items)
-
-	m.emitMetric(bucket, map[string]float64{metricTransactions: 1})
-
-	return &driver.ListResult{
-		Objects:        objects,
-		CommonPrefixes: commonPrefixes,
-		NextPageToken:  page.NextPageToken,
-		IsTruncated:    page.HasMore,
-	}, nil
-}
-
-// collectListEntries builds the unsorted merged blob+prefix stream for a list
-// request, applying the prefix filter and (when set) the delimiter rollup.
-func collectListEntries(ctr *containerMeta, opts driver.ListOptions) []listEntry {
-	allKeys := ctr.objects.Keys()
-	sort.Strings(allKeys)
-
-	var entries []listEntry
-
-	seenPrefix := make(map[string]struct{})
-
-	for _, k := range allKeys {
-		if opts.Prefix != "" && !strings.HasPrefix(k, opts.Prefix) {
-			continue
-		}
-
-		if opts.Delimiter != "" {
-			rest := k[len(opts.Prefix):]
-
-			if idx := strings.Index(rest, opts.Delimiter); idx >= 0 {
-				prefix := opts.Prefix + rest[:idx+len(opts.Delimiter)]
-				if _, dup := seenPrefix[prefix]; !dup {
-					seenPrefix[prefix] = struct{}{}
-
-					entries = append(entries, listEntry{name: prefix, isPrefix: true})
-				}
-
-				continue
-			}
-		}
-
-		obj, objOk := ctr.objects.Get(k)
-		if !objOk {
-			continue
-		}
-
-		entries = append(entries, listEntry{name: obj.Key, obj: obj})
-	}
-
-	return entries
-}
-
-// splitListPage separates a paginated merged page back into the blob objects
-// and common prefixes the driver.ListResult reports, preserving page order.
-// objectInfo (which clones metadata) runs only for the page actually returned,
-// not for every match, keeping a paged scan cheap on a large container.
-func splitListPage(items []listEntry) (objects []driver.ObjectInfo, commonPrefixes []string) {
-	for i := range items {
-		if items[i].isPrefix {
-			commonPrefixes = append(commonPrefixes, items[i].name)
-			continue
-		}
-
-		objects = append(objects, objectInfo(items[i].obj))
-	}
-
-	return objects, commonPrefixes
 }
 
 // CopyObject copies a blob from one location to another, inheriting the source

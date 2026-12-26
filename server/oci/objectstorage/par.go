@@ -209,7 +209,7 @@ func (h *Handler) listPARObjects(
 		return
 	}
 
-	h.listObjectsWith(w, r, par.Bucket, opts)
+	h.listObjectsWith(w, r, par.Bucket, &opts)
 }
 
 func toPARBody(par *osprovider.PreauthenticatedRequest) parBody {

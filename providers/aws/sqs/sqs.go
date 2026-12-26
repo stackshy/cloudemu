@@ -162,7 +162,9 @@ type EventSourceInvoker interface {
 
 // Mock is an in-memory mock implementation of the AWS SQS service.
 type Mock struct {
-	queues     *memstore.Store[*queueData]
+	queues *memstore.Store[*queueData]
+	// active holds the URLs of the queues Tick samples (see metrics.go).
+	active     *memstore.Store[struct{}]
 	moveTasks  *memstore.Store[*moveTask]
 	opts       *config.Options
 	mu         sync.RWMutex
@@ -210,6 +212,7 @@ func (m *Mock) emitMetric(metricName string, value float64, unit string, dims ma
 func New(opts *config.Options) *Mock {
 	return &Mock{
 		queues:    memstore.New[*queueData](),
+		active:    memstore.New[struct{}](),
 		moveTasks: memstore.New[*moveTask](),
 		opts:      opts,
 	}
@@ -391,6 +394,7 @@ func (m *Mock) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver
 	}
 
 	m.queues.Set(url, qd)
+	m.markActive(url)
 
 	result := info
 
@@ -565,9 +569,12 @@ func (m *Mock) urlForARN(arn string) string {
 
 // DeleteQueue deletes an SQS queue by URL.
 func (m *Mock) DeleteQueue(ctx context.Context, url string) error {
-	if !m.queues.Delete(m.storedURL(ctx, url)) {
+	stored := m.storedURL(ctx, url)
+	if !m.queues.Delete(stored) {
 		return errors.Newf(errors.NotFound, "queue %q not found", url)
 	}
+
+	m.dropInactive(stored, m.opts.Clock.Now())
 
 	return nil
 }
@@ -1342,6 +1349,8 @@ func (m *Mock) moveToDLQ(dlqURL, sourceURL string, msg *sqsMessage) {
 
 		return nil
 	})
+
+	m.markActive(dlqURL)
 }
 
 // DeleteMessage deletes a message from the specified queue using its receipt handle.

@@ -42,7 +42,6 @@ func TestServeListing(t *testing.T) {
 		{
 			Name: "serve/oci-list-start-inclusive", Leg: servetest.LegOther, Run: listOCIStart,
 			Opts: []servetest.Option{servetest.WithProviders(servetest.OCI)},
-			Gap:  &servetest.Gap{Issues: []string{"J2"}, Symptom: "InvalidParameter"},
 		},
 	})
 }
