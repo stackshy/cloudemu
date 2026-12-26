@@ -500,7 +500,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// Functions and Access Context Manager, which claim /v1/operations/ too, and
 	// because its single-segment /v1/projects/{p} claim must precede Firestore.
 	if d.ResourceManager != nil {
-		hs = append(hs, resourcemanager.New(d.ResourceManager, d.ResourceIAM))
+		hs = append(hs, resourcemanager.New(d.ResourceManager, d.ResourceIAM, d.Operations))
 	}
 
 	// Managed Kafka shares the exact /v1/projects/{p}/locations/{l}/clusters[/…]
@@ -775,6 +775,10 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 
 	if d.CloudSQL != nil {
 		hs = append(hs, cloudsql.New(d.CloudSQL))
+
+		if d.Operations != nil {
+			hs = append(hs, cloudsql.NewOperations(d.Operations))
+		}
 	}
 
 	// Dataproc matches /v1/projects/{p}/regions/{r}/{clusters|operations}[/…]. Its

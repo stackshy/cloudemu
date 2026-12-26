@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
@@ -34,9 +35,12 @@ func (a *API) CreateProject(ctx context.Context, in *driver.CreateProjectInput) 
 		return a.Mock.CreateProject(ctx, in)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "CreateProject", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "CreateProject", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"in": in} },
-		func(ctx context.Context) (*driver.Project, error) { return a.Mock.CreateProject(ctx, in) })
+		func(ctx context.Context) (*driver.Project, error) { return a.Mock.CreateProject(ctx, in) },
+		func(ctx context.Context, out *driver.Project) (opdriver.Start, bool) {
+			return a.Mock.createProjectOperation(ctx, in, out)
+		})
 }
 
 func (a *API) DeleteProject(ctx context.Context, id string) (*driver.Project, error) {
@@ -47,9 +51,12 @@ func (a *API) DeleteProject(ctx context.Context, id string) (*driver.Project, er
 		return a.Mock.DeleteProject(ctx, id)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "DeleteProject", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "DeleteProject", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*driver.Project, error) { return a.Mock.DeleteProject(ctx, id) })
+		func(ctx context.Context) (*driver.Project, error) { return a.Mock.DeleteProject(ctx, id) },
+		func(ctx context.Context, out *driver.Project) (opdriver.Start, bool) {
+			return a.Mock.deleteProjectOperation(ctx, id, out)
+		})
 }
 
 func (a *API) GetAncestry(ctx context.Context, id string) ([]driver.ResourceID, error) {
@@ -63,19 +70,6 @@ func (a *API) GetAncestry(ctx context.Context, id string) ([]driver.ResourceID, 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "GetAncestry", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
 		func(ctx context.Context) ([]driver.ResourceID, error) { return a.Mock.GetAncestry(ctx, id) })
-}
-
-func (a *API) GetOperation(ctx context.Context, name string) (driver.Operation, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.GetOperation(ctx, name)
-	}
-
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "GetOperation", CanFail: true},
-		func() map[string]any { return map[string]any{"name": name} },
-		func(ctx context.Context) (driver.Operation, error) { return a.Mock.GetOperation(ctx, name) })
 }
 
 func (a *API) GetProject(ctx context.Context, id string) (*driver.Project, error) {
@@ -112,9 +106,12 @@ func (a *API) MoveProject(ctx context.Context, id string, parent driver.Resource
 		return a.Mock.MoveProject(ctx, id, parent)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "MoveProject", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "MoveProject", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"id": id, "parent": parent} },
-		func(ctx context.Context) (*driver.Project, error) { return a.Mock.MoveProject(ctx, id, parent) })
+		func(ctx context.Context) (*driver.Project, error) { return a.Mock.MoveProject(ctx, id, parent) },
+		func(ctx context.Context, out *driver.Project) (opdriver.Start, bool) {
+			return a.Mock.moveProjectOperation(ctx, id, parent, out)
+		})
 }
 
 func (a *API) SearchProjects(ctx context.Context, query string) ([]*driver.Project, error) {
@@ -138,9 +135,12 @@ func (a *API) UndeleteProject(ctx context.Context, id string) (*driver.Project, 
 		return a.Mock.UndeleteProject(ctx, id)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "UndeleteProject", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "UndeleteProject", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*driver.Project, error) { return a.Mock.UndeleteProject(ctx, id) })
+		func(ctx context.Context) (*driver.Project, error) { return a.Mock.UndeleteProject(ctx, id) },
+		func(ctx context.Context, out *driver.Project) (opdriver.Start, bool) {
+			return a.Mock.undeleteProjectOperation(ctx, id, out)
+		})
 }
 
 func (a *API) UpdateProject(ctx context.Context, id string, in *driver.UpdateProjectInput) (*driver.Project, error) {
@@ -151,7 +151,10 @@ func (a *API) UpdateProject(ctx context.Context, id string, in *driver.UpdatePro
 		return a.Mock.UpdateProject(ctx, id, in)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "UpdateProject", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "UpdateProject", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"id": id, "in": in} },
-		func(ctx context.Context) (*driver.Project, error) { return a.Mock.UpdateProject(ctx, id, in) })
+		func(ctx context.Context) (*driver.Project, error) { return a.Mock.UpdateProject(ctx, id, in) },
+		func(ctx context.Context, out *driver.Project) (opdriver.Start, bool) {
+			return a.Mock.updateProjectOperation(ctx, id, in, out)
+		})
 }

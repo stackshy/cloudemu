@@ -173,15 +173,12 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, p *sqlP
 
 	cfg := instanceFromBody(&body)
 
-	inst, err := h.db.CreateInstance(r.Context(), cfg)
-	if err != nil {
+	if _, err := h.db.CreateInstance(r.Context(), cfg); err != nil {
 		writeInstanceErr(w, err)
 		return
 	}
 
-	h.completeOp(w,
-		p.project, "create-"+inst.ID, "CREATE", "instances", inst.ID,
-	)
+	writeOperation(w, r, p)
 }
 
 func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, p *sqlPath) {
@@ -244,9 +241,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, p *sqlPa
 		return
 	}
 
-	h.completeOp(w,
-		p.project, "patch-"+p.name, "UPDATE", "instances", p.name,
-	)
+	writeOperation(w, r, p)
 }
 
 func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, p *sqlPath) {
@@ -255,9 +250,7 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, p *sqlP
 		return
 	}
 
-	h.completeOp(w,
-		p.project, "delete-"+p.name, "DELETE", "instances", p.name,
-	)
+	writeOperation(w, r, p)
 }
 
 func (h *Handler) restartInstance(w http.ResponseWriter, r *http.Request, p *sqlPath) {
@@ -266,9 +259,7 @@ func (h *Handler) restartInstance(w http.ResponseWriter, r *http.Request, p *sql
 		return
 	}
 
-	h.completeOp(w,
-		p.project, "restart-"+p.name, "RESTART", "instances", p.name,
-	)
+	writeOperation(w, r, p)
 }
 
 func (h *Handler) restoreInstance(w http.ResponseWriter, r *http.Request, p *sqlPath) {
@@ -291,24 +282,18 @@ func (h *Handler) restoreInstance(w http.ResponseWriter, r *http.Request, p *sql
 		return
 	}
 
-	h.completeOp(w,
-		p.project, "restore-"+p.name, "RESTORE_VOLUME", "instances", p.name,
-	)
+	writeOperation(w, r, p)
 }
 
 func (h *Handler) insertBackupRun(w http.ResponseWriter, r *http.Request, p *sqlPath) {
 	// The backup-run ID is generated deterministically by the mock (clock +
 	// counter); leave it empty here.
-	snap, err := h.db.CreateSnapshot(r.Context(), rdsdriver.SnapshotConfig{InstanceID: p.name})
-	if err != nil {
+	if _, err := h.db.CreateSnapshot(r.Context(), rdsdriver.SnapshotConfig{InstanceID: p.name}); err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	h.completeOp(w,
-		p.project, "create-backup-"+snap.ID, "BACKUP_VOLUME",
-		"instances/"+p.name+"/backupRuns", snap.ID,
-	)
+	writeOperation(w, r, p)
 }
 
 func (h *Handler) listBackupRuns(w http.ResponseWriter, r *http.Request, p *sqlPath) {
@@ -344,15 +329,18 @@ func (h *Handler) getBackupRun(w http.ResponseWriter, r *http.Request, p *sqlPat
 }
 
 func (h *Handler) deleteBackupRun(w http.ResponseWriter, r *http.Request, p *sqlPath) {
-	if err := h.db.DeleteSnapshot(r.Context(), p.subName); err != nil {
+	backups, ok := h.db.(rdsdriver.InstanceBackups)
+	if !ok {
+		writeUnsupported(w, "backupRuns.delete")
+		return
+	}
+
+	if err := backups.DeleteBackupRun(r.Context(), p.name, p.subName); err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	h.completeOp(w,
-		p.project, "delete-backup-"+p.subName, "DELETE",
-		"instances/"+p.name+"/backupRuns", p.subName,
-	)
+	writeOperation(w, r, p)
 }
 
 // enumShaped reports whether v is spelled like a SqlDatabaseVersion enum token

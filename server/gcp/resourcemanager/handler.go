@@ -32,6 +32,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
@@ -45,12 +46,13 @@ const (
 type Handler struct {
 	crm driver.ResourceManager
 	iam gcpiam.Store
+	ops opdriver.Operations // nil when the backend keeps no operations
 }
 
 // New returns a Cloud Resource Manager handler over crm, keeping IAM policies
-// in iam.
-func New(crm driver.ResourceManager, iam gcpiam.Store) *Handler {
-	return &Handler{crm: crm, iam: iam}
+// in iam and polling the operations of project changes in ops.
+func New(crm driver.ResourceManager, iam gcpiam.Store, ops opdriver.Operations) *Handler {
+	return &Handler{crm: crm, iam: iam, ops: ops}
 }
 
 const (

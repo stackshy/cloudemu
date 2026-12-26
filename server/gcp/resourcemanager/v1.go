@@ -98,14 +98,15 @@ func (h *Handler) v1Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, err := h.crm.CreateProject(r.Context(),
-		&driver.CreateProjectInput{ID: in.ProjectID, Name: in.Name, Parent: in.Parent, Labels: in.Labels})
+	p, err := h.crm.CreateProject(r.Context(), &driver.CreateProjectInput{
+		ID: in.ProjectID, Name: in.Name, Parent: in.Parent, Labels: in.Labels, OperationType: driver.OperationV1Create,
+	})
 	if err != nil {
 		writeCErr(w, err)
 		return
 	}
 
-	h.writeOp(w, r, kindV1Create, p)
+	writeOp(w, r, driver.OperationV1Create, p)
 }
 
 func (h *Handler) v1Update(w http.ResponseWriter, r *http.Request, id string) {
