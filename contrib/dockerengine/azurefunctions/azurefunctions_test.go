@@ -49,9 +49,7 @@ const hostJSON = `{"version":"2.0"}`
 // official Azure Functions host image; the in-memory emulator would echo the
 // request payload back instead.
 func TestAzureFunctionsE2E(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	eng := azurefunctions.New()
 	t.Cleanup(func() { _ = eng.Close() })
@@ -107,9 +105,7 @@ func TestAzureFunctionsE2E(t *testing.T) {
 // -> Remove), the smallest real proof that the azure-functions host executes the
 // uploaded code. It complements the wire-path e2e above.
 func TestAzureFunctionsEngineDirectE2E(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	eng := azurefunctions.New()
 	t.Cleanup(func() { _ = eng.Close() })
