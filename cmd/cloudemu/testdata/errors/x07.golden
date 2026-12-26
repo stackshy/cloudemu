@@ -1,0 +1,10 @@
+# https://docs.aws.amazon.com/lambda/latest/api/API_GetFunction.html
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "function x07-missing not found",
+  "Type": "ResourceNotFoundException",
+  "message": "function x07-missing not found"
+}

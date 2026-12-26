@@ -1,0 +1,12 @@
+# https://github.com/opencontainers/distribution-spec/blob/main/spec.md#error-codes
+status: 404
+Content-Type: application/json; charset=utf-8
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_UNKNOWN",
+      "message": "manifest \"nope\" not found"
+    }
+  ]
+}
