@@ -13,6 +13,7 @@ const (
 	globalRolesPath       = "/v1/roles"
 	queryGrantablePath    = "/v1/roles:queryGrantableRoles"
 	queryTestablePath     = "/v1/permissions:queryTestablePermissions"
+	viewBasic             = "BASIC"
 	viewFull              = "FULL"
 	predefinedRoleEtag    = "AA=="
 	defaultGrantablePage  = 300
@@ -101,7 +102,11 @@ func (h *Handler) listGlobalRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	full := strings.EqualFold(q.Get("view"), viewFull)
+	full, ok := wantsFullView(w, q.Get("view"))
+	if !ok {
+		return
+	}
+
 	all := rolecatalog.Roles()
 	items := make([]role, 0, len(all))
 
@@ -143,7 +148,11 @@ func (h *Handler) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	full := strings.EqualFold(in.View, viewFull)
+	full, ok := wantsFullView(w, in.View)
+	if !ok {
+		return
+	}
+
 	all := rolecatalog.Roles()
 	items := make([]role, 0, len(all))
 

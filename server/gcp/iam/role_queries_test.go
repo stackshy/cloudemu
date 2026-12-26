@@ -25,3 +25,32 @@ func TestInvalidShowDeletedIsRejected(t *testing.T) {
 		}
 	}
 }
+
+// TestInvalidRoleViewIsRejected pins GCP-077.
+func TestInvalidRoleViewIsRejected(t *testing.T) {
+	svc := newSDKService(t)
+	want := `Invalid value at 'view' (type.googleapis.com/google.iam.admin.v1.RoleView), "DETAILS"`
+
+	for _, path := range roleLists() {
+		code, out := iamCall(t, svc, http.MethodGet, path+"?pageSize=1&view=DETAILS", "", "")
+		requireErrorBody(t, code, out, want)
+
+		for _, view := range []string{"BASIC", "FULL", ""} {
+			if code, out = iamCall(t, svc, http.MethodGet, path+"?pageSize=1&view="+view, "", ""); code != http.StatusOK {
+				t.Errorf("%s view=%q = HTTP %d %v", path, view, code, out)
+			}
+		}
+	}
+
+	query := func(view string) (int, map[string]any) {
+		return iamCall(t, svc, http.MethodPost, "/v1/roles:queryGrantableRoles",
+			`{"fullResourceName":"//cloudresourcemanager.googleapis.com/projects/`+testProject+`","pageSize":1,"view":"`+view+`"}`, "")
+	}
+
+	code, out := query("DETAILS")
+	requireErrorBody(t, code, out, want)
+
+	if code, out = query("FULL"); code != http.StatusOK {
+		t.Errorf("queryGrantableRoles view FULL = HTTP %d %v", code, out)
+	}
+}

@@ -23,3 +23,20 @@ func queryBool(w http.ResponseWriter, q url.Values, name string) (value, ok bool
 
 	return value, true
 }
+
+// wantsFullView reports whether view, a RoleView, is FULL. An empty view is
+// BASIC. It writes a 400 and returns ok false for a value RoleView does not have.
+// https://cloud.google.com/iam/docs/reference/rest/v1/RoleView
+func wantsFullView(w http.ResponseWriter, view string) (full, ok bool) {
+	switch view {
+	case "", viewBasic:
+		return false, true
+	case viewFull:
+		return true, true
+	}
+
+	writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
+		"Invalid value at 'view' (type.googleapis.com/google.iam.admin.v1.RoleView), "+strconv.Quote(view))
+
+	return false, false
+}

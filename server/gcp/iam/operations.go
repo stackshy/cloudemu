@@ -340,7 +340,11 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, project stri
 	}
 
 	q := r.URL.Query()
-	full := strings.EqualFold(q.Get("view"), viewFull)
+
+	full, ok := wantsFullView(w, q.Get("view"))
+	if !ok {
+		return
+	}
 
 	showDeleted, ok := queryBool(w, q, showDeletedParam)
 	if !ok {
