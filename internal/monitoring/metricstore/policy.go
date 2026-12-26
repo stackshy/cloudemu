@@ -23,6 +23,9 @@ type Policy struct {
 	// Tiers run from the newest data to the oldest. Each Resolution divides
 	// the next one, and data older than the last tier is dropped.
 	Tiers []Tier
+	// TiersOf replaces Tiers in a service that keeps some namespaces longer
+	// than others. Tiers is then unused.
+	TiersOf func(namespace string) []Tier
 	// MaxValuesPerBucket is how many distinct values a bucket keeps. A value
 	// beyond it counts as the nearest one kept, so percentiles become
 	// approximate; count, sum, minimum and maximum stay exact.
@@ -68,11 +71,61 @@ func AzureMonitorPolicy() Policy {
 	}
 }
 
+// The Cloud Monitoring retention. A user-written series takes one point in 5
+// seconds, so a bucket of 5 seconds holds each point as it was written.
+const (
+	cloudMonitoringSampled   = 42 * day
+	cloudMonitoringLong      = 730 * day
+	cloudMonitoringLongSteps = 10 * time.Minute
+)
+
+// CloudMonitoringPolicy keeps a metric for 6 weeks as it was sampled. The
+// user-written metrics and those of the large Google Cloud services stay for 24
+// months at 10 minutes, and Prometheus metrics get to 1 minute after a week. See
+// https://cloud.google.com/monitoring/quotas#data_retention_policy.
+func CloudMonitoringPolicy() Policy {
+	long := Tier{MaxAge: cloudMonitoringLong, Resolution: cloudMonitoringLongSteps}
+	minutes := Tier{MaxAge: cloudMonitoringSampled, Resolution: time.Minute}
+
+	written := []Tier{{MaxAge: cloudMonitoringSampled, Resolution: cloudMonitoringMinGap}, long}
+	prometheus := []Tier{{MaxAge: 7 * day, Resolution: cloudMonitoringMinGap}, minutes, long}
+	service := []Tier{minutes, long}
+	other := []Tier{minutes}
+
+	return Policy{
+		Service: "gcp/monitoring",
+		TiersOf: func(namespace string) []Tier {
+			switch namespace {
+			case "custom.googleapis.com", "workload.googleapis.com", "external.googleapis.com", "agent.googleapis.com":
+				return written
+			case "prometheus.googleapis.com":
+				return prometheus
+			case "compute.googleapis.com", "container.googleapis.com", "kubernetes.io", "storage.googleapis.com",
+				"bigquery.googleapis.com", "cloudsql.googleapis.com", "loadbalancing.googleapis.com":
+				return service
+			default:
+				return other
+			}
+		},
+		MaxValuesPerBucket: maxValuesPerBucket,
+		MaxSeries:          maxInternalSeries,
+	}
+}
+
+// tiersOf returns the tiers of the metrics of a namespace.
+func (p *Policy) tiersOf(namespace string) []Tier {
+	if p.TiersOf != nil {
+		return p.TiersOf(namespace)
+	}
+
+	return p.Tiers
+}
+
 // place finds the tier that holds a datapoint of time at, and the start of its
 // bucket there: the finest tier whose bucket is still young enough. ok is
 // false for data older than the last tier.
-func (p *Policy) place(at, now time.Time) (tier int, start time.Time, ok bool) {
-	for i, t := range p.Tiers {
+func place(tiers []Tier, at, now time.Time) (tier int, start time.Time, ok bool) {
+	for i, t := range tiers {
 		start = at.Truncate(t.Resolution).UTC()
 		if now.Sub(start) <= t.MaxAge {
 			return i, start, true
