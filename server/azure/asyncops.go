@@ -24,9 +24,7 @@ func opPollSegments() []string {
 
 // asyncOps remembers every operation-status URL the server handed out in a
 // Location, Azure-AsyncOperation or Operation-Location header, with its issue
-// time. A GET of an operation-status URL nobody issued answers 404, as ARM does
-// for an unknown or expired operation, instead of reporting Succeeded; a known
-// one reaches its handler with the issue time in the request context.
+// time. It wraps the dispatcher to note them, and its poll hook runs inside it.
 type asyncOps struct {
 	next  http.Handler
 	clock config.Clock
@@ -64,21 +62,28 @@ func opKey(path string) string {
 	return key
 }
 
-func (a *asyncOps) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodGet && isOpPoll(r.URL.Path) {
-		start, ok := a.lookup(r.URL.Path)
-		if !ok {
-			azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-				"The async operation '"+r.URL.Path+"' could not be found.")
-
-			return
-		}
-
-		a.next.ServeHTTP(w, r.WithContext(azurearm.WithOperationStart(r.Context(), start)))
-
-		return
+// poll is the pre-dispatch hook for operation-status URLs. A GET of one nobody
+// issued answers 404, as ARM does for an unknown or expired operation, instead
+// of reporting Succeeded; a known one reaches its handler with the issue time
+// in the request context. It runs after the auth gate, so a caller without a
+// token gets the 401 every other route answers.
+func (a *asyncOps) poll(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+	if r.Method != http.MethodGet || !isOpPoll(r.URL.Path) {
+		return r, true
 	}
 
+	start, ok := a.lookup(r.URL.Path)
+	if !ok {
+		azurearm.WriteError(w, http.StatusNotFound, "NotFound",
+			"The async operation '"+r.URL.Path+"' could not be found.")
+
+		return r, false
+	}
+
+	return r.WithContext(azurearm.WithOperationStart(r.Context(), start)), true
+}
+
+func (a *asyncOps) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		a.next.ServeHTTP(w, r)
 		return

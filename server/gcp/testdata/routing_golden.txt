@@ -314,7 +314,7 @@ GET - /v1/projects/demo/regions/us-central1/clusters -> *dataproc.Handler
 POST - /v1/projects/demo/messages:send body={} -> *fcm.Handler
 GET - /compute/v1/projects/demo/global/backendServices -> *loadbalancer.Handler
 GET - /compute/v1/projects/demo/global/frobs -> *compute.Fallback
-POST - /token Content-Type:application/x-www-form-urlencoded body=grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer -> *oauth.Handler
+POST - /token Content-Type:application/x-www-form-urlencoded body=grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer -> *oauth.Handler public `the token endpoint issues the credentials`
 GET - /k8s/x1/api/v1/namespaces -> *kubernetes.Handler
 
 # Requests to a real API host (the Host header names the service).
