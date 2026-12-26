@@ -23,7 +23,9 @@
 // and fails. go test -update removes stale lines and lowers counts, and never
 // adds a line or raises a count. TestGuardRatchetsOnlyShrink fails a new
 // debt, lock or drift line, or a higher count, against the base branch. An
-// allow-class line pays only for its own site after a move or a rename.
+// allow-class line pays only for its own site after a move or a rename. The
+// other guards of baseGuards compare with the base branch as well: guards,
+// lint settings, proven compat cells and row minimums only grow.
 //
 // The layering scanners match by name: a .Go call is taken as a goroutine
 // whatever its receiver, an error constructor is a call whose name contains
