@@ -75,7 +75,7 @@ func Serve(w http.ResponseWriter, r *http.Request, verb, name string, s Store) {
 	case VerbGet:
 		pol, err := s.GetIamPolicy(r.Context(), name)
 		if err != nil {
-			WriteErr(w, err)
+			gcprest.WriteCErr(w, err)
 			return
 		}
 
@@ -97,7 +97,7 @@ func testPermissions(w http.ResponseWriter, r *http.Request, name string, s Stor
 
 	held, err := s.TestIamPermissions(r.Context(), name, req.Permissions)
 	if err != nil {
-		WriteErr(w, err)
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
