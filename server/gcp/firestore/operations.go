@@ -128,6 +128,7 @@ func renderResult[T any](raw json.RawMessage, render func(*T) map[string]any, ty
 
 func renderTransfer(op *opdriver.Operation) (response, metadata json.RawMessage, err error) {
 	var t dbdriver.FirestoreTransfer
+
 	err = json.Unmarshal(op.Detail, &t)
 	if err != nil {
 		return nil, nil, err

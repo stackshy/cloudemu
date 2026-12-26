@@ -169,7 +169,7 @@ type FirestoreAdmin interface {
 	DeleteFirestoreIndex(ctx context.Context, name string) error
 
 	// GetFirestoreField returns the configuration of a field, the inherited one
-	// when it has none of its own.
+	// when it has none of its own. A database that does not exist is NotFound.
 	GetFirestoreField(ctx context.Context, ref FirestoreFieldRef) (*FirestoreField, error)
 	// ListFirestoreFields lists the configured fields of a collection group.
 	ListFirestoreFields(ctx context.Context, project, database, collectionGroup string) ([]FirestoreField, error)

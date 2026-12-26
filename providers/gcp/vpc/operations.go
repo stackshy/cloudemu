@@ -170,7 +170,6 @@ func (m *Mock) updateGCPPeeringOperation(
 	return m.namedNetworkOperation(ctx, project, network, "updatePeering")
 }
 
-//nolint:gocritic // the signature of the method it describes
 func (m *Mock) insertGCPAddressOperation(ctx context.Context, addr driver.GCPAddress) (opdriver.Start, bool) {
 	return m.addressOperation(ctx, addr.Project, addr.Scope, addr.Name, "insert")
 }
@@ -191,7 +190,6 @@ func (m *Mock) createGCPNetResourceOperation(
 	return m.netOperation(ctx, out.GCPNetKey, "insert")
 }
 
-//nolint:gocritic // the signature of the method it describes
 func (m *Mock) putGCPNetResourceOperation(ctx context.Context, key driver.GCPNetKey, _ json.RawMessage) (opdriver.Start, bool) {
 	return m.netOperation(ctx, key, "update")
 }
@@ -202,7 +200,6 @@ func (m *Mock) patchGCPNetResourceOperation(
 	return m.netOperation(ctx, key, "patch")
 }
 
-//nolint:gocritic // the signature of the method it describes
 func (m *Mock) deleteGCPNetResourceOperation(ctx context.Context, key driver.GCPNetKey) (opdriver.Start, bool) {
 	return m.netOperation(ctx, key, "delete")
 }
@@ -228,7 +225,6 @@ func (m *Mock) removeGCPPolicyRuleOperation(ctx context.Context, ref driver.GCPP
 	return m.netOperation(ctx, ref.Policy, ruleVerb("removeRule", "removePacketMirroringRule", ref.Mirroring))
 }
 
-//nolint:gocritic // the signature of the method it describes
 func (m *Mock) cloneGCPPolicyRulesOperation(ctx context.Context, dst driver.GCPNetKey, _ driver.GCPNetKey) (opdriver.Start, bool) {
 	return m.netOperation(ctx, dst, "cloneRules")
 }
@@ -239,12 +235,10 @@ func (m *Mock) addGCPPolicyAssociationOperation(
 	return m.netOperation(ctx, key, "addAssociation")
 }
 
-//nolint:gocritic // the signature of the method it describes
 func (m *Mock) removeGCPPolicyAssociationOperation(ctx context.Context, key driver.GCPNetKey, _ string) (opdriver.Start, bool) {
 	return m.netOperation(ctx, key, "removeAssociation")
 }
 
-//nolint:gocritic // the signature of the method it describes
 func (m *Mock) moveGCPFirewallPolicyOperation(ctx context.Context, key driver.GCPNetKey, _ string) (opdriver.Start, bool) {
 	return m.netOperation(ctx, key, "move")
 }

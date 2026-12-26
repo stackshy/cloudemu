@@ -83,9 +83,17 @@ func TestFirestoreAdminDatabase(t *testing.T) {
 		t.Errorf("index of a deleted database: %v, want NotFound", err)
 	}
 
-	if f, err := m.GetFirestoreField(ctx, ref); err != nil || f.HasIndexConfig {
-		t.Errorf("field of a deleted database = %+v, %v; want the inherited config", f, err)
+	if f, err := m.GetFirestoreField(ctx, ref); !cerrors.IsNotFound(err) {
+		t.Errorf("field of a deleted database = %+v, %v; want NotFound", f, err)
 	}
+
+	db(m.CreateFirestoreDatabase(ctx, driver.FirestoreDatabase{Project: "p", DatabaseID: "db"}))
+
+	if f, err := m.GetFirestoreField(ctx, ref); err != nil || f.HasIndexConfig {
+		t.Errorf("field after the database was made again = %+v, %v; want the inherited config", f, err)
+	}
+
+	db(m.DeleteFirestoreDatabase(ctx, "p", "db", ""))
 
 	if _, err := m.CreateFirestoreIndex(ctx, inC); !cerrors.IsNotFound(err) {
 		t.Errorf("index in a deleted database: %v, want NotFound", err)

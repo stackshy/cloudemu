@@ -278,6 +278,10 @@ func copyFieldIndexes(in []driver.FirestoreFieldIndex) []driver.FirestoreFieldIn
 
 // GetFirestoreField implements driver.FirestoreAdmin.
 func (m *Mock) GetFirestoreField(_ context.Context, ref driver.FirestoreFieldRef) (*driver.FirestoreField, error) {
+	if !m.DatabaseExists(ref.Project, ref.Database) {
+		return nil, databaseNotFound(ref.Database)
+	}
+
 	f, ok := m.admin.fields.Get(ref.Name())
 	if !ok {
 		f.FirestoreFieldRef = ref
