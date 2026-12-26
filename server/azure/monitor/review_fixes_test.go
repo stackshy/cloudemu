@@ -12,7 +12,9 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/monitor/armmonitor"
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	insightsdriver "github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
 
 // newClockedVMServer runs the Azure server on a FakeClock far from the wall
@@ -223,11 +225,12 @@ func TestResourceGroupDeletePurgesInsightsState(t *testing.T) {
 		t.Fatalf("DELETE rg = %d", code)
 	}
 
-	if _, ok := p.Insights.Get("sub-1", "rg-1", "actionGroups", "ag1"); ok {
+	ag := insightsdriver.ResourceRef{Subscription: "sub-1", ResourceGroup: "rg-1", Type: insightsdriver.TypeActionGroups, Name: "ag1"}
+	if _, err := p.Insights.GetResource(t.Context(), ag); !cerrors.IsNotFound(err) {
 		t.Fatal("action group survives resource group delete")
 	}
 
-	if len(p.Insights.ListDiagnosticSettings(ws)) != 0 {
+	if left, err := p.Insights.ListDiagnosticSettings(t.Context(), ws); err != nil || len(left) != 0 {
 		t.Fatal("diagnostic setting survives resource group delete")
 	}
 }

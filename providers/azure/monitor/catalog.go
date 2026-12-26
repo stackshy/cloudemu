@@ -1,14 +1,13 @@
 package monitor
 
-import "strings"
+import (
+	"context"
+	"strings"
 
-// MetricDefinition is one platform metric Azure Monitor defines for a resource
-// type, as Metric Definitions - List reports it whether or not data exists.
-type MetricDefinition struct {
-	Name               string
-	Unit               string
-	PrimaryAggregation string
-}
+	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+)
+
+var _ driver.MetricDefinitionLister = (*Mock)(nil)
 
 // Units and aggregations used by the catalog.
 const (
@@ -25,8 +24,8 @@ const (
 	metricAvailability = "Availability"
 )
 
-func metricCatalog() map[string][]MetricDefinition {
-	return map[string][]MetricDefinition{
+func metricCatalog() map[string][]driver.MetricDefinition {
+	return map[string][]driver.MetricDefinition{
 		"microsoft.compute/virtualmachines": {
 			{"Percentage CPU", unitPercent, aggAverage},
 			{"Network In Total", unitBytes, aggTotal},
@@ -76,9 +75,9 @@ func metricCatalog() map[string][]MetricDefinition {
 	}
 }
 
-// MetricCatalog returns the platform metrics defined for a metric namespace
-// (a resource type such as Microsoft.Cache/redis), or nil for one it does not
-// catalog.
-func MetricCatalog(namespace string) []MetricDefinition {
-	return metricCatalog()[strings.ToLower(namespace)]
+// ListMetricDefinitions returns the platform metrics defined for a metric
+// namespace (a resource type such as Microsoft.Cache/redis), or none for one the
+// catalog does not have.
+func (*Mock) ListMetricDefinitions(_ context.Context, namespace string) ([]driver.MetricDefinition, error) {
+	return metricCatalog()[strings.ToLower(namespace)], nil
 }

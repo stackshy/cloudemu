@@ -87,12 +87,19 @@ func TestActivityLogSnapshot(t *testing.T) {
 
 	dst, dstClock := newTestMock()
 	require.NoError(t, dst.Restore(ctx, seg))
-	assert.Equal(t, src.ListActivityLogEvents(driver.ActivityLogQuery{}), dst.ListActivityLogEvents(driver.ActivityLogQuery{}))
+
+	want, err := src.ListActivityLogEvents(ctx, driver.ActivityLogQuery{})
+	require.NoError(t, err)
+
+	got, err := dst.ListActivityLogEvents(ctx, driver.ActivityLogQuery{})
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
 
 	dstClock.Advance(time.Hour)
 	dst.RecordActivityLogEvent(&driver.ActivityLogEvent{OperationName: "third", ResourceGroup: "rg"})
 
-	events := dst.ListActivityLogEvents(driver.ActivityLogQuery{ResourceGroup: "rg"})
+	events, err := dst.ListActivityLogEvents(ctx, driver.ActivityLogQuery{ResourceGroup: "rg"})
+	require.NoError(t, err)
 	require.Len(t, events, 3)
 	assert.Equal(t, "third", events[0].OperationName)
 	assert.Equal(t, "first", events[2].OperationName)

@@ -292,6 +292,11 @@ github.com/stackshy/cloudemu/v2/services/frontdoor/driver.AzureFrontDoorProfile
 github.com/stackshy/cloudemu/v2/services/gkebackup/driver.Resource
 github.com/stackshy/cloudemu/v2/services/gkehub/driver.Resource
 github.com/stackshy/cloudemu/v2/services/iam/driver.*InstanceProfileInfo
+github.com/stackshy/cloudemu/v2/services/insights/driver.DiagnosticSetting
+github.com/stackshy/cloudemu/v2/services/insights/driver.Resource
+github.com/stackshy/cloudemu/v2/services/insights/driver.TestNotification
+github.com/stackshy/cloudemu/v2/services/insightscomponents/driver.APIKey
+github.com/stackshy/cloudemu/v2/services/insightscomponents/driver.Component
 github.com/stackshy/cloudemu/v2/services/managedkafka/driver.*TLSConfig
 github.com/stackshy/cloudemu/v2/services/managedkafka/driver.Cluster
 github.com/stackshy/cloudemu/v2/services/managedkafka/driver.Topic
