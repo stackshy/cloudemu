@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -53,7 +55,10 @@ func awsRows() []servetest.Case {
 		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead, Want: riWant()},
 		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Want: spWant()},
 		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead, Want: rxWant()},
-		{Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheckNewFunction, Want: layerWant()},
+		{
+			Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheck, Want: layerWant(),
+			Gap: &servetest.Gap{Issues: []string{"A2"}, Symptom: "function CodeSize"},
+		},
 	}
 }
 
@@ -880,8 +885,9 @@ func rxRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.O
 }
 
 const (
-	layerRowName = "rt-layer"
-	layerRowFunc = "rt-layer-fn"
+	layerRowName   = "rt-layer"
+	layerRowBefore = "rt-layer-fn-before" // created before the round trip
+	layerRowAfter  = "rt-layer-fn-after"
 )
 
 // zipOf builds a deployment package holding one file.
@@ -906,6 +912,7 @@ func zipOf(name, body string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// layerCreate publishes a layer and creates a function that imports it.
 func layerCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	content, err := zipOf("python/helper.py", "def greet():\n    return 'kept across the round trip'\n")
 	if err != nil {
@@ -920,15 +927,19 @@ func layerCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 		return nil, err
 	}
 
-	return servetest.Ref{
+	r := servetest.Ref{
 		"arn": aws.ToString(out.LayerVersionArn), "version": strconv.FormatInt(out.Version, 10),
 		"size": strconv.Itoa(len(content)),
-	}, nil
+	}
+
+	return r, layerFunction(ctx, e, layerRowBefore, r["arn"])
 }
 
 // layerWant is what layerCreate wrote, as layerRead reports it.
 func layerWant() servetest.Observed {
 	return servetest.Observed{
+		"function.Handler":           `"index.handler"`,
+		"function.Layers.0.Arn":      `"arn:aws:lambda:us-east-1:000000000000:layer:rt-layer:1"`,
 		"layer.CompatibleRuntimes.0": `"python3.12"`,
 		"layer.LayerArn":             `"arn:aws:lambda:us-east-1:000000000000:layer:rt-layer"`,
 		"layer.Version":              "1",
@@ -948,36 +959,75 @@ func layerRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetes
 		return nil, notFound(err, "ResourceNotFoundException")
 	}
 
-	obs := servetest.Observed{}
-
-	return obs, observe(obs, "layer", out, "ResultMetadata")
-}
-
-// layerCheckNewFunction creates a function that imports the layer after the
-// round trip: its Layers entry must report the layer's real size, which only
-// the layer's saved bytes give.
-func layerCheckNewFunction(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
-	code, err := zipOf("index.py", "def handler(event, context):\n    return 'ok'\n")
-	if err != nil {
-		return err
-	}
-
-	out, err := awsLambda(e.Inst).CreateFunction(ctx, &lambda.CreateFunctionInput{
-		FunctionName: aws.String(layerRowFunc), Runtime: lambdatypes.RuntimePython312, Handler: aws.String("index.handler"),
-		Role:   aws.String("arn:aws:iam::000000000000:role/rt-lambda"),
-		Code:   &lambdatypes.FunctionCode{ZipFile: code},
-		Layers: []string{r["arn"]},
+	fn, err := awsLambda(e.Inst).GetFunctionConfiguration(ctx, &lambda.GetFunctionConfigurationInput{
+		FunctionName: aws.String(layerRowBefore),
 	})
 	if err != nil {
+		return nil, notFound(err, "ResourceNotFoundException")
+	}
+
+	obs := servetest.Observed{}
+
+	if err := observe(obs, "layer", out, "ResultMetadata"); err != nil {
+		return nil, err
+	}
+
+	return obs, observe(obs, "function", fn, "ResultMetadata")
+}
+
+// layerFunctionZip is the package of the functions that import the layer.
+func layerFunctionZip() ([]byte, error) {
+	return zipOf("index.py", "def handler(event, context):\n    return 'ok'\n")
+}
+
+func layerFunction(ctx context.Context, e *servetest.Env, name, layerARN string) error {
+	code, err := layerFunctionZip()
+	if err != nil {
 		return err
 	}
 
-	if len(out.Layers) != 1 {
-		return fmt.Errorf("%w: function layers %d, want 1", errMismatch, len(out.Layers))
+	_, err = awsLambda(e.Inst).CreateFunction(ctx, &lambda.CreateFunctionInput{
+		FunctionName: aws.String(name), Runtime: lambdatypes.RuntimePython312, Handler: aws.String("index.handler"),
+		Role:   aws.String("arn:aws:iam::000000000000:role/rt-lambda"),
+		Code:   &lambdatypes.FunctionCode{ZipFile: code},
+		Layers: []string{layerARN},
+	})
+
+	return err
+}
+
+// layerCheck creates a second function that imports the layer after the round
+// trip. Both functions report the size and hash of their own zip, without the
+// layer, and the layer's real size.
+func layerCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	if err := layerFunction(ctx, e, layerRowAfter, r["arn"]); err != nil {
+		return err
 	}
 
-	if got := strconv.FormatInt(out.Layers[0].CodeSize, 10); got != r["size"] {
-		return fmt.Errorf("%w: layer CodeSize %s, want %s", errMismatch, got, r["size"])
+	code, err := layerFunctionZip()
+	if err != nil {
+		return err
+	}
+
+	sum := sha256.Sum256(code)
+	want := fmt.Sprintf("function CodeSize %d, CodeSha256 %s, layer CodeSize [%s]",
+		len(code), base64.StdEncoding.EncodeToString(sum[:]), r["size"])
+
+	for _, name := range []string{layerRowBefore, layerRowAfter} {
+		fn, err := awsLambda(e.Inst).GetFunctionConfiguration(ctx, &lambda.GetFunctionConfigurationInput{FunctionName: aws.String(name)})
+		if err != nil {
+			return err
+		}
+
+		sizes := make([]int64, 0, len(fn.Layers))
+		for _, l := range fn.Layers {
+			sizes = append(sizes, l.CodeSize)
+		}
+
+		got := fmt.Sprintf("function CodeSize %d, CodeSha256 %s, layer CodeSize %d", fn.CodeSize, aws.ToString(fn.CodeSha256), sizes)
+		if got != want {
+			return fmt.Errorf("%w: %s: %s, want %s", errMismatch, name, got, want)
+		}
 	}
 
 	return nil
