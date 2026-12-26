@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -222,4 +223,30 @@ func (m *Mock) restoreLayers(layers map[string]*layerSnapshot) {
 
 		m.layers.Set(name, ld)
 	}
+}
+
+// restoredName is the key of a function in a snapshot. Older snapshots keyed
+// every function by its id; the document of one the REST API created holds its
+// resource name.
+func (m *Mock) restoredName(key string) string {
+	if functionID(key) != key {
+		return key
+	}
+
+	name := key
+
+	for _, doc := range m.docs.Keys() {
+		_, resource, _ := strings.Cut(doc, "/")
+		if resource == name || !functionResourcePattern.MatchString(resource) || functionID(resource) != key {
+			continue
+		}
+
+		if name != key {
+			return key
+		}
+
+		name = resource
+	}
+
+	return name
 }

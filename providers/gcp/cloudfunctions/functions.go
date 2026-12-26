@@ -7,11 +7,13 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
+	"regexp"
 	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -21,6 +23,9 @@ import (
 
 // Compile-time check that Mock implements driver.Serverless.
 var _ driver.Serverless = (*Mock)(nil)
+
+// functionNameDim is the metric dimension that names a function.
+const functionNameDim = "function_name"
 
 // initialVersion is the starting generation number for published versions.
 const initialVersion = 1
@@ -362,7 +367,7 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 		// handler registered we return a successful stub echoing the request
 		// payload rather than a FunctionError, mirroring the AWS Lambda
 		// provider so identical cross-provider tests behave the same.
-		noHandlerDims := map[string]string{"function_name": id}
+		noHandlerDims := map[string]string{functionNameDim: id}
 		m.emitMetric(ctx, "function/execution_count", 1, noHandlerDims)
 		m.emitMetric(ctx, "function/execution_times", 1, noHandlerDims)
 		m.surfaceInvokeLogs(ctx, id, "", "")
@@ -375,7 +380,7 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 		return &driver.InvokeOutput{StatusCode: 200, Payload: payload}, nil
 	}
 
-	dims := map[string]string{"function_name": id}
+	dims := map[string]string{functionNameDim: id}
 
 	payload, err := h(ctx, input.Payload)
 	if err != nil {
@@ -400,7 +405,7 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 // AWS Lambda provider.
 func (m *Mock) invokeEngine(ctx context.Context, key string, payload []byte) (*driver.InvokeOutput, error) {
 	id := functionID(key)
-	dims := map[string]string{"function_name": id}
+	dims := map[string]string{functionNameDim: id}
 
 	out, err := funcengine.Invoke(ctx, m.opts.FunctionEngine, key, payload)
 	if err != nil {
@@ -462,4 +467,89 @@ func codeSHA(info *driver.FunctionInfo) string {
 	hash := sha256.Sum256([]byte(data))
 
 	return fmt.Sprintf("%x", hash)
+}
+
+// A function is stored under the name it was created with. The REST API creates
+// it by its resource name, projects/*/locations/*/functions/*, so one id can name
+// a function in each project and location. The Go library may create it by the
+// bare id: such a function has no location, so every resource name that ends in
+// its id reaches it and nothing else can take the id.
+
+var functionResourcePattern = regexp.MustCompile(`^projects/[^/]+/locations/[^/]+/functions/([^/]+)$`)
+
+// functionID returns the function id in a resource name. Any other name is an id
+// already.
+func functionID(name string) string {
+	if m := functionResourcePattern.FindStringSubmatch(name); m != nil {
+		return m[1]
+	}
+
+	return name
+}
+
+// functionARN is the resource name of a function. One created by its bare id has
+// a name without a location.
+func (m *Mock) functionARN(name string) string {
+	if functionResourcePattern.MatchString(name) {
+		return name
+	}
+
+	return idgen.GCPID(m.opts.ProjectID, "functions", name)
+}
+
+// lookup finds a function by its resource name or its id, returning the key it
+// is stored under. An id that names a function in several places is ambiguous.
+func (m *Mock) lookup(name string) (string, funcData, error) {
+	id := functionID(name)
+
+	for _, key := range []string{name, id} {
+		if fd, ok := m.funcs.Get(key); ok {
+			return key, fd, nil
+		}
+	}
+
+	if name == id {
+		scoped := m.funcs.Filter(func(key string, _ funcData) bool { return functionID(key) == id })
+		if len(scoped) > 1 {
+			return "", funcData{}, cerrors.Newf(cerrors.InvalidArgument,
+				"function id %s names a function in %d locations; use its resource name", id, len(scoped))
+		}
+
+		for key := range scoped {
+			return key, scoped[key], nil
+		}
+	}
+
+	return "", funcData{}, cerrors.Newf(cerrors.NotFound, "function %s not found", id)
+}
+
+// claim stores a new function unless its name is taken, reporting whether it did.
+// A bare id is taken by a function with that id anywhere, and takes it from all.
+func (m *Mock) claim(name string, fd *funcData) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return !m.nameTaken(name) && m.funcs.SetIfAbsent(name, *fd)
+}
+
+func (m *Mock) nameTaken(name string) bool {
+	id := functionID(name)
+	if name != id {
+		return m.funcs.Has(name) || m.funcs.Has(id)
+	}
+
+	return m.funcs.Any(func(key string, _ funcData) bool { return functionID(key) == id })
+}
+
+// handlerFor returns the Go handler of the function stored under key: the one
+// registered for its resource name, else the one registered for its id.
+func (m *Mock) handlerFor(key string) driver.HandlerFunc {
+	m.handlersMu.RLock()
+	defer m.handlersMu.RUnlock()
+
+	if h := m.handlers[key]; h != nil {
+		return h
+	}
+
+	return m.handlers[functionID(key)]
 }
