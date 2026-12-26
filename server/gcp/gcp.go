@@ -509,13 +509,12 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// routed by ownership against whichever of GKE / AlloyDB is enabled: a
 	// Kafka-shaped create, an item it owns, a list only where the sibling owns no
 	// cluster, or the Kafka-only clusters/{c}/topics sub-collection. Everything
-	// else falls through. Its registry is wired below, once the shared LRO
-	// poller exists, which also makes it yield location operation polls to that
-	// poller.
+	// else falls through.
 	var kafkaH *managedkafkasrv.Handler
 
 	if d.ManagedKafka != nil {
 		kafkaH = managedkafkasrv.New(d.ManagedKafka)
+		kafkaH.SetSharedPath()
 
 		switch {
 		case d.GKE != nil && d.AlloyDB != nil:
@@ -555,11 +554,8 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// service handlers so it owns every GET /v1/projects/{p}/locations/{l}/
 	// operations/{op} uniformly, instead of alloydb greedily claiming (and
 	// 404ing) operations created by artifactregistry, eventarc, memorystore,
-	// etc. It reads the provider's operation records; a service that does not
-	// write them yet registers the operations it creates into opsReg. Either way
-	// the poller replays their typed response and 404s an operation name that
-	// was never created (as real GCP does).
-	opsReg := lro.NewRegistry()
+	// etc. It reads the provider's operation records, replays their typed
+	// response and 404s an operation name nobody made (as real GCP does).
 	// A handler that renders its own operations joins below, where it is built.
 	renderers := map[string]gcprest.ResultRenderer{
 		sdrv.FunctionOperationService:   cloudfunctions.OperationRenderer{},
@@ -572,12 +568,10 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		cachedriver.RedisOperationService:         memorystoresrv.OperationRenderer{},
 		rdbdriver.AlloyDBOperationService:         alloydbsrv.OperationRenderer{},
 	}
-	lroH := lro.New(d.Operations, renderers)
-	lroH.SetOperationRegistry(opsReg)
-	hs = append(hs, lroH)
+	hs = append(hs, lro.New(d.Operations, renderers))
 
 	if kafkaH != nil {
-		kafkaH.SetOperationRegistry(opsReg)
+		renderers[mkdriver.OperationService] = kafkaH
 	}
 
 	// The compute, networking and load balancing providers record compute
@@ -854,7 +848,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// LRO poller, which the handler's Matches yields to.
 	if d.PrivateCA != nil {
 		privatecaH := privatecasrv.New(d.PrivateCA)
-		privatecaH.SetOperationRegistry(opsReg)
+		renderers[privatecadriver.OperationService] = privatecaH
 		privatecaH.SetIAMStore(d.ResourceIAM)
 		hs = append(hs, privatecaH)
 	}
@@ -868,7 +862,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// by the shared LRO poller, which the handler's Matches yields to.
 	if d.GKEBackup != nil {
 		gkebackupH := gkebackupsrv.New(d.GKEBackup)
-		gkebackupH.SetOperationRegistry(opsReg)
+		renderers[gkebackupdriver.OperationService] = gkebackupH
 
 		if d.BackupDR != nil {
 			gkebackupH.SetSharedPath()
@@ -884,7 +878,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// are owned by the shared LRO poller, which the handler's Matches yields to.
 	if d.GKEHub != nil {
 		gkehubH := gkehubsrv.New(d.GKEHub)
-		gkehubH.SetOperationRegistry(opsReg)
+		renderers[gkehubdriver.OperationService] = gkehubH
 		hs = append(hs, gkehubH)
 	}
 
@@ -910,7 +904,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// owned by the shared LRO poller, which the handler's Matches yields to.
 	if d.Metastore != nil {
 		metastoreH := metastoresrv.New(d.Metastore)
-		metastoreH.SetOperationRegistry(opsReg)
+		renderers[metastoredriver.OperationService] = metastoreH
 		hs = append(hs, metastoreH)
 	}
 
@@ -924,7 +918,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// Matches yields to.
 	if d.VPCAccess != nil {
 		vpcaccessH := vpcaccesssrv.New(d.VPCAccess)
-		vpcaccessH.SetOperationRegistry(opsReg)
+		renderers[vpcaccessdriver.OperationService] = vpcaccessH
 
 		if d.Networking != nil {
 			vpcaccessH.SetNetworkChecker(vpc.ConnectorNetworkChecker(d.Networking))
@@ -991,7 +985,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// the handler's Matches yields to.
 	if d.SecureSourceManager != nil {
 		ssmH := securesourcemanagersrv.New(d.SecureSourceManager)
-		ssmH.SetOperationRegistry(opsReg)
+		renderers[securesourcemanagerdriver.OperationService] = ssmH
 		ssmH.SetIAMStore(d.ResourceIAM)
 		hs = append(hs, ssmH)
 	}
@@ -1005,7 +999,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// by the shared LRO poller, which the handler's Matches yields to.
 	if d.NetworkConnectivity != nil {
 		nccH := networkconnectivitysrv.New(d.NetworkConnectivity)
-		nccH.SetOperationRegistry(opsReg)
+		renderers[nccdriver.OperationService] = nccH
 		hs = append(hs, nccH)
 	}
 
@@ -1018,7 +1012,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// Matches yields to.
 	if d.Workflows != nil {
 		workflowsH := workflowssrv.New(d.Workflows)
-		workflowsH.SetOperationRegistry(opsReg)
+		renderers[workflowsdriver.OperationService] = workflowsH
 		hs = append(hs, workflowsH)
 	}
 

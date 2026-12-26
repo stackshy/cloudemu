@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -26,7 +25,7 @@ func (OperationRenderer) RenderOperationResult(op *opdriver.Operation) (response
 	metadata = operationMetadata(op)
 
 	if op.Result == nil {
-		return opmeta.Empty(), metadata, nil
+		return gcprest.EmptyAny(), metadata, nil
 	}
 
 	var info cachedriver.CacheInfo
@@ -43,7 +42,7 @@ func (OperationRenderer) RenderOperationResult(op *opdriver.Operation) (response
 }
 
 func operationMetadata(op *opdriver.Operation) json.RawMessage {
-	return opmeta.Metadata(opMetaTypeURL, op.Ended, op.Target, op.Type)
+	return gcprest.OperationMetadata(opMetaTypeURL, op.Ended, op.Target, op.Type)
 }
 
 // writeInstanceOperation answers a finished call with its operation, which
@@ -51,5 +50,5 @@ func operationMetadata(op *opdriver.Operation) json.RawMessage {
 //
 //nolint:gocritic // instanceJSON is the response value, encoded once per operation.
 func writeInstanceOperation(w http.ResponseWriter, r *http.Request, inst instanceJSON) {
-	opmeta.WriteRecorded(w, r, opmeta.Response(inst, instanceTypeURL), operationMetadata)
+	gcprest.WriteRecorded(w, r, gcprest.AnyOrNil(inst, instanceTypeURL), operationMetadata)
 }

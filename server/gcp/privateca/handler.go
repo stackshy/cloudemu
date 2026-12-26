@@ -24,31 +24,28 @@
 // in `response`; certificate create/patch/revoke and CA :fetch complete
 // synchronously and return the resource directly, matching the real API.
 //
-// Location-scoped operations live under /v1/projects/{p}/locations/{l}/operations,
-// the same space the shared GCP LRO poller owns. Matches returns false for
-// operation paths when a shared registry is wired, letting that poller win; a
-// standalone package server (no registry) serves its own polls. The
-// caPools/certificateTemplates/operations resource-type guard keeps this handler
-// disjoint from every other /v1/projects/ handler, including certificatemanager's
-// location-level certificates (this service's certificates are nested under a
-// caPool and never collide).
+// Location-scoped operations live under
+// /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
+// poller owns. This handler never claims them. The
+// caPools/certificateTemplates resource-type guard keeps this
+// handler disjoint from every other /v1/projects/ handler, including
+// certificatemanager's location-level certificates (this service's
+// certificates are nested under a caPool and never collide).
 package privateca
 
 import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	pcadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
 )
 
 const (
-	pathPrefix    = "/v1/projects/"
-	projectsSeg   = "projects"
-	locationsSeg  = "locations"
-	operationsSeg = "operations"
+	pathPrefix   = "/v1/projects/"
+	projectsSeg  = "projects"
+	locationsSeg = "locations"
 
 	caPoolsColl      = "caPools"
 	authoritiesColl  = "certificateAuthorities"
@@ -58,7 +55,6 @@ const (
 	minResourceParts = 4 // [projects, {p}, locations, {l}]
 
 	// Rest-segment counts under the locations scope, used by the route parsers.
-	opNameMinParts  = 2 // [operations, {op}]
 	flatItemParts   = 2 // [templates, {id}]
 	poolItemParts   = 2 // [caPools, {pool}]
 	nestedCollParts = 3 // [caPools, {pool}, {nestedColl}]
@@ -100,12 +96,6 @@ func metas() map[string]meta {
 type Handler struct {
 	db pcadriver.PrivateCA
 
-	// ops records created operations with the shared poller so a client that polls
-	// the returned operation name gets the typed response (and unknown names 404).
-	// Nil in a standalone package server, where this handler serves its own
-	// /operations/ poll.
-	ops *lro.Registry
-
 	// iam holds caPool and certificateTemplate policies keyed by full name.
 	iam gcpiam.Store
 }
@@ -116,23 +106,18 @@ func New(db pcadriver.PrivateCA) *Handler { return &Handler{db: db} }
 // SetIAMStore wires the shared resource IAM store.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
-// SetOperationRegistry wires the shared LRO poller so created operations are
-// resolvable (with their response) through the full server's operations host.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
-
 // route holds the parsed components of a privateca v1 path.
 type route struct {
 	project  string
 	location string
-	coll     string // caPools | certificateAuthorities | certificateTemplates | certificates | operations
+	coll     string // caPools | certificateAuthorities | certificateTemplates | certificates
 	pool     string // parent pool id for a nested collection
-	name     string // resource id (verb stripped) or operation name tail
+	name     string // resource id (verb stripped)
 	verb     string // enable | disable | undelete | fetch | activate | revoke | ""
 }
 
-// parseRoute extracts the components of a privateca v1 path. It recognizes only
-// the caPools subtree, certificateTemplates, and operations under a locations
-// scope.
+// parseRoute extracts the components of a privateca v1 path. It recognizes
+// only the caPools subtree and certificateTemplates under a locations scope.
 func parseRoute(urlPath string) (route, bool) {
 	if !strings.HasPrefix(urlPath, pathPrefix) {
 		return route{}, false
@@ -153,8 +138,6 @@ func parseRoute(urlPath string) (route, bool) {
 	var ok bool
 
 	switch rest[0] {
-	case operationsSeg:
-		ok = parseOperations(&rt, rest)
 	case caPoolsColl:
 		ok = parsePoolSubtree(&rt, rest)
 	case templatesColl:
@@ -166,19 +149,6 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 
 	return rt, true
-}
-
-// parseOperations parses /operations/{op...}. The operation name may contain
-// slashes, so everything after the segment is the name.
-func parseOperations(rt *route, rest []string) bool {
-	if len(rest) < opNameMinParts {
-		return false
-	}
-
-	rt.coll = operationsSeg
-	rt.name = strings.Join(rest[1:], "/")
-
-	return true
 }
 
 // parseFlat parses a location-scoped collection with no verbs (certificateTemplates):
@@ -254,22 +224,14 @@ func splitVerb(seg string) (name, verb string) {
 	return seg, ""
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{caPools|certificateTemplates|
-// operations}[/…] paths. The resource-segment guard keeps it disjoint from every
-// other /v1/projects/ handler. An operations path is claimed only when this
-// handler has no shared LRO registry (a standalone package server); in an
-// assembled server the shared poller owns it.
-func (h *Handler) Matches(r *http.Request) bool {
-	rt, ok := parseRoute(r.URL.Path)
-	if !ok {
-		return false
-	}
+// Matches claims
+// /v1/projects/{p}/locations/{l}/{caPools|certificateTemplates}[/…] paths. The
+// resource-segment guard keeps it disjoint from every other /v1/projects/
+// handler. The shared poller (server/gcp/lro) serves the operations.
+func (*Handler) Matches(r *http.Request) bool {
+	_, ok := parseRoute(r.URL.Path)
 
-	if rt.coll == operationsSeg && h.ops != nil {
-		return false
-	}
-
-	return true
+	return ok
 }
 
 // ServeHTTP routes on the parsed path, verb, and method.
@@ -277,11 +239,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Certificate Authority Service path")
-		return
-	}
-
-	if rt.coll == operationsSeg {
-		h.serveOperation(w, r)
 		return
 	}
 

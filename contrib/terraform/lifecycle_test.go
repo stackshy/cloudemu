@@ -846,8 +846,12 @@ func importID(typ string, values map[string]any) (string, error) {
 	return id, nil
 }
 
-// reimport forgets every managed resource and imports it again; the plan
-// after it must be empty.
+// notImportable lists the resource types whose provider has no importer:
+// "tofu import" refuses them on the real cloud too.
+func notImportable() []string { return []string{"google_workflows_workflow"} }
+
+// reimport forgets every managed resource its provider can import and imports
+// it again; the plan after it must be empty.
 func (w *workdir) reimport(ctx context.Context) error {
 	rs, err := w.managed(ctx)
 	if err != nil {
@@ -859,6 +863,10 @@ func (w *workdir) reimport(ctx context.Context) error {
 	}
 
 	for _, r := range rs {
+		if slices.Contains(notImportable(), r.Type) {
+			continue
+		}
+
 		if err := w.tf.StateRm(ctx, r.Address); err != nil {
 			return fmt.Errorf("state rm %s: %w", r.Address, err)
 		}
@@ -1124,6 +1132,8 @@ func importMissingErrors() map[string]string {
 		// The importer waits for the cluster to be at rest before the read and
 		// reports the API's error.
 		"google_container_cluster": "googleapi: Error 404: cluster",
+		// The provider has no importer for it (see notImportable).
+		"google_workflows_workflow": "doesn't support import",
 	}
 }
 

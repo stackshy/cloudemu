@@ -6,17 +6,8 @@ providers/gcp/bigtable/bigtable.go:Mock.operations	debt	C1	WS2-10
 providers/gcp/clouddns/dns.go:Mock.zoneOps	debt	C1	WS2-10
 providers/gcp/dataproc/dataproc.go:Mock.operations	debt	C1	WS2-10
 providers/gcp/gke/gke.go:Mock.operations	debt	C1	WS2-10
-providers/gcp/gkebackup/gkebackup.go:Mock.operations	debt	C1	WS2-09
-providers/gcp/gkehub/gkehub.go:Mock.operations	debt	C1	WS2-09
-providers/gcp/managedkafka/managedkafka.go:Mock.operations	debt	C1	WS2-09
-providers/gcp/metastore/metastore.go:Mock.operations	debt	C1	WS2-09
-providers/gcp/networkconnectivity/networkconnectivity.go:Mock.operations	debt	C1	WS2-09
-providers/gcp/privateca/privateca.go:Mock.operations	debt	C1	WS2-09
-providers/gcp/securesourcemanager/securesourcemanager.go:Mock.operations	debt	C1	WS2-09
 providers/gcp/spanner/spanner.go:Mock.operations	debt	C1	WS2-10
 providers/gcp/vertexai/vertexai.go:Mock.operations	debt	C1	WS2-10
-providers/gcp/vpcaccess/vpcaccess.go:Mock.operations	debt	C1	WS2-09
-providers/gcp/workflows/workflows.go:Mock.operations	debt	C1	WS2-09
 server/aws/elasticache/ops_table.go:var.extendedOps	allow	-	static dispatch table of API operations
 server/aws/grafana/handler.go:Handler.routes	allow	-	route table of API operations
 server/aws/sagemaker/handler.go:Handler.ops	allow	-	dispatch table of API operations
@@ -25,4 +16,3 @@ server/azure/resourcegroups/handler.go:Handler.ops	debt	C1	WS2-15
 server/gcp/firestore/handler.go:var.compositeOpNames	allow	-	names of Firestore query operators
 server/gcp/firestore/handler.go:var.fieldOpNames	allow	-	names of Firestore query operators
 server/gcp/firestore/handler.go:var.unaryOpNames	allow	-	names of Firestore query operators
-server/gcp/lro/handler.go:Registry.ops	debt	C1	WS2-09

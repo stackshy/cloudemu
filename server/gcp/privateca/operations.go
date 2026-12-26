@@ -74,7 +74,7 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	h.writeResourceOperation(w, m, op, res)
+	writeResourceOperation(w, m, op, res)
 }
 
 // lroCreate dispatches a create that returns a completed LRO.
@@ -198,7 +198,7 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	h.writeResourceOperation(w, m, op, res)
+	writeResourceOperation(w, m, op, res)
 }
 
 // lroPatch dispatches a patch that returns a completed LRO.
@@ -236,7 +236,7 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 		gcpiam.DeletePolicies(r.Context(), h.iam, iamName(rt))
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
 }
 
 // driverDelete dispatches a delete to the collection's driver method.
@@ -249,26 +249,6 @@ func (h *Handler) driverDelete(ctx context.Context, rt *route) (*pcadriver.Opera
 	default:
 		return h.db.DeleteCertificateTemplate(ctx, rt.project, rt.location, rt.name)
 	}
-}
-
-// serveOperation resolves a (done) long-running operation poll for a standalone
-// package server (no shared registry). The operation resource name is the request
-// path without the /v1/ version prefix.
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	name := strings.TrimPrefix(r.URL.Path, "/v1/")
-
-	op, err := h.db.GetOperation(r.Context(), name)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
 }
 
 // writeResource renders a driver resource as privateca/v1 wire JSON.
@@ -284,25 +264,14 @@ func writeResource(w http.ResponseWriter, m meta, res *pcadriver.Resource) {
 
 // writeResourceOperation writes a completed operation carrying the resource as its
 // Any-typed response (create/patch/verbs).
-func (h *Handler) writeResourceOperation(w http.ResponseWriter, m meta, op *pcadriver.Operation, res *pcadriver.Resource) {
+func writeResourceOperation(w http.ResponseWriter, m meta, op *pcadriver.Operation, res *pcadriver.Resource) {
 	raw, err := m.toResourceJSON(res)
 	if err != nil {
 		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, m.responseAny(raw)))
-}
-
-// doneOperation builds a completed google.longrunning.Operation and records it
-// with the shared LRO poller (a no-op on a nil registry) so a client polling the
-// returned name resolves the same done operation (with its response).
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
-	if h.ops != nil {
-		h.ops.Register(name, resp)
-	}
-
-	return operationJSON{Name: name, Done: true, Response: resp}
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: m.responseAny(raw)})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.
