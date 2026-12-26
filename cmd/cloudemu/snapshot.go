@@ -25,6 +25,11 @@ const (
 
 	snapshotsDirName = "snapshots"
 	snapHTTPTimeout  = 30 * time.Second
+
+	// snapSaveTries is how often save asks a server whose writers are busy, and
+	// snapSaveWait the wait between two tries, the Retry-After of the server.
+	snapSaveTries = 4
+	snapSaveWait  = time.Second
 )
 
 var snapNameRE = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
@@ -40,6 +45,7 @@ var (
 	errSnapAdminOff   = errors.New("the server's control plane is disabled (started with --admin=false)")
 	errSnapDaemonDown = errors.New("cloudemu is not running (snapshot save/load need a running server)")
 	errSnapServer     = errors.New("snapshot request failed")
+	errSnapBusy       = fmt.Errorf("%w: the server was busy", errSnapServer)
 )
 
 func snapshotsDir(dir string) string        { return filepath.Join(dir, snapshotsDirName) }
@@ -122,6 +128,13 @@ func snapshotSave(dir, name string, force bool) error {
 	}
 
 	body, err := snapshotRequest(api, http.MethodGet, nil)
+
+	for try := 1; errors.Is(err, errSnapBusy) && try < snapSaveTries; try++ {
+		time.Sleep(snapSaveWait)
+
+		body, err = snapshotRequest(api, http.MethodGet, nil)
+	}
+
 	if err != nil {
 		return err
 	}
@@ -318,7 +331,12 @@ func snapshotRequest(api adminAPI, method string, body []byte) ([]byte, error) {
 	}
 
 	if status != http.StatusOK {
-		return nil, fmt.Errorf("%w: %d %s: %s", errSnapServer, status, http.StatusText(status), serverFailures(rb))
+		cause := errSnapServer
+		if status == http.StatusServiceUnavailable {
+			cause = errSnapBusy
+		}
+
+		return nil, fmt.Errorf("%w: %d %s: %s", cause, status, http.StatusText(status), serverFailures(rb))
 	}
 
 	return rb, nil

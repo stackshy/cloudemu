@@ -104,12 +104,17 @@ func (s *Bodies) Ref(b memstore.Body) *BodyRef {
 // IncludeBodies it returns nil: the upload is saved with no pieces, and its
 // client sends them again.
 func (s *Bodies) Pieces(pieces *memstore.Store[[]byte]) map[string]*BodyRef {
-	if !s.IncludeBodies || pieces.Len() == 0 {
+	return s.PiecesOf(pieces.All())
+}
+
+// PiecesOf is Pieces for a view of the store taken before.
+func (s *Bodies) PiecesOf(pieces map[string][]byte) map[string]*BodyRef {
+	if !s.IncludeBodies || len(pieces) == 0 {
 		return nil
 	}
 
-	out := make(map[string]*BodyRef, pieces.Len())
-	for id, b := range pieces.All() {
+	out := make(map[string]*BodyRef, len(pieces))
+	for id, b := range pieces {
 		out[id] = s.Ref(memstore.NewBody(b))
 	}
 

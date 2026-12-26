@@ -279,6 +279,7 @@ func testSupport() []string {
 		"internal/archguard/", "internal/compat/", "internal/compatgen/", "internal/coveragegen/",
 		"internal/drivertest/", "internal/enginetest/", "internal/gcpenumgen/",
 		"internal/outbound/outboundtest/", "internal/sdkconfig/", "internal/servetest/",
+		"internal/snapshot/snapshottest/",
 	}
 }
 

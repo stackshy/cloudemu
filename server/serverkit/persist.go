@@ -42,15 +42,3 @@ func emptyFile(path string) bool {
 
 	return err == nil && fi.Mode().IsRegular() && fi.Size() == 0
 }
-
-// snapshotState exports the state of every target and writes the snapshot
-// file. Called on a background tick / after Shutdown, so the providers are
-// quiescent.
-func snapshotState(ctx context.Context, path string, includeAssets bool, targets map[string]persist.Services) error {
-	snap, err := persist.ExportAll(ctx, targets, persist.Options{IncludeAssets: includeAssets})
-	if err != nil {
-		return err
-	}
-
-	return snap.WriteFile(path)
-}

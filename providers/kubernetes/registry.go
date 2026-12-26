@@ -10,7 +10,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 // resourceDef describes a registry-backed resource kind. A generic store and
@@ -343,7 +342,7 @@ func (s *ClusterState) registryCreate(st *registryStore, req *Request) (*Result,
 
 	obj.SetAPIVersion(st.def.apiVersion())
 	obj.SetKind(st.def.kind)
-	obj.SetUID(types.UID(newUID()))
+	obj.SetUID(req.newObjectUID())
 	obj.SetCreationTimestamp(s.now())
 	obj.SetGeneration(1)
 
@@ -359,7 +358,7 @@ func (s *ClusterState) storeNewLocked(st *registryStore, req *Request, obj *unst
 		return nil, err
 	}
 
-	if err := s.admission(opCreate, st.def.gvr(), obj); err != nil {
+	if err := s.admission(req, opCreate, st.def.gvr(), obj); err != nil {
 		return nil, err
 	}
 
@@ -443,7 +442,7 @@ func (s *ClusterState) registryUpdate(st *registryStore, req *Request) (*Result,
 		in.SetGeneration(cur.GetGeneration())
 	}
 
-	if err := s.admission(opUpdate, st.def.gvr(), in); err != nil {
+	if err := s.admission(req, opUpdate, st.def.gvr(), in); err != nil {
 		return nil, err
 	}
 
@@ -540,7 +539,7 @@ func (s *ClusterState) registryPatch(st *registryStore, req *Request) (*Result, 
 		patched.SetGeneration(cur.GetGeneration() + 1)
 	}
 
-	if err := s.admission(opUpdate, st.def.gvr(), patched); err != nil {
+	if err := s.admission(req, opUpdate, st.def.gvr(), patched); err != nil {
 		return nil, err
 	}
 
@@ -573,7 +572,7 @@ func (s *ClusterState) registryApplyCreateLocked(st *registryStore, req *Request
 	obj.SetNamespace(base.GetNamespace())
 	obj.SetAPIVersion(st.def.apiVersion())
 	obj.SetKind(st.def.kind)
-	obj.SetUID(types.UID(newUID()))
+	obj.SetUID(req.newObjectUID())
 	obj.SetCreationTimestamp(s.now())
 	obj.SetGeneration(1)
 

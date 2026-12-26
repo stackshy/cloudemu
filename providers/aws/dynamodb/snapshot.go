@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/itemindex"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
@@ -66,21 +69,27 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	snap := dynamoSnapshot{Tables: make(map[string]*tableSnapshot, len(m.tables))}
+	f := frozenState{items: make(map[string]memstore.View[item], len(m.tables))}
+	snap := &f.dynamoSnapshot
+	snap.Tables = make(map[string]*tableSnapshot, len(m.tables))
 
 	for name, td := range m.tables {
+		// Writers edit the table's fields in place, and replace items and stream
+		// records whole.
+		cfg, _ := memstore.CloneTree(td.config).(driver.TableConfig)
+
 		snap.Tables[name] = &tableSnapshot{
-			Config:        td.config,
-			Items:         td.items.All(),
+			Config:        cfg,
 			TTLConfig:     td.ttlConfig,
 			StreamConfig:  td.streamConfig,
-			StreamRecords: td.streamRecords,
+			StreamRecords: slices.Clip(td.streamRecords),
 			SeqCounter:    td.seqCounter.Load(),
-			Tags:          td.tags,
+			Tags:          maps.Clone(td.tags),
 			PITREnabled:   td.pitrEnabled,
-			KinesisDests:  td.kinesisDests,
+			KinesisDests:  maps.Clone(td.kinesisDests),
 			CI:            ciToSnapshot(td.ci),
 		}
+		f.items[name] = td.items.View()
 	}
 
 	if len(m.txIdempotency) > 0 {
@@ -106,7 +115,27 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		}
 	}
 
-	return snapshot.Encoded(snap)
+	return &f, nil
+}
+
+// frozenState is the state at the moment of a Snapshot, with the items of the
+// tables apart: they go into the tables when it is encoded.
+type frozenState struct {
+	dynamoSnapshot
+	items map[string]memstore.View[item]
+}
+
+func (f *frozenState) Encode(ctx context.Context, e *snapshot.Encoder) error {
+	snap := f.dynamoSnapshot
+	snap.Tables = make(map[string]*tableSnapshot, len(f.Tables))
+
+	for name, frozen := range f.Tables {
+		table := *frozen
+		table.Items = maps.Collect(f.items[name].All())
+		snap.Tables[name] = &table
+	}
+
+	return snapshot.Value(snap).Encode(ctx, e)
 }
 
 // Restore rebuilds every table under its original name and item keys, retyping

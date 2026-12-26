@@ -202,10 +202,7 @@ func persistRestartRows() []persistRow {
 		{label: "P04", leg: servetest.LegAWS, run: persistSavedFileRestores},
 		{label: "P06", leg: servetest.LegOther, run: persistRefusesBadServices},
 		{label: "P08a", leg: servetest.LegOther, run: persistFailedSaveIsLoud},
-		{
-			label: "P08b", leg: servetest.LegAWS, run: persistSkippedSavesAreReported,
-			gap: &servetest.Gap{Issues: []string{"B3"}, Symptom: "skippedSaves missing"},
-		},
+		{label: "P08b", leg: servetest.LegAWS, run: persistSkippedSavesAreReported},
 		{label: "P13", leg: servetest.LegOther, run: startRefusesCorruptFile},
 		{label: "P15", leg: servetest.LegAWS, run: persistMetadataOnly},
 		{label: "P16", leg: servetest.LegAWS, run: persistManualSavesOnlyOnRequest},

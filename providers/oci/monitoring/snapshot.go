@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -21,9 +23,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // every entry under the same identity. The mutexes and *config.Options are
 // intentionally not serialized.
 type monitoringSnapshot struct {
-	Metrics  json.RawMessage           `json:"metrics,omitempty"`
+	Metrics  metricstore.Saved         `json:"metrics,omitzero"`
 	Alarms   map[string]*alarmSnapshot `json:"alarms,omitempty"`
-	Channels json.RawMessage           `json:"channels,omitempty"`
+	Channels memstore.Frozen           `json:"channels,omitzero"`
 }
 
 // alarmSnapshot mirrors alarmRecord, promoting its unexported fields to exported
@@ -48,21 +50,11 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	channels, err := m.channels.Snapshot()
-	if err != nil {
-		return nil, fmt.Errorf("monitoring: snapshot channels: %w", err)
-	}
-
-	metrics, err := m.metrics.Snapshot()
-	if err != nil {
-		return nil, fmt.Errorf("monitoring: snapshot metrics: %w", err)
-	}
-
-	return snapshot.Encoded(monitoringSnapshot{
-		Metrics:  metrics,
+	return snapshot.Value(monitoringSnapshot{
+		Metrics:  m.metrics.Freeze(),
 		Alarms:   m.snapshotAlarms(),
-		Channels: channels,
-	})
+		Channels: m.channels.Freeze(),
+	}), nil
 }
 
 // snapshotAlarms promotes each stored alarm to its exported form. Callers hold
@@ -104,7 +96,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if len(snap.Metrics) != 0 {
+	if snap.Metrics != nil {
 		if err := m.metrics.Restore(snap.Metrics); err != nil {
 			return fmt.Errorf("monitoring: %w", err)
 		}
@@ -112,10 +104,8 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	m.restoreAlarms(snap.Alarms)
 
-	if len(snap.Channels) != 0 {
-		if err := m.channels.LoadSnapshot(snap.Channels); err != nil {
-			return fmt.Errorf("monitoring: restore channels: %w", err)
-		}
+	if err := m.channels.Thaw(snap.Channels); err != nil {
+		return fmt.Errorf("monitoring: restore channels: %w", err)
 	}
 
 	return nil

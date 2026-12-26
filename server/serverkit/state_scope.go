@@ -3,11 +3,9 @@ package serverkit
 import (
 	"bufio"
 	"context"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"strings"
 
 	"google.golang.org/grpc"
 
@@ -47,23 +45,6 @@ func (a *App) wrapStateScope(h http.Handler, label string) http.Handler {
 func (a *App) exitScope(exit func()) {
 	exit()
 	a.markDirty()
-}
-
-// warnBusyWriters logs the writers still running when the final save starts.
-// They outlived the shutdown timeout, so the save may miss what they change.
-func (a *App) warnBusyWriters() {
-	ws := a.gate.Writers()
-	if a.flusher == nil || len(ws) == 0 {
-		return
-	}
-
-	labels := make([]string, len(ws))
-	for i, w := range ws {
-		labels[i] = w.Label
-	}
-
-	fmt.Fprintf(a.out, "warning: final save of %s while writers still run: %s\n",
-		a.cfg.StateFile, strings.Join(labels, ", "))
 }
 
 // scopeUnary runs a unary gRPC call inside a write scope, like an HTTP

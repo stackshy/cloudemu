@@ -38,6 +38,49 @@ type typedValue struct {
 	Value json.RawMessage `json:"v,omitempty"`
 }
 
+// documents are the documents of a collection by key. They are saved as typed
+// values.
+type documents map[string]map[string]any
+
+// MarshalJSON writes every value with its kind.
+func (d documents) MarshalJSON() ([]byte, error) {
+	out := make(map[string]map[string]typedValue, len(d))
+
+	for key, item := range d {
+		doc, err := encodeItem(item)
+		if err != nil {
+			return nil, fmt.Errorf("document %q: %w", key, err)
+		}
+
+		out[key] = doc
+	}
+
+	return json.Marshal(out)
+}
+
+// UnmarshalJSON is the inverse of MarshalJSON.
+func (d *documents) UnmarshalJSON(b []byte) error {
+	var in map[string]map[string]typedValue
+	if err := json.Unmarshal(b, &in); err != nil {
+		return err
+	}
+
+	out := make(documents, len(in))
+
+	for key, doc := range in {
+		item, err := decodeItem(doc)
+		if err != nil {
+			return fmt.Errorf("document %q: %w", key, err)
+		}
+
+		out[key] = item
+	}
+
+	*d = out
+
+	return nil
+}
+
 func typed(kind string, v any) (typedValue, error) {
 	raw, err := json.Marshal(v)
 

@@ -13,6 +13,7 @@ cmd/cloudemu:TestCLINet/cli/net-accepts-azure-gcp-oci-ids/gcp
 cmd/cloudemu:TestCLINet/cli/net-accepts-azure-gcp-oci-ids/oci
 cmd/cloudemu:TestCLINet/cli/net-provider-not-running
 cmd/cloudemu:TestCLISnapshot/CL6-oci
+cmd/cloudemu:TestCaptureUnderLoadRace
 cmd/cloudemu:TestCheckPortFree
 cmd/cloudemu:TestDataPlaneIsARegularTarget
 cmd/cloudemu:TestDefaultPortChecks
@@ -40,6 +41,8 @@ cmd/cloudemu:TestGuardStateRowsCoverSnapshotKeys/other
 cmd/cloudemu:TestHostPortOf
 cmd/cloudemu:TestKillChildReaps
 cmd/cloudemu:TestKubectlExecWithPersistence
+cmd/cloudemu:TestLatencyDoesNotBlockSnapshot/chaos_delay
+cmd/cloudemu:TestLatencyDoesNotBlockSnapshot/serve_latency
 cmd/cloudemu:TestLeanBinaryHasNoEngineDeps
 cmd/cloudemu:TestLeanBinaryHasNoServicePB
 cmd/cloudemu:TestLongRequestsDoNotBlockSnapshot

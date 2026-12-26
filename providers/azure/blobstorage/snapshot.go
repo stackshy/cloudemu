@@ -18,14 +18,14 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // every container keyed by name, plus the account-level sub-resource stores.
 type blobSnapshot struct {
 	Containers        map[string]*containerSnapshot `json:"containers,omitempty"`
-	BucketAttrs       json.RawMessage               `json:"bucketAttrs,omitempty"`
-	AccountKeys       json.RawMessage               `json:"accountKeys,omitempty"`
-	BlobServiceProps  json.RawMessage               `json:"blobServiceProps,omitempty"`
-	AccountEncryption json.RawMessage               `json:"accountEncryption,omitempty"`
-	AccountSettings   json.RawMessage               `json:"accountSettings,omitempty"`
-	EncryptionScopes  json.RawMessage               `json:"encryptionScopes,omitempty"`
+	BucketAttrs       memstore.Frozen               `json:"bucketAttrs,omitzero"`
+	AccountKeys       memstore.Frozen               `json:"accountKeys,omitzero"`
+	BlobServiceProps  memstore.Frozen               `json:"blobServiceProps,omitzero"`
+	AccountEncryption memstore.Frozen               `json:"accountEncryption,omitzero"`
+	AccountSettings   memstore.Frozen               `json:"accountSettings,omitzero"`
+	EncryptionScopes  memstore.Frozen               `json:"encryptionScopes,omitzero"`
 	// Accounts is the storage-account store.
-	Accounts json.RawMessage `json:"accounts,omitempty"`
+	Accounts memstore.Frozen `json:"accounts,omitzero"`
 	// EventSeq is the last sequencer given to a blob event.
 	EventSeq uint64 `json:"eventSeq,omitempty"`
 }
@@ -128,37 +128,19 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 		snap.Containers[name] = snapshotContainer(c, bodies, m.opts.Clock.Now())
 	}
 
-	if err := m.snapshotAccountStores(&snap); err != nil {
-		return nil, err
-	}
+	m.snapshotAccountStores(&snap)
 
 	return bodies.Frozen(snap), nil
 }
 
-func (m *Mock) snapshotAccountStores(snap *blobSnapshot) error {
-	dumps := []struct {
-		dst *json.RawMessage
-		fn  func() ([]byte, error)
-	}{
-		{&snap.BucketAttrs, m.bucketAttrs.Snapshot},
-		{&snap.AccountKeys, m.accountKeys.Snapshot},
-		{&snap.BlobServiceProps, m.blobServiceProps.Snapshot},
-		{&snap.AccountEncryption, m.accountEncryption.Snapshot},
-		{&snap.AccountSettings, m.acctSettings.Snapshot},
-		{&snap.EncryptionScopes, m.encryptionScopes.Snapshot},
-		{&snap.Accounts, m.accounts.Snapshot},
-	}
-
-	for _, d := range dumps {
-		b, err := d.fn()
-		if err != nil {
-			return fmt.Errorf("blobstorage: snapshot account store: %w", err)
-		}
-
-		*d.dst = b
-	}
-
-	return nil
+func (m *Mock) snapshotAccountStores(snap *blobSnapshot) {
+	snap.BucketAttrs = m.bucketAttrs.Freeze()
+	snap.AccountKeys = m.accountKeys.Freeze()
+	snap.BlobServiceProps = m.blobServiceProps.Freeze()
+	snap.AccountEncryption = m.accountEncryption.Freeze()
+	snap.AccountSettings = m.acctSettings.Freeze()
+	snap.EncryptionScopes = m.encryptionScopes.Freeze()
+	snap.Accounts = m.accounts.Freeze()
 }
 
 func snapshotContainer(c *containerMeta, bodies *snapshot.Bodies, now time.Time) *containerSnapshot {
@@ -334,23 +316,19 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 func (m *Mock) restoreAccountStores(snap *blobSnapshot) error {
 	loads := []struct {
-		src json.RawMessage
-		fn  func([]byte) error
+		src memstore.Frozen
+		fn  func(memstore.Frozen) error
 	}{
-		{snap.BucketAttrs, m.bucketAttrs.LoadSnapshot},
-		{snap.AccountKeys, m.accountKeys.LoadSnapshot},
-		{snap.BlobServiceProps, m.blobServiceProps.LoadSnapshot},
-		{snap.AccountEncryption, m.accountEncryption.LoadSnapshot},
-		{snap.AccountSettings, m.acctSettings.LoadSnapshot},
-		{snap.EncryptionScopes, m.encryptionScopes.LoadSnapshot},
-		{snap.Accounts, m.accounts.LoadSnapshot},
+		{snap.BucketAttrs, m.bucketAttrs.Thaw},
+		{snap.AccountKeys, m.accountKeys.Thaw},
+		{snap.BlobServiceProps, m.blobServiceProps.Thaw},
+		{snap.AccountEncryption, m.accountEncryption.Thaw},
+		{snap.AccountSettings, m.acctSettings.Thaw},
+		{snap.EncryptionScopes, m.encryptionScopes.Thaw},
+		{snap.Accounts, m.accounts.Thaw},
 	}
 
 	for _, l := range loads {
-		if len(l.src) == 0 {
-			continue
-		}
-
 		if err := l.fn(l.src); err != nil {
 			return fmt.Errorf("blobstorage: restore account store: %w", err)
 		}

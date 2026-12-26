@@ -31,9 +31,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type lambdaSnapshot struct {
 	Funcs    map[string]*funcSnapshot  `json:"funcs,omitempty"`
 	Layers   map[string]*layerSnapshot `json:"layers,omitempty"`
-	Mappings json.RawMessage           `json:"mappings,omitempty"`
+	Mappings memstore.Frozen           `json:"mappings,omitzero"`
 	// CodeSigningConfigs is the code signing config store, keyed by ARN.
-	CodeSigningConfigs json.RawMessage `json:"codeSigningConfigs,omitempty"`
+	CodeSigningConfigs memstore.Frozen `json:"codeSigningConfigs,omitzero"`
 }
 
 // funcSnapshot mirrors funcData. Versions carry each published version's config
@@ -134,20 +134,10 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 
 	snap.Layers = layers
 
-	mappings, err := m.mappings.Snapshot()
-	if err != nil {
-		return nil, fmt.Errorf("lambda: snapshot mappings: %w", err)
-	}
-
-	snap.Mappings = mappings
+	snap.Mappings = m.mappings.Freeze()
 
 	if m.cscs.Len() > 0 {
-		cscs, err := m.cscs.Snapshot()
-		if err != nil {
-			return nil, fmt.Errorf("lambda: snapshot code signing configs: %w", err)
-		}
-
-		snap.CodeSigningConfigs = cscs
+		snap.CodeSigningConfigs = m.cscs.Freeze()
 	}
 
 	snap, _ = memstore.CloneTree(snap).(lambdaSnapshot)
@@ -307,16 +297,12 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		m.layers.Set(name, ld)
 	}
 
-	if len(snap.Mappings) > 0 {
-		if err := m.mappings.LoadSnapshot(snap.Mappings); err != nil {
-			return fmt.Errorf("lambda: restore mappings: %w", err)
-		}
+	if err := m.mappings.Thaw(snap.Mappings); err != nil {
+		return fmt.Errorf("lambda: restore mappings: %w", err)
 	}
 
-	if len(snap.CodeSigningConfigs) > 0 {
-		if err := m.cscs.LoadSnapshot(snap.CodeSigningConfigs); err != nil {
-			return fmt.Errorf("lambda: restore code signing configs: %w", err)
-		}
+	if err := m.cscs.Thaw(snap.CodeSigningConfigs); err != nil {
+		return fmt.Errorf("lambda: restore code signing configs: %w", err)
 	}
 
 	return nil

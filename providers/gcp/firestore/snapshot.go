@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/itemindex"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -32,13 +35,13 @@ type firestoreSnapshot struct {
 }
 
 type collectionSnapshot struct {
-	Config        driver.TableConfig               `json:"config"`
-	Documents     map[string]map[string]typedValue `json:"documents,omitempty"`
-	TTLConfig     driver.TTLConfig                 `json:"ttlConfig,omitempty"`
-	StreamConfig  driver.StreamConfig              `json:"streamConfig,omitempty"`
-	StreamRecords []driver.StreamRecord            `json:"streamRecords,omitempty"`
-	SeqCounter    int64                            `json:"seqCounter,omitempty"`
-	Labels        map[string]string                `json:"labels,omitempty"`
+	Config        driver.TableConfig    `json:"config"`
+	Documents     documents             `json:"documents,omitempty"`
+	TTLConfig     driver.TTLConfig      `json:"ttlConfig,omitempty"`
+	StreamConfig  driver.StreamConfig   `json:"streamConfig,omitempty"`
+	StreamRecords []driver.StreamRecord `json:"streamRecords,omitempty"`
+	SeqCounter    int64                 `json:"seqCounter,omitempty"`
+	Labels        map[string]string     `json:"labels,omitempty"`
 }
 
 // adminSnapshot is the admin API's resources.
@@ -85,29 +88,22 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	}
 
 	for name, cd := range m.collections {
-		docs := map[string]map[string]typedValue{}
-
-		for key, item := range cd.items.All() {
-			doc, err := encodeItem(item)
-			if err != nil {
-				return nil, fmt.Errorf("firestore: encode document: %w", err)
-			}
-
-			docs[key] = doc
-		}
+		// Writers edit the collection's fields in place, and replace documents
+		// and records whole.
+		cfg, _ := memstore.CloneTree(cd.config).(driver.TableConfig)
 
 		snap.Collections[name] = &collectionSnapshot{
-			Config:        cd.config,
-			Documents:     docs,
+			Config:        cfg,
+			Documents:     cd.items.All(),
 			TTLConfig:     cd.ttlConfig,
 			StreamConfig:  cd.streamConfig,
-			StreamRecords: cd.streamRecords,
+			StreamRecords: slices.Clip(cd.streamRecords),
 			SeqCounter:    cd.seqCounter.Load(),
-			Labels:        cd.labels,
+			Labels:        maps.Clone(cd.labels),
 		}
 	}
 
-	return snapshot.Encoded(snap)
+	return snapshot.Value(snap), nil
 }
 
 // Restore rebuilds every collection under its original name and document keys,
@@ -121,12 +117,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	collections := make(map[string]*collectionData, len(snap.Collections))
 
 	for name, cs := range snap.Collections {
-		cd, err := cs.restore()
-		if err != nil {
-			return fmt.Errorf("firestore: restore documents: %w", err)
-		}
-
-		collections[name] = cd
+		collections[name] = cs.restore()
 	}
 
 	m.restoreState(&snap, collections)
@@ -161,7 +152,7 @@ func (m *Mock) restoreState(snap *firestoreSnapshot, collections map[string]*col
 	m.admin.restore(snap.Admin)
 }
 
-func (cs *collectionSnapshot) restore() (*collectionData, error) {
+func (cs *collectionSnapshot) restore() *collectionData {
 	cd := &collectionData{
 		config:        cs.Config,
 		items:         itemindex.NewItems[map[string]any](itemindex.Views(&cs.Config)),
@@ -172,14 +163,9 @@ func (cs *collectionSnapshot) restore() (*collectionData, error) {
 	}
 	cd.seqCounter.Store(cs.SeqCounter)
 
-	for key, doc := range cs.Documents {
-		item, err := decodeItem(doc)
-		if err != nil {
-			return nil, err
-		}
-
+	for key, item := range cs.Documents {
 		cd.items.Set(key, item)
 	}
 
-	return cd, nil
+	return cd
 }

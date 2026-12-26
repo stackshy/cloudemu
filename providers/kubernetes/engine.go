@@ -41,6 +41,10 @@ type Request struct {
 	// User is the caller's username, which OpenShift's whoami and reviews
 	// answer with; "" is OAuthDefaultUser.
 	User string
+
+	// review is what the admission webhooks said to the object the request
+	// writes (doAdmitted).
+	review *admissionReview
 }
 
 // Options are the query and body options a request states.
@@ -103,13 +107,13 @@ type Cause = metav1.StatusCause
 // apiserver's StatusReason as Reason and StatusDetails as Details.
 //
 //nolint:gocritic // hugeParam: the engine API takes a request by value, so a caller's stays its own.
-func (a *APIServer) Do(_ context.Context, cluster string, req Request) (*Result, error) {
+func (a *APIServer) Do(ctx context.Context, cluster string, req Request) (*Result, error) {
 	s, err := a.cluster(cluster)
 	if err != nil {
 		return nil, err
 	}
 
-	res, err := s.do(&req)
+	res, err := s.do(ctx, &req)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +167,7 @@ func (a *APIServer) cluster(uid string) (*ClusterState, error) {
 
 // do serves a request. Deletions whose grace period ran out, or whose
 // dependents are gone, complete before the request reads and after it writes.
-func (s *ClusterState) do(req *Request) (*Result, error) {
+func (s *ClusterState) do(ctx context.Context, req *Request) (*Result, error) {
 	s.settleVersion()
 
 	// OpenShift's virtual resources store nothing of their own kind, so they
@@ -196,7 +200,7 @@ func (s *ClusterState) do(req *Request) (*Result, error) {
 		return nil, err
 	}
 
-	return s.doResource(req)
+	return s.doAdmitted(ctx, req)
 }
 
 // validateDelete checks the DeleteOptions of a request that carries them.

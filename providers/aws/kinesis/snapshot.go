@@ -72,7 +72,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	snap.Settings = m.settings
 	m.settingsMu.RUnlock()
 
-	return snapshot.Encoded(snap)
+	return snapshot.Value(snap), nil
 }
 
 // snapshotStreams promotes each stored streamData to its exported form.

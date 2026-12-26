@@ -68,7 +68,7 @@ func (s *ClusterState) createPodLocked(req *Request, namespace string, in *corev
 
 	// Admission webhooks (opt-in) validate/mutate before dry-run echoes or the
 	// object is persisted.
-	if err := s.admission(opCreate, gvrPods(), in); err != nil {
+	if err := s.admission(req, opCreate, gvrPods(), in); err != nil {
 		return nil, err
 	}
 

@@ -1,7 +1,6 @@
 package metricstore
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -12,6 +11,9 @@ import (
 )
 
 var errCounts = errors.New("a point needs one count per value")
+
+// Saved is the saved form of a Store: a copy of its series, in key order.
+type Saved []seriesSnapshot
 
 // seriesSnapshot is one saved series, with its buckets oldest first.
 type seriesSnapshot struct {
@@ -49,17 +51,12 @@ type statsSnapshot struct {
 	Max   float64 `json:"max"`
 }
 
-// Snapshot returns the series as JSON, in key order.
-func (s *Store) Snapshot() (json.RawMessage, error) {
-	return json.Marshal(s.saved())
-}
-
-// saved copies the series under the lock, so encoding them does not hold it.
-func (s *Store) saved() []seriesSnapshot {
+// Freeze copies the series, so that encoding them does not hold the lock.
+func (s *Store) Freeze() Saved {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	out := make([]seriesSnapshot, 0, len(s.series))
+	out := make(Saved, 0, len(s.series))
 
 	for _, k := range slices.SortedFunc(maps.Keys(s.series), SeriesKey.compare) {
 		ser := s.series[k]
@@ -119,12 +116,7 @@ func (p *pointSnapshot) datum() driver.MetricDatum {
 
 // Restore replaces the series with saved ones. Data that is past the retention
 // by now is left out.
-func (s *Store) Restore(raw json.RawMessage) error {
-	var saved []seriesSnapshot
-	if err := json.Unmarshal(raw, &saved); err != nil {
-		return fmt.Errorf("metric series: %w", err)
-	}
-
+func (s *Store) Restore(saved Saved) error {
 	for i := range saved {
 		for j := range saved[i].Points {
 			if p := &saved[i].Points[j]; len(p.Values) != len(p.Counts) {

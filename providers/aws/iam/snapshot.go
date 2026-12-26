@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -23,10 +24,10 @@ type iamSnapshot struct {
 	Roles    map[string]*roleSnapshot   `json:"roles,omitempty"`
 	Policies map[string]*policySnapshot `json:"policies,omitempty"`
 
-	Groups           json.RawMessage `json:"groups,omitempty"`
-	AccessKeys       json.RawMessage `json:"accessKeys,omitempty"`
-	InstanceProfiles json.RawMessage `json:"instanceProfiles,omitempty"`
-	MFADevices       json.RawMessage `json:"mfaDevices,omitempty"`
+	Groups           memstore.Frozen `json:"groups,omitzero"`
+	AccessKeys       memstore.Frozen `json:"accessKeys,omitzero"`
+	InstanceProfiles memstore.Frozen `json:"instanceProfiles,omitzero"`
+	MFADevices       memstore.Frozen `json:"mfaDevices,omitzero"`
 
 	UserPolicies  map[string]map[string]bool `json:"userPolicies,omitempty"`
 	RolePolicies  map[string]map[string]bool `json:"rolePolicies,omitempty"`
@@ -100,12 +101,13 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		PasswordPolicy:      m.passwordPolicy,
 	}
 
-	if err := m.snapshotStores(&snap); err != nil {
-		return nil, err
-	}
+	m.snapshotStores(&snap)
+
+	// The attachment maps are edited in place under mu.
+	snap, _ = memstore.CloneTree(snap).(iamSnapshot)
 
 	//nolint:gosec // G117: persist intentionally serializes IAM access-key material so a snapshot/restore round-trip is transparent.
-	return snapshot.Encoded(snap)
+	return snapshot.Value(snap), nil
 }
 
 func (m *Mock) snapshotUsers() map[string]*userSnapshot {
@@ -153,27 +155,11 @@ func (m *Mock) snapshotPolicies() map[string]*policySnapshot {
 // snapshotStores dumps the fully-exported stores through the generic memstore
 // helper, preserving their keys (group name, access-key id, profile name, MFA
 // serial).
-func (m *Mock) snapshotStores(snap *iamSnapshot) error {
-	dumps := []struct {
-		dst *json.RawMessage
-		fn  func() ([]byte, error)
-	}{
-		{&snap.Groups, m.groups.Snapshot},
-		{&snap.AccessKeys, m.accessKeys.Snapshot},
-		{&snap.InstanceProfiles, m.instanceProfiles.Snapshot},
-		{&snap.MFADevices, m.mfaDevices.Snapshot},
-	}
-
-	for _, d := range dumps {
-		b, err := d.fn()
-		if err != nil {
-			return fmt.Errorf("iam: snapshot store: %w", err)
-		}
-
-		*d.dst = b
-	}
-
-	return nil
+func (m *Mock) snapshotStores(snap *iamSnapshot) {
+	snap.Groups = m.groups.Freeze()
+	snap.AccessKeys = m.accessKeys.Freeze()
+	snap.InstanceProfiles = m.instanceProfiles.Freeze()
+	snap.MFADevices = m.mfaDevices.Freeze()
 }
 
 // Restore rebuilds every store and attachment map under the original
@@ -256,20 +242,16 @@ func (m *Mock) restorePolicies(policies map[string]*policySnapshot) {
 
 func (m *Mock) restoreStores(snap *iamSnapshot) error {
 	loads := []struct {
-		src json.RawMessage
-		fn  func([]byte) error
+		src memstore.Frozen
+		fn  func(memstore.Frozen) error
 	}{
-		{snap.Groups, m.groups.LoadSnapshot},
-		{snap.AccessKeys, m.accessKeys.LoadSnapshot},
-		{snap.InstanceProfiles, m.instanceProfiles.LoadSnapshot},
-		{snap.MFADevices, m.mfaDevices.LoadSnapshot},
+		{snap.Groups, m.groups.Thaw},
+		{snap.AccessKeys, m.accessKeys.Thaw},
+		{snap.InstanceProfiles, m.instanceProfiles.Thaw},
+		{snap.MFADevices, m.mfaDevices.Thaw},
 	}
 
 	for _, l := range loads {
-		if len(l.src) == 0 {
-			continue
-		}
-
 		if err := l.fn(l.src); err != nil {
 			return fmt.Errorf("iam: restore store: %w", err)
 		}

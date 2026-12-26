@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -19,12 +21,12 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // intentionally not captured, and Restore tells the metric store
 // which metrics the alarms read.
 type monitoringSnapshot struct {
-	Metrics  json.RawMessage `json:"metrics,omitempty"`
-	Alarms   json.RawMessage `json:"alarms,omitempty"`
-	Channels json.RawMessage `json:"channels,omitempty"`
+	Metrics  metricstore.Saved `json:"metrics,omitzero"`
+	Alarms   memstore.Frozen   `json:"alarms,omitzero"`
+	Channels memstore.Frozen   `json:"channels,omitzero"`
 	// Resources holds the Cloud Monitoring documents (policies, descriptors,
 	// uptime checks, groups, services, snoozes, channel details).
-	Resources json.RawMessage            `json:"resources,omitempty"`
+	Resources memstore.Frozen            `json:"resources,omitzero"`
 	History   []driver.AlarmHistoryEntry `json:"history,omitempty"`
 }
 
@@ -41,40 +43,18 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	m.mu.RUnlock()
 
 	m.alarmMu.Lock()
-	err := m.snapshotStores(&snap)
+	m.snapshotStores(&snap)
 	m.alarmMu.Unlock()
 
-	if err != nil {
-		return nil, err
-	}
+	snap.Metrics = m.metrics.Freeze()
 
-	if snap.Metrics, err = m.metrics.Snapshot(); err != nil {
-		return nil, fmt.Errorf("gcp monitoring: snapshot metrics: %w", err)
-	}
-
-	return snapshot.Encoded(snap)
+	return snapshot.Value(snap), nil
 }
 
-func (m *Mock) snapshotStores(snap *monitoringSnapshot) error {
-	dumps := []struct {
-		dst *json.RawMessage
-		fn  func() ([]byte, error)
-	}{
-		{&snap.Alarms, m.alarms.Snapshot},
-		{&snap.Channels, m.channels.Snapshot},
-		{&snap.Resources, m.resources.Snapshot},
-	}
-
-	for _, d := range dumps {
-		b, err := d.fn()
-		if err != nil {
-			return fmt.Errorf("gcp monitoring: snapshot store: %w", err)
-		}
-
-		*d.dst = b
-	}
-
-	return nil
+func (m *Mock) snapshotStores(snap *monitoringSnapshot) {
+	snap.Alarms = m.alarms.Freeze()
+	snap.Channels = m.channels.Freeze()
+	snap.Resources = m.resources.Freeze()
 }
 
 // Restore rebuilds the mock's state under the original identities: alarms and
@@ -89,7 +69,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	// The webhooks queued or in flight belong to the state being replaced.
 	m.webhooks.Reset()
 
-	if len(snap.Metrics) > 0 {
+	if snap.Metrics != nil {
 		if err := m.metrics.Restore(snap.Metrics); err != nil {
 			return fmt.Errorf("gcp monitoring: %w", err)
 		}
@@ -117,19 +97,15 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 func (m *Mock) restoreStores(snap *monitoringSnapshot) error {
 	loads := []struct {
-		src json.RawMessage
-		fn  func([]byte) error
+		src memstore.Frozen
+		fn  func(memstore.Frozen) error
 	}{
-		{snap.Alarms, m.alarms.LoadSnapshot},
-		{snap.Channels, m.channels.LoadSnapshot},
-		{snap.Resources, m.resources.LoadSnapshot},
+		{snap.Alarms, m.alarms.Thaw},
+		{snap.Channels, m.channels.Thaw},
+		{snap.Resources, m.resources.Thaw},
 	}
 
 	for _, l := range loads {
-		if len(l.src) == 0 {
-			continue
-		}
-
 		if err := l.fn(l.src); err != nil {
 			return fmt.Errorf("gcp monitoring: restore store: %w", err)
 		}

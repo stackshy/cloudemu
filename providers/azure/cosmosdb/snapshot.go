@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/internal/itemindex"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
@@ -54,7 +56,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		maps.Copy(snap.AccountAttrs, m.accountAttrs)
 	}
 
-	return snapshot.Encoded(snap)
+	return snapshot.Value(snap), nil
 }
 
 // snapshot copies the container between two writes. The caller holds Mock.mu.
@@ -62,14 +64,18 @@ func (td *tableData) snapshot() *tableSnapshot {
 	td.mu.RLock()
 	defer td.mu.RUnlock()
 
+	// Writers edit the table's fields in place, and replace items and stream
+	// records whole.
+	cfg, _ := memstore.CloneTree(td.config).(driver.TableConfig)
+
 	return &tableSnapshot{
-		Config:        td.config,
+		Config:        cfg,
 		Items:         td.items.All(),
 		TTLConfig:     td.ttlConfig,
 		StreamConfig:  td.streamConfig,
-		StreamRecords: td.streamRecords,
+		StreamRecords: slices.Clip(td.streamRecords),
 		SeqCounter:    td.seqCounter.Load(),
-		Tags:          td.tags,
+		Tags:          maps.Clone(td.tags),
 	}
 }
 

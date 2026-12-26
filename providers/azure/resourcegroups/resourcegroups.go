@@ -175,12 +175,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	data, err := m.store.Snapshot()
-	if err != nil {
-		return nil, fmt.Errorf("resourcegroups: snapshot store: %w", err)
-	}
-
-	return snapshot.Encoded(json.RawMessage(data))
+	return snapshot.Value(m.store.Freeze()), nil
 }
 
 // Restore rebuilds every resource group under its original key.

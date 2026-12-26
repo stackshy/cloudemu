@@ -6,7 +6,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 // doConfigMaps serves /api/v1/{namespaces/{ns}/configmaps|configmaps}.
@@ -285,7 +284,7 @@ func configMapKey(namespace, name string) string {
 // resourceVersion is peeked (not consumed) for a server dry-run so the create
 // echo has no side effect on the cluster counter.
 func (s *ClusterState) stamp(om *metav1.ObjectMeta, req *Request) {
-	om.UID = types.UID(newUID())
+	om.UID = req.newObjectUID()
 	om.CreationTimestamp = s.now()
 	om.ResourceVersion = s.rvForLocked(req)
 }
