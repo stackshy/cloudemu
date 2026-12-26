@@ -140,7 +140,7 @@ type Scenario struct {
 }
 
 // Inject makes the provider calls f selects fail with its code.
-func (a *Admin) Inject(ctx context.Context, f Fault) error {
+func (a *Admin) Inject(ctx context.Context, f *Fault) error {
 	_, err := a.fault(ctx, http.MethodPost, "inject", "", f)
 
 	return err
@@ -148,7 +148,7 @@ func (a *Admin) Inject(ctx context.Context, f Fault) error {
 
 // ClearInject removes the rules f selects, by its cloud, service, native and
 // operation; an empty f removes them all.
-func (a *Admin) ClearInject(ctx context.Context, f Fault) error {
+func (a *Admin) ClearInject(ctx context.Context, f *Fault) error {
 	q := url.Values{}
 
 	for k, v := range map[string]string{"cloud": f.Cloud, "service": f.Service, "native": f.Native, "operation": f.Operation} {
@@ -163,7 +163,7 @@ func (a *Admin) ClearInject(ctx context.Context, f Fault) error {
 }
 
 // Chaos starts a chaos scenario and returns its id.
-func (a *Admin) Chaos(ctx context.Context, s Scenario) (id string, err error) {
+func (a *Admin) Chaos(ctx context.Context, s *Scenario) (id string, err error) {
 	b, err := a.fault(ctx, http.MethodPost, "chaos", "", s)
 	if err != nil {
 		return "", err

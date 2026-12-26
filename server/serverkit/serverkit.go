@@ -36,6 +36,8 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/features/chaos"
+	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/timetravel"
 	"github.com/stackshy/cloudemu/v2/features/topology"
 	"github.com/stackshy/cloudemu/v2/features/vcr"
@@ -224,6 +226,13 @@ type App struct {
 	// response the real handlers produced.
 	vcr *vcr.VCR
 
+	// chaos and injector fail or slow provider calls on request of the
+	// /_cloudemu/chaos and /_cloudemu/inject endpoints. They are interceptors
+	// in baseOpts, so every provider set runs them. A reset clears them; a
+	// restore or rewind replaces provider state only and leaves them.
+	chaos    *chaos.Engine
+	injector *inject.Injector
+
 	// rebuildMu serializes resets so two concurrent /_cloudemu/reset calls can't
 	// interleave and leave providers wired to different Kubernetes instances. It
 	// also guards which provider set is current.
@@ -293,13 +302,16 @@ func New(cfg *Config) (*App, error) {
 	}
 
 	gate := snapshot.NewGate(o.Clock)
+	engine, injector := chaos.New(o.Clock), inject.NewInjector()
 
 	a := &App{
 		cfg:           *cfg,
 		out:           out,
 		sel:           cfg.Providers,
-		baseOpts:      append(baseOpts, config.WithStateGate(gate)),
+		baseOpts:      append(baseOpts, config.WithStateGate(gate), config.WithInterceptors(engine, injector)),
 		gate:          gate,
+		chaos:         engine,
+		injector:      injector,
 		engines:       cfg.Engines,
 		advertiseHost: advertiseHostFor(cfg.AdvertiseHost, cfg.Host),
 		k8sPort:       k8sPort,
@@ -523,8 +535,22 @@ func (a *App) applyBootState() error {
 // their engine view, waits for their engine calls and empties the engines
 // with ResetEngine. The engines keep running. When a provider fails to build
 // it keeps the running set, stops the fresh providers, closes the fresh
-// engine view without emptying the engines, and returns the error.
+// engine view without emptying the engines, and returns the error. A rebuild
+// also ends every injected fault and chaos scenario.
 func (a *App) Rebuild() error {
+	if err := a.replaceProviders(); err != nil {
+		return err
+	}
+
+	a.injector.Reset()
+	a.chaos.Stop()
+	a.chaos.Reset()
+
+	return nil
+}
+
+// replaceProviders is Rebuild without ending the faults, for a restore.
+func (a *App) replaceProviders() error {
 	old, err := a.swapFresh()
 	a.closeProviders(old.providers)
 	// On an error old is the discarded fresh set; the running set still uses the
@@ -1147,7 +1173,7 @@ func (a *App) restore(body []byte) error {
 	}
 
 	// Wipe to empty before loading.
-	if err := a.Rebuild(); err != nil {
+	if err := a.replaceProviders(); err != nil {
 		return err
 	}
 
@@ -1249,6 +1275,7 @@ func (a *App) handlerFor(b *admin.Backend, seedFn func(context.Context, []byte) 
 	c := admin.NewControl(b, reset, seedFn, a.snapshot, a.restore, a.extraHandler())
 	c.RequireToken(a.adminToken)
 	c.SetHealthCheck(a.flusher.health)
+	c.SetFaults(a.injector, a.chaos)
 
 	return c
 }

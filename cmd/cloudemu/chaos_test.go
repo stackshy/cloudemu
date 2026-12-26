@@ -26,7 +26,7 @@ func TestServeChaos(t *testing.T) {
 	runServeRows(t, []serveRow{
 		{
 			Name: "serve/chaos-gcs-latency", Leg: servetest.LegGCP, Opts: []servetest.Option{servetest.WithProviders(servetest.GCP)},
-			Gap: &servetest.Gap{Issues: []string{"H1"}, Symptom: `chaos: 404`}, Run: chaosGCSLatency,
+			Run: chaosGCSLatency,
 		},
 	})
 }
@@ -52,7 +52,7 @@ func chaosGCSLatency(t *testing.T, inst *servetest.Instance) error {
 		return err
 	}
 
-	if _, err := inst.Admin().Chaos(ctx, servetest.Scenario{
+	if _, err := inst.Admin().Chaos(ctx, &servetest.Scenario{
 		Scenario: "latency", Cloud: "gcp", Service: "storage", Latency: chaosLatency.String(), Duration: chaosWindow.String(),
 	}); err != nil {
 		return err
