@@ -29,7 +29,8 @@ func serverStateClasses() []string {
 // (1) a struct with a mutex, sync.Map, atomic, memstore.Store or channel
 // field; (2) a struct a New* function returns, or one reachable from it
 // through a field, whose methods (other than New*, Set*, With*, Register*)
-// write its fields; (3) a function literal that escapes (returned, stored,
+// write its fields, promoted ones included, each reported under the struct
+// that declares it; (3) a function literal that escapes (returned, stored,
 // or passed to Handle*, HandlerFunc, Register*, Set* or Go) and writes a
 // captured map, slice or counter; (4) a call in server/** to a features/**
 // or internal/** constructor whose result is a holder. Lines are
@@ -90,12 +91,13 @@ func stateHolders(p *goPkg) map[string][]field {
 				continue
 			}
 
-			for f := range writtenFields(fn) {
-				if written[recv] == nil {
-					written[recv] = map[string]bool{}
+			for _, names := range writtenChains(fn) {
+				typ, f := p.promotedField(recv, names)
+				if written[typ] == nil {
+					written[typ] = map[string]bool{}
 				}
 
-				written[recv][f] = true
+				written[typ][f] = true
 			}
 		}
 	}
@@ -139,20 +141,21 @@ func isCtorName(name string) bool {
 	return false
 }
 
-// writtenFields returns the receiver fields a method writes.
-func writtenFields(fn *ast.FuncDecl) map[string]bool {
+// writtenChains returns, for each write a method makes through its receiver,
+// the selector names after the receiver: a.b.c[k] = v gives b, c.
+func writtenChains(fn *ast.FuncDecl) [][]string {
 	recv := recvName(fn)
-	out := map[string]bool{}
-
 	if recv == "" || recv == "_" {
-		return out
+		return nil
 	}
+
+	var out [][]string
 
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		ws, _ := writes(n)
 		for _, w := range ws {
 			if base, names := selectorChain(w); base == recv && len(names) > 0 {
-				out[names[0]] = true
+				out = append(out, names)
 			}
 		}
 
@@ -160,6 +163,75 @@ func writtenFields(fn *ast.FuncDecl) map[string]bool {
 	})
 
 	return out
+}
+
+// promotedField returns the struct and the field that the selector names
+// after a value of struct typ reach. Go promotes the fields of an embedded
+// struct, so with an embedded *set both a.x and a.set.x are the field x of
+// set: state is reported where it is declared, and embedding cannot hide it.
+// The embedded struct must be declared in the same package.
+func (p *goPkg) promotedField(typ string, names []string) (string, string) {
+	for i, name := range names {
+		owner, f, ok := p.fieldOwner(typ, name)
+		if !ok {
+			return typ, name
+		}
+
+		inner := embeddedStruct(p, f)
+		if inner == "" || i == len(names)-1 {
+			return owner, name
+		}
+
+		typ = inner
+	}
+
+	return typ, ""
+}
+
+// fieldOwner returns the struct that declares the field name of typ: typ
+// itself or, as in Go, the shallowest struct it embeds that has the field.
+func (p *goPkg) fieldOwner(typ, name string) (string, field, bool) {
+	seen := map[string]bool{}
+
+	for level := []string{typ}; len(level) > 0; {
+		var next []string
+
+		for _, t := range level {
+			if seen[t] {
+				continue
+			}
+
+			seen[t] = true
+
+			for _, f := range fields(p.structType(t)) {
+				if f.name == name {
+					return t, f, true
+				}
+
+				if inner := embeddedStruct(p, f); inner != "" {
+					next = append(next, inner)
+				}
+			}
+		}
+
+		level = next
+	}
+
+	return "", field{}, false
+}
+
+// embeddedStruct returns the struct of p that f embeds, or "".
+func embeddedStruct(p *goPkg, f field) string {
+	if len(f.node.Names) > 0 {
+		return ""
+	}
+
+	id, ok := genericBase(derefType(f.typ)).(*ast.Ident)
+	if !ok || p.structType(id.Name) == nil {
+		return ""
+	}
+
+	return id.Name
 }
 
 // ctorReachable returns the struct types an exported New* function returns,
@@ -187,7 +259,7 @@ func ctorReachable(p *goPkg) map[string]bool {
 		queue = queue[1:]
 
 		for _, f := range fields(p.structType(name)) {
-			if id, ok := derefType(f.typ).(*ast.Ident); ok && p.structType(id.Name) != nil && !out[id.Name] {
+			if id, ok := genericBase(derefType(f.typ)).(*ast.Ident); ok && p.structType(id.Name) != nil && !out[id.Name] {
 				out[id.Name] = true
 				queue = append(queue, id.Name)
 			}
