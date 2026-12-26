@@ -66,3 +66,59 @@ func TestSnapshotEmpty(t *testing.T) {
 
 	assert.True(t, bytes.Equal(data.State, data2.State))
 }
+
+// TestSnapshotKeepsGridResources: domains, system topics, scope-bound event
+// subscriptions and rotated topic keys come back as they were, still deliver,
+// and still take changes.
+func TestSnapshotKeepsGridResources(t *testing.T) {
+	ctx := context.Background()
+	src, _ := newTestMock()
+
+	createTestTopic(t, src, "orders")
+
+	topicKeys, err := src.RegenerateTopicKey(ctx, "orders", "key1")
+	require.NoError(t, err)
+
+	for _, name := range []string{"empty", "d1"} {
+		_, err = src.CreateOrUpdateDomain(ctx, ref(name), driver.EventGridDomainInput{Tags: map[string]string{"env": "dev"}})
+		require.NoError(t, err)
+		_, err = src.CreateOrUpdateSystemTopic(ctx, ref(name), driver.EventGridSystemTopicInput{Source: accountID})
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, src.PutDomainTopic(ctx, ref("d1"), "t1"))
+	require.NoError(t, src.PutSystemTopicSubscription(ctx, ref("d1"), hook("es1")))
+	putScoped(t, src, accountID, groupID)
+
+	domainKeys, err := src.RegenerateDomainKey(ctx, ref("d1"), "key2")
+	require.NoError(t, err)
+
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	require.NoError(t, err)
+
+	dst, _ := newTestMock()
+
+	// What the snapshot does not hold is gone after the restore.
+	_, err = dst.CreateOrUpdateDomain(ctx, ref("stale"), driver.EventGridDomainInput{})
+	require.NoError(t, err)
+	require.NoError(t, dst.Restore(ctx, seg))
+
+	again, err := snapshottest.Take(ctx, dst, snapshot.Options{})
+	require.NoError(t, err)
+	assert.JSONEq(t, string(seg.State), string(again.State))
+
+	gotTopicKeys, err := dst.TopicKeys(ctx, "orders")
+	require.NoError(t, err)
+	assert.Equal(t, topicKeys, gotTopicKeys)
+
+	gotDomainKeys, err := dst.DomainKeys(ctx, ref("d1"))
+	require.NoError(t, err)
+	assert.Equal(t, domainKeys, gotDomainKeys)
+
+	require.NoError(t, dst.GetDomainTopic(ctx, ref("d1"), "t1"))
+	assert.Equal(t, 2, publishBlobEvent(t, dst))
+
+	require.NoError(t, dst.PutDomainTopic(ctx, ref("empty"), "t2"))
+	require.NoError(t, dst.PutSystemTopicSubscription(ctx, ref("empty"), hook("es2")))
+	assert.Equal(t, 3, publishBlobEvent(t, dst))
+}

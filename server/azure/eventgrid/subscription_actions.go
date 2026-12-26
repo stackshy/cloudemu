@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
 const (
@@ -73,6 +75,22 @@ func serveEventSubAction(w http.ResponseWriter, r *http.Request, action string, 
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, map[string]string{"endpointUrl": dest.Properties.EndpointURL})
+}
+
+// serveGridSubAction answers an action on an event subscription of a system topic
+// or scope; err is the error of the call that read sub.
+func serveGridSubAction(w http.ResponseWriter, r *http.Request, action string, sub *ebdriver.EventGridSubscription, err error) {
+	if err != nil && !cerrors.IsNotFound(err) {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	var props json.RawMessage
+	if sub != nil {
+		props = sub.Properties
+	}
+
+	serveEventSubAction(w, r, action, props, err == nil)
 }
 
 // serveTopicSubAction answers an action on a custom topic's subscription,

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
 // Queue defaults Event Grid applies to a namespace subscription.
@@ -85,7 +86,7 @@ func (h *Handler) putNamespaceTopic(w http.ResponseWriter, r *http.Request, np *
 			return
 		}
 
-		props = mergeRawProperties(cur.Properties, body.Properties)
+		props = ebdriver.MergeEventGridProperties(cur.Properties, body.Properties)
 	}
 
 	t, created, err := h.namespaces.PutNamespaceTopic(np.sub, np.rg, np.name, topic, props)
@@ -169,7 +170,7 @@ func (h *Handler) putNamespaceSubscription(w http.ResponseWriter, r *http.Reques
 			return
 		}
 
-		props = mergeRawProperties(cur.Properties, body.Properties)
+		props = ebdriver.MergeEventGridProperties(cur.Properties, body.Properties)
 	}
 
 	es, created, err := h.namespaces.PutNamespaceSubscription(np.sub, np.rg, np.name, topic, name, props)

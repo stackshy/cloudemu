@@ -29,6 +29,10 @@ type egSnapshot struct {
 	// Namespaces holds the Event Grid namespaces (v2) with their topics,
 	// subscriptions and queued events, keyed like the store.
 	Namespaces map[string]*Namespace `json:"namespaces,omitempty"`
+
+	Domains             map[string]*domainData                        `json:"domains,omitempty"`
+	SystemTopics        map[string]*systemTopicData                   `json:"systemTopics,omitempty"`
+	ScopedSubscriptions map[string]driver.EventGridScopedSubscription `json:"scopedSubscriptions,omitempty"`
 }
 
 // busSnapshot mirrors busData, promoting its nested rule store and its buffered
@@ -37,6 +41,9 @@ type busSnapshot struct {
 	Info   driver.EventBusInfo      `json:"info"`
 	Rules  map[string]*ruleSnapshot `json:"rules,omitempty"`
 	Events []driver.Event           `json:"events,omitempty"`
+	// Key1Gen and Key2Gen count the rotations of a topic's access keys.
+	Key1Gen int `json:"key1Gen,omitempty"`
+	Key2Gen int `json:"key2Gen,omitempty"`
 }
 
 // ruleSnapshot mirrors ruleData, promoting its nested target store. The parsed
@@ -49,6 +56,9 @@ type ruleSnapshot struct {
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Event Grid holds no bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
+	m.resourceMu.Lock()
+	defer m.resourceMu.Unlock()
+
 	buses, err := snapshotBuses(m.buses)
 	if err != nil {
 		return nil, err
@@ -62,7 +72,10 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	m.namespaces.mu.RLock()
 	defer m.namespaces.mu.RUnlock()
 
-	return snapshot.Encoded(egSnapshot{Buses: buses, SystemBuses: systemBuses, Namespaces: m.namespaces.byID})
+	return snapshot.Encoded(egSnapshot{
+		Buses: buses, SystemBuses: systemBuses, Namespaces: m.namespaces.byID,
+		Domains: m.domains.All(), SystemTopics: m.systemTopics.All(), ScopedSubscriptions: m.scopedSubs.All(),
+	})
 }
 
 func snapshotBuses(store *memstore.Store[*busData]) (map[string]*busSnapshot, error) {
@@ -85,7 +98,7 @@ func snapshotBuses(store *memstore.Store[*busData]) (map[string]*busSnapshot, er
 }
 
 func snapshotBus(bd *busData) (*busSnapshot, error) {
-	bs := &busSnapshot{Info: bd.info}
+	bs := &busSnapshot{Info: bd.info, Key1Gen: bd.key1Gen, Key2Gen: bd.key2Gen}
 
 	if len(bd.events) > 0 {
 		bs.Events = make([]driver.Event, len(bd.events))
@@ -117,7 +130,9 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("eventgrid: parse snapshot: %w", err)
 	}
 
-	// The deliveries queued or in flight belong to the state being replaced.
+	// The publishes and deliveries queued or in flight belong to the state being
+	// replaced.
+	m.resourceEvents.Reset()
 	m.deliveries.Reset()
 
 	if err := restoreBuses(m.buses, snap.Buses); err != nil {
@@ -133,7 +148,40 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.namespaces.byID = namespaces
 	m.namespaces.mu.Unlock()
 
+	m.restoreResources(&snap)
+
 	return restoreBuses(m.systemBuses, snap.SystemBuses)
+}
+
+// restoreResources replaces the domains, system topics and scope-bound event
+// subscriptions. Their delivery rules come back with the system buses.
+func (m *Mock) restoreResources(snap *egSnapshot) {
+	m.resourceMu.Lock()
+	defer m.resourceMu.Unlock()
+
+	m.domains.Clear()
+	m.systemTopics.Clear()
+	m.scopedSubs.Clear()
+
+	for key, d := range snap.Domains {
+		if d.Topics == nil {
+			d.Topics = map[string]struct{}{}
+		}
+
+		m.domains.Set(key, d)
+	}
+
+	for key, d := range snap.SystemTopics {
+		if d.Subscriptions == nil {
+			d.Subscriptions = map[string]json.RawMessage{}
+		}
+
+		m.systemTopics.Set(key, d)
+	}
+
+	for key, sub := range snap.ScopedSubscriptions {
+		m.scopedSubs.Set(key, sub)
+	}
 }
 
 func restoreBuses(store *memstore.Store[*busData], buses map[string]*busSnapshot) error {
@@ -151,8 +199,10 @@ func restoreBuses(store *memstore.Store[*busData], buses map[string]*busSnapshot
 
 func restoreBus(bs *busSnapshot) (*busData, error) {
 	bd := &busData{
-		info:  bs.Info,
-		rules: memstore.New[*ruleData](),
+		info:    bs.Info,
+		rules:   memstore.New[*ruleData](),
+		key1Gen: bs.Key1Gen,
+		key2Gen: bs.Key2Gen,
 	}
 
 	if len(bs.Events) > 0 {
