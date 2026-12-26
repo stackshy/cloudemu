@@ -16,8 +16,6 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // blobSnapshot is the full serialized state of the Azure Blob Storage mock:
 // every container keyed by name, plus the account-level sub-resource stores.
-// In-progress multipart uploads and uncommitted staged blocks are transient and
-// intentionally not captured.
 type blobSnapshot struct {
 	Containers        map[string]*containerSnapshot `json:"containers,omitempty"`
 	BucketAttrs       json.RawMessage               `json:"bucketAttrs,omitempty"`
@@ -56,6 +54,25 @@ type containerSnapshot struct {
 	SoftDeleted     map[string]*blobObjectSnapshot   `json:"softDeleted,omitempty"`
 	// Lease is the Lease Container state, nil when the container has none.
 	Lease *leaseSnapshot `json:"lease,omitempty"`
+	// Multiparts are the uploads in progress, by upload id.
+	Multiparts map[string]*multipartSnapshot `json:"multiparts,omitempty"`
+	// Staged are the uncommitted blocks, by blob name.
+	Staged map[string]*stagedSnapshot `json:"staged,omitempty"`
+}
+
+// multipartSnapshot is an upload in progress. Parts holds the bytes by part
+// number, only when the snapshot includes bodies.
+type multipartSnapshot struct {
+	Key         string                       `json:"key"`
+	ContentType string                       `json:"contentType,omitempty"`
+	Parts       map[string]*snapshot.BodyRef `json:"parts,omitempty"`
+	CreatedAt   string                       `json:"createdAt,omitempty"`
+}
+
+// stagedSnapshot is the uncommitted block list of one blob, by block id.
+type stagedSnapshot struct {
+	Blocks   map[string]*snapshot.BodyRef `json:"blocks"`
+	StagedAt time.Time                    `json:"stagedAt"`
 }
 
 // blobObjectSnapshot mirrors blobObject, promoting its meaningful unexported
@@ -92,6 +109,10 @@ type blobObjectSnapshot struct {
 	ImmutabilityMode      string             `json:"immutabilityMode,omitempty"`
 	ImmutabilityExpiry    time.Time          `json:"immutabilityExpiry,omitempty"`
 	LegalHold             bool               `json:"legalHold,omitempty"`
+
+	// CommittedBlockData is the bytes of each committed block by id, which a
+	// later Put Block List may name again.
+	CommittedBlockData map[string]*snapshot.BodyRef `json:"committedBlockData,omitempty"`
 }
 
 // Snapshot captures every container's state. When IncludeBodies is false the
@@ -104,7 +125,7 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 	bodies := &snapshot.Bodies{Options: o}
 
 	for name, c := range m.containers.All() {
-		snap.Containers[name] = snapshotContainer(c, bodies)
+		snap.Containers[name] = snapshotContainer(c, bodies, m.opts.Clock.Now())
 	}
 
 	if err := m.snapshotAccountStores(&snap); err != nil {
@@ -140,7 +161,7 @@ func (m *Mock) snapshotAccountStores(snap *blobSnapshot) error {
 	return nil
 }
 
-func snapshotContainer(c *containerMeta, bodies *snapshot.Bodies) *containerSnapshot {
+func snapshotContainer(c *containerMeta, bodies *snapshot.Bodies, now time.Time) *containerSnapshot {
 	cs := &containerSnapshot{
 		Name: c.Name, Region: c.Region, CreatedAt: c.CreatedAt,
 		Versioning: c.versioning, Lifecycle: c.lifecycle, Policy: c.policy,
@@ -177,7 +198,89 @@ func snapshotContainer(c *containerMeta, bodies *snapshot.Bodies) *containerSnap
 		cs.SoftDeleted[key] = snapshotBlob(obj, bodies)
 	}
 
+	snapshotUploads(c, cs, bodies, now)
+
 	return cs
+}
+
+// snapshotUploads captures the uploads in progress and the uncommitted blocks
+// that have not expired. Blocks without their bytes are left out.
+func snapshotUploads(c *containerMeta, cs *containerSnapshot, bodies *snapshot.Bodies, now time.Time) {
+	for _, mp := range c.multiparts.All() {
+		if cs.Multiparts == nil {
+			cs.Multiparts = make(map[string]*multipartSnapshot)
+		}
+
+		cs.Multiparts[mp.id] = &multipartSnapshot{
+			Key: mp.key, ContentType: mp.contentType, Parts: bodies.Pieces(mp.parts), CreatedAt: mp.createdAt,
+		}
+	}
+
+	for blob, stg := range c.staging.All() {
+		blocks := bodies.Pieces(stg.blocks)
+		if blocks == nil || stg.expired(now) {
+			continue
+		}
+
+		if cs.Staged == nil {
+			cs.Staged = make(map[string]*stagedSnapshot)
+		}
+
+		cs.Staged[blob] = &stagedSnapshot{Blocks: blocks, StagedAt: stg.stagedAt}
+	}
+}
+
+// restoreUploads is the inverse of snapshotUploads.
+func restoreUploads(seg snapshot.Segment, c *containerMeta, cs *containerSnapshot) error {
+	for id, mp := range cs.Multiparts {
+		parts, err := seg.Pieces(mp.Parts)
+		if err != nil {
+			return fmt.Errorf("upload %s: %w", id, err)
+		}
+
+		c.multiparts.Set(id, &blobMultipartUpload{
+			id: id, key: mp.Key, contentType: mp.ContentType, parts: parts, createdAt: mp.CreatedAt,
+		})
+	}
+
+	for blob, stg := range cs.Staged {
+		blocks, err := seg.Pieces(stg.Blocks)
+		if err != nil {
+			return fmt.Errorf("uncommitted blocks of %s: %w", blob, err)
+		}
+
+		c.staging.Set(blob, &blockStaging{blocks: blocks, stagedAt: stg.StagedAt})
+	}
+
+	return nil
+}
+
+// snapshotBlocks returns a ref per committed block, nil without bodies.
+func snapshotBlocks(blocks map[string][]byte, bodies *snapshot.Bodies) map[string]*snapshot.BodyRef {
+	if !bodies.IncludeBodies || len(blocks) == 0 {
+		return nil
+	}
+
+	out := make(map[string]*snapshot.BodyRef, len(blocks))
+	for id, b := range blocks {
+		out[id] = bodies.Ref(memstore.NewBody(b))
+	}
+
+	return out
+}
+
+// restoreBlocks is the inverse of snapshotBlocks.
+func restoreBlocks(seg snapshot.Segment, refs map[string]*snapshot.BodyRef) (map[string][]byte, error) {
+	if len(refs) == 0 {
+		return nil, nil
+	}
+
+	blocks, err := seg.Pieces(refs)
+	if err != nil {
+		return nil, err
+	}
+
+	return blocks.All(), nil
 }
 
 func snapshotBlob(obj *blobObject, bodies *snapshot.Bodies) *blobObjectSnapshot {
@@ -193,8 +296,9 @@ func snapshotBlob(obj *blobObject, bodies *snapshot.Bodies) *blobObjectSnapshot 
 		DeletedTime: obj.DeletedTime, DeletedRetentionDays: obj.deletedRetentionDays,
 		ContentLanguage: obj.ContentLanguage, ContentDisposition: obj.ContentDisposition,
 		CacheControl: obj.CacheControl, CommittedBlocks: obj.CommittedBlocks, AppendBlocks: obj.appendBlocks,
-		Pages:      maps.Clone(obj.pages),
-		LeaseState: obj.leaseState, LeaseID: obj.leaseID, LeaseDurationSec: obj.leaseDurationSec,
+		CommittedBlockData: snapshotBlocks(obj.committedBlockData, bodies),
+		Pages:              maps.Clone(obj.pages),
+		LeaseState:         obj.leaseState, LeaseID: obj.leaseID, LeaseDurationSec: obj.leaseDurationSec,
 		LeaseExpiresAt: obj.leaseExpiresAt, LeaseBreakAt: obj.leaseBreakAt,
 		LeaseModTimeAtAcquire: obj.leaseModTimeAtAcquire,
 		ImmutabilityMode:      obj.immutabilityMode,
@@ -204,7 +308,7 @@ func snapshotBlob(obj *blobObject, bodies *snapshot.Bodies) *blobObjectSnapshot 
 }
 
 // Restore rebuilds every container under its original name with its blobs,
-// snapshots, and configuration intact.
+// snapshots, configuration, open uploads and uncommitted blocks intact.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap blobSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
@@ -293,7 +397,7 @@ func restoreContainer(seg snapshot.Segment, cs *containerSnapshot) (*containerMe
 		}
 	}
 
-	return c, nil
+	return c, restoreUploads(seg, c, cs)
 }
 
 // restoreBlob rebuilds one blob. A blob whose bytes were left out of the
@@ -316,6 +420,13 @@ func restoreBlob(seg snapshot.Segment, os *blobObjectSnapshot) (*blobObject, err
 		immutabilityExpiry: os.ImmutabilityExpiry,
 		legalHold:          os.LegalHold,
 	}
+
+	blocks, err := restoreBlocks(seg, os.CommittedBlockData)
+	if err != nil {
+		return nil, fmt.Errorf("blob %s: %w", os.Key, err)
+	}
+
+	obj.committedBlockData = blocks
 
 	if os.Body == nil {
 		return obj, nil
