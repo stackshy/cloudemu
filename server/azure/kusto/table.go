@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/stackshy/cloudemu/v2/server/azure/kusto/kql"
+	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
 )
 
 // dataContentType is the JSON content type every Kusto data-plane response uses.
@@ -33,7 +33,7 @@ type v1Column struct {
 
 // encodeV1 renders result tables into the v1 {Tables:[...]} envelope. A Kusto v1
 // table name defaults to Table_<ordinal> when the result carries none.
-func encodeV1(tables []kql.Table) v1Response {
+func encodeV1(tables []driver.Table) v1Response {
 	out := v1Response{Tables: make([]v1Table, 0, len(tables))}
 
 	for i, t := range tables {
@@ -52,7 +52,7 @@ func encodeV1(tables []kql.Table) v1Response {
 	return out
 }
 
-func encodeColumns(cols []kql.Column) []v1Column {
+func encodeColumns(cols []driver.Column) []v1Column {
 	out := make([]v1Column, len(cols))
 	for i, c := range cols {
 		out[i] = v1Column{ColumnName: c.Name, DataType: c.Type.DataType(), ColumnType: string(c.Type)}
@@ -72,7 +72,7 @@ func normalizeRows(rows [][]any) [][]any {
 }
 
 // writeV1 writes result tables as a v1 response with a 200 status.
-func writeV1(w http.ResponseWriter, tables []kql.Table) {
+func writeV1(w http.ResponseWriter, tables []driver.Table) {
 	writeJSON(w, http.StatusOK, encodeV1(tables))
 }
 
