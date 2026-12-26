@@ -38,6 +38,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -291,26 +292,26 @@ func (m *Mock) DiscoverWorkspaces(_ context.Context) ([]Workspace, error) {
 	return m.filterWorkspaces(func(*Workspace) bool { return true }), nil
 }
 
-// PurgeResourceGroup deletes every workspace and child service under sub/rg, so a
+// Purge deletes every workspace and child service under sub/rg, so a
 // resource-group delete cascades into its healthcareapis resources.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for k, w := range m.workspaces.All() {
-		if strings.EqualFold(w.Subscription, sub) && strings.EqualFold(w.ResourceGroup, rg) {
+		if strings.EqualFold(w.Subscription, in.Subscription) && strings.EqualFold(w.ResourceGroup, in.ResourceGroup) {
 			m.workspaces.Delete(k)
 		}
 	}
 
 	for k, f := range m.fhir.All() {
-		if strings.EqualFold(f.Subscription, sub) && strings.EqualFold(f.ResourceGroup, rg) {
+		if strings.EqualFold(f.Subscription, in.Subscription) && strings.EqualFold(f.ResourceGroup, in.ResourceGroup) {
 			m.fhir.Delete(k)
 		}
 	}
 
 	for k, d := range m.dicom.All() {
-		if strings.EqualFold(d.Subscription, sub) && strings.EqualFold(d.ResourceGroup, rg) {
+		if strings.EqualFold(d.Subscription, in.Subscription) && strings.EqualFold(d.ResourceGroup, in.ResourceGroup) {
 			m.dicom.Delete(k)
 		}
 	}

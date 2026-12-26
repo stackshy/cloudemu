@@ -90,12 +90,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// PurgeResourceGroup deletes every Purview account under sub/rg so a
-// resource-group delete cascades into its accounts.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
 // serveAction routes the POST sub-resource actions on a named resource.
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {

@@ -12,6 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/recoveryservices"
 	"github.com/stackshy/cloudemu/v2/services/recoveryservices/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *recoveryservices.Mock {
@@ -306,7 +307,7 @@ func TestPurgeResourceGroup(t *testing.T) {
 		t.Fatalf("create sibling: %v", err)
 	}
 
-	if err := m.PurgeResourceGroup(context.Background(), "sub", "rg"); err != nil {
+	if err := m.Purge(context.Background(), scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 

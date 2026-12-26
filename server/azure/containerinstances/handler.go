@@ -53,25 +53,6 @@ func New(aci driver.ContainerInstances) *Handler {
 	return &Handler{aci: aci}
 }
 
-// rgPurger is the optional capability the Azure containerinstances.Mock
-// exposes for the resource-group delete cascade. The shared driver interface
-// has no such method, so the handler reaches it by type assertion.
-type rgPurger interface {
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
-}
-
-// PurgeResourceGroup deletes every container group in the resource group,
-// backing the resource-group cascade delete. A driver without the capability
-// is reported as an error rather than silently skipped.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	p, ok := h.aci.(rgPurger)
-	if !ok {
-		return cerrors.Newf(cerrors.Unimplemented, "container instances driver %T cannot purge a resource group", h.aci)
-	}
-
-	return p.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
 // Matches reports whether the handler serves r.
 func (h *Handler) Matches(r *http.Request) bool {
 	return h.claims(r)

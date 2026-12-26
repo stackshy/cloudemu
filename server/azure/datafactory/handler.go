@@ -111,27 +111,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// PurgeResourceGroup deletes every factory stored under the given resource group,
-// backing the resource-group cascade delete. Best-effort: a single failure is
-// returned but does not stop the remaining teardown. The subscription is unused
-// (the emulator is single-estate).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup string) error {
-	factories, err := h.df.ListFactoriesByResourceGroup(ctx, resourceGroup)
-	if err != nil {
-		return err
-	}
-
-	var firstErr error
-
-	for i := range factories {
-		if derr := h.df.DeleteFactory(ctx, factories[i].ResourceGroup, factories[i].Name); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
-}
-
 func writeMethodNotAllowed(w http.ResponseWriter) {
 	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 }

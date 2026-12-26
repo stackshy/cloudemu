@@ -325,21 +325,3 @@ func stampPolicyDefinitions(policyID string, v any) []any {
 
 	return out
 }
-
-// purgeNetResources deletes every verbatim network resource of the resource
-// group, part of the PurgeResourceGroup cascade.
-func (h *Handler) purgeNetResources(ctx context.Context, resourceGroup string) {
-	svc, ok := h.netResourceCap()
-	if !ok {
-		return
-	}
-
-	for _, t := range []string{
-		netdriver.AzureTypeNetworkWatchers, netdriver.AzureTypeDdosProtectionPlans, netdriver.AzureTypeVirtualWans,
-		netdriver.AzureTypeIPGroups, netdriver.AzureTypeServiceEndpointPolicies,
-	} {
-		for _, res := range svc.ListAzureNetworkResources(ctx, t, resourceGroup) {
-			_ = svc.DeleteAzureNetworkResource(ctx, t, res.ResourceGroup, res.Name)
-		}
-	}
-}

@@ -41,7 +41,6 @@ type Store interface {
 	CancelArchive(ctx context.Context, sub, rg, name string) error
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]managedlustre.AmlFilesystem, error)
 	ListBySubscription(ctx context.Context, sub string) ([]managedlustre.AmlFilesystem, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // Handler serves Microsoft.StorageCache/amlFilesystems ARM requests.
@@ -109,12 +108,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
-}
-
-// PurgeResourceGroup deletes every amlFilesystem under sub/rg so a
-// resource-group delete cascades into its file systems.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // serveAction routes the POST sub-resource actions on a named amlFilesystem.

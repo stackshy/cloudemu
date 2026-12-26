@@ -23,7 +23,7 @@ import (
 // answered DELETE with 501 NotImplemented.
 func TestSDKVMSSDelete(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
+	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines, ResourceGroups: cloudP.ResourceGroups})
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
@@ -52,11 +52,11 @@ func TestSDKVMSSDelete(t *testing.T) {
 }
 
 // TestSDKVMSSResourceGroupCascade asserts a scale set does not survive its
-// resource group: deleting the RG cascades into the VM handler's
-// PurgeResourceGroup, which now tears down scale sets too.
+// resource group: deleting the RG cascades into the compute
+// service, which deletes scale sets too.
 func TestSDKVMSSResourceGroupCascade(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
+	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines, ResourceGroups: cloudP.ResourceGroups})
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)

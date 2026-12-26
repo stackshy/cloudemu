@@ -49,12 +49,6 @@ func New(k driver.Kusto) *Handler {
 	return &Handler{kusto: k}
 }
 
-// PurgeResourceGroup deletes every cluster of a resource group, for the
-// resource-group cascade delete.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.kusto.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
 // kustoPath is a parsed Kusto ARM URL. segs holds the path segments that follow
 // the cluster name (e.g. ["start"] or ["databases","mydb"]).
 type kustoPath struct {

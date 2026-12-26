@@ -12,6 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/logic"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 var t0 = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) //nolint:gochecknoglobals // fixed test epoch
@@ -200,7 +201,7 @@ func TestListDeleteAndPurge(t *testing.T) {
 		t.Error("second delete reported existing")
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "RG"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "RG"}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -7,6 +7,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func mustRun(t *testing.T, m *Mock, rg string) string {
@@ -76,7 +77,7 @@ func TestPurgeComputeResourceGroup(t *testing.T) {
 		}
 	}
 
-	if err := m.PurgeComputeResourceGroup(ctx, "s1", "cas1"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "s1", ResourceGroup: "cas1"}); err != nil {
 		t.Fatalf("PurgeComputeResourceGroup: %v", err)
 	}
 
@@ -145,7 +146,7 @@ func TestPurgeComputeResourceGroupStaysInSubscription(t *testing.T) {
 		}
 	}
 
-	if err := m.PurgeComputeResourceGroup(ctx, "SUB-A", "Shared"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "SUB-A", ResourceGroup: "Shared"}); err != nil {
 		t.Fatalf("PurgeComputeResourceGroup: %v", err)
 	}
 

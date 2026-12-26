@@ -10,6 +10,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -176,7 +177,7 @@ func TestRoleAssignmentStoreLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, byRole, 2)
 
-	require.NoError(t, m.PurgeResourceGroup(ctx, "s1", "rg1"))
+	require.NoError(t, m.Purge(ctx, scope.Scope{Subscription: "s1", ResourceGroup: "rg1"}))
 
 	all, err = m.ListRoleAssignments(ctx)
 	require.NoError(t, err)

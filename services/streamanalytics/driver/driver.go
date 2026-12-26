@@ -44,8 +44,6 @@ type StreamAnalytics interface {
 	ListJobsBySubscription(ctx context.Context, sub string) ([]StreamingJob, error)
 	// JobChildren returns every child of a job across all kinds, sorted by kind, then name.
 	JobChildren(ctx context.Context, sub, rg, job string) ([]Child, error)
-	// PurgeResourceGroup deletes every job and child under sub/rg.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 	// StartJob transitions a job into the Running state.
 	// In the synchronous emulator model the job settles to Running immediately
 	// (real Azure runs this as a long-running Starting -> Running transition). A

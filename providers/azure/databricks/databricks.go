@@ -178,12 +178,12 @@ func (m *Mock) DeleteWorkspace(_ context.Context, resourceGroup, name string) er
 	return nil
 }
 
-// PurgeResourceGroup deletes every workspace, with its private endpoint
+// Purge deletes every workspace, with its private endpoint
 // connections and VNet peerings, and every access connector created in
 // subscription/resourceGroup. It backs the ARM resource-group delete cascade.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	for k, ws := range m.workspaces.All() {
-		if !(scope.Scope{Subscription: ws.Subscription, ResourceGroup: ws.ResourceGroup}).InResourceGroup(subscription, resourceGroup) {
+		if !(scope.Scope{Subscription: ws.Subscription, ResourceGroup: ws.ResourceGroup}).InResourceGroup(in.Subscription, in.ResourceGroup) {
 			continue
 		}
 
@@ -204,7 +204,7 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup
 	}
 
 	for k, ac := range m.accessConnectors.All() {
-		if (scope.Scope{Subscription: ac.Subscription, ResourceGroup: ac.ResourceGroup}).InResourceGroup(subscription, resourceGroup) {
+		if (scope.Scope{Subscription: ac.Subscription, ResourceGroup: ac.ResourceGroup}).InResourceGroup(in.Subscription, in.ResourceGroup) {
 			m.accessConnectors.Delete(k)
 		}
 	}

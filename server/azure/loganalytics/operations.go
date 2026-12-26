@@ -98,37 +98,6 @@ func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request, rp *az
 	w.WriteHeader(http.StatusOK)
 }
 
-// PurgeResourceGroup deletes every workspace recorded under the resource
-// group, with its metadata and child resources, backing the resource-group
-// cascade. Groups with no scope (such as the FunctionAppLogs sink) are never
-// selected.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	infos, err := h.logs.ListLogGroups(ctx, scope.Scope{})
-	if err != nil {
-		return err
-	}
-
-	var errs []error
-
-	for i := range infos {
-		if !infos[i].Scope.InResourceGroup(subscription, resourceGroup) {
-			continue
-		}
-
-		sc := infos[i].Scope
-		if err := h.deleteLogGroup(ctx, sc.Subscription, sc.ResourceGroup, infos[i].Name); err != nil &&
-			!cerrors.IsNotFound(err) {
-			errs = append(errs, err)
-			continue
-		}
-
-		key := scopedKey(sc.Subscription, sc.ResourceGroup, infos[i].Name)
-		h.arm.DeleteWorkspace(key)
-	}
-
-	return errors.Join(errs...)
-}
-
 func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	infos, err := h.logs.ListLogGroups(r.Context(),
 		scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup})

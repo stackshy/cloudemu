@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/managedidentity"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *managedidentity.Mock {
@@ -120,7 +121,7 @@ func TestPurgeResourceGroup(t *testing.T) {
 	m.CreateOrUpdate(ctx, "sub", "rg-a", "a1", managedidentity.Input{}) //nolint:errcheck // seeded
 	m.CreateOrUpdate(ctx, "sub", "rg-b", "b1", managedidentity.Input{}) //nolint:errcheck // seeded
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg-a"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg-a"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 

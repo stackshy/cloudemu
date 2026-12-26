@@ -61,7 +61,7 @@ func TestMarkersGoldenShape(t *testing.T) {
 		"func(ctx context.Context) error { return a.Mock.Delete(ctx, id, force...) }",
 		"func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteOperation(ctx, id, force) })",
 		"\tintercept.Call0Op(ctx, a.chain",
-		`Operation: "Purge", OpKind: "arm"}`,
+		`Operation: "Push", OpKind: "arm"}`,
 		"return intercept.Call1NOp(ctx, a.chain",
 		"return intercept.Call2Op(ctx, a.chain",
 		"func(ctx context.Context, out1 *Item, out2 *Item) (opdriver.Start, bool) {",

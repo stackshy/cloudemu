@@ -53,7 +53,6 @@ type Store interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]logic.Workflow, error)
 	ListBySubscription(ctx context.Context, sub string) ([]logic.Workflow, error)
 	ListCallbackURL(ctx context.Context, sub, rg, name, trigger string) (logic.CallbackURL, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // Handler serves Microsoft.Logic/workflows ARM requests.
@@ -144,12 +143,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
-}
-
-// PurgeResourceGroup deletes every workflow under sub/rg so a resource-group
-// delete cascades into its workflows (resourcegroups.ResourceGroupPurger).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

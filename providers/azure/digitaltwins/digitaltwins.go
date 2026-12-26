@@ -29,6 +29,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -218,14 +219,14 @@ func (m *Mock) DiscoverInstances(_ context.Context) ([]Instance, error) {
 	return m.filter(func(*Instance) bool { return true }), nil
 }
 
-// PurgeResourceGroup deletes every Digital Twins instance under sub/rg, so a
+// Purge deletes every Digital Twins instance under sub/rg, so a
 // resource-group delete cascades into its instances.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for k, inst := range m.store.All() {
-		if strings.EqualFold(inst.Subscription, sub) && strings.EqualFold(inst.ResourceGroup, rg) {
+		if strings.EqualFold(inst.Subscription, in.Subscription) && strings.EqualFold(inst.ResourceGroup, in.ResourceGroup) {
 			m.store.Delete(k)
 		}
 	}

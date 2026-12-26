@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/managedidentity"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func ficIn(subject string) managedidentity.FICInput {
@@ -53,7 +54,7 @@ func TestFICLifecycleAndBoundedCascade(t *testing.T) {
 		t.Errorf("id10 credentials = %v, %v; want 1 kept", list, err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatal(err)
 	}
 

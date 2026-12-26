@@ -128,9 +128,6 @@ type Resources interface {
 	// ListResources lists one type in a subscription, narrowed to one resource
 	// group when resourceGroup is not empty.
 	ListResources(ctx context.Context, subscription, resourceGroup, resourceType string) ([]Resource, error)
-	// PurgeResourceGroup deletes every resource and diagnostic setting of a
-	// resource group.
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 }
 
 // DiagnosticSettings is the diagnostic settings surface. resourceURI is the id

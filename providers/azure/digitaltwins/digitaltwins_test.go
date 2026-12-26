@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/digitaltwins"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *digitaltwins.Mock {
@@ -263,7 +264,7 @@ func TestPurgeResourceGroup(t *testing.T) {
 	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg", "a", digitaltwins.Input{Location: "eastus"})
 	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg2", "b", digitaltwins.Input{Location: "eastus"})
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 

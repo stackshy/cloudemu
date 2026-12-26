@@ -201,9 +201,3 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
-
-// PurgeResourceGroup deletes every component under sub/rg, so a resource-group
-// delete cascades into them (resourcegroups.ResourceGroupPurger).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.components.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}

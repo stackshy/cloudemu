@@ -52,12 +52,6 @@ func New(c cachedriver.Cache) *Handler {
 	return &Handler{cache: c}
 }
 
-// PurgeResourceGroup deletes every Redis cache in the resource group, backing
-// the resource-group cascade.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return azurearm.PurgeVia(ctx, h.cache, subscription, resourceGroup)
-}
-
 // Matches reports whether the handler serves r.
 func (h *Handler) Matches(r *http.Request) bool {
 	return h.claims(r)

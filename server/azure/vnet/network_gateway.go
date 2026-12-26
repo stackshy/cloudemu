@@ -802,28 +802,3 @@ func refOf(id string) *armIDRef {
 func derefBool(b *bool) bool {
 	return b != nil && *b
 }
-
-// purgeNetworkGateways deletes every connection, then every virtual and local
-// network gateway in the resource group, part of the PurgeResourceGroup cascade.
-// Connections are removed first as they reference the gateways.
-func (h *Handler) purgeNetworkGateways(ctx context.Context, resourceGroup string) {
-	svc, ok := h.gatewayCap()
-	if !ok {
-		return
-	}
-
-	conns := svc.ListAzureVirtualNetworkGatewayConnections(ctx, resourceGroup)
-	for i := range conns {
-		svc.DeleteAzureVirtualNetworkGatewayConnection(ctx, conns[i].ResourceGroup, conns[i].Name)
-	}
-
-	vngs := svc.ListAzureVirtualNetworkGateways(ctx, resourceGroup)
-	for i := range vngs {
-		svc.DeleteAzureVirtualNetworkGateway(ctx, vngs[i].ResourceGroup, vngs[i].Name)
-	}
-
-	lngs := svc.ListAzureLocalNetworkGateways(ctx, resourceGroup)
-	for i := range lngs {
-		svc.DeleteAzureLocalNetworkGateway(ctx, lngs[i].ResourceGroup, lngs[i].Name)
-	}
-}

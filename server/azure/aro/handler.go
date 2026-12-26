@@ -57,24 +57,6 @@ func New(be Backend) *Handler {
 	return &Handler{be: be}
 }
 
-// rgPurger is the optional capability *aro.Mock exposes for the
-// resource-group delete cascade.
-type rgPurger interface {
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
-}
-
-// PurgeResourceGroup deletes every ARO cluster in the resource group, backing
-// the resource-group cascade delete. A backend without the capability is
-// reported as an error rather than silently skipped.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	p, ok := h.be.(rgPurger)
-	if !ok {
-		return cerrors.Newf(cerrors.Unimplemented, "aro backend %T cannot purge a resource group", h.be)
-	}
-
-	return p.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
 // Matches reports whether the handler serves r.
 func (h *Handler) Matches(r *http.Request) bool {
 	return h.claims(r)

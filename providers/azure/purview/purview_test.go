@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/purview"
 	"github.com/stackshy/cloudemu/v2/services/purview/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *purview.Mock {
@@ -330,7 +331,7 @@ func TestListAndPurge(t *testing.T) {
 		t.Errorf("ListBySubscription = %d, want 3", len(bySub))
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 

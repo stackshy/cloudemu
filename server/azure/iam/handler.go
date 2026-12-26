@@ -47,14 +47,6 @@ type Driver interface {
 	GetRoleAssignment(ctx context.Context, id string) (*azureiam.RoleAssignmentInfo, error)
 	DeleteRoleAssignment(ctx context.Context, id string) (*azureiam.RoleAssignmentInfo, error)
 	ListRoleAssignments(ctx context.Context) ([]azureiam.RoleAssignmentInfo, error)
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
-}
-
-// PurgeResourceGroup deletes every role assignment scoped at or under
-// subscription/resourceGroup, backing the resource-group cascade delete. Deny
-// assignments are read-only system state and are not touched.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.iam.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // orphanDeleter is the optional driver capability MoveTree uses.

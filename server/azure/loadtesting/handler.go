@@ -30,7 +30,6 @@ type Store interface {
 	Delete(ctx context.Context, sub, rg, name string) (bool, error)
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]loadtesting.LoadTest, error)
 	ListBySubscription(ctx context.Context, sub string) ([]loadtesting.LoadTest, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // Handler serves Microsoft.LoadTestService/loadTests ARM requests.
@@ -96,12 +95,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
-}
-
-// PurgeResourceGroup deletes every load test under sub/rg so a resource-group
-// delete cascades into its load tests (resourcegroups.ResourceGroupPurger).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

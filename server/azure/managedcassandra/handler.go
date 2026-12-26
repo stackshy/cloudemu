@@ -30,27 +30,6 @@ func New(db mcdriver.ManagedCassandra) *Handler {
 	return &Handler{db: db}
 }
 
-// PurgeResourceGroup deletes every cluster in the resource group, with its
-// data centers, backing the resource-group cascade. Clusters record only their
-// resource group (single estate).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup string) error {
-	clusters, err := h.db.ListClustersByResourceGroup(ctx, resourceGroup)
-	if err != nil {
-		return err
-	}
-
-	var errs []error
-
-	for i := range clusters {
-		if err := h.db.DeleteCluster(ctx, clusters[i].ResourceGroup, clusters[i].Name); err != nil &&
-			!cerrors.IsNotFound(err) {
-			errs = append(errs, err)
-		}
-	}
-
-	return errors.Join(errs...)
-}
-
 // Matches reports whether the handler serves r.
 func (h *Handler) Matches(r *http.Request) bool {
 	return h.claims(r)

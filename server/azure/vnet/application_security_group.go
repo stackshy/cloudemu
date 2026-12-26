@@ -201,17 +201,3 @@ func asgResponseFrom(asg netdriver.AzureApplicationSecurityGroup, rp azurearm.Re
 		Properties: asgResponseProps{ProvisioningState: provisioningSucceeded},
 	}
 }
-
-// purgeASGs deletes every application security group in the resource group,
-// part of the PurgeResourceGroup cascade so ASGs don't orphan on RG delete. It
-// cannot fail (an in-memory delete is total), so it returns nothing.
-func (h *Handler) purgeASGs(ctx context.Context, resourceGroup string) {
-	svc, ok := h.asgCap()
-	if !ok {
-		return
-	}
-
-	for _, asg := range svc.ListAzureApplicationSecurityGroups(ctx, resourceGroup) {
-		svc.DeleteAzureApplicationSecurityGroup(ctx, asg.ResourceGroup, asg.Name)
-	}
-}

@@ -39,8 +39,6 @@ type WebPubSubService interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]WebPubSub, error)
 	// ListBySubscription returns every resource in the subscription, sorted by name.
 	ListBySubscription(ctx context.Context, sub string) ([]WebPubSub, error)
-	// PurgeResourceGroup deletes every webPubSub resource under sub/rg.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // Sku is the pricing tier of a webPubSub resource. Name is required (e.g.

@@ -112,32 +112,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// PurgePhase orders this purger in the resource-group cascade: bastion hosts
-// reference public IPs and subnets, so they go before the virtual network
-// purge.
-func (*Handler) PurgePhase() int { return resourcegroups.PhaseNetworkConsumers }
-
-// PurgeResourceGroup deletes every bastion host stored under the given resource
-// group, backing the resource-group cascade delete. Best-effort: a single failure
-// is returned but does not stop the remaining teardown. The subscription is
-// unused (the emulator is single-estate).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup string) error {
-	var firstErr error
-
-	hosts, err := h.hosts.ListBastionHosts(ctx, resourceGroup)
-	if err != nil {
-		firstErr = err
-	}
-
-	for i := range hosts {
-		if derr := h.hosts.DeleteBastionHost(ctx, hosts[i].ResourceGroup, hosts[i].Name); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
-}
-
 func writeMethodNotAllowed(w http.ResponseWriter) {
 	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 }

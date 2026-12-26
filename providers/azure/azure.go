@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/azure/acr"
@@ -85,6 +86,7 @@ import (
 	aksdriver "github.com/stackshy/cloudemu/v2/services/aks/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // aksDiscovery adapts the AKS mock to the resourcediscovery KubernetesClusters
@@ -364,64 +366,124 @@ func New(opts ...config.Option) *Provider {
 	}
 	wireCrossService(p)
 
-	p.ResourceDiscovery = resourcediscovery.New(
-		resourcediscovery.ProviderAzure, o.AccountID, o.Region,
-		&resourcediscovery.Drivers{
-			Compute:         p.VirtualMachines.Mock,
-			Networking:      p.VNet.Mock,
-			Storage:         p.BlobStorage.Mock,
-			Database:        p.CosmosDB.Mock,
-			Serverless:      p.Functions.Mock,
-			Databricks:      p.Databricks.Mock,
-			Kubernetes:      aksDiscovery{p.AKS.Mock},
-			RelationalDB:    sqlDiscovery{sql: p.SQL.Mock, mysql: p.MySQLFlex.Mock, pg: p.PostgresFlex.Mock},
-			ScaleSets:       vmssDiscovery{p.VirtualMachines.Mock},
-			AppServicePlans: appServicePlanDiscovery{p.Functions.Mock},
-			Secrets:         p.KeyVault.Mock,
-			KeyVaults:       p.KeyVault.Mock,
-			ContainerReg:    p.ACR.Mock,
-			MessageQueue:    p.ServiceBus.Mock,
-			Notification:    p.NotificationHubs.Mock,
-			DNS:             p.DNS.Mock,
-			Logging:         p.LogAnalytics.Mock,
-			Cache:           p.Cache.Mock,
-			LoadBalancer:    p.LB.Mock,
-			Monitoring:      p.Monitor.Mock,
-			IAM:             p.IAM.Mock,
-			Extra: []resourcediscovery.GenericResources{
-				azureMLDiscovery{p.AI.Mock},
-				managedIdentityDiscovery{p.ManagedIdentity.Mock},
-				sqlVirtualMachineDiscovery{p.SQLVirtualMachine.Mock},
-				computePlacementDiscovery{p.VirtualMachines.Mock},
-				computeHostGalleryDiscovery{p.VirtualMachines.Mock},
-				containerAppsDiscovery{p.ContainerApps.Mock},
-				loadTestDiscovery{p.LoadTesting.Mock},
-				signalRDiscovery{p.SignalR.Mock},
-				webPubSubDiscovery{p.WebPubSub.Mock},
-				aroDiscovery{p.ARO.Mock},
-				communicationDiscovery{p.Communication.Mock},
-				digitalTwinsDiscovery{p.DigitalTwins.Mock},
-				managedGrafanaDiscovery{p.ManagedGrafana.Mock},
-				devCenterDiscovery{p.DevCenter.Mock},
-				purviewDiscovery{p.Purview.Mock},
-				chaosStudioDiscovery{p.ChaosStudio.Mock},
-				elasticSanDiscovery{p.ElasticSan.Mock},
-				managedLustreDiscovery{p.ManagedLustre.Mock},
-				appConfigurationDiscovery{p.AppConfiguration.Mock},
-				redisEnterpriseDiscovery{p.RedisEnterprise.Mock},
-				mongoClusterDiscovery{p.MongoCluster.Mock},
-				batchDiscovery{p.Batch.Mock},
-				streamAnalyticsDiscovery{p.StreamAnalytics.Mock},
-				recoveryServicesDiscovery{p.RecoveryServices.Mock},
-				iotHubDiscovery{p.IoTHub.Mock},
-				logicWorkflowDiscovery{p.Logic.Mock},
-				healthcareApisDiscovery{p.HealthcareApis.Mock},
-				apiManagementDiscovery{p.APIManagement.Mock},
-			},
-		},
-	)
+	drivers := &resourcediscovery.Drivers{Monitoring: alarmDiscovery{p.Monitor.Mock, p.Insights.Mock}}
+	registry := containers.NewRegistry(containers.Cascade)
+
+	for _, m := range p.members() {
+		registry.Register(m.Member)
+		m.list(drivers)
+	}
+
+	p.ResourceGroups.SetMembers(registry)
+	p.ResourceDiscovery = resourcediscovery.New(resourcediscovery.ProviderAzure, o.AccountID, o.Region, drivers)
 
 	return p
+}
+
+// member is one service that keeps resources in resource groups: they go when
+// their group is deleted, and list puts them in the resource lists of the group
+// and in Resource Graph.
+type member struct {
+	scope.Member
+	list func(*resourcediscovery.Drivers)
+}
+
+func extra(g ...resourcediscovery.GenericResources) func(*resourcediscovery.Drivers) {
+	return func(d *resourcediscovery.Drivers) { d.Extra = append(d.Extra, g...) }
+}
+
+// unlisted is for records Azure does not list as resources, and withSQL for the
+// servers that sqlDiscovery lists.
+func unlisted(*resourcediscovery.Drivers) {}
+
+func withSQL(*resourcediscovery.Drivers) {}
+
+// members lists every service that keeps resources in resource groups. A new
+// service joins the group delete and the resource inventory with a line here.
+func (p *Provider) members() []member {
+	return []member{
+		{storageMember{p.BlobStorage.Mock, p.QueueStorage.Mock, p.TableStorage.Mock}, func(d *resourcediscovery.Drivers) { d.Storage = p.BlobStorage.Mock }},
+		{p.VirtualMachines.Mock, func(d *resourcediscovery.Drivers) {
+			d.Compute = p.VirtualMachines.Mock
+			d.ScaleSets = vmssDiscovery{p.VirtualMachines.Mock}
+			d.Extra = append(d.Extra, computePlacementDiscovery{p.VirtualMachines.Mock}, computeHostGalleryDiscovery{p.VirtualMachines.Mock})
+		}},
+		{p.CosmosDB.Mock, func(d *resourcediscovery.Drivers) { d.Database = p.CosmosDB.Mock }},
+		{p.ManagedCassandra.Mock, extra(p.cassandraResources()...)},
+		{p.CosmosPostgreSQL.Mock, extra(p.cosmosPostgreSQLResources()...)},
+		{p.Functions.Mock, func(d *resourcediscovery.Drivers) {
+			d.Serverless = p.Functions.Mock
+			d.AppServicePlans = appServicePlanDiscovery{p.Functions.Mock}
+		}},
+		{p.VNet.Mock, func(d *resourcediscovery.Drivers) {
+			d.Networking = p.VNet.Mock
+			d.Extra = append(d.Extra, p.networkResources()...)
+		}},
+		{p.DNS.Mock, func(d *resourcediscovery.Drivers) { d.DNS = p.DNS.Mock }},
+		{p.LB.Mock, func(d *resourcediscovery.Drivers) { d.LoadBalancer = p.LB.Mock }},
+		{p.AppGateway.Mock, extra(p.appGatewayResources()...)},
+		{p.Firewall.Mock, extra(p.firewallResources()...)},
+		{p.Bastion.Mock, extra(p.bastionResources()...)},
+		{p.FrontDoor.Mock, extra(p.frontDoorResources()...)},
+		{p.PrivateDNS.Mock, extra(p.privateDNSResources()...)},
+		{p.ServiceBus.Mock, func(d *resourcediscovery.Drivers) {
+			d.MessageQueue = p.ServiceBus.Mock
+			d.Extra = append(d.Extra, p.serviceBusResources()...)
+		}},
+		{p.Cache.Mock, func(d *resourcediscovery.Drivers) { d.Cache = p.Cache.Mock }},
+		{p.KeyVault.Mock, func(d *resourcediscovery.Drivers) {
+			d.Secrets = p.KeyVault.Mock
+			d.KeyVaults = p.KeyVault.Mock
+		}},
+		{p.LogAnalytics.Mock, func(d *resourcediscovery.Drivers) { d.Logging = p.LogAnalytics.Mock }},
+		{p.NotificationHubs.Mock, func(d *resourcediscovery.Drivers) { d.Notification = p.NotificationHubs.Mock }},
+		{p.ACR.Mock, func(d *resourcediscovery.Drivers) { d.ContainerReg = p.ACR.Mock }},
+		{p.ContainerInstances.Mock, extra(p.containerInstancesResources()...)},
+		{p.EventGrid.Mock, extra(p.eventGridResources()...)},
+		{p.EventHub.Mock, extra(p.eventHubResources()...)},
+		{p.Synapse.Mock, extra(p.synapseResources()...)},
+		{p.Kusto.Mock, extra(p.kustoResources()...)},
+		{p.SQL.Mock, func(d *resourcediscovery.Drivers) {
+			d.RelationalDB = sqlDiscovery{sql: p.SQL.Mock, mysql: p.MySQLFlex.Mock, pg: p.PostgresFlex.Mock}
+		}},
+		{p.PostgresFlex.Mock, withSQL},
+		{p.MySQLFlex.Mock, withSQL},
+		{p.AKS.Mock, func(d *resourcediscovery.Drivers) { d.Kubernetes = aksDiscovery{p.AKS.Mock} }},
+		{p.ARO.Mock, extra(aroDiscovery{p.ARO.Mock})},
+		{p.Databricks.Mock, func(d *resourcediscovery.Drivers) { d.Databricks = p.Databricks.Mock }},
+		{p.DataFactory.Mock, extra(p.dataFactoryResources()...)},
+		{p.AI.Mock, extra(azureMLDiscovery{p.AI.Mock})},
+		{p.Search.Mock, extra(p.searchResources()...)},
+		{p.AppInsights.Mock, extra(p.appInsightsResources()...)},
+		{p.Insights.Mock, extra(p.insightsResources()...)},
+		{p.ManagedIdentity.Mock, extra(managedIdentityDiscovery{p.ManagedIdentity.Mock})},
+		{p.SQLVirtualMachine.Mock, extra(sqlVirtualMachineDiscovery{p.SQLVirtualMachine.Mock})},
+		{p.ContainerApps.Mock, extra(containerAppsDiscovery{p.ContainerApps.Mock})},
+		{p.LoadTesting.Mock, extra(loadTestDiscovery{p.LoadTesting.Mock})},
+		{p.SignalR.Mock, extra(signalRDiscovery{p.SignalR.Mock})},
+		{p.WebPubSub.Mock, extra(webPubSubDiscovery{p.WebPubSub.Mock})},
+		{p.Communication.Mock, extra(communicationDiscovery{p.Communication.Mock})},
+		{p.DigitalTwins.Mock, extra(digitalTwinsDiscovery{p.DigitalTwins.Mock})},
+		{p.ManagedGrafana.Mock, extra(managedGrafanaDiscovery{p.ManagedGrafana.Mock})},
+		{p.DevCenter.Mock, extra(devCenterDiscovery{p.DevCenter.Mock})},
+		{p.Purview.Mock, extra(purviewDiscovery{p.Purview.Mock})},
+		{p.ChaosStudio.Mock, extra(chaosStudioDiscovery{p.ChaosStudio.Mock})},
+		{p.ElasticSan.Mock, extra(elasticSanDiscovery{p.ElasticSan.Mock})},
+		{p.ManagedLustre.Mock, extra(managedLustreDiscovery{p.ManagedLustre.Mock})},
+		{p.AppConfiguration.Mock, extra(appConfigurationDiscovery{p.AppConfiguration.Mock})},
+		{p.RedisEnterprise.Mock, extra(redisEnterpriseDiscovery{p.RedisEnterprise.Mock})},
+		{p.MongoCluster.Mock, extra(mongoClusterDiscovery{p.MongoCluster.Mock})},
+		{p.Batch.Mock, extra(batchDiscovery{p.Batch.Mock})},
+		{p.StreamAnalytics.Mock, extra(streamAnalyticsDiscovery{p.StreamAnalytics.Mock})},
+		{p.RecoveryServices.Mock, extra(recoveryServicesDiscovery{p.RecoveryServices.Mock})},
+		{p.IoTHub.Mock, extra(iotHubDiscovery{p.IoTHub.Mock})},
+		{p.Logic.Mock, extra(logicWorkflowDiscovery{p.Logic.Mock})},
+		{p.HealthcareApis.Mock, extra(healthcareApisDiscovery{p.HealthcareApis.Mock})},
+		{p.APIManagement.Mock, extra(apiManagementDiscovery{p.APIManagement.Mock})},
+		{p.ARMDeployments.Mock, unlisted},
+		{p.ScopeTags.Mock, unlisted},
+		{p.IAM.Mock, func(d *resourcediscovery.Drivers) { d.IAM = p.IAM.Mock }},
+	}
 }
 
 // wireCrossService connects the inter-service dependencies (auto-metrics, log

@@ -50,6 +50,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -379,15 +380,15 @@ func (m *Mock) DiscoverServices(_ context.Context) ([]driver.Service, error) {
 	return m.filterServices(func(*driver.Service) bool { return true }), nil
 }
 
-// PurgeResourceGroup soft-deletes every service under sub/rg, so a
+// Purge soft-deletes every service under sub/rg, so a
 // resource-group delete cascades into its API Management services exactly as a
 // service delete does.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for k, s := range m.services.All() {
-		if strings.EqualFold(s.Subscription, sub) && strings.EqualFold(s.ResourceGroup, rg) {
+		if strings.EqualFold(s.Subscription, in.Subscription) && strings.EqualFold(s.ResourceGroup, in.ResourceGroup) {
 			m.softDeleteLocked(k, s)
 		}
 	}

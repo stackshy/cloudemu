@@ -35,10 +35,10 @@ func (*Mock) deleteOperation(ctx context.Context, id string, force []bool) (opdr
 	return opdriver.Start{}, false
 }
 
-// Purge returns nothing.
+// Push returns nothing.
 //
 //cloudemu:operation arm
-func (*Mock) Purge(context.Context) {}
+func (*Mock) Push(context.Context) {}
 
 func (*Mock) purgeOperation(context.Context) (opdriver.Start, bool) { return opdriver.Start{}, false }
 

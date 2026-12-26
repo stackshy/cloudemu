@@ -1,0 +1,39 @@
+package azure
+
+import (
+	"net/http"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/resourcegroups/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
+
+// writeIntoDeleting refuses a write into a resource group whose delete is
+// running, as ARM does: the resource would outlive its group. Reads go on, and
+// so do deletes, which only finish what the group delete does.
+func writeIntoDeleting(method, group string, st scope.State) error {
+	if st != scope.StateDeleting {
+		return nil
+	}
+
+	switch method {
+	case http.MethodPut, http.MethodPatch, http.MethodPost:
+		return driver.BeingDeleted(group)
+	default:
+		return nil
+	}
+}
+
+// admitContainerWrite answers r when writeIntoDeleting refuses it and reports
+// whether r may go on.
+func admitContainerWrite(w http.ResponseWriter, r *http.Request, group string, st scope.State) bool {
+	err := writeIntoDeleting(r.Method, group, st)
+	if err == nil {
+		return true
+	}
+
+	azurearm.WriteError(w, http.StatusConflict, cerrors.ReasonOf(err), cerrors.Message(err))
+
+	return false
+}

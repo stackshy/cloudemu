@@ -27,8 +27,6 @@ type Namespaces interface {
 	// GetNetworkRuleSet returns the network rule set of a namespace.
 	// Until it is first written it allows everything.
 	GetNetworkRuleSet(ctx context.Context, ref NamespaceRef) (*NetworkRuleSet, error)
-	// PurgeResourceGroup deletes every namespace of a resource group.
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 }
 
 // NamespaceRef names a namespace in its resource group.

@@ -11,6 +11,4 @@ type EventGrid interface {
 	EventGridScopedSubscriptions
 	EventGridTopicKeys
 	EventGridResourceEvents
-	// PurgeResourceGroup deletes everything a resource group holds.
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 }

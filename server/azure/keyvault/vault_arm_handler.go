@@ -45,12 +45,6 @@ func NewVaultARM(v secretsdriver.KeyVaultVaults) *VaultARMHandler {
 	return &VaultARMHandler{vaults: v}
 }
 
-// PurgeResourceGroup deletes every vault in the resource group, with its access
-// policies, secrets, keys and certificates, backing the resource-group cascade.
-func (h *VaultARMHandler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return azurearm.PurgeVia(ctx, h.vaults, subscription, resourceGroup)
-}
-
 // Matches reports whether the handler serves r.
 func (h *VaultARMHandler) Matches(r *http.Request) bool {
 	return h.claims(r)
