@@ -31,7 +31,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
@@ -63,7 +62,7 @@ type Handler struct {
 
 // New returns a BigQuery handler backed by bq.
 func New(bq driver.BigQuery) *Handler {
-	return &Handler{bq: bq, iam: resourceiam.New()}
+	return &Handler{bq: bq}
 }
 
 // SetIAMStore makes the handler keep dataset and table policies in s, the

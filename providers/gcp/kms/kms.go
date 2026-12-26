@@ -6,6 +6,7 @@
 package kms
 
 import (
+	"context"
 	"maps"
 	"sort"
 	"strconv"
@@ -16,106 +17,35 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
-const (
-	// PurposeEncryptDecrypt is the only purpose whose keys carry a primary
-	// version (cryptoKeys.encrypt uses it).
-	PurposeEncryptDecrypt = "ENCRYPT_DECRYPT"
+var _ driver.CloudKMS = (*Mock)(nil)
 
-	StateEnabled          = "ENABLED"
-	StateDisabled         = "DISABLED"
-	StateDestroyed        = "DESTROYED"
-	StateDestroyScheduled = "DESTROY_SCHEDULED"
-)
-
-// Ref addresses a key ring, crypto key or version by its path ids.
-type Ref struct {
-	Project, Location, KeyRing, CryptoKey, Version string
+// cryptoKey is the stored record of a crypto key: what a read returns plus the
+// version counters.
+type cryptoKey struct {
+	driver.GCPCryptoKey
+	PrimaryID   string
+	NextVersion int
 }
 
-// RingName is the full key ring resource name.
-func RingName(r *Ref) string {
-	return "projects/" + r.Project + "/locations/" + r.Location + "/keyRings/" + r.KeyRing
-}
-
-// KeyName is the full crypto key resource name.
-func KeyName(r *Ref) string {
-	return RingName(r) + "/cryptoKeys/" + r.CryptoKey
-}
-
-// KeyRing is a Cloud KMS key ring.
-type KeyRing struct {
-	Name       string
-	CreateTime time.Time
-}
-
-// CryptoKey is a Cloud KMS crypto key. Primary is filled on reads from the
-// stored primary version and is not persisted.
-type CryptoKey struct {
-	Name                     string
-	Purpose                  string
-	CreateTime               time.Time
-	NextRotationTime         string
-	RotationPeriod           string
-	ProtectionLevel          string
-	Algorithm                string
-	Labels                   map[string]string
-	ImportOnly               bool
-	DestroyScheduledDuration string
-	CryptoKeyBackend         string
-	PrimaryID                string
-	NextVersion              int
-	Primary                  *Version `json:"-"`
-}
-
-// Version is a crypto-key version with its key material. Secret is the AES or
-// HMAC key; PrivateKey is a PKCS#8 DER private key for asymmetric algorithms.
-// Both are generated on first data-plane use.
-type Version struct {
-	ID               string
-	State            string
-	ProtectionLevel  string
-	Algorithm        string
-	CreateTime       time.Time
-	DestroyTime      string
-	DestroyEventTime string
-	Secret           []byte `json:",omitempty"`
-	PrivateKey       []byte `json:",omitempty"`
-}
-
-// KeyConfig is the validated input for creating a crypto key.
-type KeyConfig struct {
-	ID                       string
-	Purpose                  string
-	RotationPeriod           string
-	NextRotationTime         string
-	ProtectionLevel          string
-	Algorithm                string
-	Labels                   map[string]string
-	ImportOnly               bool
-	DestroyScheduledDuration string
-	CryptoKeyBackend         string
-}
-
-// KeyPatch is a crypto key update. Only non-nil fields are applied.
-type KeyPatch struct {
-	Labels           *map[string]string
-	RotationPeriod   *string
-	NextRotationTime *string
-	ProtectionLevel  *string
-	Algorithm        *string
+// keyVersion is the stored record of a crypto key version with its key
+// material. Secret is the AES or HMAC key; PrivateKey is a PKCS#8 DER private
+// key for asymmetric algorithms. Both are generated on first data-plane use.
+type keyVersion struct {
+	driver.GCPKeyVersion
+	Secret     []byte `json:",omitempty"`
+	PrivateKey []byte `json:",omitempty"`
 }
 
 // Mock is the Cloud KMS state.
-//
-//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu       sync.Mutex
 	clock    config.Clock
-	keyRings *memstore.Store[KeyRing]
-	keys     *memstore.Store[CryptoKey]
-	versions *memstore.Store[Version]
+	keyRings *memstore.Store[driver.GCPKeyRing]
+	keys     *memstore.Store[cryptoKey]
+	versions *memstore.Store[keyVersion]
 }
 
 // New returns an empty Cloud KMS mock using opts.Clock (real clock when nil).
@@ -127,9 +57,9 @@ func New(opts *config.Options) *Mock {
 
 	return &Mock{
 		clock:    clock,
-		keyRings: memstore.New[KeyRing](),
-		keys:     memstore.New[CryptoKey](),
-		versions: memstore.New[Version](),
+		keyRings: memstore.New[driver.GCPKeyRing](),
+		keys:     memstore.New[cryptoKey](),
+		versions: memstore.New[keyVersion](),
 	}
 }
 
@@ -138,32 +68,32 @@ func notFound(kind, name string) error {
 }
 
 // CreateKeyRing creates ref's key ring.
-func (m *Mock) CreateKeyRing(ref *Ref) (KeyRing, error) {
-	kr := KeyRing{Name: RingName(ref), CreateTime: m.clock.Now()}
+func (m *Mock) CreateKeyRing(_ context.Context, ref *driver.GCPKeyRef) (driver.GCPKeyRing, error) {
+	kr := driver.GCPKeyRing{Name: ref.RingName(), CreateTime: m.clock.Now()}
 	if !m.keyRings.SetIfAbsent(kr.Name, kr) {
-		return KeyRing{}, cerrors.Newf(cerrors.AlreadyExists, "KeyRing %s already exists", kr.Name)
+		return driver.GCPKeyRing{}, cerrors.Newf(cerrors.AlreadyExists, "KeyRing %s already exists", kr.Name)
 	}
 
 	return kr, nil
 }
 
 // GetKeyRing returns ref's key ring.
-func (m *Mock) GetKeyRing(ref *Ref) (KeyRing, error) {
-	kr, ok := m.keyRings.Get(RingName(ref))
+func (m *Mock) GetKeyRing(_ context.Context, ref *driver.GCPKeyRef) (driver.GCPKeyRing, error) {
+	kr, ok := m.keyRings.Get(ref.RingName())
 	if !ok {
-		return KeyRing{}, notFound("KeyRing", ref.KeyRing)
+		return driver.GCPKeyRing{}, notFound("KeyRing", ref.KeyRing)
 	}
 
 	return kr, nil
 }
 
 // ListKeyRings returns the key rings of ref's project and location by name.
-func (m *Mock) ListKeyRings(ref *Ref) []KeyRing {
-	prefix := strings.TrimSuffix(RingName(ref), ref.KeyRing)
+func (m *Mock) ListKeyRings(_ context.Context, ref *driver.GCPKeyRef) ([]driver.GCPKeyRing, error) {
+	prefix := strings.TrimSuffix(ref.RingName(), ref.KeyRing)
 
-	return sortedByName(m.keyRings.Filter(func(k string, _ KeyRing) bool {
+	return sortedByName(m.keyRings.Filter(func(k string, _ driver.GCPKeyRing) bool {
 		return strings.HasPrefix(k, prefix)
-	}))
+	})), nil
 }
 
 func sortedByName[V any](in map[string]V) []V {
@@ -183,59 +113,59 @@ func sortedByName[V any](in map[string]V) []V {
 }
 
 // withPrimary returns a read copy of ck with Primary filled. Callers hold m.mu.
-func (m *Mock) withPrimary(in *CryptoKey) CryptoKey {
-	ck := *in
+func (m *Mock) withPrimary(in *cryptoKey) driver.GCPCryptoKey {
+	ck := in.GCPCryptoKey
 	ck.Labels = maps.Clone(ck.Labels)
 	ck.Primary = nil
 
-	if ck.PrimaryID != "" {
-		if v, ok := m.versions.Get(ck.Name + "/cryptoKeyVersions/" + ck.PrimaryID); ok {
-			v.Secret, v.PrivateKey = nil, nil
-			ck.Primary = &v
+	if in.PrimaryID != "" {
+		if v, ok := m.versions.Get(versionName(ck.Name, in.PrimaryID)); ok {
+			primary := readVersion(ck.Name, &v)
+			ck.Primary = &primary
 		}
 	}
 
 	return ck
 }
 
-// CreateCryptoKey creates a crypto key under ref's ring. Unless skipInitial or
-// importOnly, version 1 is created ENABLED (and made primary for
-// ENCRYPT_DECRYPT), matching real Cloud KMS.
-func (m *Mock) CreateCryptoKey(ref *Ref, cfg *KeyConfig, skipInitial bool) (CryptoKey, error) {
+// CreateCryptoKey creates a crypto key under ref's ring. Unless
+// SkipInitialVersion or ImportOnly is set, version 1 is created ENABLED (and
+// made primary for ENCRYPT_DECRYPT), matching real Cloud KMS.
+func (m *Mock) CreateCryptoKey(_ context.Context, ref *driver.GCPKeyRef, cfg *driver.GCPKeyConfig) (driver.GCPCryptoKey, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.keyRings.Has(RingName(ref)) {
-		return CryptoKey{}, notFound("KeyRing", ref.KeyRing)
+	if !m.keyRings.Has(ref.RingName()) {
+		return driver.GCPCryptoKey{}, notFound("KeyRing", ref.KeyRing)
 	}
 
-	name := RingName(ref) + "/cryptoKeys/" + cfg.ID
+	name := ref.RingName() + "/cryptoKeys/" + cfg.ID
 
 	if m.keys.Has(name) {
-		return CryptoKey{}, cerrors.Newf(cerrors.AlreadyExists, "CryptoKey %s already exists", name)
+		return driver.GCPCryptoKey{}, cerrors.Newf(cerrors.AlreadyExists, "CryptoKey %s already exists", name)
 	}
 
 	now := m.clock.Now()
-	ck := CryptoKey{
+	ck := cryptoKey{GCPCryptoKey: driver.GCPCryptoKey{
 		Name: name, Purpose: cfg.Purpose, CreateTime: now,
 		RotationPeriod: cfg.RotationPeriod, NextRotationTime: cfg.NextRotationTime,
 		ProtectionLevel: cfg.ProtectionLevel, Algorithm: cfg.Algorithm,
 		Labels: maps.Clone(cfg.Labels), ImportOnly: cfg.ImportOnly,
 		DestroyScheduledDuration: cfg.DestroyScheduledDuration,
-		CryptoKeyBackend:         cfg.CryptoKeyBackend, NextVersion: 1,
-	}
+		CryptoKeyBackend:         cfg.CryptoKeyBackend,
+	}, NextVersion: 1}
 
 	// nextRotationTime is derived from the rotation period when a rotation is
 	// configured but the caller left the timestamp unset.
 	if ck.RotationPeriod != "" && ck.NextRotationTime == "" {
-		if d, ok := ParseDurationSeconds(ck.RotationPeriod); ok {
-			ck.NextRotationTime = RFC3339(now.Add(d))
+		if d, ok := driver.ParseGCPDuration(ck.RotationPeriod); ok {
+			ck.NextRotationTime = formatTime(now.Add(d))
 		}
 	}
 
-	if !skipInitial && !cfg.ImportOnly {
-		v := m.newVersion(&ck, now, StateEnabled)
-		if ck.Purpose == PurposeEncryptDecrypt {
+	if !cfg.SkipInitialVersion && !cfg.ImportOnly {
+		v := m.newVersion(&ck, now, driver.GCPStateEnabled)
+		if ck.Purpose == driver.GCPPurposeEncryptDecrypt {
 			ck.PrimaryID = v.ID
 		}
 	}
@@ -245,59 +175,60 @@ func (m *Mock) CreateCryptoKey(ref *Ref, cfg *KeyConfig, skipInitial bool) (Cryp
 	return m.withPrimary(&ck), nil
 }
 
-func (m *Mock) findKey(ref *Ref) (CryptoKey, error) {
-	ck, ok := m.keys.Get(KeyName(ref))
+func (m *Mock) findKey(ref *driver.GCPKeyRef) (cryptoKey, error) {
+	ck, ok := m.keys.Get(ref.KeyName())
 	if !ok {
-		if !m.keyRings.Has(RingName(ref)) {
-			return CryptoKey{}, notFound("KeyRing", ref.KeyRing)
+		if !m.keyRings.Has(ref.RingName()) {
+			return cryptoKey{}, notFound("KeyRing", ref.KeyRing)
 		}
 
-		return CryptoKey{}, notFound("CryptoKey", ref.CryptoKey)
+		return cryptoKey{}, notFound("CryptoKey", ref.CryptoKey)
 	}
 
 	return ck, nil
 }
 
 // GetCryptoKey returns ref's crypto key.
-func (m *Mock) GetCryptoKey(ref *Ref) (CryptoKey, error) {
+func (m *Mock) GetCryptoKey(_ context.Context, ref *driver.GCPKeyRef) (driver.GCPCryptoKey, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	ck, err := m.findKey(ref)
 	if err != nil {
-		return CryptoKey{}, err
+		return driver.GCPCryptoKey{}, err
 	}
 
 	return m.withPrimary(&ck), nil
 }
 
 // ListCryptoKeys returns the crypto keys of ref's ring by name.
-func (m *Mock) ListCryptoKeys(ref *Ref) ([]CryptoKey, error) {
+func (m *Mock) ListCryptoKeys(_ context.Context, ref *driver.GCPKeyRef) ([]driver.GCPCryptoKey, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.keyRings.Has(RingName(ref)) {
+	if !m.keyRings.Has(ref.RingName()) {
 		return nil, notFound("KeyRing", ref.KeyRing)
 	}
 
-	prefix := RingName(ref) + "/cryptoKeys/"
-	keys := sortedByName(m.keys.Filter(func(k string, _ CryptoKey) bool { return strings.HasPrefix(k, prefix) }))
+	prefix := ref.RingName() + "/cryptoKeys/"
+	keys := sortedByName(m.keys.Filter(func(k string, _ cryptoKey) bool { return strings.HasPrefix(k, prefix) }))
 
+	out := make([]driver.GCPCryptoKey, 0, len(keys))
 	for i := range keys {
-		keys[i] = m.withPrimary(&keys[i])
+		out = append(out, m.withPrimary(&keys[i]))
 	}
 
-	return keys, nil
+	return out, nil
 }
 
 // UpdateCryptoKey applies p to ref's crypto key.
-func (m *Mock) UpdateCryptoKey(ref *Ref, p *KeyPatch) (CryptoKey, error) {
+func (m *Mock) UpdateCryptoKey(_ context.Context, ref *driver.GCPKeyRef, p *driver.GCPKeyPatch) (driver.GCPCryptoKey, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	ck, err := m.findKey(ref)
 	if err != nil {
-		return CryptoKey{}, err
+		return driver.GCPCryptoKey{}, err
 	}
 
 	if p.Labels != nil {
@@ -320,34 +251,18 @@ func (m *Mock) UpdateCryptoKey(ref *Ref, p *KeyPatch) (CryptoKey, error) {
 
 // newVersion stores a fresh version of ck (advancing ck.NextVersion; the
 // caller stores ck). Callers hold m.mu.
-func (m *Mock) newVersion(ck *CryptoKey, now time.Time, state string) Version {
-	v := Version{
+func (m *Mock) newVersion(ck *cryptoKey, now time.Time, state string) keyVersion {
+	v := keyVersion{GCPKeyVersion: driver.GCPKeyVersion{
 		ID: strconv.Itoa(ck.NextVersion), State: state,
 		ProtectionLevel: ck.ProtectionLevel, Algorithm: ck.Algorithm, CreateTime: now,
-	}
+	}}
 	ck.NextVersion++
-	m.versions.Set(ck.Name+"/cryptoKeyVersions/"+v.ID, v)
+	m.versions.Set(versionName(ck.Name, v.ID), v)
 
 	return v
 }
 
-// RFC3339 formats t as the UTC timestamp Cloud KMS emits.
-func RFC3339(t time.Time) string {
+// formatTime formats t as the UTC timestamp Cloud KMS emits.
+func formatTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
-}
-
-// ParseDurationSeconds parses a protobuf Duration ("7776000s", "3.5s"). ok is
-// false when d is not a valid seconds Duration.
-func ParseDurationSeconds(d string) (time.Duration, bool) {
-	s, ok := strings.CutSuffix(strings.TrimSpace(d), "s")
-	if !ok || s == "" {
-		return 0, false
-	}
-
-	f, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return 0, false
-	}
-
-	return time.Duration(f * float64(time.Second)), true
 }

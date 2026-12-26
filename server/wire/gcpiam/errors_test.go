@@ -7,8 +7,8 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -43,7 +43,7 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("WriteErr", func(w http.ResponseWriter, r *http.Request, err error) { WriteErr(w, err) })
-	reason("WriteErr resourceiam.ErrAborted", func(w http.ResponseWriter, r *http.Request) { WriteErr(w, resourceiam.ErrAborted) })
+	reason("WriteErr resourceiam.ErrAborted", func(w http.ResponseWriter, r *http.Request) { WriteErr(w, resourceiamdriver.ErrAborted) })
 	pair("gcprest.WriteError 404 notFound", func(w http.ResponseWriter, r *http.Request) {
 		gcprest.WriteError(w, 404, "notFound", servetest.ErrorGoldenMessage)
 	})

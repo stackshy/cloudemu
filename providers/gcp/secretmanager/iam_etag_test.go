@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -36,7 +36,7 @@ func TestSecretIAMPolicyEtag(t *testing.T) {
 	}
 
 	_, err = m.SetSecretIAMPolicy(ctx, info.Name, driver.GCPIAMPolicy{Etag: first.Etag})
-	if !errors.Is(err, resourceiam.ErrAborted) {
+	if !errors.Is(err, resourceiamdriver.ErrAborted) {
 		t.Fatalf("stale etag = %v, want ErrAborted", err)
 	}
 

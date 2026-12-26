@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 // TestAttestorIAMPolicyEtag: an unset policy reads with a stable etag, every
@@ -40,7 +40,7 @@ func TestAttestorIAMPolicyEtag(t *testing.T) {
 		t.Fatal("etag did not change on set")
 	}
 
-	if _, err := m.SetIamPolicy(ctx, a.Name, driver.IAMPolicy{Etag: first.Etag}); !errors.Is(err, resourceiam.ErrAborted) {
+	if _, err := m.SetIamPolicy(ctx, a.Name, driver.IAMPolicy{Etag: first.Etag}); !errors.Is(err, resourceiamdriver.ErrAborted) {
 		t.Fatalf("stale etag = %v, want ErrAborted", err)
 	}
 

@@ -129,7 +129,7 @@ type Provider struct {
 	CertificateManager   *certmanagerprov.API         `snapshot:"certificatemanager"`
 	AccessContextManager *acmprov.API                 `snapshot:"accesscontextmanager"`
 	PrivateCA            *privatecaprov.API           `snapshot:"privateca"`
-	KMS                  *kmsprov.Mock                `snapshot:"kms"`
+	KMS                  *kmsprov.API                 `snapshot:"kms"`
 	Dataplex             *dataplexprov.API            `snapshot:"dataplex"`
 	Metastore            *metastoreprov.API           `snapshot:"metastore"`
 	VPCAccess            *vpcaccessprov.API           `snapshot:"vpcaccess"`
@@ -159,10 +159,10 @@ type Provider struct {
 	CloudAsset *cloudassetprov.Mock `snapshot:"cloudasset"`
 	// ResourceIAM holds the getIamPolicy/setIamPolicy policies of resources
 	// with no IAM model of their own (BigQuery, Spanner, Cloud DNS, ...).
-	ResourceIAM *resourceiam.Mock `snapshot:"resourceiam"`
+	ResourceIAM *resourceiam.API `snapshot:"resourceiam"`
 	// ResourceManager holds Cloud Resource Manager projects and their
 	// operations.
-	ResourceManager *resourcemanagerprov.Mock `snapshot:"resourcemanager"`
+	ResourceManager *resourcemanagerprov.API `snapshot:"resourcemanager"`
 
 	ResourceDiscovery *resourcediscovery.Engine
 
@@ -215,7 +215,7 @@ func New(opts ...config.Option) *Provider {
 		CertificateManager:   certmanagerprov.NewAPI(certmanagerprov.New(o), chain, "certificatemanager"),
 		AccessContextManager: acmprov.NewAPI(acmprov.New(o), chain, "accesscontextmanager"),
 		PrivateCA:            privatecaprov.NewAPI(privatecaprov.New(o), chain, "privateca"),
-		KMS:                  kmsprov.New(o),
+		KMS:                  kmsprov.NewAPI(kmsprov.New(o), chain, "kms"),
 		Dataplex:             dataplexprov.NewAPI(dataplexprov.New(o), chain, "dataplex"),
 		Metastore:            metastoreprov.NewAPI(metastoreprov.New(o), chain, "metastore"),
 		VPCAccess:            vpcaccessprov.NewAPI(vpcaccessprov.New(o), chain, "vpcaccess"),
@@ -241,15 +241,15 @@ func New(opts ...config.Option) *Provider {
 		CloudBilling:         cloudbillingprov.New(),
 		ServiceNetworking:    servicenetworkingprov.New(),
 		CloudAsset:           cloudassetprov.New(),
-		ResourceIAM:          resourceiam.New(),
-		ResourceManager:      resourcemanagerprov.New(),
+		ResourceIAM:          resourceiam.NewAPI(resourceiam.New(), chain, "resourceiam"),
+		ResourceManager:      resourcemanagerprov.NewAPI(resourcemanagerprov.New(), chain, "resourcemanager"),
 		ProjectID:            o.ProjectID,
 		Region:               o.Region,
 		Clock:                o.Clock,
 		EnforceAuth:          o.EnforceAuth,
 	}
 	p.ResourceManager.SetClock(o.Clock)
-	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.IDForNumber)
+	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
 	p.GCE.SetMonitoring(p.CloudMonitoring.Mock)
 	// Instances and internal forwarding rules lease their IPs in the VPC's
 	// subnetworks, the same store internal addresses lease from.
@@ -265,7 +265,7 @@ func New(opts ...config.Option) *Provider {
 	p.Memorystore.SetMonitoring(p.CloudMonitoring.Mock)
 	p.Memorystore.SetStorage(p.GCS.Mock)
 	p.CloudLogging.SetMonitoring(p.CloudMonitoring.Mock)
-	p.CloudLogging.SetProjectNumbers(func(project string) string { return p.ResourceManager.Get(project).Number })
+	p.CloudLogging.SetProjectNumbers(p.ResourceManager.Mock.NumberForID)
 	p.FCM.SetMonitoring(p.CloudMonitoring.Mock)
 	p.ArtifactRegistry.SetMonitoring(p.CloudMonitoring.Mock)
 	p.Eventarc.SetMonitoring(p.CloudMonitoring.Mock)

@@ -4,8 +4,8 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 // ---------- IAM ----------
@@ -58,7 +58,7 @@ func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, resType, 
 	}
 
 	if pol == nil {
-		pol = &iamPolicy{Version: 1, Etag: resourceiam.InitialEtag()}
+		pol = &iamPolicy{Version: 1, Etag: resourceiamdriver.InitialEtag()}
 	}
 
 	writeJSON(w, http.StatusOK, pol)
@@ -102,7 +102,7 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, resType, 
 		return
 	}
 
-	pol.Etag = resourceiam.NextEtag(currentEtag)
+	pol.Etag = resourceiamdriver.NextEtag(currentEtag)
 	*slot = &pol
 
 	h.mu.Unlock()
@@ -178,5 +178,5 @@ func policyEtag(pol *iamPolicy) string {
 		return pol.Etag
 	}
 
-	return resourceiam.InitialEtag()
+	return resourceiamdriver.InitialEtag()
 }

@@ -9,6 +9,7 @@ import (
 	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -105,7 +106,12 @@ func (h *Handler) testSAIamPermissions(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	held := h.heldPermissions(r, resource)
+	held, err := h.heldPermissions(r, resource)
+	if err != nil {
+		writeCErr(w, err)
+
+		return
+	}
 
 	out := struct {
 		Permissions []string `json:"permissions,omitempty"`
@@ -127,10 +133,18 @@ func (h *Handler) testSAIamPermissions(w http.ResponseWriter, r *http.Request, r
 // heldPermissions returns the set of permissions granted on the resource. A nil
 // map means "grant everything requested" (no binding has been set, so the
 // resource owner implicitly holds all permissions).
-func (h *Handler) heldPermissions(r *http.Request, resource string) map[string]bool {
-	pol := h.policies.Get(resource)
-	if len(pol.Bindings) == 0 {
-		return nil
+func (h *Handler) heldPermissions(r *http.Request, resource string) (map[string]bool, error) {
+	var (
+		pol resourceiamdriver.Policy
+		err error
+	)
+
+	if h.policies != nil {
+		pol, err = h.policies.GetIamPolicy(r.Context(), resource)
+	}
+
+	if err != nil || len(pol.Bindings) == 0 {
+		return nil, err
 	}
 
 	held := make(map[string]bool)
@@ -141,7 +155,7 @@ func (h *Handler) heldPermissions(r *http.Request, resource string) map[string]b
 		}
 	}
 
-	return held
+	return held, nil
 }
 
 // rolePermissions returns what a bound role grants. A deleted or DISABLED

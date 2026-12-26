@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	pcadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
 )
@@ -232,7 +233,7 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 
 	// A recreated pool or template starts with an empty policy.
 	if rt.coll != authoritiesColl {
-		h.iam.Delete(iamName(rt))
+		gcpiam.DeletePolicies(r.Context(), h.iam, iamName(rt))
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))

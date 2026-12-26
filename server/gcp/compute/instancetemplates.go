@@ -237,7 +237,7 @@ func (h *Handler) deleteTemplate(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	h.dropPolicy(rp)
+	h.dropPolicy(r.Context(), rp)
 
 	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, templateOpScope(&rp), rp.ScopeName, resourceTemplates, rp.ResourceName, "delete")
 	gcprest.WriteJSON(w, http.StatusOK, op)
