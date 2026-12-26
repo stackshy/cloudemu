@@ -73,3 +73,36 @@ func TestSDKLogMetricsLifecycle(t *testing.T) {
 		t.Fatalf("metric still present after delete: %+v", after.Metrics)
 	}
 }
+
+// TestSDKLogMetricUpdateCreates guards that projects.metrics.update creates a
+// metric that does not exist.
+func TestSDKLogMetricUpdateCreates(t *testing.T) {
+	svc := newLoggingService(t)
+	ctx := context.Background()
+	name := parityParent + "/metrics/upsert"
+
+	created, err := svc.Projects.Metrics.Update(name, &logging.LogMetric{Name: "upsert", Filter: "severity>=ERROR"}).
+		Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Metrics.Update(missing): %v", err)
+	}
+
+	if created.Name != "upsert" || created.CreateTime == "" || created.MetricDescriptor.MetricKind != "DELTA" {
+		t.Errorf("Metrics.Update(missing) = %+v", created)
+	}
+
+	updated, err := svc.Projects.Metrics.Update(name, &logging.LogMetric{Name: "upsert", Filter: "severity>=INFO"}).
+		Context(ctx).Do()
+	if err != nil || updated.CreateTime != created.CreateTime {
+		t.Fatalf("Metrics.Update(existing) = %+v, %v; want createTime %s", updated, err, created.CreateTime)
+	}
+
+	got, err := svc.Projects.Metrics.Get(name).Context(ctx).Do()
+	if err != nil || got.Filter != "severity>=INFO" {
+		t.Fatalf("Metrics.Get = %+v, %v", got, err)
+	}
+
+	_, err = svc.Projects.Metrics.Update(parityParent+"/metrics/nofilter", &logging.LogMetric{Name: "nofilter"}).
+		Context(ctx).Do()
+	assertCode(t, "Metrics.Update(missing, no filter)", err, 400)
+}

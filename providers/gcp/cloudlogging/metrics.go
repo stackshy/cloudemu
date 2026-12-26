@@ -212,40 +212,52 @@ func (m *Mock) ListLogMetrics(_ context.Context, project string) ([]driver.LogBa
 	return sorted(m.metrics, resourceKey(project, ""), deref[driver.LogBasedMetric]), nil
 }
 
-// UpdateLogMetric replaces a metric. Its kind and value type are immutable.
-func (m *Mock) UpdateLogMetric(_ context.Context, project string, metric *driver.LogBasedMetric) (*driver.LogBasedMetric, error) {
+// UpdateLogMetric replaces a metric, or creates it when it does not exist.
+// The kind and value type of an existing metric are immutable.
+func (m *Mock) UpdateLogMetric(ctx context.Context, project string, metric *driver.LogBasedMetric) (*driver.LogBasedMetric, error) {
 	next := *metric
 	if err := normalizeMetric(&next); err != nil {
 		return nil, err
 	}
 
-	var (
-		result driver.LogBasedMetric
-		opErr  error
-	)
+	for {
+		updated, found, err := m.replaceMetric(project, &next)
+		if found {
+			return updated, err
+		}
 
-	found := m.metrics.Update(resourceKey(project, metric.Name), func(old *driver.LogBasedMetric) *driver.LogBasedMetric {
+		// A concurrent call may create the metric first: replace that one.
+		created, err := m.CreateLogMetric(ctx, project, &next)
+		if !errors.IsAlreadyExists(err) {
+			return created, err
+		}
+	}
+}
+
+// replaceMetric overwrites a stored metric with a normalized one. found is
+// false when the metric does not exist.
+func (m *Mock) replaceMetric(project string, metric *driver.LogBasedMetric) (updated *driver.LogBasedMetric, found bool, err error) {
+	next := *metric
+
+	found, err = m.metrics.Mutate(resourceKey(project, metric.Name), func(stored **driver.LogBasedMetric) error {
+		old := *stored
 		if old.ValueType != next.ValueType || old.MetricKind != next.MetricKind {
-			opErr = errors.New(errors.InvalidArgument, "metric_kind and value_type cannot be changed")
-			return old
+			return errors.New(errors.InvalidArgument, "metric_kind and value_type cannot be changed")
 		}
 
 		next.CreatedAt = old.CreatedAt
 		next.UpdatedAt = m.opts.Clock.Now().UTC()
-		result = next
+		*stored = &next
 
-		return &next
+		return nil
 	})
-
-	if !found {
-		return nil, metricNotFound(metric.Name)
+	if !found || err != nil {
+		return nil, found, err
 	}
 
-	if opErr != nil {
-		return nil, opErr
-	}
+	result := next
 
-	return &result, nil
+	return &result, true, nil
 }
 
 // DeleteLogMetric removes a metric.

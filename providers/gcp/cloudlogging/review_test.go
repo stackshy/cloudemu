@@ -106,3 +106,27 @@ func TestRestoreDefaultsOldMetricDescriptor(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, []string{"DELTA", "INT64", "1"}, []string{got.MetricKind, got.ValueType, got.Unit})
 }
+
+func TestConcurrentMetricUpserts(t *testing.T) {
+	m := newTestMock()
+
+	var wg sync.WaitGroup
+
+	for range 16 {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			_, err := m.UpdateLogMetric(context.Background(), testProject,
+				&driver.LogBasedMetric{Name: "up", Filter: "severity>=ERROR"})
+			assert.NoError(t, err)
+		}()
+	}
+
+	wg.Wait()
+
+	metrics, err := m.ListLogMetrics(context.Background(), testProject)
+	require.NoError(t, err)
+	assert.Len(t, metrics, 1)
+}
