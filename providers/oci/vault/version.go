@@ -146,10 +146,30 @@ func (m *Mock) ScheduleSecretVersionDeletion(
 		return nil, err
 	}
 
-	v.TimeOfDeletion = when
-	v.Etag = newEtag()
+	return m.setSecretVersionDeletionLocked(secretID, number, when)
+}
 
-	info := toVersionInfo(s.ID, v)
+// setSecretVersionDeletionLocked stores when a secret version is deleted, ""
+// for never, and returns it with its new etag. Callers hold mu and have found
+// the version.
+func (m *Mock) setSecretVersionDeletionLocked(secretID string, number int64, when string) (*SecretVersionInfo, error) {
+	var info SecretVersionInfo
+
+	_, err := m.secrets.Mutate(secretID, func(p **secretData) error {
+		v, err := versionByNumber(*p, number)
+		if err != nil {
+			return err
+		}
+
+		v.TimeOfDeletion = when
+		v.Etag = newEtag()
+		info = toVersionInfo(secretID, v)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	return &info, nil
 }
@@ -174,12 +194,7 @@ func (m *Mock) CancelSecretVersionDeletion(secretID string, number int64, ifMatc
 			"version %d of secret %s is not scheduled for deletion", number, secretID)
 	}
 
-	v.TimeOfDeletion = ""
-	v.Etag = newEtag()
-
-	info := toVersionInfo(s.ID, v)
-
-	return &info, nil
+	return m.setSecretVersionDeletionLocked(secretID, number, "")
 }
 
 // GetSecretBundle returns the content of the version sel picks.
@@ -311,7 +326,8 @@ func versionByStage(s *secretData, stage string) (*versionData, error) {
 	return nil, cerrors.Newf(cerrors.NotFound, "secret %s has no version in stage %s", s.ID, stage)
 }
 
-// addVersionLocked appends a version and restages the ones already there.
+// addVersionLocked appends a version to s and restages the ones already there.
+// s is a secret not stored yet or the clone a store edit hands out.
 func (m *Mock) addVersionLocked(s *secretData, content []byte, name, stage string) *versionData {
 	v := &versionData{
 		Number:      s.NextVersion,
