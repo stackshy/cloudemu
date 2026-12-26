@@ -1,6 +1,7 @@
 # https://docs.aws.amazon.com/AmazonCloudWatch/latest/APIReference/CommonErrors.html
 status: 400
 Content-Type: application/cbor
+X-Amzn-Query-Error: ThrottlingException;Sender
 
 {
   "__type": "ThrottlingException",
