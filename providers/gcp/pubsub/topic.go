@@ -273,10 +273,10 @@ func (m *Mock) TopicLog(project, topic string) driver.PubSubTopicLog {
 //
 //cloudemu:nointercept retention drops delivered messages with it; no Pub/Sub operation
 func (m *Mock) TrimTopicLog(project, topic string, before int) {
-	key := m.logKey(project, topic)
+	m.subs.mu.Lock()
+	defer m.subs.mu.Unlock()
 
-	m.logs.trim(key, before)
-	m.subs.forgetBelow(key, before)
+	m.trimLog(m.logKey(project, topic), before)
 }
 
 func (l *topicLogs) trim(key string, before int) {

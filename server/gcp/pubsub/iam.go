@@ -5,7 +5,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
-	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 // ---------- IAM ----------
@@ -40,34 +39,13 @@ func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, resType, 
 	case resTopics:
 		pol, err := h.ps.GetTopicIAMPolicy(r.Context(), name)
 		writePolicy(w, pol, err)
-
-		return
 	case resSubscriptions:
 		pol, err := h.ps.GetSubscriptionIAMPolicy(r.Context(), name)
 		writePolicy(w, pol, err)
-
-		return
+	default:
+		pol, err := h.ps.GetSnapshotIAMPolicy(r.Context(), name)
+		writePolicy(w, pol, err)
 	}
-
-	h.mu.RLock()
-	snap, ok := h.snapshots[h.key(r, name)]
-
-	var pol *iamPolicy
-	if ok {
-		pol = snap.iam
-	}
-	h.mu.RUnlock()
-
-	if !ok {
-		writeError(w, http.StatusNotFound, reasonNotFound, "snapshot "+name+" not found")
-		return
-	}
-
-	if pol == nil {
-		pol = &iamPolicy{Version: 1, Etag: resourceiamdriver.InitialEtag()}
-	}
-
-	writeJSON(w, http.StatusOK, pol)
 }
 
 func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, resType, name string) {
@@ -80,48 +58,13 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, resType, 
 	case resTopics:
 		pol, err := h.ps.SetTopicIAMPolicy(r.Context(), name, req.Policy.toDriver())
 		writePolicy(w, pol, err)
-
-		return
 	case resSubscriptions:
 		pol, err := h.ps.SetSubscriptionIAMPolicy(r.Context(), name, req.Policy.toDriver())
 		writePolicy(w, pol, err)
-
-		return
+	default:
+		pol, err := h.ps.SetSnapshotIAMPolicy(r.Context(), name, req.Policy.toDriver())
+		writePolicy(w, pol, err)
 	}
-
-	pol := req.Policy
-	if pol.Version == 0 {
-		pol.Version = 1
-	}
-
-	// The etag check and the write are one step, so of two writers that read
-	// the same policy one fails.
-	h.mu.Lock()
-
-	snap, ok := h.snapshots[h.key(r, name)]
-	if !ok {
-		h.mu.Unlock()
-		writeError(w, http.StatusNotFound, reasonNotFound, "snapshot "+name+" not found")
-
-		return
-	}
-
-	currentEtag := policyEtag(snap.iam)
-	if req.Policy.Etag != "" && req.Policy.Etag != currentEtag {
-		h.mu.Unlock()
-		writeError(w, http.StatusConflict, reasonAborted,
-			"there were concurrent policy changes; please retry the whole "+
-				"read-modify-write with the new etag")
-
-		return
-	}
-
-	pol.Etag = resourceiamdriver.NextEtag(currentEtag)
-	snap.iam = &pol
-
-	h.mu.Unlock()
-
-	writeJSON(w, http.StatusOK, pol)
 }
 
 func (p *iamPolicy) toDriver() *mqdriver.PubSubIAMPolicy {
@@ -161,13 +104,4 @@ func testIamPermissions(w http.ResponseWriter, r *http.Request) {
 	// The emulator grants every requested permission (no policy enforcement on
 	// the wire), so echo the request back as the held subset.
 	writeJSON(w, http.StatusOK, testIamPermissionsResponse(req))
-}
-
-// policyEtag returns pol's etag, or the initial etag when no policy was set.
-func policyEtag(pol *iamPolicy) string {
-	if pol != nil && pol.Etag != "" {
-		return pol.Etag
-	}
-
-	return resourceiamdriver.InitialEtag()
 }

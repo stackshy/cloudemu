@@ -5,6 +5,7 @@ package pubsub
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
@@ -92,6 +93,23 @@ func (a *API) CreateSchema(ctx context.Context, name string, def driver.PubSubSc
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "CreateSchema", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "def": def} },
 		func(ctx context.Context) (*driver.PubSubSchema, error) { return a.Mock.CreateSchema(ctx, name, def) })
+}
+
+func (a *API) CreateSnapshot(ctx context.Context, name string, subscription string, labels map[string]string) (*driver.PubSubSnapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateSnapshot(ctx, name, subscription, labels)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "CreateSnapshot", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"name": name, "subscription": subscription, "labels": labels}
+		},
+		func(ctx context.Context) (*driver.PubSubSnapshot, error) {
+			return a.Mock.CreateSnapshot(ctx, name, subscription, labels)
+		})
 }
 
 func (a *API) CreateSubscription(ctx context.Context, name string, settings *driver.PubSubSubscriptionSettings) (*driver.PubSubSubscription, error) {
@@ -191,6 +209,19 @@ func (a *API) DeleteSchemaRevision(ctx context.Context, name string, revisionID 
 		})
 }
 
+func (a *API) DeleteSnapshot(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteSnapshot(ctx, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteSnapshot", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteSnapshot(ctx, name) })
+}
+
 func (a *API) DeleteSubscription(ctx context.Context, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -269,6 +300,34 @@ func (a *API) GetSchema(ctx context.Context, name string) (*driver.PubSubSchema,
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetSchema", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) (*driver.PubSubSchema, error) { return a.Mock.GetSchema(ctx, name) })
+}
+
+func (a *API) GetSnapshot(ctx context.Context, name string) (*driver.PubSubSnapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetSnapshot(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetSnapshot", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.PubSubSnapshot, error) { return a.Mock.GetSnapshot(ctx, name) })
+}
+
+func (a *API) GetSnapshotIAMPolicy(ctx context.Context, name string) (*driver.PubSubIAMPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetSnapshotIAMPolicy(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetSnapshotIAMPolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.PubSubIAMPolicy, error) {
+			return a.Mock.GetSnapshotIAMPolicy(ctx, name)
+		})
 }
 
 func (a *API) GetSubscription(ctx context.Context, name string) (*driver.PubSubSubscription, error) {
@@ -366,6 +425,19 @@ func (a *API) ListSchemas(ctx context.Context) ([]driver.PubSubSchema, error) {
 		func(ctx context.Context) ([]driver.PubSubSchema, error) { return a.Mock.ListSchemas(ctx) })
 }
 
+func (a *API) ListSnapshots(ctx context.Context) ([]driver.PubSubSnapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListSnapshots(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListSnapshots", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.PubSubSnapshot, error) { return a.Mock.ListSnapshots(ctx) })
+}
+
 func (a *API) ListSubscriptions(ctx context.Context) ([]driver.PubSubSubscription, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -377,6 +449,21 @@ func (a *API) ListSubscriptions(ctx context.Context) ([]driver.PubSubSubscriptio
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListSubscriptions", CanFail: true},
 		nil,
 		func(ctx context.Context) ([]driver.PubSubSubscription, error) { return a.Mock.ListSubscriptions(ctx) })
+}
+
+func (a *API) ListTopicSnapshots(ctx context.Context, topic string) ([]driver.PubSubSnapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListTopicSnapshots(ctx, topic)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListTopicSnapshots", CanFail: true},
+		func() map[string]any { return map[string]any{"topic": topic} },
+		func(ctx context.Context) ([]driver.PubSubSnapshot, error) {
+			return a.Mock.ListTopicSnapshots(ctx, topic)
+		})
 }
 
 func (a *API) ListTopicSubscriptions(ctx context.Context, topic string) ([]driver.PubSubSubscription, error) {
@@ -521,6 +608,32 @@ func (a *API) RollbackSchema(ctx context.Context, name string, revisionID string
 		})
 }
 
+func (a *API) SeekToSnapshot(ctx context.Context, subscription string, snapshot string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SeekToSnapshot(ctx, subscription, snapshot)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "SeekToSnapshot", CanFail: true},
+		func() map[string]any { return map[string]any{"subscription": subscription, "snapshot": snapshot} },
+		func(ctx context.Context) error { return a.Mock.SeekToSnapshot(ctx, subscription, snapshot) })
+}
+
+func (a *API) SeekToTime(ctx context.Context, subscription string, t time.Time) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SeekToTime(ctx, subscription, t)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "SeekToTime", CanFail: true},
+		func() map[string]any { return map[string]any{"subscription": subscription, "t": t} },
+		func(ctx context.Context) error { return a.Mock.SeekToTime(ctx, subscription, t) })
+}
+
 func (a *API) SendMessage(ctx context.Context, input driver.SendMessageInput) (*driver.SendMessageOutput, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -560,6 +673,21 @@ func (a *API) SetQueueAttributes(ctx context.Context, queue string, attrs map[st
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "SetQueueAttributes", CanFail: true},
 		func() map[string]any { return map[string]any{"queue": queue, "attrs": attrs} },
 		func(ctx context.Context) error { return a.Mock.SetQueueAttributes(ctx, queue, attrs) })
+}
+
+func (a *API) SetSnapshotIAMPolicy(ctx context.Context, name string, policy *driver.PubSubIAMPolicy) (*driver.PubSubIAMPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SetSnapshotIAMPolicy(ctx, name, policy)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "SetSnapshotIAMPolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "policy": policy} },
+		func(ctx context.Context) (*driver.PubSubIAMPolicy, error) {
+			return a.Mock.SetSnapshotIAMPolicy(ctx, name, policy)
+		})
 }
 
 func (a *API) SetSubscriptionIAMPolicy(ctx context.Context, name string, policy *driver.PubSubIAMPolicy) (*driver.PubSubIAMPolicy, error) {

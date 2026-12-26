@@ -14,6 +14,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	pubsubsrv "github.com/stackshy/cloudemu/v2/server/gcp/pubsub"
 )
 
@@ -61,6 +63,7 @@ func (f *fakeTrigger) routedFlags() []bool {
 // triggerEnv is a Pub/Sub handler with one Eventarc-managed topic and
 // subscription delivering to a fakeTrigger.
 type triggerEnv struct {
+	ps    snapshot.Snapshottable
 	h     *pubsubsrv.Handler
 	srv   *httptest.Server
 	fake  *fakeTrigger
@@ -72,7 +75,8 @@ func newTriggerEnv(t *testing.T, fake *fakeTrigger) *triggerEnv {
 	t.Helper()
 
 	ctx := context.Background()
-	h := pubsubsrv.New(cloudemu.NewGCP().PubSub, project)
+	ps := cloudemu.NewGCP().PubSub
+	h := pubsubsrv.New(ps, project)
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	t.Cleanup(func() { _ = h.Close() })
@@ -80,7 +84,7 @@ func newTriggerEnv(t *testing.T, fake *fakeTrigger) *triggerEnv {
 	h.SetTriggerDeliverer(fake)
 
 	e := &triggerEnv{
-		h: h, srv: srv, fake: fake,
+		ps: ps, h: h, srv: srv, fake: fake,
 		topic: "projects/" + project + "/topics/trig", sub: "projects/" + project + "/subscriptions/trig-sub",
 	}
 
@@ -158,7 +162,7 @@ func TestTriggerDeliveryDroppedOnRestore(t *testing.T) {
 	fake := &fakeTrigger{accept: func(int) bool { return true }}
 	e := newTriggerEnv(t, fake)
 
-	empty, err := e.h.ExportWire()
+	saved, err := snapshottest.Take(context.Background(), e.ps, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +177,7 @@ func TestTriggerDeliveryDroppedOnRestore(t *testing.T) {
 
 	waitAttempts(t, fake, 4)
 
-	if err := e.h.ImportWire(empty); err != nil {
+	if err := e.ps.Restore(context.Background(), saved); err != nil {
 		t.Fatal(err)
 	}
 

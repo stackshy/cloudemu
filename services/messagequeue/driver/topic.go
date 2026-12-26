@@ -111,7 +111,7 @@ type PubSubTopicLog struct {
 type PubSubIAMBinding struct {
 	Role      string
 	Members   []string
-	Condition json.RawMessage
+	Condition json.RawMessage `json:",omitempty"`
 }
 
 // PubSubIAMPolicy is the IAM policy of a Pub/Sub resource.

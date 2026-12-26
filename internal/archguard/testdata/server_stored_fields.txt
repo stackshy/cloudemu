@@ -37,9 +37,6 @@ server/gcp/firestore.operationRec	debt	C1	WS2-47	2
 server/gcp/firestore.txnRead	debt	G1	WS2-63	2
 server/gcp/firestore.txnState	debt	G1	WS2-63	3
 server/gcp/lro.entry	debt	C1	WS2-09	3
-server/gcp/pubsub.iamBinding	debt	A1	WS2-50	3
-server/gcp/pubsub.iamPolicy	debt	A1	WS2-50	3
-server/gcp/pubsub.snapState	debt	A1	WS2-50	6
 server/gcp/pubsub.triggerJob	debt	I1	WS2-52	2
 server/oci/workrequest.Resource	debt	C1	WS2-14	4
 server/oci/workrequest.WorkRequest	debt	C1	WS2-14	9

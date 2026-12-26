@@ -179,3 +179,59 @@ func TestPubSubAckAfterRestore(t *testing.T) {
 	ack(t, svc, subRes, again)
 	wantData(t, svc, subRes, "")
 }
+
+// TestPubSubSeekAfterRestore seeks with the SDK, on a provider restored from a
+// saved state, to a snapshot taken before.
+func TestPubSubSeekAfterRestore(t *testing.T) {
+	const (
+		topicRes = "projects/demo/topics/orders"
+		subRes   = "projects/demo/subscriptions/worker"
+		snapRes  = "projects/demo/snapshots/before"
+	)
+
+	ctx := context.Background()
+	src := cloudemu.NewGCP()
+	svc := sdkServiceFor(t, src)
+
+	mustTopic(t, svc, topicRes)
+	mustSub(t, svc, subRes, &pubsubv1.Subscription{Topic: topicRes})
+	publish(t, svc, topicRes, text("replayed"))
+
+	made, err := svc.Projects.Snapshots.Create(snapRes, &pubsubv1.CreateSnapshotRequest{
+		Subscription: subRes, Labels: map[string]string{"env": "prod"},
+	}).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("create snapshot: %v", err)
+	}
+
+	ack(t, svc, subRes, wantData(t, svc, subRes, "replayed"))
+
+	seg, err := snapshottest.Take(ctx, src.PubSub, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	dst := cloudemu.NewGCP()
+	if err = dst.PubSub.Restore(ctx, seg); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	if list, err := dst.PubSub.ListSnapshots(scope.WithProject(ctx, "demo")); err != nil || len(list) != 1 {
+		t.Errorf("library view = %+v, %v; want the snapshot", list, err)
+	}
+
+	svc = sdkServiceFor(t, dst)
+
+	got, err := svc.Projects.Snapshots.Get(snapRes).Context(ctx).Do()
+	if err != nil || got.Topic != topicRes || got.ExpireTime != made.ExpireTime || got.Labels["env"] != "prod" {
+		t.Errorf("snapshot after restore = %+v, %v; want %+v", got, err, made)
+	}
+
+	wantData(t, svc, subRes, "")
+
+	if _, err = svc.Projects.Subscriptions.Seek(subRes, &pubsubv1.SeekRequest{Snapshot: snapRes}).Context(ctx).Do(); err != nil {
+		t.Fatalf("seek: %v", err)
+	}
+
+	wantData(t, svc, subRes, "replayed")
+}
