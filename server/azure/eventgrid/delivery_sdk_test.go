@@ -11,7 +11,10 @@ import (
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/messaging/eventgrid/azeventgrid"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventgrid/armeventgrid/v2"
+
+	"github.com/stackshy/cloudemu/v2/internal/outbound/outboundtest"
 )
 
 // liveWebhookReceiver is a real HTTP server standing in for a subscriber's
@@ -43,6 +46,15 @@ func newLiveWebhookReceiver(t *testing.T) *liveWebhookReceiver {
 	t.Cleanup(wh.Close)
 
 	return wh
+}
+
+// wait returns the events delivered so far once there are n, or after 5 s.
+func (wh *liveWebhookReceiver) wait(n int) []map[string]any {
+	for deadline := time.Now().Add(5 * time.Second); len(wh.all()) < n && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	return wh.all()
 }
 
 func (wh *liveWebhookReceiver) all() []map[string]any {
@@ -114,7 +126,7 @@ func TestSDKPublishDeliversToWebHookSubscriber(t *testing.T) {
 		t.Fatalf("publish status = %d, want 200", resp.StatusCode)
 	}
 
-	got := receiver.all()
+	got := receiver.wait(1)
 	if len(got) != 1 {
 		t.Fatalf("webhook received %d events, want 1: %+v", len(got), got)
 	}
@@ -190,4 +202,46 @@ func TestSDKPublishFilteredSubjectNotDelivered(t *testing.T) {
 	if got := receiver.all(); len(got) != 0 {
 		t.Fatalf("webhook received %d events, want 0 (subject doesn't match filter): %+v", len(got), got)
 	}
+}
+
+// TestSDKDeliveryDoesNotBlockPublish: PublishEvents of the azeventgrid client
+// returns while the subscriber's webhook hangs.
+func TestSDKDeliveryDoesNotBlockPublish(t *testing.T) {
+	cf, ts := newEGFactory(t)
+	ctx := context.Background()
+	hook := outboundtest.Hang(t)
+
+	mkTopicLoc(t, cf.NewTopicsClient(), "orders", "eastus")
+
+	poller, err := cf.NewTopicEventSubscriptionsClient().BeginCreateOrUpdate(ctx, testRG, "orders", "sub1", armeventgrid.EventSubscription{
+		Properties: &armeventgrid.EventSubscriptionProperties{
+			Destination: &armeventgrid.WebHookEventSubscriptionDestination{
+				EndpointType: to.Ptr(armeventgrid.EndpointTypeWebHook),
+				Properties:   &armeventgrid.WebHookEventSubscriptionDestinationProperties{EndpointURL: to.Ptr(hook.URL)},
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("subscription BeginCreateOrUpdate: %v", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("subscription PollUntilDone: %v", err)
+	}
+
+	pub := publisherFor(t, ts, "orders", topicKey1(ctx, t, cf, "orders"))
+	start := time.Now()
+
+	if _, err := pub.PublishEvents(ctx, []azeventgrid.Event{{
+		ID: to.Ptr("e1"), Subject: to.Ptr("orders/1"), EventType: to.Ptr("Order.Created"),
+		EventTime: to.Ptr(start), Data: map[string]int{"total": 42}, DataVersion: to.Ptr("1.0"),
+	}}, nil); err != nil {
+		t.Fatalf("PublishEvents: %v", err)
+	}
+
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("PublishEvents took %v while the webhook hangs, want at most 1s", took)
+	}
+
+	hook.WaitArrived(t, 1)
 }
