@@ -125,6 +125,11 @@ type Mock struct {
 	// logged.
 	rootPasswords map[string]string
 
+	// engineDBNames is the name of an instance's real database in the engine
+	// where it is not its DBName (guarded by mu): an instance made from another
+	// one reports that one's DBName and has a database of its own.
+	engineDBNames map[string]string
+
 	// instSettle / snapSettle overlay a "creating"/"rebooting" window over an
 	// instance's or snapshot's stored (available) State on the Describe surface,
 	// keyed by id. They live beside the stores rather than on the shared
@@ -172,6 +177,7 @@ func New(opts *config.Options) *Mock {
 		clusterCreds:       map[string]clusterCred{},
 		groupTags:          map[string]map[string]string{},
 		rootPasswords:      map[string]string{},
+		engineDBNames:      map[string]string{},
 		pendingModSchedule: map[string]*pendingModEntry{},
 		pendingMaint:       map[string]*pendingMaintenanceEntry{},
 		instSettle:         settle.NewSet(),
@@ -1156,6 +1162,11 @@ func (m *Mock) renameInstance(oldID, newID string, inst rdsdriver.Instance) (*rd
 		m.rootPasswords[newID] = pw
 	}
 
+	if name, ok := m.engineDBNames[oldID]; ok {
+		delete(m.engineDBNames, oldID)
+		m.engineDBNames[newID] = name
+	}
+
 	if inst.ClusterID != "" {
 		if cluster, ok := m.clusters.Get(inst.ClusterID); ok {
 			cluster.Members = renameString(cluster.Members, oldID, newID)
@@ -1215,6 +1226,10 @@ func (m *Mock) rotateEnginePassword(ctx context.Context, id string, input *rdsdr
 	if err != nil || inst.ClusterID != "" {
 		return err
 	}
+
+	m.mu.RLock()
+	inst.DBName = cmp.Or(m.engineDBNames[id], inst.DBName)
+	m.mu.RUnlock()
 
 	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, inst, input.MasterUserPassword); err != nil {
 		return err
@@ -1294,6 +1309,7 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 
 	m.instances.Delete(id)
 	delete(m.rootPasswords, id)
+	delete(m.engineDBNames, id)
 	m.clearPendingResourceLocked(inst.ARN)
 	m.instSettle.Clear(id)
 	m.recordEvent(ctx, evInstanceDeleted, id, inst.ARN)
@@ -1917,6 +1933,7 @@ func (m *Mock) createRestored(ctx context.Context, inst *rdsdriver.Instance, cfg
 	m.mu.Lock()
 	m.instances.Set(inst.ID, *inst)
 	m.rootPasswords[inst.ID] = cfg.MasterUserPassword
+	m.engineDBNames[inst.ID] = inst.ID
 	m.mu.Unlock()
 
 	return nil

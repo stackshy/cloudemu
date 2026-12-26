@@ -8,7 +8,9 @@ import (
 	"slices"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -429,4 +431,62 @@ func restoreFunc(seg snapshot.Segment, name string, fs *funcSnapshot) (funcData,
 	}
 
 	return fd, nil
+}
+
+// ReconcileEngines deploys the stored code of every function that ran in the
+// function engine, under the function name.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.FunctionEngine == nil {
+		return nil
+	}
+
+	return reconcile.Each("function", m.funcs.Keys(), func(name string) error { return m.redeploy(ctx, name) })
+}
+
+func (m *Mock) redeploy(ctx context.Context, name string) error {
+	m.mu.Lock()
+
+	fd, ok := m.funcs.Get(name)
+	if !ok || !fd.engineBacked || m.engineBusy(name) {
+		m.mu.Unlock()
+		return nil
+	}
+
+	token := m.reserve(name)
+	m.mu.Unlock()
+
+	defer m.release(name, token)
+
+	if fd.pkg.code.Len() == 0 {
+		return cerrors.New(cerrors.FailedPrecondition, "the snapshot has no code to deploy")
+	}
+
+	if _, err := m.deployPackage(ctx, &driver.FunctionConfig{
+		Name: name, Runtime: fd.info.Runtime, Handler: fd.info.Handler,
+		Environment: fd.info.Environment, Timeout: fd.info.Timeout,
+	}, fd.pkg); err != nil {
+		return err
+	}
+
+	m.drainDeployments(ctx, m.commitRedeploy(name))
+
+	return nil
+}
+
+// commitRedeploy records that the function runs under its own name, or returns
+// the deployment to remove when a delete ran meanwhile and left it to this call.
+func (m *Mock) commitRedeploy(name string) (stale []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	fd, ok := m.funcs.Get(name)
+	if !ok {
+		return m.beginDrain(name, []string{name})
+	}
+
+	// The engine holds only this deployment, not the ones of earlier updates.
+	fd.engineName, fd.retired = "", nil
+	m.funcs.Set(name, fd)
+
+	return nil
 }

@@ -150,6 +150,7 @@ providers/azure/blobstorage.containerMeta.multiparts	debt	A6	WS2-42
 providers/azure/blobstorage.containerMeta.staging	debt	A6	WS2-42
 providers/azure/chaosstudio.Mock.tenantID	static	-	set from options at construction
 providers/azure/communication.Mock.tenantID	static	-	set from options at construction
+providers/azure/containerinstances.groupData.handle	transient	-	container handle of this process; ReconcileEngines gets a new one
 providers/azure/devcenter.Mock.tenantID	static	-	set from options at construction
 providers/azure/digitaltwins.Mock.tenantID	static	-	set from options at construction
 providers/azure/eventgrid.Mock.deliveries	transient	-	deliveries in flight in this process
