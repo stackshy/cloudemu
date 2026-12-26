@@ -9,16 +9,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
 )
 
 const (
 	defaultMaxResults = 20
 	spMetricCovered   = "SpendCoveredBySavingsPlans"
-	retentionMonths   = 13
 	dayDuration       = 24 * time.Hour
 	percentScale      = 100.0
 	halfUpfront       = 0.5
@@ -105,65 +104,36 @@ func invalid(format string, args ...any) error {
 // Option configures a Handler.
 type Option func(*Handler)
 
-// WithSavingsPlans gives the Savings Plans coverage/utilization operations their
-// source of purchased plans. accountID is the account the plans belong to (the
-// LINKED_ACCOUNT dimension); clock (nil = real clock) bounds reporting windows to
-// the past.
-func WithSavingsPlans(src cost.RangeCommitments, accountID string, clock config.Clock) Option {
+// WithSavingsPlans adds the Savings Plans coverage and utilization operations,
+// which report on the plans in sp. accountID is the account the plans belong
+// to (the LINKED_ACCOUNT dimension).
+func WithSavingsPlans(sp driver.SavingsPlans, accountID string) Option {
 	return func(h *Handler) {
-		h.sp = &spSource{src: src, accountID: accountID, clock: clock}
+		h.sp = sp
+		h.accountID = accountID
 	}
 }
 
-type spSource struct {
-	src       cost.RangeCommitments
-	accountID string
-	clock     config.Clock
-}
-
-func (h *Handler) now() time.Time {
-	if h.sp != nil && h.sp.clock != nil {
-		return h.sp.clock.Now().UTC()
-	}
-
-	return time.Now().UTC()
-}
-
-func (h *Handler) accountID() string {
-	if h.sp == nil {
-		return ""
-	}
-
-	return h.sp.accountID
-}
-
-// window validates a Savings Plans TimePeriod: required, End after Start, End not
-// in the future, Start within the 13-month retention.
-func (h *Handler) window(tp *dateInterval) (start, end time.Time, err error) {
+// reportPlans reads the plans in force during a TimePeriod. The provider
+// checks the period.
+func (h *Handler) reportPlans(ctx context.Context, q *spQuery, tp *dateInterval) error {
 	if tp == nil {
-		return start, end, invalid("TimePeriod is required")
+		return invalid("TimePeriod is required")
 	}
 
-	if start, err = parseDate(tp.Start); err != nil {
-		return start, end, err
+	var err error
+
+	if q.start, err = parseDate(tp.Start); err != nil {
+		return err
 	}
 
-	if end, err = parseDate(tp.End); err != nil {
-		return start, end, err
+	if q.end, err = parseDate(tp.End); err != nil {
+		return err
 	}
 
-	now := h.now()
+	q.plans, err = h.sp.ListReportCommitments(ctx, q.start, q.end)
 
-	switch {
-	case !end.After(start):
-		return start, end, invalid("TimePeriod End must be after Start")
-	case end.After(now):
-		return start, end, invalid("TimePeriod End must be before the current date")
-	case start.Before(now.AddDate(0, -retentionMonths, 0).Truncate(dayDuration)):
-		return start, end, invalid("TimePeriod Start must be within %d months of the current date", retentionMonths)
-	}
-
-	return start, end, nil
+	return err
 }
 
 // spGranularity validates a DAILY/MONTHLY granularity; empty means the whole
@@ -179,38 +149,42 @@ func spGranularity(g string) (string, error) {
 	}
 }
 
-// spQuery is the validated common part of a Savings Plans request.
+// spQuery is the validated common part of a Savings Plans request and the
+// plans in force during its window.
 type spQuery struct {
 	start, end time.Time
 	gran       string
 	filter     filterSet
+	plans      []cost.Commitment
 }
 
-// prepare validates the window, granularity, Filter and SortBy shared by every
-// Savings Plans operation against that operation's allow-lists.
+// prepare reads the plans of the window and validates the granularity, Filter
+// and SortBy shared by every Savings Plans operation against that operation's
+// allow-lists.
 func (h *Handler) prepare(
-	tp *dateInterval, gran string, f *expression, filterDims map[string]bool, sortBy *sortDefinition, sortKeys map[string]bool,
+	ctx context.Context, tp *dateInterval, gran string, f *expression, filterDims map[string]bool,
+	sortBy *sortDefinition, sortKeys map[string]bool,
 ) (*spQuery, error) {
-	start, end, err := h.window(tp)
-	if err != nil {
+	q := &spQuery{filter: filterSet{}}
+
+	if err := h.reportPlans(ctx, q, tp); err != nil {
 		return nil, err
 	}
 
-	g, err := spGranularity(gran)
-	if err != nil {
+	var err error
+	if q.gran, err = spGranularity(gran); err != nil {
 		return nil, err
 	}
 
-	if verr := validateSort(sortBy, sortKeys); verr != nil {
-		return nil, verr
+	if err = validateSort(sortBy, sortKeys); err != nil {
+		return nil, err
 	}
 
-	filter := filterSet{}
-	if ferr := parseFilter(f, filterDims, filter); ferr != nil {
-		return nil, ferr
+	if err = parseFilter(f, filterDims, q.filter); err != nil {
+		return nil, err
 	}
 
-	return &spQuery{start: start, end: end, gran: g, filter: filter}, nil
+	return q, nil
 }
 
 // spBuckets splits the window into report buckets (one whole-period bucket when
@@ -409,21 +383,14 @@ func instanceFamily(sku string) string {
 	return fam
 }
 
-// load builds the report: plans overlapping the window that keep(c) accepts,
-// drawn down against the eligible inventory one day at a time.
-func (h *Handler) load(ctx context.Context, start, end time.Time, keep func(*cost.Commitment) bool) (*spReport, error) {
-	rep := &spReport{start: start, end: end, family: map[string]string{}}
+// load builds the report: the plans of q that keep(c) accepts, drawn down
+// against the eligible inventory one day at a time.
+func (h *Handler) load(ctx context.Context, q *spQuery, keep func(*cost.Commitment) bool) (*spReport, error) {
+	rep := &spReport{start: q.start, end: q.end, family: map[string]string{}}
 
-	if h.sp != nil {
-		all, err := h.sp.src.ListOverlapping(ctx, start, end)
-		if err != nil {
-			return nil, err
-		}
-
-		for i := range all {
-			if all[i].Kind == cost.KindSavingsPlan && keep(&all[i]) {
-				rep.comms = append(rep.comms, all[i])
-			}
+	for i := range q.plans {
+		if keep(&q.plans[i]) {
+			rep.comms = append(rep.comms, q.plans[i])
 		}
 	}
 
@@ -441,7 +408,7 @@ func (h *Handler) load(ctx context.Context, start, end time.Time, keep func(*cos
 		}
 	}
 
-	rep.lines, err = cost.LineItems(ctx, inv, rep.comms, start, end, dayDuration)
+	rep.lines, err = cost.LineItems(ctx, inv, rep.comms, q.start, q.end, dayDuration)
 	if err != nil {
 		return nil, err
 	}
@@ -549,7 +516,7 @@ func (h *Handler) getSavingsPlansCoverage(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) doCoverage(ctx context.Context, in *spCoverageInput) (any, error) {
-	q, err := h.prepare(in.TimePeriod, in.Granularity, in.Filter, coverageFilterDims, in.SortBy, coverageSortKeys)
+	q, err := h.prepare(ctx, in.TimePeriod, in.Granularity, in.Filter, coverageFilterDims, in.SortBy, coverageSortKeys)
 	if err != nil {
 		return nil, err
 	}
@@ -566,7 +533,7 @@ func (h *Handler) doCoverage(ctx context.Context, in *spCoverageInput) (any, err
 
 	filter := q.filter
 
-	rep, err := h.load(ctx, q.start, q.end, func(*cost.Commitment) bool { return true })
+	rep, err := h.load(ctx, q, func(*cost.Commitment) bool { return true })
 	if err != nil {
 		return nil, err
 	}
@@ -661,7 +628,7 @@ func (h *Handler) coverageBucket(rep *spReport, iv dateInterval, lines []cost.Li
 		parts := make([]string, 0, len(groupKeys))
 
 		for _, k := range groupKeys {
-			v := rep.lineValue(l, k, h.accountID())
+			v := rep.lineValue(l, k, h.accountID)
 			attrs[k] = v
 
 			parts = append(parts, v)
@@ -704,7 +671,7 @@ func (h *Handler) coverageBucket(rep *spReport, iv dateInterval, lines []cost.Li
 
 func (h *Handler) lineMatches(rep *spReport, l *cost.LineItem, f filterSet) bool {
 	for _, k := range []string{dimRegion, dimService, dimInstanceFamily, dimLinkedAccount} {
-		if len(f[k]) > 0 && !f.matches(k, rep.lineValue(l, k, h.accountID())) {
+		if len(f[k]) > 0 && !f.matches(k, rep.lineValue(l, k, h.accountID)) {
 			return false
 		}
 	}
@@ -742,7 +709,7 @@ func coverageStr(e *covEntry, key string) string {
 func (h *Handler) planKeep(f filterSet) func(*cost.Commitment) bool {
 	return func(c *cost.Commitment) bool {
 		vals := map[string]string{
-			dimLinkedAccount:   h.accountID(),
+			dimLinkedAccount:   h.accountID,
 			dimPlanARN:         c.Attributes[cost.AttrARN],
 			dimPlanType:        c.Attributes[cost.AttrPlanType],
 			dimRegion:          c.Scope,
@@ -836,7 +803,7 @@ type utilBucket struct {
 }
 
 func (h *Handler) doUtilization(ctx context.Context, in *spUtilizationInput) (any, error) {
-	q, err := h.prepare(in.TimePeriod, in.Granularity, in.Filter, utilizationFilterDims, in.SortBy, utilizationSortKeys)
+	q, err := h.prepare(ctx, in.TimePeriod, in.Granularity, in.Filter, utilizationFilterDims, in.SortBy, utilizationSortKeys)
 	if err != nil {
 		return nil, err
 	}
@@ -846,7 +813,7 @@ func (h *Handler) doUtilization(ctx context.Context, in *spUtilizationInput) (an
 		return nil, err
 	}
 
-	rep, err := h.load(ctx, q.start, q.end, h.planKeep(q.filter))
+	rep, err := h.load(ctx, q, h.planKeep(q.filter))
 	if err != nil {
 		return nil, err
 	}
@@ -915,7 +882,7 @@ type planStats struct {
 }
 
 func (h *Handler) doUtilizationDetails(ctx context.Context, in *spDetailsInput) (any, error) {
-	q, err := h.prepare(in.TimePeriod, "", in.Filter, detailsFilterDims, in.SortBy, detailsSortKeys)
+	q, err := h.prepare(ctx, in.TimePeriod, "", in.Filter, detailsFilterDims, in.SortBy, detailsSortKeys)
 	if err != nil {
 		return nil, err
 	}
@@ -926,7 +893,7 @@ func (h *Handler) doUtilizationDetails(ctx context.Context, in *spDetailsInput) 
 		}
 	}
 
-	rep, err := h.load(ctx, q.start, q.end, h.planKeep(q.filter))
+	rep, err := h.load(ctx, q, h.planKeep(q.filter))
 	if err != nil {
 		return nil, err
 	}
@@ -996,7 +963,7 @@ func (h *Handler) detail(p *planStats, dataTypes []string) spDetail {
 			"PaymentOption":    p.c.Attributes[cost.AttrPaymentOption],
 			"SavingsPlansType": p.c.Attributes[cost.AttrPlanType],
 			"InstanceFamily":   p.c.Attributes[cost.AttrInstanceFamily],
-			"LinkedAccount":    h.accountID(),
+			"LinkedAccount":    h.accountID,
 			"SavingsPlanArn":   p.c.Attributes[cost.AttrARN],
 		}
 	}

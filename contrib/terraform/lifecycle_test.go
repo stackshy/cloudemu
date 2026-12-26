@@ -170,8 +170,10 @@ func quotaSteps() []step {
 // quotaRequestUnread is A2: the quota requests are in no provider, and the
 // call Terraform reads its request back with is missing.
 func quotaRequestUnread() map[step]*servetest.Gap {
+	gap := &servetest.Gap{Issues: []string{"A2"}, Symptom: `GetRequestedServiceQuotaChange`}
+
 	return map[step]*servetest.Gap{
-		stepApply: {Issues: []string{"A2"}, Symptom: `GetRequestedServiceQuotaChange`},
+		stepApply: gap, stepPlan: gap, stepSnapshotRestore: gap, stepPersistRestart: gap, stepDestroy: gap,
 	}
 }
 
