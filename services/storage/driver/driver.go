@@ -1533,6 +1533,11 @@ type GCSExtensions interface {
 	// BucketIAMPolicy returns the bucket's IAM policy document verbatim
 	// (Buckets: getIamPolicy).
 	BucketIAMPolicy(ctx context.Context, bucket string) ([]byte, error)
+	// BucketIAMPolicyAtVersionGCS returns the bucket's IAM policy document for a
+	// caller that asked for a policy version (optionsRequestedPolicyVersion),
+	// nil when it named none, which means version 1. A policy with conditions
+	// needs version 3 or greater; a lower one is a *GCSInvalidParameterError.
+	BucketIAMPolicyAtVersionGCS(ctx context.Context, bucket string, requested *int64) ([]byte, error)
 	// CompareAndSetBucketIAMPolicy atomically applies a setIamPolicy write
 	// (Buckets: setIamPolicy). When expectedEtag is non-empty it must match
 	// the bucket's current stored policy etag, or the write is rejected with
@@ -1544,7 +1549,8 @@ type GCSExtensions interface {
 	// policyJSON is the client's validated document (kind/resourceId already
 	// stamped by the caller, etag a placeholder); the implementation mints
 	// the real etag from the bucket's actual current state and returns the
-	// final stored document.
+	// final stored document. A document without a version is stored as version 1,
+	// and one with conditions but a version below 3 is an InvalidArgument error.
 	CompareAndSetBucketIAMPolicy(ctx context.Context, bucket, expectedEtag string, policyJSON []byte) ([]byte, error)
 
 	// CreateNotificationConfig registers a Pub/Sub notification config on a
@@ -1622,14 +1628,25 @@ func (e *GCSBadKMSKeyError) Unwrap() error {
 	return cerrors.New(cerrors.InvalidArgument, e.Error())
 }
 
+// GCSRequestedPolicyVersionParam is the parameter that names the highest IAM
+// policy version a getIamPolicy caller understands.
+const GCSRequestedPolicyVersionParam = "optionsRequestedPolicyVersion"
+
 // GCSInvalidParameterError reports a Cloud Storage request parameter whose
 // value the service rejects.
 type GCSInvalidParameterError struct {
 	Name   string
 	Reason string
+	// Message is the whole error text when set, for a value that is valid by
+	// itself but not for the resource it is used on.
+	Message string
 }
 
 func (e *GCSInvalidParameterError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+
 	return "Invalid value for query parameter " + e.Name + ": " + e.Reason
 }
 

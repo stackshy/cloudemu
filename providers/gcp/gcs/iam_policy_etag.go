@@ -39,15 +39,17 @@ func bucketIAMPolicyEtag(raw []byte) string {
 	return encodeIAMEtag(iamEtagInitialVersion)
 }
 
-// withIAMEtag returns raw with its top-level "etag" field overwritten,
-// leaving every other field (bindings, their conditions included) untouched.
-func withIAMEtag(raw []byte, etag string) ([]byte, error) {
+// stampStoredIAMPolicy returns raw with its top-level "etag" and "version"
+// fields overwritten, leaving every other field (bindings, their conditions
+// included) untouched.
+func stampStoredIAMPolicy(raw []byte, etag string, version int) ([]byte, error) {
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, err
 	}
 
 	doc["etag"] = etag
+	doc["version"] = version
 
 	return json.Marshal(doc)
 }

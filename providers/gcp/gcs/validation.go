@@ -149,6 +149,60 @@ func validateIAMBindings(policyJSON []byte) error {
 }
 
 const (
+	// defaultPolicyVersion is the IAM policy version of a request that names none.
+	defaultPolicyVersion = 1
+	// conditionalPolicyVersion is the first IAM policy version with conditions.
+	conditionalPolicyVersion = 3
+)
+
+// iamPolicyVersion returns the version a new bucket IAM policy document is
+// stored with, after checking that it allows the document's conditions.
+func iamPolicyVersion(policyJSON []byte) (int, error) {
+	var policy struct {
+		Version int `json:"version"`
+	}
+
+	if err := json.Unmarshal(policyJSON, &policy); err != nil {
+		return 0, cerrors.Newf(cerrors.InvalidArgument, "invalid IAM policy document: %v", err)
+	}
+
+	version := policy.Version
+	if version == 0 {
+		version = defaultPolicyVersion
+	}
+
+	if version < conditionalPolicyVersion && hasIAMConditions(policyJSON) {
+		return 0, cerrors.Newf(cerrors.InvalidArgument,
+			"The policy version is %d, but bindings with a condition need version %d or greater.",
+			version, conditionalPolicyVersion)
+	}
+
+	return version, nil
+}
+
+// hasIAMConditions reports whether any binding of a policy document has a
+// condition.
+func hasIAMConditions(raw []byte) bool {
+	var policy struct {
+		Bindings []struct {
+			Condition *json.RawMessage `json:"condition"`
+		} `json:"bindings"`
+	}
+
+	if json.Unmarshal(raw, &policy) != nil {
+		return false
+	}
+
+	for _, b := range policy.Bindings {
+		if b.Condition != nil {
+			return true
+		}
+	}
+
+	return false
+}
+
+const (
 	// maxObjectNameBytes is the longest object name, in UTF-8 bytes.
 	maxObjectNameBytes = 1024
 	// acmeChallengePrefix is the one name prefix GCS reserves.

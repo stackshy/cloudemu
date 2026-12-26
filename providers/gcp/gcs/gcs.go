@@ -1952,7 +1952,12 @@ func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedE
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	if err := validateIAMBindings(policyJSON); err != nil {
+	version, err := iamPolicyVersion(policyJSON)
+	if err != nil {
+		return nil, err
+	}
+
+	if err = validateIAMBindings(policyJSON); err != nil {
 		return nil, err
 	}
 
@@ -1964,11 +1969,11 @@ func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedE
 		return nil, &driver.GCSPreconditionError{Message: "conditionNotMet: bucket IAM policy etag mismatch"}
 	}
 
-	if err := publicPolicyBlocked(bkt, policyJSON); err != nil {
+	if err = publicPolicyBlocked(bkt, policyJSON); err != nil {
 		return nil, err
 	}
 
-	stamped, err := withIAMEtag(policyJSON, nextIAMEtag(currentEtag))
+	stamped, err := stampStoredIAMPolicy(policyJSON, nextIAMEtag(currentEtag), version)
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid IAM policy document: %v", err)
 	}
@@ -1995,6 +2000,30 @@ func (m *Mock) BucketIAMPolicy(_ context.Context, bucket string) ([]byte, error)
 	}
 
 	return append([]byte(nil), bkt.iamPolicy...), nil
+}
+
+// BucketIAMPolicyAtVersionGCS returns the bucket's IAM policy document when the
+// requested policy version can express it.
+func (m *Mock) BucketIAMPolicyAtVersionGCS(ctx context.Context, bucket string, requested *int64) ([]byte, error) {
+	raw, err := m.BucketIAMPolicy(ctx, bucket)
+	if err != nil {
+		return nil, err
+	}
+
+	version := int64(defaultPolicyVersion)
+	if requested != nil {
+		version = *requested
+	}
+
+	if version < conditionalPolicyVersion && hasIAMConditions(raw) {
+		return nil, &driver.GCSInvalidParameterError{
+			Name: driver.GCSRequestedPolicyVersionParam,
+			Message: fmt.Sprintf("%s is %d, but the policy of bucket %s has IAM Conditions, which need version %d or greater.",
+				driver.GCSRequestedPolicyVersionParam, version, bucket, conditionalPolicyVersion),
+		}
+	}
+
+	return raw, nil
 }
 
 // CreateNotificationConfig registers a Pub/Sub notification config on the

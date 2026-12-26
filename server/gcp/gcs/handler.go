@@ -1056,25 +1056,22 @@ func (h *Handler) bucketIAM(w http.ResponseWriter, r *http.Request, name string)
 }
 
 func (h *Handler) getBucketIAM(w http.ResponseWriter, r *http.Request, name string) {
-	requested, err := requestedPolicyVersion(r.URL.Query())
+	requested, err := queryInt64(r.URL.Query(), storagedriver.GCSRequestedPolicyVersionParam)
 	if err != nil {
 		writePreconditionOrErr(w, err)
 		return
 	}
 
 	if h.ext != nil {
-		if raw, pErr := h.ext.BucketIAMPolicy(r.Context(), name); pErr == nil {
-			if requested < conditionalPolicyVersion && hasIAMConditions(raw) {
-				writeError(w, http.StatusBadRequest, reasonInvalidParameter, fmt.Sprintf(
-					"%s is %d, but the policy of bucket %s has IAM Conditions, which need version %d or greater.",
-					paramRequestedPolicyVersion, requested, name, conditionalPolicyVersion))
-
-				return
-			}
-
-			writeRawJSON(w, raw)
+		raw, pErr := h.ext.BucketIAMPolicyAtVersionGCS(r.Context(), name, requested)
+		if pErr != nil {
+			writeErr(w, pErr)
 			return
 		}
+
+		writeRawJSON(w, raw)
+
+		return
 	}
 
 	writeJSON(w, http.StatusOK, defaultIAMPolicy(name))
@@ -1094,23 +1091,10 @@ func (h *Handler) setBucketIAM(w http.ResponseWriter, r *http.Request, name stri
 		return
 	}
 
-	version := policy.Version
-	if version == 0 {
-		version = defaultPolicyVersion
-	}
-
-	if version < conditionalPolicyVersion && hasIAMConditions(raw) {
-		writeError(w, http.StatusBadRequest, "invalid", fmt.Sprintf(
-			"The policy version is %d, but bindings with a condition need version %d or greater.",
-			version, conditionalPolicyVersion))
-
-		return
-	}
-
 	// Stamp the server-controlled kind/resourceId now; the etag placeholder
 	// (the client's own, possibly stale, etag) is overwritten below by the
 	// backend with the real, atomically minted value.
-	prepared, sErr := stampIAMPolicy(raw, name, policy.Etag, version)
+	prepared, sErr := stampIAMPolicy(raw, name, policy.Etag)
 	if sErr != nil {
 		writeError(w, http.StatusBadRequest, "invalid", sErr.Error())
 		return
@@ -1135,9 +1119,9 @@ func (h *Handler) setBucketIAM(w http.ResponseWriter, r *http.Request, name stri
 }
 
 // stampIAMPolicy overwrites kind/resourceId/etag on the client-supplied
-// policy document, which real GCS always sets itself, and records its version,
-// while leaving every other field untouched.
-func stampIAMPolicy(raw []byte, bucket, etag string, version int) ([]byte, error) {
+// policy document, which real GCS always sets itself, while leaving every other
+// field untouched.
+func stampIAMPolicy(raw []byte, bucket, etag string) ([]byte, error) {
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, err
@@ -1146,7 +1130,6 @@ func stampIAMPolicy(raw []byte, bucket, etag string, version int) ([]byte, error
 	doc["kind"] = "storage#policy"
 	doc["resourceId"] = "projects/_/buckets/" + bucket
 	doc["etag"] = etag
-	doc["version"] = version
 
 	if _, ok := doc["bindings"]; !ok {
 		doc["bindings"] = []iamPolicyBind{}
