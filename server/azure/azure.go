@@ -1577,6 +1577,8 @@ func databricksDataPlane(d *Drivers) []server.Handler {
 		return nil
 	}
 
+	callers, _ := d.DatabricksDataPlane.(dbxdriver.CurrentUsers)
+
 	secretsHandler := secrets.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/secrets", secretsHandler)
 
@@ -1610,11 +1612,11 @@ func databricksDataPlane(d *Drivers) []server.Handler {
 	ucStorageHandler := ucstorage.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/ucstorage", ucStorageHandler)
 
-	scimHandler := scim.New()
+	scimHandler := scim.New(callers)
 	persistHandlerState(d.HandlerState, "azure/databricks/scim", scimHandler)
 
 	return []server.Handler{
-		databricks.NewDataPlane(d.DatabricksDataPlane), hostmeta.New(), queryhistory.New(),
+		databricks.NewDataPlane(d.DatabricksDataPlane), hostmeta.New(callers), queryhistory.New(),
 		secretsHandler, tokenHandler, gitCredHandler, reposHandler, dbfsHandler, wsfsHandler,
 		warehousesHandler, pipelinesHandler, servingHandler, catalogHandler, ucStorageHandler, scimHandler,
 	}

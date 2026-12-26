@@ -5,24 +5,21 @@
 // this endpoint on first use to detect the host type (workspace vs. account)
 // and back-fill the cloud, workspace id, and OIDC discovery URL. Without it the
 // SDK logs a "Failed to resolve host metadata" WARN and falls back to user
-// config. Serving a workspace-host stub silences the warning and exercises the
-// SDK's real host-metadata resolution path against the in-memory backend.
+// config. The document names the workspace the host belongs to.
 package hostmeta
 
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 )
 
 // metadataPath is the discovery endpoint the SDK fetches at {host}/...
 const metadataPath = "/.well-known/databricks-config"
-
-// stubWorkspaceID is the workspace id reported by the in-memory backend. Real
-// workspaces use a numeric id; a fixed value is enough for the SDK's
-// workspace-vs-account detection.
-const stubWorkspaceID = "0"
 
 // hostTypeWorkspace is the wire value for a workspace host. The SDK normalizes
 // it (lower-cased) to config.WorkspaceHost; it does not accept the
@@ -30,10 +27,14 @@ const stubWorkspaceID = "0"
 const hostTypeWorkspace = "workspace"
 
 // Handler serves the Databricks host-metadata discovery endpoint.
-type Handler struct{}
+type Handler struct {
+	workspaces driver.CurrentUsers
+}
 
-// New returns a host-metadata handler.
-func New() *Handler { return &Handler{} }
+// New returns a host-metadata handler. workspaces resolves the workspace id of
+// the requested host, the same number SCIM /Me reports; with nil the document
+// has none.
+func New(workspaces driver.CurrentUsers) *Handler { return &Handler{workspaces: workspaces} }
 
 // Matches reports whether the handler serves r.
 func (h *Handler) Matches(r *http.Request) bool {
@@ -57,13 +58,23 @@ func (h *Handler) Routes() []server.Route {
 type metadata struct {
 	HostType                            string   `json:"host_type"`
 	Cloud                               string   `json:"cloud"`
-	WorkspaceID                         string   `json:"workspace_id"`
+	WorkspaceID                         string   `json:"workspace_id,omitempty"`
 	OIDCEndpoint                        string   `json:"oidc_endpoint"`
 	TokenFederationDefaultOIDCAudiences []string `json:"token_federation_default_oidc_audiences"`
 }
 
 // ServeHTTP returns a workspace-host metadata document for the requesting host.
-func (*Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	workspaceID, err := h.workspaceID(r)
+	if err != nil {
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error_code": "RESOURCE_DOES_NOT_EXIST", "message": cerrors.Message(err)})
+
+		return
+	}
+
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
@@ -71,13 +82,26 @@ func (*Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	tokenURL := scheme + "://" + r.Host + "/oidc/v1/token"
 
-	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(metadata{
 		HostType:                            hostTypeWorkspace,
 		Cloud:                               "Azure",
-		WorkspaceID:                         stubWorkspaceID,
+		WorkspaceID:                         workspaceID,
 		OIDCEndpoint:                        tokenURL,
 		TokenFederationDefaultOIDCAudiences: []string{tokenURL},
 	})
+}
+
+// workspaceID returns the id of the workspace r's host names.
+func (h *Handler) workspaceID(r *http.Request) (string, error) {
+	if h.workspaces == nil {
+		return "", nil
+	}
+
+	u, err := h.workspaces.CurrentUser(r.Context(), r.Host)
+	if err != nil {
+		return "", err
+	}
+
+	return strconv.FormatInt(u.WorkspaceID, 10), nil
 }

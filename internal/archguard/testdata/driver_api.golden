@@ -1554,6 +1554,7 @@ services/databricks/driver.ARMResources.ListPrivateLinkResources(context.Context
 services/databricks/driver.ARMResources.ListVNetPeerings(context.Context, string, string) ([]VirtualNetworkPeering, error)
 services/databricks/driver.ARMResources.PutPrivateEndpointConnection(context.Context, string, string, string, string, string) (*PrivateEndpointConnection, error)
 services/databricks/driver.ARMResources.UpdateAccessConnector(context.Context, string, string, map[string]string, *ManagedIdentity) (*AccessConnector, error)
+services/databricks/driver.CurrentUsers.CurrentUser(context.Context, string) (*CurrentUserInfo, error)
 services/databricks/driver.DataPlane.AllClusterLibraryStatuses(context.Context) ([]ClusterLibraryStatuses, error)
 services/databricks/driver.DataPlane.CancelAllRuns(context.Context, int64) error
 services/databricks/driver.DataPlane.CancelRun(context.Context, int64) error

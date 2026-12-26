@@ -68,7 +68,7 @@ func mustDo(t *testing.T, err error) {
 // into a fresh handler: the real SDK reads the same answers back.
 func TestHandlerStateRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	src := scim.New()
+	src := scim.New(nil)
 	w := clientFor(t, src)
 
 	u, err := w.Users.Create(ctx, iam.User{UserName: "alice@example.com", DisplayName: "Alice", Active: true})
@@ -95,7 +95,7 @@ func TestHandlerStateRoundTrip(t *testing.T) {
 		t.Fatalf("export: %v", err)
 	}
 
-	dst := scim.New()
+	dst := scim.New(nil)
 	if err := dst.ImportState(raw); err != nil {
 		t.Fatalf("import: %v", err)
 	}
@@ -119,11 +119,11 @@ func TestHandlerStateRoundTrip(t *testing.T) {
 // TestImportStateErrors checks a broken blob is an error and an empty one
 // leaves a working handler.
 func TestImportStateErrors(t *testing.T) {
-	if err := scim.New().ImportState([]byte(`{`)); err == nil {
+	if err := scim.New(nil).ImportState([]byte(`{`)); err == nil {
 		t.Fatal("import of a broken blob succeeded, want an error")
 	}
 
-	h := scim.New()
+	h := scim.New(nil)
 	mustDo(t, h.ImportState([]byte(`{}`)))
 
 	_, err := clientFor(t, h).Users.Create(context.Background(), iam.User{UserName: "new@example.com"})
@@ -134,7 +134,7 @@ func TestImportStateErrors(t *testing.T) {
 // flusher does; run with -race.
 func TestExportStateConcurrent(t *testing.T) {
 	ctx := context.Background()
-	h := scim.New()
+	h := scim.New(nil)
 	w := clientFor(t, h)
 
 	var wg sync.WaitGroup

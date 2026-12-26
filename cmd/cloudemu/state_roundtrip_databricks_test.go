@@ -71,11 +71,7 @@ func databricksRows() []servetest.Case {
 			Want: dbxStorageWant(),
 		},
 		{Name: "azure/databricks/scim/user+group+service-principal", Create: dbxSCIMCreate, Read: dbxSCIMRead, Want: dbxSCIMWant()},
-		{
-			Name: "azure/databricks/current-user", Create: dbxCurrentUserCreate, Read: dbxCurrentUserRead,
-			Want: dbxCurrentUserWant(),
-			Gap:  &servetest.Gap{Issues: []string{"def-databricks-scim-me"}, Symptom: `unknown resource: Me`},
-		},
+		{Name: "azure/databricks/current-user", Create: dbxCurrentUserCreate, Read: dbxCurrentUserRead, Want: dbxCurrentUserWant()},
 	}
 }
 

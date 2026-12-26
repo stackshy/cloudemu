@@ -145,6 +145,18 @@ func (a *API) CreateWorkspace(ctx context.Context, cfg driver.WorkspaceConfig) (
 		func(ctx context.Context) (*driver.Workspace, error) { return a.Mock.CreateWorkspace(ctx, cfg) })
 }
 
+func (a *API) CurrentUser(ctx context.Context, workspaceHost string) (*driver.CurrentUserInfo, error) {
+	if a.chain == nil {
+		return a.Mock.CurrentUser(ctx, workspaceHost)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "CurrentUser", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceHost": workspaceHost} },
+		func(ctx context.Context) (*driver.CurrentUserInfo, error) {
+			return a.Mock.CurrentUser(ctx, workspaceHost)
+		})
+}
+
 func (a *API) DeleteAccessConnector(ctx context.Context, resourceGroup string, name string) error {
 	if a.chain == nil {
 		return a.Mock.DeleteAccessConnector(ctx, resourceGroup, name)

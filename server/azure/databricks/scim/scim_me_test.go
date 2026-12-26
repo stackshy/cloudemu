@@ -2,6 +2,7 @@ package scim_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,22 +12,20 @@ import (
 	"testing"
 
 	databricks "github.com/databricks/databricks-sdk-go"
+	"github.com/databricks/databricks-sdk-go/apierr"
 	"github.com/databricks/databricks-sdk-go/config"
 	"github.com/databricks/databricks-sdk-go/service/iam"
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/authctx"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	"github.com/stackshy/cloudemu/v2/server/azure/databricks/scim"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 )
 
 const mePath = "/api/2.0/preview/scim/v2/Me"
-
-// meGap: the SCIM handler serves no current user.
-func meGap() *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"def-databricks-scim-me"}, Symptom: `unknown resource: Me`}
-}
 
 // hostTransport sends every request with the Host header of a workspace.
 type hostTransport struct{ host string }
@@ -75,7 +74,7 @@ func TestMeAnswersOrgID(t *testing.T) {
 	w := workspaceClient(t, url, ws.WorkspaceURL)
 	ctx := context.Background()
 
-	servetest.Expect(t, meGap(), "me", func() error {
+	servetest.Expect(t, nil, "me", func() error {
 		me, err := w.CurrentUser.Me(ctx, iam.MeRequest{})
 		if err != nil {
 			return err
@@ -88,7 +87,7 @@ func TestMeAnswersOrgID(t *testing.T) {
 		return nil
 	})
 
-	servetest.Expect(t, meGap(), "workspace id", func() error {
+	servetest.Expect(t, nil, "workspace id", func() error {
 		id, err := w.CurrentWorkspaceID(ctx)
 		if err != nil {
 			return err
@@ -102,12 +101,49 @@ func TestMeAnswersOrgID(t *testing.T) {
 	})
 }
 
+// TestMeOfUnknownWorkspace asks at a workspace host no workspace has.
+func TestMeOfUnknownWorkspace(t *testing.T) {
+	url, _ := newAzure(t)
+
+	_, err := workspaceClient(t, url, "adb-1.1.azuredatabricks.net").CurrentWorkspaceID(context.Background())
+	require.ErrorIs(t, err, apierr.ErrNotFound)
+}
+
+// TestHostMetadataNamesTheSameWorkspace reads the discovery document the SDK
+// config takes its workspace id from.
+func TestHostMetadataNamesTheSameWorkspace(t *testing.T) {
+	url, ws := newAzure(t)
+
+	w := workspaceClient(t, url, ws.WorkspaceURL)
+	require.NoError(t, w.Config.EnsureResolved())
+	require.Equal(t, ws.WorkspaceID, w.Config.WorkspaceID)
+}
+
+// TestMeIsTheAuthenticatedCaller proves /Me names the caller of a checked
+// token and not the admin of an open server.
+func TestMeIsTheAuthenticatedCaller(t *testing.T) {
+	db := cloudemu.NewAzure().Databricks
+	callers, ok := any(db).(dbxdriver.CurrentUsers)
+	require.True(t, ok)
+
+	req := httptest.NewRequest(http.MethodGet, mePath, http.NoBody)
+	req = req.WithContext(authctx.WithAzurePrincipal(req.Context(), authctx.AzurePrincipal{ObjectID: "oid-1", AppID: "app-1"}))
+	rec := httptest.NewRecorder()
+
+	scim.New(callers).ServeHTTP(rec, req)
+
+	var me iam.User
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me))
+	require.Equal(t, "app-1", me.UserName)
+	require.Empty(t, me.Emails)
+}
+
 func TestMeExcludedAttributes(t *testing.T) {
 	url, ws := newAzure(t)
 	w := workspaceClient(t, url, ws.WorkspaceURL)
 	ctx := context.Background()
 
-	servetest.Expect(t, meGap(), "excluded", func() error {
+	servetest.Expect(t, nil, "excluded", func() error {
 		me, err := w.CurrentUser.Me(ctx, iam.MeRequest{ExcludedAttributes: "entitlements,Groups"})
 		if err != nil {
 			return err
@@ -120,7 +156,7 @@ func TestMeExcludedAttributes(t *testing.T) {
 		return nil
 	})
 
-	servetest.Expect(t, meGap(), "selected", func() error {
+	servetest.Expect(t, nil, "selected", func() error {
 		me, err := w.CurrentUser.Me(ctx, iam.MeRequest{Attributes: "userName"})
 		if err != nil {
 			return err
@@ -137,7 +173,7 @@ func TestMeExcludedAttributes(t *testing.T) {
 func TestMeWrongMethod(t *testing.T) {
 	url, _ := newAzure(t)
 
-	servetest.Expect(t, meGap(), "post", func() error {
+	servetest.Expect(t, nil, "post", func() error {
 		status, body, err := send(http.MethodPost, url+mePath)
 		if err != nil {
 			return err

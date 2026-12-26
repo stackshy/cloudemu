@@ -83,6 +83,14 @@ ARMResources is the extended Microsoft.Databricks ARM surface (issue #209).
 | `PutPrivateEndpointConnection` | Private endpoint connections (workspaces/{w}/privateEndpointConnections). |
 | `UpdateAccessConnector` |  |
 
+### CurrentUsers
+
+CurrentUsers says who the caller of a workspace is.
+
+| Operation | Description |
+| --- | --- |
+| `CurrentUser` | CurrentUser returns the caller as a user of the workspace at a host. |
+
 ### Databricks
 
 Databricks is the interface that workspace service implementations must

@@ -8042,6 +8042,16 @@
         ]
       },
       {
+        "name": "CurrentUsers",
+        "doc": "CurrentUsers says who the caller of a workspace is.",
+        "operations": [
+          {
+            "name": "CurrentUser",
+            "doc": "CurrentUser returns the caller as a user of the workspace at a host."
+          }
+        ]
+      },
+      {
         "name": "Databricks",
         "doc": "Databricks is the interface that workspace service implementations must",
         "operations": [

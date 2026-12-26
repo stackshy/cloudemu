@@ -33,7 +33,7 @@ func (h *Handler) ExportState(_ bool) (json.RawMessage, error) {
 
 // ImportState replaces the SCIM directory with the exported one.
 func (h *Handler) ImportState(raw json.RawMessage) error {
-	fresh := New()
+	fresh := New(nil)
 
 	in := persistedDirectory{NextID: fresh.nextID}
 	if err := json.Unmarshal(raw, &in); err != nil {

@@ -136,6 +136,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "cloudwatch-logs", Leg: legAWS, Backends: both},
 		{Name: "codeartifact", Leg: legAWS, Backends: both},
 		{Name: "core-services", Leg: legAWS, Backends: both},
+		{Name: "databricks-core", Leg: legAzure, Backends: serve},
 		{Name: "ecr", Leg: legAWS, Backends: both},
 		{Name: "gcp-core", Leg: legGCP, Backends: serve},
 		{Name: "gcp-filestore", Leg: legGCP, Backends: serve},

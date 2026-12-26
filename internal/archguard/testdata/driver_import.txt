@@ -5,11 +5,9 @@ server/aws/servicequotas	debt	G1	WS2-54
 server/azure/costmanagement	debt	G1	G1-def-server-rules
 server/azure/databricks/dbfs	debt	G1	WS2-31..36
 server/azure/databricks/gitcredentials	debt	G1	WS2-31..36
-server/azure/databricks/hostmeta	debt	G1	WS2-31..36
 server/azure/databricks/pipelines	debt	G1	WS2-31..36
 server/azure/databricks/queryhistory	debt	G1	WS2-31..36
 server/azure/databricks/repos	debt	G1	WS2-31..36
-server/azure/databricks/scim	debt	G1	WS2-31..36
 server/azure/databricks/secrets	debt	G1	WS2-31..36
 server/azure/databricks/serving	debt	G1	WS2-31..36
 server/azure/databricks/sqlwarehouses	debt	G1	WS2-31..36

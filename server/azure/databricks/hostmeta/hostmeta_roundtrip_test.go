@@ -16,7 +16,7 @@ import (
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	srv := server.MustNew(server.Gates{Cloud: "azure"}, hostmeta.New())
+	srv := server.MustNew(server.Gates{Cloud: "azure"}, hostmeta.New(nil))
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -79,7 +79,7 @@ func TestSDKResolvesMetadata(t *testing.T) {
 }
 
 func TestNonGetDoesNotMatch(t *testing.T) {
-	h := hostmeta.New()
+	h := hostmeta.New(nil)
 
 	req := httptest.NewRequest(http.MethodPost, "/.well-known/databricks-config", nil)
 	if h.Matches(req) {

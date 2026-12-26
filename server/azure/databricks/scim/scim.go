@@ -2,8 +2,8 @@
 // (the /api/2.0/preview/scim/v2/... surface served at the workspace URL) as a
 // server.Handler. Point the real github.com/databricks/databricks-sdk-go
 // WorkspaceClient at a server registered with this handler and the
-// w.Users, w.Groups and w.ServicePrincipals operations work end-to-end against
-// an in-memory backend.
+// w.Users, w.Groups, w.ServicePrincipals and w.CurrentUser operations work
+// end-to-end against an in-memory backend.
 //
 // Covered endpoints (Users, Groups and ServicePrincipals each):
 //
@@ -13,6 +13,8 @@
 //	PUT    /api/2.0/preview/scim/v2/{Resource}/{id}   update (replace)
 //	PATCH  /api/2.0/preview/scim/v2/{Resource}/{id}   patch
 //	DELETE /api/2.0/preview/scim/v2/{Resource}/{id}   delete
+//
+// and GET /api/2.0/preview/scim/v2/Me, the caller.
 //
 // SCIM list pagination: the databricks-sdk-go pager keeps requesting pages
 // (startIndex = startIndex + len(Resources)) until a page returns zero
@@ -29,6 +31,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 )
 
 const maxBodyBytes = 5 << 20
@@ -64,6 +67,7 @@ const (
 	codeInvalidParam  = "INVALID_PARAMETER_VALUE"
 	codeMalformed     = "MALFORMED_REQUEST"
 	codeNotFoundPath  = "ENDPOINT_NOT_FOUND"
+	codeInternal      = "INTERNAL_ERROR"
 )
 
 // complexValue mirrors the SCIM multi-valued attribute shape (emails, members,
@@ -130,11 +134,14 @@ type Handler struct {
 	groups            map[string]*groupJSON
 	servicePrincipals map[string]*servicePrincipalJSON
 	nextID            int64
+	callers           driver.CurrentUsers // nil: /Me is not served
 }
 
-// New returns a ready-to-use SCIM handler with empty state.
-func New() *Handler {
+// New returns a ready-to-use SCIM handler with empty state. callers answers
+// /Me; with nil the handler does not serve it.
+func New(callers driver.CurrentUsers) *Handler {
 	return &Handler{
+		callers:           callers,
 		users:             make(map[string]*userJSON),
 		groups:            make(map[string]*groupJSON),
 		servicePrincipals: make(map[string]*servicePrincipalJSON),
@@ -184,6 +191,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var id string
 	if len(parts) >= itemSegs {
 		id = parts[idIdx]
+	}
+
+	if resource == resMe && id == "" && h.callers != nil {
+		h.serveMe(w, r)
+
+		return
 	}
 
 	switch resource {

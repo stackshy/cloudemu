@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -33,6 +34,9 @@ const (
 	// urlShardModulo bounds the synthetic regional shard in a workspace URL
 	// (adb-{id}.{shard}.azuredatabricks.net), matching Azure's 1-2 digit shard.
 	urlShardModulo = 100
+
+	// idRange bounds the numeric ids Databricks gives workspaces and users.
+	idRange = 1e16
 )
 
 // Mock is an in-memory mock implementation of the Azure Databricks service,
@@ -303,6 +307,10 @@ func hash(s string) uint32 {
 }
 
 // workspaceID derives a deterministic numeric workspace ID from the key.
-func workspaceID(k string) string {
-	return fmt.Sprintf("%d", uint64(hash(k))*uint64(hash(k+".")))
+func workspaceID(k string) string { return numericID(k) }
+
+// numericID derives a deterministic Databricks id from s: a number of up to 16
+// digits, which clients read as an int64.
+func numericID(s string) string {
+	return strconv.FormatUint(uint64(hash(s))*uint64(hash(s+"."))%idRange, 10)
 }
