@@ -373,3 +373,44 @@ func TestSDKPubSubSnapshotRequiresSubscription(t *testing.T) {
 		}
 	}
 }
+
+// TestPubSubSeekTargetIsOneOf guards that seek takes exactly one of time and
+// snapshot, and that a rejected seek leaves the backlog alone.
+func TestPubSubSeekTargetIsOneOf(t *testing.T) {
+	ts, svc := newRawServer(t)
+
+	const snap = "projects/demo/snapshots/target"
+
+	mustTopic(t, svc, retTopic)
+	mustSub(t, svc, retSub, &pubsubv1.Subscription{Topic: retTopic})
+
+	if _, err := svc.Projects.Snapshots.Create(snap, &pubsubv1.CreateSnapshotRequest{Subscription: retSub}).Do(); err != nil {
+		t.Fatalf("create snapshot: %v", err)
+	}
+
+	publish(t, svc, retTopic, text("kept"))
+
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`{"snapshot":"` + snap + `","time":"2999-01-01T00:00:00Z"}`, http.StatusBadRequest},
+		{`{"snapshot":"","time":"2999-01-01T00:00:00Z"}`, http.StatusBadRequest},
+		{`{}`, http.StatusBadRequest},
+		{`{"snapshot":"` + snap + `","time":null}`, http.StatusOK},
+		{`{"time":"2000-01-01T00:00:00Z"}`, http.StatusOK},
+	} {
+		resp := doRequest(t, ts, http.MethodPost, "/v1/"+retSub+":seek", tc.body)
+		body := readBody(t, resp)
+
+		if resp.StatusCode != tc.want {
+			t.Errorf("seek %s = %d, want %d: %s", tc.body, resp.StatusCode, tc.want, body)
+		}
+
+		if tc.want == http.StatusBadRequest && !strings.Contains(body, "INVALID_ARGUMENT") {
+			t.Errorf("seek %s: body %s, want INVALID_ARGUMENT", tc.body, body)
+		}
+	}
+
+	wantData(t, svc, retSub, "kept")
+}

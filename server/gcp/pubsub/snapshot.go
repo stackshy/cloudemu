@@ -189,6 +189,13 @@ func (h *Handler) seek(w http.ResponseWriter, r *http.Request, name string) {
 		return
 	}
 
+	if req.Time != nil && req.Snapshot != nil {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument,
+			"oneof field 'target' is already set: only one of time and snapshot may be specified")
+
+		return
+	}
+
 	status, reason, msg := h.applySeek(r, name, req)
 	if status != http.StatusOK {
 		writeError(w, status, reason, msg)
@@ -209,10 +216,10 @@ func (h *Handler) applySeek(r *http.Request, name string, req seekRequest) (stat
 	}
 
 	switch {
-	case req.Snapshot != "":
+	case req.Snapshot != nil && *req.Snapshot != "":
 		h.sweepSnapshotsLocked(h.now())
 
-		snap, sok := h.snapshots[h.refKeyIn(projectctx.ProjectOr(r.Context(), h.defaultProject), req.Snapshot)]
+		snap, sok := h.snapshots[h.refKeyIn(projectctx.ProjectOr(r.Context(), h.defaultProject), *req.Snapshot)]
 		if !sok {
 			return http.StatusNotFound, reasonNotFound, "snapshot not found"
 		}
@@ -222,8 +229,8 @@ func (h *Handler) applySeek(r *http.Request, name string, req seekRequest) (stat
 		}
 
 		sub.acked = copyIntSet(snap.acked)
-	case req.Time != "":
-		t, err := time.Parse(time.RFC3339Nano, req.Time)
+	case req.Time != nil && *req.Time != "":
+		t, err := time.Parse(time.RFC3339Nano, *req.Time)
 		if err != nil {
 			return http.StatusBadRequest, reasonInvalidArgument, "invalid time: " + err.Error()
 		}
