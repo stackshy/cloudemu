@@ -891,7 +891,6 @@ func importIgnore() map[string][]string {
 		"google_container_cluster":         {"deletion_protection", "resource_labels"}, // its labels argument has another name
 		"google_project":                   {"auto_create_network", "deletion_policy"},
 		"google_firestore_database":        {"deletion_policy"},
-		"google_project":                   {"deletion_policy"},
 		"google_sql_database_instance":     {"deletion_protection"},
 		"google_storage_bucket":            {"force_destroy"},
 		"google_workflows_workflow":        {"deletion_protection"},
