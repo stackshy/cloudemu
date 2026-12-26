@@ -105,7 +105,8 @@ const (
 )
 
 // ObjectStore is the slice of the in-process GCS backend the handler needs to
-// fetch a sourceArchiveUrl (gs://bucket/object) deployment package.
+// fetch a deployment package: a 1st gen sourceArchiveUrl (gs://bucket/object) or
+// a 2nd gen storageSource.
 type ObjectStore interface {
 	GetObject(ctx context.Context, bucket, key string) (*storagedriver.Object, error)
 }
@@ -118,9 +119,9 @@ type Handler struct {
 	// and create (which consumes the staged bytes into the function's Code). It
 	// is bounded and FIFO-evicting so an abandoned deploy can't grow memory.
 	uploads *uploadStaging
-	// objects fetches a sourceArchiveUrl (gs://...) deployment package from the
-	// in-process GCS backend. Nil when no GCS backend is wired; an archive deploy
-	// then fails loudly rather than silently falling back to the echo stub.
+	// objects fetches a deployment package from the in-process GCS backend. Nil
+	// when no GCS backend is wired; a sourceArchiveUrl deploy then fails loudly
+	// rather than silently falling back to the echo stub.
 	objects ObjectStore
 	// mu guards read-modify-write of docs.
 	mu sync.RWMutex
@@ -147,8 +148,8 @@ func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 // Option configures a Handler.
 type Option func(*Handler)
 
-// WithObjectStore lets create() fetch a sourceArchiveUrl (gs://...) deployment
-// package from the in-process GCS backend so real code runs.
+// WithObjectStore lets a deploy fetch its deployment package from the in-process
+// GCS backend so real code runs.
 func WithObjectStore(s ObjectStore) Option {
 	return func(h *Handler) { h.objects = s }
 }

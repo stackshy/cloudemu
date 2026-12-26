@@ -96,6 +96,17 @@ func (m updateMask) names(field string) bool {
 	return ok
 }
 
+// reachesInto reports whether the mask lists a field inside field.
+func (m updateMask) reachesInto(field string) bool {
+	for path := range m.paths {
+		if strings.HasPrefix(path, field+".") {
+			return true
+		}
+	}
+
+	return false
+}
+
 // explicit reports whether a mask was actually sent. When true, a covered field
 // missing from the body is cleared; when false (legacy), only non-zero values
 // are applied.

@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // newArchiveServer wires a Cloud Functions server whose create() can resolve a
@@ -181,5 +183,147 @@ func TestGenerateDownloadURLServesSource(t *testing.T) {
 	code, body := send(t, http.MethodGet, ts.URL+functionsPath+"/gen1:downloadSource", "")
 	if code != http.StatusOK || body != "bucket-zip" {
 		t.Errorf("download gen1 = %d %q, want 200 bucket-zip", code, body)
+	}
+}
+
+// putSource writes data to src/fn.zip and returns the generation of the object.
+func putSource(t *testing.T, cloud *gcpprovider.Provider, data string) string {
+	t.Helper()
+
+	info, err := cloud.GCS.PutObjectGCS(context.Background(), "src", "fn.zip", []byte(data), "application/zip",
+		nil, nil, storagedriver.GCSPrecondition{})
+	if err != nil {
+		t.Fatalf("PutObjectGCS: %v", err)
+	}
+
+	return strconv.FormatInt(info.Generation, 10)
+}
+
+func wantDownload(t *testing.T, ts *httptest.Server, name string, wantCode int, want string) {
+	t.Helper()
+
+	if code, body := download(t, ts, name); code != wantCode || (code == http.StatusOK && body != want) {
+		t.Errorf("download %s = %d %q, want %d %q", name, code, body, wantCode, want)
+	}
+}
+
+// newVersionedSource is newArchiveServer with a versioned bucket src that holds
+// fn.zip twice: "v1" and then "v2". It returns the generation of "v1".
+func newVersionedSource(t *testing.T) (*httptest.Server, *recordingEngine, *gcpprovider.Provider, string) {
+	t.Helper()
+
+	ts, eng, cloud := newArchiveServer(t)
+	ctx := context.Background()
+
+	if err := cloud.GCS.CreateBucket(ctx, "src"); err != nil {
+		t.Fatalf("CreateBucket: %v", err)
+	}
+
+	if err := cloud.GCS.SetBucketVersioning(ctx, "src", true); err != nil {
+		t.Fatalf("SetBucketVersioning: %v", err)
+	}
+
+	first := putSource(t, cloud, "v1")
+	putSource(t, cloud, "v2")
+
+	return ts, eng, cloud, first
+}
+
+// TestDownloadURLServesDeployedSource checks that the downloadUrl of a function
+// deployed from a bucket returns the archive read at the deploy: of the pinned
+// generation when there is one, whatever happens to the object later.
+func TestDownloadURLServesDeployedSource(t *testing.T) {
+	ts, eng, cloud, first := newVersionedSource(t)
+
+	for name, source := range map[string]string{
+		"latest": `{"bucket":"src","object":"fn.zip"}`,
+		"pinned": `{"bucket":"src","object":"fn.zip","generation":"` + first + `"}`,
+		"nogen":  `{"bucket":"src","object":"fn.zip","generation":"999999"}`,
+	} {
+		if code, body := send(t, http.MethodPost, ts.URL+v2Functions+"?functionId="+name,
+			`{"buildConfig":{"runtime":"nodejs22","entryPoint":"h","source":{"storageSource":`+source+`}}}`); code != http.StatusOK {
+			t.Fatalf("create %s = %d %s", name, code, body)
+		}
+	}
+
+	putSource(t, cloud, "v3")
+
+	wantDownload(t, ts, "latest", http.StatusOK, "v2")
+	wantDownload(t, ts, "pinned", http.StatusOK, "v1")
+	wantDownload(t, ts, "nogen", http.StatusNotFound, "")
+
+	if err := cloud.GCS.DeleteObject(context.Background(), "src", "fn.zip"); err != nil {
+		t.Fatalf("DeleteObject: %v", err)
+	}
+
+	wantDownload(t, ts, "latest", http.StatusOK, "v2")
+
+	if got := string(eng.deployed["pinned"]); got != "v1" {
+		t.Errorf("engine runs %q, want the archive of the pinned generation", got)
+	}
+}
+
+// TestPatchedSourceDownload checks which archive a function has after a patch:
+// only a patch that names the source reads it again, and a new source without an
+// archive leaves none.
+func TestPatchedSourceDownload(t *testing.T) {
+	const (
+		bucketSource  = `{"storageSource":{"bucket":"src","object":"fn.zip"}}`
+		missingSource = `{"storageSource":{"bucket":"src","object":"none.zip"}}`
+		repoSource    = `{"repoSource":{"repoName":"r","branchName":"m"}}`
+	)
+
+	build := func(source string) string { return `{"buildConfig":{"runtime":"nodejs22","source":` + source + `}}` }
+
+	for _, tc := range []struct {
+		name, mask, body string
+		deleted          bool
+		wantCode         int
+		want             string
+	}{
+		{name: "description", mask: "description", body: `{"description":"d"}`, wantCode: http.StatusOK, want: "v2"},
+		{name: "runtime with a source outside the mask", mask: "buildConfig.runtime", body: build(bucketSource),
+			wantCode: http.StatusOK, want: "v2"},
+		{name: "no mask, no source", body: `{"description":"d"}`, wantCode: http.StatusOK, want: "v2"},
+		{name: "no mask", body: build(bucketSource), wantCode: http.StatusOK, want: "v3"},
+		{name: "source", mask: "buildConfig.source", body: build(bucketSource), wantCode: http.StatusOK, want: "v3"},
+		{name: "parent", mask: "build_config", body: build(bucketSource), wantCode: http.StatusOK, want: "v3"},
+		{name: "same source, object gone", mask: "buildConfig", body: build(bucketSource), deleted: true,
+			wantCode: http.StatusOK, want: "v2"},
+		{name: "missing object", mask: "buildConfig.source.storageSource.object", body: build(missingSource),
+			wantCode: http.StatusNotFound},
+		{name: "repository", mask: "buildConfig.source", body: build(repoSource), wantCode: http.StatusNotFound},
+		{name: "cleared", mask: "buildConfig.source", body: `{}`, wantCode: http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts, _, cloud, first := newVersionedSource(t)
+
+			if code, body := send(t, http.MethodPost, ts.URL+v2Functions+"?functionId=fn", build(bucketSource)); code != http.StatusOK {
+				t.Fatalf("create = %d %s", code, body)
+			}
+
+			putSource(t, cloud, "v3")
+
+			if tc.deleted {
+				if err := cloud.GCS.DeleteObject(context.Background(), "src", "fn.zip"); err != nil {
+					t.Fatalf("DeleteObject: %v", err)
+				}
+			}
+
+			url := ts.URL + v2Functions + "/fn"
+			if code, body := send(t, http.MethodPatch, url+"?updateMask="+tc.mask, tc.body); code != http.StatusOK {
+				t.Fatalf("patch = %d %s", code, body)
+			}
+
+			wantDownload(t, ts, "fn", tc.wantCode, tc.want)
+
+			// A later patch can pin an older generation.
+			pin := `{"storageSource":{"bucket":"src","object":"fn.zip","generation":"` + first + `"}}`
+			if code, body := send(t, http.MethodPatch, url+"?updateMask=buildConfig.source", build(pin)); code != http.StatusOK {
+				t.Fatalf("patch to the first generation = %d %s", code, body)
+			}
+
+			wantDownload(t, ts, "fn", http.StatusOK, "v1")
+		})
 	}
 }

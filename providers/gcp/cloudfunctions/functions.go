@@ -257,6 +257,16 @@ func (m *Mock) FunctionSource(name string) ([]byte, error) {
 	return bytes.Clone(fd.source), nil
 }
 
+// DropFunctionSource forgets the deployment package of a function, for a deploy
+// from a source that has none.
+func (m *Mock) DropFunctionSource(name string) {
+	m.funcs.Update(name, func(cur funcData) funcData {
+		cur.source = nil
+
+		return cur
+	})
+}
+
 func (m *Mock) ListFunctions(_ context.Context) ([]driver.FunctionInfo, error) {
 	all := m.funcs.All()
 	infos := make([]driver.FunctionInfo, 0, len(all))

@@ -497,7 +497,7 @@ func (h *Handler) patchV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	updated, err := h.redeployGen2(r.Context(), p, &body, parseUpdateMask(r.URL.Query()))
+	updated, source, err := h.redeployGen2(r.Context(), p, &body, parseUpdateMask(r.URL.Query()))
 	if err != nil {
 		writeDeployErr(w, err)
 		return
@@ -505,7 +505,7 @@ func (h *Handler) patchV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 
 	// Keep the driver-backed function in sync so a later :call / event delivery
 	// runs the patched runtime, env and (if the patch carried new source) code.
-	if err := h.syncGen2Driver(r.Context(), p.name, updated); err != nil {
+	if err := h.syncGen2Driver(r.Context(), p.name, updated, source); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -515,9 +515,10 @@ func (h *Handler) patchV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 
 // redeployGen2 merges a patch onto a copy of the function and stores it only
 // once the rules and Cloud Run accept it, so a rejected patch changes nothing.
+// It also reports what the patch did to the source.
 func (h *Handler) redeployGen2(
 	ctx context.Context, p v2Path, body *gen2Function, mask updateMask,
-) (*gen2Function, error) {
+) (*gen2Function, sourcePatch, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -525,29 +526,29 @@ func (h *Handler) redeployGen2(
 
 	cur := h.loadGen2(key)
 	if cur == nil {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", p.name)
+		return nil, sourcePatch{}, cerrors.Newf(cerrors.NotFound, "function %s not found", p.name)
 	}
 
 	fn, err := mergeGen2(cur, body, mask)
 	if err != nil {
-		return nil, err
+		return nil, sourcePatch{}, err
 	}
 
 	fn.revisionSeq++
 
 	if err := h.validateGen2(fn); err != nil {
-		return nil, err
+		return nil, sourcePatch{}, err
 	}
 
 	computeGen2Outputs(fn, p, false)
 
 	if err := h.deployRunService(ctx, p, fn); err != nil {
-		return nil, err
+		return nil, sourcePatch{}, err
 	}
 
 	h.saveGen2(key, fn)
 
-	return fn, nil
+	return fn, newSourcePatch(cur, fn, body, mask), nil
 }
 
 // validateGen2 applies the v2 deploy rules to a function.

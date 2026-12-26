@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -65,39 +64,14 @@ func mergeGen2Env(build, service map[string]string) map[string]string {
 	return out
 }
 
-// gen2SourceCode returns the deployment bytes staged for a gen2 source upload, or
-// nil when the function's storageSource does not name one this server staged (a
-// gs:// object the client uploaded elsewhere, or no source at all). It lets the
-// real FunctionEngine run gen2 code deployed via generateUploadUrl while the
-// default (unstaged) path falls back to the echo stub. Best-effort: an
-// unresolvable token is not an error.
-func (h *Handler) gen2SourceCode(fn *gen2Function) []byte {
-	if fn.BuildConfig == nil || fn.BuildConfig.Source == nil || fn.BuildConfig.Source.StorageSource == nil {
-		return nil
-	}
-
-	token := strings.TrimSuffix(fn.BuildConfig.Source.StorageSource.Object, ".zip")
-	if token == "" {
-		return nil
-	}
-
-	code, ok := h.uploads.take(token)
-	if !ok {
-		return nil
-	}
-
-	return code
-}
-
 // registerGen2Driver creates the driver-backed function for a freshly created
 // gen2 function. The driver rejects a duplicate name (across gen1 AND gen2, which
 // matches real GCP forbidding two generations to share a name), so the caller
 // uses its error as the authority before touching the gen2 map.
 func (h *Handler) registerGen2Driver(ctx context.Context, name string, fn *gen2Function) error {
 	cfg := gen2DriverConfig(name, fn)
-	if code := h.gen2SourceCode(fn); len(code) > 0 {
-		cfg.Code = code
-		cfg.Framework = frameworkHTTP
+	if err := h.loadGen2Source(ctx, fn, &cfg); err != nil {
+		return err
 	}
 
 	_, err := h.fn.CreateFunction(ctx, cfg)
@@ -107,24 +81,33 @@ func (h *Handler) registerGen2Driver(ctx context.Context, name string, fn *gen2F
 
 // syncGen2Driver reconciles the driver-backed function to a patched gen2
 // function so a later :call / event delivery runs the updated runtime, env and
-// (if the patch carried new source) code. It deliberately does NOT recreate a
-// missing driver entry: createV2 always registers one, so a live gen2 function
-// always has a driver entry, and the only way UpdateFunction sees NotFound is a
-// delete that raced this patch (patchV2 releases h.mu before this call). In that
-// case the correct real-GCP response is a 404. Resurrecting the driver entry
-// here would leave a zombie with no gen2 document, permanently poisoning the
-// name (future create ALREADY_EXISTS; :call/GET 404). So the NotFound is
-// propagated unchanged for patchV2 to surface.
-func (h *Handler) syncGen2Driver(ctx context.Context, name string, fn *gen2Function) error {
+// code. source says what the patch did to the source.
+//
+// It deliberately does NOT recreate a missing driver entry: createV2 always
+// registers one, so a live gen2 function always has a driver entry, and the only
+// way UpdateFunction sees NotFound is a delete that raced this patch (patchV2
+// releases h.mu before this call). In that case the correct real-GCP response is
+// a 404. Resurrecting the driver entry here would leave a zombie with no gen2
+// document, permanently poisoning the name (future create ALREADY_EXISTS;
+// :call/GET 404). So the NotFound is propagated unchanged for patchV2 to surface.
+func (h *Handler) syncGen2Driver(ctx context.Context, name string, fn *gen2Function, source sourcePatch) error {
 	cfg := gen2DriverConfig(name, fn)
-	if code := h.gen2SourceCode(fn); len(code) > 0 {
-		cfg.Code = code
-		cfg.Framework = frameworkHTTP
+
+	if source.named {
+		if err := h.loadGen2Source(ctx, fn, &cfg); err != nil {
+			return err
+		}
 	}
 
-	_, err := h.fn.UpdateFunction(ctx, name, cfg)
+	if _, err := h.fn.UpdateFunction(ctx, name, cfg); err != nil {
+		return err
+	}
 
-	return err
+	if source.changed && len(cfg.Code) == 0 {
+		h.dropSource(name)
+	}
+
+	return nil
 }
 
 // isGen2 reports whether the canonical resource name belongs to a gen2 function.

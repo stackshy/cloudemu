@@ -10,6 +10,7 @@ import (
 // sourceStore is a backend that keeps the deployment package of each function.
 type sourceStore interface {
 	FunctionSource(name string) ([]byte, error)
+	DropFunctionSource(name string)
 }
 
 // uploadBucket is the bucket the v2 generateUploadUrl reports as the location
@@ -56,49 +57,23 @@ func (h *Handler) downloadSource(w http.ResponseWriter, r *http.Request, p v2Pat
 	_, _ = w.Write(archive)
 }
 
-// sourceArchive returns the source of a function. A 1st gen deploy and an
-// upload leave the archive with the function. A 2nd gen deploy from a bucket
-// only names the object, so it is read from there.
+// sourceArchive returns the archive the backend keeps with the function: the
+// source of its last deploy.
 func (h *Handler) sourceArchive(ctx context.Context, p v2Path) ([]byte, error) {
-	fn, err := h.functionForV2(ctx, p)
-	if err != nil {
+	if _, err := h.functionForV2(ctx, p); err != nil {
 		return nil, err
 	}
 
-	if fn.Environment == environmentGen1 {
-		return h.keptSource(p.name)
-	}
-
-	src := fn.BuildConfig.Source
-	if src == nil || src.StorageSource == nil {
-		return nil, noSourceArchive(p.name)
-	}
-
-	if src.StorageSource.Bucket == uploadBucket(p) {
-		return h.keptSource(p.name)
-	}
-
-	if h.objects == nil {
-		return nil, noSourceArchive(p.name)
-	}
-
-	obj, err := h.objects.GetObject(ctx, src.StorageSource.Bucket, src.StorageSource.Object)
-	if err != nil {
-		return nil, err
-	}
-
-	return obj.Data, nil
-}
-
-// keptSource returns the archive the backend keeps with the function.
-func (h *Handler) keptSource(name string) ([]byte, error) {
 	if backend, ok := h.fn.(sourceStore); ok {
-		return backend.FunctionSource(name)
+		return backend.FunctionSource(p.name)
 	}
 
-	return nil, noSourceArchive(name)
+	return nil, cerrors.Newf(cerrors.NotFound, "function %s has no source archive to download", p.name)
 }
 
-func noSourceArchive(name string) error {
-	return cerrors.Newf(cerrors.NotFound, "function %s has no source archive to download", name)
+// dropSource removes the archive of a function whose new source has none.
+func (h *Handler) dropSource(name string) {
+	if backend, ok := h.fn.(sourceStore); ok {
+		backend.DropFunctionSource(name)
+	}
 }
