@@ -46,7 +46,6 @@ const (
 	reasonMethodNotAllowed   = "METHOD_NOT_ALLOWED"
 	reasonAlreadyExists      = "ALREADY_EXISTS"
 	reasonFailedPrecondition = "FAILED_PRECONDITION"
-	reasonInternal           = "INTERNAL"
 
 	contentTypeJSON = "application/json"
 	maxBodyBytes    = 5 << 20

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
 // commitRequest mirrors the subset of Firestore's CommitRequest we accept.
