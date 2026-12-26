@@ -209,9 +209,10 @@ func lifecycleRun(fixtures, noImport int, b string, cut bool) string {
 }
 
 // fixturesWithoutImport counts, by floor, the fixtures whose Steps leave out
-// the import in contrib/terraform/lifecycle_test.go (aws-lambda-layer).
+// the import in contrib/terraform/lifecycle_test.go (aws-lambda-layer,
+// gcp-cloudasset).
 func fixturesWithoutImport() map[string]int {
-	return map[string]int{"terraform/aws-inprocess": 1, "terraform/aws-serve": 1}
+	return map[string]int{"terraform/aws-inprocess": 1, "terraform/aws-serve": 1, "terraform/gcp": 1}
 }
 
 // TestTerraformFloorsCountLifecycleSteps runs every Terraform floor of

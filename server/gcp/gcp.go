@@ -11,7 +11,6 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	cloudassetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
 	filestoreprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
 	gcpmon "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
@@ -84,6 +83,7 @@ import (
 	badriver "github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	certmanagerdriver "github.com/stackshy/cloudemu/v2/services/certificatemanager/driver"
+	cloudassetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	billingdriver "github.com/stackshy/cloudemu/v2/services/cloudbilling/driver"
 	clouddeploydriver "github.com/stackshy/cloudemu/v2/services/clouddeploy/driver"
 	cloudidsdriver "github.com/stackshy/cloudemu/v2/services/cloudids/driver"
@@ -397,8 +397,8 @@ type Drivers struct {
 	// empty the engine's own AccountID (GCP project ID for GCP engines)
 	// is used as the fallback.
 	ResourceDiscovery *resourcediscovery.Engine
-	// CloudAsset holds the Cloud Asset feeds. Leave nil to omit the handler.
-	CloudAsset *cloudassetprov.Mock
+	// CloudAsset holds the Cloud Asset feeds and exports. Leave nil to omit the handler.
+	CloudAsset cloudassetdriver.CloudAsset
 	// Filestore, CloudBilling and ServiceNetworking hold those services'
 	// state. Leave one nil to omit its handler.
 	Filestore         *filestoreprov.Mock
@@ -765,6 +765,12 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		}
 
 		hs = append(hs, spannerH)
+	}
+
+	// The polls of Cloud Asset exports, /v1/{scope}/operations/cloudemu-export-{id}.
+	// Cloud SQL below serves every other operation of a project.
+	if d.CloudAsset != nil && d.Operations != nil {
+		hs = append(hs, cloudasset.NewOperations(d.Operations))
 	}
 
 	if d.CloudSQL != nil {

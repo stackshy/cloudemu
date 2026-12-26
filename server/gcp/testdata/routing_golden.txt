@@ -308,6 +308,7 @@ GET - /file.googleapis.com/v1/projects/demo/locations/us-central1/instances/r1 -
 GET - /v1/accessPolicies -> *accesscontextmanager.Handler
 GET - /v2/projects/demo/instances -> *bigtable.Handler
 GET - /v1/projects/demo/feeds -> *cloudasset.Handler
+GET - /v1/projects/demo/operations/cloudemu-export-x -> *cloudasset.OperationsHandler
 POST - /v1/projects/demo:exportAssets body={} -> *cloudasset.Handler
 POST - /v2/entries:write body={} -> *cloudlogging.Handler
 POST - /v2/entries:list body={} -> *cloudlogging.Handler

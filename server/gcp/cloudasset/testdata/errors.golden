@@ -204,15 +204,3 @@ Content-Type: application/json
   }
 }
 
-## writeNotFound
-status: 404
-Content-Type: application/json
-
-{
-  "error": {
-    "code": 404,
-    "message": "NOT_FOUND: feed not found: name",
-    "status": "NOT_FOUND"
-  }
-}
-
