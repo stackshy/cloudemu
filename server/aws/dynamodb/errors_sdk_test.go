@@ -18,7 +18,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -28,26 +27,23 @@ var errInjectedShape = errors.New("wrong answer to an injected error")
 // as the status and code of
 // https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Programming.Errors.html.
 func TestErrorsInjected(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `status 500 InternalServerError`}
-
 	for _, tt := range []struct {
 		code   cerrors.Code
 		status int
 		want   string
-		gap    *servetest.Gap
 	}{
-		{cerrors.Throttled, http.StatusBadRequest, "ThrottlingException", gap},
-		{cerrors.PermissionDenied, http.StatusBadRequest, "AccessDeniedException", gap},
-		{cerrors.Unauthenticated, http.StatusBadRequest, "UnrecognizedClientException", gap},
-		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable", gap},
-		{cerrors.Unimplemented, http.StatusBadRequest, "UnknownOperationException", gap},
-		{cerrors.ResourceExhausted, http.StatusBadRequest, "LimitExceededException", gap},
-		{cerrors.NotFound, http.StatusBadRequest, "ResourceNotFoundException", nil},
+		{cerrors.Throttled, http.StatusBadRequest, "ThrottlingException"},
+		{cerrors.PermissionDenied, http.StatusBadRequest, "AccessDeniedException"},
+		{cerrors.Unauthenticated, http.StatusBadRequest, "UnrecognizedClientException"},
+		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable"},
+		{cerrors.Unimplemented, http.StatusBadRequest, "UnknownOperationException"},
+		{cerrors.ResourceExhausted, http.StatusBadRequest, "LimitExceededException"},
+		{cerrors.NotFound, http.StatusBadRequest, "ResourceNotFoundException"},
 	} {
 		t.Run(tt.code.String(), func(t *testing.T) {
-			servetest.Expect(t, tt.gap, tt.code.String(), func() error {
-				return injectedGet(t, tt.code, tt.status, tt.want)
-			})
+			if err := injectedGet(t, tt.code, tt.status, tt.want); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }

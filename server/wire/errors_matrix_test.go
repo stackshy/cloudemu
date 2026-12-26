@@ -1,7 +1,6 @@
 package wire_test
 
 import (
-	"flag"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -10,6 +9,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -19,12 +19,13 @@ import (
 // TestGuardCodecCoversEveryCode: every codec answers every cerrors code as its
 // testdata/errors_matrix/<codec>.golden says, answers 500 only for Internal
 // and sends cerrors.Message as the message. A commit may change only the codes
-// it names. The -update flag is declared by errors_test.go in package wire.
+// it names.
 func TestGuardCodecCoversEveryCode(t *testing.T) {
 	codecs := []struct {
 		name  string
 		write func(w http.ResponseWriter, r *http.Request, err error)
 	}{
+		{"awsjson", func(w http.ResponseWriter, _ *http.Request, err error) { awsjson.WriteCErr(w, awsjson.Errors(), err) }},
 		{"awsquery", func(w http.ResponseWriter, _ *http.Request, err error) {
 			awsquery.WriteQueryCErr(w, "http://sns.amazonaws.com/doc/2010-03-31/", awsquery.QueryErrors(), err)
 		}},
@@ -53,7 +54,7 @@ func TestGuardCodecCoversEveryCode(t *testing.T) {
 			}
 
 			path := filepath.Join("testdata", "errors_matrix", codec.name+".golden")
-			servetest.CheckErrorsGolden(t, path, flag.Lookup("update").Value.String() == "true", cases)
+			servetest.CheckErrorsGolden(t, path, *updateErrorsGolden, cases)
 		})
 	}
 }
