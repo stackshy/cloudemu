@@ -24,7 +24,6 @@ package eventarc
 import (
 	"net/http"
 	"strings"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
@@ -79,14 +78,15 @@ type Handler struct {
 	transport Transport
 	iam       gcpiam.Store
 
-	// createMu serializes trigger creation.
-	createMu sync.Mutex
+	// triggers creates triggers; nil when the backend does not implement it.
+	triggers ebdriver.EventarcTriggers
 }
 
 // New returns an Eventarc handler backed by b.
 func New(b ebdriver.EventBus) *Handler {
 	h := &Handler{bus: b, clock: config.RealClock{}, iam: resourceiam.New()}
 	h.resources, _ = b.(ebdriver.EventarcResources)
+	h.triggers, _ = b.(ebdriver.EventarcTriggers)
 
 	return h
 }

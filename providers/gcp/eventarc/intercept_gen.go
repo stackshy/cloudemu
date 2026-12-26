@@ -55,6 +55,19 @@ func (a *API) CreateEventarcResource(ctx context.Context, arg1 driver.EventarcRe
 		})
 }
 
+func (a *API) CreateEventarcTrigger(ctx context.Context, cfg *driver.EventarcTriggerConfig) (*driver.Rule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateEventarcTrigger(ctx, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "CreateEventarcTrigger", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*driver.Rule, error) { return a.Mock.CreateEventarcTrigger(ctx, cfg) })
+}
+
 func (a *API) DeleteEventBus(ctx context.Context, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
