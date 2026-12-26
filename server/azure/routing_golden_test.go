@@ -33,7 +33,7 @@ func goldenAssemble(t *testing.T) (*server.Server, http.Handler, []server.Handle
 	h := New(d)
 	hs, _ := handlers(d)
 
-	return dispatcherOf(t, h), h, hs
+	return serverOf(t, h), h, hs
 }
 
 // TestRoutingGolden pins which handler type the Azure dispatcher picks for each
@@ -167,6 +167,9 @@ func storageAnswer(h http.Handler, r *http.Request) string {
 // winner is the type of the handler srv routes r to.
 func winner(srv *server.Server, r *http.Request) string {
 	_, _, h := srv.Resolve(r)
+	if oh, ok := h.(*overlayHandler); ok {
+		h = oh.Handler
+	}
 
 	return fmt.Sprintf("%T", h)
 }

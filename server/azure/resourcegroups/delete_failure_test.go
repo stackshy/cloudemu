@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/containers"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	azrg "github.com/stackshy/cloudemu/v2/providers/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -47,7 +48,7 @@ func serveGroups(t *testing.T, members ...scope.Member) *groupServer {
 	store := azrg.NewAPI(groups, intercept.New(o, "azure", intercept.WithOperations(records)), "resourcegroups")
 	h := resourcegroups.NewWithStore(store, nil)
 
-	srv, err := server.New(server.Gates{Cloud: "azure"}, operationssrv.New(records, nil), h)
+	srv, err := server.New(servetest.OpenGates("azure"), operationssrv.New(records, nil), h)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -28,6 +28,22 @@ Access key IDs must be `AKIA` followed by 16 uppercase letters or digits. Then u
 | OCI | An OCI request signature (`Authorization: Signature ...`, RSA-SHA256) made with an API key a user holds, covering the request target, host and date; a POST, PUT or PATCH also covers `x-content-sha256`, `content-type` and `content-length`, except Object Storage PutObject and UploadPart. The body must match its signed hash and the date must be within 5 minutes. The admin token is also accepted as a bearer token. Returns `401` `NotAuthenticated`. Pre-authenticated request URLs (`/p/...`) need no signature. A bucket with `publicAccessType` `ObjectRead` serves GetObject, HeadObject and ListObjects without credentials, and `ObjectReadWithoutList` the first two; an unsigned read of any other bucket answers `404` `BucketNotFound` as if it did not exist. | Not enforced. |
 | Kubernetes | `Authorization: Bearer` with the token in the kubeconfig the cloud issued for that cluster, a token the cluster's OpenShift OAuth server minted, an `aws eks get-token` token signed by an IAM key or STS session (EKS), a GCP access token from the emulator (GKE), or the admin token. A wrong token gets `401`. A request with no token gets `401` on EKS and `403` (`system:anonymous`) elsewhere, where `/version` stays open. For a cluster that does not exist it gets `401`, and `404` with a token. `/healthz`, `/livez` and `/readyz` are open on every cluster. | Not enforced (no RBAC). |
 
+## Stages per cloud
+
+Every cloud checks a request in the same order (see [the request pipeline](architecture.md#request-pipeline)). Only authentication and authorization depend on `--enforce-auth`; the other checks always run.
+
+| Stage | AWS | Azure | GCP | OCI | Kubernetes |
+|---|---|---|---|---|---|
+| Authenticate | SigV4 | bearer token claims | bearer token | request signature | cluster token |
+| Admit | none | api-version of Resource Manager calls | none | none | none |
+| Scope | region | subscription, resource group | project | compartment of a list | none |
+| Authorize | IAM policies | not modeled (`D1-def-authz`) | not modeled (`D1-def-authz`) | not modeled (`D1-def-authz`) | not modeled (`D1-def-authz`) |
+| Containers | none | provider registration, resource group | none | none | none |
+| Locks | none | management locks | none | none | none |
+| Audit | CloudTrail | Activity Log | Cloud Audit Logs | not modeled (`D1-def-audit`) | not modeled (`D1-def-audit`) |
+
+The ids are rows of the [Deferrals](architecture.md#deferrals) table. A request for something cloudemu does not serve gets the authentication error first too, and the not-implemented answer only with valid credentials.
+
 ## OCI API keys
 
 Under `--enforce-auth` create the first OCI user and API key with the admin token, then sign every call with the key as the OCI SDKs and CLI do:

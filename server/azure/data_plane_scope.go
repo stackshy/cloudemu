@@ -6,10 +6,8 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
-	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
 	eventgridsrv "github.com/stackshy/cloudemu/v2/server/azure/eventgrid"
 	keyvaultsrv "github.com/stackshy/cloudemu/v2/server/azure/keyvault"
-	kustosrv "github.com/stackshy/cloudemu/v2/server/azure/kusto"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -105,31 +103,27 @@ func storageAccount(host, _ string) (string, bool) {
 }
 
 // dataPlaneMember is the part of a provider that knows the parents of one kind.
-type dataPlaneMember struct {
-	// id returns the id of the parent key names, or a NotFound error. The
-	// empty key is the default parent.
-	id func(ctx context.Context, key string) (string, error)
-	// writeError writes an error of id the way the service does.
-	writeError func(w http.ResponseWriter, err error)
-}
+// It returns the id of the parent key names, or a NotFound error. The empty key
+// is the default parent.
+type dataPlaneMember func(ctx context.Context, key string) (string, error)
 
 // dataPlaneMembers returns the providers that resolve the parents of a kind.
 func dataPlaneMembers(d *Drivers) map[string]dataPlaneMember {
 	members := map[string]dataPlaneMember{}
 
 	if ws, ok := d.DatabricksDataPlane.(dbxdriver.WorkspaceResolver); ok {
-		members[scope.DataPlaneDatabricks] = dataPlaneMember{id: ws.ResolveWorkspace, writeError: databricks.WriteDataPlaneError}
+		members[scope.DataPlaneDatabricks] = ws.ResolveWorkspace
 	}
 
 	if d.Kusto != nil {
-		members[scope.DataPlaneKusto] = dataPlaneMember{id: d.Kusto.ResolveCluster, writeError: kustosrv.WriteError}
+		members[scope.DataPlaneKusto] = d.Kusto.ResolveCluster
 	}
 
 	return members
 }
 
-// dataPlaneScope finds the parent resource of data-plane calls. The scope stage
-// calls parent and the containers stage calls resolve.
+// dataPlaneScope finds the parent resource of data-plane calls in the scope
+// stage: parent reads its name from the request, resolve looks up its id.
 type dataPlaneScope struct {
 	kinds   map[string]scope.DataPlaneKind
 	members map[string]dataPlaneMember
@@ -158,7 +152,7 @@ func (s dataPlaneScope) resolve(ctx context.Context, p scope.DataPlaneParent) (s
 		return p, nil
 	}
 
-	id, err := m.id(ctx, p.Key)
+	id, err := m(ctx, p.Key)
 	if err != nil {
 		return p, err
 	}
@@ -166,30 +160,4 @@ func (s dataPlaneScope) resolve(ctx context.Context, p scope.DataPlaneParent) (s
 	p.ID = id
 
 	return p, nil
-}
-
-// newDataPlaneGate runs both steps before dispatch and puts the parent in the
-// request context. find is the server's Resolve.
-func newDataPlaneGate(s dataPlaneScope, find func(*http.Request) (*http.Request, *server.Route, server.Handler)) preDispatch {
-	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-		if isControlPlane(r.URL.Path) {
-			return r, true
-		}
-
-		_, route, _ := find(r)
-
-		p, ok := s.parent(route, r)
-		if !ok {
-			return r, true
-		}
-
-		p, err := s.resolve(r.Context(), p)
-		if err != nil {
-			s.members[p.Service].writeError(w, err)
-
-			return r, false
-		}
-
-		return r.WithContext(scope.WithDataPlane(r.Context(), p)), true
-	}
 }

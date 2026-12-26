@@ -62,33 +62,30 @@ type Backend interface {
 
 // Handler serves resource-group deployments.
 type Handler struct {
-	store  Backend
-	tenant string
-	router http.Handler
-	now    func() time.Time
-	// register registers a provider namespace for a subscription; locked
-	// reports whether a lock forbids deleting a resource. Both are optional.
-	register func(sub, namespace string)
-	locked   func(resourceID string) bool
+	store     Backend
+	tenant    string
+	router    http.Handler
+	now       func() time.Time
+	registrar Registrar
 }
 
-// New returns a deployments handler over store. tenantID is what
-// subscription().tenantId evaluates to; clock dates deployments and utcNow().
-func New(store Backend, tenantID string, clock config.Clock) *Handler {
-	return &Handler{store: store, tenant: tenantID, now: clock.Now}
+// Registrar registers a provider namespace for a subscription, as ARM does for
+// the namespaces of the resources a deployment creates.
+// The providers API handler implements it.
+type Registrar interface {
+	Register(subscription, namespace string)
+}
+
+// New returns a deployments handler over store that registers namespaces with
+// registrar, when there is one. tenantID is what subscription().tenantId
+// evaluates to; clock dates deployments and utcNow().
+func New(store Backend, tenantID string, registrar Registrar, clock config.Clock) *Handler {
+	return &Handler{store: store, tenant: tenantID, now: clock.Now, registrar: registrar}
 }
 
 // SetRouter installs the ARM router that deployed resources are created
 // through. Until it is set, a deployment of any resource fails.
 func (h *Handler) SetRouter(router http.Handler) { h.router = router }
-
-// SetRegistrar installs the provider registration a deployment performs for
-// the namespaces of the resources it deploys.
-func (h *Handler) SetRegistrar(fn func(sub, namespace string)) { h.register = fn }
-
-// SetLockCheck installs the check Complete mode uses to keep resources a
-// management lock protects from deletion.
-func (h *Handler) SetLockCheck(fn func(resourceID string) bool) { h.locked = fn }
 
 // route is a parsed deployments request path. rg is empty for a deployment at
 // subscription scope.

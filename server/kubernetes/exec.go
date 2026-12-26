@@ -15,6 +15,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
+// kindStatus is the kind of an apiserver's answer about a request.
+const kindStatus = "Status"
+
 // execStreamIdleTimeout bounds an idle exec or attach session so a stuck
 // client can't hold the hijacked connection open forever.
 const execStreamIdleTimeout = 30 * time.Second

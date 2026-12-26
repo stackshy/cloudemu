@@ -22,9 +22,6 @@ func mgmtErrors() wire.Table[azurearm.DataPlaneEntry] {
 	}})
 }
 
-// WriteError writes an error the way the query endpoint does.
-func WriteError(w http.ResponseWriter, err error) { writeMgmtError(w, err) }
-
 // writeMgmtError maps a canonical error to the matching Kusto data-plane HTTP
 // status and OneApiErrors body.
 func writeMgmtError(w http.ResponseWriter, err error) {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/cloudfunctions"
 	"github.com/stackshy/cloudemu/v2/server/gcp/pubsub"
@@ -241,7 +242,7 @@ func TestGen2PubsubTriggerRecursionBounded(t *testing.T) {
 	cfHandler := cloudfunctions.New(cloud.CloudFunctions)
 	psHandler.SetFunctionInvoker(cfHandler)
 
-	srv := httptest.NewServer(server.MustNew(server.Gates{Cloud: "gcp"}, cfHandler, psHandler))
+	srv := httptest.NewServer(server.MustNew(servetest.OpenGates("gcp"), cfHandler, psHandler))
 	t.Cleanup(srv.Close)
 
 	doRequest(t, srv, http.MethodPut, topicURL("loopback"), `{}`)

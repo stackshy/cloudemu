@@ -423,9 +423,9 @@ const defaultTenantID = "11111111-1111-1111-1111-111111111111"
 // with future blob storage or networking handlers.
 //
 // New returns an http.Handler speaking the Azure ARM JSON wire protocol for
-// every non-nil driver in d. The assembled server is wrapped so unmodeled
-// request properties survive into responses (see echoUnmodeledProperties)
-// rather than being silently dropped.
+// every non-nil driver in d. Every handler is wrapped so unmodeled request
+// properties survive into responses (see overlayHandler) rather than being
+// silently dropped.
 //
 //nolint:gocritic // Drivers is all interface fields, passed by value.
 func New(d Drivers) http.Handler {
@@ -442,104 +442,32 @@ func assemble(d Drivers) http.Handler {
 		d.Clock = config.NewOptions().Clock
 	}
 
+	if d.EnforceAuth && d.Tokens == nil {
+		panic("azure: EnforceAuth needs Drivers.Tokens to verify bearer tokens")
+	}
+
 	hs, wired := handlers(d)
-	rgHandler, locksHandler := wired.rg, wired.locks
-
-	// Pre-dispatch chokepoint. These hooks share the single slot, composed so all
-	// run before handler matching (and before the unmodeled-property overlay
-	// wraps the response):
-	//   - Opt-in claims-based bearer authentication (nil unless EnforceAuth), so
-	//     the default request path is byte-for-byte unchanged when it is off.
-	//   - Always-on management-lock enforcement, matching real Azure which has no
-	//     enforce toggle. It is inert until a caller creates a lock.
-	// Auth runs first for fidelity (authenticate, then evaluate locks); since
-	// neither mutates the body the order is behaviorally irrelevant.
-	srv := server.MustNew(server.Gates{Cloud: "azure"}, hs...)
-
-	var authGate preDispatch
-
-	if d.EnforceAuth {
-		if d.Tokens == nil {
-			panic("azure: EnforceAuth needs Drivers.Tokens to verify bearer tokens")
-		}
-
-		authGate = newAuthGate(d.Tokens, srv.Resolve)
-	}
-
-	srv.SetNotImplemented(azurearm.ARM.WriteNotImplemented)
-	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(d.Clock, srv.Resolve),
-		newSubscriptionGate(d.Subscriptions), newRegistrationGate(wired.providers, srv.Resolve),
-		newResourceGroupGate(rgHandler, srv.Resolve),
-		newLockGate(locksHandler, srv.Resolve), stampSubscription,
-		newDataPlaneGate(dataPlaneScope{kinds: dataPlaneKinds(), members: dataPlaneMembers(&d)}, srv.Resolve)))
-
-	// When the monitoring backend can record Activity Log events, observe every
-	// served ARM request and log a management event so the Activity Log API
-	// reflects real API activity. This is the Azure analog of the AWS
-	// CloudTrail observer.
-	if rec, ok := d.Monitor.(mondriver.ActivityLogRecorder); ok {
-		srv.SetObserver(func(r *http.Request) { recordActivityLogEvent(rec, r) })
-	}
-
 	overlay := newPropertyOverlay(d.PropertyOverlay)
 
-	router := echoUnmodeledProperties(srv, overlay, wired.observers)
+	for i, h := range hs {
+		hs[i] = &overlayHandler{Handler: h, overlay: overlay, observers: wired.observers}
+	}
 
-	wireRouter(&wired, router)
+	srv := server.MustNew(newGates(&d, &wired), hs...)
+	wired.internal.Set(srv)
 
-	return router
+	return srv
 }
 
-// wireRouter hands the router to the handlers that call other resources.
-func wireRouter(wired *wiring, router http.Handler) {
-	// The Tags API reads and writes resource and resource-group tags on the
-	// resource itself, through the full router so locks and overlays apply.
-	if wired.tags != nil {
-		wired.tags.SetRouter(router)
-	}
-
-	if wired.deployments != nil {
-		wireDeployments(wired, router)
-	}
-
-	// Role assignments confirm their scope resource exists by reading it through
-	// the same router, so every resource type the server serves is covered.
-	if wired.iam != nil {
-		wired.iam.SetRouter(router)
-	}
-
-	for _, h := range wired.routed {
-		h.SetRouter(router)
-	}
-}
-
-// wireDeployments connects the deployment engine to the router its resources
-// are created through, the provider registration and the lock check.
-func wireDeployments(wired *wiring, router http.Handler) {
-	wired.deployments.SetRouter(router)
-
-	if wired.providers != nil {
-		wired.deployments.SetRegistrar(wired.providers.Register)
-	}
-
-	if wired.locks != nil {
-		wired.deployments.SetLockCheck(func(id string) bool {
-			_, _, blocked := wired.locks.Enforce(id, http.MethodDelete)
-			return blocked
-		})
-	}
-}
-
-// wiring holds the handlers New connects to the dispatcher, the router and
-// each other once the handler list is complete.
+// wiring holds the handlers New connects to the gates and to each other once
+// the handler list is complete.
 type wiring struct {
-	providers   *providerssrv.Handler
-	rg          *resourcegroups.Handler
-	locks       *locks.Handler
-	tags        *tagssrv.Handler
-	deployments *deploymentssrv.Handler
-	iam         *iam.Handler
-	routed      []interface{ SetRouter(router http.Handler) }
+	providers *providerssrv.Handler
+	rg        *resourcegroups.Handler
+	locks     *locks.Handler
+	// internal is what handlers read and write other resources through. New
+	// binds it once the server exists.
+	internal *server.InternalRef
 	hooks
 }
 
@@ -606,7 +534,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// Management locks (Microsoft.Authorization/locks) attach at any scope,
 	// including a nested .../providers/{ns}/{type}/{name}/providers/Microsoft.
 	// Authorization/locks/{lock} on an individual resource. This same instance
-	// backs the enforcement gate wired via SetPreDispatch below.
+	// backs the locks stage (see newGates).
 	if locksHandler != nil {
 		hs = append(hs, locksHandler)
 	}
@@ -629,12 +557,14 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// which implements it, so the assertion below always succeeds in
 	// practice; it fails fast at server construction, not at request time,
 	// if a future caller ever wires in some other iamdriver.IAM.
-	var iamHandler *iam.Handler
 
-	// Handlers that read other resources through the router: Azure Monitor (a
-	// diagnostic setting's target and destinations, a metric's resource region)
-	// and Event Grid (an extension subscription's scope, a system topic source).
-	var routed []interface{ SetRouter(router http.Handler) }
+	// Handlers reach other resources through the server, so every stage but
+	// authentication holds for them: the Tags API and deployments write them,
+	// role assignments confirm their scope exists, Azure Monitor reads a
+	// diagnostic setting's target and destinations and a metric's resource
+	// region, Event Grid an extension subscription's scope and a system topic's
+	// source.
+	internal := &server.InternalRef{}
 
 	if d.IAM != nil {
 		drv, ok := d.IAM.(iam.Driver)
@@ -642,7 +572,8 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 			panic(fmt.Sprintf("azure: Drivers.IAM (%T) does not implement iam.Driver (role assignments)", d.IAM))
 		}
 
-		iamHandler = iam.New(drv)
+		iamHandler := iam.New(drv)
+		iamHandler.SetRouter(internal)
 		hs = append(hs, iamHandler)
 	}
 
@@ -921,17 +852,22 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// Tags resource provider (Microsoft.Resources/tags/default). Resource-group
 	// and resource scopes read and write the resource's own tags through the
 	// router (wired at the end); the store keeps subscription tag sets.
-	var tagsHandler *tagssrv.Handler
 	if d.ScopeTags != nil {
-		tagsHandler = tagssrv.New(d.ScopeTags)
+		tagsHandler := tagssrv.New(d.ScopeTags)
+		tagsHandler.SetRouter(internal)
 		hs = append(hs, tagsHandler)
 	}
 
 	// ARM deployments (Microsoft.Resources/deployments) at resource-group and
 	// subscription scope.
-	var deploymentsHandler *deploymentssrv.Handler
 	if d.ARMDeployments != nil {
-		deploymentsHandler = deploymentssrv.New(d.ARMDeployments, tenantID, d.Clock)
+		var registrar deploymentssrv.Registrar
+		if providersHandler != nil {
+			registrar = providersHandler
+		}
+
+		deploymentsHandler := deploymentssrv.New(d.ARMDeployments, tenantID, registrar, d.Clock)
+		deploymentsHandler.SetRouter(internal)
 		hs = append(hs, deploymentsHandler)
 	}
 
@@ -941,7 +877,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		metricsHandler := monitor.NewMetricsHandler(d.Monitor)
 		hs = append(hs, metricsHandler)
 
-		routed = append(routed, metricsHandler)
+		metricsHandler.SetRouter(internal)
 		// Activity Log read API, registered only when the monitoring backend
 		// supports the recorder capability, so its suffix match wins over any
 		// resource handler for .../eventtypes/management/values.
@@ -954,7 +890,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		diagSettings := monitor.NewDiagnosticSettingsHandler(d.Insights)
 		hs = append(hs, diagSettings)
 
-		routed = append(routed, diagSettings)
+		diagSettings.SetRouter(internal)
 	}
 
 	if d.Disks != nil {
@@ -1032,7 +968,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	if d.EventGrid != nil {
 		egHandler := eventgridsrv.New(d.EventGrid)
 		hs = append(hs, egHandler)
-		routed = append(routed, egHandler)
+		egHandler.SetRouter(internal)
 		joined.observers = append(joined.observers, egHandler)
 		// Data-plane publish endpoint (POST /api/events, topic taken from the request
 		// Host).
@@ -1062,7 +998,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		monitorHandler := monitor.New(d.Insights)
 		hs = append(hs, monitorHandler)
 
-		routed = append(routed, monitorHandler)
+		monitorHandler.SetRouter(internal)
 	}
 
 	if d.Functions != nil {
@@ -1326,14 +1262,11 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	}
 
 	return hs, wiring{
-		providers:   providersHandler,
-		rg:          rgHandler,
-		locks:       locksHandler,
-		tags:        tagsHandler,
-		deployments: deploymentsHandler,
-		iam:         iamHandler,
-		routed:      routed,
-		hooks:       joined,
+		providers: providersHandler,
+		rg:        rgHandler,
+		locks:     locksHandler,
+		internal:  internal,
+		hooks:     joined,
 	}
 }
 

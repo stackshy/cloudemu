@@ -51,6 +51,9 @@ type Route struct {
 	Public func(*http.Request) bool
 	// Locks says whether Azure management locks hold for the route.
 	Locks LockRule
+	// Auth is the scheme the callers of the route authenticate with. Empty
+	// uses Gates.DefaultAuth.
+	Auth AuthScheme
 }
 
 // LockRule says whether a management lock can block a request.

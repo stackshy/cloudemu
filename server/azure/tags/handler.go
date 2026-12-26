@@ -291,10 +291,11 @@ func (t routedResource) SetTags(ctx context.Context, tags map[string]string) err
 	return nil
 }
 
-// call sends method to the resource, keeping the caller's query (api-version),
-// host and credentials.
+// call sends method to the resource, keeping the caller and its query
+// (api-version). The audit stage leaves it out: the tags call is the one
+// operation ARM logs.
 func (t routedResource) call(ctx context.Context, method string, body []byte) *httptest.ResponseRecorder {
-	req := t.req.Clone(ctx)
+	req := t.req.Clone(server.WithInnerAudit(ctx, false))
 	req.Method = method
 	req.URL.Path = "/" + t.scope
 	req.URL.RawPath = ""

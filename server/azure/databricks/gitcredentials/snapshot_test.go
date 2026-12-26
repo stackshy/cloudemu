@@ -12,6 +12,7 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/workspace"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -24,7 +25,7 @@ func TestExportStateHoldsNoToken(t *testing.T) {
 	ctx := context.Background()
 	az := cloudemu.NewAzure()
 
-	ts := httptest.NewServer(server.MustNew(server.Gates{Cloud: "azure"}, gitcredentials.New(az.Databricks)))
+	ts := httptest.NewServer(server.MustNew(servetest.OpenGates("azure"), gitcredentials.New(az.Databricks)))
 	defer ts.Close()
 
 	w, err := databricks.NewWorkspaceClient(&databricks.Config{Host: ts.URL, Token: "x", Credentials: config.PatCredentials{}})

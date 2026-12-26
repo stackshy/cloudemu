@@ -3828,8 +3828,8 @@ created `ENABLED` with an ARN; a malformed EDS ARN is
 `EventDataStoreNotFoundException`; `DeleteEventDataStore` is a soft delete
 (→ `PENDING_DELETION`) unless termination protection is on.
 
-**Management events are recorded; Lake analytics are synthesized.** A
-post-dispatch observer derives a CloudTrail management event from each served
+**Management events are recorded; Lake analytics are synthesized.** The
+audit stage derives a CloudTrail management event from each served
 request (the operation name from `X-Amz-Target`/`Action`, the source service and
 access-key id from the SigV4 credential scope, and a read-only classification by
 verb prefix), so `LookupEvents` returns the real API activity (newest first,

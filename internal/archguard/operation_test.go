@@ -20,7 +20,7 @@ const (
 	interceptImport = modulePath + "/features/intercept"
 
 	// slotOwner is the one file that puts an operation slot in a request.
-	slotOwner = "server/server.go"
+	slotOwner = "server/pipeline.go"
 
 	// slotFiller is the package whose operation stage fills it.
 	slotFiller = "features/intercept/"
@@ -194,7 +194,7 @@ func TestGuardOperationSlotSites(t *testing.T) {
 		t.Errorf("%s: %s: opdriver.WithSlot belongs to %s and Slot.Fill to %s", st.pos, st.key, slotOwner, slotFiller)
 	}
 
-	// The rule has something to hold on to: the dispatcher makes the slot.
+	// The rule has something to hold on to: the pipeline makes the slot.
 	b, err := s.read(slotOwner)
 	if err != nil || !strings.Contains(string(b), "opdriver.WithSlot(") {
 		t.Errorf("%s no longer calls opdriver.WithSlot (%v): name the file that does", slotOwner, err)

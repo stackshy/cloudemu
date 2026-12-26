@@ -807,7 +807,7 @@ func bytesReader(t *testing.T, v map[string]any) *bytes.Reader {
 }
 
 // deleteOK sends a DELETE and requires a 2xx response; the overlay eviction
-// hook only fires on success, matching echoUnmodeledProperties.
+// hook only fires on success, matching overlayHandler.
 func deleteOK(t *testing.T, c *http.Client, url string) {
 	t.Helper()
 

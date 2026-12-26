@@ -42,6 +42,8 @@ const (
 // declare. Inside a tier the most specific route wins; routes with the same
 // specificity keep their declared order.
 type Router struct {
+	// declared holds every route, in declared order.
+	declared    []*entry
 	tiers       [tierCount][]*entry
 	normalizers []Normalizer
 	// pathIndex maps a first path segment to the path-tier routes whose
@@ -49,8 +51,6 @@ type Router struct {
 	// tiers[tierPath], ascending.
 	pathIndex map[string][]int
 	pathOther []int
-	// declared holds every route, in declared order.
-	declared []*entry
 }
 
 // entry is one declared route with what the router derives from it.
@@ -73,9 +73,10 @@ type entry struct {
 // handler must declare at least one route. ns run once, in order, before each
 // Resolve.
 func NewRouter(hs []Handler, ns ...Normalizer) (*Router, error) {
-	var tiers [tierCount][]*entry
-
-	var declared []*entry
+	var (
+		tiers    [tierCount][]*entry
+		declared []*entry
+	)
 
 	groups := map[string]*entry{}
 
@@ -117,7 +118,7 @@ func NewRouter(hs []Handler, ns ...Normalizer) (*Router, error) {
 // claims the request.
 func (rt *Router) Resolve(r *http.Request) (*http.Request, *Route, Handler) {
 	r = rt.normalize(r)
-	route, h := rt.pick(r)
+	route, h, _ := rt.pick(r)
 
 	return r, route, h
 }
@@ -132,21 +133,23 @@ func (rt *Router) normalize(r *http.Request) *http.Request {
 }
 
 // pick returns the route that claims a normalized request, and its handler.
-func (rt *Router) pick(r *http.Request) (*Route, Handler) {
+// probed reports that the choice read stored state: a member of a group was
+// asked, so the answer may differ once the scope is known.
+func (rt *Router) pick(r *http.Request) (route *Route, h Handler, probed bool) {
 	k := newRequestKeys(r)
 
 	for t := range rt.tiers {
 		if e := rt.resolveTier(t, k); e != nil {
-			return &e.route, e.handler
+			return &e.route, e.handler, k.probed
 		}
 	}
 
-	return nil, nil
+	return nil, nil, k.probed
 }
 
 // routeOf returns the route of h for a request that was given to h without the
 // routes: the one of its routes that claims r, else a private one with the
-// service and codec of its first. It is nil when h declared none.
+// service, codec and scheme of its first. It is nil when h declared none.
 func (rt *Router) routeOf(h Handler, r *http.Request) *Route {
 	var first *entry
 
@@ -170,7 +173,7 @@ func (rt *Router) routeOf(h Handler, r *http.Request) *Route {
 		return nil
 	}
 
-	return &Route{Service: first.route.Service, Codec: first.route.Codec}
+	return &Route{Service: first.route.Service, Codec: first.route.Codec, Auth: first.route.Auth}
 }
 
 func (rt *Router) resolveTier(t int, k *requestKeys) *entry {
@@ -424,12 +427,23 @@ func (e *entry) claim(k *requestKeys) *entry {
 	}
 
 	for _, m := range e.members {
-		if (m.route.Owns == nil || m.route.Owns(k.r)) && (m.route.Probe == nil || m.route.Probe(k.r)) {
+		if (m.route.Owns == nil || m.route.Owns(k.r)) && m.probe(k) {
 			return m
 		}
 	}
 
 	return nil
+}
+
+// probe asks the route's Probe about the request.
+func (e *entry) probe(k *requestKeys) bool {
+	if e.route.Probe == nil {
+		return true
+	}
+
+	k.probed = true
+
+	return e.route.Probe(k.r)
 }
 
 // keysMatch reports whether every key of the route matches k.
@@ -490,6 +504,7 @@ type requestKeys struct {
 	signed   bool
 	q        url.Values
 	queryErr bool
+	probed   bool // a Probe was asked
 }
 
 func newRequestKeys(r *http.Request) *requestKeys {

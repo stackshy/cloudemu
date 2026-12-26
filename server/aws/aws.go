@@ -7,8 +7,6 @@
 package aws
 
 import (
-	"net/http"
-
 	"github.com/stackshy/cloudemu/v2/config"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
@@ -620,49 +618,14 @@ func assemble(d Drivers) *server.Server {
 	return newServer(d, hs, sets)
 }
 
-// newServer builds the AWS server over hs, in that order, and installs its
-// request hooks: the CloudTrail observer, the query router, the region stamp
-// and, under EnforceAuth, the auth gate reading time from d.Clock.
+// newServer builds the AWS server over hs, in that order.
 //
 //nolint:gocritic // by-value Drivers for ergonomics.
 func newServer(d Drivers, hs []server.Handler, sets authzSets) *server.Server {
-	srv := server.MustNew(server.Gates{Cloud: cloudName, Normalizers: []server.Normalizer{NormalizeQueryForm}}, hs...)
-
-	// When the CloudTrail backend can record events, observe every served
-	// request and log a management event so LookupEvents reflects real API
-	// activity. This is the one cross-service hook CloudTrail needs.
-	if rec, ok := d.CloudTrail.(cloudtraildriver.EventRecorder); ok {
-		srv.SetHandlerObserver(func(h server.Handler, r *http.Request) { recordManagementEvent(rec, h, r) })
-	}
-
-	// Region awareness always runs; SigV4 authentication is opt-in. Both are
-	// pre-dispatch concerns, so they are composed into one hook: the region
-	// stamper first rewrites the request context with the caller's region (from
-	// the SigV4 credential scope), then the auth gate, when enabled, runs on
-	// that rewritten request. The region stamper does not depend on auth being
-	// on, and adds no request-path change beyond a context value.
-	var authGate func(http.ResponseWriter, *http.Request) (*http.Request, bool)
-
-	if d.EnforceAuth {
-		authGate = newAuthGate(&gateConfig{
-			iam:       d.authorizer(),
-			scope:     serverScope(&d),
-			sessions:  d.STS,
-			clock:     d.Clock,
-			resolve:   srv.Resolve,
-			jsonRPC:   sets.jsonRPC,
-			authnOnly: sets.authnOnly,
-		})
-	}
-
-	srv.SetNotImplemented(writeUnknownOperation)
-	srv.SetRouter(newQueryRouter(sets.query).route)
-	srv.SetPreDispatch(composePreDispatch(newRegionStamp(), authGate))
-
-	return srv
+	return server.MustNew(newGates(&d, &sets), hs...)
 }
 
-// authorizer is the IAM backend identity lookups and the auth gate read.
+// authorizer is the IAM backend identity lookups and the gates read.
 func (d *Drivers) authorizer() iamdriver.IAM {
 	if d.Authorizer != nil {
 		return d.Authorizer
@@ -671,8 +634,8 @@ func (d *Drivers) authorizer() iamdriver.IAM {
 	return d.IAM
 }
 
-// authzSets are the handler sets the server hooks need beyond the handlers'
-// own declarations: for the auth gate, which handlers route on X-Amz-Target
+// authzSets are the handler sets the gates need beyond the handlers'
+// own declarations: for the authorize stage, which handlers route on X-Amz-Target
 // and which IAM does not govern; for the query router, the handler of each
 // query API.
 type authzSets struct {
@@ -1163,27 +1126,5 @@ func serverScope(d *Drivers) awsauthz.Scope {
 // the STS handler's default.
 const defaultScopeRegion = "us-east-1"
 
-// composePreDispatch chains pre-dispatch hooks left to right: each may rewrite
-// the request (the next hook sees the rewrite) and any may stop dispatch. Nil
-// hooks are skipped, so an absent auth gate adds nothing.
-func composePreDispatch(
-	hooks ...func(http.ResponseWriter, *http.Request) (*http.Request, bool),
-) func(http.ResponseWriter, *http.Request) (*http.Request, bool) {
-	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-		for _, hook := range hooks {
-			if hook == nil {
-				continue
-			}
-
-			var proceed bool
-			if r, proceed = hook(w, r); !proceed {
-				return r, false
-			}
-		}
-
-		return r, true
-	}
-}
-
-// cloudName names the cloud in the server's gates.
+// cloudName names the cloud in the gates and in callers.
 const cloudName = "aws"

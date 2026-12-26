@@ -10,6 +10,7 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/settings"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks/token"
 )
@@ -17,7 +18,7 @@ import (
 func newWorkspace(t *testing.T) *databricks.WorkspaceClient {
 	t.Helper()
 
-	srv := server.MustNew(server.Gates{Cloud: "azure"}, token.New(cloudemu.NewAzure().Databricks))
+	srv := server.MustNew(servetest.OpenGates("azure"), token.New(cloudemu.NewAzure().Databricks))
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

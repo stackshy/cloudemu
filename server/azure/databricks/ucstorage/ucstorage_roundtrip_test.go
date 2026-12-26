@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks/ucstorage"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks/unitycatalog"
@@ -21,7 +22,7 @@ func newWorkspace(t *testing.T) *databricks.WorkspaceClient {
 	t.Helper()
 
 	dbx := cloudemu.NewAzure().Databricks
-	srv := server.MustNew(server.Gates{Cloud: "azure"}, ucstorage.New(dbx), unitycatalog.New(dbx))
+	srv := server.MustNew(servetest.OpenGates("azure"), ucstorage.New(dbx), unitycatalog.New(dbx))
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

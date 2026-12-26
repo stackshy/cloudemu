@@ -73,7 +73,7 @@ func (h *Handler) undeclaredResources(r *http.Request, rt *route, tree []planned
 	out := make([]driver.ExistingResource, 0, len(stray))
 
 	for _, g := range stray {
-		e := driver.ExistingResource{ID: g.ID, Type: g.Type, Locked: h.isLocked(g.ID)}
+		e := driver.ExistingResource{ID: g.ID, Type: g.Type, Locked: h.isLocked(r, g.ID)}
 		e.Before, e.ReadErr = h.current(r, g.ID, apiVersionFor(g.Type, tree))
 		out = append(out, e)
 	}

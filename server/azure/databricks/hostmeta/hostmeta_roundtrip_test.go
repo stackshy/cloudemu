@@ -17,7 +17,7 @@ import (
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	srv := server.MustNew(server.Gates{Cloud: "azure"}, hostmeta.New(nil))
+	srv := server.MustNew(servetest.OpenGates("azure"), hostmeta.New(nil))
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

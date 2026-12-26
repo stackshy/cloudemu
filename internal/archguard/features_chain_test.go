@@ -23,7 +23,7 @@ const chainPackage = "features/intercept"
 
 // chainRequestFile starts one chain per request with intercept.WithRequest,
 // the only name of chainPackage it uses.
-const chainRequestFile = "server/server.go"
+const chainRequestFile = "server/pipeline.go"
 
 // TestGuardFeaturesOnlyThroughChain keeps the chain features interceptors
 // (config.WithInterceptors) and nothing else. Outside features/, only
@@ -31,7 +31,7 @@ const chainRequestFile = "server/server.go"
 // provider applies it a second time or runs its own fault check; and no chain
 // feature imports a services/ or providers/ package, so none wraps a driver by
 // hand and covers only the methods someone listed. In server/, only serverkit
-// imports the chain itself, and server/server.go for intercept.WithRequest.
+// imports the chain itself, and server/pipeline.go for intercept.WithRequest.
 func TestGuardFeaturesOnlyThroughChain(t *testing.T) {
 	s := repo(t)
 

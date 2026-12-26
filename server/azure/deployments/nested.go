@@ -125,13 +125,13 @@ func parseDeploymentID(id string) (sub, rg, name string, ok bool) {
 // registerProviders registers the namespace of every resource the tree
 // deploys, as ARM does when a template is deployed.
 func (h *Handler) registerProviders(tree []planned) {
-	if h.register == nil {
+	if h.registrar == nil {
 		return
 	}
 
 	for _, t := range tree {
 		if ns, _, ok := strings.Cut(t.res.Type, "/"); ok && !strings.EqualFold(ns, providerNamespace) {
-			h.register(t.res.Subscription, ns)
+			h.registrar.Register(t.res.Subscription, ns)
 		}
 	}
 }

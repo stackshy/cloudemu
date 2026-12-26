@@ -556,16 +556,17 @@ func (c namedCodec) WriteNotImplemented(w http.ResponseWriter, _ *http.Request) 
 	_, _ = io.WriteString(w, string(c))
 }
 
-// TestResolveAfterPicker: a request the picker gives to a handler keeps the
+// TestResolveAfterPick: a request Gates.Pick gives to a handler keeps the
 // route of that handler that claims it. With no such route the handler still
 // answers in its own protocol, and never as a public route.
-func TestResolveAfterPicker(t *testing.T) {
+func TestResolveAfterPick(t *testing.T) {
 	open := server.Route{Service: "svc", Match: server.Match{Template: "/open"}, Codec: namedCodec("svc"), Public: server.Always}
 	private := server.Route{Service: "svc", Match: server.Match{Template: "/private"}, Codec: namedCodec("private")}
 	h := &routed{routes: []server.Route{open, private}}
 
-	s := server.MustNew(server.Gates{Cloud: "aws"}, h)
-	s.SetRouter(func(*http.Request) (server.Handler, bool) { return h, true })
+	gates := server.OpenGates()
+	gates.Pick = func(*http.Request) (server.Handler, bool) { return h, true }
+	s := server.MustNew(gates, h)
 
 	for path, want := range map[string]struct {
 		codec  namedCodec

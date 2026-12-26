@@ -24,7 +24,7 @@ func fullServer(t *testing.T) (*server.Server, []server.Handler, authzSets) {
 
 	hs, sets := handlers(d)
 
-	return server.MustNew(server.Gates{Cloud: "aws"}, hs...), hs, sets
+	return newServer(d, hs, sets), hs, sets
 }
 
 // TestEveryHandlerDeclaresAuthorization fails when a handler is registered

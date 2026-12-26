@@ -8,7 +8,6 @@ package oci
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -23,7 +22,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/oci/vault"
 	"github.com/stackshy/cloudemu/v2/server/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
-	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -111,19 +109,7 @@ func assemble(d Drivers) *server.Server {
 	opts := config.NewOptions(d.options()...)
 	d.Clock = opts.Clock
 
-	srv := server.MustNew(server.Gates{Cloud: "oci"}, handlers(d)...)
-	srv.SetNotImplemented(ocirest.OCI.WriteNotImplemented)
-
-	if d.EnforceAuth {
-		keys, ok := d.Identity.(iamdriver.OCIAPIKeys)
-		if !ok {
-			panic(fmt.Sprintf("oci: EnforceAuth needs Drivers.Identity (%T) to implement iam driver.OCIAPIKeys to verify signatures", d.Identity))
-		}
-
-		srv.SetPreDispatch(newAuthGate(keys, d.AdminToken, d.Clock))
-	}
-
-	return srv
+	return server.MustNew(newGates(&d), handlers(d)...)
 }
 
 // handlers returns the OCI handlers for every non-nil driver in d, in

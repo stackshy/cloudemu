@@ -98,6 +98,14 @@ func (s *APIServer) SetClock(c config.Clock) {
 	s.mu.Unlock()
 }
 
+// Clock returns the clock of the data plane.
+func (s *APIServer) Clock() config.Clock {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.clock
+}
+
 // RegisterCluster allocates fresh state for a new cluster and returns its
 // generated UID. The UID is the path segment that goes into the kubeconfig's
 // server URL: kubeconfig "server" becomes "<base>/k8s/<uid>".

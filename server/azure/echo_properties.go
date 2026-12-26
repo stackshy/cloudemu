@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -83,18 +84,6 @@ func normalizeOverlayKey(id string) string {
 	return id[:start] + strings.ToLower(id[start:end]) + id[end:]
 }
 
-// echoUnmodeledProperties wraps next so that unmodeled properties on ARM
-// resource requests survive into the response. It only engages for ARM resource
-// paths (which begin with /subscriptions/) so the storage/table/queue
-// data-plane handlers (which return XML or binary) are never buffered or
-// rewritten. Non-JSON responses, error responses, and responses without a
-// top-level id/properties pair pass through untouched. The provider drops the
-// entries of a deleted resource (containers.Registry.PurgeExtensions). Every
-// successful write is reported to observers.
-func echoUnmodeledProperties(next http.Handler, overlay *propertyOverlay, observers []resourceWriteObserver) http.Handler {
-	return &overlayHandler{next: next, overlay: overlay, observers: observers}
-}
-
 // resourceWriteObserver is told about every ARM write (PUT, PATCH, DELETE,
 // POST) the server answered with a 2xx. Event Grid implements it to publish
 // Resource Manager events.
@@ -102,10 +91,16 @@ type resourceWriteObserver interface {
 	ObserveResourceWrite(r *http.Request)
 }
 
-// overlayHandler is the handler echoUnmodeledProperties returns: next wrapped
-// by the unmodeled-property overlay.
+// overlayHandler wraps a handler so that unmodeled properties on ARM
+// resource requests survive into the response. It only engages for ARM resource
+// paths (which begin with /subscriptions/) so the storage/table/queue
+// data-plane handlers (which return XML or binary) are never buffered or
+// rewritten. Non-JSON responses, error responses, and responses without a
+// top-level id/properties pair pass through untouched. The provider drops the
+// entries of a deleted resource (containers.Registry.PurgeExtensions). Every
+// successful write is reported to observers.
 type overlayHandler struct {
-	next      http.Handler
+	server.Handler
 	overlay   *propertyOverlay
 	observers []resourceWriteObserver
 }
@@ -113,7 +108,7 @@ type overlayHandler struct {
 func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) || isDeployment(r.URL.Path) ||
 		isGenericResourceListing(r.URL.Path) {
-		h.next.ServeHTTP(w, r)
+		h.Handler.ServeHTTP(w, r)
 		return
 	}
 
@@ -127,7 +122,7 @@ func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rec := &captureWriter{ResponseWriter: w}
-	h.next.ServeHTTP(rec, r)
+	h.Handler.ServeHTTP(rec, r)
 
 	succeeded := rec.status >= 200 && rec.status < 300
 
@@ -233,6 +228,9 @@ type captureWriter struct {
 }
 
 func (c *captureWriter) WriteHeader(status int) { c.status = status }
+
+// Unwrap lets wire.NoteError reach the writer below.
+func (c *captureWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
 func (c *captureWriter) Write(p []byte) (int, error) {
 	if c.status == 0 {

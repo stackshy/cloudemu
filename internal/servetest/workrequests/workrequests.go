@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
@@ -53,11 +54,19 @@ func (w *Registry) List(compartmentID string) []ocirest.WorkRequestBody {
 	return out
 }
 
+// everything is a handler that takes every request, also one the routes of the
+// handler it wraps leave to another service.
+type everything struct{ server.Handler }
+
+// Routes implements server.Handler.
+func (everything) Routes() []server.Route {
+	return []server.Route{{
+		Service: "oci", Catchall: true, Owns: func(*http.Request) bool { return true }, Codec: ocirest.Codec{},
+	}}
+}
+
 // Serve serves every request with h through the server's dispatcher, which is
 // what gives a request the slot its work request is rendered from.
 func Serve(h server.Handler) http.Handler {
-	srv := server.MustNew(server.Gates{Cloud: "oci"}, h)
-	srv.SetRouter(func(*http.Request) (server.Handler, bool) { return h, true })
-
-	return srv
+	return server.MustNew(servetest.OpenGates("oci"), everything{h})
 }

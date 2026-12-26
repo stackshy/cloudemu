@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	azureprov "github.com/stackshy/cloudemu/v2/providers/azure"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -73,10 +74,16 @@ func TestDataPlaneKinds(t *testing.T) {
 type fakeDataPlane struct{ got scope.DataPlaneParent }
 
 func (*fakeDataPlane) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(fakeCodec{}, []server.Route{
 		{Service: "fake", DataPlane: "fake", Match: server.Match{Template: "/items"}},
 		{Service: "fake", Match: server.Match{Template: "/other"}},
-	}
+	})
+}
+
+type fakeCodec struct{ server.Codec }
+
+func (fakeCodec) WriteError(w http.ResponseWriter, _ *http.Request, err error) {
+	http.Error(w, "fake codec: "+cerrors.Message(err), http.StatusNotFound)
 }
 
 func (h *fakeDataPlane) ServeHTTP(_ http.ResponseWriter, r *http.Request) {
@@ -89,18 +96,13 @@ func fakeScope() dataPlaneScope {
 		kinds: map[string]scope.DataPlaneKind{"fake": {
 			Service: "fake", HostSuffix: []string{".fake.net"}, Header: "X-Fake-Parent", Parse: databricksWorkspace,
 		}},
-		members: map[string]dataPlaneMember{"fake": {
-			id: func(_ context.Context, key string) (string, error) {
-				ids := map[string]string{"": "default-id", "one.fake.net": "id-1", "two": "id-2"}
-				if id, ok := ids[key]; ok {
-					return id, nil
-				}
+		members: map[string]dataPlaneMember{"fake": func(_ context.Context, key string) (string, error) {
+			ids := map[string]string{"": "default-id", "one.fake.net": "id-1", "two": "id-2"}
+			if id, ok := ids[key]; ok {
+				return id, nil
+			}
 
-				return "", cerrors.Newf(cerrors.NotFound, "no parent %s", key)
-			},
-			writeError: func(w http.ResponseWriter, err error) {
-				http.Error(w, "fake codec: "+cerrors.Message(err), http.StatusNotFound)
-			},
+			return "", cerrors.Newf(cerrors.NotFound, "no parent %s", key)
 		}},
 	}
 }
@@ -137,8 +139,9 @@ func TestDataPlaneGate(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			h := &fakeDataPlane{}
-			srv := server.MustNew(server.Gates{Cloud: "azure"}, h)
-			srv.SetPreDispatch(newDataPlaneGate(fakeScope(), srv.Resolve))
+			g := servetest.OpenGates(cloudName)
+			g.Scope = newScopeResolver(fakeScope())
+			srv := server.MustNew(g, h)
 
 			r := httptest.NewRequest(http.MethodGet, tc.path, http.NoBody)
 			r.Host = tc.host

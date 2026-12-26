@@ -434,27 +434,13 @@ func assemble(d Drivers) *server.Server {
 	}
 
 	hs, iamH := handlers(d)
-
-	// An opt-in /<api>.googleapis.com/ path alias names the API for paths more
-	// than one service serves (see sharedpath). Any other path is untouched.
-	srv := server.MustNew(server.Gates{Cloud: "gcp", Normalizers: []server.Normalizer{NormalizeAlias}}, hs...)
-	srv.SetNotImplemented(gcprest.OnePlatform.WriteNotImplemented)
-
-	if d.EnforceAuth {
-		srv.SetPreDispatch(newAuthGate(newAuthenticator(&d, iamH), srv.Resolve))
-	}
+	auth := newAuthenticator(&d, iamH)
 
 	if d.EnforceAuth && d.K8sVerifiers != nil {
-		d.K8sVerifiers.Register(kubernetes.DistributionGKE, gkeTokenVerifier(newAuthenticator(&d, iamH)))
+		d.K8sVerifiers.Register(kubernetes.DistributionGKE, gkeTokenVerifier(auth))
 	}
 
-	// When Cloud Logging is present, observe every served request and write a
-	// Cloud Audit Log Admin Activity entry for mutating operations, so the audit
-	// trail reflects real API activity. This is the GCP analog of the AWS
-	// CloudTrail observer.
-	installAuditObserver(srv, &d)
-
-	return srv
+	return server.MustNew(newGates(&d, auth), hs...)
 }
 
 // handlers returns the GCP handlers for every non-nil driver in d, in
@@ -1066,21 +1052,6 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	}
 
 	return hs, iamH
-}
-
-// installAuditObserver wires the Cloud Audit Log recorder when Cloud Logging
-// is present. A nil sink leaves the server's request path unchanged.
-func installAuditObserver(srv *server.Server, d *Drivers) {
-	logs, ok := d.CloudLogging.(logdriver.GCPLogging)
-	if !ok {
-		return
-	}
-
-	a := &auditor{logs: logs, defaultProject: d.ProjectID, clock: d.Clock}
-
-	a.buckets, _ = d.Storage.(bucketProjects)
-
-	srv.SetAround(a.serve)
 }
 
 // objectInvokers fans a Cloud Storage object event out to each consumer.

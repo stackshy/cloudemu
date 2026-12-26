@@ -37,35 +37,35 @@ func driversWithEverything(t *testing.T) Drivers {
 	return d
 }
 
-// assembledServer returns the dispatcher New wraps in the property overlay
-// and the handlers New lists for d, in dispatch order. The list is built
-// apart from the server, so compare its handlers by type.
+// assembledServer returns the server New builds for d and the handlers New
+// lists for it, in dispatch order. The list is built apart from the server, so
+// compare its handlers by type.
 func assembledServer(t *testing.T, d Drivers) (*server.Server, []server.Handler) {
 	t.Helper()
 
 	hs, _ := handlers(d)
 
-	return dispatcherOf(t, New(d)), hs
+	return serverOf(t, New(d)), hs
 }
 
-// dispatcherOf returns the dispatcher inside a handler New returned.
-func dispatcherOf(t *testing.T, h http.Handler) *server.Server {
+// serverOf returns the server New returned.
+func serverOf(t *testing.T, h http.Handler) *server.Server {
 	t.Helper()
 
-	oh, ok := h.(*overlayHandler)
+	srv, ok := h.(*server.Server)
 	if !ok {
-		t.Fatal("New no longer returns the overlay handler")
-	}
-
-	srv, ok := oh.next.(*server.Server)
-	if !ok {
-		t.Fatalf("overlay wraps %T, want *server.Server", oh.next)
+		t.Fatalf("New returned %T, want *server.Server", h)
 	}
 
 	return srv
 }
 
+// handlerKey is the type of h, under the overlay New puts around it.
 func handlerKey(h server.Handler) string {
+	if oh, ok := h.(*overlayHandler); ok {
+		h = oh.Handler
+	}
+
 	ty := reflect.TypeOf(h)
 	if ty.Kind() == reflect.Pointer {
 		ty = ty.Elem()

@@ -15,6 +15,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
@@ -33,7 +34,7 @@ func TestOperationPollReplaysOrIs404(t *testing.T) {
 		handler func(*gcpprovider.Provider) http.Handler
 	}{
 		{name: "standalone handler", handler: func(c *gcpprovider.Provider) http.Handler {
-			return server.MustNew(server.Gates{Cloud: "gcp"}, cloudrunsrv.New(c.CloudRun), cloudrunsrv.NewOperations(c.Operations))
+			return server.MustNew(servetest.OpenGates("gcp"), cloudrunsrv.New(c.CloudRun), cloudrunsrv.NewOperations(c.Operations))
 		}},
 		{name: "full server", handler: func(c *gcpprovider.Provider) http.Handler {
 			return gcpserver.NewFromProvider(c)

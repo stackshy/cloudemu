@@ -8,17 +8,17 @@ package kubernetes
 // Health endpoints stay open.
 
 import (
+	"context"
 	"crypto/subtle"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 )
@@ -67,32 +67,30 @@ func NewGate(api *k8s.APIServer, adminToken string, verifiers *Verifiers) *Gate 
 // Server returns the data plane behind the stage, for the Kubernetes listener.
 // Paths outside /k8s/ reach the data plane too, which answers them itself.
 func (g *Gate) Server() *server.Server {
-	h := NewListener(g.api)
-	srv := server.MustNew(server.Gates{Cloud: "kubernetes"}, h)
-	srv.SetPreDispatch(g.Authenticate)
-	srv.SetNotImplemented(h.ServeHTTP)
-
-	return srv
+	return server.MustNew(newGates(g), NewListener(g.api))
 }
 
-// Authenticate is the pre-dispatch stage. It lets the request through, or
-// writes the Kubernetes Status a real apiserver answers and stops it: 401
+// Scope implements server.Authenticator: a cluster token carries no limits of
+// its own.
+func (*Gate) Scope(*http.Request, *server.Call) error { return nil }
+
+// Authenticate implements server.Authenticator. It lets the request through, or
+// refuses it with the Kubernetes Status a real apiserver answers: 401
 // Unauthorized for a token the cluster does not accept, and for an anonymous
 // request 401 on EKS (anonymous access is limited to health endpoints there)
 // and 403 Forbidden elsewhere, where system:anonymous may read only the health
 // endpoints and /version. For an unknown cluster an anonymous request gets
 // 401, and one with a token the data plane's 404.
-func (g *Gate) Authenticate(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+func (g *Gate) Authenticate(r *http.Request, _ *server.Call) (context.Context, error) {
 	token, present := bearerToken(r)
 
 	if present && g.isAdmin(token) {
-		return r, true
+		return r.Context(), nil
 	}
 
 	uid, rest, ok := clusterPath(r.URL.Path)
 	if !ok || uid == "" || !strings.HasPrefix(r.URL.Path, k8s.PathPrefix) {
-		writeStatus(w, http.StatusUnauthorized, metav1.StatusReasonUnauthorized, "Unauthorized")
-		return r, false
+		return nil, errUnauthorized()
 	}
 
 	cluster, known := g.api.Credentials(uid)
@@ -100,23 +98,22 @@ func (g *Gate) Authenticate(w http.ResponseWriter, r *http.Request) (*http.Reque
 	switch {
 	case !known && !present:
 		// Refused as on any cluster: no path is open just because its cluster is gone.
-		writeStatus(w, http.StatusUnauthorized, metav1.StatusReasonUnauthorized, "Unauthorized")
-		return r, false
+		return nil, errUnauthorized()
 	case !known, publicPath(r.Method, rest, cluster):
 		// An unknown cluster is answered 404 by the data plane.
-		return r, true
+		return r.Context(), nil
 	case !present:
-		return r, g.anonymous(w, r, rest, cluster)
+		return r.Context(), anonymous(r, rest, cluster)
 	}
 
 	if g.accepts(r, uid, cluster, token) {
-		return r, true
+		return r.Context(), nil
 	}
 
-	writeStatus(w, http.StatusUnauthorized, metav1.StatusReasonUnauthorized, "Unauthorized")
-
-	return r, false
+	return nil, errUnauthorized()
 }
+
+func errUnauthorized() error { return cerrors.New(cerrors.Unauthenticated, "Unauthorized") }
 
 // isAdmin reports whether token is the serve admin token.
 func (g *Gate) isAdmin(token string) bool {
@@ -137,20 +134,23 @@ func (g *Gate) accepts(r *http.Request, uid string, cluster k8s.ClusterCredentia
 }
 
 // anonymous answers a request without credentials for a path that is not
-// public. It reports whether the request may go on.
-func (*Gate) anonymous(w http.ResponseWriter, r *http.Request, rest string, cluster k8s.ClusterCredentials) bool {
+// public: nil when the request may go on.
+func anonymous(r *http.Request, rest string, cluster k8s.ClusterCredentials) error {
 	if cluster.Distribution == k8s.DistributionEKS {
-		writeStatus(w, http.StatusUnauthorized, metav1.StatusReasonUnauthorized, "Unauthorized")
-		return false
+		return errUnauthorized()
 	}
 
 	if isRead(r.Method) && strings.TrimSuffix(rest, "/") == versionPath {
-		return true
+		return nil
 	}
 
-	writeStatusOf(w, &anonymousForbidden(r, rest).ErrStatus)
+	return statusError(anonymousForbidden(r, rest))
+}
 
-	return false
+// statusError is the cloudemu error of a 403 the apiserver packages build. It
+// keeps the status details, so the client reads the resource it named.
+func statusError(err *apierrors.StatusError) error {
+	return cerrors.New(cerrors.PermissionDenied, err.ErrStatus.Message).WithDetails(*err.ErrStatus.Details)
 }
 
 // anonymousUser is the user an apiserver gives a request without credentials.
@@ -250,25 +250,3 @@ func bearerToken(r *http.Request) (string, bool) {
 }
 
 func isRead(method string) bool { return method == http.MethodGet || method == http.MethodHead }
-
-// writeStatus writes a Kubernetes Status error.
-func writeStatus(w http.ResponseWriter, code int, reason metav1.StatusReason, message string) {
-	writeStatusOf(w, &metav1.Status{
-		Status:  metav1.StatusFailure,
-		Message: message,
-		Reason:  reason,
-		Code:    int32(code), //nolint:gosec // an HTTP status code fits in int32.
-	})
-}
-
-// kindStatus is the kind of an apiserver's answer about a request.
-const kindStatus = "Status"
-
-// writeStatusOf writes st as the Status object an apiserver sends.
-func writeStatusOf(w http.ResponseWriter, st *metav1.Status) {
-	st.TypeMeta = metav1.TypeMeta{Kind: kindStatus, APIVersion: coreVersion}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(int(st.Code))
-	_ = json.NewEncoder(w).Encode(st)
-}

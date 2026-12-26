@@ -5,12 +5,15 @@ import (
 	"slices"
 )
 
+// OpenGates are gates that let every request through.
+func OpenGates() Gates { return testGates() }
+
 // HandlersOf returns the handlers of s in the order they were given, so the
 // router tests can build a router from a cloud's server.
 func HandlersOf(s *Server) []Handler {
 	var es []*entry
 
-	for _, tier := range s.router.tiers {
+	for _, tier := range s.pipeline.router.tiers {
 		for _, e := range tier {
 			if e.members == nil {
 				es = append(es, e)

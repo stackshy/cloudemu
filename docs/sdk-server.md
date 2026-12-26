@@ -260,7 +260,8 @@ The server is a small core with one plugin package per service under `server/`. 
 
 ```
 server/
-├── server.go                       # core: Handler interface + Server (~80 LOC)
+├── server.go                       # core: Handler interface + Server
+├── pipeline.go  gates.go           # the stages of a request and their adapters
 ├── wire/
 │   ├── wire.go                     # shared XML/JSON helpers
 │   ├── awsquery/                   # AWS query-protocol form decoder + XML envelope
@@ -416,10 +417,28 @@ func (h *MyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
     // your logic
 }
 
-srv := server.MustNew(server.Gates{Cloud: "aws"}, &MyHandler{...})
+srv := server.MustNew(gates, &MyHandler{...})
 ```
 
-The `Handler` interface is the only contract; nothing needs to change in core CloudEmu. `server.New` returns an error instead of panicking when `Gates.Cloud` is empty, a handler is nil or declares no routes, or two routes overlap. If the handler would be useful to others, a PR adding it under `server/<provider>/<service>` is welcome.
+`gates` is a `server.Gates`: the adapters behind the stages every request runs through (see [the request pipeline](architecture.md#request-pipeline)). There are no hooks to install on a server afterwards. For a server without authentication:
+
+```go
+gates := server.Gates{
+    Cloud: "aws", Clock: config.RealClock{}, Codec: myCodec{},
+    DefaultAuth:    "none",
+    Authenticators: map[server.AuthScheme]server.Authenticator{"none": myAuthenticator{}},
+    Admit:          server.NoAdmission{},
+    Scope:          myScope{},
+    Authorize:      server.AuthorizationNotModeled{Deferral: "D1-def-authz"},
+    Containers:     server.NoContainers{},
+    Locks:          server.NoLocks{},
+    Audit:          server.NoAudit{Deferral: "D1-def-audit"},
+}
+```
+
+An authenticator runs only when `EnforceAuth` is set.
+
+The `Handler` interface is the only contract; nothing needs to change in core CloudEmu. `server.New` returns an error instead of panicking when a gate is missing, a handler is nil or declares no routes, or two routes overlap. If the handler would be useful to others, a PR adding it under `server/<provider>/<service>` is welcome.
 
 ## Limitations
 

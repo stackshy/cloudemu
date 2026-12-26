@@ -31,7 +31,7 @@ func TestRefuseContainerWrite(t *testing.T) {
 		{http.MethodDelete, scope.StateMoving, true},
 		{http.MethodGet, scope.StateMoving, false},
 	} {
-		err := refuseContainerWrite(tc.method, "rg", tc.state)
+		err := refuseContainerWrite(operationVerb(tc.method), "rg", tc.state)
 		if (err != nil) != tc.refused {
 			t.Errorf("%s into a group in state %s = %v, want refused %v", tc.method, tc.state, err, tc.refused)
 		}

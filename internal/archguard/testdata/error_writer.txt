@@ -4,7 +4,6 @@ server/aws/aoss/handler.go	debt	F1	WS3-03m
 server/aws/apprunner/handler.go	debt	F1	WS3-03m
 server/aws/athena/errors.go	debt	F1	WS3-03m
 server/aws/athena/handler.go	debt	F1	WS3-03m
-server/aws/authzgate.go	debt	F1	WS3-03m
 server/aws/cloudtrail/errors.go	debt	F1	WS3-03m
 server/aws/cloudtrail/handler.go	debt	F1	WS3-03m
 server/aws/cloudwatchlogs/export_tasks.go	debt	F1	WS3-03m	2
@@ -27,7 +26,7 @@ server/aws/dynamodb/kinesis.go	debt	F1	WS3-03m	2
 server/aws/dynamodb/streams.go	debt	F1	WS3-03m	2
 server/aws/dynamodb/tags.go	debt	F1	WS3-03m
 server/aws/ecr/creation_templates.go	debt	F1	WS3-03m	2
-server/aws/ecr/dataplane.go	debt	F1	WS3-05m	7
+server/aws/ecr/dataplane.go	debt	F1	WS3-05m	5
 server/aws/ecr/dataplane_blobs.go	debt	F1	WS3-05m	5
 server/aws/ecr/dataplane_manifests.go	debt	F1	WS3-05m	15
 server/aws/ecr/errors.go	debt	F1	WS3-03m
@@ -116,7 +115,6 @@ server/azure/ai/machinelearning_children.go	debt	F1	WS3-07m	2
 server/azure/aks/handler.go	debt	F1	WS3-07m	3
 server/azure/apimanagement/children.go	debt	F1	WS3-07m
 server/azure/apimanagement/handler.go	debt	F1	WS3-07m	8
-server/azure/apiversiongate.go	debt	F1	WS3-07m	2
 server/azure/appconfiguration/handler.go	debt	F1	WS3-07m	7
 server/azure/appinsights/apikeys.go	debt	F1	WS3-07m	3
 server/azure/appinsights/billing.go	debt	F1	WS3-07m
@@ -124,7 +122,6 @@ server/azure/appinsights/handler.go	debt	F1	WS3-07m	4
 server/azure/applicationgateway/handler.go	debt	F1	WS3-07m	2
 server/azure/applicationgateway/subresource.go	debt	F1	WS3-07m	2
 server/azure/aro/handler.go	debt	F1	WS3-07m	2
-server/azure/authgate.go	debt	F1	WS3-07m
 server/azure/bastion/bastion_ops.go	debt	F1	WS3-07m
 server/azure/bastion/handler.go	debt	F1	WS3-07m	3
 server/azure/batch/handler.go	debt	F1	WS3-07m	10
@@ -200,7 +197,6 @@ server/azure/loadbalancer/handler.go	debt	F1	WS3-07m	2
 server/azure/loadbalancer/operations.go	debt	F1	WS3-07m	5
 server/azure/loadbalancer/subresource.go	debt	F1	WS3-07m	7
 server/azure/loadtesting/handler.go	debt	F1	WS3-07m	4
-server/azure/lockgate.go	debt	F1	WS3-07m
 server/azure/locks/locks.go	debt	F1	WS3-07m	3
 server/azure/loganalytics/child_resources.go	debt	F1	WS3-07m	2
 server/azure/loganalytics/handler.go	debt	F1	WS3-07m	3
@@ -234,12 +230,10 @@ server/azure/queue/handler.go	debt	F1	WS3-07m
 server/azure/recoveryservices/handler.go	debt	F1	WS3-07m	4
 server/azure/recoveryservices/handler_child.go	debt	F1	WS3-07m	4
 server/azure/redisenterprise/handler.go	debt	F1	WS3-07m	10
-server/azure/registrationgate.go	debt	F1	WS3-07m
 server/azure/resourcegraph/handler.go	debt	F1	WS3-07m	3
 server/azure/resourcegraph/resources.go	debt	F1	WS3-07m	3
 server/azure/resourcegroups/handler.go	debt	F1	WS3-07m	9
 server/azure/resourcegroups/move.go	debt	F1	WS3-07m
-server/azure/rggate.go	debt	F1	WS3-07m
 server/azure/search/handler.go	debt	F1	WS3-07m	2
 server/azure/servicebus/authorization_rule.go	debt	F1	WS3-07m	3
 server/azure/servicebus/dataplane.go	debt	F1	WS3-07m	10
@@ -323,7 +317,6 @@ server/gcp/artifactregistry/iam.go	debt	F1	WS3-08m
 server/gcp/artifactregistry/operations.go	debt	F1	WS3-08m	4
 server/gcp/artifactregistry/subcollections.go	debt	F1	WS3-08m	8
 server/gcp/artifactregistry/tags.go	debt	F1	WS3-08m	8
-server/gcp/authgate.go	debt	F1	WS3-08m
 server/gcp/backupdr/handler.go	debt	F1	WS3-08m	3
 server/gcp/backupdr/operations.go	debt	F1	WS3-08m	3
 server/gcp/backupdr/wire.go	debt	F1	WS3-08m	4
@@ -481,7 +474,6 @@ server/gcp/workflows/operations.go	debt	F1	WS3-08m	5
 server/gcp/workflows/wire.go	debt	F1	WS3-08m	2
 server/kubernetes/openshift_oauth.go	debt	F1	WS3-14	2
 server/kubernetes/watch.go	debt	F1	WS3-14
-server/oci/authenticate.go	debt	F1	WS3-14
 server/oci/compute/backup.go	debt	F1	WS3-14	2
 server/oci/compute/bootvolume.go	debt	F1	WS3-14	3
 server/oci/compute/handler.go	debt	F1	WS3-14	8
