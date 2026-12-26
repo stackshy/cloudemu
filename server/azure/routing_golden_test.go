@@ -67,8 +67,7 @@ func TestRoutingGolden(t *testing.T) {
 // from the routes the Azure handlers declare, over the same two states. Each
 // row must reach the handler the dispatcher picks today; a [storage] row
 // compares the handler only, since who answers inside it changes with the
-// storage resolver, not the route, and so does an operation poll row, whose
-// route is declared in WS3-21. Two kinds of rows already route as they will:
+// storage resolver, not the route. Two kinds of rows already route as they will:
 // the E1 rows reach no route, so the router answers them with Azure's
 // not-implemented error, and the host rule keeps the blob catch-all off a
 // Key Vault host.
@@ -102,7 +101,7 @@ func TestDeclaredRoutesMatchGolden(t *testing.T) {
 		today, _, _ := strings.Cut(row.Winner, ":")
 
 		switch {
-		case row.ExpectedAfter == "" || row.ExpectedAfter == operationsRoute || row.Section == "storage":
+		case row.ExpectedAfter == "" || row.Section == "storage":
 			if got != today {
 				t.Errorf("%s: declared winner %s, want %s", row.Name(), got, today)
 			}
@@ -115,9 +114,6 @@ func TestDeclaredRoutesMatchGolden(t *testing.T) {
 		}
 	}
 }
-
-// operationsRoute is the expected-after value of an operation poll row.
-const operationsRoute = "operations"
 
 // Marker bodies of the seeded same-name storage.
 const (
