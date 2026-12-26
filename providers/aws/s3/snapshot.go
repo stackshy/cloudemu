@@ -200,30 +200,65 @@ type versionSnapshot struct {
 // object and version bytes are left out (metadata-only), mirroring the persist
 // default that keeps snapshot files small.
 func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
-	snap := s3Snapshot{
-		Buckets:  make(map[string]*bucketSnapshot, m.buckets.Len()),
-		EventSeq: m.eventSeq.Load(),
+	f := &frozenState{options: o, eventSeq: m.eventSeq.Load()}
+
+	for _, bkt := range m.buckets.All() {
+		fb := frozenBucket{bucketMeta: bkt, config: bkt.config.Load(), vers: bkt.vers.Load(), objects: bkt.objects.All()}
+
+		for _, mp := range bkt.multiparts.All() {
+			fb.multiparts = append(fb.multiparts, frozenUpload{multipartUpload: mp, parts: mp.parts.All()})
+		}
+
+		f.buckets = append(f.buckets, fb)
 	}
 
-	bodies := &snapshot.Bodies{Options: o}
-
-	for name, bkt := range m.buckets.All() {
-		snap.Buckets[name] = snapshotBucket(bkt, bodies)
-	}
-
-	return bodies.Frozen(snap), nil
+	return f, nil
 }
 
-func snapshotBucket(bkt *bucketMeta, bodies *snapshot.Bodies) *bucketSnapshot {
-	cfg := bkt.config.Load()
+// frozenState is the state at the moment of a Snapshot. Writers replace what
+// it holds whole, so its saved form is built after they resume.
+type frozenState struct {
+	options  snapshot.Options
+	eventSeq uint64
+	buckets  []frozenBucket
+}
+
+// frozenBucket is a bucket whose fields that change hide those of bucketMeta.
+type frozenBucket struct {
+	*bucketMeta
+	config     bucketConfig
+	vers       versionState
+	objects    map[string]*s3Object
+	multiparts []frozenUpload
+}
+
+// frozenUpload is an upload whose parts hide the ones that still change.
+type frozenUpload struct {
+	*multipartUpload
+	parts map[string][]byte
+}
+
+func (f *frozenState) Encode(ctx context.Context, e *snapshot.Encoder) error {
+	snap := s3Snapshot{Buckets: make(map[string]*bucketSnapshot, len(f.buckets)), EventSeq: f.eventSeq}
+	bodies := &snapshot.Bodies{Options: f.options}
+
+	for i := range f.buckets {
+		snap.Buckets[f.buckets[i].Name] = snapshotBucket(&f.buckets[i], bodies)
+	}
+
+	return bodies.Frozen(snap).Encode(ctx, e)
+}
+
+func snapshotBucket(bkt *frozenBucket, bodies *snapshot.Bodies) *bucketSnapshot {
+	cfg := &bkt.config
 	bs := &bucketSnapshot{
 		Name: bkt.Name, Region: bkt.Region, CreatedAt: bkt.CreatedAt,
 		Tags: cfg.tags, Lifecycle: cfg.lifecycle, Policy: cfg.policy,
 		CORS: cfg.corsConfig, Encryption: cfg.encryption, Notifications: cfg.notifications,
-		Objects: make(map[string]*objectSnapshot, bkt.objects.Len()),
+		Objects: make(map[string]*objectSnapshot, len(bkt.objects)),
 	}
 
-	for key, obj := range bkt.objects.All() {
+	for key, obj := range bkt.objects {
 		bs.Objects[key] = &objectSnapshot{
 			Key: obj.Key, Body: bodyRef(bodies, obj.Data, obj.Size), Size: obj.Size,
 			ContentType: obj.ContentType, ETag: obj.ETag, LastModified: obj.LastModified,
@@ -233,28 +268,28 @@ func snapshotBucket(bkt *bucketMeta, bodies *snapshot.Bodies) *bucketSnapshot {
 		}
 	}
 
-	snapshotBucketVersions(bkt.vers.Load(), bs, bodies)
+	snapshotBucketVersions(&bkt.vers, bs, bodies)
 	snapshotBucketRawConfigs(cfg.rawConfigs, bs)
 	snapshotMultiparts(bkt, bs, bodies)
 
 	return bs
 }
 
-func snapshotMultiparts(bkt *bucketMeta, bs *bucketSnapshot, bodies *snapshot.Bodies) {
-	if bkt.multiparts.Len() == 0 {
+func snapshotMultiparts(bkt *frozenBucket, bs *bucketSnapshot, bodies *snapshot.Bodies) {
+	if len(bkt.multiparts) == 0 {
 		return
 	}
 
-	bs.Multiparts = make(map[string]*multipartSnapshot, bkt.multiparts.Len())
+	bs.Multiparts = make(map[string]*multipartSnapshot, len(bkt.multiparts))
 
-	for _, mp := range bkt.multiparts.All() {
+	for _, mp := range bkt.multiparts {
 		bs.Multiparts[mp.id] = &multipartSnapshot{
-			Key: mp.key, ContentType: mp.contentType, Tags: mp.tags, Parts: bodies.Pieces(mp.parts), CreatedAt: mp.createdAt,
+			Key: mp.key, ContentType: mp.contentType, Tags: mp.tags, Parts: bodies.PiecesOf(mp.parts), CreatedAt: mp.createdAt,
 		}
 	}
 }
 
-func snapshotBucketVersions(vs versionState, bs *bucketSnapshot, bodies *snapshot.Bodies) {
+func snapshotBucketVersions(vs *versionState, bs *bucketSnapshot, bodies *snapshot.Bodies) {
 	bs.VersionStatus = vs.versionStatus
 	bs.ObjectLock = vs.objectLockEnabled
 

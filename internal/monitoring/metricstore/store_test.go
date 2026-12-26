@@ -39,7 +39,7 @@ func testKey() SeriesKey { return KeyOf(testNS, testMetric, nil) }
 func buckets(s *Store) int {
 	n := 0
 
-	for _, ser := range s.saved() {
+	for _, ser := range s.Freeze() {
 		n += len(ser.Points)
 	}
 

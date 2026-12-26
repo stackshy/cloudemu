@@ -49,7 +49,7 @@ func TestWebhookRunsWithoutTheLock(t *testing.T) {
 				t.Errorf("snapshot during a review: %v", err)
 			}
 
-			if _, err := do(VerbUpdate, "j", `{"metadata":{"name":"j","labels":{"other":"kept"}},"spec":{"suspend":true}}`); err != nil {
+			if _, err := do(VerbUpdate, "j", `{"apiVersion":"batch/v1","kind":"Job","metadata":{"name":"j","labels":{"other":"kept"}},"spec":{"suspend":true}}`); err != nil {
 				t.Errorf("update during a review: %v", err)
 			}
 		}
@@ -69,7 +69,7 @@ func TestWebhookRunsWithoutTheLock(t *testing.T) {
 
 	_, err := api.Do(ctx, uid, Request{
 		Verb: VerbCreate, Group: apiGroupAdmissionRegistration, Version: apiVersionV1, Resource: pluralMutatingWebhooks,
-		Body: fmt.Appendf(nil, `{"metadata":{"name":"h"},"webhooks":[{"name":"h.test","clientConfig":{"url":%q},
+		Body: fmt.Appendf(nil, `{"apiVersion":"admissionregistration.k8s.io/v1","kind":"MutatingWebhookConfiguration","metadata":{"name":"h"},"webhooks":[{"name":"h.test","clientConfig":{"url":%q},
 			"rules":[{"operations":["CREATE","PATCH","UPDATE"],"apiGroups":["batch"],"apiVersions":["v1"],"resources":["jobs"]}]}]}`, hook.URL),
 	})
 	if err != nil {
@@ -77,7 +77,7 @@ func TestWebhookRunsWithoutTheLock(t *testing.T) {
 	}
 
 	// A new Job's selector holds its UID, which must be the one of the review.
-	created, err := do(VerbCreate, "", `{"metadata":{"name":"j"},"spec":{"suspend":true}}`)
+	created, err := do(VerbCreate, "", `{"apiVersion":"batch/v1","kind":"Job","metadata":{"name":"j"},"spec":{"suspend":true}}`)
 	if err != nil {
 		t.Fatal(err)
 	}

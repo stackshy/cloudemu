@@ -20,12 +20,14 @@ func TestSnapshotIsOneInstant(t *testing.T) {
 	cfg.Ports = map[string]string{"aws": "0", "gcp": "0", "k8s": "0"}
 	app := newTestApp(t, *cfg)
 
+	uid, _ := app.k8s.RegisterCluster()
+
 	ctx, cancel := context.WithCancel(t.Context())
 	written := make(chan error, 1)
 
 	go func() {
 		for i := 0; ctx.Err() == nil; i++ {
-			if err := writeEverywhere(app, fmt.Sprintf("instant-%06d", i)); err != nil {
+			if err := writeEverywhere(app, uid, fmt.Sprintf("instant-%06d", i)); err != nil {
 				written <- err
 
 				return
@@ -57,8 +59,8 @@ func TestSnapshotIsOneInstant(t *testing.T) {
 	}
 }
 
-// writeEverywhere makes a bucket on two clouds and a cluster in one scope.
-func writeEverywhere(app *App, name string) error {
+// writeEverywhere makes a bucket on two clouds and a config map in one scope.
+func writeEverywhere(app *App, cluster, name string) error {
 	ctx, exit := app.gate.EnterContext(context.Background(), "write "+name)
 	defer exit()
 
@@ -68,9 +70,7 @@ func writeEverywhere(app *App, name string) error {
 		}
 	}
 
-	uid, _ := app.k8s.RegisterCluster()
-
-	_, err := app.k8s.Do(ctx, uid, kubernetes.Request{
+	_, err := app.k8s.Do(ctx, cluster, kubernetes.Request{
 		Verb: kubernetes.VerbCreate, Version: "v1", Resource: "configmaps", Namespace: "default",
 		Body: fmt.Appendf(nil, `{"metadata":{"name":%q}}`, name),
 	})

@@ -71,7 +71,7 @@ func TestConcurrentUse(t *testing.T) {
 
 	total := 0.0
 
-	for _, ser := range s.saved() {
+	for _, ser := range s.Freeze() {
 		for _, p := range ser.Points {
 			if p.Stats != nil {
 				total += p.Stats.Count

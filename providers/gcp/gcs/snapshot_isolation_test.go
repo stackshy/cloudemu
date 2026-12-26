@@ -14,26 +14,26 @@ func TestFrozenViewIsolatedFromWrites(t *testing.T) {
 	ctx := t.Context()
 
 	if err := errors.Join(
-		m.CreateBucket(ctx, "b"),
-		m.SetBucketVersioning(ctx, "b", true),
-		m.PutObject(ctx, "b", "k", []byte("before"), "text/plain", map[string]string{"m": "1"}),
-		m.PutBucketTagging(ctx, "b", map[string]string{"env": "before"}),
+		m.CreateBucket(ctx, "bucket"),
+		m.SetBucketVersioning(ctx, "bucket", true),
+		m.PutObject(ctx, "bucket", "k", []byte("before"), "text/plain", map[string]string{"m": "1"}),
+		m.PutBucketTagging(ctx, "bucket", map[string]string{"env": "before"}),
 	); err != nil {
 		t.Fatal(err)
 	}
-	up, err := m.CreateMultipartUpload(ctx, "b", "open", "text/plain")
+	up, err := m.CreateMultipartUpload(ctx, "bucket", "open", "text/plain")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	err = snapshottest.Isolated(ctx, m, func() error {
-		_, partErr := m.UploadPart(ctx, "b", "open", up.UploadID, 1, []byte("part"))
+		_, partErr := m.UploadPart(ctx, "bucket", "open", up.UploadID, 1, []byte("part"))
 
 		return errors.Join(
 			partErr,
-			m.PutObject(ctx, "b", "k", []byte("after"), "text/plain", nil),
-			m.PutObjectTagging(ctx, "b", "k", map[string]string{"tag": "after"}),
-			m.PutBucketTagging(ctx, "b", map[string]string{"env": "after"}),
+			m.PutObject(ctx, "bucket", "k", []byte("after"), "text/plain", nil),
+			m.PutObjectTagging(ctx, "bucket", "k", map[string]string{"tag": "after"}),
+			m.PutBucketTagging(ctx, "bucket", map[string]string{"env": "after"}),
 			m.CreateBucket(ctx, "other"),
 		)
 	})
