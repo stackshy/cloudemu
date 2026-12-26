@@ -150,6 +150,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "databricks-core", Leg: legAzure, Backends: serve},
 		{Name: "databricks-pipelines", Leg: legAzure, Backends: serve},
 		{Name: "databricks-scim", Leg: legAzure, Backends: serve},
+		{Name: "databricks-secrets", Leg: legAzure, Backends: serve, Steps: stepsWithoutImport()},
 		{Name: "databricks-uc", Leg: legAzure, Backends: serve},
 		{Name: "ecr", Leg: legAWS, Backends: both},
 		{Name: "gcp-cloudbilling", Leg: legGCP, Backends: serve},
@@ -175,7 +176,8 @@ func lifecycleRows() []lifecycleRow {
 // stepsWithoutImport are the steps of a row whose resource has an argument
 // that an import cannot read back and that forces a new resource, so the plan
 // after an import is never empty, on the real cloud too: the filename of a
-// Lambda layer version, the feed_id and billing_project of an asset feed.
+// Lambda layer version, the feed_id and billing_project of an asset feed, the
+// source of an Azure snapshot, the lifetime_seconds of a Databricks token.
 func stepsWithoutImport() []step {
 	return slices.DeleteFunc(allSteps(), func(s step) bool { return s == stepImport })
 }

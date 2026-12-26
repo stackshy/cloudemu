@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -33,6 +34,8 @@ import (
 	databricks "github.com/databricks/databricks-sdk-go"
 	"github.com/databricks/databricks-sdk-go/service/compute"
 	"github.com/databricks/databricks-sdk-go/service/jobs"
+	"github.com/databricks/databricks-sdk-go/service/settings"
+	"github.com/databricks/databricks-sdk-go/service/workspace"
 	"github.com/oracle/oci-go-sdk/v65/common"
 	"github.com/oracle/oci-go-sdk/v65/core"
 	"github.com/oracle/oci-go-sdk/v65/identity"
@@ -63,6 +66,10 @@ func TestServeScope(t *testing.T) {
 		{Name: "azure/scope/delete-removes-extensions", Run: azureDeleteRemovesExtensions},
 		{Name: "azure/scope/tags-api-patch", Run: azureTagsAPIPatch},
 		{Name: "azure/databricks/workspace-compute-isolation", Run: dbxWorkspaceComputeIsolation},
+		{
+			Name: "azure/databricks/workspace-secrets-isolation", Run: dbxWorkspaceSecretsIsolation,
+			Gap: &servetest.Gap{Issues: []string{"A2", "A5"}, Symptom: "secret scope visible"},
+		},
 		{Name: "azure/databricks/uc-catalog", Run: dbxCatalogScope},
 		{Name: "azure/databricks/uc-schema", Run: dbxSchemaScope},
 		{Name: "azure/databricks/uc-metastore", Run: dbxMetastoreScope},
@@ -894,17 +901,9 @@ func azureTagsAPIPatch(t *testing.T, inst *servetest.Instance) error {
 func dbxWorkspaceComputeIsolation(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
 
-	var ws [2]*databricks.WorkspaceClient
-
-	for i, name := range []string{"g25b-one", "g25b-two"} {
-		host, err := dbxWorkspaceHost(ctx, inst, name)
-		if err != nil {
-			return err
-		}
-
-		if ws[i], err = databricksClient(inst, host); err != nil {
-			return err
-		}
+	ws, err := dbxTwoWorkspaces(ctx, inst, "g25b")
+	if err != nil {
+		return err
 	}
 
 	for _, check := range []func(ctx context.Context, one, two *databricks.WorkspaceClient) error{
@@ -923,6 +922,25 @@ func dbxWorkspaceComputeIsolation(t *testing.T, inst *servetest.Instance) error 
 	_, err = nobody.Clusters.ListAll(ctx, compute.ListClustersRequest{})
 
 	return wantAPIError("list clusters of an unknown workspace", err, http.StatusNotFound, "RESOURCE_DOES_NOT_EXIST")
+}
+
+// dbxTwoWorkspaces makes the workspaces <prefix>-one and <prefix>-two and
+// returns a client of each, through its own host.
+func dbxTwoWorkspaces(ctx context.Context, inst *servetest.Instance, prefix string) ([2]*databricks.WorkspaceClient, error) {
+	var ws [2]*databricks.WorkspaceClient
+
+	for i, name := range []string{prefix + "-one", prefix + "-two"} {
+		host, err := dbxWorkspaceHost(ctx, inst, name)
+		if err != nil {
+			return ws, err
+		}
+
+		if ws[i], err = databricksClient(inst, host); err != nil {
+			return ws, err
+		}
+	}
+
+	return ws, nil
 }
 
 func dbxClusterIsolation(ctx context.Context, one, two *databricks.WorkspaceClient) error {
@@ -1144,6 +1162,93 @@ func wantKustoError(op string, err error, status int, code string) error {
 
 	if he.StatusCode != status || !strings.Contains(he.Error(), `"`+code+`"`) {
 		return fmt.Errorf("%w: %s: status %d, want %d %s: %w", errUnexpected, op, he.StatusCode, status, code, he)
+	}
+
+	return nil
+}
+
+// dbxWorkspaceSecretsIsolation is G25c: a secret scope and a token made in one
+// Databricks workspace are not listed or read in another, and on a host that
+// names no workspace the workspace header picks one. It stops at the first
+// leak.
+func dbxWorkspaceSecretsIsolation(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	ws, err := dbxTwoWorkspaces(ctx, inst, "g25c")
+	if err != nil {
+		return err
+	}
+
+	if err := dbxSecretScopeIsolation(ctx, ws[0], ws[1]); err != nil {
+		return err
+	}
+
+	if err := dbxTokenIsolation(ctx, ws[0], ws[1]); err != nil {
+		return err
+	}
+
+	return dbxHeaderPicksWorkspace(ctx, inst, ws[1])
+}
+
+func dbxSecretScopeIsolation(ctx context.Context, one, two *databricks.WorkspaceClient) error {
+	if err := one.Secrets.CreateScope(ctx, workspace.CreateScope{Scope: "g25c-one"}); err != nil {
+		return fmt.Errorf("create a secret scope: %w", err)
+	}
+
+	if _, err := one.Secrets.ListSecretsAll(ctx, workspace.ListSecretsRequest{Scope: "g25c-one"}); err != nil {
+		return fmt.Errorf("read the secret scope in its workspace: %w", err)
+	}
+
+	list, err := two.Secrets.ListScopesAll(ctx)
+
+	return dbxHidden("secret scope", len(list), err, func() error {
+		_, err := two.Secrets.ListSecretsAll(ctx, workspace.ListSecretsRequest{Scope: "g25c-one"})
+		return err
+	})
+}
+
+func dbxTokenIsolation(ctx context.Context, one, two *databricks.WorkspaceClient) error {
+	made, err := one.Tokens.Create(ctx, settings.CreateTokenRequest{Comment: "g25c"})
+	if err != nil {
+		return fmt.Errorf("create a token: %w", err)
+	}
+
+	list, err := two.Tokens.ListAll(ctx)
+
+	return dbxHidden("token", len(list), err, func() error {
+		return two.Tokens.DeleteByTokenId(ctx, made.TokenInfo.TokenId)
+	})
+}
+
+// dbxHeaderPicksWorkspace asks on 127.0.0.1 for the scopes of the workspace
+// the X-Databricks-Azure-Workspace-Resource-Id header names.
+func dbxHeaderPicksWorkspace(ctx context.Context, inst *servetest.Instance, two *databricks.WorkspaceClient) error {
+	if err := two.Secrets.CreateScope(ctx, workspace.CreateScope{Scope: "g25c-two"}); err != nil {
+		return fmt.Errorf("create a secret scope: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, inst.URL[servetest.Azure]+"/api/2.0/secrets/scopes/list", http.NoBody)
+	if err != nil {
+		return err
+	}
+
+	req.Header.Set("Authorization", "Bearer "+databricksToken)
+	req.Header.Set("X-Databricks-Azure-Workspace-Resource-Id",
+		azGroupID(dbxGroup)+"/providers/Microsoft.Databricks/workspaces/g25c-two")
+
+	resp, err := inst.HTTPClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	var got workspace.ListScopesResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		return fmt.Errorf("list the scopes by header: status %d: %w", resp.StatusCode, err)
+	}
+
+	if len(got.Scopes) != 1 || got.Scopes[0].Name != "g25c-two" {
+		return fmt.Errorf("%w: the header names the second workspace, scopes %+v, want g25c-two", errUnexpected, got.Scopes)
 	}
 
 	return nil
