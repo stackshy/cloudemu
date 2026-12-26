@@ -1,6 +1,7 @@
 package bigquery_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -373,5 +374,83 @@ func TestDocumentedFormsAccepted(t *testing.T) {
 	field, _ := schemaFields(t, tbl)[0].(map[string]any)
 	if field["type"] != "STRING" || field["mode"] != "REQUIRED" {
 		t.Fatalf("field = %v, want STRING REQUIRED", field)
+	}
+}
+
+// doIfMatch sends body with an If-Match header.
+func doIfMatch(t *testing.T, ts *httptest.Server, method, path, etag, body string) (int, map[string]any) {
+	t.Helper()
+
+	req, err := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("If-Match", etag)
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	out := map[string]any{}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+
+	return resp.StatusCode, out
+}
+
+// TestStaleEtagRejected covers the If-Match header and the body etag of a
+// dataset and table update: a stale one answers 412 and changes nothing.
+func TestStaleEtagRejected(t *testing.T) {
+	ts := newServer(t)
+	ds := datasetsPath() + "/ds1"
+
+	mustDo(t, ts, http.MethodPost, datasetsPath(), `{"datasetReference":{"datasetId":"ds1"}}`)
+	mustDo(t, ts, http.MethodPost, ds+"/tables", `{"tableReference":{"tableId":"t1"}}`)
+
+	for _, path := range []string{ds, ds + "/tables/t1"} {
+		for _, method := range []string{http.MethodPatch, http.MethodPut} {
+			before := mustDo(t, ts, http.MethodGet, path, "")
+			etag, _ := before["etag"].(string)
+
+			for _, stale := range []string{`"stale-etag"`, "stale-etag", `"a", "b"`, `W/"` + etag + `"`} {
+				status, out := doIfMatch(t, ts, method, path, stale, `{"description":"no"}`)
+				envelope, _ := out["error"].(map[string]any)
+
+				if status != http.StatusPreconditionFailed || envelope["status"] != "FAILED_PRECONDITION" {
+					t.Fatalf("%s %s If-Match %s = %d (%v), want 412", method, path, stale, status, out)
+				}
+			}
+
+			// A current body etag does not excuse a stale header.
+			if status, _ := doIfMatch(t, ts, method, path, "stale", `{"etag":"`+etag+`"}`); status != http.StatusPreconditionFailed {
+				t.Fatalf("stale header with a current body etag = %d, want 412", status)
+			}
+
+			wantError(t, ts, method, path, `{"etag":"stale-etag","description":"no"}`,
+				http.StatusPreconditionFailed, "conditionNotMet", "FAILED_PRECONDITION")
+
+			if after := mustDo(t, ts, http.MethodGet, path, ""); !reflect.DeepEqual(after, before) {
+				t.Fatalf("a rejected %s changed the resource: %v, want %v", method, after, before)
+			}
+
+			for _, format := range []string{"%s", `"%s"`, `"other", "%s"`, "*"} {
+				header := strings.Replace(format, "%s", etag, 1)
+
+				status, out := doIfMatch(t, ts, method, path, header, `{"description":"yes"}`)
+				if status != http.StatusOK || out["description"] != "yes" {
+					t.Fatalf("%s %s If-Match %s = %d (%v), want 200", method, path, header, status, out)
+				}
+
+				etag, _ = out["etag"].(string)
+			}
+		}
+	}
+
+	if status, _ := doIfMatch(t, ts, http.MethodPatch, datasetsPath()+"/absent", "x", `{}`); status != http.StatusNotFound {
+		t.Fatalf("If-Match on an absent dataset = %d, want 404", status)
 	}
 }

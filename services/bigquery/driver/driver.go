@@ -96,6 +96,9 @@ type DatasetPatch struct {
 	// request is rejected with FailedPrecondition when it does not match the
 	// dataset's current etag.
 	Etag string
+	// IfMatch, when non-empty, is a second precondition: one of its etags must
+	// be the current one.
+	IfMatch []string
 }
 
 // AccessEntry is one dataset access-control grant. Only one of the target
@@ -174,7 +177,8 @@ type TablePatch struct {
 	ClusteringSet    bool
 	View             *ViewDefinition
 	ExpirationTime   *time.Time
-	Etag             string
+	Etag             string   // as DatasetPatch.Etag
+	IfMatch          []string // as DatasetPatch.IfMatch
 }
 
 // TableReference identifies a table.

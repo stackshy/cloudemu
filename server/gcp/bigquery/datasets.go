@@ -98,6 +98,8 @@ func (h *Handler) patchDataset(w http.ResponseWriter, r *http.Request, rt route,
 		return
 	}
 
+	patch.IfMatch = ifMatch(r)
+
 	var (
 		ds  *driver.Dataset
 		err error
@@ -110,7 +112,7 @@ func (h *Handler) patchDataset(w http.ResponseWriter, r *http.Request, rt route,
 	}
 
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeUpdateErr(w, err)
 		return
 	}
 

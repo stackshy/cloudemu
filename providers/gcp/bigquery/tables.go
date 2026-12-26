@@ -128,8 +128,9 @@ func (m *Mock) applyTable(
 		return nil, notFoundTable(project, datasetID, tableID)
 	}
 
-	if patch.Etag != "" && patch.Etag != tbl.Etag {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for table %s:%s.%s", project, datasetID, tableID)
+	if !etagMatches(tbl.Etag, patch.Etag, patch.IfMatch) {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+			"Precondition failed: etag mismatch for table %s:%s.%s", project, datasetID, tableID)
 	}
 
 	if err := checkTablePatch(tbl, patch, replace); err != nil {

@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
@@ -60,6 +62,41 @@ func presentKeys(body []byte) map[string]bool {
 	}
 
 	return out
+}
+
+// ifMatch returns the etags of the If-Match header, without quotes, because
+// BigQuery clients send the etag bare. It is nil when the header is absent or
+// "*", which any version of the resource matches.
+func ifMatch(r *http.Request) []string {
+	header := strings.Join(r.Header.Values("If-Match"), ",")
+	if header == "" {
+		return nil
+	}
+
+	var etags []string
+
+	for _, tag := range strings.Split(header, ",") {
+		tag = strings.TrimSpace(tag)
+		if tag == "*" {
+			return nil
+		}
+
+		etags = append(etags, strings.Trim(tag, `"`))
+	}
+
+	return etags
+}
+
+// writeUpdateErr writes the error of a dataset or table update. The only failed
+// precondition there is an etag mismatch, which is 412 and not the 409 of other
+// failed preconditions.
+func writeUpdateErr(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet", cerrors.Message(err))
+		return
+	}
+
+	gcprest.WriteCErr(w, err)
 }
 
 // labelsFromBody splits the labels object of a PATCH/PUT body into the values

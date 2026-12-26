@@ -7,6 +7,7 @@ package bigquery
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -178,8 +179,9 @@ func (m *Mock) applyDataset(
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
 
-	if patch.Etag != "" && patch.Etag != entry.info.Etag {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for dataset %s:%s", project, datasetID)
+	if !etagMatches(entry.info.Etag, patch.Etag, patch.IfMatch) {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+			"Precondition failed: etag mismatch for dataset %s:%s", project, datasetID)
 	}
 
 	if err := checkDatasetPatch(&entry.info, patch, replace); err != nil {
@@ -191,6 +193,12 @@ func (m *Mock) applyDataset(
 	entry.info.LastModifiedTime = m.now()
 
 	return cloneDataset(&entry.info), nil
+}
+
+// etagMatches reports whether current meets both preconditions of a patch: the
+// etag of its body and the list of its If-Match header. An empty one is met.
+func etagMatches(current, etag string, ifMatch []string) bool {
+	return (etag == "" || etag == current) && (len(ifMatch) == 0 || slices.Contains(ifMatch, current))
 }
 
 // DeleteDataset removes the dataset, failing when non-empty unless deleteContents.

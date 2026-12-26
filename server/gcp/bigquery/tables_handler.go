@@ -83,6 +83,8 @@ func (h *Handler) patchTable(w http.ResponseWriter, r *http.Request, rt route, r
 		return
 	}
 
+	patch.IfMatch = ifMatch(r)
+
 	var (
 		tbl *driver.Table
 		err error
@@ -95,7 +97,7 @@ func (h *Handler) patchTable(w http.ResponseWriter, r *http.Request, rt route, r
 	}
 
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeUpdateErr(w, err)
 		return
 	}
 
