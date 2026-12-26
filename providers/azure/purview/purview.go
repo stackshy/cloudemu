@@ -34,13 +34,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/purview/driver"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.Purview"
-	// resourceType is the ARM resource type segment.
-	resourceType = "accounts"
 	// stateSucceeded is the terminal provisioning state a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
@@ -65,97 +62,10 @@ const (
 	ehHashLen      = 12
 )
 
-// UserAssignedValue is the pair of ids Azure mints for a user-assigned identity
-// once it is attached to a resource.
-type UserAssignedValue struct {
-	PrincipalID string `json:"principalId"`
-	ClientID    string `json:"clientId"`
-}
-
-// Identity is a managed identity attached to a Purview account. Type is one of
-// SystemAssigned, UserAssigned or "SystemAssigned,UserAssigned". PrincipalID and
-// TenantID are populated only for a system-assigned identity.
-type Identity struct {
-	Type         string                       `json:"type"`
-	PrincipalID  string                       `json:"principalId,omitempty"`
-	TenantID     string                       `json:"tenantId,omitempty"`
-	UserAssigned map[string]UserAssignedValue `json:"userAssignedIdentities,omitempty"`
-}
-
-// Sku is the pricing tier of a Purview account. Name is the tier (e.g.
-// "Standard"); Capacity is the provisioned capacity unit (1/4/16).
-type Sku struct {
-	Name     string `json:"name"`
-	Capacity int    `json:"capacity"`
-}
-
-// Endpoints are the deterministic, service-minted data-plane endpoints of a
-// Purview account.
-type Endpoints struct {
-	Catalog  string `json:"catalog"`
-	Guardian string `json:"guardian"`
-	Scan     string `json:"scan"`
-}
-
-// ManagedResources are the deterministic ARM ids of the resources Azure
-// provisions in the account's managed resource group.
-type ManagedResources struct {
-	ResourceGroup     string `json:"resourceGroup"`
-	StorageAccount    string `json:"storageAccount"`
-	EventHubNamespace string `json:"eventHubNamespace"`
-}
-
-// Account is a stored Microsoft.Purview/accounts resource. Subscription,
-// ResourceGroup and Name preserve the caller's casing; the computed fields are
-// minted at create and never regenerated on a read.
-type Account struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	Identity      *Identity         `json:"identity,omitempty"`
-	Sku           *Sku              `json:"sku,omitempty"`
-
-	// Writable properties (ARM enum strings / config).
-	PublicNetworkAccess      string `json:"publicNetworkAccess"`
-	ManagedEventHubState     string `json:"managedEventHubState"`
-	ManagedResourceGroupName string `json:"managedResourceGroupName"`
-
-	// Computed, stable fields.
-	ProvisioningState string            `json:"provisioningState"`
-	FriendlyName      string            `json:"friendlyName"`
-	Endpoints         *Endpoints        `json:"endpoints"`
-	ManagedResources  *ManagedResources `json:"managedResources"`
-}
-
-// ARMID returns the fully-qualified ARM resource id.
-func (s *Account) ARMID() string {
-	return idgen.AzureID(s.Subscription, s.ResourceGroup, providerNamespace, resourceType, s.Name)
-}
-
-// Keys are the deterministic Atlas Kafka connection strings ListKeys returns.
-type Keys struct {
-	AtlasKafkaPrimaryEndpoint   string
-	AtlasKafkaSecondaryEndpoint string
-}
-
-// Input carries the mutable fields of a create/update request. The pointer
-// fields distinguish "not supplied" (nil, preserve existing) from an explicit
-// value, so a PATCH overlays only what it names.
-type Input struct {
-	Tags                     map[string]string
-	Identity                 *Identity
-	Sku                      *Sku
-	PublicNetworkAccess      *string
-	ManagedEventHubState     *string
-	ManagedResourceGroupName *string
-}
-
 // Mock is the in-memory backend for Purview account resources.
 type Mock struct {
 	mu    sync.RWMutex
-	store *memstore.Store[*Account]
+	store *memstore.Store[*driver.Account]
 
 	// tenantID is the single AAD tenant this estate belongs to; every
 	// system-assigned identity reports it. Deterministic, so it survives a
@@ -166,14 +76,14 @@ type Mock struct {
 // New creates an empty Purview mock.
 func New(_ *config.Options) *Mock {
 	return &Mock{
-		store:    memstore.New[*Account](),
+		store:    memstore.New[*driver.Account](),
 		tenantID: idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}
 }
 
 // key is the case-insensitive store key for a resource.
 func key(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 }
 
 // CreateOrUpdate creates a new Purview account or updates an existing one. The
@@ -181,9 +91,9 @@ func key(sub, rg, name string) string {
 // deterministically so they stay stable across updates. Location and the managed
 // resource group name are immutable and preserved on update. It returns the
 // stored resource and whether it was newly created.
-func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string, in *Input) (Account, bool, error) {
+func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string, in *driver.Input) (driver.Account, bool, error) {
 	if err := validate(sub, rg, name); err != nil {
-		return Account{}, false, err
+		return driver.Account{}, false, err
 	}
 
 	m.mu.Lock()
@@ -194,7 +104,7 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string,
 	existing, existed := m.store.Get(k)
 	created := !existed
 
-	var s Account
+	var s driver.Account
 	if existed {
 		s = *existing
 	} else {
@@ -218,8 +128,8 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string,
 
 // newAccount seeds a fresh resource with its immutable identity, location and the
 // ARM default toggle values.
-func newAccount(sub, rg, name, location string) Account {
-	return Account{
+func newAccount(sub, rg, name, location string) driver.Account {
+	return driver.Account{
 		Subscription:             sub,
 		ResourceGroup:            rg,
 		Name:                     name,
@@ -227,19 +137,19 @@ func newAccount(sub, rg, name, location string) Account {
 		PublicNetworkAccess:      enabled,
 		ManagedEventHubState:     disabled,
 		ManagedResourceGroupName: managedRGPrefix + name,
-		Sku:                      &Sku{Name: defaultSkuName, Capacity: defaultSkuCapacity},
+		Sku:                      &driver.Sku{Name: defaultSkuName, Capacity: defaultSkuCapacity},
 		ProvisioningState:        stateSucceeded,
 	}
 }
 
 // Get returns the resource, or a NotFound error.
-func (m *Mock) Get(_ context.Context, sub, rg, name string) (Account, error) {
+func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.Account, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	s, ok := m.store.Get(key(sub, rg, name))
 	if !ok {
-		return Account{}, cerrors.Newf(cerrors.NotFound, "purview account %q not found", name)
+		return driver.Account{}, cerrors.Newf(cerrors.NotFound, "purview account %q not found", name)
 	}
 
 	return clone(s), nil
@@ -248,12 +158,12 @@ func (m *Mock) Get(_ context.Context, sub, rg, name string) (Account, error) {
 // ListKeys returns the deterministic Atlas Kafka connection strings for the
 // account, or a NotFound error. Real Azure mints per-account keys; here they are
 // derived from the name so they are stable across reads.
-func (m *Mock) ListKeys(_ context.Context, sub, rg, name string) (Keys, error) {
+func (m *Mock) ListKeys(_ context.Context, sub, rg, name string) (driver.Keys, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	if _, ok := m.store.Get(key(sub, rg, name)); !ok {
-		return Keys{}, cerrors.Newf(cerrors.NotFound, "purview account %q not found", name)
+		return driver.Keys{}, cerrors.Newf(cerrors.NotFound, "purview account %q not found", name)
 	}
 
 	return keysFor(name), nil
@@ -268,22 +178,22 @@ func (m *Mock) Delete(_ context.Context, sub, rg, name string) (bool, error) {
 }
 
 // ListByResourceGroup returns every resource in the group, sorted by name.
-func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]Account, error) {
-	return m.filter(func(s *Account) bool {
+func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]driver.Account, error) {
+	return m.filter(func(s *driver.Account) bool {
 		return strings.EqualFold(s.Subscription, sub) && strings.EqualFold(s.ResourceGroup, rg)
 	}), nil
 }
 
 // ListBySubscription returns every resource in the subscription, sorted by name.
-func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]Account, error) {
-	return m.filter(func(s *Account) bool {
+func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]driver.Account, error) {
+	return m.filter(func(s *driver.Account) bool {
 		return strings.EqualFold(s.Subscription, sub)
 	}), nil
 }
 
 // DiscoverAccounts returns every stored resource, for the inventory walk.
-func (m *Mock) DiscoverAccounts(_ context.Context) ([]Account, error) {
-	return m.filter(func(*Account) bool { return true }), nil
+func (m *Mock) DiscoverAccounts(_ context.Context) ([]driver.Account, error) {
+	return m.filter(func(*driver.Account) bool { return true }), nil
 }
 
 // PurgeResourceGroup deletes every Purview account under sub/rg, so a
@@ -302,11 +212,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filter returns the resources matching pred, sorted by name for a stable order.
-func (m *Mock) filter(pred func(*Account) bool) []Account {
+func (m *Mock) filter(pred func(*driver.Account) bool) []driver.Account {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []Account
+	var out []driver.Account
 
 	for _, s := range m.store.All() {
 		if pred(s) {
@@ -322,13 +232,13 @@ func (m *Mock) filter(pred func(*Account) bool) []Account {
 // applyInput overlays the mutable request fields onto s, leaving the computed
 // fields and the immutable location untouched. A nil pointer field means "not
 // supplied": the stored value is preserved.
-func applyInput(s *Account, in *Input, created bool) {
+func applyInput(s *driver.Account, in *driver.Input, created bool) {
 	if in.Tags != nil {
 		s.Tags = maps.Clone(in.Tags)
 	}
 
 	if in.Sku != nil {
-		s.Sku = &Sku{Name: skuName(in.Sku.Name), Capacity: skuCapacity(in.Sku.Capacity)}
+		s.Sku = &driver.Sku{Name: skuName(in.Sku.Name), Capacity: skuCapacity(in.Sku.Capacity)}
 	}
 
 	overlayEnum(&s.PublicNetworkAccess, in.PublicNetworkAccess)
@@ -368,7 +278,7 @@ func overlayEnum(dst, in *string) {
 
 // mintComputed fills the stable, service-minted fields. Every value is derived
 // deterministically from the stored identity, so it never changes on a read.
-func mintComputed(s *Account) {
+func mintComputed(s *driver.Account) {
 	s.ProvisioningState = stateSucceeded
 
 	if s.ManagedResourceGroupName == "" {
@@ -380,7 +290,7 @@ func mintComputed(s *Account) {
 	}
 
 	if s.Sku == nil {
-		s.Sku = &Sku{Name: defaultSkuName, Capacity: defaultSkuCapacity}
+		s.Sku = &driver.Sku{Name: defaultSkuName, Capacity: defaultSkuCapacity}
 	}
 
 	s.Endpoints = endpointsFor(s.Name)
@@ -389,10 +299,10 @@ func mintComputed(s *Account) {
 
 // endpointsFor builds the deterministic account endpoints, matching the real
 // "https://<name>.purview.azure.com/<api>" shape.
-func endpointsFor(name string) *Endpoints {
+func endpointsFor(name string) *driver.Endpoints {
 	host := fmt.Sprintf("https://%s.%s", strings.ToLower(name), endpointSuffix)
 
-	return &Endpoints{
+	return &driver.Endpoints{
 		Catalog:  host + "/catalog",
 		Guardian: host + "/guardian",
 		Scan:     host + "/scan",
@@ -401,10 +311,10 @@ func endpointsFor(name string) *Endpoints {
 
 // managedResourcesFor mints the deterministic ARM ids of the resources Azure
 // provisions in the account's managed resource group.
-func managedResourcesFor(sub, managedRG, name string) *ManagedResources {
+func managedResourcesFor(sub, managedRG, name string) *driver.ManagedResources {
 	rgID := fmt.Sprintf("/subscriptions/%s/resourceGroups/%s", sub, managedRG)
 
-	return &ManagedResources{
+	return &driver.ManagedResources{
 		ResourceGroup: rgID,
 		StorageAccount: fmt.Sprintf("%s/providers/Microsoft.Storage/storageAccounts/scan%s",
 			rgID, hash(storageHashLen, "purview-storage/"+strings.ToLower(name))),
@@ -415,12 +325,12 @@ func managedResourcesFor(sub, managedRG, name string) *ManagedResources {
 
 // keysFor mints the deterministic Atlas Kafka connection strings ListKeys
 // returns for the account.
-func keysFor(name string) Keys {
+func keysFor(name string) driver.Keys {
 	host := "atlas-" + hash(ehHashLen, "purview-eventhub/"+strings.ToLower(name)) + ".servicebus.windows.net:9093"
 	primary := hash(0, "purview-kafka-primary/"+strings.ToLower(name))
 	secondary := hash(0, "purview-kafka-secondary/"+strings.ToLower(name))
 
-	return Keys{
+	return driver.Keys{
 		AtlasKafkaPrimaryEndpoint: fmt.Sprintf(
 			"Endpoint=sb://%s;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=%s", host, primary),
 		AtlasKafkaSecondaryEndpoint: fmt.Sprintf(
@@ -455,23 +365,23 @@ func normalizeEnum(v string) string {
 // resolveIdentity normalizes an incoming managed identity, synthesizing the
 // deterministic ids Azure mints on assignment. A nil or "None" identity resolves
 // to nil.
-func (m *Mock) resolveIdentity(in *Identity, sub, rg, name string) *Identity {
+func (m *Mock) resolveIdentity(in *driver.Identity, sub, rg, name string) *driver.Identity {
 	if in == nil || in.Type == "" || strings.EqualFold(in.Type, "None") {
 		return nil
 	}
 
-	out := &Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if strings.Contains(strings.ToLower(in.Type), "systemassigned") {
-		id := strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+		id := strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 		out.PrincipalID = idgen.SyntheticGUID("principal/" + id)
 		out.TenantID = m.tenantID
 	}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = UserAssignedValue{
+			out.UserAssigned[id] = driver.UserAssignedValue{
 				PrincipalID: idgen.SyntheticGUID("ua-principal/" + strings.ToLower(id)),
 				ClientID:    idgen.SyntheticGUID("ua-client/" + strings.ToLower(id)),
 			}
@@ -496,7 +406,7 @@ func validate(sub, rg, name string) error {
 }
 
 // clone deep-copies a stored resource so callers never alias the backing store.
-func clone(s *Account) Account {
+func clone(s *driver.Account) driver.Account {
 	out := *s
 	out.Tags = maps.Clone(s.Tags)
 
