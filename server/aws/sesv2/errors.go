@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	sesdriver "github.com/stackshy/cloudemu/v2/services/sesv2/driver"
 )
 
@@ -21,45 +23,35 @@ type errorBody struct {
 	Message string `json:"message"`
 }
 
-// writeError writes a restJson1 error response.
+// writeError writes a restJson1 error response with the given exception type.
 func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(errorBody{Type: errType, Message: msg})
+	awsjson.WriteRESTError(w, status, errType, msg, errorBody{Type: errType, Message: msg})
 }
 
-// exceptionFor maps a canonical cloudemu error to the SES v2 typed exception.
-func exceptionFor(err error) (status int, errType string) {
-	switch {
-	case cerrors.IsNotFound(err):
-		return http.StatusNotFound, "NotFoundException"
-	case cerrors.IsAlreadyExists(err):
-		return http.StatusBadRequest, "AlreadyExistsException"
-	case cerrors.IsInvalidArgument(err):
-		return http.StatusBadRequest, "BadRequestException"
-	case cerrors.IsFailedPrecondition(err):
-		return http.StatusConflict, "ConflictException"
-	case cerrors.IsThrottled(err):
-		return http.StatusTooManyRequests, "TooManyRequestsException"
-	default:
-		return http.StatusInternalServerError, "InternalServiceErrorException"
-	}
+// errorTable holds the SES exceptions that differ from the shared ones.
+// https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html
+func errorTable() wire.Table[awsjson.Entry] {
+	return awsjson.ByType(awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+		cerrors.NotFound:          {Status: http.StatusNotFound, Type: "NotFoundException"},
+		cerrors.AlreadyExists:     {Status: http.StatusBadRequest, Type: "AlreadyExistsException"},
+		cerrors.InvalidArgument:   {Status: http.StatusBadRequest, Type: "BadRequestException"},
+		cerrors.Throttled:         {Status: http.StatusTooManyRequests, Type: "TooManyRequestsException"},
+		cerrors.Internal:          {Status: http.StatusInternalServerError, Type: "InternalServiceErrorException"},
+		cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Type: "LimitExceededException"},
+	}, Reasons: map[string]awsjson.Entry{
+		sesdriver.ExMessageRejected: {Status: http.StatusBadRequest, Type: sesdriver.ExMessageRejected},
+	}}))
 }
 
-// writeErr maps a canonical cloudemu error to the precise SES v2 exception,
-// honoring a tagged driver.APIError exception (e.g. MessageRejected) when present.
+// writeErr writes err as SES answers it.
 func writeErr(w http.ResponseWriter, err error) {
 	var apiErr *sesdriver.APIError
 	if errors.As(err, &apiErr) {
-		writeError(w, http.StatusBadRequest, apiErr.Exception, cerrors.Message(err))
-
-		return
+		err = wire.WithReason(err, apiErr.Exception)
 	}
 
-	status, errType := exceptionFor(err)
-	writeError(w, status, errType, cerrors.Message(err))
+	e := errorTable().Resolve(err)
+	writeError(w, e.Status, e.Type, cerrors.Message(err))
 }
 
 func notFound(w http.ResponseWriter, path string) {

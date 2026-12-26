@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/efs/driver"
 )
 
@@ -38,68 +40,64 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 		errorBody{Type: genericErrorType, ErrorCode: genericErrorType, Message: msg})
 }
 
-// writeErrorBody writes a restJson1 error response from a fully-built body,
-// letting callers attach extra members (e.g. FileSystemId).
 func writeErrorBody(w http.ResponseWriter, status int, errType string, body errorBody) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(body)
+	awsjson.WriteRESTError(w, status, errType, body.Message, body)
 }
 
-// exceptionFor returns the EFS X-Amzn-Errortype for a resource kind + canonical
-// code. EFS has per-resource typed exceptions, so a NotFound on a mount target
-// must surface as MountTargetNotFound, not FileSystemNotFound. Errors carry the
-// kind via driver.ResourceError; untagged errors fall back to the file-system
-// exception.
-func exceptionFor(kind string, err error) (status int, errType string) {
-	// ValidationException and ConflictException are chosen by kind alone, so the
-	// canonical class they were built from cannot route them to another exception.
+// errorTable holds the EFS errors of a file system, the resource most calls name.
+// https://docs.aws.amazon.com/efs/latest/ug/API_CreateFileSystem.html
+func errorTable() wire.Table[awsjson.Entry] {
+	return awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+		cerrors.NotFound:           {Status: http.StatusNotFound, Type: "FileSystemNotFound"},
+		cerrors.AlreadyExists:      {Status: http.StatusConflict, Type: "FileSystemAlreadyExists"},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: "BadRequest"},
+		cerrors.FailedPrecondition: {Status: http.StatusConflict, Type: "FileSystemInUse"},
+		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Type: "TooManyRequests"},
+		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalServerError"},
+		cerrors.ResourceExhausted:  {Status: http.StatusForbidden, Type: "FileSystemLimitExceeded"},
+	}})
+}
+
+// kindErrors holds the errors a resource kind names after itself.
+func kindErrors(kind string) wire.Table[awsjson.Entry] {
 	switch kind {
+	case driver.KindMountTarget:
+		return wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+			cerrors.NotFound:      {Status: http.StatusNotFound, Type: "MountTargetNotFound"},
+			cerrors.AlreadyExists: {Status: http.StatusConflict, Type: "MountTargetConflict"},
+		}}
+	case driver.KindAccessPoint:
+		return wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+			cerrors.NotFound:          {Status: http.StatusNotFound, Type: "AccessPointNotFound"},
+			cerrors.ResourceExhausted: {Status: http.StatusForbidden, Type: "AccessPointLimitExceeded"},
+		}}
+	case driver.KindPolicy:
+		return wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+			cerrors.NotFound: {Status: http.StatusNotFound, Type: "PolicyNotFound"},
+		}}
+	case driver.KindReplication:
+		return wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+			cerrors.NotFound:      {Status: http.StatusNotFound, Type: "ReplicationNotFound"},
+			cerrors.AlreadyExists: {Status: http.StatusConflict, Type: "ReplicationAlreadyExists"},
+		}}
+	case driver.KindAvailabilityZone:
+		return wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+			cerrors.InvalidArgument: {Status: http.StatusBadRequest, Type: "AvailabilityZonesMismatch"},
+		}}
+	case driver.KindFileSystemState:
+		return wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+			cerrors.FailedPrecondition: {Status: http.StatusConflict, Type: "IncorrectFileSystemLifeCycleState"},
+		}}
 	case driver.KindValidation:
-		return http.StatusBadRequest, "ValidationException"
+		return wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+			cerrors.InvalidArgument: {Status: http.StatusBadRequest, Type: "ValidationException"},
+		}}
 	case driver.KindConflict:
-		return http.StatusConflict, "ConflictException"
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		byKind := map[string]string{
-			driver.KindMountTarget: "MountTargetNotFound",
-			driver.KindAccessPoint: "AccessPointNotFound",
-			driver.KindPolicy:      "PolicyNotFound",
-			driver.KindReplication: "ReplicationNotFound",
-		}
-		if t, ok := byKind[kind]; ok {
-			return http.StatusNotFound, t
-		}
-
-		return http.StatusNotFound, "FileSystemNotFound"
-	case cerrors.IsAlreadyExists(err):
-		byKind := map[string]string{
-			driver.KindMountTarget: "MountTargetConflict",
-			driver.KindReplication: "ReplicationAlreadyExists",
-		}
-		if t, ok := byKind[kind]; ok {
-			return http.StatusConflict, t
-		}
-
-		return http.StatusConflict, "FileSystemAlreadyExists"
-	case cerrors.IsInvalidArgument(err):
-		if kind == driver.KindAvailabilityZone {
-			return http.StatusBadRequest, "AvailabilityZonesMismatch"
-		}
-
-		return http.StatusBadRequest, "BadRequest"
-	case cerrors.IsFailedPrecondition(err):
-		if kind == driver.KindFileSystemState {
-			return http.StatusConflict, "IncorrectFileSystemLifeCycleState"
-		}
-
-		return http.StatusConflict, "FileSystemInUse"
+		return wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+			cerrors.AlreadyExists: {Status: http.StatusConflict, Type: "ConflictException"},
+		}}
 	default:
-		return http.StatusInternalServerError, "InternalServerError"
+		return wire.Table[awsjson.Entry]{}
 	}
 }
 
@@ -115,14 +113,14 @@ func writeErr(w http.ResponseWriter, err error) {
 		resourceID = re.ResourceID
 	}
 
-	status, errType := exceptionFor(kind, err)
+	e := errorTable().With(kindErrors(kind)).Resolve(err)
 
-	body := errorBody{Type: errType, ErrorCode: errType, Message: cerrors.Message(err)}
+	body := errorBody{Type: e.Type, ErrorCode: e.Type, Message: cerrors.Message(err)}
 	if kind == driver.KindFileSystem {
 		body.FileSystemID = resourceID
 	}
 
-	writeErrorBody(w, status, errType, body)
+	writeErrorBody(w, e.Status, e.Type, body)
 }
 
 func notFound(w http.ResponseWriter, path string) {
