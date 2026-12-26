@@ -51,7 +51,7 @@ func streamWatch(w http.ResponseWriter, r *http.Request, watch k8s.Watch) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		k8sstatus.WriteStatus(w, http.StatusInternalServerError, metav1.StatusReasonInternalError,
-			"k8s api: watch requires a flushable ResponseWriter")
+			"watch requires a flushable ResponseWriter")
 
 		return
 	}

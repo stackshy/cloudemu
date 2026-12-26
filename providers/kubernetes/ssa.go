@@ -60,7 +60,7 @@ func (s *ClusterState) serverSideApply(
 ) (*unstructured.Unstructured, error) {
 	applied := map[string]any{}
 	if err := utiljson.Unmarshal(req.Body, &applied); err != nil {
-		return nil, badRequest("k8s api: decode apply body: " + err.Error())
+		return nil, badRequest("decode apply body: " + err.Error())
 	}
 
 	// The applied body's identity must match the target's (the URL's).
@@ -484,7 +484,7 @@ func applyOrPatch[T any](s *ClusterState, req *Request, apiVersion string, cur *
 func applyTypedObject[T any](s *ClusterState, req *Request, apiVersion string, cur *T) (*T, error) {
 	curMap := objectMap(cur)
 	if curMap == nil {
-		return nil, badRequest("k8s api: encode current object for apply")
+		return nil, badRequest("encode current object for apply")
 	}
 
 	merged, err := s.serverSideApply(req, apiVersion, &unstructured.Unstructured{Object: curMap})
@@ -501,7 +501,7 @@ func applyTypedObject[T any](s *ClusterState, req *Request, apiVersion string, c
 func typedFromUnstructured[T any](u *unstructured.Unstructured) (*T, error) {
 	out := new(T)
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, out); err != nil {
-		return nil, badRequest("k8s api: decode merged typed object: " + err.Error())
+		return nil, badRequest("decode merged typed object: " + err.Error())
 	}
 
 	return out, nil
@@ -629,7 +629,7 @@ func jsonEqual(a, b any) bool {
 func decodeUnstructuredMap(merged any) (*unstructured.Unstructured, error) {
 	m, ok := merged.(map[string]any)
 	if !ok {
-		return nil, badRequest("k8s api: apply produced a non-object result")
+		return nil, badRequest("apply produced a non-object result")
 	}
 
 	return &unstructured.Unstructured{Object: m}, nil

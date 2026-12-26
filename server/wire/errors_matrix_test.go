@@ -17,7 +17,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocmrest"
 )
 
 // TestGuardCodecCoversEveryCode: every codec answers every cerrors code as its
@@ -65,7 +67,9 @@ func TestGuardCodecCoversEveryCode(t *testing.T) {
 			distribution.WriteCErr(w, distribution.Errors(), err)
 		}},
 		{"gcprest", func(w http.ResponseWriter, _ *http.Request, err error) { gcprest.WriteCErr(w, err) }},
+		{"k8sstatus", func(w http.ResponseWriter, _ *http.Request, err error) { k8sstatus.WriteError(w, err) }},
 		{"ocirest", ocirest.WriteDriverError},
+		{"ocmrest", func(w http.ResponseWriter, _ *http.Request, err error) { ocmrest.WriteCErr(w, err) }},
 	}
 
 	for _, codec := range codecs {

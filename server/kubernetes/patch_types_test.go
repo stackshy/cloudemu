@@ -207,7 +207,7 @@ func TestTypedPatch_BodyReadError(t *testing.T) {
 	rec := httptest.NewRecorder()
 	k8sserver.New(api).ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "k8s api: read body") {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "read body") {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
 }

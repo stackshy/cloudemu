@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"time"
 
@@ -261,7 +262,7 @@ func (s *ClusterState) callWebhook(
 			Status:   metav1.StatusFailure,
 			Code:     admissionFailedStatusCode,
 			Reason:   metav1.StatusReasonInternalError,
-			Message:  "k8s api: admission webhook " + wh.name + " call failed",
+			Message:  fmt.Sprintf("failed calling webhook %q", wh.name),
 		}
 	}
 
@@ -290,7 +291,7 @@ func deniedStatus(name string, result *metav1.Status) *metav1.Status {
 	}
 
 	if out.Message == "" {
-		out.Message = "k8s api: admission webhook " + name + " denied the request"
+		out.Message = fmt.Sprintf("admission webhook %q denied the request", name)
 	}
 
 	return out

@@ -104,7 +104,7 @@ func pageOf[T any](items []T, sel selection, limit int, cont string) (page []T, 
 	if cont != "" {
 		tok, err := decodePageToken(cont)
 		if err != nil {
-			return nil, "", expired("k8s api: continue token is expired or malformed: " + err.Error())
+			return nil, "", expired("continue token is expired or malformed: " + err.Error())
 		}
 
 		start = resumeIndex(items, tok.LastKey)

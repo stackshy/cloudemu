@@ -17,31 +17,31 @@ import (
 // expose only Get / List / Watch so client-go Reflectors work.
 func (s *ClusterState) doEndpoints(req *Request) (*Result, error) {
 	if req.Group != "" || req.Version != apiVersionV1 {
-		return nil, notFound("k8s api: endpoints are only served at /api/v1")
+		return nil, notFound("endpoints are only served at /api/v1")
 	}
 
 	if req.Namespace == "" {
 		if !req.reads() {
-			return nil, methodNotAllowed("k8s api: endpoints cluster-wide: method not allowed: " + req.method())
+			return nil, methodNotAllowed("endpoints cluster-wide: method not allowed: " + req.method())
 		}
 
 		return s.listEndpoints(req, "")
 	}
 
 	if !s.namespaceExists(req.Namespace) {
-		return nil, notFound("k8s api: namespace not found: " + req.Namespace)
+		return nil, objectNotFound("", resourceNamespaces, req.Namespace)
 	}
 
 	if req.Name == "" {
 		if !req.reads() {
-			return nil, methodNotAllowed("k8s api: endpoints collection is read-only in Wave 2: " + req.method())
+			return nil, methodNotAllowed("endpoints collection is read-only: " + req.method())
 		}
 
 		return s.listEndpoints(req, req.Namespace)
 	}
 
 	if !req.reads() {
-		return nil, methodNotAllowed("k8s api: endpoints are read-only in Wave 2: " + req.method())
+		return nil, methodNotAllowed("endpoints are read-only: " + req.method())
 	}
 
 	return s.getEndpoints(req, req.Namespace, req.Name)
@@ -88,7 +88,7 @@ func (s *ClusterState) getEndpoints(_ *Request, namespace, name string) (*Result
 
 	ep, ok := s.endpoints[endpointsKey(namespace, name)]
 	if !ok {
-		return nil, notFound("k8s api: endpoints not found: " + namespace + "/" + name)
+		return nil, objectNotFound("", resourceEndpoints, name)
 	}
 
 	return typedObject(ep.DeepCopy()), nil

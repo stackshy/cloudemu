@@ -9,7 +9,6 @@ import (
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
@@ -26,13 +25,11 @@ func TestStatusDetails(t *testing.T) {
 	t.Cleanup(ts.Close)
 
 	cs := clientset(t, ts.URL, uid, "")
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `k8s api: configmap not found.*Details.Name empty`}
 
-	servetest.Expect(t, gap, "configmap", func() error {
-		_, err := cs.CoreV1().ConfigMaps("default").Get(t.Context(), "x", metav1.GetOptions{})
-
-		return wantNotFoundStatus(err, "configmaps", "x")
-	})
+	_, err := cs.CoreV1().ConfigMaps("default").Get(t.Context(), "x", metav1.GetOptions{})
+	if err := wantNotFoundStatus(err, "configmaps", "x"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // wantNotFoundStatus compares err with the NotFound Status a real apiserver

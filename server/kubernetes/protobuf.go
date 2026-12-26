@@ -25,7 +25,7 @@ func jsonBody(body []byte) ([]byte, error) {
 	// protobuf encoder is needed.
 	obj, gvk, err := clientgoscheme.Codecs.UniversalDeserializer().Decode(body, nil, nil)
 	if err != nil {
-		return nil, badRequest("k8s api: decode protobuf body: " + err.Error())
+		return nil, badRequest("decode protobuf body: " + err.Error())
 	}
 
 	// The envelope names the kind; the object's own TypeMeta may be empty.
@@ -35,7 +35,7 @@ func jsonBody(body []byte) ([]byte, error) {
 
 	out, err := json.Marshal(obj)
 	if err != nil {
-		return nil, badRequest("k8s api: convert protobuf object: " + err.Error())
+		return nil, badRequest("convert protobuf object: " + err.Error())
 	}
 
 	return out, nil

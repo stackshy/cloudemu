@@ -127,12 +127,12 @@ var clusterNameRE = regexp.MustCompile(`^[a-z]([-a-z0-9]{0,52}[a-z0-9])?$`)
 // validateClusterName checks a cluster name against the ROSA rule.
 func validateClusterName(name string) error {
 	if name == "" {
-		return cerrors.Newf(cerrors.InvalidArgument, "ocm: cluster name is required")
+		return cerrors.Newf(cerrors.InvalidArgument, "cluster name is required")
 	}
 
 	if !clusterNameRE.MatchString(name) {
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"ocm: cluster name %q is not valid: it must consist of no more than 54 lowercase alphanumeric "+
+			"cluster name %q is not valid: it must consist of no more than 54 lowercase alphanumeric "+
 				"characters or '-', start with a letter, and end with an alphanumeric character", name)
 	}
 
@@ -155,7 +155,7 @@ func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, e
 	// (what `rosa` does for every command) ambiguous.
 	for _, existing := range m.clusters.SortedValues() {
 		if existing.Name == input.Name {
-			return nil, cerrors.Newf(cerrors.AlreadyExists, "ocm: cluster name %q is already in use", input.Name)
+			return nil, cerrors.Newf(cerrors.AlreadyExists, "cluster name %q is already in use", input.Name)
 		}
 	}
 
@@ -224,7 +224,7 @@ func (m *Mock) GetCluster(_ context.Context, id string) (*Cluster, error) {
 
 	cluster, ok := m.clusters.Get(id)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "ocm: cluster not found: %s", id)
+		return nil, cerrors.Newf(cerrors.NotFound, "Cluster '%s' not found", id)
 	}
 
 	out := cluster.Clone()
@@ -253,7 +253,7 @@ func (m *Mock) DeleteCluster(_ context.Context, id string) error {
 	defer m.mu.Unlock()
 
 	if !m.clusters.Has(id) {
-		return cerrors.Newf(cerrors.NotFound, "ocm: cluster not found: %s", id)
+		return cerrors.Newf(cerrors.NotFound, "Cluster '%s' not found", id)
 	}
 
 	if uid, ok := m.k8sUIDs[id]; ok && m.k8sAPI != nil {
@@ -275,7 +275,7 @@ func (m *Mock) Kubeconfig(_ context.Context, id string) ([]byte, error) {
 
 	cluster, ok := m.clusters.Get(id)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "ocm: cluster not found: %s", id)
+		return nil, cerrors.Newf(cerrors.NotFound, "Cluster '%s' not found", id)
 	}
 
 	if m.k8sAPI != nil {
@@ -286,5 +286,5 @@ func (m *Mock) Kubeconfig(_ context.Context, id string) ([]byte, error) {
 		}
 	}
 
-	return nil, cerrors.Newf(cerrors.FailedPrecondition, "ocm: no data plane wired for cluster %s", id)
+	return nil, cerrors.Newf(cerrors.FailedPrecondition, "no data plane wired for cluster %s", id)
 }

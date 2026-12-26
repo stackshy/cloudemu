@@ -54,7 +54,7 @@ func (h *Handler) serveExec(w http.ResponseWriter, r *http.Request, uid string, 
 
 // errHandshake reports a failed WebSocket upgrade (e.g. an unsupported
 // subprotocol). The WebSocket server already wrote the rejection.
-var errHandshake = errors.New("k8s api: websocket handshake failed")
+var errHandshake = errors.New("websocket handshake failed")
 
 // execSession is the WebSocket connection of one exec or attach.
 type execSession struct {

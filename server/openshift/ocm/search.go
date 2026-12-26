@@ -27,7 +27,7 @@ import (
 // aws.sts.role_arn, aws.sts.support_role_arn and properties.<key>. Anything else
 // is an error, which the handler answers with 400 rather than guessing.
 
-var errSearchSyntax = errors.New("ocm: unsupported search expression")
+var errSearchSyntax = errors.New("unsupported search expression")
 
 // searchFilter reports whether a cluster matches a parsed search.
 type searchFilter func(c *ocm.Cluster) bool

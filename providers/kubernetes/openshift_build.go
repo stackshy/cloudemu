@@ -87,12 +87,12 @@ func (s *ClusterState) instantiateBuild(req *Request) (*Result, error) {
 	buildStore := s.reg.getStore(apiGroupOSBuild, "v1", "builds")
 
 	if bcStore == nil || buildStore == nil {
-		return nil, notFound("openshift: build stores unavailable")
+		return nil, notFound("build stores unavailable")
 	}
 
 	bc, ok := bcStore.items[objKey(namespace, bcName)]
 	if !ok {
-		return nil, notFound("openshift: buildconfig not found: " + objKey(namespace, bcName))
+		return nil, objectNotFound(apiGroupOSBuild, resourceBuildConfigs, bcName)
 	}
 
 	version, _, _ := unstructured.NestedInt64(bc.Object, "status", "lastVersion")
