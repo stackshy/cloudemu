@@ -39,7 +39,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `bedrock` | [Bedrock](./aws/bedrock.md) | - | - | - | 65 |
 | `bedrockagent` | [BedrockAgent](./aws/bedrockagent.md) | - | - | - | 32 |
 | `bedrockagentruntime` | [BedrockAgentRuntime](./aws/bedrockagentruntime.md) | - | - | - | 3 |
-| `bigquery` | - | - | [BigQuery](./gcp/bigquery.md) | - | 12 |
+| `bigquery` | - | - | [BigQuery](./gcp/bigquery.md) | - | 14 |
 | `bigtable` | - | - | [Bigtable](./gcp/bigtable.md) | - | 38 |
 | `binaryauthorization` | - | - | [BinaryAuthorization](./gcp/binaryauthorization.md) | - | 10 |
 | `cache` | [ElastiCache](./aws/elasticache.md) | [Cache](./azure/cache.md) | [Memorystore](./gcp/memorystore.md) | - | 17 |

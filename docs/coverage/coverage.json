@@ -4075,8 +4075,16 @@
         "doc": "GetDataset returns the dataset, or NotFound."
       },
       {
+        "name": "GetDatasetView",
+        "doc": "GetDatasetView is GetDataset limited to a view: DatasetViewMetadata leaves"
+      },
+      {
         "name": "GetTable",
         "doc": "GetTable returns the table, or NotFound."
+      },
+      {
+        "name": "GetTableView",
+        "doc": "GetTableView is GetTable limited to a view: TableViewBasic leaves out the"
       },
       {
         "name": "InsertDataset",
