@@ -13,18 +13,6 @@ resource "google_cloud_run_v2_service" "run" {
   }
 }
 
-resource "google_storage_bucket" "source" {
-  name          = "cloudemu-tf-lro-source"
-  location      = "US"
-  force_destroy = true
-}
-
-resource "google_storage_bucket_object" "source" {
-  name    = "function.zip"
-  bucket  = google_storage_bucket.source.name
-  content = "CloudEmu keeps the source of a function without a function engine"
-}
-
 resource "google_cloudfunctions2_function" "function" {
   name     = "cloudemu-tf-lro-function"
   location = "us-central1"
@@ -36,8 +24,8 @@ resource "google_cloudfunctions2_function" "function" {
 
     source {
       storage_source {
-        bucket = google_storage_bucket.source.name
-        object = google_storage_bucket_object.source.name
+        bucket = "cloudemu-tf-lro-source"
+        object = "function.zip"
       }
     }
   }

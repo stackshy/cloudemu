@@ -24,7 +24,6 @@ provider "google" {
   region       = "us-central1"
   access_token = "cloudemu"
 
-  storage_custom_endpoint         = "${var.endpoint}/storage/v1/"
   cloud_run_v2_custom_endpoint    = "${var.endpoint}/v2/"
   cloudfunctions2_custom_endpoint = "${var.endpoint}/v2/"
 }

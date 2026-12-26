@@ -116,6 +116,10 @@ type CloudRun interface {
 	// DeleteRevision removes a single revision of a service.
 	DeleteRevision(ctx context.Context, name string) error
 
+	// DeleteRevisionWithOptions is DeleteRevision with an etag precondition and
+	// validateOnly. It returns the revision it deleted.
+	DeleteRevisionWithOptions(ctx context.Context, name string, opts DeleteOptions) (*Revision, error)
+
 	// Invoke executes the named service (bare id or fully qualified name)
 	// against req and returns its HTTP response. Cloud Run services run
 	// container images, which CloudEmu has no runtime for, so Invoke runs the
@@ -390,6 +394,9 @@ type ServiceConfig struct {
 	// ValidateOnly validates the request and returns the defaulted service
 	// without persisting anything (create/patch validateOnly=true).
 	ValidateOnly bool
+	// FunctionDeploy marks a deploy by Cloud Functions, whose own operation
+	// covers it: the call leaves no Cloud Run operation.
+	FunctionDeploy bool
 }
 
 // ServiceScaling is a service's revision-template scaling bounds.
