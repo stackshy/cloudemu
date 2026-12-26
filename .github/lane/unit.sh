@@ -1,4 +1,0 @@
-go test -count=1 ./providers/operations/... ./internal/drivertest/... ./providers/gcp ./providers/gcp/bigtable ./providers/gcp/clouddns ./providers/gcp/dataproc ./providers/gcp/gke ./providers/gcp/spanner ./providers/gcp/vertexai ./services/spanner/... ./services/vertexai/... ./services/bigtable/... ./services/dataproc/... ./services/operations/... ./server/grpc/... ./server/gcp ./server/gcp/clouddns ./server/gcp/dataproc ./server/gcp/gke ./server/gcp/spanner ./server/gcp/vertexai ./server/gcp/lro
-go test -count=1 . ./persist ./providers
-go test -count=1 -run TestGCPOperationCapPerParent -v ./providers/gcp
-cp providers/gcp/gcp.go /tmp/g && sed -i "s/Limits{PerParent: operationsPerParent}/Limits{}/" providers/gcp/gcp.go && (go test -count=1 -run TestGCPOperationCapPerParent ./providers/gcp || true) | grep "want 404" && cp /tmp/g providers/gcp/gcp.go

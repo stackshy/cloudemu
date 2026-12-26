@@ -29,4 +29,6 @@ provider "google" {
   # GKE shares its path with other APIs, so the endpoint names the API. It has
   # no version: the provider's GKE client adds v1/ itself.
   container_custom_endpoint = "${var.endpoint}/container.googleapis.com/"
+  # The cluster resource reads its node pools' instance groups from Compute.
+  compute_custom_endpoint = "${var.endpoint}/compute/v1/"
 }
