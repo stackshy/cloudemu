@@ -54,7 +54,7 @@ const (
 
 // Handler serves resource-group deployments.
 type Handler struct {
-	store  *armdeployments.Mock
+	store  *armdeployments.API
 	tenant string
 	router http.Handler
 	now    func() time.Time
@@ -64,18 +64,18 @@ type Handler struct {
 	locked   func(resourceID string) bool
 
 	mu         sync.Mutex
-	whatIf     map[string]whatIfResult
+	whatIf     map[string]armdeployments.WhatIfResult
 	whatIfKeys []string
 }
 
 // New returns a deployments handler over store. A nil store gives the handler a
 // private one. tenantID is what subscription().tenantId evaluates to.
-func New(store *armdeployments.Mock, tenantID string) *Handler {
+func New(store *armdeployments.API, tenantID string) *Handler {
 	if store == nil {
-		store = armdeployments.New()
+		store = armdeployments.NewAPI(armdeployments.New(), nil, "armdeployments")
 	}
 
-	return &Handler{store: store, tenant: tenantID, now: time.Now, whatIf: map[string]whatIfResult{}}
+	return &Handler{store: store, tenant: tenantID, now: time.Now, whatIf: map[string]armdeployments.WhatIfResult{}}
 }
 
 // SetRouter installs the ARM router that deployed resources are created

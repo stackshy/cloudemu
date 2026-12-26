@@ -123,6 +123,25 @@ func Call1Op[T any](ctx context.Context, c *Chain, op config.Op, args func() map
 		})
 }
 
+// Call1NOp is Call1N for a method marked //cloudemu:operation. describe also
+// gets the value the provider returned.
+func Call1NOp[T any](ctx context.Context, c *Chain, op config.Op, args func() map[string]any,
+	fn func(context.Context) T, describe func(context.Context, T) (opdriver.Start, bool),
+) T {
+	if !c.Records() {
+		return Call1N(ctx, c, op, args, fn)
+	}
+
+	var out T
+
+	return Call1N(ctx, c.recording(func(ctx context.Context) (opdriver.Start, bool) { return describe(ctx, out) }), op, args,
+		func(ctx context.Context) T {
+			out = fn(ctx)
+
+			return out
+		})
+}
+
 // Call2Op is Call2 for a method marked //cloudemu:operation. describe also
 // gets the values the provider returned.
 func Call2Op[T, U any](ctx context.Context, c *Chain, op config.Op, args func() map[string]any,

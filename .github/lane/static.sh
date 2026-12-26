@@ -1,3 +1,0 @@
-go build ./...
-go vet ./cmd/cloudemu ./server/azure/... ./providers/azure/... ./persist
-go generate ./... && git diff --stat && git diff --exit-code

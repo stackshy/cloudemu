@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 )
 
 // Property change types of a what-if delta.
@@ -15,20 +17,11 @@ const (
 	propertyArray  = "Array"
 )
 
-// propertyChange is one WhatIfPropertyChange.
-type propertyChange struct {
-	Path               string           `json:"path"`
-	PropertyChangeType string           `json:"propertyChangeType"`
-	Before             any              `json:"before,omitempty"`
-	After              any              `json:"after,omitempty"`
-	Children           []propertyChange `json:"children,omitempty"`
-}
-
 // diffDesired lists the changes deploying desired would make to before. Only
 // the properties desired sets are compared; nested objects flatten into
 // dotted paths and arrays report per-index children, as ARM's delta does.
 // Locations compare without case and spaces.
-func diffDesired(prefix string, before, desired map[string]any) []propertyChange {
+func diffDesired(prefix string, before, desired map[string]any) []armdeployments.PropertyChange {
 	keys := make([]string, 0, len(desired))
 	for k := range desired {
 		keys = append(keys, k)
@@ -36,7 +29,7 @@ func diffDesired(prefix string, before, desired map[string]any) []propertyChange
 
 	sort.Strings(keys)
 
-	var out []propertyChange
+	var out []armdeployments.PropertyChange
 
 	for _, k := range keys {
 		path := joinPath(prefix, k)
@@ -45,7 +38,7 @@ func diffDesired(prefix string, before, desired map[string]any) []propertyChange
 		got, has := lookupFold(before, k)
 		if !has {
 			if want != nil {
-				out = append(out, propertyChange{Path: path, PropertyChangeType: propertyCreate, After: want})
+				out = append(out, armdeployments.PropertyChange{Path: path, PropertyChangeType: propertyCreate, After: want})
 			}
 
 			continue
@@ -64,7 +57,7 @@ func diffDesired(prefix string, before, desired map[string]any) []propertyChange
 
 // droppedTags reports the tags before carries that desired leaves out, when
 // desired sets tags at all.
-func droppedTags(before, desired map[string]any) []propertyChange {
+func droppedTags(before, desired map[string]any) []armdeployments.PropertyChange {
 	want, ok := desired["tags"].(map[string]any)
 	if !ok {
 		return nil
@@ -81,15 +74,15 @@ func droppedTags(before, desired map[string]any) []propertyChange {
 
 	sort.Strings(keys)
 
-	out := make([]propertyChange, 0, len(keys))
+	out := make([]armdeployments.PropertyChange, 0, len(keys))
 	for _, k := range keys {
-		out = append(out, propertyChange{Path: "tags." + k, PropertyChangeType: propertyDelete, Before: got[k]})
+		out = append(out, armdeployments.PropertyChange{Path: "tags." + k, PropertyChangeType: propertyDelete, Before: got[k]})
 	}
 
 	return out
 }
 
-func diffValue(path string, got, want any) []propertyChange {
+func diffValue(path string, got, want any) []armdeployments.PropertyChange {
 	switch w := want.(type) {
 	case map[string]any:
 		if g, ok := got.(map[string]any); ok {
@@ -98,7 +91,7 @@ func diffValue(path string, got, want any) []propertyChange {
 	case []any:
 		if g, ok := got.([]any); ok {
 			if children := diffArray(g, w); len(children) > 0 {
-				return []propertyChange{{Path: path, PropertyChangeType: propertyArray, Children: children}}
+				return []armdeployments.PropertyChange{{Path: path, PropertyChangeType: propertyArray, Children: children}}
 			}
 
 			return nil
@@ -109,24 +102,24 @@ func diffValue(path string, got, want any) []propertyChange {
 		return nil
 	}
 
-	return []propertyChange{{Path: path, PropertyChangeType: propertyModify, Before: got, After: want}}
+	return []armdeployments.PropertyChange{{Path: path, PropertyChangeType: propertyModify, Before: got, After: want}}
 }
 
 // diffArray compares two arrays index by index.
-func diffArray(got, want []any) []propertyChange {
-	var out []propertyChange
+func diffArray(got, want []any) []armdeployments.PropertyChange {
+	var out []armdeployments.PropertyChange
 
 	for i := 0; i < len(got) || i < len(want); i++ {
 		idx := strconv.Itoa(i)
 
 		switch {
 		case i >= len(got):
-			out = append(out, propertyChange{Path: idx, PropertyChangeType: propertyCreate, After: want[i]})
+			out = append(out, armdeployments.PropertyChange{Path: idx, PropertyChangeType: propertyCreate, After: want[i]})
 		case i >= len(want):
-			out = append(out, propertyChange{Path: idx, PropertyChangeType: propertyDelete, Before: got[i]})
+			out = append(out, armdeployments.PropertyChange{Path: idx, PropertyChangeType: propertyDelete, Before: got[i]})
 		default:
 			if changes := diffValue("", got[i], want[i]); len(changes) > 0 {
-				out = append(out, propertyChange{Path: idx, PropertyChangeType: propertyModify, Before: got[i], After: want[i]})
+				out = append(out, armdeployments.PropertyChange{Path: idx, PropertyChangeType: propertyModify, Before: got[i], After: want[i]})
 			}
 		}
 	}

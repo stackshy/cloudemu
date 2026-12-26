@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	cpgdriver "github.com/stackshy/cloudemu/v2/services/cosmospostgresql/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -334,9 +335,12 @@ func (a *API) PromoteReadReplica(ctx context.Context, rg string, name string) er
 		return a.Mock.PromoteReadReplica(ctx, rg, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "cosmospostgresql", Native: a.native, Operation: "PromoteReadReplica", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cosmospostgresql", Native: a.native, Operation: "PromoteReadReplica", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"rg": rg, "name": name} },
-		func(ctx context.Context) error { return a.Mock.PromoteReadReplica(ctx, rg, name) })
+		func(ctx context.Context) error { return a.Mock.PromoteReadReplica(ctx, rg, name) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.promoteReadReplicaOperation(ctx, rg, name)
+		})
 }
 
 func (a *API) RestartCluster(ctx context.Context, rg string, name string) error {
@@ -344,9 +348,10 @@ func (a *API) RestartCluster(ctx context.Context, rg string, name string) error 
 		return a.Mock.RestartCluster(ctx, rg, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "cosmospostgresql", Native: a.native, Operation: "RestartCluster", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cosmospostgresql", Native: a.native, Operation: "RestartCluster", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"rg": rg, "name": name} },
-		func(ctx context.Context) error { return a.Mock.RestartCluster(ctx, rg, name) })
+		func(ctx context.Context) error { return a.Mock.RestartCluster(ctx, rg, name) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.restartClusterOperation(ctx, rg, name) })
 }
 
 func (a *API) StartCluster(ctx context.Context, rg string, name string) error {
@@ -354,9 +359,10 @@ func (a *API) StartCluster(ctx context.Context, rg string, name string) error {
 		return a.Mock.StartCluster(ctx, rg, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "cosmospostgresql", Native: a.native, Operation: "StartCluster", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cosmospostgresql", Native: a.native, Operation: "StartCluster", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"rg": rg, "name": name} },
-		func(ctx context.Context) error { return a.Mock.StartCluster(ctx, rg, name) })
+		func(ctx context.Context) error { return a.Mock.StartCluster(ctx, rg, name) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.startClusterOperation(ctx, rg, name) })
 }
 
 func (a *API) StopCluster(ctx context.Context, rg string, name string) error {
@@ -364,9 +370,10 @@ func (a *API) StopCluster(ctx context.Context, rg string, name string) error {
 		return a.Mock.StopCluster(ctx, rg, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "cosmospostgresql", Native: a.native, Operation: "StopCluster", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cosmospostgresql", Native: a.native, Operation: "StopCluster", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"rg": rg, "name": name} },
-		func(ctx context.Context) error { return a.Mock.StopCluster(ctx, rg, name) })
+		func(ctx context.Context) error { return a.Mock.StopCluster(ctx, rg, name) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.stopClusterOperation(ctx, rg, name) })
 }
 
 func (a *API) UpdateCluster(ctx context.Context, rg string, name string, patch cpgdriver.ClusterPatch) (*cpgdriver.Cluster, error) {

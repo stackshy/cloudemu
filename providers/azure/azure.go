@@ -221,7 +221,7 @@ type Provider struct {
 	AppInsights        *insightscomponents.Mock `snapshot:"appinsights"`
 	Insights           *insights.Mock           `snapshot:"insights"`
 	ManagementLocks    *managementlocks.Mock    `snapshot:"managementlocks"`
-	ARMDeployments     *armdeployments.Mock     `snapshot:"armdeployments"`
+	ARMDeployments     *armdeployments.API      `snapshot:"armdeployments"`
 	ScopeTags          *tagsatscope.API         `snapshot:"scopetags"`
 	PredefinedTags     *predefinedtags.Mock     `snapshot:"predefinedtags"`
 	RPRegistration     *rpregistration.Mock     `snapshot:"rpregistration"`
@@ -241,7 +241,7 @@ type Provider struct {
 	Logic              *logic.API               `snapshot:"logic"`
 	HealthcareApis     *healthcareapis.API      `snapshot:"healthcareapis"`
 	APIManagement      *apimanagement.API       `snapshot:"apimanagement"`
-	ResourceGroups     *resourcegroups.Mock     `snapshot:"resourcegroups"`
+	ResourceGroups     *resourcegroups.API      `snapshot:"resourcegroups"`
 	PropertyOverlay    *armoverlay.Mock         `snapshot:"propertyoverlay"`
 
 	ResourceDiscovery *resourcediscovery.Engine
@@ -319,7 +319,7 @@ func New(opts ...config.Option) *Provider {
 		AppInsights:        insightscomponents.New(o.Clock),
 		Insights:           insights.New(o),
 		ManagementLocks:    managementlocks.New(),
-		ARMDeployments:     armdeployments.New(),
+		ARMDeployments:     armdeployments.NewAPI(armdeployments.New(), chain, "armdeployments"),
 		ScopeTags:          tagsatscope.NewAPI(tagsatscope.New(), chain, "tagsatscope"),
 		PredefinedTags:     predefinedtags.New(),
 		RPRegistration:     rpregistration.New(),
@@ -339,7 +339,7 @@ func New(opts ...config.Option) *Provider {
 		Logic:              logic.NewAPI(logic.New(o), chain, "logic"),
 		HealthcareApis:     healthcareapis.NewAPI(healthcareapis.New(o), chain, "healthcareapis"),
 		APIManagement:      apimanagement.NewAPI(apimanagement.New(o), chain, "apimanagement"),
-		ResourceGroups:     resourcegroups.New(o),
+		ResourceGroups:     resourcegroups.NewAPI(resourcegroups.New(o), chain, "resourcegroups"),
 		PropertyOverlay:    armoverlay.New(o),
 		SubscriptionID:     o.AccountID,
 		Region:             o.Region,
