@@ -3,14 +3,13 @@ package monitoring
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"net/http"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -40,42 +39,27 @@ type PubSubPublisher interface {
 }
 
 // httpWebhookDeliverer is the production WebhookDeliverer: a best-effort real
-// HTTP POST of the incident payload to a webhook channel's URL. It mirrors
-// azure/monitor's httpWebhookDeliverer, a bounded http.Client, and errors are
+// HTTP POST of the incident payload to a webhook channel's URL. Errors are
 // surfaced to the caller (deliverWebhook), which swallows them so a breach /
 // PutMetricData never fails because a receiver is unreachable.
 type httpWebhookDeliverer struct {
-	client *http.Client
+	client outbound.Client
 }
 
-// newHTTPWebhookDeliverer builds the default deliverer with a bounded client,
-// matching azure/monitor's http.Client{Timeout: webhookDeliveryTimeout}.
+// newHTTPWebhookDeliverer builds the default deliverer with a bounded client.
 func newHTTPWebhookDeliverer() *httpWebhookDeliverer {
-	return &httpWebhookDeliverer{client: &http.Client{Timeout: webhookDeliveryTimeout}}
+	return &httpWebhookDeliverer{client: outbound.New(webhookDeliveryTimeout)}
 }
 
 // Deliver POSTs the payload to url as the incident body, with the JSON
 // content-type real Cloud Monitoring webhook channels carry.
 func (d *httpWebhookDeliverer) Deliver(ctx context.Context, url, payload string) error {
-	reqCtx, cancel := context.WithTimeout(ctx, webhookDeliveryTimeout)
-	defer cancel()
+	_, err := d.client.Do(ctx, outbound.Request{
+		Method: outbound.MethodPost, URL: url, Body: []byte(payload),
+		Header: outbound.Header{"Content-Type": {"application/json; charset=utf-8"}},
+	})
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, strings.NewReader(payload))
-	if err != nil {
-		return err
-	}
-
-	req.Header.Set("Content-Type", "application/json; charset=utf-8")
-
-	resp, err := d.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	_, _ = io.Copy(io.Discard, resp.Body)
-
-	return nil
+	return err
 }
 
 // SetWebhookDeliverer overrides the webhook deliverer. It is a test seam: tests
@@ -124,7 +108,7 @@ type incidentBody struct {
 // channels are POSTed; pubsub channels are published to their topic; email /
 // SMS / other channels are record-only (the emulator cannot send them). All
 // delivery is best-effort so a breach never fails on an unreachable channel.
-func (m *Mock) fireNotificationChannels(f *incidentFire) {
+func (m *Mock) fireNotificationChannels(ctx context.Context, f *incidentFire) {
 	if f.newState != alarmeval.StateAlarm && f.newState != alarmeval.StateOK {
 		return
 	}
@@ -146,7 +130,7 @@ func (m *Mock) fireNotificationChannels(f *incidentFire) {
 
 	for _, ref := range f.alarm.AlarmActions {
 		if ch := m.lookupChannel(ref); ch != nil && !m.channelDisabled(ref) {
-			deliverIncident(ch, webhook, publisher, body)
+			deliverIncident(ctx, ch, webhook, publisher, body)
 		}
 	}
 }
@@ -154,22 +138,25 @@ func (m *Mock) fireNotificationChannels(f *incidentFire) {
 // deliverIncident delivers one incident to a single channel by type: webhook
 // channels are POSTed and pubsub channels are published; email / SMS / other
 // channels are record-only (the transition history is their record, and the
-// emulator cannot deliver them externally). Delivery is best-effort.
+// emulator cannot deliver them externally). Delivery is best-effort and goes on
+// when the caller of ctx leaves.
 func deliverIncident(
-	ch *driver.NotificationChannelInfo, webhook WebhookDeliverer, publisher PubSubPublisher, body []byte,
+	ctx context.Context, ch *driver.NotificationChannelInfo, webhook WebhookDeliverer, publisher PubSubPublisher, body []byte,
 ) {
 	if ch.Endpoint == "" {
 		return
 	}
 
+	ctx = context.WithoutCancel(ctx)
+
 	switch {
 	case isWebhookChannel(ch.Type):
 		if webhook != nil {
-			_ = webhook.Deliver(context.Background(), ch.Endpoint, string(body))
+			_ = webhook.Deliver(ctx, ch.Endpoint, string(body))
 		}
 	case ch.Type == channelTypePubSub:
 		if publisher != nil {
-			publisher.PublishIncident(context.Background(), ch.Endpoint, body)
+			publisher.PublishIncident(ctx, ch.Endpoint, body)
 		}
 	}
 }

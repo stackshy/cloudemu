@@ -1,33 +1,20 @@
-providers/aws/apigateway/http_integration.go	debt	F3	WS1-P10
 providers/aws/apigatewayv2/dataplane.go	allow	-	API Gateway HTTP API invoke: a product HTTP data plane
 providers/aws/apigatewayv2/dataplane_authz.go	allow	-	API Gateway HTTP API invoke: a product HTTP data plane
 providers/aws/apigatewayv2/dataplane_cors.go	allow	-	API Gateway HTTP API invoke: a product HTTP data plane
 providers/aws/apigatewayv2/dataplane_lambda.go	allow	-	API Gateway HTTP API invoke: a product HTTP data plane
 providers/aws/eks/errors.go	debt	F3	WS3-11
-providers/aws/eventbridge/api_destination_delivery.go	debt	F3	WS1-P10
-providers/aws/eventbridge/oauth_token.go	debt	F3	WS1-P10
 providers/aws/s3/s3.go	debt	F3	WS3-11
 providers/aws/sagemaker/metrics.go	allow	-	SageMaker runtime invocations and their 4xx/5xx metrics: a product HTTP data plane
 providers/aws/sagemaker/runtime.go	allow	-	SageMaker runtime invocations and their 4xx/5xx metrics: a product HTTP data plane
-providers/aws/sns/http_delivery.go	debt	F3	WS1-P10
 providers/aws/ssm/errors.go	debt	F3	WS3-11
 providers/azure/blobstorage/blob_extensions.go	debt	F3	WS3-10
 providers/azure/blobstorage/blobstorage.go	debt	F3	WS3-10
 providers/azure/blobstorage/immutability.go	debt	F3	WS3-10
 providers/azure/blobstorage/lease.go	debt	F3	WS3-10
 providers/azure/blobstorage/pageblob.go	debt	F3	WS3-10
-providers/azure/eventgrid/delivery.go	debt	F3	WS1-P10
-providers/azure/eventgrid/eventgrid.go	debt	F3	WS1-P10
-providers/azure/monitor/actiongroups.go	debt	F3	WS1-P10
-providers/gcp/eventarc/dispatch.go	debt	F3	WS1-P10
-providers/gcp/eventarc/eventarc.go	debt	F3	WS1-P10
 providers/gcp/gcs/gcs.go	debt	F3	WS3-10
 providers/gcp/gcs/iamconfig.go	debt	F3	WS3-10
 providers/gcp/gcs/object_retention.go	debt	F3	WS3-10
 providers/gcp/gcs/softdelete.go	debt	F3	WS3-10
 providers/gcp/gcs/validation.go	debt	F3	WS3-10
-providers/gcp/monitoring/incidentdelivery.go	debt	F3	WS1-P10
-providers/kubernetes/admission.go	debt	F3	WS1-P10
-providers/kubernetes/apiserver.go	debt	F3	WS1-P10
-providers/kubernetes/state.go	debt	F3	WS1-P10
 providers/oci/objectstorage/par.go	debt	F3	WS3-10

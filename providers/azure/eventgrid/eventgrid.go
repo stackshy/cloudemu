@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"net/http"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -15,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -84,7 +84,7 @@ type Mock struct {
 	systemBuses *memstore.Store[*busData]
 	opts        *config.Options
 	monitoring  mondriver.Monitoring
-	httpClient  *http.Client
+	httpClient  outbound.Client
 	serviceBus  ServiceBusDeliverer
 	functions   FunctionInvoker
 	// storageQueue delivers to StorageQueue destinations. It reuses the same
@@ -150,7 +150,7 @@ func New(opts *config.Options) *Mock {
 		systemBuses: memstore.New[*busData](),
 		namespaces:  newNamespaceStore(),
 		opts:        opts,
-		httpClient:  &http.Client{Timeout: webhookDeliveryTimeout},
+		httpClient:  outbound.New(webhookDeliveryTimeout),
 		background:  lifecycle.NewPool(opts, "eventgrid resource event", backgroundPublishers, lifecycle.DefaultQueue),
 	}
 }

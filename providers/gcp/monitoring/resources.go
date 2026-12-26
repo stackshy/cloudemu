@@ -49,11 +49,11 @@ type resource struct {
 }
 
 // GCPCreate validates doc, assigns its name and stores it.
-func (m *Mock) GCPCreate(_ context.Context, kind, parent, id string, doc map[string]any) (map[string]any, error) {
+func (m *Mock) GCPCreate(ctx context.Context, kind, parent, id string, doc map[string]any) (map[string]any, error) {
 	out, fires, err := m.createUnderLock(kind, parent, id, cloneDoc(doc))
 
 	// A new policy may fire at once. Deliver after gcpMu is released.
-	m.deliver(fires)
+	m.deliver(ctx, fires)
 
 	return out, err
 }

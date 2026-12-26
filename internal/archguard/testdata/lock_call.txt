@@ -34,3 +34,10 @@ providers/gcp/cloudsql/cloudsql.go:Mock.StartInstance	debt	I2	WS4-14
 providers/gcp/cloudsql/cloudsql.go:Mock.StopInstance	debt	I2	WS4-14
 providers/gcp/cloudsql/subresources.go:Mock.FailoverInstance	debt	I2	WS4-14
 providers/gcp/gke/gke.go:Mock.CreateCluster	debt	I2	WS4-14
+providers/kubernetes/deployment.go:ClusterState.createDeployment	debt	B3	WS1-P12
+providers/kubernetes/deployment.go:ClusterState.patchDeployment	debt	B3	WS1-P12
+providers/kubernetes/pod.go:ClusterState.createPod	debt	B3	WS1-P12
+providers/kubernetes/pod.go:ClusterState.patchPod	debt	B3	WS1-P12
+providers/kubernetes/registry.go:ClusterState.registryCreate	debt	B3	WS1-P12
+providers/kubernetes/registry.go:ClusterState.registryPatch	debt	B3	WS1-P12	2
+providers/kubernetes/registry.go:ClusterState.registryUpdate	debt	B3	WS1-P12

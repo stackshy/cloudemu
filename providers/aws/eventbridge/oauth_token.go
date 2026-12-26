@@ -5,14 +5,12 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
-	"io"
-	"net/http"
+	"maps"
 	"net/url"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
@@ -99,32 +97,26 @@ func (m *Mock) oauthToken(ctx context.Context, conn *driver.Connection) (string,
 // (as HTTP Basic auth) and grant_type=client_credentials, plus the connection's
 // OAuth HTTP parameters, and reads the access token from the JSON reply.
 func (m *Mock) fetchOAuthToken(ctx context.Context, o *driver.ConnectionOAuth) (cachedToken, error) {
-	req, err := buildTokenRequest(ctx, o)
+	req, err := buildTokenRequest(o)
 	if err != nil {
 		return cachedToken{}, err
 	}
 
-	unpark := snapshot.Park(ctx)
-	defer unpark()
+	resp, err := m.httpClient.Do(ctx, req)
+	if err == nil {
+		err = resp.BodyErr
+	}
 
-	resp, err := m.httpClient.Do(req)
 	if err != nil {
 		return cachedToken{}, err
 	}
 
-	defer resp.Body.Close()
-
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody))
-	if err != nil {
-		return cachedToken{}, err
-	}
-
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return cachedToken{}, fmt.Errorf("%w: %d", errTokenStatus, resp.StatusCode)
+	if !resp.OK() {
+		return cachedToken{}, fmt.Errorf("%w: %d", errTokenStatus, resp.Status)
 	}
 
 	var tr tokenResponse
-	if err := json.Unmarshal(data, &tr); err != nil || tr.AccessToken == "" {
+	if err := json.Unmarshal(resp.Body, &tr); err != nil || tr.AccessToken == "" {
 		return cachedToken{}, errNoAccessToken
 	}
 
@@ -154,52 +146,42 @@ func tokenParams(o *driver.ConnectionOAuth, query url.Values) url.Values {
 	return form
 }
 
-func buildTokenRequest(ctx context.Context, o *driver.ConnectionOAuth) (*http.Request, error) {
+func buildTokenRequest(o *driver.ConnectionOAuth) (outbound.Request, error) {
 	endpoint, err := url.Parse(o.AuthorizationEndpoint)
 	if err != nil {
-		return nil, err
+		return outbound.Request{}, err
 	}
 
 	query := endpoint.Query()
 	form := tokenParams(o, query)
+	req := outbound.Request{Method: o.HTTPMethod, Header: outbound.Header{}}
 
-	var body io.Reader
-
-	if o.HTTPMethod == http.MethodGet {
-		for k, v := range form {
-			query[k] = v
-		}
+	if o.HTTPMethod == httpGET {
+		maps.Copy(query, form)
 	} else {
-		body = strings.NewReader(form.Encode())
-	}
-
-	endpoint.RawQuery = query.Encode()
-
-	req, err := http.NewRequestWithContext(ctx, o.HTTPMethod, endpoint.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	if body != nil {
+		req.Body = []byte(form.Encode())
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 
-	setTokenHeaders(req, o)
+	endpoint.RawQuery = query.Encode()
+	req.URL = endpoint.String()
+
+	setTokenHeaders(req.Header, o)
 
 	return req, nil
 }
 
 // setTokenHeaders adds the connection's OAuth headers and the client
 // credentials, sent as HTTP Basic auth.
-func setTokenHeaders(req *http.Request, o *driver.ConnectionOAuth) {
+func setTokenHeaders(header outbound.Header, o *driver.ConnectionOAuth) {
 	if p := o.OAuthHTTPParameters; p != nil {
 		for _, h := range p.HeaderParameters {
-			req.Header.Set(h.Key, h.Value)
+			header.Set(h.Key, h.Value)
 		}
 	}
 
 	if c := o.ClientParameters; c != nil {
-		req.SetBasicAuth(c.ClientID, c.ClientSecret)
+		header.SetBasicAuth(c.ClientID, c.ClientSecret)
 	}
 }
 
