@@ -11,7 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/internal/outbound/outboundtest"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -60,6 +64,16 @@ func (wh *webhookReceiver) events() []deliveryEvent {
 	return out
 }
 
+// wait returns the events delivered so far once there are n. Deliveries run after
+// the publish returned.
+func (wh *webhookReceiver) wait(t *testing.T, n int) []deliveryEvent {
+	t.Helper()
+
+	require.Eventually(t, func() bool { return len(wh.events()) >= n }, 5*time.Second, 5*time.Millisecond)
+
+	return wh.events()
+}
+
 func destinationJSON(endpointURL string) string {
 	b, _ := json.Marshal(map[string]any{
 		"destination": map[string]any{
@@ -97,7 +111,7 @@ func TestPutEventsDeliversToWebHook(t *testing.T) {
 	}})
 	require.NoError(t, err)
 
-	got := receiver.events()
+	got := receiver.wait(t, 1)
 	require.Len(t, got, 1)
 	assert.Equal(t, "Order.Created", got[0].EventType)
 	assert.Equal(t, "orders/1", got[0].Subject)
@@ -137,15 +151,16 @@ func TestPutEventsDeliveryHonorsFilter(t *testing.T) {
 	}})
 	require.NoError(t, err)
 
+	time.Sleep(100 * time.Millisecond) // a delivery would arrive after PutEvents returned
+
 	assert.Empty(t, receiver.events(), "non-matching subject must not be delivered")
 }
 
 // TestPutEventsWebHookRecursionBounded locks the HIGH fix: a WebHook
 // subscription whose endpoint re-publishes to the same topic is a
-// self-referential loop. Delivery is synchronous, so without a cap each level
-// ties up a blocked goroutine forever. The re-entrant depth guard (carried
+// self-referential loop, which without a cap never ends. The re-entrant depth guard (carried
 // across the webhook round-trip via recursionguard.DepthHeader) must bound the
-// chain to at most MaxDepth deliveries and let the process unwind.
+// chain to MaxDepth deliveries.
 func TestPutEventsWebHookRecursionBounded(t *testing.T) {
 	m, _ := newTestMock()
 	ctx := context.Background()
@@ -188,9 +203,10 @@ func TestPutEventsWebHookRecursionBounded(t *testing.T) {
 	}})
 	require.NoError(t, err)
 
-	got := deliveries.Load()
-	assert.Positive(t, got, "the webhook must be delivered to at least once")
-	assert.LessOrEqual(t, got, int32(recursionguard.MaxDepth),
+	require.Eventually(t, func() bool { return deliveries.Load() >= int32(recursionguard.MaxDepth) }, 5*time.Second, 5*time.Millisecond)
+	time.Sleep(100 * time.Millisecond) // one more round would arrive by now
+
+	assert.Equal(t, int32(recursionguard.MaxDepth), deliveries.Load(),
 		"the self-referential webhook chain must be bounded by the depth cap")
 }
 
@@ -246,11 +262,11 @@ func TestPublishInBackgroundStopsOnClose(t *testing.T) {
 
 	events := []driver.Event{{EventBus: "orders", DetailType: "Order.Created", Detail: `{}`}}
 
-	for range 20 {
+	for range maxDeliveries + 20 {
 		m.PublishInBackground(context.Background(), events)
 	}
 
-	require.Eventually(t, func() bool { return calls.Load() == backgroundPublishers }, 5*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return calls.Load() == maxDeliveries }, 5*time.Second, 5*time.Millisecond)
 
 	closed := make(chan struct{})
 
@@ -271,4 +287,70 @@ func TestPublishInBackgroundStopsOnClose(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 
 	assert.Equal(t, got, calls.Load(), "no delivery after Close")
+}
+
+// TestDeliveryDoesNotBlockPublish: PutEvents returns while the webhook hangs,
+// and a restore and a close both end the deliveries of the state they replace.
+func TestDeliveryDoesNotBlockPublish(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+	hook := outboundtest.Hang(t)
+
+	createTestTopic(t, m, "orders")
+
+	_, err := m.PutRule(ctx, &driver.RuleConfig{Name: "sub1", EventBus: "orders", Description: destinationJSON(hook.URL)})
+	require.NoError(t, err)
+
+	seg, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	require.NoError(t, err)
+
+	publish := func() {
+		_, err := m.PutEvents(ctx, orderEvents(maxDeliveries+20))
+		require.NoError(t, err)
+	}
+
+	outboundtest.CheckQueued(t, hook, maxDeliveries, publish, func() error { return m.Restore(ctx, seg) })
+	outboundtest.CheckQueued(t, hook, maxDeliveries, publish, m.Close)
+}
+
+// TestDeliveryFullQueueCountsDrops: an event the full queue does not take
+// counts as DroppedEventCount of its topic.
+func TestDeliveryFullQueueCountsDrops(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+	m.deliveries = lifecycle.NewPool(m.opts, "test", 1, 1)
+	mon := &fakeMonitoring{}
+	m.SetMonitoring(mon)
+
+	hook := outboundtest.Hang(t)
+	t.Cleanup(func() { _ = m.Close() })
+	createTestTopic(t, m, "orders")
+
+	_, err := m.PutRule(ctx, &driver.RuleConfig{Name: "sub1", EventBus: "orders", Description: destinationJSON(hook.URL)})
+	require.NoError(t, err)
+
+	res, err := m.PutEvents(ctx, orderEvents(5))
+	require.NoError(t, err)
+	assert.Equal(t, 5, res.SuccessCount, "a dropped delivery does not fail the publish")
+
+	dropped := 0
+
+	for i := range mon.data {
+		if mon.data[i].MetricName == "DroppedEventCount" {
+			assert.Equal(t, "orders", mon.data[i].Dimensions["topicName"])
+
+			dropped++
+		}
+	}
+
+	assert.Equal(t, 3, dropped, "one delivery runs and one is queued")
+}
+
+func orderEvents(n int) []driver.Event {
+	events := make([]driver.Event, n)
+	for i := range events {
+		events[i] = driver.Event{EventBus: "orders", DetailType: "Order.Created", Detail: `{}`}
+	}
+
+	return events
 }

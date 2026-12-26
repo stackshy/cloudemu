@@ -117,6 +117,9 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("eventgrid: parse snapshot: %w", err)
 	}
 
+	// The deliveries queued or in flight belong to the state being replaced.
+	m.deliveries.Reset()
+
 	if err := restoreBuses(m.buses, snap.Buses); err != nil {
 		return err
 	}

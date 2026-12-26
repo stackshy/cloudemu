@@ -52,6 +52,9 @@ type Mock struct {
 	functions  FunctionInvoker
 	cloudRun   CloudRunInvoker
 	httpClient outbound.Client
+	// deliveries runs the HTTP endpoint deliveries of published events; Close
+	// and Restore stop them.
+	deliveries *lifecycle.Pool
 
 	// resMu makes the check-then-write of a resource atomic.
 	resMu     sync.Mutex
@@ -101,6 +104,7 @@ func New(opts *config.Options) *Mock {
 		resources:  memstore.New[*driver.EventarcResource](),
 		opts:       opts,
 		httpClient: outbound.New(deliveryTimeout),
+		deliveries: lifecycle.NewPool(opts, "eventarc delivery", maxDeliveries, lifecycle.DefaultQueue),
 	}
 }
 

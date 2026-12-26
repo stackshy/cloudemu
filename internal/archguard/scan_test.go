@@ -277,7 +277,8 @@ func (s *source) position(n ast.Node) string {
 func testSupport() []string {
 	return []string{
 		"internal/archguard/", "internal/compat/", "internal/compatgen/", "internal/coveragegen/",
-		"internal/drivertest/", "internal/enginetest/", "internal/gcpenumgen/", "internal/sdkconfig/", "internal/servetest/",
+		"internal/drivertest/", "internal/enginetest/", "internal/gcpenumgen/",
+		"internal/outbound/outboundtest/", "internal/sdkconfig/", "internal/servetest/",
 	}
 }
 

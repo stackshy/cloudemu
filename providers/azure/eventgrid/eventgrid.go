@@ -94,8 +94,9 @@ type Mock struct {
 	storageQueue ServiceBusDeliverer
 	// namespaces holds the Event Grid namespaces (v2) and their pull queues.
 	namespaces *namespaceStore
-	// background runs the publishes PublishInBackground queues; Close stops them.
-	background *lifecycle.Pool
+	// deliveries runs the webhook deliveries and the publishes
+	// PublishInBackground queues; Close and Restore stop them.
+	deliveries *lifecycle.Pool
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -151,7 +152,7 @@ func New(opts *config.Options) *Mock {
 		namespaces:  newNamespaceStore(),
 		opts:        opts,
 		httpClient:  outbound.New(webhookDeliveryTimeout),
-		background:  lifecycle.NewPool(opts, "eventgrid resource event", backgroundPublishers, lifecycle.DefaultQueue),
+		deliveries:  lifecycle.NewPool(opts, "eventgrid delivery", maxDeliveries, lifecycle.DefaultQueue),
 	}
 }
 

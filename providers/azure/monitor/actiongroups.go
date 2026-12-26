@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -16,10 +17,12 @@ const (
 	receiverAzureFunction = "azureFunction"
 )
 
-// webhookDeliveryTimeout bounds how long a single webhook POST waits for the
-// receiver to respond, so a dead endpoint can't hang an alarm evaluation /
-// PutMetricData indefinitely. It mirrors eventgrid's webhookDeliveryTimeout.
+// webhookDeliveryTimeout is how long a webhook POST waits for the receiver to
+// answer. It mirrors eventgrid's webhookDeliveryTimeout.
 const webhookDeliveryTimeout = 10 * time.Second
+
+// maxDeliveries is how many webhook POSTs run at once.
+const maxDeliveries = 16
 
 // ActionGroupReceiver is one resolved receiver of an action group. Endpoint is
 // the receiver's address: the email address, webhook URI, phone number, or
@@ -63,8 +66,8 @@ type WebhookDeliverer interface {
 
 // httpWebhookDeliverer is the production WebhookDeliverer: a best-effort real
 // HTTP POST of the alert payload to a webhook receiver's URI. Errors are surfaced
-// to the caller (deliverWebhook), which swallows them so a breach / PutMetricData
-// never fails because a receiver is unreachable.
+// to the caller (deliverWebhook), which swallows them: no caller waits for the
+// receiver.
 type httpWebhookDeliverer struct {
 	client outbound.Client
 }
@@ -127,7 +130,7 @@ func (m *Mock) ActionGroupDeliveries() []ActionGroupDelivery {
 // ALARM: each AlarmActions id is resolved against the registered action groups
 // and every receiver is recorded (and, for webhook receivers, POSTed by the
 // deliverer). A disabled action group delivers to none of its receivers.
-func (m *Mock) fireActionGroups(ctx context.Context, alarm *alarmData, newState string, now time.Time) {
+func (m *Mock) fireActionGroups(alarm *alarmData, newState string, now time.Time) {
 	for _, agID := range alarm.AlarmActions {
 		ag, ok := m.actionGroups.Get(strings.ToLower(agID))
 		if !ok || !ag.Enabled {
@@ -145,16 +148,18 @@ func (m *Mock) fireActionGroups(ctx context.Context, alarm *alarmData, newState 
 				Timestamp:     now,
 			})
 
-			m.deliverWebhook(ctx, rcv, alarm, newState, now)
+			m.deliverWebhook(rcv, alarm, newState, now)
 		}
 	}
 }
 
-// deliverWebhook performs the best-effort HTTP POST for a webhook receiver
-// using the wired deliverer (a real-HTTP one by default from New); it is a
-// no-op for non-webhook receivers, or when a test cleared the deliverer to nil.
-// The POST goes on when the caller of ctx leaves.
-func (m *Mock) deliverWebhook(ctx context.Context, rcv ActionGroupReceiver, alarm *alarmData, newState string, now time.Time) {
+// deliverWebhook queues the best-effort HTTP POST for a webhook receiver, so
+// the write that fired the alert does not wait for it. It uses the wired
+// deliverer (a real-HTTP one by default from New) and is a no-op for
+// non-webhook receivers, or when a test cleared the deliverer to nil. Azure
+// Monitor has no metric for a notification it gave up on, so a full queue is
+// logged.
+func (m *Mock) deliverWebhook(rcv ActionGroupReceiver, alarm *alarmData, newState string, now time.Time) {
 	if rcv.Type != receiverWebhook || rcv.Endpoint == "" {
 		return
 	}
@@ -167,7 +172,17 @@ func (m *Mock) deliverWebhook(ctx context.Context, rcv ActionGroupReceiver, alar
 		return
 	}
 
-	_ = deliverer.Deliver(context.WithoutCancel(ctx), rcv.Endpoint, alarmPayload(alarm, newState, now))
+	payload := alarmPayload(alarm, newState, now)
+
+	if !m.webhooks.Submit(func(ctx context.Context) { _ = deliverer.Deliver(ctx, rcv.Endpoint, payload) }) {
+		slog.Warn("action group webhook dropped: the delivery queue is full or closed", "alert", alarm.Name, "receiver", rcv.Name)
+	}
+}
+
+// Close stops the webhook deliveries: queued ones are dropped and the ones in
+// flight are canceled.
+func (m *Mock) Close() error {
+	return m.webhooks.Close()
 }
 
 // recordDelivery appends one delivery under the store lock.
