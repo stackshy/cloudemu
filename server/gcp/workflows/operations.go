@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	wdriver "github.com/stackshy/cloudemu/v2/services/workflows/driver"
@@ -181,7 +182,7 @@ func (h *Handler) doneOperation(op *wdriver.Operation, resp json.RawMessage) ope
 	meta := operationMetadata(op)
 
 	if h.ops != nil {
-		h.ops.RegisterWithMetadata(op.Name, resp, meta)
+		h.ops.RegisterWithMetadata(op.Name, resp, meta, lro.NoCancel)
 	}
 
 	return operationJSON{Name: op.Name, Done: true, Metadata: meta, Response: resp}

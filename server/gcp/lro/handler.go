@@ -41,11 +41,35 @@ const (
 	cancelVerb    = "cancel"
 )
 
+// Missing names a google.longrunning.Operations method that a service's API
+// does not have. All services share one host here, so the operation carries it.
+type Missing uint8
+
+// The methods a service's API may lack. Every service has operations.get.
+const (
+	NoCancel Missing = 1 << iota
+	NoDelete
+)
+
 // entry is the recorded state of one operation: the typed response and metadata
-// a done poll replays.
+// a done poll replays, and the methods the owning service's API lacks.
 type entry struct {
 	response any
 	metadata any
+	missing  Missing
+}
+
+// serves reports whether the owning service's API has the operations method an
+// HTTP method selects on an operation path (POST is only ever cancel).
+func (e entry) serves(method string) bool {
+	switch method {
+	case http.MethodPost:
+		return e.missing&NoCancel == 0
+	case http.MethodDelete:
+		return e.missing&NoDelete == 0
+	default:
+		return true
+	}
 }
 
 // Registry records the operations services create, keyed by the operation
@@ -80,16 +104,22 @@ func (r *Registry) Register(name string, response any) {
 
 // RegisterWithMetadata is Register for a service whose operations also carry a
 // typed metadata message (an OperationMetadata google.protobuf.Any), which a
-// done poll then replays alongside the response. A nil registry is a no-op.
-func (r *Registry) RegisterWithMetadata(name string, response, metadata any) {
+// done poll then replays alongside the response. missing lists the operations
+// methods the service's API does not have. A nil registry is a no-op.
+func (r *Registry) RegisterWithMetadata(name string, response, metadata any, missing ...Missing) {
 	if r == nil {
 		return
+	}
+
+	e := entry{response: response, metadata: metadata}
+	for _, m := range missing {
+		e.missing |= m
 	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.ops[name] = entry{response: response, metadata: metadata}
+	r.ops[name] = e
 }
 
 // List returns the Operation envelopes registered under parent (a
@@ -116,8 +146,13 @@ func (r *Registry) List(parent string, keep func(response any) bool) []map[strin
 	return out
 }
 
-// lookup returns the recorded entry for name and whether it was registered.
+// lookup returns the recorded entry for name and whether it was registered. A
+// nil registry has no entries.
 func (r *Registry) lookup(name string) (e entry, found bool) {
+	if r == nil {
+		return entry{}, false
+	}
+
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -180,7 +215,8 @@ func (*Handler) Matches(r *http.Request) bool {
 
 // ServeHTTP dispatches Get/Cancel/Delete for a location-scoped operation. An
 // operation name that was never registered is 404 NOT_FOUND on every verb,
-// matching real GCP instead of fabricating success.
+// matching real GCP instead of fabricating success, and so is a method the
+// owning service's API does not have.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	project, location, op, cancel, ok := parse(r.URL.Path)
 	if !ok {
@@ -195,19 +231,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	e, found := h.reg.lookup(name)
+	if !found {
+		notFound(w, name)
+		return
+	}
+
 	switch {
+	case !e.serves(r.Method):
+		gcprest.WriteError(w, http.StatusNotFound, "notFound", "Method not found.")
 	case cancel:
-		h.serveCancel(w, name)
+		serveCancel(w)
 	case r.Method == http.MethodDelete:
 		h.serveDelete(w, name)
 	default:
-		h.serveGet(w, name)
+		writeDone(w, name, e)
 	}
-}
-
-// serveGet implements Operations.Get.
-func (h *Handler) serveGet(w http.ResponseWriter, name string) {
-	ServeGet(w, h.reg, name)
 }
 
 // ServeGet answers Operations.Get for name from reg. It serves the services
@@ -216,11 +255,6 @@ func (h *Handler) serveGet(w http.ResponseWriter, name string) {
 // /v1/operations/{op}), so their polls replay the stored operation too. A name
 // that was never registered, or a nil reg, is 404 NOT_FOUND.
 func ServeGet(w http.ResponseWriter, reg *Registry, name string) {
-	if reg == nil {
-		notFound(w, name)
-		return
-	}
-
 	e, found := reg.lookup(name)
 	if !found {
 		notFound(w, name)
@@ -234,12 +268,7 @@ func ServeGet(w http.ResponseWriter, reg *Registry, name string) {
 // and answers an empty success body even when the operation has already
 // completed; the operation then keeps its result. Every operation here is
 // complete when it is registered, so there is nothing left to cancel.
-func (h *Handler) serveCancel(w http.ResponseWriter, name string) {
-	if _, found := h.reg.lookup(name); !found {
-		notFound(w, name)
-		return
-	}
-
+func serveCancel(w http.ResponseWriter) {
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
 }
 

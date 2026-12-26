@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -510,7 +511,7 @@ func (h *Handler) doneOperation(rt *route, response any) operationJSON {
 	// A standalone package server (New without SetOperationRegistry) has no shared
 	// poller and answers its own /operations/ polls, so only register when wired.
 	if h.ops != nil {
-		h.ops.RegisterWithMetadata(name, response, meta)
+		h.ops.RegisterWithMetadata(name, response, meta, lro.NoDelete)
 	}
 
 	return operationJSON{

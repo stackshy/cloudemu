@@ -559,7 +559,7 @@ func (h *Handler) finishV2LRO(w http.ResponseWriter, p v2Path, fn *gen2Function,
 func (h *Handler) mintV2Operation(p v2Path, response, metadata map[string]any) operation {
 	opName := "projects/" + p.project + "/locations/" + p.location + "/operations/" + gen2OpPrefix + randomToken()
 
-	h.ops.RegisterWithMetadata(opName, response, metadata)
+	h.ops.RegisterWithMetadata(opName, response, metadata, lro.NoCancel, lro.NoDelete)
 
 	return operation{Name: opName, Done: true, Response: response, Metadata: metadata}
 }

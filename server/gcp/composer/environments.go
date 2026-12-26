@@ -8,6 +8,7 @@ import (
 
 	composer "google.golang.org/api/composer/v1"
 
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -203,7 +204,7 @@ func (h *Handler) writeEnvOperation(w http.ResponseWriter, op *cdriver.Operation
 // and metadata) in the full server.
 func (h *Handler) doneOperation(op *cdriver.Operation, resp json.RawMessage) operationJSON {
 	out := doneOperation(op, resp)
-	h.ops.RegisterWithMetadata(op.Name, out.Response, out.Metadata)
+	h.ops.RegisterWithMetadata(op.Name, out.Response, out.Metadata, lro.NoCancel)
 
 	return out
 }

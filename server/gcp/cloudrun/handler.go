@@ -125,7 +125,7 @@ func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 // later Operations.Get returns the same result, and writes it.
 func (h *Handler) writeDoneOp(w http.ResponseWriter, p *crPath, response map[string]any) {
 	name := "projects/" + p.project + "/locations/" + p.location + "/operations/" + opmeta.NewID(time.Now())
-	h.ops.RegisterWithMetadata(name, response, response)
+	h.ops.RegisterWithMetadata(name, response, response, lro.NoCancel)
 
 	writeJSON(w, http.StatusOK, operation{Name: name, Done: true, Metadata: response, Response: response})
 }
