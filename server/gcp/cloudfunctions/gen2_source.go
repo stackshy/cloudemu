@@ -42,29 +42,35 @@ type uploadStore interface {
 	PutObject(ctx context.Context, bucket, key string, data []byte, contentType string, metadata map[string]string) error
 }
 
-// uploadBucket is the bucket the v2 generateUploadUrl reports as the location
-// of an uploaded source. A domain-scoped project id (example.com:app) holds a
-// colon, which a bucket name cannot.
-func uploadBucket(p v2Path) string {
-	return "gcf-v2-uploads-" + strings.ReplaceAll(p.project, ":", "-")
+// gen2UploadSource derives the same destination at generateUploadUrl and PUT.
+// A domain-scoped project id holds a colon, which a bucket name cannot.
+func gen2UploadSource(project, token string) *gen2StorageSource {
+	return &gen2StorageSource{
+		Bucket: "gcf-v2-uploads-" + strings.ReplaceAll(project, ":", "-"),
+		Object: token + ".zip",
+	}
+}
+
+func (s *gen2StorageSource) uploadKey() string {
+	return "gs://" + s.Bucket + "/" + s.Object
 }
 
 // storeUpload writes an uploaded source to its bucket, which the first upload of
 // a project creates. It reports false when there is no bucket to write to: a 1st
 // gen upload, or a server without a GCS backend.
-func (h *Handler) storeUpload(ctx context.Context, target uploadTarget, data []byte) (bool, error) {
+func (h *Handler) storeUpload(ctx context.Context, project string, target *gen2StorageSource, data []byte) (bool, error) {
 	store, ok := h.objects.(uploadStore)
-	if !ok || target.bucket == "" {
+	if !ok || target == nil {
 		return false, nil
 	}
 
-	ctx = projectctx.WithProject(ctx, target.project)
+	ctx = projectctx.WithProject(ctx, project)
 
-	if err := store.CreateBucket(ctx, target.bucket); err != nil && !cerrors.IsAlreadyExists(err) {
+	if err := store.CreateBucket(ctx, target.Bucket); err != nil && !cerrors.IsAlreadyExists(err) {
 		return false, err
 	}
 
-	return true, store.PutObject(ctx, target.bucket, target.object, data, contentTypeZip, nil)
+	return true, store.PutObject(ctx, target.Bucket, target.Object, data, contentTypeZip, nil)
 }
 
 // loadGen2Source sets the code of cfg to the source archive of fn: the staged
@@ -79,7 +85,7 @@ func (h *Handler) loadGen2Source(ctx context.Context, fn *gen2Function, cfg *sdr
 	}
 
 	// The slot of an upload that went to the bucket is empty.
-	code, _ := h.uploads.take(strings.TrimSuffix(source.StorageSource.Object, ".zip"))
+	code, _ := h.uploads.take(source.StorageSource.uploadKey())
 	if len(code) == 0 {
 		var err error
 

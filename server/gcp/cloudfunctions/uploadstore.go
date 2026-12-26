@@ -15,10 +15,11 @@ var errUnresolvedUpload = errors.New("unresolved source upload")
 // evicted so memory stays bounded.
 const maxStagedUploads = 128
 
+func gen1UploadKey(token string) string { return "v1/" + token }
+
 // uploadStaging holds source zips between generateUploadUrl (which stages an
-// empty slot) and create (which takes the bytes). It is a bounded, FIFO-evicting
-// store: self-contained here rather than reusing the GCS bucket mock, matching
-// how real Cloud Functions uploads land in a private staging bucket.
+// empty slot) and create. A v1 slot holds the bytes under its token. A v2 slot
+// is keyed by the destination object and only holds bytes without a GCS backend.
 type uploadStaging struct {
 	mu   sync.Mutex
 	seq  uint64
@@ -26,36 +27,17 @@ type uploadStaging struct {
 }
 
 type stagedUpload struct {
-	seq    uint64
-	code   []byte
-	target uploadTarget
-}
-
-// uploadTarget is the bucket object the v2 generateUploadUrl reported as the
-// storageSource of an upload. It is zero for a 1st gen upload, which has none.
-type uploadTarget struct {
-	project string
-	bucket  string
-	object  string
+	seq  uint64
+	code []byte
 }
 
 func newUploadStaging() *uploadStaging {
 	return &uploadStaging{byID: map[string]stagedUpload{}}
 }
 
-// reserve opens an empty slot for token whose upload belongs at target.
-func (s *uploadStaging) reserve(token string, target uploadTarget) {
-	s.put(token, &stagedUpload{target: target})
-}
-
-// stage records (or replaces) the bytes for token.
+// stage records (or replaces) the bytes for token, evicting the oldest entry
+// first when a new token would exceed the cap.
 func (s *uploadStaging) stage(token string, code []byte) {
-	s.put(token, &stagedUpload{code: code})
-}
-
-// put sets the slot of token, evicting the oldest entry first when a new token
-// would exceed the cap.
-func (s *uploadStaging) put(token string, u *stagedUpload) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -64,19 +46,17 @@ func (s *uploadStaging) put(token string, u *stagedUpload) {
 	}
 
 	s.seq++
-	u.seq = s.seq
-	s.byID[token] = *u
+	s.byID[token] = stagedUpload{seq: s.seq, code: code}
 }
 
-// target returns where the upload of token belongs, and whether token has a
-// staged slot.
-func (s *uploadStaging) target(token string) (uploadTarget, bool) {
+// has reports whether token has a staged slot.
+func (s *uploadStaging) has(token string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	u, ok := s.byID[token]
+	_, ok := s.byID[token]
 
-	return u.target, ok
+	return ok
 }
 
 // take removes token's slot and returns its bytes.

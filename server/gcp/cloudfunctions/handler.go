@@ -325,7 +325,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, p function
 	case actionGenerateUploadURL:
 		h.generateUploadURL(w, r, p)
 	case actionUploadSource:
-		h.uploadSource(w, r)
+		h.uploadSource(w, r, p.project)
 	case actionDownloadSource:
 		h.downloadSource(w, r, v2Path{project: p.project, location: p.location, name: p.name})
 	default:
@@ -378,7 +378,7 @@ func (h *Handler) generateUploadURL(w http.ResponseWriter, r *http.Request, p fu
 
 	// Stage a pending (empty) slot so a token is only ever consumed once and an
 	// upload against an unknown token is rejected.
-	h.uploads.stage(token, nil)
+	h.uploads.stage(gen1UploadKey(token), nil)
 
 	uploadURL := requestScheme(r) + "://" + r.Host + pathPrefix + p.project + "/" + locationsSeg + "/" + p.location +
 		"/" + functionsSeg + ":" + actionUploadSource + "?token=" + token
@@ -400,7 +400,7 @@ func requestScheme(r *http.Request) string {
 // a v1 upload are kept under the URL's token for create to consume. It mirrors
 // the signed-URL PUT clients make to GCS: no Authorization, content-type
 // application/zip.
-func (h *Handler) uploadSource(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) uploadSource(w http.ResponseWriter, r *http.Request, project string) {
 	if r.Method != http.MethodPut {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		return
@@ -408,8 +408,15 @@ func (h *Handler) uploadSource(w http.ResponseWriter, r *http.Request) {
 
 	token := r.URL.Query().Get("token")
 
-	target, ok := h.uploads.target(token)
-	if !ok {
+	target := gen2UploadSource(project, token)
+	key := target.uploadKey()
+
+	if !h.uploads.has(key) {
+		target = nil
+		key = gen1UploadKey(token)
+	}
+
+	if !h.uploads.has(key) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "unknown or expired upload token")
 		return
 	}
@@ -420,14 +427,14 @@ func (h *Handler) uploadSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	stored, err := h.storeUpload(r.Context(), target, body)
+	stored, err := h.storeUpload(r.Context(), project, target, body)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	if !stored {
-		h.uploads.stage(token, body)
+		h.uploads.stage(key, body)
 	}
 
 	// GCS answers a signed-URL PUT with 200 and an empty body.
@@ -446,7 +453,7 @@ func (h *Handler) consumeUpload(uploadURL string, cfg *sdrv.FunctionConfig) erro
 		return errUnresolvedUpload
 	}
 
-	code, ok := h.uploads.take(token)
+	code, ok := h.uploads.take(gen1UploadKey(token))
 	if !ok || len(code) == 0 {
 		return errUnresolvedUpload
 	}

@@ -276,6 +276,11 @@ func TestGen2UploadIsStoredInReportedBucket(t *testing.T) {
 			t.Fatalf("decode: %v", err)
 		}
 
+		other := strings.Replace(up.UploadURL, "/projects/demo/", "/projects/other/", 1)
+		if code := put(t, other, []byte(content)); code != http.StatusNotFound {
+			t.Fatalf("PUT to a different project = %d, want 404", code)
+		}
+
 		if code := put(t, up.UploadURL, []byte(content)); code != http.StatusOK {
 			t.Fatalf("PUT = %d", code)
 		}

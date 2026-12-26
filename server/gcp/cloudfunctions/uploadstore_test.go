@@ -28,12 +28,12 @@ func TestUploadStagingEvictsOldest(t *testing.T) {
 		s.stage("t"+strconv.Itoa(i), []byte("x"))
 	}
 
-	if _, ok := s.target("first"); ok {
+	if s.has("first") {
 		t.Fatal("oldest entry should have been evicted")
 	}
 
 	// A recently staged token is still present.
-	if _, ok := s.target("t" + strconv.Itoa(maxStagedUploads-1)); !ok {
+	if !s.has("t" + strconv.Itoa(maxStagedUploads-1)) {
 		t.Fatal("newest entry should still be present")
 	}
 }
