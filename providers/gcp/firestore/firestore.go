@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -42,8 +43,16 @@ const (
 	defaultSnapLimit   = 100
 )
 
-// labelCollection is the metric label that names the collection.
-const labelCollection = "collection_id"
+// Metrics of the firestore.googleapis.com namespace, each a count per
+// collection.
+const (
+	metricReads   = "document/read_count"
+	metricWrites  = "document/write_count"
+	metricDeletes = "document/delete_count"
+
+	// labelCollection is the metric label that names the collection.
+	labelCollection = "collection_id"
+)
 
 // Compile-time check that Mock implements driver.Database.
 var _ driver.Database = (*Mock)(nil)
@@ -60,13 +69,15 @@ type collectionData struct {
 
 // Mock is an in-memory mock implementation of Google Cloud Firestore.
 type Mock struct {
-	mu          sync.RWMutex
-	collections map[string]*collectionData
-	opts        *config.Options
-	monitoring  mondriver.Monitoring
-	databases   map[string]bool // named databases, keyed by project and id
-	admin       AdminState
-	adminBlob   json.RawMessage // restored admin records awaiting registration
+	mu           sync.RWMutex
+	collections  map[string]*collectionData
+	opts         *config.Options
+	monitoring   mondriver.Monitoring
+	databases    map[string]bool         // named databases, keyed by project and id
+	lastCommit   time.Time               // time of the last commit; the next one is later
+	transactions map[string]*transaction // open transactions by token, not saved
+	admin        AdminState
+	adminBlob    json.RawMessage // restored admin records awaiting registration
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -113,7 +124,7 @@ func (m *Mock) CreateTable(_ context.Context, cfg driver.TableConfig) error {
 		return cerrors.Newf(cerrors.AlreadyExists, "collection %s already exists", cfg.Name)
 	}
 
-	m.collections[cfg.Name] = &collectionData{config: cfg, items: itemindex.NewItems[map[string]any](itemindex.Views(&cfg))}
+	m.collections[cfg.Name] = newCollection(&cfg)
 
 	return nil
 }
@@ -173,7 +184,7 @@ func (m *Mock) PutItem(ctx context.Context, table string, item map[string]any) e
 	m.recordStreamEvent(cd, oldItem, item, hadOld)
 	m.mu.Unlock()
 
-	m.emitMetric(ctx, "document/write_count", 1, map[string]string{labelCollection: table})
+	m.emitMetric(ctx, metricWrites, 1, map[string]string{labelCollection: table})
 
 	return nil
 }
@@ -199,7 +210,7 @@ func (m *Mock) GetItem(ctx context.Context, table string, key map[string]any) (m
 		return nil, cerrors.New(cerrors.NotFound, "document not found")
 	}
 
-	m.emitMetric(ctx, "document/read_count", 1, map[string]string{labelCollection: table})
+	m.emitMetric(ctx, metricReads, 1, map[string]string{labelCollection: table})
 
 	return maps.Clone(item), nil
 }
@@ -236,7 +247,7 @@ func (m *Mock) UpdateItem(ctx context.Context, input driver.UpdateItemInput) (ma
 	m.recordStreamEvent(cd, oldItem, updated, true)
 	m.mu.Unlock()
 
-	m.emitMetric(ctx, "document/write_count", 1, map[string]string{labelCollection: input.Table})
+	m.emitMetric(ctx, metricWrites, 1, map[string]string{labelCollection: input.Table})
 
 	return maps.Clone(updated), nil
 }
@@ -260,7 +271,7 @@ func (m *Mock) DeleteItem(ctx context.Context, table string, key map[string]any)
 
 	m.mu.Unlock()
 
-	m.emitMetric(ctx, "document/delete_count", 1, map[string]string{labelCollection: table})
+	m.emitMetric(ctx, metricDeletes, 1, map[string]string{labelCollection: table})
 
 	return nil
 }

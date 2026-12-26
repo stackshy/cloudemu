@@ -52,6 +52,40 @@ func (a *API) BatchPutItems(ctx context.Context, table string, items []map[strin
 		func(ctx context.Context) error { return a.Mock.BatchPutItems(ctx, table, items) })
 }
 
+func (a *API) BatchWrite(ctx context.Context, project string, database string, writes []driver.FirestoreWrite) (*driver.FirestoreCommitResult, error) {
+	if a.chain == nil {
+		return a.Mock.BatchWrite(ctx, project, database, writes)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "BatchWrite", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"project": project, "database": database, "writes": writes}
+		},
+		func(ctx context.Context) (*driver.FirestoreCommitResult, error) {
+			return a.Mock.BatchWrite(ctx, project, database, writes)
+		})
+}
+
+func (a *API) BeginTransaction(ctx context.Context, project string, database string) (string, error) {
+	if a.chain == nil {
+		return a.Mock.BeginTransaction(ctx, project, database)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "BeginTransaction", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "database": database} },
+		func(ctx context.Context) (string, error) { return a.Mock.BeginTransaction(ctx, project, database) })
+}
+
+func (a *API) Commit(ctx context.Context, commit driver.FirestoreCommit) (*driver.FirestoreCommitResult, error) {
+	if a.chain == nil {
+		return a.Mock.Commit(ctx, commit)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "Commit", CanFail: true},
+		func() map[string]any { return map[string]any{"commit": commit} },
+		func(ctx context.Context) (*driver.FirestoreCommitResult, error) { return a.Mock.Commit(ctx, commit) })
+}
+
 func (a *API) CreateIndex(ctx context.Context, table string, cfg driver.GSIConfig) (*driver.IndexInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -249,6 +283,26 @@ func (a *API) Query(ctx context.Context, input driver.QueryInput) (*driver.Query
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "Query", CanFail: true},
 		func() map[string]any { return map[string]any{"input": input} },
 		func(ctx context.Context) (*driver.QueryResult, error) { return a.Mock.Query(ctx, input) })
+}
+
+func (a *API) ReadDocuments(ctx context.Context, read driver.FirestoreRead) (*driver.FirestoreReadResult, error) {
+	if a.chain == nil {
+		return a.Mock.ReadDocuments(ctx, read)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "ReadDocuments", CanFail: true},
+		func() map[string]any { return map[string]any{"read": read} },
+		func(ctx context.Context) (*driver.FirestoreReadResult, error) { return a.Mock.ReadDocuments(ctx, read) })
+}
+
+func (a *API) RollbackTransaction(ctx context.Context, id string) error {
+	if a.chain == nil {
+		return a.Mock.RollbackTransaction(ctx, id)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "RollbackTransaction", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) error { return a.Mock.RollbackTransaction(ctx, id) })
 }
 
 func (a *API) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
