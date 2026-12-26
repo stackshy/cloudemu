@@ -81,19 +81,32 @@ func (h *Handler) listTopics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]topic, 0, len(topics))
-	for i := range topics {
-		items = append(items, toTopic(&topics[i]))
-	}
-
-	page, err := pagination.PaginateSorted(items, func(a, b topic) bool { return a.Name < b.Name },
-		r.URL.Query().Get("pageToken"), pageSize(r))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+	page, ok := listPage(w, r, topics, toTopic, func(t *topic) string { return t.Name })
+	if !ok {
 		return
 	}
 
 	writeJSON(w, http.StatusOK, listTopicsResponse{Topics: page.Items, NextPageToken: page.NextPageToken})
+}
+
+// listPage converts found to its wire form and returns the page r asks for,
+// sorted by name. It writes the error and reports false for a bad token.
+func listPage[T, W any](
+	w http.ResponseWriter, r *http.Request, found []T, toWire func(*T) W, name func(*W) string,
+) (pagination.Page[W], bool) {
+	items := make([]W, 0, len(found))
+	for i := range found {
+		items = append(items, toWire(&found[i]))
+	}
+
+	page, err := pagination.PaginateSorted(items, func(a, b W) bool { return name(&a) < name(&b) },
+		r.URL.Query().Get("pageToken"), pageSize(r))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+		return page, false
+	}
+
+	return page, true
 }
 
 func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name string) {

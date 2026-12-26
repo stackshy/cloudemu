@@ -748,7 +748,7 @@ func (a *App) buildProvider(
 		return builtProvider{
 			backend: Backend{
 				Handler:  a.wrapListener(a.k8sOnCloudPort(mux, k8s, k8sVerifiers), providerAWS),
-				Topology: topology.New(base.EC2.Mock, base.VPC.Mock, base.Route53.Mock),
+				Topology: topology.New(base.EC2, base.VPC, base.Route53),
 				// Read per call, so a region built later is priced and ticked too.
 				Inventory: mux.LiveEngines,
 				Ticks:     a.serviceTicks(func() []config.Tickable { return regionTickables(mux) }),
@@ -778,7 +778,7 @@ func (a *App) buildProvider(
 		return builtProvider{
 			backend: Backend{
 				Handler:   a.wrapListener(a.k8sOnCloudPort(gcpserver.New(d), k8s, k8sVerifiers), providerGCP),
-				Topology:  topology.New(cloud.GCE.Mock, cloud.VPC.Mock, cloud.CloudDNS.Mock),
+				Topology:  topology.New(cloud.GCE, cloud.VPC, cloud.CloudDNS),
 				Inventory: oneInventory(cloud.ResourceDiscovery),
 				Ticks:     a.serviceTicks(cloud.Tickables),
 				Closer:    cloud,
@@ -809,7 +809,7 @@ func (a *App) buildProvider(
 		return builtProvider{
 			backend: Backend{
 				Handler:   a.wrapListener(a.k8sOnCloudPort(azureserver.New(d), k8s, k8sVerifiers), providerAzure),
-				Topology:  topology.New(cloud.VirtualMachines.Mock, cloud.VNet.Mock, cloud.DNS.Mock),
+				Topology:  topology.New(cloud.VirtualMachines, cloud.VNet, cloud.DNS),
 				Inventory: oneInventory(cloud.ResourceDiscovery),
 				Ticks:     a.serviceTicks(cloud.Tickables),
 				Closer:    cloud,
@@ -836,7 +836,7 @@ func (a *App) buildProvider(
 		return builtProvider{
 			backend: Backend{
 				Handler:   a.wrapListener(a.k8sOnCloudPort(ociserver.New(d), k8s, k8sVerifiers), providerOCI),
-				Topology:  topology.New(cloud.Compute.Mock, cloud.VCN.Mock, cloud.DNS),
+				Topology:  topology.New(cloud.Compute, cloud.VCN, cloud.DNS),
 				Inventory: oneInventory(cloud.ResourceDiscovery),
 				Ticks:     a.serviceTicks(cloud.Tickables),
 				Closer:    cloud,

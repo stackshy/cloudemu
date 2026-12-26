@@ -111,15 +111,8 @@ func (h *Handler) listSubscriptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]subscription, 0, len(subs))
-	for i := range subs {
-		items = append(items, toSubscription(&subs[i]))
-	}
-
-	page, err := pagination.PaginateSorted(items, func(a, b subscription) bool { return a.Name < b.Name },
-		r.URL.Query().Get("pageToken"), pageSize(r))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+	page, ok := listPage(w, r, subs, toSubscription, func(s *subscription) string { return s.Name })
+	if !ok {
 		return
 	}
 

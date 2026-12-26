@@ -127,7 +127,7 @@ type v2Column struct {
 type v2Completion struct {
 	FrameType string `json:"FrameType"`
 	HasErrors bool   `json:"HasErrors"`
-	Cancelled bool   `json:"Cancelled"`
+	Cancelled bool   `json:"Cancelled"` //nolint:misspell // the name on the wire
 }
 
 // writeV2 writes a query result as the frames of a non-progressive v2

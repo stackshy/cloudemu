@@ -14,9 +14,14 @@ const (
 	pathAssociateDefaultView    = "/AssociateDefaultView"
 	pathDisassociateDefaultView = "/DisassociateDefaultView"
 
-	keyTags    = "Tags"
-	keyViewArn = "ViewArn"
-	keyView    = "View"
+	keyTags      = "Tags"
+	keyViewArn   = "ViewArn"
+	keyView      = "View"
+	keyArn       = "Arn"
+	keyRegion    = "Region"
+	keyType      = "Type"
+	keyState     = "State"
+	keyCreatedAt = "CreatedAt"
 
 	tagsPathPrefix = "/tags/"
 	arnPrefix      = "arn:aws:resource-explorer-2:"

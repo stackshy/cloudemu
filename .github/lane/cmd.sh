@@ -1,1 +1,0 @@
-go test -count=1 ./server/wire/sigv4 ./server/aws/lambda ./providers/aws/lambda ./providers/azure/vnet ./providers/azure/loadbalancer ./providers/aws/ec2 ./providers/oci/compute ./providers/azure/virtualmachines

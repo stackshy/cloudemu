@@ -24,9 +24,9 @@ func (h *Handler) listIndexes(w http.ResponseWriter, r *http.Request) {
 	out := make([]map[string]any, 0, len(indexes))
 	for _, idx := range indexes {
 		out = append(out, map[string]any{
-			"Arn":    idx.ARN,
-			"Region": idx.Region,
-			"Type":   idx.Type,
+			keyArn:    idx.ARN,
+			keyRegion: idx.Region,
+			keyType:   idx.Type,
 		})
 	}
 
@@ -41,13 +41,13 @@ func (h *Handler) getIndex(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wire.WriteJSON(w, map[string]any{
-		"Arn":         idx.ARN,
-		"Region":      idx.Region,
-		"Type":        idx.Type,
-		"State":       "ACTIVE",
-		"CreatedAt":   idx.CreatedAt.Format(time.RFC3339),
+		keyArn:        idx.ARN,
+		keyRegion:     idx.Region,
+		keyType:       idx.Type,
+		keyState:      "ACTIVE",
+		keyCreatedAt:  idx.CreatedAt.Format(time.RFC3339),
 		"LastUpdated": idx.CreatedAt.Format(time.RFC3339),
-		"Tags":        idx.Tags,
+		keyTags:       idx.Tags,
 	})
 }
 
@@ -70,9 +70,9 @@ func (h *Handler) createIndex(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wire.WriteJSON(w, map[string]any{
-		"Arn":       idx.ARN,
-		"State":     "CREATING",
-		"CreatedAt": idx.CreatedAt.Format(time.RFC3339),
+		keyArn:       idx.ARN,
+		keyState:     "CREATING",
+		keyCreatedAt: idx.CreatedAt.Format(time.RFC3339),
 	})
 }
 
