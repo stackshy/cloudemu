@@ -25,7 +25,10 @@ func TestConcurrentPatchConnector(t *testing.T) {
 		}
 	}
 
-	if _, _, err := m.CreateConnector(ctx, patch("machineType", 0)); err != nil {
+	cfg := patch("machineType", 0)
+	cfg.Fields["subnet"] = json.RawMessage(`{"name":"sub"}`)
+
+	if _, _, err := m.CreateConnector(ctx, cfg); err != nil {
 		t.Fatalf("CreateConnector: %v", err)
 	}
 

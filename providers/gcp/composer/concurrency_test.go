@@ -23,7 +23,7 @@ func TestConcurrentUpdateEnvironment(t *testing.T) {
 
 	update := func(mask string, n int) {
 		env, _, err := m.UpdateEnvironment(ctx, "proj", "us-central1", "analytics",
-			&cdriver.EnvironmentConfig{NodeCount: n}, map[string]string{"n": fmt.Sprint(n)}, []string{mask})
+			&cdriver.EnvironmentConfig{NodeCount: int64(n)}, map[string]string{"n": fmt.Sprint(n)}, []string{mask})
 		if err != nil {
 			t.Errorf("UpdateEnvironment: %v", err)
 			return
