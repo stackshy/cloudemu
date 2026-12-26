@@ -232,10 +232,3 @@ func (t *topic) settings() *mqdriver.PubSubTopicSettings {
 		SatisfiesPZS:             t.SatisfiesPzs,
 	}
 }
-
-// topicExists reports a NotFound error unless the project has the topic.
-func (h *Handler) topicExists(ctx context.Context, project, name string) error {
-	_, err := h.ps.GetTopic(scope.WithProject(ctx, project), name)
-
-	return err
-}
