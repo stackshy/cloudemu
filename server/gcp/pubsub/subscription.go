@@ -1,6 +1,7 @@
 package pubsub
 
 import (
+	"encoding/json"
 	"net/http"
 	"slices"
 	"sort"
@@ -213,9 +214,13 @@ func (h *Handler) updateSubscription(r *http.Request, name string, src *subscrip
 		return next, cerrors.Newf(cerrors.NotFound, "subscription %s not found", name)
 	}
 
-	if err := applySubMask(&sub.cfg, src, masks); err != nil {
+	// The subscription may have changed since the check above.
+	next = sub.cfg
+	if err := applySubMask(&next, src, masks); err != nil {
 		return next, err
 	}
+
+	sub.cfg = next
 
 	return h.subViewLocked(sub), nil
 }
@@ -233,8 +238,8 @@ func (h *Handler) subViewLocked(s *subState) subscription {
 
 // applySubMask merges the masked fields of src into dst. Naming a field that is
 // fixed after creation is rejected (detached changes only through
-// subscriptions.detach); subscription fields the emulator does not model are
-// ignored.
+// subscriptions.detach), and so is a result with more than one delivery config;
+// subscription fields the emulator does not model are ignored.
 func applySubMask(dst, src *subscription, masks []string) error {
 	setters := subMaskSetters()
 
@@ -251,6 +256,10 @@ func applySubMask(dst, src *subscription, masks []string) error {
 		if set, ok := setters[m]; ok {
 			set(dst, src)
 		}
+	}
+
+	if deliveryConfigCount(dst) > 1 {
+		return cerrors.New(cerrors.InvalidArgument, deliveryConflictMsg)
 	}
 
 	return nil
@@ -466,18 +475,33 @@ func (h *Handler) modifyPushConfig(w http.ResponseWriter, r *http.Request, name 
 		return
 	}
 
-	h.mu.Lock()
-	sub, ok := h.subs[h.key(r, name)]
-
-	if ok {
-		sub.cfg.PushConfig = req.PushConfig
-	}
-	h.mu.Unlock()
-
-	if !ok {
-		writeError(w, http.StatusNotFound, reasonNotFound, "subscription "+name+" not found")
+	if err := h.setPushConfig(h.key(r, name), name, req.PushConfig); err != nil {
+		writeErr(w, err)
 		return
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{})
+}
+
+// setPushConfig replaces the push config unless the subscription already
+// delivers to BigQuery, Cloud Storage or Bigtable.
+func (h *Handler) setPushConfig(key, name string, push json.RawMessage) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	sub, ok := h.subs[key]
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "subscription %s not found", name)
+	}
+
+	next := sub.cfg
+	next.PushConfig = push
+
+	if deliveryConfigCount(&next) > 1 {
+		return cerrors.New(cerrors.InvalidArgument, deliveryConflictMsg)
+	}
+
+	sub.cfg = next
+
+	return nil
 }
