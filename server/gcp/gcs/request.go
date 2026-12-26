@@ -60,24 +60,30 @@ func optionalInt64(name, v string) (*int64, error) {
 }
 
 // pageSize reads maxResults, an unsigned 32-bit integer; an absent or zero one
-// selects def.
+// selects def. A value above the 32-bit int range is capped, so it stays
+// positive where int has 32 bits.
 func pageSize(q url.Values, def int) (int, error) {
-	n, err := queryInt64(q, paramMaxResults)
+	v, err := queryInt64(q, paramMaxResults)
 	if err != nil {
 		return 0, err
 	}
 
-	if n == nil || *n == 0 {
+	if v == nil || *v == 0 {
 		return def, nil
 	}
 
-	if *n < 0 || *n > math.MaxUint32 {
+	n := *v
+	if n < 0 || n > math.MaxUint32 {
 		return 0, &invalidParameterError{
 			name: "query parameter " + paramMaxResults, value: q.Get(paramMaxResults), want: "an integer from 0 to 4294967295",
 		}
 	}
 
-	return int(*n), nil
+	if n > math.MaxInt32 {
+		return math.MaxInt32, nil
+	}
+
+	return int(n), nil
 }
 
 // int64Param names an optional integer query parameter and where its value goes.

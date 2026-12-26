@@ -544,7 +544,7 @@ func TestListMaxResultsValidation(t *testing.T) {
 			}
 		}
 
-		for _, good := range []string{"", "1", "1000", "5000"} {
+		for _, good := range []string{"", "1", "1000", "5000", "4294967295"} {
 			if status, _, body := g.do(http.MethodGet, list+"&maxResults="+good, ""); status != http.StatusOK {
 				t.Errorf("%s maxResults=%s: got %d %s, want 200", list, good, status, body)
 			}
