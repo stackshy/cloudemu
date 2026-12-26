@@ -9,6 +9,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 )
@@ -20,8 +21,8 @@ type Chain struct {
 	list  []config.Interceptor // sorted by stage
 }
 
-// New returns the chain for cloud, or nil when no interceptor is
-// configured. Interceptors are sorted stably by stage; one with no stage is
+// New returns the chain for cloud, or nil when no interceptor and no latency
+// is configured. Interceptors are sorted stably by stage; one with no stage is
 // StageObserve.
 func New(o *config.Options, cloud string) *Chain {
 	if o == nil {
@@ -34,6 +35,10 @@ func New(o *config.Options, cloud string) *Chain {
 		if in != nil {
 			list = append(list, in)
 		}
+	}
+
+	if o.Latency > 0 && o.Clock != nil {
+		list = append(list, &latencyStep{clock: o.Clock, d: o.Latency})
 	}
 
 	if len(list) == 0 {
@@ -51,6 +56,32 @@ func stageOf(in config.Interceptor) config.Stage {
 	}
 
 	return config.StageObserve
+}
+
+// latencyStep waits config.WithLatency once per call. A call made with a ctx
+// that Delay marked does not wait again.
+type latencyStep struct {
+	clock config.Clock
+	d     time.Duration
+}
+
+// Stage places the wait inside the observers, so a recorded duration has it.
+func (*latencyStep) Stage() config.Stage { return config.StageLatency }
+
+// Intercept waits, then calls the provider. A call whose ctx ends during the
+// wait returns ctx.Err() without reaching the provider, unless the method has
+// no error result to say so.
+func (s *latencyStep) Intercept(ctx context.Context, c *config.Call, next func(context.Context) error) error {
+	if Delayed(ctx) {
+		return next(ctx)
+	}
+
+	ctx, err := Delay(ctx, s.clock, s.d)
+	if err != nil && c.CanFail {
+		return err
+	}
+
+	return next(ctx)
 }
 
 // run passes one call through every interceptor to inner.

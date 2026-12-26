@@ -477,7 +477,7 @@ generated cert's SANs with `--tls-host <name>` and trust that cert in your clien
 | `--oci-tenancy` | `ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy` | OCI tenancy OCID. It is also the root compartment, and the Object Storage namespace is derived from it |
 | `--region` | `us-east-1` | default region |
 | `--project-id` | `cloudemu-local` | GCP project ID |
-| `--latency` | `0` | artificial per-call latency (e.g. `20ms`) |
+| `--latency` | `0` | delay added once to every request, HTTP and gRPC (e.g. `20ms`). `/_cloudemu` is not delayed. In Go, use `config.WithLatency` |
 | `--tls-cert` / `--tls-key` | (none) | supply your own Azure cert (else self-signed) |
 | `--tls-host` | (none) | extra SAN for the generated cert (repeatable) |
 | `--endpoints-file` | (none) | write resolved endpoints as JSON |
