@@ -17,7 +17,7 @@ func newGCPSDKService(t *testing.T) *cloudfunctions.Service {
 	t.Helper()
 
 	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions})
+	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -160,7 +160,7 @@ func TestSDKCloudFunctionsCreateDefaults(t *testing.T) {
 
 func TestSDKCloudFunctionsCall(t *testing.T) {
 	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions})
+	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

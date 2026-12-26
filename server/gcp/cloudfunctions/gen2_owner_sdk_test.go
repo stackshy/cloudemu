@@ -28,6 +28,7 @@ func serveFunctionsAndRun(t *testing.T, cloud *gcpprov.Provider) (*cloudfunction
 		CloudFunctions: cloud.CloudFunctions,
 		CloudRun:       cloud.CloudRun,
 		Operations:     cloud.Operations,
+		ResourceIAM:    cloud.ResourceIAM,
 	}))
 	t.Cleanup(ts.Close)
 

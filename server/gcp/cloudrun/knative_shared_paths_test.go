@@ -43,7 +43,9 @@ func call(t *testing.T, method, url, host, body string) (int, string) {
 // matches a Scheduler job or Metastore service changes nothing on their paths.
 func TestV1SharedPathsAreNotHijacked(t *testing.T) {
 	cloud := cloudemu.NewGCP()
-	drivers := gcpserver.Drivers{CloudRun: cloud.CloudRun, Scheduler: cloud.Scheduler, Metastore: cloud.Metastore}
+	drivers := gcpserver.Drivers{
+		CloudRun: cloud.CloudRun, Scheduler: cloud.Scheduler, Metastore: cloud.Metastore, ResourceIAM: cloud.ResourceIAM,
+	}
 	full := httptest.NewServer(gcpserver.New(drivers))
 	t.Cleanup(full.Close)
 
@@ -135,7 +137,9 @@ func TestV1SharedPathsAreNotHijacked(t *testing.T) {
 // IAM reaches a service whose create named none.
 func TestV1CreateRegion(t *testing.T) {
 	cloud := cloudemu.NewGCP()
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: cloud.CloudRun, Metastore: cloud.Metastore}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
+		CloudRun: cloud.CloudRun, Metastore: cloud.Metastore, ResourceIAM: cloud.ResourceIAM,
+	}))
 	t.Cleanup(ts.Close)
 
 	const (

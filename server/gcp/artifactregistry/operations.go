@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
@@ -419,7 +420,7 @@ func (h *Handler) deleteRepository(w http.ResponseWriter, r *http.Request, rt *r
 		return
 	}
 
-	h.iam.Delete(repositoryResourceName(rt.project, rt.location, rt.repository))
+	gcpiam.DeletePolicies(r.Context(), h.iam, repositoryResourceName(rt.project, rt.location, rt.repository))
 
 	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt, nil))
 }

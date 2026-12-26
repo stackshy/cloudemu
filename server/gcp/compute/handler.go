@@ -24,7 +24,6 @@ import (
 	"strings"
 
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -79,7 +78,7 @@ type Handler struct {
 // New returns a Compute handler backed by c. net (may be nil) resolves the
 // networks and subnetworks an instance references.
 func New(c computedriver.Compute, net netdriver.Networking) *Handler {
-	return &Handler{compute: c, net: net, ops: gcprest.NewOperationRegistry(), iam: resourceiam.New()}
+	return &Handler{compute: c, net: net, ops: gcprest.NewOperationRegistry()}
 }
 
 // SetOperationRegistry wires the shared compute-operation registry so this

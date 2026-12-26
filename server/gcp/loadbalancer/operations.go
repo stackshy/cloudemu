@@ -350,7 +350,7 @@ func (h *Handler) deleteBackendService(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	h.iam.Delete(gcpiam.ComputeName(rp))
+	gcpiam.DeletePolicies(r.Context(), h.iam, gcpiam.ComputeName(rp))
 
 	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
 		resourceBackendServices, rp.ResourceName, "delete")

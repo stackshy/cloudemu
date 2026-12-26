@@ -401,12 +401,6 @@ services/aps/driver.APS.TagResource(context.Context, string, map[string]string) 
 services/aps/driver.APS.UntagResource(context.Context, string, []string) error
 services/aps/driver.APS.UpdateLoggingConfiguration(context.Context, string, string) (*LoggingConfiguration, error)
 services/aps/driver.APS.UpdateWorkspaceAlias(context.Context, string, string) error
-services/armdeployments/driver.Deployments.CreateOrUpdateDeployment(context.Context, *Deployment) (bool, error)
-services/armdeployments/driver.Deployments.DeleteDeployment(context.Context, string, string, string) (bool, error)
-services/armdeployments/driver.Deployments.GetDeployment(context.Context, string, string, string) (*Deployment, error)
-services/armdeployments/driver.Deployments.ListDeployments(context.Context, string, string) ([]Deployment, error)
-services/armdeployments/driver.Deployments.PurgeResourceGroup(context.Context, string, string) error
-services/armdeployments/driver.History.Recorded(string, string, string) (*Deployment, bool)
 services/athena/driver.Athena embeds catalogAPI
 services/athena/driver.Athena embeds engineAPI
 services/athena/driver.Athena embeds namedQueryAPI
@@ -2171,34 +2165,6 @@ services/iam/driver.PermissionEvaluator.EvaluateServiceWide(context.Context, str
 services/iam/driver.PolicyInspector.PrincipalHasPolicies(context.Context, string) bool
 services/iam/driver.RoleBoundaryEvaluator.EvaluateRoleBoundary(context.Context, EvalRequest) Decision
 services/iam/driver.TrustEvaluator.EvaluateTrust(context.Context, *TrustRequest) TrustResult
-services/insights/driver.DiagnosticSettings.CreateOrUpdateDiagnosticSetting(context.Context, string, string, map[string]any) (*DiagnosticSetting, bool, error)
-services/insights/driver.DiagnosticSettings.DeleteDiagnosticSetting(context.Context, string, string) (bool, error)
-services/insights/driver.DiagnosticSettings.GetDiagnosticSetting(context.Context, string, string) (*DiagnosticSetting, error)
-services/insights/driver.DiagnosticSettings.ListDiagnosticSettings(context.Context, string) ([]DiagnosticSetting, error)
-services/insights/driver.DiagnosticSettings.ListDiagnosticSettingsCategories(context.Context, string) ([]DiagnosticSettingsCategory, error)
-services/insights/driver.Insights embeds DiagnosticSettings
-services/insights/driver.Insights embeds Resources
-services/insights/driver.Insights embeds TestNotifications
-services/insights/driver.Resources.CreateOrUpdateResource(context.Context, *Resource, string) (*Resource, bool, error)
-services/insights/driver.Resources.DeleteResource(context.Context, ResourceRef) (bool, error)
-services/insights/driver.Resources.GetResource(context.Context, ResourceRef) (*Resource, error)
-services/insights/driver.Resources.ListResources(context.Context, string, string, string) ([]Resource, error)
-services/insights/driver.Resources.PurgeResourceGroup(context.Context, string, string) error
-services/insights/driver.Resources.UpdateResource(context.Context, ResourceRef, *ResourceUpdate, string) (*Resource, error)
-services/insights/driver.TestNotifications.CreateTestNotification(context.Context, ResourceRef, map[string]any) (*TestNotification, error)
-services/insights/driver.TestNotifications.GetTestNotification(context.Context, ResourceRef, string) (*TestNotification, error)
-services/insightscomponents/driver.Components.CreateAPIKey(context.Context, ComponentRef, *APIKeyInput) (*APIKey, error)
-services/insightscomponents/driver.Components.CreateOrUpdateComponent(context.Context, ComponentRef, *ComponentInput) (*Component, error)
-services/insightscomponents/driver.Components.DeleteAPIKey(context.Context, ComponentRef, string) (*APIKey, error)
-services/insightscomponents/driver.Components.DeleteComponent(context.Context, ComponentRef) (bool, error)
-services/insightscomponents/driver.Components.GetAPIKey(context.Context, ComponentRef, string) (*APIKey, error)
-services/insightscomponents/driver.Components.GetBillingFeatures(context.Context, ComponentRef) (map[string]any, error)
-services/insightscomponents/driver.Components.GetComponent(context.Context, ComponentRef) (*Component, error)
-services/insightscomponents/driver.Components.ListAPIKeys(context.Context, ComponentRef) ([]APIKey, error)
-services/insightscomponents/driver.Components.ListComponents(context.Context, string, string) ([]Component, error)
-services/insightscomponents/driver.Components.PurgeResourceGroup(context.Context, string, string) error
-services/insightscomponents/driver.Components.UpdateBillingFeatures(context.Context, ComponentRef, *BillingFeaturesInput) (map[string]any, error)
-services/insightscomponents/driver.Components.UpdateComponent(context.Context, ComponentRef, *ComponentInput) (*Component, error)
 services/kafka/driver.Kafka.BatchAssociateScramSecret(context.Context, string, []string) ([]json.RawMessage, error)
 services/kafka/driver.Kafka.BatchDisassociateScramSecret(context.Context, string, []string) ([]json.RawMessage, error)
 services/kafka/driver.Kafka.CreateCluster(context.Context, CreateClusterInput) (*Cluster, error)
@@ -2391,6 +2357,28 @@ services/kinesisvideo/driver.KinesisVideo.UntagStream(context.Context, StreamRef
 services/kinesisvideo/driver.KinesisVideo.UpdateDataRetention(context.Context, *UpdateDataRetentionInput) error
 services/kinesisvideo/driver.KinesisVideo.UpdateSignalingChannel(context.Context, *UpdateChannelInput) error
 services/kinesisvideo/driver.KinesisVideo.UpdateStream(context.Context, *UpdateStreamInput) error
+services/kms/driver.CloudKMS.AsymmetricDecrypt(context.Context, *GCPKeyRef, []byte) (GCPCryptoResult, error)
+services/kms/driver.CloudKMS.AsymmetricSign(context.Context, *GCPKeyRef, *GCPDigest, []byte) (GCPCryptoResult, error)
+services/kms/driver.CloudKMS.CreateCryptoKey(context.Context, *GCPKeyRef, *GCPKeyConfig) (GCPCryptoKey, error)
+services/kms/driver.CloudKMS.CreateCryptoKeyVersion(context.Context, *GCPKeyRef, string) (GCPKeyVersion, error)
+services/kms/driver.CloudKMS.CreateKeyRing(context.Context, *GCPKeyRef) (GCPKeyRing, error)
+services/kms/driver.CloudKMS.Decrypt(context.Context, *GCPKeyRef, []byte, []byte) (GCPCryptoResult, error)
+services/kms/driver.CloudKMS.DestroyCryptoKeyVersion(context.Context, *GCPKeyRef) (GCPKeyVersion, error)
+services/kms/driver.CloudKMS.Encrypt(context.Context, *GCPKeyRef, []byte, []byte) (GCPCryptoResult, error)
+services/kms/driver.CloudKMS.GenerateRandomBytes(context.Context, int) ([]byte, error)
+services/kms/driver.CloudKMS.GetCryptoKey(context.Context, *GCPKeyRef) (GCPCryptoKey, error)
+services/kms/driver.CloudKMS.GetCryptoKeyVersion(context.Context, *GCPKeyRef) (GCPKeyVersion, error)
+services/kms/driver.CloudKMS.GetKeyRing(context.Context, *GCPKeyRef) (GCPKeyRing, error)
+services/kms/driver.CloudKMS.GetPublicKey(context.Context, *GCPKeyRef) (GCPPublicKey, error)
+services/kms/driver.CloudKMS.ListCryptoKeyVersions(context.Context, *GCPKeyRef) ([]GCPKeyVersion, error)
+services/kms/driver.CloudKMS.ListCryptoKeys(context.Context, *GCPKeyRef) ([]GCPCryptoKey, error)
+services/kms/driver.CloudKMS.ListKeyRings(context.Context, *GCPKeyRef) ([]GCPKeyRing, error)
+services/kms/driver.CloudKMS.MacSign(context.Context, *GCPKeyRef, []byte) (GCPCryptoResult, error)
+services/kms/driver.CloudKMS.MacVerify(context.Context, *GCPKeyRef, []byte, []byte) (GCPCryptoResult, error)
+services/kms/driver.CloudKMS.RestoreCryptoKeyVersion(context.Context, *GCPKeyRef) (GCPKeyVersion, error)
+services/kms/driver.CloudKMS.UpdateCryptoKey(context.Context, *GCPKeyRef, *GCPKeyPatch) (GCPCryptoKey, error)
+services/kms/driver.CloudKMS.UpdateCryptoKeyPrimaryVersion(context.Context, *GCPKeyRef, string) (GCPCryptoKey, error)
+services/kms/driver.CloudKMS.UpdateCryptoKeyVersion(context.Context, *GCPKeyRef, string) (GCPKeyVersion, error)
 services/kms/driver.Crypto.Decrypt(context.Context, DecryptInput) (*DecryptOutput, error)
 services/kms/driver.Crypto.DeriveSharedSecret(context.Context, DeriveSharedSecretInput) (*DeriveSharedSecretOutput, error)
 services/kms/driver.Crypto.Encrypt(context.Context, EncryptInput) (*EncryptOutput, error)
@@ -2668,14 +2656,6 @@ services/managedkafka/driver.ManagedKafka.ListClusters(context.Context, string, 
 services/managedkafka/driver.ManagedKafka.ListTopics(context.Context, string, string, string) ([]Topic, error)
 services/managedkafka/driver.ManagedKafka.UpdateCluster(context.Context, *Cluster, []string) (*Cluster, *Operation, error)
 services/managedkafka/driver.ManagedKafka.UpdateTopic(context.Context, *Topic, []string) (*Topic, error)
-services/managementlocks/driver.Enforcement.Covering(string) []Lock
-services/managementlocks/driver.Enforcement.MoveTree(scope.Move)
-services/managementlocks/driver.Enforcement.Under(string) []Lock
-services/managementlocks/driver.Locks.CreateOrUpdateLock(context.Context, Lock) (*Lock, bool, error)
-services/managementlocks/driver.Locks.DeleteLock(context.Context, string, string) (bool, error)
-services/managementlocks/driver.Locks.GetLock(context.Context, string, string) (*Lock, error)
-services/managementlocks/driver.Locks.ListLocks(context.Context, string) ([]Lock, error)
-services/managementlocks/driver.Locks.ListLocksAtScope(context.Context, string) ([]Lock, error)
 services/memorydb/driver.MemoryDB.CopySnapshot(context.Context, CopySnapshotConfig) (*Snapshot, error)
 services/memorydb/driver.MemoryDB.CreateACL(context.Context, string, []string, map[string]string) (*ACL, error)
 services/memorydb/driver.MemoryDB.CreateCluster(context.Context, CreateClusterConfig) (*Cluster, error)
@@ -2830,7 +2810,7 @@ services/metastore/driver.Metastore.GetOperation(context.Context, string) (*Oper
 services/metastore/driver.Metastore.GetService(context.Context, string, string, string) (*Resource, error)
 services/metastore/driver.Metastore.ListServices(context.Context, string, string) ([]Resource, error)
 services/metastore/driver.Metastore.PatchService(context.Context, *Config, []string) (*Resource, *Operation, error)
-services/monitoring/driver.ActivityLogRecorder.ListActivityLogEvents(context.Context, ActivityLogQuery) ([]ActivityLogEvent, error)
+services/monitoring/driver.ActivityLogRecorder.ListActivityLogEvents(ActivityLogQuery) []ActivityLogEvent
 services/monitoring/driver.ActivityLogRecorder.RecordActivityLogEvent(*ActivityLogEvent)
 services/monitoring/driver.GCPMonitoring.GCPCreate(context.Context, string, string, string, map[string]any) (map[string]any, error)
 services/monitoring/driver.GCPMonitoring.GCPDelete(context.Context, string, string, bool) error
@@ -2839,7 +2819,6 @@ services/monitoring/driver.GCPMonitoring.GCPList(context.Context, string, string
 services/monitoring/driver.GCPMonitoring.GCPListTimeSeries(context.Context, *GCPTimeSeriesQuery) ([]GCPTimeSeries, error)
 services/monitoring/driver.GCPMonitoring.GCPUpdate(context.Context, string, string, map[string]any, []string) (map[string]any, error)
 services/monitoring/driver.GCPMonitoring.GCPWriteTimeSeries(context.Context, string, []GCPTimeSeries) error
-services/monitoring/driver.MetricDefinitionLister.ListMetricDefinitions(context.Context, string) ([]MetricDefinition, error)
 services/monitoring/driver.Monitoring.CreateAlarm(context.Context, AlarmConfig) error
 services/monitoring/driver.Monitoring.CreateNotificationChannel(context.Context, NotificationChannelConfig) (*NotificationChannelInfo, error)
 services/monitoring/driver.Monitoring.DeleteAlarm(context.Context, string) error
@@ -3410,11 +3389,6 @@ services/parameterstore/driver.ParameterStore.PutParameter(context.Context, PutC
 services/parameterstore/driver.ServiceSettings.GetServiceSetting(context.Context, string) (*ServiceSetting, error)
 services/parameterstore/driver.ServiceSettings.ResetServiceSetting(context.Context, string) (*ServiceSetting, error)
 services/parameterstore/driver.ServiceSettings.UpdateServiceSetting(context.Context, string, string) error
-services/predefinedtags/driver.PredefinedTags.CreateOrUpdateTagName(context.Context, string, string) (*Name, bool, error)
-services/predefinedtags/driver.PredefinedTags.CreateOrUpdateTagValue(context.Context, string, string, string) (*Name, bool, error)
-services/predefinedtags/driver.PredefinedTags.DeleteTagName(context.Context, string, string, bool) (bool, error)
-services/predefinedtags/driver.PredefinedTags.DeleteTagValue(context.Context, string, string, string, bool) (bool, error)
-services/predefinedtags/driver.PredefinedTags.ListTagNames(context.Context, string) ([]Name, error)
 services/privateca/driver.PrivateCA.ActivateCertificateAuthority(context.Context, string, string, string, string, string) (*Resource, *Operation, error)
 services/privateca/driver.PrivateCA.CreateCaPool(context.Context, *Config) (*Resource, *Operation, error)
 services/privateca/driver.PrivateCA.CreateCertificate(context.Context, *Config) (*Resource, error)
@@ -3614,16 +3588,21 @@ services/relationaldb/driver.VNetRules.CreateVNetRule(context.Context, VNetRuleC
 services/relationaldb/driver.VNetRules.DeleteVNetRule(context.Context, string, string) error
 services/relationaldb/driver.VNetRules.GetVNetRule(context.Context, string, string) (*VNetRule, error)
 services/relationaldb/driver.VNetRules.ListVNetRules(context.Context, string) ([]VNetRule, error)
-services/resourcegroups/driver.Membership.Exists(string, string) bool
-services/resourcegroups/driver.Membership.Get(string, string) (map[string]any, bool)
-services/resourcegroups/driver.Membership.List(string) []map[string]any
-services/resourcegroups/driver.Membership.Put(string, string, map[string]any) bool
-services/resourcegroups/driver.ResourceGroups.CheckResourceGroupExistence(context.Context, string, string) (bool, error)
-services/resourcegroups/driver.ResourceGroups.CreateOrUpdateResourceGroup(context.Context, string, string, map[string]any) (bool, error)
-services/resourcegroups/driver.ResourceGroups.DeleteResourceGroup(context.Context, string, string) (bool, error)
-services/resourcegroups/driver.ResourceGroups.GetResourceGroup(context.Context, string, string) (map[string]any, error)
-services/resourcegroups/driver.ResourceGroups.ListResourceGroups(context.Context, string) ([]map[string]any, error)
-services/resourcegroups/driver.ResourceGroups.UpdateResourceGroup(context.Context, string, string, map[string]any) (map[string]any, error)
+services/resourceiam/driver.ResourceIAM.DeleteIamPolicies(context.Context, string)
+services/resourceiam/driver.ResourceIAM.GetIamPolicy(context.Context, string) (Policy, error)
+services/resourceiam/driver.ResourceIAM.SetIamPolicy(context.Context, string, Policy, string) (Policy, error)
+services/resourceiam/driver.ResourceIAM.TestIamPermissions(context.Context, string, []string) ([]string, error)
+services/resourcemanager/driver.ResourceManager.CreateProject(context.Context, *CreateProjectInput) (*Project, error)
+services/resourcemanager/driver.ResourceManager.DeleteProject(context.Context, string) (*Project, error)
+services/resourcemanager/driver.ResourceManager.GetAncestry(context.Context, string) ([]ResourceID, error)
+services/resourcemanager/driver.ResourceManager.GetOperation(context.Context, string) (Operation, error)
+services/resourcemanager/driver.ResourceManager.GetProject(context.Context, string) (*Project, error)
+services/resourcemanager/driver.ResourceManager.ListProjects(context.Context, *ListProjectsInput) ([]*Project, error)
+services/resourcemanager/driver.ResourceManager.MoveProject(context.Context, string, ResourceID) (*Project, error)
+services/resourcemanager/driver.ResourceManager.RecordOperation(context.Context, Operation) string
+services/resourcemanager/driver.ResourceManager.SearchProjects(context.Context, string) ([]*Project, error)
+services/resourcemanager/driver.ResourceManager.UndeleteProject(context.Context, string) (*Project, error)
+services/resourcemanager/driver.ResourceManager.UpdateProject(context.Context, string, *UpdateProjectInput) (*Project, error)
 services/route53resolver/driver.DnssecConfigs.GetResolverDnssecConfig(context.Context, string) (*ResolverDnssecConfig, error)
 services/route53resolver/driver.DnssecConfigs.ListResolverDnssecConfigs(context.Context, ListOptions) ([]ResolverDnssecConfig, string, error)
 services/route53resolver/driver.DnssecConfigs.UpdateResolverDnssecConfig(context.Context, string, string) (*ResolverDnssecConfig, error)
@@ -3704,12 +3683,6 @@ services/route53resolver/driver.Route53Resolver embeds Tagging
 services/route53resolver/driver.Tagging.ListTagsForResource(context.Context, string, ListOptions) ([]Tag, string, error)
 services/route53resolver/driver.Tagging.TagResource(context.Context, string, []Tag) error
 services/route53resolver/driver.Tagging.UntagResource(context.Context, string, []string) error
-services/rpregistration/driver.Admission.AdmitWrite(string, string, string) error
-services/rpregistration/driver.Admission.RegisterForDeployment(string, string)
-services/rpregistration/driver.Registrations.GetRegistration(context.Context, string, string) (*Registration, error)
-services/rpregistration/driver.Registrations.ListRegistrations(context.Context, string) ([]Registration, error)
-services/rpregistration/driver.Registrations.RegisterProvider(context.Context, string, string) (*Registration, error)
-services/rpregistration/driver.Registrations.UnregisterProvider(context.Context, string, string, bool) (*Registration, error)
 services/sagemaker/driver.Runtime.InvokeEndpoint(context.Context, InvokeEndpointInput) (*InvokeEndpointOutput, error)
 services/sagemaker/driver.Runtime.InvokeEndpointAsync(context.Context, InvokeEndpointAsyncInput) (*InvokeEndpointAsyncOutput, error)
 services/sagemaker/driver.SageMaker embeds clusterAPI
