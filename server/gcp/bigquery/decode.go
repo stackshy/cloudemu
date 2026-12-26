@@ -136,9 +136,10 @@ func datasetPatchFromBody(w http.ResponseWriter, body []byte) (*driver.DatasetPa
 
 // datasetList is the datasets.list response envelope.
 type datasetList struct {
-	Kind     string             `json:"kind"`
-	Etag     string             `json:"etag,omitempty"`
-	Datasets []datasetListEntry `json:"datasets,omitempty"`
+	Kind          string             `json:"kind"`
+	Etag          string             `json:"etag,omitempty"`
+	NextPageToken string             `json:"nextPageToken,omitempty"`
+	Datasets      []datasetListEntry `json:"datasets,omitempty"`
 }
 
 // datasetListEntry is one datasets.list item (a projection of the resource).
@@ -153,9 +154,10 @@ type datasetListEntry struct {
 
 // tableList is the tables.list response envelope.
 type tableList struct {
-	Kind   string           `json:"kind"`
-	Etag   string           `json:"etag,omitempty"`
-	Tables []tableListEntry `json:"tables,omitempty"`
+	Kind          string           `json:"kind"`
+	Etag          string           `json:"etag,omitempty"`
+	NextPageToken string           `json:"nextPageToken,omitempty"`
+	Tables        []tableListEntry `json:"tables,omitempty"`
 	// TotalItems is the number of tables in the dataset.
 	TotalItems int `json:"totalItems"`
 }

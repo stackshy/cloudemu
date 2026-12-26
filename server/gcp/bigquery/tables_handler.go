@@ -52,16 +52,22 @@ func (h *Handler) listTables(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	items := make([]tableListEntry, 0, len(tables))
-	for _, t := range tables {
+	page, next, ok := listPage(w, r.URL.Query(), tables, func(t *driver.Table) string { return t.TableID })
+	if !ok {
+		return
+	}
+
+	items := make([]tableListEntry, 0, len(page))
+	for _, t := range page {
 		items = append(items, tableListItem(t))
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, tableList{
-		Kind:       kindTableList,
-		Etag:       "cloudemu",
-		Tables:     items,
-		TotalItems: len(items),
+		Kind:          kindTableList,
+		Etag:          "cloudemu",
+		NextPageToken: next,
+		Tables:        items,
+		TotalItems:    len(tables),
 	})
 }
 

@@ -53,9 +53,21 @@ func (h *Handler) listDatasets(w http.ResponseWriter, r *http.Request, rt route)
 		return
 	}
 
-	items := make([]datasetListEntry, 0, len(datasets))
+	q := r.URL.Query()
 
-	for _, ds := range datasets {
+	datasets, ok := selectDatasets(w, q, datasets)
+	if !ok {
+		return
+	}
+
+	page, next, ok := listPage(w, q, datasets, func(ds *driver.Dataset) string { return ds.DatasetID })
+	if !ok {
+		return
+	}
+
+	items := make([]datasetListEntry, 0, len(page))
+
+	for _, ds := range page {
 		items = append(items, datasetListEntry{
 			Kind:             kindDataset,
 			ID:               datasetIDStr(ds.ProjectID, ds.DatasetID),
@@ -67,9 +79,10 @@ func (h *Handler) listDatasets(w http.ResponseWriter, r *http.Request, rt route)
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, datasetList{
-		Kind:     kindDatasetList,
-		Etag:     "cloudemu",
-		Datasets: items,
+		Kind:          kindDatasetList,
+		Etag:          "cloudemu",
+		NextPageToken: next,
+		Datasets:      items,
 	})
 }
 
