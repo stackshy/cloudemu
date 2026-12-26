@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/acm/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AddTagsToCertificate(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddTagsToCertificate(ctx, arn, tags)
 	}
@@ -36,6 +40,9 @@ func (a *API) AddTagsToCertificate(ctx context.Context, arn string, tags map[str
 }
 
 func (a *API) DeleteCertificate(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCertificate(ctx, arn)
 	}
@@ -46,6 +53,9 @@ func (a *API) DeleteCertificate(ctx context.Context, arn string) error {
 }
 
 func (a *API) DescribeCertificate(ctx context.Context, arn string) (*driver.Certificate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeCertificate(ctx, arn)
 	}
@@ -56,6 +66,9 @@ func (a *API) DescribeCertificate(ctx context.Context, arn string) (*driver.Cert
 }
 
 func (a *API) ExportCertificate(ctx context.Context, arn string, passphrase []byte) (string, string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ExportCertificate(ctx, arn, passphrase)
 	}
@@ -68,6 +81,9 @@ func (a *API) ExportCertificate(ctx context.Context, arn string, passphrase []by
 }
 
 func (a *API) GetAccountConfiguration(ctx context.Context) (*driver.AccountConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAccountConfiguration(ctx)
 	}
@@ -80,6 +96,9 @@ func (a *API) GetAccountConfiguration(ctx context.Context) (*driver.AccountConfi
 }
 
 func (a *API) GetCertificate(ctx context.Context, arn string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCertificate(ctx, arn)
 	}
@@ -90,6 +109,9 @@ func (a *API) GetCertificate(ctx context.Context, arn string) (string, string, e
 }
 
 func (a *API) ImportCertificate(ctx context.Context, in driver.ImportCertificateInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ImportCertificate(ctx, in)
 	}
@@ -100,6 +122,9 @@ func (a *API) ImportCertificate(ctx context.Context, in driver.ImportCertificate
 }
 
 func (a *API) ListCertificates(ctx context.Context, filter driver.ListFilter) ([]driver.Certificate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCertificates(ctx, filter)
 	}
@@ -110,6 +135,9 @@ func (a *API) ListCertificates(ctx context.Context, filter driver.ListFilter) ([
 }
 
 func (a *API) ListTagsForCertificate(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForCertificate(ctx, arn)
 	}
@@ -120,6 +148,9 @@ func (a *API) ListTagsForCertificate(ctx context.Context, arn string) (map[strin
 }
 
 func (a *API) PutAccountConfiguration(ctx context.Context, cfg driver.AccountConfiguration) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAccountConfiguration(ctx, cfg)
 	}
@@ -130,6 +161,9 @@ func (a *API) PutAccountConfiguration(ctx context.Context, cfg driver.AccountCon
 }
 
 func (a *API) RemoveTagsFromCertificate(ctx context.Context, arn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveTagsFromCertificate(ctx, arn, tagKeys)
 	}
@@ -140,6 +174,9 @@ func (a *API) RemoveTagsFromCertificate(ctx context.Context, arn string, tagKeys
 }
 
 func (a *API) RenewCertificate(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RenewCertificate(ctx, arn)
 	}
@@ -150,6 +187,9 @@ func (a *API) RenewCertificate(ctx context.Context, arn string) error {
 }
 
 func (a *API) RequestCertificate(ctx context.Context, in driver.RequestCertificateInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RequestCertificate(ctx, in)
 	}
@@ -160,6 +200,9 @@ func (a *API) RequestCertificate(ctx context.Context, in driver.RequestCertifica
 }
 
 func (a *API) ResendValidationEmail(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResendValidationEmail(ctx, arn)
 	}
@@ -170,6 +213,9 @@ func (a *API) ResendValidationEmail(ctx context.Context, arn string) error {
 }
 
 func (a *API) ResendValidationEmailFor(ctx context.Context, arn string, domain string, validationDomain string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResendValidationEmailFor(ctx, arn, domain, validationDomain)
 	}
@@ -184,6 +230,9 @@ func (a *API) ResendValidationEmailFor(ctx context.Context, arn string, domain s
 }
 
 func (a *API) RevokeCertificate(ctx context.Context, arn string, arg2 string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RevokeCertificate(ctx, arn, arg2)
 	}
@@ -194,6 +243,9 @@ func (a *API) RevokeCertificate(ctx context.Context, arn string, arg2 string) (s
 }
 
 func (a *API) SearchCertificates(ctx context.Context, filter driver.ListFilter) ([]driver.Certificate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SearchCertificates(ctx, filter)
 	}
@@ -204,6 +256,9 @@ func (a *API) SearchCertificates(ctx context.Context, filter driver.ListFilter) 
 }
 
 func (a *API) UpdateCertificateOptions(ctx context.Context, arn string, ctLoggingPreference string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCertificateOptions(ctx, arn, ctLoggingPreference)
 	}

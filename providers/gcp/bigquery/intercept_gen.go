@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) DeleteDataset(ctx context.Context, project string, datasetID string, deleteContents bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDataset(ctx, project, datasetID, deleteContents)
 	}
@@ -38,6 +42,9 @@ func (a *API) DeleteDataset(ctx context.Context, project string, datasetID strin
 }
 
 func (a *API) DeleteTable(ctx context.Context, project string, datasetID string, tableID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTable(ctx, project, datasetID, tableID)
 	}
@@ -50,6 +57,9 @@ func (a *API) DeleteTable(ctx context.Context, project string, datasetID string,
 }
 
 func (a *API) GetDataset(ctx context.Context, project string, datasetID string) (*driver.Dataset, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataset(ctx, project, datasetID)
 	}
@@ -60,6 +70,9 @@ func (a *API) GetDataset(ctx context.Context, project string, datasetID string) 
 }
 
 func (a *API) GetTable(ctx context.Context, project string, datasetID string, tableID string) (*driver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTable(ctx, project, datasetID, tableID)
 	}
@@ -74,6 +87,9 @@ func (a *API) GetTable(ctx context.Context, project string, datasetID string, ta
 }
 
 func (a *API) InsertDataset(ctx context.Context, project string, ds *driver.Dataset) (*driver.Dataset, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InsertDataset(ctx, project, ds)
 	}
@@ -84,6 +100,9 @@ func (a *API) InsertDataset(ctx context.Context, project string, ds *driver.Data
 }
 
 func (a *API) InsertTable(ctx context.Context, project string, datasetID string, tbl *driver.Table) (*driver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InsertTable(ctx, project, datasetID, tbl)
 	}
@@ -96,6 +115,9 @@ func (a *API) InsertTable(ctx context.Context, project string, datasetID string,
 }
 
 func (a *API) ListDatasets(ctx context.Context, project string) ([]*driver.Dataset, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDatasets(ctx, project)
 	}
@@ -106,6 +128,9 @@ func (a *API) ListDatasets(ctx context.Context, project string) ([]*driver.Datas
 }
 
 func (a *API) ListTables(ctx context.Context, project string, datasetID string) ([]*driver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTables(ctx, project, datasetID)
 	}
@@ -116,6 +141,9 @@ func (a *API) ListTables(ctx context.Context, project string, datasetID string) 
 }
 
 func (a *API) PatchDataset(ctx context.Context, project string, datasetID string, patch *driver.DatasetPatch) (*driver.Dataset, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchDataset(ctx, project, datasetID, patch)
 	}
@@ -130,6 +158,9 @@ func (a *API) PatchDataset(ctx context.Context, project string, datasetID string
 }
 
 func (a *API) PatchTable(ctx context.Context, project string, datasetID string, tableID string, patch *driver.TablePatch) (*driver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchTable(ctx, project, datasetID, tableID, patch)
 	}
@@ -144,6 +175,9 @@ func (a *API) PatchTable(ctx context.Context, project string, datasetID string, 
 }
 
 func (a *API) UpdateDataset(ctx context.Context, project string, datasetID string, patch *driver.DatasetPatch) (*driver.Dataset, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDataset(ctx, project, datasetID, patch)
 	}
@@ -158,6 +192,9 @@ func (a *API) UpdateDataset(ctx context.Context, project string, datasetID strin
 }
 
 func (a *API) UpdateTable(ctx context.Context, project string, datasetID string, tableID string, patch *driver.TablePatch) (*driver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTable(ctx, project, datasetID, tableID, patch)
 	}

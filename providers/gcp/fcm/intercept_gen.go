@@ -7,13 +7,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTopic(ctx, cfg)
 	}
@@ -37,6 +41,9 @@ func (a *API) CreateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.
 }
 
 func (a *API) DeleteTopic(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTopic(ctx, id)
 	}
@@ -47,6 +54,9 @@ func (a *API) DeleteTopic(ctx context.Context, id string) error {
 }
 
 func (a *API) GetTopic(ctx context.Context, id string) (*driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTopic(ctx, id)
 	}
@@ -57,6 +67,9 @@ func (a *API) GetTopic(ctx context.Context, id string) (*driver.TopicInfo, error
 }
 
 func (a *API) ListSubscriptions(ctx context.Context, topicID string) ([]driver.SubscriptionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSubscriptions(ctx, topicID)
 	}
@@ -69,6 +82,9 @@ func (a *API) ListSubscriptions(ctx context.Context, topicID string) ([]driver.S
 }
 
 func (a *API) ListTopics(ctx context.Context, filter scope.Scope) ([]driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTopics(ctx, filter)
 	}
@@ -79,6 +95,9 @@ func (a *API) ListTopics(ctx context.Context, filter scope.Scope) ([]driver.Topi
 }
 
 func (a *API) Publish(ctx context.Context, input driver.PublishInput) (*driver.PublishOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Publish(ctx, input)
 	}
@@ -89,6 +108,9 @@ func (a *API) Publish(ctx context.Context, input driver.PublishInput) (*driver.P
 }
 
 func (a *API) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*driver.SubscriptionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Subscribe(ctx, cfg)
 	}
@@ -99,6 +121,9 @@ func (a *API) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*dr
 }
 
 func (a *API) Unsubscribe(ctx context.Context, subscriptionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Unsubscribe(ctx, subscriptionID)
 	}
@@ -109,6 +134,9 @@ func (a *API) Unsubscribe(ctx context.Context, subscriptionID string) error {
 }
 
 func (a *API) UpdateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTopic(ctx, cfg)
 	}

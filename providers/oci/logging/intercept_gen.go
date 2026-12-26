@@ -7,13 +7,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateGroup(ctx context.Context, spec LogGroupSpec) (*LogGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateGroup(ctx, spec)
 	}
@@ -37,6 +41,9 @@ func (a *API) CreateGroup(ctx context.Context, spec LogGroupSpec) (*LogGroup, er
 }
 
 func (a *API) CreateLog(ctx context.Context, groupID string, spec LogSpec) (*Log, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateLog(ctx, groupID, spec)
 	}
@@ -47,6 +54,9 @@ func (a *API) CreateLog(ctx context.Context, groupID string, spec LogSpec) (*Log
 }
 
 func (a *API) CreateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateLogGroup(ctx, cfg)
 	}
@@ -57,6 +67,9 @@ func (a *API) CreateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*d
 }
 
 func (a *API) CreateLogStream(ctx context.Context, logGroup string, streamName string) (*driver.LogStreamInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateLogStream(ctx, logGroup, streamName)
 	}
@@ -69,6 +82,9 @@ func (a *API) CreateLogStream(ctx context.Context, logGroup string, streamName s
 }
 
 func (a *API) DeleteGroup(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGroup(ctx, id)
 	}
@@ -79,6 +95,9 @@ func (a *API) DeleteGroup(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteLog(ctx context.Context, groupID string, logID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLog(ctx, groupID, logID)
 	}
@@ -89,6 +108,9 @@ func (a *API) DeleteLog(ctx context.Context, groupID string, logID string) error
 }
 
 func (a *API) DeleteLogGroup(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLogGroup(ctx, name)
 	}
@@ -99,6 +121,9 @@ func (a *API) DeleteLogGroup(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteLogStream(ctx context.Context, logGroup string, streamName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLogStream(ctx, logGroup, streamName)
 	}
@@ -109,6 +134,9 @@ func (a *API) DeleteLogStream(ctx context.Context, logGroup string, streamName s
 }
 
 func (a *API) DeleteMetricFilter(ctx context.Context, arg1 string, arg2 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMetricFilter(ctx, arg1, arg2)
 	}
@@ -119,6 +147,9 @@ func (a *API) DeleteMetricFilter(ctx context.Context, arg1 string, arg2 string) 
 }
 
 func (a *API) DeleteSubscriptionFilter(ctx context.Context, arg1 string, arg2 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSubscriptionFilter(ctx, arg1, arg2)
 	}
@@ -129,6 +160,9 @@ func (a *API) DeleteSubscriptionFilter(ctx context.Context, arg1 string, arg2 st
 }
 
 func (a *API) DescribeMetricFilters(ctx context.Context, arg1 string) ([]driver.MetricFilterInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeMetricFilters(ctx, arg1)
 	}
@@ -141,6 +175,9 @@ func (a *API) DescribeMetricFilters(ctx context.Context, arg1 string) ([]driver.
 }
 
 func (a *API) DescribeSubscriptionFilters(ctx context.Context, arg1 string) ([]driver.SubscriptionFilterInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSubscriptionFilters(ctx, arg1)
 	}
@@ -153,6 +190,9 @@ func (a *API) DescribeSubscriptionFilters(ctx context.Context, arg1 string) ([]d
 }
 
 func (a *API) Entries(ctx context.Context, logID string) ([]LogEntry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Entries(ctx, logID)
 	}
@@ -163,6 +203,9 @@ func (a *API) Entries(ctx context.Context, logID string) ([]LogEntry, error) {
 }
 
 func (a *API) FilterLogEvents(ctx context.Context, input *driver.FilterLogEventsInput) ([]driver.FilteredLogEvent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.FilterLogEvents(ctx, input)
 	}
@@ -175,6 +218,9 @@ func (a *API) FilterLogEvents(ctx context.Context, input *driver.FilterLogEvents
 }
 
 func (a *API) GetGroup(ctx context.Context, id string) (*LogGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGroup(ctx, id)
 	}
@@ -185,6 +231,9 @@ func (a *API) GetGroup(ctx context.Context, id string) (*LogGroup, error) {
 }
 
 func (a *API) GetLog(ctx context.Context, groupID string, logID string) (*Log, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLog(ctx, groupID, logID)
 	}
@@ -195,6 +244,9 @@ func (a *API) GetLog(ctx context.Context, groupID string, logID string) (*Log, e
 }
 
 func (a *API) GetLogEvents(ctx context.Context, input *driver.LogQueryInput) ([]driver.LogEvent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLogEvents(ctx, input)
 	}
@@ -205,6 +257,9 @@ func (a *API) GetLogEvents(ctx context.Context, input *driver.LogQueryInput) ([]
 }
 
 func (a *API) GetLogGroup(ctx context.Context, name string) (*driver.LogGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLogGroup(ctx, name)
 	}
@@ -215,6 +270,9 @@ func (a *API) GetLogGroup(ctx context.Context, name string) (*driver.LogGroupInf
 }
 
 func (a *API) ListGroups(ctx context.Context, compartmentID string, displayName string) ([]LogGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGroups(ctx, compartmentID, displayName)
 	}
@@ -229,6 +287,9 @@ func (a *API) ListGroups(ctx context.Context, compartmentID string, displayName 
 }
 
 func (a *API) ListLogGroups(ctx context.Context, filter scope.Scope) ([]driver.LogGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLogGroups(ctx, filter)
 	}
@@ -239,6 +300,9 @@ func (a *API) ListLogGroups(ctx context.Context, filter scope.Scope) ([]driver.L
 }
 
 func (a *API) ListLogStreams(ctx context.Context, logGroup string) ([]driver.LogStreamInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLogStreams(ctx, logGroup)
 	}
@@ -249,6 +313,9 @@ func (a *API) ListLogStreams(ctx context.Context, logGroup string) ([]driver.Log
 }
 
 func (a *API) ListLogs(ctx context.Context, groupID string, f LogFilter) ([]Log, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLogs(ctx, groupID, f)
 	}
@@ -259,6 +326,9 @@ func (a *API) ListLogs(ctx context.Context, groupID string, f LogFilter) ([]Log,
 }
 
 func (a *API) MoveGroup(ctx context.Context, id string, compartmentID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.MoveGroup(ctx, id, compartmentID)
 	}
@@ -269,6 +339,9 @@ func (a *API) MoveGroup(ctx context.Context, id string, compartmentID string) er
 }
 
 func (a *API) MoveLog(ctx context.Context, groupID string, logID string, targetGroupID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.MoveLog(ctx, groupID, logID, targetGroupID)
 	}
@@ -281,6 +354,9 @@ func (a *API) MoveLog(ctx context.Context, groupID string, logID string, targetG
 }
 
 func (a *API) PutLogEvents(ctx context.Context, logGroup string, streamName string, events []driver.LogEvent) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutLogEvents(ctx, logGroup, streamName, events)
 	}
@@ -293,6 +369,9 @@ func (a *API) PutLogEvents(ctx context.Context, logGroup string, streamName stri
 }
 
 func (a *API) PutLogs(ctx context.Context, logID string, batches []LogEntryBatch) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutLogs(ctx, logID, batches)
 	}
@@ -303,6 +382,9 @@ func (a *API) PutLogs(ctx context.Context, logID string, batches []LogEntryBatch
 }
 
 func (a *API) PutMetricFilter(ctx context.Context, arg1 *driver.MetricFilterConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutMetricFilter(ctx, arg1)
 	}
@@ -313,6 +395,9 @@ func (a *API) PutMetricFilter(ctx context.Context, arg1 *driver.MetricFilterConf
 }
 
 func (a *API) PutSubscriptionFilter(ctx context.Context, arg1 *driver.SubscriptionFilterConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutSubscriptionFilter(ctx, arg1)
 	}
@@ -323,6 +408,9 @@ func (a *API) PutSubscriptionFilter(ctx context.Context, arg1 *driver.Subscripti
 }
 
 func (a *API) SearchLogs(ctx context.Context, req SearchRequest) (*SearchResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SearchLogs(ctx, req)
 	}
@@ -333,6 +421,9 @@ func (a *API) SearchLogs(ctx context.Context, req SearchRequest) (*SearchResult,
 }
 
 func (a *API) UpdateGroup(ctx context.Context, id string, u LogGroupUpdate) (*LogGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateGroup(ctx, id, u)
 	}
@@ -343,6 +434,9 @@ func (a *API) UpdateGroup(ctx context.Context, id string, u LogGroupUpdate) (*Lo
 }
 
 func (a *API) UpdateLog(ctx context.Context, groupID string, logID string, u LogUpdate) (*Log, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateLog(ctx, groupID, logID, u)
 	}
@@ -353,6 +447,9 @@ func (a *API) UpdateLog(ctx context.Context, groupID string, logID string, u Log
 }
 
 func (a *API) UpdateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateLogGroup(ctx, cfg)
 	}

@@ -7,13 +7,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) ActivateEventSource(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ActivateEventSource(ctx, name)
 	}
@@ -37,6 +41,9 @@ func (a *API) ActivateEventSource(ctx context.Context, name string) error {
 }
 
 func (a *API) CancelReplay(ctx context.Context, name string) (*driver.Replay, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelReplay(ctx, name)
 	}
@@ -47,6 +54,9 @@ func (a *API) CancelReplay(ctx context.Context, name string) (*driver.Replay, er
 }
 
 func (a *API) CreateAPIDestination(ctx context.Context, cfg *driver.APIDestinationConfig) (*driver.APIDestination, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAPIDestination(ctx, cfg)
 	}
@@ -59,6 +69,9 @@ func (a *API) CreateAPIDestination(ctx context.Context, cfg *driver.APIDestinati
 }
 
 func (a *API) CreateArchive(ctx context.Context, cfg *driver.ArchiveConfig) (*driver.Archive, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateArchive(ctx, cfg)
 	}
@@ -69,6 +82,9 @@ func (a *API) CreateArchive(ctx context.Context, cfg *driver.ArchiveConfig) (*dr
 }
 
 func (a *API) CreateConnection(ctx context.Context, cfg *driver.ConnectionConfig) (*driver.Connection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateConnection(ctx, cfg)
 	}
@@ -79,6 +95,9 @@ func (a *API) CreateConnection(ctx context.Context, cfg *driver.ConnectionConfig
 }
 
 func (a *API) CreateEndpoint(ctx context.Context, cfg *driver.EndpointConfig) (*driver.Endpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEndpoint(ctx, cfg)
 	}
@@ -89,6 +108,9 @@ func (a *API) CreateEndpoint(ctx context.Context, cfg *driver.EndpointConfig) (*
 }
 
 func (a *API) CreateEventBus(ctx context.Context, cfg driver.EventBusConfig) (*driver.EventBusInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEventBus(ctx, cfg)
 	}
@@ -99,6 +121,9 @@ func (a *API) CreateEventBus(ctx context.Context, cfg driver.EventBusConfig) (*d
 }
 
 func (a *API) CreatePartnerEventSource(ctx context.Context, name string, account string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePartnerEventSource(ctx, name, account)
 	}
@@ -109,6 +134,9 @@ func (a *API) CreatePartnerEventSource(ctx context.Context, name string, account
 }
 
 func (a *API) DeactivateEventSource(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeactivateEventSource(ctx, name)
 	}
@@ -119,6 +147,9 @@ func (a *API) DeactivateEventSource(ctx context.Context, name string) error {
 }
 
 func (a *API) DeauthorizeConnection(ctx context.Context, name string) (*driver.Connection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeauthorizeConnection(ctx, name)
 	}
@@ -129,6 +160,9 @@ func (a *API) DeauthorizeConnection(ctx context.Context, name string) (*driver.C
 }
 
 func (a *API) DeleteAPIDestination(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAPIDestination(ctx, name)
 	}
@@ -139,6 +173,9 @@ func (a *API) DeleteAPIDestination(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteArchive(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteArchive(ctx, name)
 	}
@@ -149,6 +186,9 @@ func (a *API) DeleteArchive(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteConnection(ctx context.Context, name string) (*driver.Connection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConnection(ctx, name)
 	}
@@ -159,6 +199,9 @@ func (a *API) DeleteConnection(ctx context.Context, name string) (*driver.Connec
 }
 
 func (a *API) DeleteEndpoint(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEndpoint(ctx, name)
 	}
@@ -169,6 +212,9 @@ func (a *API) DeleteEndpoint(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteEventBus(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEventBus(ctx, name)
 	}
@@ -179,6 +225,9 @@ func (a *API) DeleteEventBus(ctx context.Context, name string) error {
 }
 
 func (a *API) DeletePartnerEventSource(ctx context.Context, name string, account string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePartnerEventSource(ctx, name, account)
 	}
@@ -189,6 +238,9 @@ func (a *API) DeletePartnerEventSource(ctx context.Context, name string, account
 }
 
 func (a *API) DeleteRule(ctx context.Context, eventBus string, ruleName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRule(ctx, eventBus, ruleName)
 	}
@@ -199,6 +251,9 @@ func (a *API) DeleteRule(ctx context.Context, eventBus string, ruleName string) 
 }
 
 func (a *API) DescribeAPIDestination(ctx context.Context, name string) (*driver.APIDestination, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAPIDestination(ctx, name)
 	}
@@ -211,6 +266,9 @@ func (a *API) DescribeAPIDestination(ctx context.Context, name string) (*driver.
 }
 
 func (a *API) DescribeArchive(ctx context.Context, name string) (*driver.Archive, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeArchive(ctx, name)
 	}
@@ -221,6 +279,9 @@ func (a *API) DescribeArchive(ctx context.Context, name string) (*driver.Archive
 }
 
 func (a *API) DescribeConnection(ctx context.Context, name string) (*driver.Connection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConnection(ctx, name)
 	}
@@ -231,6 +292,9 @@ func (a *API) DescribeConnection(ctx context.Context, name string) (*driver.Conn
 }
 
 func (a *API) DescribeEndpoint(ctx context.Context, name string, homeRegion string) (*driver.Endpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeEndpoint(ctx, name, homeRegion)
 	}
@@ -243,6 +307,9 @@ func (a *API) DescribeEndpoint(ctx context.Context, name string, homeRegion stri
 }
 
 func (a *API) DescribeEventSource(ctx context.Context, name string) (*driver.EventSource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeEventSource(ctx, name)
 	}
@@ -253,6 +320,9 @@ func (a *API) DescribeEventSource(ctx context.Context, name string) (*driver.Eve
 }
 
 func (a *API) DescribePartnerEventSource(ctx context.Context, name string) (*driver.PartnerEventSource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribePartnerEventSource(ctx, name)
 	}
@@ -265,6 +335,9 @@ func (a *API) DescribePartnerEventSource(ctx context.Context, name string) (*dri
 }
 
 func (a *API) DescribeReplay(ctx context.Context, name string) (*driver.Replay, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeReplay(ctx, name)
 	}
@@ -275,6 +348,9 @@ func (a *API) DescribeReplay(ctx context.Context, name string) (*driver.Replay, 
 }
 
 func (a *API) DisableRule(ctx context.Context, eventBus string, ruleName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisableRule(ctx, eventBus, ruleName)
 	}
@@ -285,6 +361,9 @@ func (a *API) DisableRule(ctx context.Context, eventBus string, ruleName string)
 }
 
 func (a *API) EnableRule(ctx context.Context, eventBus string, ruleName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EnableRule(ctx, eventBus, ruleName)
 	}
@@ -295,6 +374,9 @@ func (a *API) EnableRule(ctx context.Context, eventBus string, ruleName string) 
 }
 
 func (a *API) GetEventBus(ctx context.Context, name string) (*driver.EventBusInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEventBus(ctx, name)
 	}
@@ -305,6 +387,9 @@ func (a *API) GetEventBus(ctx context.Context, name string) (*driver.EventBusInf
 }
 
 func (a *API) GetEventHistory(ctx context.Context, eventBus string, limit int) ([]driver.Event, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEventHistory(ctx, eventBus, limit)
 	}
@@ -315,6 +400,9 @@ func (a *API) GetEventHistory(ctx context.Context, eventBus string, limit int) (
 }
 
 func (a *API) GetRule(ctx context.Context, eventBus string, ruleName string) (*driver.Rule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRule(ctx, eventBus, ruleName)
 	}
@@ -325,6 +413,9 @@ func (a *API) GetRule(ctx context.Context, eventBus string, ruleName string) (*d
 }
 
 func (a *API) ListAPIDestinations(ctx context.Context, filter driver.APIDestinationFilter) ([]driver.APIDestination, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAPIDestinations(ctx, filter)
 	}
@@ -337,6 +428,9 @@ func (a *API) ListAPIDestinations(ctx context.Context, filter driver.APIDestinat
 }
 
 func (a *API) ListArchives(ctx context.Context, filter driver.ArchiveFilter) ([]driver.Archive, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListArchives(ctx, filter)
 	}
@@ -347,6 +441,9 @@ func (a *API) ListArchives(ctx context.Context, filter driver.ArchiveFilter) ([]
 }
 
 func (a *API) ListConnections(ctx context.Context, filter driver.ConnectionFilter) ([]driver.Connection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConnections(ctx, filter)
 	}
@@ -357,6 +454,9 @@ func (a *API) ListConnections(ctx context.Context, filter driver.ConnectionFilte
 }
 
 func (a *API) ListEndpoints(ctx context.Context, f driver.EndpointFilter) ([]driver.Endpoint, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEndpoints(ctx, f)
 	}
@@ -367,6 +467,9 @@ func (a *API) ListEndpoints(ctx context.Context, f driver.EndpointFilter) ([]dri
 }
 
 func (a *API) ListEventBuses(ctx context.Context, filter scope.Scope) ([]driver.EventBusInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEventBuses(ctx, filter)
 	}
@@ -377,6 +480,9 @@ func (a *API) ListEventBuses(ctx context.Context, filter scope.Scope) ([]driver.
 }
 
 func (a *API) ListEventSources(ctx context.Context, f driver.EventSourceFilter) ([]driver.EventSource, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEventSources(ctx, f)
 	}
@@ -389,6 +495,9 @@ func (a *API) ListEventSources(ctx context.Context, f driver.EventSourceFilter) 
 }
 
 func (a *API) ListPartnerEventSourceAccounts(ctx context.Context, name string, limit int, nextToken string) ([]driver.PartnerEventSourceAccount, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPartnerEventSourceAccounts(ctx, name, limit, nextToken)
 	}
@@ -401,6 +510,9 @@ func (a *API) ListPartnerEventSourceAccounts(ctx context.Context, name string, l
 }
 
 func (a *API) ListPartnerEventSources(ctx context.Context, f driver.EventSourceFilter) ([]driver.PartnerEventSource, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPartnerEventSources(ctx, f)
 	}
@@ -413,6 +525,9 @@ func (a *API) ListPartnerEventSources(ctx context.Context, f driver.EventSourceF
 }
 
 func (a *API) ListReplays(ctx context.Context, filter driver.ReplayFilter) ([]driver.Replay, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListReplays(ctx, filter)
 	}
@@ -423,6 +538,9 @@ func (a *API) ListReplays(ctx context.Context, filter driver.ReplayFilter) ([]dr
 }
 
 func (a *API) ListResourceTags(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResourceTags(ctx, arn)
 	}
@@ -433,6 +551,9 @@ func (a *API) ListResourceTags(ctx context.Context, arn string) (map[string]stri
 }
 
 func (a *API) ListRules(ctx context.Context, eventBus string) ([]driver.Rule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRules(ctx, eventBus)
 	}
@@ -443,6 +564,9 @@ func (a *API) ListRules(ctx context.Context, eventBus string) ([]driver.Rule, er
 }
 
 func (a *API) ListTargets(ctx context.Context, eventBus string, ruleName string) ([]driver.Target, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTargets(ctx, eventBus, ruleName)
 	}
@@ -453,6 +577,9 @@ func (a *API) ListTargets(ctx context.Context, eventBus string, ruleName string)
 }
 
 func (a *API) PublishServiceEvent(ctx context.Context, source string, detailType string, detail any, resources []string) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		a.Mock.PublishServiceEvent(ctx, source, detailType, detail, resources)
 
@@ -467,6 +594,9 @@ func (a *API) PublishServiceEvent(ctx context.Context, source string, detailType
 }
 
 func (a *API) PutEndpointEventEntries(ctx context.Context, endpointID string, events []driver.Event) ([]driver.PutEventsEntryResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutEndpointEventEntries(ctx, endpointID, events)
 	}
@@ -479,6 +609,9 @@ func (a *API) PutEndpointEventEntries(ctx context.Context, endpointID string, ev
 }
 
 func (a *API) PutEventEntries(ctx context.Context, events []driver.Event) ([]driver.PutEventsEntryResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutEventEntries(ctx, events)
 	}
@@ -491,6 +624,9 @@ func (a *API) PutEventEntries(ctx context.Context, events []driver.Event) ([]dri
 }
 
 func (a *API) PutEvents(ctx context.Context, events []driver.Event) (*driver.PublishResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutEvents(ctx, events)
 	}
@@ -501,6 +637,9 @@ func (a *API) PutEvents(ctx context.Context, events []driver.Event) (*driver.Pub
 }
 
 func (a *API) PutPartnerEventEntries(ctx context.Context, events []driver.Event) ([]driver.PutEventsEntryResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutPartnerEventEntries(ctx, events)
 	}
@@ -513,6 +652,9 @@ func (a *API) PutPartnerEventEntries(ctx context.Context, events []driver.Event)
 }
 
 func (a *API) PutPermission(ctx context.Context, busName string, in driver.PermissionInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutPermission(ctx, busName, in)
 	}
@@ -523,6 +665,9 @@ func (a *API) PutPermission(ctx context.Context, busName string, in driver.Permi
 }
 
 func (a *API) PutRule(ctx context.Context, cfg *driver.RuleConfig) (*driver.Rule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutRule(ctx, cfg)
 	}
@@ -533,6 +678,9 @@ func (a *API) PutRule(ctx context.Context, cfg *driver.RuleConfig) (*driver.Rule
 }
 
 func (a *API) PutTargets(ctx context.Context, eventBus string, ruleName string, targets []driver.Target) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutTargets(ctx, eventBus, ruleName, targets)
 	}
@@ -545,6 +693,9 @@ func (a *API) PutTargets(ctx context.Context, eventBus string, ruleName string, 
 }
 
 func (a *API) RemovePermission(ctx context.Context, busName string, statementID string, removeAll bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemovePermission(ctx, busName, statementID, removeAll)
 	}
@@ -557,6 +708,9 @@ func (a *API) RemovePermission(ctx context.Context, busName string, statementID 
 }
 
 func (a *API) RemoveTargets(ctx context.Context, eventBus string, ruleName string, targetIDs []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveTargets(ctx, eventBus, ruleName, targetIDs)
 	}
@@ -569,6 +723,9 @@ func (a *API) RemoveTargets(ctx context.Context, eventBus string, ruleName strin
 }
 
 func (a *API) StartReplay(ctx context.Context, cfg *driver.ReplayConfig) (*driver.Replay, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartReplay(ctx, cfg)
 	}
@@ -579,6 +736,9 @@ func (a *API) StartReplay(ctx context.Context, cfg *driver.ReplayConfig) (*drive
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -589,6 +749,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, keys)
 	}
@@ -599,6 +762,9 @@ func (a *API) UntagResource(ctx context.Context, arn string, keys []string) erro
 }
 
 func (a *API) UpdateAPIDestination(ctx context.Context, upd *driver.APIDestinationUpdate) (*driver.APIDestination, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAPIDestination(ctx, upd)
 	}
@@ -611,6 +777,9 @@ func (a *API) UpdateAPIDestination(ctx context.Context, upd *driver.APIDestinati
 }
 
 func (a *API) UpdateArchive(ctx context.Context, upd *driver.ArchiveUpdate) (*driver.Archive, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateArchive(ctx, upd)
 	}
@@ -621,6 +790,9 @@ func (a *API) UpdateArchive(ctx context.Context, upd *driver.ArchiveUpdate) (*dr
 }
 
 func (a *API) UpdateConnection(ctx context.Context, upd *driver.ConnectionUpdate) (*driver.Connection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateConnection(ctx, upd)
 	}
@@ -631,6 +803,9 @@ func (a *API) UpdateConnection(ctx context.Context, upd *driver.ConnectionUpdate
 }
 
 func (a *API) UpdateEndpoint(ctx context.Context, upd *driver.EndpointUpdate) (*driver.Endpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateEndpoint(ctx, upd)
 	}
@@ -641,6 +816,9 @@ func (a *API) UpdateEndpoint(ctx context.Context, upd *driver.EndpointUpdate) (*
 }
 
 func (a *API) UpdateEventBus(ctx context.Context, cfg driver.EventBusConfig) (*driver.EventBusInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateEventBus(ctx, cfg)
 	}

@@ -7,13 +7,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) ApplyRecordChanges(ctx context.Context, zoneID string, changes []driver.RecordChange) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ApplyRecordChanges(ctx, zoneID, changes)
 	}
@@ -37,6 +41,9 @@ func (a *API) ApplyRecordChanges(ctx context.Context, zoneID string, changes []d
 }
 
 func (a *API) AssociateVPC(ctx context.Context, zoneID string, vpc driver.VPCAssociation) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateVPC(ctx, zoneID, vpc)
 	}
@@ -47,6 +54,9 @@ func (a *API) AssociateVPC(ctx context.Context, zoneID string, vpc driver.VPCAss
 }
 
 func (a *API) ChangeResourceTags(ctx context.Context, resourceID string, add map[string]string, remove []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ChangeResourceTags(ctx, resourceID, add, remove)
 	}
@@ -57,6 +67,9 @@ func (a *API) ChangeResourceTags(ctx context.Context, resourceID string, add map
 }
 
 func (a *API) CreateHealthCheck(ctx context.Context, cfg driver.HealthCheckConfig) (*driver.HealthCheckInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateHealthCheck(ctx, cfg)
 	}
@@ -67,6 +80,9 @@ func (a *API) CreateHealthCheck(ctx context.Context, cfg driver.HealthCheckConfi
 }
 
 func (a *API) CreateRecord(ctx context.Context, cfg driver.RecordConfig) (*driver.RecordInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRecord(ctx, cfg)
 	}
@@ -77,6 +93,9 @@ func (a *API) CreateRecord(ctx context.Context, cfg driver.RecordConfig) (*drive
 }
 
 func (a *API) CreateZone(ctx context.Context, cfg driver.ZoneConfig) (*driver.ZoneInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateZone(ctx, cfg)
 	}
@@ -87,6 +106,9 @@ func (a *API) CreateZone(ctx context.Context, cfg driver.ZoneConfig) (*driver.Zo
 }
 
 func (a *API) DeleteHealthCheck(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteHealthCheck(ctx, id)
 	}
@@ -97,6 +119,9 @@ func (a *API) DeleteHealthCheck(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteRecord(ctx context.Context, zoneID string, name string, recordType string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRecord(ctx, zoneID, name, recordType)
 	}
@@ -107,6 +132,9 @@ func (a *API) DeleteRecord(ctx context.Context, zoneID string, name string, reco
 }
 
 func (a *API) DeleteRecordSet(ctx context.Context, zoneID string, name string, recordType string, setID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRecordSet(ctx, zoneID, name, recordType, setID)
 	}
@@ -119,6 +147,9 @@ func (a *API) DeleteRecordSet(ctx context.Context, zoneID string, name string, r
 }
 
 func (a *API) DeleteZone(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteZone(ctx, id)
 	}
@@ -129,6 +160,9 @@ func (a *API) DeleteZone(ctx context.Context, id string) error {
 }
 
 func (a *API) DisassociateVPC(ctx context.Context, zoneID string, vpc driver.VPCAssociation) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateVPC(ctx, zoneID, vpc)
 	}
@@ -139,6 +173,9 @@ func (a *API) DisassociateVPC(ctx context.Context, zoneID string, vpc driver.VPC
 }
 
 func (a *API) GetChange(ctx context.Context, id string) driver.ChangeInfo {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetChange(ctx, id)
 	}
@@ -149,6 +186,9 @@ func (a *API) GetChange(ctx context.Context, id string) driver.ChangeInfo {
 }
 
 func (a *API) GetHealthCheck(ctx context.Context, id string) (*driver.HealthCheckInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetHealthCheck(ctx, id)
 	}
@@ -159,6 +199,9 @@ func (a *API) GetHealthCheck(ctx context.Context, id string) (*driver.HealthChec
 }
 
 func (a *API) GetRecord(ctx context.Context, zoneID string, name string, recordType string) (*driver.RecordInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRecord(ctx, zoneID, name, recordType)
 	}
@@ -171,6 +214,9 @@ func (a *API) GetRecord(ctx context.Context, zoneID string, name string, recordT
 }
 
 func (a *API) GetZone(ctx context.Context, id string) (*driver.ZoneInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetZone(ctx, id)
 	}
@@ -181,6 +227,9 @@ func (a *API) GetZone(ctx context.Context, id string) (*driver.ZoneInfo, error) 
 }
 
 func (a *API) ListHealthChecks(ctx context.Context) ([]driver.HealthCheckInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListHealthChecks(ctx)
 	}
@@ -191,6 +240,9 @@ func (a *API) ListHealthChecks(ctx context.Context) ([]driver.HealthCheckInfo, e
 }
 
 func (a *API) ListRecords(ctx context.Context, zoneID string) ([]driver.RecordInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRecords(ctx, zoneID)
 	}
@@ -201,6 +253,9 @@ func (a *API) ListRecords(ctx context.Context, zoneID string) ([]driver.RecordIn
 }
 
 func (a *API) ListResourceTags(ctx context.Context, resourceID string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResourceTags(ctx, resourceID)
 	}
@@ -211,6 +266,9 @@ func (a *API) ListResourceTags(ctx context.Context, resourceID string) (map[stri
 }
 
 func (a *API) ListZones(ctx context.Context, filter scope.Scope) ([]driver.ZoneInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListZones(ctx, filter)
 	}
@@ -221,6 +279,9 @@ func (a *API) ListZones(ctx context.Context, filter scope.Scope) ([]driver.ZoneI
 }
 
 func (a *API) NewChange(ctx context.Context) driver.ChangeInfo {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.NewChange(ctx)
 	}
@@ -231,6 +292,9 @@ func (a *API) NewChange(ctx context.Context) driver.ChangeInfo {
 }
 
 func (a *API) SetHealthCheckStatus(ctx context.Context, id string, status string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetHealthCheckStatus(ctx, id, status)
 	}
@@ -241,6 +305,9 @@ func (a *API) SetHealthCheckStatus(ctx context.Context, id string, status string
 }
 
 func (a *API) UpdateHealthCheck(ctx context.Context, id string, cfg driver.HealthCheckConfig) (*driver.HealthCheckInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateHealthCheck(ctx, id, cfg)
 	}
@@ -253,6 +320,9 @@ func (a *API) UpdateHealthCheck(ctx context.Context, id string, cfg driver.Healt
 }
 
 func (a *API) UpdateRecord(ctx context.Context, cfg driver.RecordConfig) (*driver.RecordInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateRecord(ctx, cfg)
 	}
@@ -263,6 +333,9 @@ func (a *API) UpdateRecord(ctx context.Context, cfg driver.RecordConfig) (*drive
 }
 
 func (a *API) UpdateZone(ctx context.Context, cfg driver.ZoneConfig) (*driver.ZoneInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateZone(ctx, cfg)
 	}
@@ -273,6 +346,9 @@ func (a *API) UpdateZone(ctx context.Context, cfg driver.ZoneConfig) (*driver.Zo
 }
 
 func (a *API) UpdateZoneComment(ctx context.Context, id string, comment string) (*driver.ZoneInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateZoneComment(ctx, id, comment)
 	}

@@ -8,12 +8,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/kafka/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) BatchAssociateScramSecret(ctx context.Context, clusterARN string, secretARNs []string) ([]json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchAssociateScramSecret(ctx, clusterARN, secretARNs)
 	}
@@ -39,6 +43,9 @@ func (a *API) BatchAssociateScramSecret(ctx context.Context, clusterARN string, 
 }
 
 func (a *API) BatchDisassociateScramSecret(ctx context.Context, clusterARN string, secretARNs []string) ([]json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchDisassociateScramSecret(ctx, clusterARN, secretARNs)
 	}
@@ -51,6 +58,9 @@ func (a *API) BatchDisassociateScramSecret(ctx context.Context, clusterARN strin
 }
 
 func (a *API) CreateCluster(ctx context.Context, in driver.CreateClusterInput) (*driver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCluster(ctx, in)
 	}
@@ -61,6 +71,9 @@ func (a *API) CreateCluster(ctx context.Context, in driver.CreateClusterInput) (
 }
 
 func (a *API) CreateClusterV2(ctx context.Context, in driver.CreateClusterV2Input) (*driver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateClusterV2(ctx, in)
 	}
@@ -71,6 +84,9 @@ func (a *API) CreateClusterV2(ctx context.Context, in driver.CreateClusterV2Inpu
 }
 
 func (a *API) CreateConfiguration(ctx context.Context, in driver.CreateConfigurationInput) (*driver.Configuration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateConfiguration(ctx, in)
 	}
@@ -81,6 +97,9 @@ func (a *API) CreateConfiguration(ctx context.Context, in driver.CreateConfigura
 }
 
 func (a *API) CreateReplicator(ctx context.Context, body json.RawMessage) (*driver.Replicator, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateReplicator(ctx, body)
 	}
@@ -91,6 +110,9 @@ func (a *API) CreateReplicator(ctx context.Context, body json.RawMessage) (*driv
 }
 
 func (a *API) CreateTopic(ctx context.Context, clusterARN string, body json.RawMessage) (*driver.Topic, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTopic(ctx, clusterARN, body)
 	}
@@ -101,6 +123,9 @@ func (a *API) CreateTopic(ctx context.Context, clusterARN string, body json.RawM
 }
 
 func (a *API) CreateVpcConnection(ctx context.Context, body json.RawMessage) (*driver.VpcConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateVpcConnection(ctx, body)
 	}
@@ -111,6 +136,9 @@ func (a *API) CreateVpcConnection(ctx context.Context, body json.RawMessage) (*d
 }
 
 func (a *API) DeleteCluster(ctx context.Context, arn string, currentVersion string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCluster(ctx, arn, currentVersion)
 	}
@@ -123,6 +151,9 @@ func (a *API) DeleteCluster(ctx context.Context, arn string, currentVersion stri
 }
 
 func (a *API) DeleteClusterPolicy(ctx context.Context, clusterARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteClusterPolicy(ctx, clusterARN)
 	}
@@ -133,6 +164,9 @@ func (a *API) DeleteClusterPolicy(ctx context.Context, clusterARN string) error 
 }
 
 func (a *API) DeleteConfiguration(ctx context.Context, arn string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConfiguration(ctx, arn)
 	}
@@ -143,6 +177,9 @@ func (a *API) DeleteConfiguration(ctx context.Context, arn string) (string, stri
 }
 
 func (a *API) DeleteReplicator(ctx context.Context, arn string, currentVersion string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteReplicator(ctx, arn, currentVersion)
 	}
@@ -155,6 +192,9 @@ func (a *API) DeleteReplicator(ctx context.Context, arn string, currentVersion s
 }
 
 func (a *API) DeleteTopic(ctx context.Context, clusterARN string, topicName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTopic(ctx, clusterARN, topicName)
 	}
@@ -165,6 +205,9 @@ func (a *API) DeleteTopic(ctx context.Context, clusterARN string, topicName stri
 }
 
 func (a *API) DeleteVpcConnection(ctx context.Context, arn string) (*driver.VpcConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteVpcConnection(ctx, arn)
 	}
@@ -175,6 +218,9 @@ func (a *API) DeleteVpcConnection(ctx context.Context, arn string) (*driver.VpcC
 }
 
 func (a *API) DescribeCluster(ctx context.Context, arn string) (*driver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeCluster(ctx, arn)
 	}
@@ -185,6 +231,9 @@ func (a *API) DescribeCluster(ctx context.Context, arn string) (*driver.Cluster,
 }
 
 func (a *API) DescribeClusterOperation(ctx context.Context, opARN string) (*driver.ClusterOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeClusterOperation(ctx, opARN)
 	}
@@ -197,6 +246,9 @@ func (a *API) DescribeClusterOperation(ctx context.Context, opARN string) (*driv
 }
 
 func (a *API) DescribeClusterOperationV2(ctx context.Context, opARN string) (*driver.ClusterOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeClusterOperationV2(ctx, opARN)
 	}
@@ -209,6 +261,9 @@ func (a *API) DescribeClusterOperationV2(ctx context.Context, opARN string) (*dr
 }
 
 func (a *API) DescribeClusterV2(ctx context.Context, arn string) (*driver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeClusterV2(ctx, arn)
 	}
@@ -219,6 +274,9 @@ func (a *API) DescribeClusterV2(ctx context.Context, arn string) (*driver.Cluste
 }
 
 func (a *API) DescribeConfiguration(ctx context.Context, arn string) (*driver.Configuration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConfiguration(ctx, arn)
 	}
@@ -231,6 +289,9 @@ func (a *API) DescribeConfiguration(ctx context.Context, arn string) (*driver.Co
 }
 
 func (a *API) DescribeConfigurationRevision(ctx context.Context, arn string, revision int64) (*driver.Configuration, *driver.ConfigurationRevision, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConfigurationRevision(ctx, arn, revision)
 	}
@@ -243,6 +304,9 @@ func (a *API) DescribeConfigurationRevision(ctx context.Context, arn string, rev
 }
 
 func (a *API) DescribeReplicator(ctx context.Context, arn string) (*driver.Replicator, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeReplicator(ctx, arn)
 	}
@@ -253,6 +317,9 @@ func (a *API) DescribeReplicator(ctx context.Context, arn string) (*driver.Repli
 }
 
 func (a *API) DescribeTopic(ctx context.Context, clusterARN string, topicName string) (*driver.Topic, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTopic(ctx, clusterARN, topicName)
 	}
@@ -265,6 +332,9 @@ func (a *API) DescribeTopic(ctx context.Context, clusterARN string, topicName st
 }
 
 func (a *API) DescribeTopicPartitions(ctx context.Context, clusterARN string, topicName string, page driver.Page) ([]json.RawMessage, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTopicPartitions(ctx, clusterARN, topicName, page)
 	}
@@ -279,6 +349,9 @@ func (a *API) DescribeTopicPartitions(ctx context.Context, clusterARN string, to
 }
 
 func (a *API) DescribeVpcConnection(ctx context.Context, arn string) (*driver.VpcConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeVpcConnection(ctx, arn)
 	}
@@ -291,6 +364,9 @@ func (a *API) DescribeVpcConnection(ctx context.Context, arn string) (*driver.Vp
 }
 
 func (a *API) GetBootstrapBrokers(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBootstrapBrokers(ctx, arn)
 	}
@@ -301,6 +377,9 @@ func (a *API) GetBootstrapBrokers(ctx context.Context, arn string) (map[string]s
 }
 
 func (a *API) GetClusterPolicy(ctx context.Context, clusterARN string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetClusterPolicy(ctx, clusterARN)
 	}
@@ -311,6 +390,9 @@ func (a *API) GetClusterPolicy(ctx context.Context, clusterARN string) (string, 
 }
 
 func (a *API) GetCompatibleKafkaVersions(ctx context.Context, clusterARN string) ([]json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCompatibleKafkaVersions(ctx, clusterARN)
 	}
@@ -323,6 +405,9 @@ func (a *API) GetCompatibleKafkaVersions(ctx context.Context, clusterARN string)
 }
 
 func (a *API) ListClientVpcConnections(ctx context.Context, clusterARN string, page driver.Page) ([]driver.VpcConnection, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListClientVpcConnections(ctx, clusterARN, page)
 	}
@@ -335,6 +420,9 @@ func (a *API) ListClientVpcConnections(ctx context.Context, clusterARN string, p
 }
 
 func (a *API) ListClusterOperations(ctx context.Context, arn string, page driver.Page) ([]driver.ClusterOperation, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListClusterOperations(ctx, arn, page)
 	}
@@ -347,6 +435,9 @@ func (a *API) ListClusterOperations(ctx context.Context, arn string, page driver
 }
 
 func (a *API) ListClusterOperationsV2(ctx context.Context, arn string, page driver.Page) ([]driver.ClusterOperation, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListClusterOperationsV2(ctx, arn, page)
 	}
@@ -359,6 +450,9 @@ func (a *API) ListClusterOperationsV2(ctx context.Context, arn string, page driv
 }
 
 func (a *API) ListClusters(ctx context.Context, namePrefix string, page driver.Page) ([]driver.Cluster, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListClusters(ctx, namePrefix, page)
 	}
@@ -371,6 +465,9 @@ func (a *API) ListClusters(ctx context.Context, namePrefix string, page driver.P
 }
 
 func (a *API) ListClustersV2(ctx context.Context, namePrefix string, clusterType string, page driver.Page) ([]driver.Cluster, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListClustersV2(ctx, namePrefix, clusterType, page)
 	}
@@ -385,6 +482,9 @@ func (a *API) ListClustersV2(ctx context.Context, namePrefix string, clusterType
 }
 
 func (a *API) ListConfigurationRevisions(ctx context.Context, arn string, page driver.Page) ([]driver.ConfigurationRevision, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConfigurationRevisions(ctx, arn, page)
 	}
@@ -397,6 +497,9 @@ func (a *API) ListConfigurationRevisions(ctx context.Context, arn string, page d
 }
 
 func (a *API) ListConfigurations(ctx context.Context, page driver.Page) ([]driver.Configuration, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConfigurations(ctx, page)
 	}
@@ -409,6 +512,9 @@ func (a *API) ListConfigurations(ctx context.Context, page driver.Page) ([]drive
 }
 
 func (a *API) ListKafkaVersions(ctx context.Context, page driver.Page) ([]json.RawMessage, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListKafkaVersions(ctx, page)
 	}
@@ -421,6 +527,9 @@ func (a *API) ListKafkaVersions(ctx context.Context, page driver.Page) ([]json.R
 }
 
 func (a *API) ListNodes(ctx context.Context, arn string, page driver.Page) ([]driver.Node, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListNodes(ctx, arn, page)
 	}
@@ -431,6 +540,9 @@ func (a *API) ListNodes(ctx context.Context, arn string, page driver.Page) ([]dr
 }
 
 func (a *API) ListReplicators(ctx context.Context, namePrefix string, page driver.Page) ([]driver.Replicator, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListReplicators(ctx, namePrefix, page)
 	}
@@ -443,6 +555,9 @@ func (a *API) ListReplicators(ctx context.Context, namePrefix string, page drive
 }
 
 func (a *API) ListScramSecrets(ctx context.Context, clusterARN string, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListScramSecrets(ctx, clusterARN, page)
 	}
@@ -455,6 +570,9 @@ func (a *API) ListScramSecrets(ctx context.Context, clusterARN string, page driv
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceARN)
 	}
@@ -467,6 +585,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (map[
 }
 
 func (a *API) ListTopics(ctx context.Context, clusterARN string, page driver.Page) ([]driver.Topic, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTopics(ctx, clusterARN, page)
 	}
@@ -479,6 +600,9 @@ func (a *API) ListTopics(ctx context.Context, clusterARN string, page driver.Pag
 }
 
 func (a *API) ListVpcConnections(ctx context.Context, page driver.Page) ([]driver.VpcConnection, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListVpcConnections(ctx, page)
 	}
@@ -491,6 +615,9 @@ func (a *API) ListVpcConnections(ctx context.Context, page driver.Page) ([]drive
 }
 
 func (a *API) PutClusterPolicy(ctx context.Context, clusterARN string, body json.RawMessage) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutClusterPolicy(ctx, clusterARN, body)
 	}
@@ -501,6 +628,9 @@ func (a *API) PutClusterPolicy(ctx context.Context, clusterARN string, body json
 }
 
 func (a *API) RebootBroker(ctx context.Context, arn string, brokerIDs []string) (*driver.ClusterOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RebootBroker(ctx, arn, brokerIDs)
 	}
@@ -513,6 +643,9 @@ func (a *API) RebootBroker(ctx context.Context, arn string, brokerIDs []string) 
 }
 
 func (a *API) RejectClientVpcConnection(ctx context.Context, clusterARN string, body json.RawMessage) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RejectClientVpcConnection(ctx, clusterARN, body)
 	}
@@ -523,6 +656,9 @@ func (a *API) RejectClientVpcConnection(ctx context.Context, clusterARN string, 
 }
 
 func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceARN, tags)
 	}
@@ -533,6 +669,9 @@ func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceARN string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceARN, keys)
 	}
@@ -543,6 +682,9 @@ func (a *API) UntagResource(ctx context.Context, resourceARN string, keys []stri
 }
 
 func (a *API) UpdateBrokerCount(ctx context.Context, arn string, currentVersion string, target int32) (*driver.ClusterOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateBrokerCount(ctx, arn, currentVersion, target)
 	}
@@ -557,6 +699,9 @@ func (a *API) UpdateBrokerCount(ctx context.Context, arn string, currentVersion 
 }
 
 func (a *API) UpdateBrokerStorage(ctx context.Context, arn string, currentVersion string, body json.RawMessage) (*driver.ClusterOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateBrokerStorage(ctx, arn, currentVersion, body)
 	}
@@ -571,6 +716,9 @@ func (a *API) UpdateBrokerStorage(ctx context.Context, arn string, currentVersio
 }
 
 func (a *API) UpdateBrokerType(ctx context.Context, arn string, currentVersion string, targetType string) (*driver.ClusterOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateBrokerType(ctx, arn, currentVersion, targetType)
 	}
@@ -585,6 +733,9 @@ func (a *API) UpdateBrokerType(ctx context.Context, arn string, currentVersion s
 }
 
 func (a *API) UpdateClusterConfiguration(ctx context.Context, arn string, currentVersion string, body json.RawMessage) (*driver.ClusterOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateClusterConfiguration(ctx, arn, currentVersion, body)
 	}
@@ -599,6 +750,9 @@ func (a *API) UpdateClusterConfiguration(ctx context.Context, arn string, curren
 }
 
 func (a *API) UpdateClusterKafkaVersion(ctx context.Context, arn string, currentVersion string, body json.RawMessage) (*driver.ClusterOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateClusterKafkaVersion(ctx, arn, currentVersion, body)
 	}
@@ -613,6 +767,9 @@ func (a *API) UpdateClusterKafkaVersion(ctx context.Context, arn string, current
 }
 
 func (a *API) UpdateConfiguration(ctx context.Context, arn string, description string, serverProperties []byte) (*driver.Configuration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateConfiguration(ctx, arn, description, serverProperties)
 	}
@@ -627,6 +784,9 @@ func (a *API) UpdateConfiguration(ctx context.Context, arn string, description s
 }
 
 func (a *API) UpdateConnectivity(ctx context.Context, arn string, currentVersion string, body json.RawMessage) (*driver.ClusterOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateConnectivity(ctx, arn, currentVersion, body)
 	}
@@ -641,6 +801,9 @@ func (a *API) UpdateConnectivity(ctx context.Context, arn string, currentVersion
 }
 
 func (a *API) UpdateMonitoring(ctx context.Context, arn string, currentVersion string, body json.RawMessage) (*driver.ClusterOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateMonitoring(ctx, arn, currentVersion, body)
 	}
@@ -655,6 +818,9 @@ func (a *API) UpdateMonitoring(ctx context.Context, arn string, currentVersion s
 }
 
 func (a *API) UpdateRebalancing(ctx context.Context, arn string, currentVersion string, body json.RawMessage) (*driver.ClusterOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateRebalancing(ctx, arn, currentVersion, body)
 	}
@@ -669,6 +835,9 @@ func (a *API) UpdateRebalancing(ctx context.Context, arn string, currentVersion 
 }
 
 func (a *API) UpdateReplicationInfo(ctx context.Context, arn string, body json.RawMessage) (*driver.Replicator, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateReplicationInfo(ctx, arn, body)
 	}
@@ -681,6 +850,9 @@ func (a *API) UpdateReplicationInfo(ctx context.Context, arn string, body json.R
 }
 
 func (a *API) UpdateSecurity(ctx context.Context, arn string, currentVersion string, body json.RawMessage) (*driver.ClusterOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSecurity(ctx, arn, currentVersion, body)
 	}
@@ -695,6 +867,9 @@ func (a *API) UpdateSecurity(ctx context.Context, arn string, currentVersion str
 }
 
 func (a *API) UpdateStorage(ctx context.Context, arn string, currentVersion string, body json.RawMessage) (*driver.ClusterOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateStorage(ctx, arn, currentVersion, body)
 	}
@@ -709,6 +884,9 @@ func (a *API) UpdateStorage(ctx context.Context, arn string, currentVersion stri
 }
 
 func (a *API) UpdateTopic(ctx context.Context, clusterARN string, topicName string, body json.RawMessage) (*driver.Topic, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTopic(ctx, clusterARN, topicName, body)
 	}

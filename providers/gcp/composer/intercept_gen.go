@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	cdriver "github.com/stackshy/cloudemu/v2/services/composer/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateEnvironment(ctx context.Context, cfg *cdriver.CreateEnvironmentConfig) (*cdriver.Environment, *cdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEnvironment(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateEnvironment(ctx context.Context, cfg *cdriver.CreateEnvironm
 }
 
 func (a *API) DeleteEnvironment(ctx context.Context, project string, location string, id string) (*cdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEnvironment(ctx, project, location, id)
 	}
@@ -50,6 +57,9 @@ func (a *API) DeleteEnvironment(ctx context.Context, project string, location st
 }
 
 func (a *API) GetEnvironment(ctx context.Context, project string, location string, id string) (*cdriver.Environment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEnvironment(ctx, project, location, id)
 	}
@@ -62,6 +72,9 @@ func (a *API) GetEnvironment(ctx context.Context, project string, location strin
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*cdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -72,6 +85,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*cdriver.Operation
 }
 
 func (a *API) ListEnvironments(ctx context.Context, project string, location string) ([]cdriver.Environment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEnvironments(ctx, project, location)
 	}
@@ -84,6 +100,9 @@ func (a *API) ListEnvironments(ctx context.Context, project string, location str
 }
 
 func (a *API) UpdateEnvironment(ctx context.Context, project string, location string, id string, desired *cdriver.EnvironmentConfig, labels map[string]string, mask []string) (*cdriver.Environment, *cdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateEnvironment(ctx, project, location, id, desired, labels, mask)
 	}

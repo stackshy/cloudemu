@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AssociateAccessPolicy(ctx context.Context, clusterName string, principalArn string, policyArn string, scope eksdriver.AccessScope) (*eksdriver.AssociatedAccessPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateAccessPolicy(ctx, clusterName, principalArn, policyArn, scope)
 	}
@@ -40,6 +44,9 @@ func (a *API) AssociateAccessPolicy(ctx context.Context, clusterName string, pri
 }
 
 func (a *API) CreateAccessEntry(ctx context.Context, cfg eksdriver.AccessEntryConfig) (*eksdriver.AccessEntry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAccessEntry(ctx, cfg)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateAccessEntry(ctx context.Context, cfg eksdriver.AccessEntryCo
 }
 
 func (a *API) CreateAddon(ctx context.Context, cfg eksdriver.AddonConfig) (*eksdriver.Addon, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAddon(ctx, cfg)
 	}
@@ -60,6 +70,9 @@ func (a *API) CreateAddon(ctx context.Context, cfg eksdriver.AddonConfig) (*eksd
 }
 
 func (a *API) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (*eksdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCluster(ctx, cfg)
 	}
@@ -70,6 +83,9 @@ func (a *API) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (*
 }
 
 func (a *API) CreateFargateProfile(ctx context.Context, cfg eksdriver.FargateProfileConfig) (*eksdriver.FargateProfile, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFargateProfile(ctx, cfg)
 	}
@@ -82,6 +98,9 @@ func (a *API) CreateFargateProfile(ctx context.Context, cfg eksdriver.FargatePro
 }
 
 func (a *API) CreateNodegroup(ctx context.Context, cfg eksdriver.NodegroupConfig) (*eksdriver.Nodegroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateNodegroup(ctx, cfg)
 	}
@@ -92,6 +111,9 @@ func (a *API) CreateNodegroup(ctx context.Context, cfg eksdriver.NodegroupConfig
 }
 
 func (a *API) DeleteAccessEntry(ctx context.Context, clusterName string, principalArn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAccessEntry(ctx, clusterName, principalArn)
 	}
@@ -102,6 +124,9 @@ func (a *API) DeleteAccessEntry(ctx context.Context, clusterName string, princip
 }
 
 func (a *API) DeleteAddon(ctx context.Context, clusterName string, addonName string) (*eksdriver.Addon, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAddon(ctx, clusterName, addonName)
 	}
@@ -114,6 +139,9 @@ func (a *API) DeleteAddon(ctx context.Context, clusterName string, addonName str
 }
 
 func (a *API) DeleteCluster(ctx context.Context, name string) (*eksdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCluster(ctx, name)
 	}
@@ -124,6 +152,9 @@ func (a *API) DeleteCluster(ctx context.Context, name string) (*eksdriver.Cluste
 }
 
 func (a *API) DeleteFargateProfile(ctx context.Context, clusterName string, profileName string) (*eksdriver.FargateProfile, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFargateProfile(ctx, clusterName, profileName)
 	}
@@ -136,6 +167,9 @@ func (a *API) DeleteFargateProfile(ctx context.Context, clusterName string, prof
 }
 
 func (a *API) DeleteNodegroup(ctx context.Context, clusterName string, nodegroupName string) (*eksdriver.Nodegroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteNodegroup(ctx, clusterName, nodegroupName)
 	}
@@ -150,6 +184,9 @@ func (a *API) DeleteNodegroup(ctx context.Context, clusterName string, nodegroup
 }
 
 func (a *API) DescribeAccessEntry(ctx context.Context, clusterName string, principalArn string) (*eksdriver.AccessEntry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAccessEntry(ctx, clusterName, principalArn)
 	}
@@ -162,6 +199,9 @@ func (a *API) DescribeAccessEntry(ctx context.Context, clusterName string, princ
 }
 
 func (a *API) DescribeAddon(ctx context.Context, clusterName string, addonName string) (*eksdriver.Addon, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAddon(ctx, clusterName, addonName)
 	}
@@ -174,6 +214,9 @@ func (a *API) DescribeAddon(ctx context.Context, clusterName string, addonName s
 }
 
 func (a *API) DescribeAddonConfiguration(ctx context.Context, addonName string, addonVersion string) (*eksdriver.AddonConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAddonConfiguration(ctx, addonName, addonVersion)
 	}
@@ -186,6 +229,9 @@ func (a *API) DescribeAddonConfiguration(ctx context.Context, addonName string, 
 }
 
 func (a *API) DescribeAddonVersions(ctx context.Context, filter eksdriver.AddonVersionFilter) ([]eksdriver.AddonInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAddonVersions(ctx, filter)
 	}
@@ -198,6 +244,9 @@ func (a *API) DescribeAddonVersions(ctx context.Context, filter eksdriver.AddonV
 }
 
 func (a *API) DescribeCluster(ctx context.Context, name string) (*eksdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeCluster(ctx, name)
 	}
@@ -208,6 +257,9 @@ func (a *API) DescribeCluster(ctx context.Context, name string) (*eksdriver.Clus
 }
 
 func (a *API) DescribeFargateProfile(ctx context.Context, clusterName string, profileName string) (*eksdriver.FargateProfile, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeFargateProfile(ctx, clusterName, profileName)
 	}
@@ -220,6 +272,9 @@ func (a *API) DescribeFargateProfile(ctx context.Context, clusterName string, pr
 }
 
 func (a *API) DescribeNodegroup(ctx context.Context, clusterName string, nodegroupName string) (*eksdriver.Nodegroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeNodegroup(ctx, clusterName, nodegroupName)
 	}
@@ -234,6 +289,9 @@ func (a *API) DescribeNodegroup(ctx context.Context, clusterName string, nodegro
 }
 
 func (a *API) DescribeUpdate(ctx context.Context, clusterName string, updateID string) (*eksdriver.ClusterUpdate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeUpdate(ctx, clusterName, updateID)
 	}
@@ -246,6 +304,9 @@ func (a *API) DescribeUpdate(ctx context.Context, clusterName string, updateID s
 }
 
 func (a *API) DisassociateAccessPolicy(ctx context.Context, clusterName string, principalArn string, policyArn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateAccessPolicy(ctx, clusterName, principalArn, policyArn)
 	}
@@ -260,6 +321,9 @@ func (a *API) DisassociateAccessPolicy(ctx context.Context, clusterName string, 
 }
 
 func (a *API) ListAccessEntries(ctx context.Context, clusterName string, associatedPolicyArn string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAccessEntries(ctx, clusterName, associatedPolicyArn)
 	}
@@ -274,6 +338,9 @@ func (a *API) ListAccessEntries(ctx context.Context, clusterName string, associa
 }
 
 func (a *API) ListAccessPolicies(ctx context.Context) ([]eksdriver.AccessPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAccessPolicies(ctx)
 	}
@@ -284,6 +351,9 @@ func (a *API) ListAccessPolicies(ctx context.Context) ([]eksdriver.AccessPolicy,
 }
 
 func (a *API) ListAddons(ctx context.Context, clusterName string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAddons(ctx, clusterName)
 	}
@@ -294,6 +364,9 @@ func (a *API) ListAddons(ctx context.Context, clusterName string) ([]string, err
 }
 
 func (a *API) ListAssociatedAccessPolicies(ctx context.Context, clusterName string, principalArn string) ([]eksdriver.AssociatedAccessPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAssociatedAccessPolicies(ctx, clusterName, principalArn)
 	}
@@ -306,6 +379,9 @@ func (a *API) ListAssociatedAccessPolicies(ctx context.Context, clusterName stri
 }
 
 func (a *API) ListClusters(ctx context.Context) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListClusters(ctx)
 	}
@@ -316,6 +392,9 @@ func (a *API) ListClusters(ctx context.Context) ([]string, error) {
 }
 
 func (a *API) ListFargateProfiles(ctx context.Context, clusterName string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFargateProfiles(ctx, clusterName)
 	}
@@ -326,6 +405,9 @@ func (a *API) ListFargateProfiles(ctx context.Context, clusterName string) ([]st
 }
 
 func (a *API) ListNodegroups(ctx context.Context, clusterName string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListNodegroups(ctx, clusterName)
 	}
@@ -336,6 +418,9 @@ func (a *API) ListNodegroups(ctx context.Context, clusterName string) ([]string,
 }
 
 func (a *API) ListResourceTags(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResourceTags(ctx, arn)
 	}
@@ -346,6 +431,9 @@ func (a *API) ListResourceTags(ctx context.Context, arn string) (map[string]stri
 }
 
 func (a *API) ListUpdates(ctx context.Context, clusterName string, nodegroupName string, addonName string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListUpdates(ctx, clusterName, nodegroupName, addonName)
 	}
@@ -360,6 +448,9 @@ func (a *API) ListUpdates(ctx context.Context, clusterName string, nodegroupName
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -370,6 +461,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, keys)
 	}
@@ -380,6 +474,9 @@ func (a *API) UntagResource(ctx context.Context, arn string, keys []string) erro
 }
 
 func (a *API) UpdateAccessEntry(ctx context.Context, upd eksdriver.AccessEntryUpdate) (*eksdriver.AccessEntry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAccessEntry(ctx, upd)
 	}
@@ -390,6 +487,9 @@ func (a *API) UpdateAccessEntry(ctx context.Context, upd eksdriver.AccessEntryUp
 }
 
 func (a *API) UpdateAddon(ctx context.Context, cfg eksdriver.AddonConfig) (*eksdriver.ClusterUpdate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAddon(ctx, cfg)
 	}
@@ -400,6 +500,9 @@ func (a *API) UpdateAddon(ctx context.Context, cfg eksdriver.AddonConfig) (*eksd
 }
 
 func (a *API) UpdateClusterConfig(ctx context.Context, name string, cfg *eksdriver.VPCConfig, logging []eksdriver.ClusterLogging, accessConfig *eksdriver.AccessConfigUpdate, tags map[string]string) (*eksdriver.ClusterUpdate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateClusterConfig(ctx, name, cfg, logging, accessConfig, tags)
 	}
@@ -414,6 +517,9 @@ func (a *API) UpdateClusterConfig(ctx context.Context, name string, cfg *eksdriv
 }
 
 func (a *API) UpdateClusterVersion(ctx context.Context, name string, in eksdriver.ClusterVersionUpdate) (*eksdriver.ClusterUpdate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateClusterVersion(ctx, name, in)
 	}
@@ -426,6 +532,9 @@ func (a *API) UpdateClusterVersion(ctx context.Context, name string, in eksdrive
 }
 
 func (a *API) UpdateNodegroupConfig(ctx context.Context, clusterName string, nodegroupName string, upd eksdriver.NodegroupConfigUpdate) (*eksdriver.ClusterUpdate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateNodegroupConfig(ctx, clusterName, nodegroupName, upd)
 	}
@@ -440,6 +549,9 @@ func (a *API) UpdateNodegroupConfig(ctx context.Context, clusterName string, nod
 }
 
 func (a *API) UpdateNodegroupVersion(ctx context.Context, clusterName string, nodegroupName string, upd eksdriver.NodegroupVersionUpdate) (*eksdriver.ClusterUpdate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateNodegroupVersion(ctx, clusterName, nodegroupName, upd)
 	}

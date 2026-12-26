@@ -8,13 +8,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -28,6 +29,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AssociateKmsKey(ctx context.Context, arg1 string, resourceIdentifier string, kmsKeyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateKmsKey(ctx, arg1, resourceIdentifier, kmsKeyID)
 	}
@@ -42,6 +46,9 @@ func (a *API) AssociateKmsKey(ctx context.Context, arg1 string, resourceIdentifi
 }
 
 func (a *API) CancelExportTask(ctx context.Context, taskID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelExportTask(ctx, taskID)
 	}
@@ -52,6 +59,9 @@ func (a *API) CancelExportTask(ctx context.Context, taskID string) error {
 }
 
 func (a *API) CreateAWSLogGroup(ctx context.Context, cfg *driver.LogGroupConfig, opts driver.AWSLogGroupOptions) (*driver.AWSLogGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAWSLogGroup(ctx, cfg, opts)
 	}
@@ -64,6 +74,9 @@ func (a *API) CreateAWSLogGroup(ctx context.Context, cfg *driver.LogGroupConfig,
 }
 
 func (a *API) CreateExportTask(ctx context.Context, in *driver.CreateExportTaskInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateExportTask(ctx, in)
 	}
@@ -74,6 +87,9 @@ func (a *API) CreateExportTask(ctx context.Context, in *driver.CreateExportTaskI
 }
 
 func (a *API) CreateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateLogGroup(ctx, cfg)
 	}
@@ -84,6 +100,9 @@ func (a *API) CreateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*d
 }
 
 func (a *API) CreateLogStream(ctx context.Context, arg1 string, streamName string) (*driver.LogStreamInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateLogStream(ctx, arg1, streamName)
 	}
@@ -96,6 +115,9 @@ func (a *API) CreateLogStream(ctx context.Context, arg1 string, streamName strin
 }
 
 func (a *API) DeleteAccountPolicy(ctx context.Context, name string, policyType string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAccountPolicy(ctx, name, policyType)
 	}
@@ -106,6 +128,9 @@ func (a *API) DeleteAccountPolicy(ctx context.Context, name string, policyType s
 }
 
 func (a *API) DeleteDataProtectionPolicy(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDataProtectionPolicy(ctx, id)
 	}
@@ -116,6 +141,9 @@ func (a *API) DeleteDataProtectionPolicy(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteLogGroup(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLogGroup(ctx, name)
 	}
@@ -126,6 +154,9 @@ func (a *API) DeleteLogGroup(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteLogStream(ctx context.Context, arg1 string, streamName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLogStream(ctx, arg1, streamName)
 	}
@@ -136,6 +167,9 @@ func (a *API) DeleteLogStream(ctx context.Context, arg1 string, streamName strin
 }
 
 func (a *API) DeleteMetricFilter(ctx context.Context, arg1 string, filterName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMetricFilter(ctx, arg1, filterName)
 	}
@@ -146,6 +180,9 @@ func (a *API) DeleteMetricFilter(ctx context.Context, arg1 string, filterName st
 }
 
 func (a *API) DeleteRetentionPolicy(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRetentionPolicy(ctx, name)
 	}
@@ -156,6 +193,9 @@ func (a *API) DeleteRetentionPolicy(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteSubscriptionFilter(ctx context.Context, arg1 string, filterName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSubscriptionFilter(ctx, arg1, filterName)
 	}
@@ -166,6 +206,9 @@ func (a *API) DeleteSubscriptionFilter(ctx context.Context, arg1 string, filterN
 }
 
 func (a *API) DescribeAWSMetricFilters(ctx context.Context, in driver.DescribeMetricFiltersInput) ([]driver.MetricFilterInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAWSMetricFilters(ctx, in)
 	}
@@ -178,6 +221,9 @@ func (a *API) DescribeAWSMetricFilters(ctx context.Context, in driver.DescribeMe
 }
 
 func (a *API) DescribeAccountPolicies(ctx context.Context, in driver.DescribeAccountPoliciesInput) ([]driver.AccountPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAccountPolicies(ctx, in)
 	}
@@ -190,6 +236,9 @@ func (a *API) DescribeAccountPolicies(ctx context.Context, in driver.DescribeAcc
 }
 
 func (a *API) DescribeExportTasks(ctx context.Context, in driver.DescribeExportTasksInput) ([]driver.ExportTask, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeExportTasks(ctx, in)
 	}
@@ -200,6 +249,9 @@ func (a *API) DescribeExportTasks(ctx context.Context, in driver.DescribeExportT
 }
 
 func (a *API) DescribeMetricFilters(ctx context.Context, arg1 string) ([]driver.MetricFilterInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeMetricFilters(ctx, arg1)
 	}
@@ -212,6 +264,9 @@ func (a *API) DescribeMetricFilters(ctx context.Context, arg1 string) ([]driver.
 }
 
 func (a *API) DescribeQueries(ctx context.Context, in driver.DescribeQueriesInput) ([]driver.QueryInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeQueries(ctx, in)
 	}
@@ -222,6 +277,9 @@ func (a *API) DescribeQueries(ctx context.Context, in driver.DescribeQueriesInpu
 }
 
 func (a *API) DescribeSubscriptionFilters(ctx context.Context, arg1 string) ([]driver.SubscriptionFilterInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSubscriptionFilters(ctx, arg1)
 	}
@@ -234,6 +292,9 @@ func (a *API) DescribeSubscriptionFilters(ctx context.Context, arg1 string) ([]d
 }
 
 func (a *API) DisassociateKmsKey(ctx context.Context, arg1 string, resourceIdentifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateKmsKey(ctx, arg1, resourceIdentifier)
 	}
@@ -246,6 +307,9 @@ func (a *API) DisassociateKmsKey(ctx context.Context, arg1 string, resourceIdent
 }
 
 func (a *API) FilterAWSLogEvents(ctx context.Context, input *driver.FilterLogEventsInput, unmask bool) ([]driver.FilteredLogEvent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.FilterAWSLogEvents(ctx, input, unmask)
 	}
@@ -258,6 +322,9 @@ func (a *API) FilterAWSLogEvents(ctx context.Context, input *driver.FilterLogEve
 }
 
 func (a *API) FilterLogEvents(ctx context.Context, input *driver.FilterLogEventsInput) ([]driver.FilteredLogEvent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.FilterLogEvents(ctx, input)
 	}
@@ -270,6 +337,9 @@ func (a *API) FilterLogEvents(ctx context.Context, input *driver.FilterLogEvents
 }
 
 func (a *API) GetAWSLogEvents(ctx context.Context, input *driver.LogQueryInput, unmask bool) ([]driver.LogEvent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAWSLogEvents(ctx, input, unmask)
 	}
@@ -282,6 +352,9 @@ func (a *API) GetAWSLogEvents(ctx context.Context, input *driver.LogQueryInput, 
 }
 
 func (a *API) GetDataProtectionPolicy(ctx context.Context, id string) (*driver.DataProtectionPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataProtectionPolicy(ctx, id)
 	}
@@ -294,6 +367,9 @@ func (a *API) GetDataProtectionPolicy(ctx context.Context, id string) (*driver.D
 }
 
 func (a *API) GetLogEvents(ctx context.Context, input *driver.LogQueryInput) ([]driver.LogEvent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLogEvents(ctx, input)
 	}
@@ -304,6 +380,9 @@ func (a *API) GetLogEvents(ctx context.Context, input *driver.LogQueryInput) ([]
 }
 
 func (a *API) GetLogGroup(ctx context.Context, name string) (*driver.LogGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLogGroup(ctx, name)
 	}
@@ -314,6 +393,9 @@ func (a *API) GetLogGroup(ctx context.Context, name string) (*driver.LogGroupInf
 }
 
 func (a *API) GetLogGroupFields(ctx context.Context, arg1 string, at time.Time) ([]driver.LogGroupField, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLogGroupFields(ctx, arg1, at)
 	}
@@ -326,6 +408,9 @@ func (a *API) GetLogGroupFields(ctx context.Context, arg1 string, at time.Time) 
 }
 
 func (a *API) GetLogRecord(ctx context.Context, ptr string, unmask bool) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLogRecord(ctx, ptr, unmask)
 	}
@@ -336,6 +421,9 @@ func (a *API) GetLogRecord(ctx context.Context, ptr string, unmask bool) (map[st
 }
 
 func (a *API) GetQueryResults(ctx context.Context, queryID string) (*driver.QueryResults, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetQueryResults(ctx, queryID)
 	}
@@ -346,6 +434,9 @@ func (a *API) GetQueryResults(ctx context.Context, queryID string) (*driver.Quer
 }
 
 func (a *API) ListAWSLogGroups(ctx context.Context, filter driver.ListLogGroupsFilter) ([]driver.AWSLogGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAWSLogGroups(ctx, filter)
 	}
@@ -356,6 +447,9 @@ func (a *API) ListAWSLogGroups(ctx context.Context, filter driver.ListLogGroupsF
 }
 
 func (a *API) ListLogGroupTags(ctx context.Context, name string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLogGroupTags(ctx, name)
 	}
@@ -366,6 +460,9 @@ func (a *API) ListLogGroupTags(ctx context.Context, name string) (map[string]str
 }
 
 func (a *API) ListLogGroups(ctx context.Context, filter scope.Scope) ([]driver.LogGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLogGroups(ctx, filter)
 	}
@@ -376,6 +473,9 @@ func (a *API) ListLogGroups(ctx context.Context, filter scope.Scope) ([]driver.L
 }
 
 func (a *API) ListLogStreams(ctx context.Context, arg1 string) ([]driver.LogStreamInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLogStreams(ctx, arg1)
 	}
@@ -386,6 +486,9 @@ func (a *API) ListLogStreams(ctx context.Context, arg1 string) ([]driver.LogStre
 }
 
 func (a *API) PutAccountPolicy(ctx context.Context, in *driver.PutAccountPolicyInput) (*driver.AccountPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAccountPolicy(ctx, in)
 	}
@@ -396,6 +499,9 @@ func (a *API) PutAccountPolicy(ctx context.Context, in *driver.PutAccountPolicyI
 }
 
 func (a *API) PutDataProtectionPolicy(ctx context.Context, id string, doc string) (*driver.DataProtectionPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutDataProtectionPolicy(ctx, id, doc)
 	}
@@ -408,6 +514,9 @@ func (a *API) PutDataProtectionPolicy(ctx context.Context, id string, doc string
 }
 
 func (a *API) PutLogEvents(ctx context.Context, groupName string, streamName string, events []driver.LogEvent) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutLogEvents(ctx, groupName, streamName, events)
 	}
@@ -420,6 +529,9 @@ func (a *API) PutLogEvents(ctx context.Context, groupName string, streamName str
 }
 
 func (a *API) PutLogEventsWithResult(ctx context.Context, groupName string, streamName string, events []driver.LogEvent) (*driver.PutLogEventsResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutLogEventsWithResult(ctx, groupName, streamName, events)
 	}
@@ -434,6 +546,9 @@ func (a *API) PutLogEventsWithResult(ctx context.Context, groupName string, stre
 }
 
 func (a *API) PutMetricFilter(ctx context.Context, cfg *driver.MetricFilterConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutMetricFilter(ctx, cfg)
 	}
@@ -444,6 +559,9 @@ func (a *API) PutMetricFilter(ctx context.Context, cfg *driver.MetricFilterConfi
 }
 
 func (a *API) PutRetentionPolicy(ctx context.Context, name string, retentionDays int) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutRetentionPolicy(ctx, name, retentionDays)
 	}
@@ -454,6 +572,9 @@ func (a *API) PutRetentionPolicy(ctx context.Context, name string, retentionDays
 }
 
 func (a *API) PutSubscriptionFilter(ctx context.Context, cfg *driver.SubscriptionFilterConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutSubscriptionFilter(ctx, cfg)
 	}
@@ -464,6 +585,9 @@ func (a *API) PutSubscriptionFilter(ctx context.Context, cfg *driver.Subscriptio
 }
 
 func (a *API) StartLiveTail(ctx context.Context, in *driver.StartLiveTailInput) (driver.LiveTailSession, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartLiveTail(ctx, in)
 	}
@@ -474,6 +598,9 @@ func (a *API) StartLiveTail(ctx context.Context, in *driver.StartLiveTailInput) 
 }
 
 func (a *API) StartQuery(ctx context.Context, in *driver.StartQueryInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartQuery(ctx, in)
 	}
@@ -484,6 +611,9 @@ func (a *API) StartQuery(ctx context.Context, in *driver.StartQueryInput) (strin
 }
 
 func (a *API) StopQuery(ctx context.Context, queryID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopQuery(ctx, queryID)
 	}
@@ -494,6 +624,9 @@ func (a *API) StopQuery(ctx context.Context, queryID string) error {
 }
 
 func (a *API) TagLogGroup(ctx context.Context, name string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagLogGroup(ctx, name, tags)
 	}
@@ -504,6 +637,9 @@ func (a *API) TagLogGroup(ctx context.Context, name string, tags map[string]stri
 }
 
 func (a *API) TestMetricFilter(ctx context.Context, pattern string, arg2 []string) ([]driver.MetricFilterMatch, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TestMetricFilter(ctx, pattern, arg2)
 	}
@@ -516,6 +652,9 @@ func (a *API) TestMetricFilter(ctx context.Context, pattern string, arg2 []strin
 }
 
 func (a *API) UntagLogGroup(ctx context.Context, name string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagLogGroup(ctx, name, keys)
 	}
@@ -526,6 +665,9 @@ func (a *API) UntagLogGroup(ctx context.Context, name string, keys []string) err
 }
 
 func (a *API) UpdateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateLogGroup(ctx, cfg)
 	}

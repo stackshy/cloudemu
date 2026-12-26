@@ -8,13 +8,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -28,6 +29,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AddTags(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddTags(ctx, arn, tags)
 	}
@@ -38,6 +42,9 @@ func (a *API) AddTags(ctx context.Context, arn string, tags map[string]string) e
 }
 
 func (a *API) CheckSecurityGroups(ctx context.Context, ids []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CheckSecurityGroups(ctx, ids)
 	}
@@ -48,6 +55,9 @@ func (a *API) CheckSecurityGroups(ctx context.Context, ids []string) error {
 }
 
 func (a *API) CopyServerlessCacheSnapshot(ctx context.Context, source string, target string, kmsKeyID string, tags map[string]string) (*cachedriver.ServerlessCacheSnapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CopyServerlessCacheSnapshot(ctx, source, target, kmsKeyID, tags)
 	}
@@ -62,6 +72,9 @@ func (a *API) CopyServerlessCacheSnapshot(ctx context.Context, source string, ta
 }
 
 func (a *API) CopySnapshot(ctx context.Context, cfg cachedriver.CopySnapshotConfig) (*cachedriver.Snapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CopySnapshot(ctx, cfg)
 	}
@@ -72,6 +85,9 @@ func (a *API) CopySnapshot(ctx context.Context, cfg cachedriver.CopySnapshotConf
 }
 
 func (a *API) CreateCache(ctx context.Context, cfg cachedriver.CacheConfig) (*cachedriver.CacheInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCache(ctx, cfg)
 	}
@@ -82,6 +98,9 @@ func (a *API) CreateCache(ctx context.Context, cfg cachedriver.CacheConfig) (*ca
 }
 
 func (a *API) CreateCacheParameterGroup(ctx context.Context, name string, family string, description string) (*ParameterGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCacheParameterGroup(ctx, name, family, description)
 	}
@@ -96,6 +115,9 @@ func (a *API) CreateCacheParameterGroup(ctx context.Context, name string, family
 }
 
 func (a *API) CreateCacheSubnetGroup(ctx context.Context, cfg cachedriver.SubnetGroupConfig) (*cachedriver.SubnetGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCacheSubnetGroup(ctx, cfg)
 	}
@@ -108,6 +130,9 @@ func (a *API) CreateCacheSubnetGroup(ctx context.Context, cfg cachedriver.Subnet
 }
 
 func (a *API) CreateReplicationGroup(ctx context.Context, cfg cachedriver.ReplicationGroupConfig) (*cachedriver.ReplicationGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateReplicationGroup(ctx, cfg)
 	}
@@ -120,6 +145,9 @@ func (a *API) CreateReplicationGroup(ctx context.Context, cfg cachedriver.Replic
 }
 
 func (a *API) CreateServerlessCache(ctx context.Context, cfg *cachedriver.ServerlessCacheConfig) (*cachedriver.ServerlessCache, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateServerlessCache(ctx, cfg)
 	}
@@ -132,6 +160,9 @@ func (a *API) CreateServerlessCache(ctx context.Context, cfg *cachedriver.Server
 }
 
 func (a *API) CreateServerlessCacheSnapshot(ctx context.Context, name string, cacheName string, kmsKeyID string, tags map[string]string) (*cachedriver.ServerlessCacheSnapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateServerlessCacheSnapshot(ctx, name, cacheName, kmsKeyID, tags)
 	}
@@ -146,6 +177,9 @@ func (a *API) CreateServerlessCacheSnapshot(ctx context.Context, name string, ca
 }
 
 func (a *API) CreateSnapshot(ctx context.Context, cfg cachedriver.SnapshotConfig) (*cachedriver.Snapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSnapshot(ctx, cfg)
 	}
@@ -156,6 +190,9 @@ func (a *API) CreateSnapshot(ctx context.Context, cfg cachedriver.SnapshotConfig
 }
 
 func (a *API) CreateUser(ctx context.Context, cfg *cachedriver.UserConfig) (*cachedriver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateUser(ctx, cfg)
 	}
@@ -166,6 +203,9 @@ func (a *API) CreateUser(ctx context.Context, cfg *cachedriver.UserConfig) (*cac
 }
 
 func (a *API) CreateUserGroup(ctx context.Context, cfg cachedriver.UserGroupConfig) (*cachedriver.UserGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateUserGroup(ctx, cfg)
 	}
@@ -176,6 +216,9 @@ func (a *API) CreateUserGroup(ctx context.Context, cfg cachedriver.UserGroupConf
 }
 
 func (a *API) Decr(ctx context.Context, cacheName string, key string) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Decr(ctx, cacheName, key)
 	}
@@ -186,6 +229,9 @@ func (a *API) Decr(ctx context.Context, cacheName string, key string) (int64, er
 }
 
 func (a *API) DecrBy(ctx context.Context, cacheName string, key string, delta int64) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DecrBy(ctx, cacheName, key, delta)
 	}
@@ -196,6 +242,9 @@ func (a *API) DecrBy(ctx context.Context, cacheName string, key string, delta in
 }
 
 func (a *API) Delete(ctx context.Context, cacheName string, key string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Delete(ctx, cacheName, key)
 	}
@@ -206,6 +255,9 @@ func (a *API) Delete(ctx context.Context, cacheName string, key string) error {
 }
 
 func (a *API) DeleteCache(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCache(ctx, name)
 	}
@@ -216,6 +268,9 @@ func (a *API) DeleteCache(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteCacheParameterGroup(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCacheParameterGroup(ctx, name)
 	}
@@ -226,6 +281,9 @@ func (a *API) DeleteCacheParameterGroup(ctx context.Context, name string) error 
 }
 
 func (a *API) DeleteCacheSubnetGroup(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCacheSubnetGroup(ctx, name)
 	}
@@ -236,6 +294,9 @@ func (a *API) DeleteCacheSubnetGroup(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteReplicationGroup(ctx context.Context, id string, opts cachedriver.DeleteReplicationGroupOptions) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteReplicationGroup(ctx, id, opts)
 	}
@@ -246,6 +307,9 @@ func (a *API) DeleteReplicationGroup(ctx context.Context, id string, opts cached
 }
 
 func (a *API) DeleteServerlessCache(ctx context.Context, name string, finalSnapshot string) (*cachedriver.ServerlessCache, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteServerlessCache(ctx, name, finalSnapshot)
 	}
@@ -258,6 +322,9 @@ func (a *API) DeleteServerlessCache(ctx context.Context, name string, finalSnaps
 }
 
 func (a *API) DeleteServerlessCacheSnapshot(ctx context.Context, name string) (*cachedriver.ServerlessCacheSnapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteServerlessCacheSnapshot(ctx, name)
 	}
@@ -270,6 +337,9 @@ func (a *API) DeleteServerlessCacheSnapshot(ctx context.Context, name string) (*
 }
 
 func (a *API) DeleteSnapshot(ctx context.Context, name string) (*cachedriver.Snapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSnapshot(ctx, name)
 	}
@@ -280,6 +350,9 @@ func (a *API) DeleteSnapshot(ctx context.Context, name string) (*cachedriver.Sna
 }
 
 func (a *API) DeleteUser(ctx context.Context, id string) (*cachedriver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteUser(ctx, id)
 	}
@@ -290,6 +363,9 @@ func (a *API) DeleteUser(ctx context.Context, id string) (*cachedriver.User, err
 }
 
 func (a *API) DeleteUserGroup(ctx context.Context, id string) (*cachedriver.UserGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteUserGroup(ctx, id)
 	}
@@ -300,6 +376,9 @@ func (a *API) DeleteUserGroup(ctx context.Context, id string) (*cachedriver.User
 }
 
 func (a *API) DescribeCacheParameterGroups(ctx context.Context, names []string) ([]ParameterGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeCacheParameterGroups(ctx, names)
 	}
@@ -312,6 +391,9 @@ func (a *API) DescribeCacheParameterGroups(ctx context.Context, names []string) 
 }
 
 func (a *API) DescribeCacheParameters(ctx context.Context, name string, source string) ([]Parameter, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeCacheParameters(ctx, name, source)
 	}
@@ -324,6 +406,9 @@ func (a *API) DescribeCacheParameters(ctx context.Context, name string, source s
 }
 
 func (a *API) DescribeCacheSubnetGroups(ctx context.Context, names []string) ([]cachedriver.SubnetGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeCacheSubnetGroups(ctx, names)
 	}
@@ -336,6 +421,9 @@ func (a *API) DescribeCacheSubnetGroups(ctx context.Context, names []string) ([]
 }
 
 func (a *API) DescribeEvents(ctx context.Context, filter *cachedriver.EventFilter) ([]cachedriver.Event, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeEvents(ctx, filter)
 	}
@@ -346,6 +434,9 @@ func (a *API) DescribeEvents(ctx context.Context, filter *cachedriver.EventFilte
 }
 
 func (a *API) DescribeReplicationGroups(ctx context.Context, ids []string) ([]cachedriver.ReplicationGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeReplicationGroups(ctx, ids)
 	}
@@ -358,6 +449,9 @@ func (a *API) DescribeReplicationGroups(ctx context.Context, ids []string) ([]ca
 }
 
 func (a *API) DescribeServerlessCacheSnapshots(ctx context.Context, name string, cacheName string, snapshotType string) ([]cachedriver.ServerlessCacheSnapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeServerlessCacheSnapshots(ctx, name, cacheName, snapshotType)
 	}
@@ -372,6 +466,9 @@ func (a *API) DescribeServerlessCacheSnapshots(ctx context.Context, name string,
 }
 
 func (a *API) DescribeServerlessCaches(ctx context.Context, name string) ([]cachedriver.ServerlessCache, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeServerlessCaches(ctx, name)
 	}
@@ -384,6 +481,9 @@ func (a *API) DescribeServerlessCaches(ctx context.Context, name string) ([]cach
 }
 
 func (a *API) DescribeSnapshots(ctx context.Context, filter cachedriver.SnapshotFilter) ([]cachedriver.Snapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSnapshots(ctx, filter)
 	}
@@ -396,6 +496,9 @@ func (a *API) DescribeSnapshots(ctx context.Context, filter cachedriver.Snapshot
 }
 
 func (a *API) DescribeUserGroups(ctx context.Context, id string) ([]cachedriver.UserGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeUserGroups(ctx, id)
 	}
@@ -406,6 +509,9 @@ func (a *API) DescribeUserGroups(ctx context.Context, id string) ([]cachedriver.
 }
 
 func (a *API) DescribeUsers(ctx context.Context, id string, engine string) ([]cachedriver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeUsers(ctx, id, engine)
 	}
@@ -416,6 +522,9 @@ func (a *API) DescribeUsers(ctx context.Context, id string, engine string) ([]ca
 }
 
 func (a *API) Expire(ctx context.Context, cacheName string, key string, ttl time.Duration) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Expire(ctx, cacheName, key, ttl)
 	}
@@ -426,6 +535,9 @@ func (a *API) Expire(ctx context.Context, cacheName string, key string, ttl time
 }
 
 func (a *API) ExportServerlessCacheSnapshot(ctx context.Context, name string, bucket string) (*cachedriver.ServerlessCacheSnapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ExportServerlessCacheSnapshot(ctx, name, bucket)
 	}
@@ -438,6 +550,9 @@ func (a *API) ExportServerlessCacheSnapshot(ctx context.Context, name string, bu
 }
 
 func (a *API) FlushAll(ctx context.Context, cacheName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.FlushAll(ctx, cacheName)
 	}
@@ -448,6 +563,9 @@ func (a *API) FlushAll(ctx context.Context, cacheName string) error {
 }
 
 func (a *API) Get(ctx context.Context, cacheName string, key string) (*cachedriver.Item, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Get(ctx, cacheName, key)
 	}
@@ -458,6 +576,9 @@ func (a *API) Get(ctx context.Context, cacheName string, key string) (*cachedriv
 }
 
 func (a *API) GetCache(ctx context.Context, name string) (*cachedriver.CacheInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCache(ctx, name)
 	}
@@ -468,6 +589,9 @@ func (a *API) GetCache(ctx context.Context, name string) (*cachedriver.CacheInfo
 }
 
 func (a *API) GetTTL(ctx context.Context, cacheName string, key string) (time.Duration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTTL(ctx, cacheName, key)
 	}
@@ -478,6 +602,9 @@ func (a *API) GetTTL(ctx context.Context, cacheName string, key string) (time.Du
 }
 
 func (a *API) Incr(ctx context.Context, cacheName string, key string) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Incr(ctx, cacheName, key)
 	}
@@ -488,6 +615,9 @@ func (a *API) Incr(ctx context.Context, cacheName string, key string) (int64, er
 }
 
 func (a *API) IncrBy(ctx context.Context, cacheName string, key string, delta int64) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.IncrBy(ctx, cacheName, key, delta)
 	}
@@ -498,6 +628,9 @@ func (a *API) IncrBy(ctx context.Context, cacheName string, key string, delta in
 }
 
 func (a *API) Keys(ctx context.Context, cacheName string, pattern string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Keys(ctx, cacheName, pattern)
 	}
@@ -508,6 +641,9 @@ func (a *API) Keys(ctx context.Context, cacheName string, pattern string) ([]str
 }
 
 func (a *API) ListCaches(ctx context.Context, filter scope.Scope) ([]cachedriver.CacheInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCaches(ctx, filter)
 	}
@@ -518,6 +654,9 @@ func (a *API) ListCaches(ctx context.Context, filter scope.Scope) ([]cachedriver
 }
 
 func (a *API) ListTags(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTags(ctx, arn)
 	}
@@ -528,6 +667,9 @@ func (a *API) ListTags(ctx context.Context, arn string) (map[string]string, erro
 }
 
 func (a *API) ModifyCache(ctx context.Context, cfg cachedriver.ModifyCacheConfig) (*cachedriver.CacheInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyCache(ctx, cfg)
 	}
@@ -538,6 +680,9 @@ func (a *API) ModifyCache(ctx context.Context, cfg cachedriver.ModifyCacheConfig
 }
 
 func (a *API) ModifyCacheParameterGroup(ctx context.Context, name string, updates []ParameterUpdate) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyCacheParameterGroup(ctx, name, updates)
 	}
@@ -548,6 +693,9 @@ func (a *API) ModifyCacheParameterGroup(ctx context.Context, name string, update
 }
 
 func (a *API) ModifyCacheSubnetGroup(ctx context.Context, cfg cachedriver.SubnetGroupConfig) (*cachedriver.SubnetGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyCacheSubnetGroup(ctx, cfg)
 	}
@@ -560,6 +708,9 @@ func (a *API) ModifyCacheSubnetGroup(ctx context.Context, cfg cachedriver.Subnet
 }
 
 func (a *API) ModifyReplicationGroup(ctx context.Context, id string, numCacheNodes int) (*cachedriver.ReplicationGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyReplicationGroup(ctx, id, numCacheNodes)
 	}
@@ -572,6 +723,9 @@ func (a *API) ModifyReplicationGroup(ctx context.Context, id string, numCacheNod
 }
 
 func (a *API) ModifyReplicationGroupDescription(ctx context.Context, id string, description string) (*cachedriver.ReplicationGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyReplicationGroupDescription(ctx, id, description)
 	}
@@ -584,6 +738,9 @@ func (a *API) ModifyReplicationGroupDescription(ctx context.Context, id string, 
 }
 
 func (a *API) ModifyReplicationGroupParameterGroup(ctx context.Context, id string, name string) (*cachedriver.ReplicationGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyReplicationGroupParameterGroup(ctx, id, name)
 	}
@@ -596,6 +753,9 @@ func (a *API) ModifyReplicationGroupParameterGroup(ctx context.Context, id strin
 }
 
 func (a *API) ModifyReplicationGroupSettings(ctx context.Context, id string, s cachedriver.ReplicationGroupSettings) (*cachedriver.ReplicationGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyReplicationGroupSettings(ctx, id, s)
 	}
@@ -608,6 +768,9 @@ func (a *API) ModifyReplicationGroupSettings(ctx context.Context, id string, s c
 }
 
 func (a *API) ModifyReplicationGroupShardConfiguration(ctx context.Context, id string, ch *cachedriver.ShardConfigChange) (*cachedriver.ReplicationGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyReplicationGroupShardConfiguration(ctx, id, ch)
 	}
@@ -620,6 +783,9 @@ func (a *API) ModifyReplicationGroupShardConfiguration(ctx context.Context, id s
 }
 
 func (a *API) ModifyReplicationGroupUserGroups(ctx context.Context, id string, add []string, remove []string) (*cachedriver.ReplicationGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyReplicationGroupUserGroups(ctx, id, add, remove)
 	}
@@ -632,6 +798,9 @@ func (a *API) ModifyReplicationGroupUserGroups(ctx context.Context, id string, a
 }
 
 func (a *API) ModifyServerlessCache(ctx context.Context, ch *cachedriver.ServerlessCacheChange) (*cachedriver.ServerlessCache, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyServerlessCache(ctx, ch)
 	}
@@ -644,6 +813,9 @@ func (a *API) ModifyServerlessCache(ctx context.Context, ch *cachedriver.Serverl
 }
 
 func (a *API) ModifyUser(ctx context.Context, ch *cachedriver.UserChange) (*cachedriver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyUser(ctx, ch)
 	}
@@ -654,6 +826,9 @@ func (a *API) ModifyUser(ctx context.Context, ch *cachedriver.UserChange) (*cach
 }
 
 func (a *API) ModifyUserGroup(ctx context.Context, ch cachedriver.UserGroupChange) (*cachedriver.UserGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyUserGroup(ctx, ch)
 	}
@@ -664,6 +839,9 @@ func (a *API) ModifyUserGroup(ctx context.Context, ch cachedriver.UserGroupChang
 }
 
 func (a *API) Persist(ctx context.Context, cacheName string, key string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Persist(ctx, cacheName, key)
 	}
@@ -674,6 +852,9 @@ func (a *API) Persist(ctx context.Context, cacheName string, key string) error {
 }
 
 func (a *API) RebootCache(ctx context.Context, name string, nodeIDs ...string) (*cachedriver.CacheInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RebootCache(ctx, name, nodeIDs...)
 	}
@@ -686,6 +867,9 @@ func (a *API) RebootCache(ctx context.Context, name string, nodeIDs ...string) (
 }
 
 func (a *API) RemoveTags(ctx context.Context, arn string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveTags(ctx, arn, keys)
 	}
@@ -696,6 +880,9 @@ func (a *API) RemoveTags(ctx context.Context, arn string, keys []string) error {
 }
 
 func (a *API) ResetCacheParameterGroup(ctx context.Context, name string, resetAll bool, names []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResetCacheParameterGroup(ctx, name, resetAll, names)
 	}
@@ -706,6 +893,9 @@ func (a *API) ResetCacheParameterGroup(ctx context.Context, name string, resetAl
 }
 
 func (a *API) Set(ctx context.Context, cacheName string, key string, value []byte, ttl time.Duration) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Set(ctx, cacheName, key, value, ttl)
 	}
@@ -718,6 +908,9 @@ func (a *API) Set(ctx context.Context, cacheName string, key string, value []byt
 }
 
 func (a *API) SetReplicaCount(ctx context.Context, id string, ch *cachedriver.ReplicaCountChange) (*cachedriver.ReplicationGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetReplicaCount(ctx, id, ch)
 	}
@@ -730,6 +923,9 @@ func (a *API) SetReplicaCount(ctx context.Context, id string, ch *cachedriver.Re
 }
 
 func (a *API) TestFailover(ctx context.Context, id string, nodeGroupID string) (*cachedriver.ReplicationGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TestFailover(ctx, id, nodeGroupID)
 	}
@@ -742,6 +938,9 @@ func (a *API) TestFailover(ctx context.Context, id string, nodeGroupID string) (
 }
 
 func (a *API) UpdateCache(ctx context.Context, cfg cachedriver.CacheConfig) (*cachedriver.CacheInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCache(ctx, cfg)
 	}
