@@ -122,12 +122,12 @@ func (m *Mock) CreateSubscription(
 // defaults, so that what was left out reads back as Pub/Sub sets it.
 func (m *Mock) newSettings(
 	ctx context.Context, name string, settings *driver.PubSubSubscriptionSettings,
-) (next *driver.PubSubSubscriptionSettings, topicKey string, filter filterExpr, err error) {
+) (next *driver.PubSubSubscriptionSettings, topicKey string, filter filterExpr, _ error) {
 	if settings.Topic == "" {
 		return nil, "", nil, invalidArg("topic must be specified")
 	}
 
-	if err = pubsublimits.CheckID("subscription", name); err != nil {
+	if err := pubsublimits.CheckID("subscription", name); err != nil {
 		return nil, "", nil, err
 	}
 
@@ -148,17 +148,18 @@ func (m *Mock) newSettings(
 
 	if next.AckDeadlineSeconds == 0 {
 		next.AckDeadlineSeconds = defaultAckDeadlineSeconds
-	} else if err = checkAckDeadline(next.AckDeadlineSeconds); err != nil {
+	} else if err := checkAckDeadline(next.AckDeadlineSeconds); err != nil {
 		return nil, "", nil, err
 	}
 
 	applyDefaults(next)
 
-	if err = m.checkSubscription(project, next); err != nil {
+	if err := m.checkSubscription(project, next); err != nil {
 		return nil, "", nil, err
 	}
 
-	if filter, err = parseFilter(next.Filter); err != nil {
+	filter, err := parseFilter(next.Filter)
+	if err != nil {
 		return nil, "", nil, invalidArg("invalid filter: %s", cerrors.Message(err))
 	}
 
@@ -275,7 +276,7 @@ func applySubscriptionFields(dst, src *driver.PubSubSubscriptionSettings, fields
 
 	for _, f := range fields {
 		switch f {
-		case "filter", "topic", "name":
+		case "filter", "topic", "name": //nolint:goconst // field names of the mask
 			return invalidArg("field %q is immutable and cannot be updated", f)
 		case driver.PubSubSubscriptionAckDeadline:
 			if err := checkAckDeadline(src.AckDeadlineSeconds); err != nil {

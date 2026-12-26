@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 // TestGuardRowFloorsOnlyRise keeps a change from passing CI with fewer tests

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
@@ -177,8 +178,9 @@ func snapshotMultiparts(bkt *bucketData, bs *bucketSnapshot, bodies *snapshot.Bo
 		}
 
 		if bodies.IncludeBodies {
-			ms.Parts = make(map[int]*snapshot.BodyRef, len(mp.parts))
-			for n, data := range mp.parts {
+			ms.Parts = make(map[int]*snapshot.BodyRef, mp.parts.Len())
+			for key, data := range mp.parts.All() {
+				n, _ := strconv.Atoi(key) // partKey wrote it
 				ms.Parts[n] = bodies.Ref(memstore.NewBody(data))
 			}
 		}
@@ -336,7 +338,7 @@ func restoreMultiparts(seg snapshot.Segment, bkt *bucketData, bs *bucketSnapshot
 	for id, ms := range bs.Multiparts {
 		mp := &multipartUpload{
 			id: id, object: ms.Object, contentType: ms.ContentType, metadata: ms.Metadata,
-			storageTier: ms.StorageTier, parts: make(map[int][]byte, len(ms.Parts)), timeCreated: ms.TimeCreated,
+			storageTier: ms.StorageTier, parts: memstore.New[[]byte](), timeCreated: ms.TimeCreated,
 		}
 
 		for n, ref := range ms.Parts {
@@ -346,7 +348,7 @@ func restoreMultiparts(seg snapshot.Segment, bkt *bucketData, bs *bucketSnapshot
 			}
 
 			if !omitted {
-				mp.parts[n] = body.Bytes()
+				mp.parts.Set(partKey(n), body.Bytes())
 			}
 		}
 

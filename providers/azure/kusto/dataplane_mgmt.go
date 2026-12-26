@@ -12,6 +12,15 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
 )
 
+// The columns of the management command answers.
+const (
+	columnTable     = "TableName"
+	columnDatabase  = "DatabaseName"
+	columnSchema    = "Schema"
+	columnFolder    = "Folder"
+	columnDocString = "DocString"
+)
+
 // RunControlCommand runs a control command on db. A command begins with a
 // dot; the rest is matched longest keyword first, so .show tables is not
 // taken for .show table.
@@ -80,9 +89,9 @@ func (m *Mock) createTableCmd(db driver.QueryDatabase, tail string, merge bool) 
 	rows := [][]any{{t.Name, kql.CSLSchema(t.Columns), db.Name}}
 
 	return resultTable([]driver.Column{
-		{Name: "TableName", Type: driver.TypeString},
-		{Name: "Schema", Type: driver.TypeString},
-		{Name: "DatabaseName", Type: driver.TypeString},
+		{Name: columnTable, Type: driver.TypeString},
+		{Name: columnSchema, Type: driver.TypeString},
+		{Name: columnDatabase, Type: driver.TypeString},
 	}, rows), nil
 }
 
@@ -200,7 +209,7 @@ func (m *Mock) dropTableCmd(db driver.QueryDatabase, tail string) ([]driver.Tabl
 	}
 
 	return resultTable(
-		[]driver.Column{{Name: "TableName", Type: driver.TypeString}},
+		[]driver.Column{{Name: columnTable, Type: driver.TypeString}},
 		[][]any{{name}},
 	), nil
 }
@@ -215,10 +224,10 @@ func (m *Mock) showTablesCmd(db driver.QueryDatabase) []driver.Table {
 	}
 
 	return resultTable([]driver.Column{
-		{Name: "TableName", Type: driver.TypeString},
-		{Name: "DatabaseName", Type: driver.TypeString},
-		{Name: "Folder", Type: driver.TypeString},
-		{Name: "DocString", Type: driver.TypeString},
+		{Name: columnTable, Type: driver.TypeString},
+		{Name: columnDatabase, Type: driver.TypeString},
+		{Name: columnFolder, Type: driver.TypeString},
+		{Name: columnDocString, Type: driver.TypeString},
 	}, rows)
 }
 
@@ -245,11 +254,11 @@ func (m *Mock) showTableSchemaCmd(db driver.QueryDatabase, tail string) ([]drive
 	}
 
 	return resultTable([]driver.Column{
-		{Name: "TableName", Type: driver.TypeString},
-		{Name: "Schema", Type: driver.TypeString},
-		{Name: "DatabaseName", Type: driver.TypeString},
-		{Name: "Folder", Type: driver.TypeString},
-		{Name: "DocString", Type: driver.TypeString},
+		{Name: columnTable, Type: driver.TypeString},
+		{Name: columnSchema, Type: driver.TypeString},
+		{Name: columnDatabase, Type: driver.TypeString},
+		{Name: columnFolder, Type: driver.TypeString},
+		{Name: columnDocString, Type: driver.TypeString},
 	}, [][]any{{t.Name, schema, db.Name, "", ""}}), nil
 }
 
@@ -273,8 +282,8 @@ func (m *Mock) databaseSchemaTabular(db driver.QueryDatabase) []driver.Table {
 	}
 
 	return resultTable([]driver.Column{
-		{Name: "DatabaseName", Type: driver.TypeString},
-		{Name: "TableName", Type: driver.TypeString},
+		{Name: columnDatabase, Type: driver.TypeString},
+		{Name: columnTable, Type: driver.TypeString},
 		{Name: "ColumnName", Type: driver.TypeString},
 		{Name: "ColumnType", Type: driver.TypeString},
 	}, rows)

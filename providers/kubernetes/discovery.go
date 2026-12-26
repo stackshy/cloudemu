@@ -55,6 +55,7 @@ func BuiltinDiscovery() Discovery {
 	return discoveryOf(registeredResources(), DefaultServerVersion())
 }
 
+//nolint:gocritic // hugeParam: the version is copied into the answer.
 func discoveryOf(defs []*resourceDef, ver version.Info) Discovery {
 	groups := discoveryGroupsFrom(defs)
 

@@ -656,7 +656,7 @@ func (m *Mock) StoredBytes(_ context.Context, bucket string) (map[string]int64, 
 
 	out := map[string]int64{}
 
-	for _, chain := range bkt.versions {
+	for _, chain := range bkt.versions.All() {
 		for _, v := range chain {
 			if !v.deleteMarker {
 				out[orDefault(v.storageTier, TierStandard)] += v.size
@@ -666,7 +666,7 @@ func (m *Mock) StoredBytes(_ context.Context, bucket string) (map[string]int64, 
 
 	for name, obj := range bkt.objects.All() {
 		// The history of a name holds its current object too.
-		if len(bkt.versions[name]) == 0 {
+		if chain, _ := bkt.versions.Get(name); len(chain) == 0 {
 			out[orDefault(obj.StorageTier, TierStandard)] += obj.Size
 		}
 	}

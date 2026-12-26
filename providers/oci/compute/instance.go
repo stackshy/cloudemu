@@ -869,3 +869,12 @@ func firstOr(values []string, fallback string) string {
 
 	return fallback
 }
+
+// ResolveInstance returns ref when it is an instance OCID this service holds.
+func (m *Mock) ResolveInstance(_ context.Context, ref string) (string, error) {
+	if !m.instances.Has(ref) {
+		return "", cerrors.Newf(cerrors.NotFound, "instance %s not found", ref)
+	}
+
+	return ref, nil
+}

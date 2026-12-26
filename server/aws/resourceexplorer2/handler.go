@@ -274,9 +274,9 @@ func resourceToWire(r *resourcediscovery.Resource) map[string]any {
 	awsSvc := portableToAWSService(r.Service)
 
 	return map[string]any{
-		"Arn":             r.ARN,
+		keyArn:            r.ARN,
 		"OwningAccountId": "",
-		"Region":          r.Region,
+		keyRegion:         r.Region,
 		// Real Resource Explorer reports ResourceType in AWS `service:type` form
 		// (e.g. "s3:bucket", "dynamodb:table"), not CloudEmu's internal category.
 		"ResourceType": awsSvc + ":" + strings.ToLower(r.Type),
