@@ -74,7 +74,6 @@ func gcpRows() []servetest.Case {
 		},
 		{
 			Name: "gcp/operation/firestore-admin", Create: firestoreOpCreate, Read: firestoreOpRead, Want: firestoreOpWant(),
-			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: "404"},
 		},
 		{
 			Name: "gcp/operation/name-not-reused-firestore", Create: firestoreNamesCreate, Read: firestoreNamesRead,

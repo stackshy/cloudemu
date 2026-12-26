@@ -33,7 +33,6 @@ server/aws/sagemaker/handler.go:Handler.ops	allow	-	dispatch table of API operat
 server/aws/ssm/handler.go:Handler.ops	allow	-	dispatch table of API operations
 server/azure/resourcegroups/handler.go:Handler.ops	debt	C1	WS2-15
 server/gcp/cloudasset/handler.go:Handler.operations	debt	C1	WS2-27
-server/gcp/firestore/admin.go:AdminHandler.ops	debt	C1	WS2-47
 server/gcp/firestore/handler.go:var.compositeOpNames	allow	-	names of Firestore query operators
 server/gcp/firestore/handler.go:var.fieldOpNames	allow	-	names of Firestore query operators
 server/gcp/firestore/handler.go:var.unaryOpNames	allow	-	names of Firestore query operators

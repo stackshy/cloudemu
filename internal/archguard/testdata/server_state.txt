@@ -150,17 +150,11 @@ server/gcp/cloudasset.Handler.operations	debt	C1	WS2-27
 server/gcp/clouddns.Handler.opSeq	debt	A3	WS2-10
 server/gcp/cloudfunctions.Handler.mu	lock	G1	WS2-64
 server/gcp/eventarc.Handler.createMu	lock	G1	WS2-59
-server/gcp/firestore.AdminHandler.databases	debt	A1	WS2-47
-server/gcp/firestore.AdminHandler.fields	debt	A1	WS2-47
-server/gcp/firestore.AdminHandler.indexes	debt	A1	WS2-47
-server/gcp/firestore.AdminHandler.opSeq	debt	C1	WS2-47
-server/gcp/firestore.AdminHandler.ops	debt	C1	WS2-47
 server/gcp/firestore.Handler.commitMu	lock	G1	WS2-63
 server/gcp/firestore.Handler.lastCommit	debt	G1	WS2-63
 server/gcp/firestore.Handler.timeMu	lock	G1	WS2-63
 server/gcp/firestore.transactionRegistry.mu	debt	G1	WS2-63
 server/gcp/firestore.transactionRegistry.state	debt	G1	WS2-63
-server/gcp/firestore/admin.go:NewAdmin:memstore.New	debt	A1	WS2-47	4
 server/gcp/lro.Registry.mu	debt	C1	WS2-09
 server/gcp/lro.Registry.ops	debt	C1	WS2-09
 server/gcp/oauth.Store.mu	debt	A7	WS2-40
