@@ -248,8 +248,8 @@ func writeVPCErr(w http.ResponseWriter, err error) {
 	// InvalidParameterValue. The provider marks it with the "InvalidVpcRange:"
 	// prefix inside the message.
 	if cerrors.IsInvalidArgument(err) && strings.Contains(err.Error(), "InvalidVpcRange:") {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidVpcRange",
-			"The block range must be between a /28 netmask and /16 netmask")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidVpcRange",
+			"The block range must be between a /28 netmask and /16 netmask"))
 		return
 	}
 

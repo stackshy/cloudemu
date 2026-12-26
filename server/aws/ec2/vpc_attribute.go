@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -43,8 +44,7 @@ func (h *Handler) describeVpcAttribute(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(vpcs) == 0 {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidVpcID.NotFound",
-			"The vpc ID '"+id+"' does not exist")
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidVpcID.NotFound", "The vpc ID '"+id+"' does not exist"))
 
 		return
 	}
@@ -57,8 +57,7 @@ func (h *Handler) describeVpcAttribute(w http.ResponseWriter, r *http.Request) {
 
 	attr := r.Form.Get("Attribute")
 	if attr == "" {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "MissingParameter",
-			"The request must contain the parameter Attribute")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MissingParameter", "The request must contain the parameter Attribute"))
 
 		return
 	}
@@ -72,8 +71,7 @@ func (h *Handler) describeVpcAttribute(w http.ResponseWriter, r *http.Request) {
 		// Not modeled; the resource default is off.
 		resp.EnableNetworkAddressUsageMetrics = &vpcAttributeBoolXML{Value: false}
 	default:
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidParameterValue",
-			"Invalid value for VPC attribute")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid value for VPC attribute"))
 
 		return
 	}
@@ -93,8 +91,7 @@ func (h *Handler) modifyVpcAttribute(w http.ResponseWriter, r *http.Request) {
 
 	attrs, ok := h.vpc.(netdriver.VPCAttributes)
 	if !ok {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidAction",
-			"this driver does not model VPC attributes")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "this driver does not model VPC attributes"))
 
 		return
 	}

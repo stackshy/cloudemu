@@ -47,6 +47,7 @@ package cloudformation
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -174,8 +175,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case actionSetStackPolicy, actionGetStackPolicy, actionCancelUpdateStack, actionRollbackStack:
 		h.serveStackControl(w, r)
 	default:
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction",
-			"unknown CloudFormation action: "+r.Form.Get("Action"))
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown CloudFormation action: "+r.Form.Get("Action")))
 	}
 }
 

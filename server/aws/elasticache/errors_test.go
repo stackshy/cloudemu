@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -177,25 +176,25 @@ func TestErrorsGolden(t *testing.T) {
 		writeErr(w, &errorsGoldenAWSFault{code: cerrors.ResourceExhausted, r0: "UserQuotaExceeded"})
 	})
 	pair("awsquery.WriteQueryError 400 CacheClusterAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 400, "CacheClusterAlreadyExists", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 400, "InvalidAction", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 400 InvalidCacheClusterState", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 400, "InvalidCacheClusterState", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 400 InvalidParameterValue", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 400, "InvalidParameterValue", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 400 MissingParameter", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 400, "MissingParameter", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MissingParameter", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 404 CacheClusterNotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 404, "CacheClusterNotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 500, "InternalFailure", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("writeUnsupported", func(w http.ResponseWriter, r *http.Request) { writeUnsupported(w, "what") })
 

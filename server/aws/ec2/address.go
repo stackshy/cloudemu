@@ -278,8 +278,8 @@ func (h *Handler) associateAddress(w http.ResponseWriter, r *http.Request) {
 	networkInterfaceID := r.Form.Get("NetworkInterfaceId")
 
 	if instanceID != "" && networkInterfaceID != "" {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidParameterCombination",
-			"You may specify an instance ID or a network interface ID, but not both")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameterCombination",
+			"You may specify an instance ID or a network interface ID, but not both"))
 
 		return
 	}
@@ -289,8 +289,7 @@ func (h *Handler) associateAddress(w http.ResponseWriter, r *http.Request) {
 	if instanceID != "" && h.compute != nil {
 		insts, err := h.compute.DescribeInstances(r.Context(), []string{instanceID}, nil)
 		if err != nil || len(insts) == 0 {
-			awsquery.WriteEC2Error(w, http.StatusBadRequest, codeInvalidInstanceID,
-				"instance "+instanceID+" not found")
+			writeErr(w, cerrors.NewReason(cerrors.NotFound, codeInvalidInstanceID, "instance "+instanceID+" not found"))
 
 			return
 		}
@@ -319,12 +318,12 @@ func (h *Handler) associateAddress(w http.ResponseWriter, r *http.Request) {
 // unknown allocation -> InvalidAllocationID.NotFound.
 func writeAssociateAddressErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) && strings.Contains(err.Error(), "network interface") {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidNetworkInterfaceID.NotFound", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidNetworkInterfaceID.NotFound", cerrors.Message(err)))
 		return
 	}
 
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "Resource.AlreadyAssociated", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "Resource.AlreadyAssociated", cerrors.Message(err)))
 		return
 	}
 
