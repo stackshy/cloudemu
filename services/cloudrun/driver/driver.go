@@ -136,6 +136,9 @@ type CloudRun interface {
 	RegisterHandler(name string, handler HandlerFunc)
 }
 
+// OperationService is the Service of a Cloud Run operation record.
+const OperationService = "run"
+
 // AnnotationFunctionID marks a service that backs a 2nd gen Cloud Function and
 // names that function. An invoke of such a service runs the function.
 const AnnotationFunctionID = "cloudfunctions.googleapis.com/function-id"

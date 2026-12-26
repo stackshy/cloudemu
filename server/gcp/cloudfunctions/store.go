@@ -6,16 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
-
-// documentStore keeps JSON documents by key; the Cloud Functions backend is one.
-type documentStore interface {
-	WriteFunctionDocument(ctx context.Context, w cfprov.DocumentWrite) error
-	DeleteFunctionDocument(ctx context.Context, del cfprov.DocumentDelete) error
-	Document(key string) (json.RawMessage, bool)
-	DocumentKeys(prefix string) []string
-}
 
 // gen2Document is a stored gen2 function with the deploy generation its wire
 // shape does not carry.
@@ -38,7 +30,7 @@ func decodeGen2(raw json.RawMessage) *gen2Function {
 
 // loadGen2 returns a private copy of the gen2 function named fullName, or nil.
 func (h *Handler) loadGen2(fullName string) *gen2Function {
-	raw, ok := h.docs.Document(cfprov.Gen2.DocumentKey(fullName))
+	raw, ok := h.docs.Document(sdrv.FunctionGen2.DocumentKey(fullName))
 	if !ok {
 		return nil
 	}
@@ -53,18 +45,18 @@ func (h *Handler) saveGen2(ctx context.Context, fullName string, fn *gen2Functio
 		return err
 	}
 
-	return h.docs.WriteFunctionDocument(ctx, cfprov.DocumentWrite{
-		Generation: cfprov.Gen2, Name: fullName, Verb: verb, Document: doc, Stages: deployStages(fn),
+	return h.docs.WriteFunctionDocument(ctx, sdrv.FunctionDocumentWrite{
+		Generation: sdrv.FunctionGen2, Name: fullName, Verb: verb, Document: doc, Stages: deployStages(fn),
 	})
 }
 
 // gen2Names returns the resource names of every gen2 function, in order.
-func (h *Handler) gen2Names() []string { return h.documentNames(cfprov.Gen2) }
+func (h *Handler) gen2Names() []string { return h.documentNames(sdrv.FunctionGen2) }
 
 // gen1Names returns the resource names of the gen1 functions with metadata.
-func (h *Handler) gen1Names() []string { return h.documentNames(cfprov.Gen1) }
+func (h *Handler) gen1Names() []string { return h.documentNames(sdrv.FunctionGen1) }
 
-func (h *Handler) documentNames(g cfprov.Generation) []string {
+func (h *Handler) documentNames(g sdrv.FunctionGeneration) []string {
 	prefix := g.DocumentKey("")
 
 	keys := h.docs.DocumentKeys(prefix)
@@ -77,7 +69,7 @@ func (h *Handler) documentNames(g cfprov.Generation) []string {
 
 // loadGen1 returns the gen1 metadata of the function named fullName, or nil.
 func (h *Handler) loadGen1(fullName string) *gen1Meta {
-	raw, ok := h.docs.Document(cfprov.Gen1.DocumentKey(fullName))
+	raw, ok := h.docs.Document(sdrv.FunctionGen1.DocumentKey(fullName))
 	if !ok {
 		return nil
 	}
@@ -139,13 +131,13 @@ func (h *Handler) saveGen1(ctx context.Context, fullName string, m *gen1Meta, ve
 		return err
 	}
 
-	return h.docs.WriteFunctionDocument(ctx, cfprov.DocumentWrite{
-		Generation: cfprov.Gen1, Name: fullName, Verb: verb, Document: doc,
+	return h.docs.WriteFunctionDocument(ctx, sdrv.FunctionDocumentWrite{
+		Generation: sdrv.FunctionGen1, Name: fullName, Verb: verb, Document: doc,
 	})
 }
 
 // removeDocument ends the delete of a function.
-func (h *Handler) removeDocument(ctx context.Context, del cfprov.DocumentDelete) error {
+func (h *Handler) removeDocument(ctx context.Context, del sdrv.FunctionDocumentDelete) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 

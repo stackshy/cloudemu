@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -95,6 +96,19 @@ func (a *API) DeleteFunctionConcurrency(ctx context.Context, functionName string
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "DeleteFunctionConcurrency", CanFail: true},
 		func() map[string]any { return map[string]any{"functionName": functionName} },
 		func(ctx context.Context) error { return a.Mock.DeleteFunctionConcurrency(ctx, functionName) })
+}
+
+func (a *API) DeleteFunctionDocument(ctx context.Context, del driver.FunctionDocumentDelete) error {
+	if a.chain == nil {
+		return a.Mock.DeleteFunctionDocument(ctx, del)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "DeleteFunctionDocument", CanFail: true, OpKind: "lro"},
+		func() map[string]any { return map[string]any{"del": del} },
+		func(ctx context.Context) error { return a.Mock.DeleteFunctionDocument(ctx, del) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteFunctionDocumentOperation(ctx, del)
+		})
 }
 
 func (a *API) DeleteLayerVersion(ctx context.Context, name string, version int) error {
@@ -329,4 +343,15 @@ func (a *API) UpdateFunction(ctx context.Context, name string, cfg driver.Functi
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "UpdateFunction", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "cfg": cfg} },
 		func(ctx context.Context) (*driver.FunctionInfo, error) { return a.Mock.UpdateFunction(ctx, name, cfg) })
+}
+
+func (a *API) WriteFunctionDocument(ctx context.Context, w driver.FunctionDocumentWrite) error {
+	if a.chain == nil {
+		return a.Mock.WriteFunctionDocument(ctx, w)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "WriteFunctionDocument", CanFail: true, OpKind: "lro"},
+		func() map[string]any { return map[string]any{"w": w} },
+		func(ctx context.Context) error { return a.Mock.WriteFunctionDocument(ctx, w) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.writeFunctionDocumentOperation(ctx, w) })
 }

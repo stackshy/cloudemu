@@ -27,16 +27,17 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -120,7 +121,7 @@ type Handler struct {
 	// metadata and gen2 (v2 API) functions, which are an entirely different
 	// shape (buildConfig/serviceConfig/eventTrigger, Cloud Run-backed). The
 	// backend keeps them so snapshots carry them.
-	docs documentStore
+	docs sdrv.FunctionDocuments
 }
 
 // SetIAMStore wires the shared resource IAM store.
@@ -144,7 +145,7 @@ func New(fn sdrv.Serverless, opts ...Option) *Handler {
 		iam:     resourceiam.New(),
 	}
 
-	docs, ok := fn.(documentStore)
+	docs, ok := fn.(sdrv.FunctionDocuments)
 	if !ok {
 		docs = cfprov.NewDocuments()
 	}
@@ -457,7 +458,8 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	writeGen1Op(w, r, h.toCloudFunction(info, p))
+	response, err := gcprest.TypedAny(h.toCloudFunction(info, p), gen1FunctionTypeURL)
+	writeOp(w, r, response, err)
 }
 
 // validateGen1Create applies the v1 create rules before any source is staged
@@ -639,7 +641,8 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	writeGen1Op(w, r, h.toCloudFunction(info, p))
+	response, err := gcprest.TypedAny(h.toCloudFunction(info, p), gen1FunctionTypeURL)
+	writeOp(w, r, response, err)
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, p functionPath) {
@@ -656,12 +659,12 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, p functionPath)
 	key := p.fullName()
 	h.iam.Delete(key)
 
-	if err := h.removeDocument(r.Context(), cfprov.DocumentDelete{Generation: cfprov.Gen1, Name: key}); err != nil {
+	if err := h.removeDocument(r.Context(), sdrv.FunctionDocumentDelete{Generation: sdrv.FunctionGen1, Name: key}); err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	writeDeleteOp(w, r)
+	writeOp(w, r, opmeta.Empty(), nil)
 }
 
 func (h *Handler) serveCall(w http.ResponseWriter, r *http.Request, p functionPath) {

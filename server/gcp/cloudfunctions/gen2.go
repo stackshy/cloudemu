@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"net/http"
 	"slices"
 	"sort"
@@ -14,6 +13,9 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 // gen2Function is the GCP Cloud Functions gen2 (v2 API) resource shape. gen2 is
@@ -361,7 +363,8 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	writeGen2Op(w, r, resp)
+	response, err := gcprest.TypedAny(resp, gen2FunctionTypeURL)
+	writeOp(w, r, response, err)
 }
 
 func (h *Handler) getV2(w http.ResponseWriter, p v2Path) {
@@ -426,7 +429,8 @@ func (h *Handler) patchV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	writeGen2Op(w, r, updated)
+	response, err := gcprest.TypedAny(updated, gen2FunctionTypeURL)
+	writeOp(w, r, response, err)
 }
 
 // redeployGen2 merges a patch onto a copy of the function and stores it as the
@@ -514,15 +518,15 @@ func (h *Handler) deleteV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 
 	h.iam.Delete(key)
 
-	err := h.docs.DeleteFunctionDocument(r.Context(), cfprov.DocumentDelete{
-		Generation: cfprov.Gen2, Name: key, Stages: deployStages(fn),
+	err := h.docs.DeleteFunctionDocument(r.Context(), sdrv.FunctionDocumentDelete{
+		Generation: sdrv.FunctionGen2, Name: key, Stages: deployStages(fn),
 	})
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	writeDeleteOp(w, r)
+	writeOp(w, r, opmeta.Empty(), nil)
 }
 
 func (h *Handler) generateUploadURLV2(w http.ResponseWriter, r *http.Request, p v2Path) {

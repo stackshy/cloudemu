@@ -10,9 +10,6 @@ import (
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
-// OperationService is the Service of a Cloud Run operation record.
-const OperationService = "run"
-
 const (
 	verbCreate = "create"
 	verbUpdate = "update"
@@ -121,7 +118,7 @@ func (m *Mock) operation(verb, project, location, path string, result any) (opdr
 
 	return opdriver.Start{
 		Name:    parent + "/operations/" + idgen.GCPOperationID(m.opts.Clock.Now()),
-		Service: OperationService,
+		Service: driver.OperationService,
 		Parent:  parent,
 		Type:    verb,
 		Target:  parent + path,

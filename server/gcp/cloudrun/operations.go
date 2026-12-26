@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	crprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudrun"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -49,7 +48,7 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (h *OperationsHandler) get(w http.ResponseWriter, r *http.Request, p *crPath) {
 	op, err := h.ops.GetOperation(r.Context(), p.parent()+"/operations/"+p.name)
-	if err == nil && op.Service != crprov.OperationService {
+	if err == nil && op.Service != driver.OperationService {
 		err = cerrors.Newf(cerrors.NotFound, "operation %s not found", op.Name)
 	}
 
@@ -68,7 +67,7 @@ func (h *OperationsHandler) get(w http.ResponseWriter, r *http.Request, p *crPat
 }
 
 func (h *OperationsHandler) list(w http.ResponseWriter, r *http.Request, p *crPath) {
-	ops, err := h.ops.ListOperations(r.Context(), p.parent(), opdriver.Filter{Service: crprov.OperationService})
+	ops, err := h.ops.ListOperations(r.Context(), p.parent(), opdriver.Filter{Service: driver.OperationService})
 	if err != nil {
 		writeErr(w, err)
 		return
