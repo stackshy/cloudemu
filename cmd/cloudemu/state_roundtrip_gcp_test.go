@@ -103,12 +103,12 @@ func gcpRows() []servetest.Case {
 		{
 			Name: "gcp/cloudrun/list-operations", Create: runOpsCreate, Read: runOpsRead, Want: runOpsWant(),
 		},
-		{Name: "gcp/operation/apigateway", Create: apiOpCreate, Read: apiOpRead, Want: apiOpWant(), Gap: gcpOperationLost()},
+		{Name: "gcp/operation/apigateway", Create: apiOpCreate, Read: apiOpRead, Want: apiOpWant()},
 		{
 			Name: "gcp/operation/cancel-delete", Create: cancelDeleteCreate, Read: cancelDeleteRead, Check: cancelDeleteCheck,
 			Want: cancelDeleteWant(),
 		},
-		{Name: "gcp/operation/datastream", Create: profileOpCreate, Read: profileOpRead, Want: profileOpWant(), Gap: gcpOperationLost()},
+		{Name: "gcp/operation/datastream", Create: profileOpCreate, Read: profileOpRead, Want: profileOpWant()},
 		{Name: "gcp/operation/memorystore", Create: redisOpCreate, Read: redisOpRead, Want: redisOpWant()},
 		{Name: "gcp/operation/spanner", Create: spannerOpCreate, Read: spannerOpRead, Want: spannerOpWant()},
 		{
@@ -1632,12 +1632,6 @@ func cancelDeleteCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) e
 	}
 
 	return nil
-}
-
-// The handler keeps the operations of this service in a registry of its own,
-// so no snapshot has them.
-func gcpOperationLost() *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"C1"}, Symptom: `operation .*404`}
 }
 
 // apiOpCreate creates an API Gateway API and keeps its operation.
