@@ -3,8 +3,11 @@ package snapshot
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,6 +30,33 @@ type Gate struct {
 	// the Gate and of its scopes, so a scope changes in one atomic step, and
 	// scopes of different requests do not wait on each other.
 	scopes sync.Map
+
+	// paused is the running pause, or nil. A scope stores its own state before
+	// it reads paused, and Pause stores paused before it reads the scopes, so
+	// one of the two always sees the other.
+	paused atomic.Pointer[pause]
+	// turn is held by the running pause, so pauses run one after the other.
+	turn chan struct{}
+}
+
+// pause is one Pause call.
+type pause struct {
+	over    chan struct{} // closed when writers may run again
+	retired chan struct{} // closed by Retire
+	changed chan struct{} // signaled when a scope stopped running
+}
+
+// signal tells Pause that a scope stopped running. It is a no-op without a
+// pause.
+func (p *pause) signal() {
+	if p == nil {
+		return
+	}
+
+	select {
+	case p.changed <- struct{}{}:
+	default:
+	}
 }
 
 // scopeState is what a live scope is doing. A scope that ended has none.
@@ -43,8 +73,26 @@ type Writer struct {
 	Age   time.Duration // the Gate clock's now minus the scope's start
 }
 
-// NewGate returns a Gate whose scope ages come from clock.
-func NewGate(clock Clock) *Gate { return &Gate{clock: clock} }
+// BusyError means a Pause gave up: these writers were still running when its
+// drain time ended.
+type BusyError struct{ Writers []Writer }
+
+func (e *BusyError) Error() string {
+	if len(e.Writers) == 0 {
+		return "writers busy: another snapshot or restore is running"
+	}
+
+	labels := make([]string, len(e.Writers))
+	for i, w := range e.Writers {
+		labels[i] = fmt.Sprintf("%s (%s)", w.Label, w.Age.Round(time.Millisecond))
+	}
+
+	return "writers busy: " + strings.Join(labels, ", ")
+}
+
+// NewGate returns a Gate that takes the ages of its scopes and the drain time
+// of a Pause from clock.
+func NewGate(clock Clock) *Gate { return &Gate{clock: clock, turn: make(chan struct{}, 1)} }
 
 type scopeKey struct{}
 
@@ -59,8 +107,22 @@ type scope struct {
 // returns the function that ends it. A ctx that already carries a live scope
 // of g gets no new one: the nested call is a no-op. A scope that has ended,
 // for example one inherited through context.WithoutCancel by work that
-// outlives its request, does not count: a new scope starts.
+// outlives its request, does not count: a new scope starts. A new scope waits
+// while a Pause holds the writers, even when ctx ends first: work that goes on
+// after its caller left must not write during the pause.
 func (g *Gate) EnterContext(ctx context.Context, label string) (scoped context.Context, exit func()) {
+	return g.enter(ctx, label, nil)
+}
+
+// EnterOwned is EnterContext for a goroutine whose owner cancels ctx and then
+// waits for it, as a lifecycle.Pool does. An install closes the pools of the
+// state it replaced during its pause, so when ctx ends first the wait ends too
+// and the work goes on without a scope: what it writes to is thrown away.
+func (g *Gate) EnterOwned(ctx context.Context, label string) (scoped context.Context, exit func()) {
+	return g.enter(ctx, label, ctx.Done())
+}
+
+func (g *Gate) enter(ctx context.Context, label string, abandoned <-chan struct{}) (scoped context.Context, exit func()) {
 	if g == nil {
 		return ctx, func() {}
 	}
@@ -70,9 +132,90 @@ func (g *Gate) EnterContext(ctx context.Context, label string) (scoped context.C
 	}
 
 	s := &scope{gate: g, label: label, start: g.clock.Now()}
-	g.scopes.Store(s, running)
 
-	return context.WithValue(ctx, scopeKey{}, s), func() { g.scopes.Delete(s) }
+	for {
+		g.scopes.Store(s, running)
+
+		p := g.paused.Load()
+		if p == nil {
+			return context.WithValue(ctx, scopeKey{}, s), func() { g.end(s) }
+		}
+
+		g.end(s)
+
+		select {
+		case <-p.over:
+		case <-abandoned:
+			return ctx, func() {}
+		}
+	}
+}
+
+func (g *Gate) end(s *scope) {
+	g.scopes.Delete(s)
+	g.paused.Load().signal()
+}
+
+// Pause stops new scopes from starting and parked ones from resuming, and
+// waits up to drain for the running ones to end or park. After it returns nil
+// no writer runs until resume is called. When the drain time or ctx ends first
+// the writers go on and the error is a *BusyError.
+func (g *Gate) Pause(ctx context.Context, drain time.Duration) (resume func(), err error) {
+	deadline := g.clock.After(drain)
+
+	select {
+	case g.turn <- struct{}{}:
+	default:
+		select {
+		case g.turn <- struct{}{}:
+		case <-deadline:
+			return nil, &BusyError{Writers: g.Writers()}
+		case <-ctx.Done():
+			return nil, &BusyError{Writers: g.Writers()}
+		}
+	}
+
+	p := &pause{over: make(chan struct{}), retired: make(chan struct{}), changed: make(chan struct{}, 1)}
+	g.paused.Store(p)
+
+	resume = sync.OnceFunc(func() {
+		g.paused.Store(nil)
+		close(p.over)
+		<-g.turn
+	})
+
+	for {
+		busy := g.Writers()
+		if len(busy) == 0 {
+			return resume, nil
+		}
+
+		select {
+		case <-p.changed:
+			continue
+		case <-deadline:
+		case <-ctx.Done():
+		}
+
+		resume()
+
+		return nil, &BusyError{Writers: busy}
+	}
+}
+
+// Retire ends every scope, all of them parked. Call it once during a Pause,
+// after new state replaced the one these scopes write to: their work goes on
+// without waiting for the pause, and no later Pause waits for it.
+func (g *Gate) Retire() {
+	g.scopes.Range(func(s, _ any) bool {
+		g.scopes.Delete(s)
+
+		return true
+	})
+
+	if p := g.paused.Load(); p != nil {
+		close(p.retired)
+	}
 }
 
 // Writers returns the scopes that are running and not parked, oldest first.
@@ -105,14 +248,36 @@ func (g *Gate) Writers() []Writer {
 // that takes it back. Park only where the state is consistent and never while
 // holding a lock. Without a live scope, or while the scope is already parked,
 // it returns a no-op, so nested parks are safe. A scope that is never resumed
-// stays parked until it ends.
+// stays parked until it ends. Resuming waits while a Pause holds the writers.
 func Park(ctx context.Context) (resume func()) {
 	s, ok := ctx.Value(scopeKey{}).(*scope)
 	if !ok || !s.gate.scopes.CompareAndSwap(s, running, parked) {
 		return func() {}
 	}
 
-	return sync.OnceFunc(func() { s.gate.scopes.CompareAndSwap(s, parked, running) })
+	s.gate.paused.Load().signal()
+
+	return sync.OnceFunc(s.resume)
+}
+
+// resume takes a parked scope back. A scope that ended or was retired stays so.
+func (s *scope) resume() {
+	g := s.gate
+
+	for g.scopes.CompareAndSwap(s, parked, running) {
+		p := g.paused.Load()
+		if p == nil {
+			return
+		}
+
+		g.scopes.CompareAndSwap(s, running, parked)
+		p.signal()
+
+		select {
+		case <-p.over:
+		case <-p.retired:
+		}
+	}
 }
 
 // live reports whether the scope has not ended.

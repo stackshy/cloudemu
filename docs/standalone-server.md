@@ -183,10 +183,10 @@ and `delete` are file operations and work without a server. Snapshots cover the
 same services as persistence (every stateful service in the running providers).
 Names must match `[A-Za-z0-9._-]` (1 to 64 chars).
 
-`load` is destructive. It wipes the running state (like reset) and then
-repopulates it from the snapshot, so anything created since the snapshot is lost.
-If a restore fails partway, the running state has already been cleared. Save the
-current state first if you might need it.
+`load` replaces the whole state, so anything created since the snapshot is gone.
+Save the current state first if you might need it. A snapshot that does not load
+prints every part that failed and leaves the running state as it was. See the
+[restore policy](persistence.md#restore-policy).
 
 #### Time travel over HTTP (`/_cloudemu/snapshot/{name}`)
 
@@ -196,7 +196,7 @@ The same named states are available on the admin control plane, so any client
 ```sh
 # save current state under a name
 curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot/baseline
-# rewind the running estate to a saved state (destructive, like `load`)
+# rewind the running estate to a saved state (replaces the live state, like `load`)
 curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot/baseline/rewind
 # fork a saved state to a new name (branch off a checkpoint)
 curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot/baseline/fork/experiment
@@ -539,7 +539,8 @@ succeeds.
 
 `reset` rebuilds every provider (and the shared Kubernetes data plane) with empty
 state and swaps it in atomically. Requests already in flight finish against the
-old state; new requests see the new one. Call it from your suite's setup or
+old state; new requests see the new one. If a request is still busy after 5
+seconds, `reset` answers 503 with `Retry-After: 1` and changes nothing. Call it from your suite's setup or
 teardown so each test starts clean without restarting the process. A `POST` to
 any provider's port resets the whole emulator.
 

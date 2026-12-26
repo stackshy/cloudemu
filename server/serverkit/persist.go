@@ -11,35 +11,31 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
-// restoreState loads the snapshot at path (if any) into the freshly-built
-// providers and the shared Kubernetes data plane. A missing or empty file is
-// not an error: the server just starts empty, exactly as it does without
-// --persist. Any other read error stops the start and leaves the file alone,
-// because starting empty would save over the user's state at the next save.
-// Providers present in the snapshot but not running now are skipped. k8s may
-// be nil (the data plane is disabled), in which case any persisted Kubernetes
-// state is left alone.
-func restoreState(
-	ctx context.Context, path string, targets map[string]persist.Services,
-	ensure func(providerKey string) (persist.Services, bool, error), k8s *kubernetes.APIServer,
-) error {
+// fillFromStateFile loads the state file into set, the first provider set. A
+// missing or empty file is not an error: the server just starts empty, exactly
+// as it does without --persist. Any other error stops the start and leaves the
+// file alone, because starting empty would save over the user's state at the
+// next save. Sections of providers that do not run are skipped.
+func (a *App) fillFromStateFile(ctx context.Context, set *providerSet) error {
+	path := a.cfg.StateFile
+
 	snap, err := persist.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) || emptyFile(path) {
 			return nil // first run, nothing to restore
 		}
 
-		return fmt.Errorf("%w: move or delete it to start empty", err)
+		return fmt.Errorf("restore persisted state: %w: move or delete it to start empty", err)
 	}
 
-	// ensure materializes an AWS region ("aws@<region>") captured in the snapshot
-	// but not live yet, so a stop→start brings back every region, not just the
-	// default one.
-	if err := persist.RestoreAllWithFactory(ctx, &snap, targets, ensure); err != nil {
-		return err
+	a.dropStopped(&snap)
+
+	if err := set.restoreInto(ctx, &snap); err != nil {
+		return fmt.Errorf("restore persisted state: state file %s: %w; the file was not changed: move or delete it to start empty",
+			path, err)
 	}
 
-	return restoreKubernetes(ctx, &snap, k8s)
+	return nil
 }
 
 // emptyFile reports whether path is a regular file of zero bytes.
@@ -60,7 +56,7 @@ func restoreKubernetes(ctx context.Context, snap *persist.Snapshot, k8s *kuberne
 	}
 
 	if err := k8s.Restore(ctx, snapshot.Segment{State: snap.Kubernetes}); err != nil {
-		return fmt.Errorf("restore kubernetes data plane: %w", err)
+		return fmt.Errorf("%s/%s: %w", kubernetesKey, dataPlaneKey, err)
 	}
 
 	return nil

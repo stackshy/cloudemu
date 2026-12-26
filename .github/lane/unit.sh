@@ -1,2 +1,3 @@
-go test -count=1 -v -run 'TestResetKeepsDatabasesOfFreshSet|TestResetCallsResetEngine' ./server/serverkit
-cd contrib/server && go test -count=1 -v -run TestFailedRestoreKeepsEngineData .
+go test -count=1 ./internal/snapshot ./internal/lifecycle ./server/serverkit ./server/admin ./persist ./features/timetravel ./internal/servetest
+go test -count=1 ./internal/archguard/...
+go test -count=1 ./providers/aws/lambda ./providers/aws/sfn ./server/aws/lambda ./server/aws/sfn
