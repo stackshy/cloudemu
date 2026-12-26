@@ -20,6 +20,8 @@ const (
 	pollPath   = "/subscriptions/s/providers/microsoft.compute/locations/eastus/operationstatuses/op-1"
 	resultPath = "/subscriptions/s/providers/microsoft.compute/locations/eastus/operationresults/op-1"
 	pollURL    = "/subscriptions/s/providers/Microsoft.Compute/locations/eastus/operationStatuses/op-1" // pollPath as ARM spells it
+	resultURL  = "/subscriptions/s/providers/Microsoft.Compute/locations/eastus/operationResults/op-1"  // resultPath as ARM spells it
+	groupPath  = "/subscriptions/s/operationresults/rg"
 )
 
 func armRecord() *opdriver.Operation {
@@ -67,8 +69,12 @@ func TestAcceptAsyncOperationHeaders(t *testing.T) {
 			http.Header{"Azure-AsyncOperation": {base + pollURL + q}, "Location": {base + resultPath + q}, "Retry-After": {"0"}},
 		},
 		{
-			"result only", &opdriver.Operation{Name: resultPath, Kind: opdriver.KindARM, ResultPath: resultPath}, q,
-			http.Header{"Location": {base + resultPath + q}, "Retry-After": {"0"}},
+			"result only", &opdriver.Operation{Name: resultPath, Service: "Microsoft.Compute", Kind: opdriver.KindARM, ResultPath: resultPath}, q,
+			http.Header{"Location": {base + resultURL + q}, "Retry-After": {"0"}},
+		},
+		{
+			"group result", &opdriver.Operation{Name: groupPath, Service: "Microsoft.Resources", Kind: opdriver.KindARM, ResultPath: groupPath}, q,
+			http.Header{"Location": {base + groupPath + q}, "Retry-After": {"0"}},
 		},
 		{
 			"operation location", &opdriver.Operation{Name: pollPath, Service: "Microsoft.Compute", Kind: opdriver.KindARMOpLocation}, q,

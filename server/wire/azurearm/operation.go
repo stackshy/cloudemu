@@ -67,26 +67,39 @@ func AcceptAsync(w http.ResponseWriter, r *http.Request) {
 		header = operationLocationHeader
 	}
 
-	if op.ResultPath != op.Name {
+	location := op.ResultPath
+
+	if location == op.Name {
+		location = armCase(&op)
+	} else {
 		// Assigned directly to keep ARM's spelling of the header.
 		w.Header()[header] = []string{pollURL(armCase(&op))}
 	}
 
-	if op.ResultPath != "" {
-		w.Header().Set("Location", pollURL(op.ResultPath))
+	if location != "" {
+		w.Header().Set("Location", pollURL(location))
 	}
 
 	w.Header().Set(retryAfterHeader, "0")
 }
 
 // armCase returns the poll path of op, whose name is in lower case, in the
-// spelling ARM sends.
+// spelling ARM sends. The resource provider answers in camel case, ARM itself
+// (/subscriptions/{sub}/operationresults/{id}) in lower case.
 func armCase(op *opdriver.Operation) string {
-	return strings.NewReplacer(
-		"/providers/"+strings.ToLower(op.Service)+"/", "/providers/"+op.Service+"/",
+	sub, rest, ok := strings.Cut(op.Name, "/providers/")
+	if !ok {
+		return op.Name
+	}
+
+	rest = strings.NewReplacer(
 		"/operationstatuses/", "/operationStatuses/",
+		"/operationresults/", "/operationResults/",
 		"/azureasyncoperation/", "/azureAsyncOperation/",
-	).Replace(op.Name)
+		"/whatifoperationresults/", "/whatIfOperationResults/",
+	).Replace(strings.TrimPrefix(rest, strings.ToLower(op.Service)))
+
+	return sub + "/providers/" + op.Service + rest
 }
 
 // operationStatus is the body of an operation status poll.

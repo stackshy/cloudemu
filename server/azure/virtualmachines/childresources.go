@@ -60,6 +60,7 @@ func writeDeleteResult(w http.ResponseWriter, err error, conflictCode string) {
 // completion.
 func writeAsyncPut(w http.ResponseWriter, r *http.Request, status int, body any) {
 	azurearm.AcceptAsync(w, r)
+	w.Header().Del("Retry-After") // sent only with a 202
 	azurearm.WriteJSON(w, status, body)
 }
 

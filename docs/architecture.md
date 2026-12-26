@@ -215,7 +215,7 @@ The architecture audit found the issues below. `internal/servetest` parses this 
 | B5 | open | - | WS1-P16 | Save and restore build everything in memory |
 | B6 | fixed | - | WS1-P08 | Snapshot names from Go field names |
 | B7 | fixed | - | W0-05 | Docker image cannot write a /data volume |
-| C1 | fixed | - | WS2-15 | Polling built four ways |
+| C1 | open | - | WS2-15 | Polling built four ways |
 | D1 | open | - | WS3-31 | Gates wired differently per cloud; the Kubernetes and OCM listeners have no gates |
 | D2 | open | - | WS3-33 | OCI, gRPC, ECR registry and Azure data planes ignore --enforce-auth |
 | D3 | open | - | WS3-39 | Parent rules differ per cloud |

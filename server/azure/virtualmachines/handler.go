@@ -27,6 +27,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/operations"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -102,10 +103,13 @@ func (*Handler) claims(r *http.Request) bool {
 	}
 
 	switch rp.ResourceType {
-	case resourceType, resourceTypeScaleSets, resourceTypeLocations, resourceTypeAvailabilitySets,
+	case resourceType, resourceTypeScaleSets, resourceTypeAvailabilitySets,
 		resourceTypeProximityPlacementGroups, resourceTypeDiskEncryptionSets, resourceTypeSKUs,
 		resourceTypeHostGroups, resourceTypeCapacityReservationGroups, resourceTypeGalleries:
 		return true
+	case resourceTypeLocations:
+		// The operation polls of a location belong to their own handler.
+		return !operations.IsPollPath(r.URL.Path)
 	}
 
 	return false
@@ -184,8 +188,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveLocation routes the Microsoft.Compute/locations/{l}/... endpoints:
-// the per-location vmSizes listing and the
-// marketplace VM image catalog.
+// the per-location vmSizes listing and the marketplace VM image catalog.
 //
 //nolint:gocritic // rp is a request-scoped value
 func serveLocation(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {

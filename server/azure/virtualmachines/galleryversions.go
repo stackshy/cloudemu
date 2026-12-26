@@ -130,7 +130,8 @@ func (h *Handler) serveGalleryImageVersion(
 		withStatus := strings.EqualFold(r.URL.Query().Get(expandParam), expandReplicationStatus)
 		azurearm.WriteJSON(w, http.StatusOK, toVersionResponse(v, withStatus))
 	case r.Method == http.MethodDelete:
-		writeAsyncDelete(w, r, store.DeleteGalleryImageVersion(ctx, rp.Subscription, rp.ResourceGroup, gallery, image, name), codeCannotDeleteResource)
+		writeAsyncDelete(w, r, store.DeleteGalleryImageVersion(ctx, rp.Subscription, rp.ResourceGroup, gallery, image, name),
+			codeCannotDeleteResource)
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 	}

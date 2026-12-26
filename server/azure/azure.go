@@ -227,7 +227,7 @@ type Drivers struct {
 	// deployments handler a private, unpersisted store.
 	ARMDeployments deploymentssrv.Store
 	// Operations are the records of the long-running operations the drivers
-	// started. Without them every poll reports success.
+	// started. Without them every poll reports success and no result.
 	Operations opdriver.Operations
 	// DevCenter serves Microsoft.DevCenter/devcenters.
 	DevCenter devcentersrv.Store
