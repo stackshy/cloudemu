@@ -16,6 +16,13 @@ const (
 	lettersBCD = "bcd"
 )
 
+// The regions that have AI zones.
+const (
+	regionEuropeWest4 = "europe-west4"
+	regionUSCentral1  = "us-central1"
+	regionUSSouth1    = "us-south1"
+)
+
 // regionSpec is one region in the catalog with the zone letters GCP publishes.
 type regionSpec struct {
 	name    string
@@ -47,7 +54,7 @@ func regionCatalog() []regionSpec {
 		{"europe-west12", lettersABC},
 		{"europe-west2", lettersABC},
 		{"europe-west3", lettersABC},
-		{"europe-west4", lettersABC},
+		{regionEuropeWest4, lettersABC},
 		{"europe-west6", lettersABC},
 		{"europe-west8", lettersABC},
 		{"europe-west9", lettersABC},
@@ -59,11 +66,11 @@ func regionCatalog() []regionSpec {
 		{"northamerica-south1", lettersABC},
 		{"southamerica-east1", lettersABC},
 		{"southamerica-west1", lettersABC},
-		{"us-central1", "abcf"},
+		{regionUSCentral1, "abcf"},
 		{"us-east1", lettersBCD},
 		{"us-east4", lettersABC},
 		{"us-east5", lettersABC},
-		{"us-south1", lettersABC},
+		{regionUSSouth1, lettersABC},
 		{"us-west1", lettersABC},
 		{"us-west2", lettersABC},
 		{"us-west3", lettersABC},
@@ -75,9 +82,9 @@ func regionCatalog() []regionSpec {
 // See https://cloud.google.com/compute/docs/regions-zones#ai-zones.
 func aiZoneSuffixes(region string) []string {
 	switch region {
-	case "europe-west4", "us-central1":
+	case regionEuropeWest4, regionUSCentral1:
 		return []string{"ai1a"}
-	case "us-south1":
+	case regionUSSouth1:
 		return []string{"ai1b"}
 	default:
 		return nil
