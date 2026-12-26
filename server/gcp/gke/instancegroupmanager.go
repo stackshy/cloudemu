@@ -8,6 +8,7 @@ import (
 
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // InstanceGroupManagerRegistrar is the compute-side capability the GKE handler
@@ -22,7 +23,7 @@ import (
 // sum was always 0.
 type InstanceGroupManagerRegistrar interface {
 	UpsertInstanceGroupManagerGCP(igm gcecompute.InstanceGroupManager)
-	DeleteInstanceGroupManagerGCP(project, zone, name string) error
+	DeleteInstanceGroupManagerGCP(ctx context.Context, project, zone, name string) error
 }
 
 // SetInstanceGroupManagers wires the compute-side MIG registrar. Called from the
@@ -63,14 +64,15 @@ func (h *Handler) syncNodePoolMIG(project string, np *gke.NodePool) {
 }
 
 // removeNodePoolMIG deletes a node pool's backing MIG from each of zones. A
-// no-op when no registrar is wired.
-func (h *Handler) removeNodePoolMIG(project string, zones []string, location, cluster, pool string) {
+// no-op when no registrar is wired. The compute operation of a MIG is not the
+// one the GKE request answers with, so it gets a slot of its own.
+func (h *Handler) removeNodePoolMIG(ctx context.Context, project string, zones []string, location, cluster, pool string) {
 	if h.migs == nil {
 		return
 	}
 
 	for _, zone := range zones {
-		_ = h.migs.DeleteInstanceGroupManagerGCP(project, zone, migName(location, cluster, pool))
+		_ = h.migs.DeleteInstanceGroupManagerGCP(opdriver.WithSlot(ctx), project, zone, migName(location, cluster, pool))
 	}
 }
 
@@ -105,7 +107,7 @@ func (h *Handler) removeClusterMIGs(ctx context.Context, project, location, clus
 	}
 
 	for i := range pools {
-		h.removeNodePoolMIG(project, pools[i].Zones(), pools[i].Location, pools[i].ClusterName, pools[i].Name)
+		h.removeNodePoolMIG(ctx, project, pools[i].Zones(), pools[i].Location, pools[i].ClusterName, pools[i].Name)
 	}
 }
 
@@ -155,7 +157,7 @@ func (h *Handler) resyncPoolMIGs(ctx context.Context, p *gkePath, before map[str
 			}
 		}
 
-		h.removeNodePoolMIG(p.project, gone, pools[i].Location, pools[i].ClusterName, pools[i].Name)
+		h.removeNodePoolMIG(ctx, p.project, gone, pools[i].Location, pools[i].ClusterName, pools[i].Name)
 		h.syncNodePoolMIG(p.project, &pools[i])
 	}
 }

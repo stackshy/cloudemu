@@ -18,7 +18,7 @@ func reviewServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
 	cloud := cloudemu.NewGCP()
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Networking: cloud.VPC}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Networking: cloud.VPC, Operations: cloud.Operations}))
 	t.Cleanup(ts.Close)
 
 	return ts

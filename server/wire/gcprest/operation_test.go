@@ -9,7 +9,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
@@ -75,35 +74,6 @@ func TestComputeOperationGolden(t *testing.T) {
 		gcprest.ComputeOperation(computeRecord("projects/p/regions/r", "projects/p/regions/r/subnetworks/s"), "http://h"))
 	checkGolden(t, "operation_compute_global",
 		gcprest.ComputeOperation(computeRecord("projects/p/global", "projects/p/global/networks/n"), "http://h"))
-}
-
-// TestComputeOperationMatchesNewDoneOperation: a record renders as the
-// operation the compute handlers build today, but for the id, which is stable
-// for a name.
-func TestComputeOperationMatchesNewDoneOperation(t *testing.T) {
-	for _, tc := range []struct{ scope, scopeName, parent string }{
-		{gcprest.ScopeZones, "z", "projects/p/zones/z"},
-		{gcprest.ScopeRegions, "r", "projects/p/regions/r"},
-		{gcprest.ScopeGlobal, "", "projects/p/global"},
-	} {
-		want := gcprest.NewDoneOperation("http://h", "p", tc.scope, tc.scopeName, "things", "x", "delete")
-
-		at, err := time.Parse(time.RFC3339Nano, want.InsertTime)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		name := tc.parent + "/operations/" + want.Name
-		want.ID = idgen.GCPNumericID(name)
-
-		got := gcprest.ComputeOperation(&opdriver.Operation{
-			Name: name, Parent: tc.parent, Type: "delete", Target: tc.parent + "/things/x",
-			Progress: 100, Created: at, Started: at, Ended: at,
-		}, "http://h")
-		if got != want {
-			t.Errorf("%s:\n got %+v\nwant %+v", tc.parent, got, want)
-		}
-	}
 }
 
 func TestComputeOperationWithoutTarget(t *testing.T) {

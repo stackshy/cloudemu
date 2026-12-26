@@ -7,13 +7,14 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // gcpSnapshotNameTag is the tag we round-trip the snapshot name through.
-const gcpSnapshotNameTag = "cloudemu:gcpSnapshotName"
+const gcpSnapshotNameTag = gcecompute.SnapshotNameTag
 
 // gcpSnapshotSourceDiskTag round-trips the caller's sourceDisk URL so a read
 // echoes it verbatim (real GCP returns the source disk the caller passed,
@@ -88,10 +89,7 @@ func (h *Handler) insertSnapshot(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, gcprest.ScopeGlobal, "",
-		"snapshots", req.Name, "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -151,10 +149,7 @@ func (h *Handler) deleteSnapshot(w http.ResponseWriter, r *http.Request, rp gcpr
 
 	h.dropPolicy(rp)
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, gcprest.ScopeGlobal, "",
-		"snapshots", rp.ResourceName, "delete")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // setSnapshotLabels handles POST .../global/snapshots/{snapshot}/setLabels,
@@ -180,9 +175,9 @@ func (h *Handler) setSnapshotLabels(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	h.applyResourceSetLabels(w, r, rp, body, snap.Tags, resourceSnapshots,
+	h.applyResourceSetLabels(w, r, body, snap.Tags,
 		func(set map[string]string, remove []string) error {
-			return labeler.SetSnapshotLabelsGCP(snap.ID, set, remove)
+			return labeler.SetSnapshotLabelsGCP(r.Context(), snap.ID, set, remove)
 		})
 }
 
