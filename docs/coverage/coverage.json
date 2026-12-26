@@ -11431,10 +11431,30 @@
             "name": "AccessKeyDisabled"
           },
           {
+            "name": "CheckPageToken",
+            "doc": "CheckPageToken refuses a page token that another list call returned."
+          },
+          {
+            "name": "CheckParent",
+            "doc": "CheckParent refuses an invalid project or organization parent."
+          },
+          {
+            "name": "CheckRolePermissions",
+            "doc": "CheckRolePermissions refuses a permission a custom role of parent cannot include."
+          },
+          {
             "name": "DeletedRole"
           },
           {
             "name": "DeletedRoles"
+          },
+          {
+            "name": "ListPageSize",
+            "doc": "ListPageSize returns the page size of a list call that asks for requested items."
+          },
+          {
+            "name": "RoleViewFull",
+            "doc": "RoleViewFull reports whether a RoleView asks for the permissions of each role."
           },
           {
             "name": "SetAccessKeyDisabled"

@@ -32,19 +32,18 @@ type GCPExtras interface {
 	DeletedRoles(ctx context.Context) []RoleInfo
 	UndeleteRole(ctx context.Context, name string) (*RoleInfo, error)
 
-	// CheckParent refuses a parent that is not "projects/{project ID or number}"
-	// or "organizations/{organization ID}".
+	// CheckParent refuses an invalid project or organization parent.
+	// A valid one is "projects/{ID or number}" or "organizations/{number}".
 	CheckParent(parent string) error
-	// CheckRolePermissions refuses a permission that a custom role of parent
-	// cannot include.
+	// CheckRolePermissions refuses a permission a custom role of parent cannot include.
 	CheckRolePermissions(parent string, permissions []string) error
-	// RoleViewFull reports whether view, a RoleView, asks for the permissions of
-	// each role. An empty view is BASIC.
+	// RoleViewFull reports whether a RoleView asks for the permissions of each role.
+	// An empty view is BASIC.
 	RoleViewFull(view string) (bool, error)
-	// ListPageSize returns how many items a page of list holds when the request
-	// asks for requested items: 0 means the default, and larger sizes are capped.
+	// ListPageSize returns the page size of a list call that asks for requested items.
+	// 0 means the default of list, and a size above its limit is lowered to it.
 	ListPageSize(list GCPList, requested int) (int, error)
-	// CheckPageToken refuses token when issuedFor, the list and arguments it was
-	// returned for, is not the current request.
+	// CheckPageToken refuses a page token that another list call returned.
+	// issuedFor and current identify a list and its arguments.
 	CheckPageToken(token, issuedFor, current string) error
 }
