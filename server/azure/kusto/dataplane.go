@@ -109,7 +109,7 @@ func (h *DataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case pathMgmt:
 		h.serveMgmt(w, r, req)
 	case pathQueryV1, pathQueryV2:
-		serveQueryNotImplemented(w)
+		h.serveQuery(w, r, req)
 	default:
 		writeDataError(w, http.StatusNotFound, "PathNotFound", "unknown Kusto data-plane path")
 	}
@@ -125,14 +125,6 @@ func decodeDataRequest(w http.ResponseWriter, r *http.Request) (dataRequest, boo
 	}
 
 	return req, true
-}
-
-// serveQueryNotImplemented answers the query endpoints while the KQL engine is
-// not yet wired. The paths are registered so the query evaluator slots in later;
-// until then a clean 501 is returned rather than a broken partial frame.
-func serveQueryNotImplemented(w http.ResponseWriter) {
-	writeDataError(w, http.StatusNotImplemented, "NotImplemented",
-		"KQL query execution is not yet implemented; only control commands (/v1/rest/mgmt) are served")
 }
 
 // clusterFromHost resolves the cluster namespace from the request Host. A Kusto

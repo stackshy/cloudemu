@@ -2,12 +2,23 @@ package kusto
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/providers/azure/kusto/kql"
 	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
+)
+
+// The columns of the management command answers.
+const (
+	columnTable     = "TableName"
+	columnDatabase  = "DatabaseName"
+	columnSchema    = "Schema"
+	columnFolder    = "Folder"
+	columnDocString = "DocString"
 )
 
 // RunControlCommand runs a control command on db. A command begins with a
@@ -29,6 +40,8 @@ func (m *Mock) RunControlCommand(_ context.Context, db driver.QueryDatabase, com
 		return m.createTableCmd(db, body[len("create-merge table"):], true)
 	case hasCmd(lower, "create table"):
 		return m.createTableCmd(db, body[len("create table"):], false)
+	case hasCmd(lower, "ingest inline into table"):
+		return m.ingestInlineCmd(db, body[len("ingest inline into table"):])
 	case hasCmd(lower, "drop table"):
 		return m.dropTableCmd(db, body[len("drop table"):])
 	case hasCmd(lower, "show tables"):
@@ -76,10 +89,102 @@ func (m *Mock) createTableCmd(db driver.QueryDatabase, tail string, merge bool) 
 	rows := [][]any{{t.Name, kql.CSLSchema(t.Columns), db.Name}}
 
 	return resultTable([]driver.Column{
-		{Name: "TableName", Type: driver.TypeString},
-		{Name: "Schema", Type: driver.TypeString},
-		{Name: "DatabaseName", Type: driver.TypeString},
+		{Name: columnTable, Type: driver.TypeString},
+		{Name: columnSchema, Type: driver.TypeString},
+		{Name: columnDatabase, Type: driver.TypeString},
 	}, rows), nil
+}
+
+// ingestInlineCmd appends rows to a table from the
+// "T [with (format='csv')] <| data" tail of an .ingest inline command, and
+// answers with the extent it made. Only CSV is read, and format is the only
+// property taken: ignoring another one could store the wrong rows.
+func (m *Mock) ingestInlineCmd(db driver.QueryDatabase, tail string) ([]driver.Table, error) {
+	head, data, ok := strings.Cut(tail, "<|")
+	if !ok {
+		return nil, cerrors.New(cerrors.InvalidArgument, "ingest inline: expected <| before the data")
+	}
+
+	name, properties := splitIngestHead(head)
+	if name == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "ingest inline: missing table name")
+	}
+
+	if err := checkIngestProperties(properties); err != nil {
+		return nil, err
+	}
+
+	records, err := csv.NewReader(strings.NewReader(data)).ReadAll()
+	if err != nil {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "ingest inline: %v", err)
+	}
+
+	if err := m.appendRows(db, name, records); err != nil {
+		return nil, err
+	}
+
+	return resultTable([]driver.Column{
+		{Name: "ExtentId", Type: driver.TypeGUID},
+		{Name: "ItemLoaded", Type: driver.TypeString},
+		{Name: "Duration", Type: driver.TypeTimespan},
+		{Name: "HasErrors", Type: driver.TypeBool},
+		{Name: "OperationId", Type: driver.TypeGUID},
+	}, [][]any{{idgen.UUID(), "inproc:" + idgen.UUID(), "00:00:00", false, idgen.UUID()}}), nil
+}
+
+// splitIngestHead splits "T with (properties)" into the table name and the
+// properties.
+func splitIngestHead(head string) (name, properties string) {
+	head = strings.TrimSpace(head)
+
+	if i := strings.IndexByte(head, '('); i >= 0 {
+		before := strings.TrimSpace(head[:i])
+		if j := len(before) - len("with"); j > 0 && strings.EqualFold(before[j:], "with") {
+			return unquoteName(before[:j]), strings.TrimSuffix(head[i+1:], ")")
+		}
+	}
+
+	return unquoteName(head), ""
+}
+
+func checkIngestProperties(properties string) error {
+	if strings.TrimSpace(properties) == "" {
+		return nil
+	}
+
+	for p := range strings.SplitSeq(properties, ",") {
+		key, value, _ := strings.Cut(p, "=")
+		if !strings.EqualFold(strings.TrimSpace(key), "format") || !strings.EqualFold(unquoteName(value), "csv") {
+			return cerrors.Newf(cerrors.InvalidArgument, "ingest inline: unsupported property %s", strings.TrimSpace(p))
+		}
+	}
+
+	return nil
+}
+
+// appendRows adds records to a table. Kusto reads a value that does not fit
+// its column, and a column a record leaves out, as null.
+func (m *Mock) appendRows(db driver.QueryDatabase, name string, records [][]string) error {
+	found := m.tables.Update(tableKey(db, name), func(t tableData) tableData {
+		for _, record := range records {
+			row := make([]string, len(t.Columns))
+
+			for i, c := range t.Columns {
+				if i < len(record) && kql.Value(c.Type, record[i]) != nil {
+					row[i] = record[i]
+				}
+			}
+
+			t.Rows = append(t.Rows, row)
+		}
+
+		return t
+	})
+	if !found {
+		return tableNotFound(name)
+	}
+
+	return nil
 }
 
 // dropTableCmd removes a table named in the tail of ".drop table T [ifexists]"
@@ -104,7 +209,7 @@ func (m *Mock) dropTableCmd(db driver.QueryDatabase, tail string) ([]driver.Tabl
 	}
 
 	return resultTable(
-		[]driver.Column{{Name: "TableName", Type: driver.TypeString}},
+		[]driver.Column{{Name: columnTable, Type: driver.TypeString}},
 		[][]any{{name}},
 	), nil
 }
@@ -119,10 +224,10 @@ func (m *Mock) showTablesCmd(db driver.QueryDatabase) []driver.Table {
 	}
 
 	return resultTable([]driver.Column{
-		{Name: "TableName", Type: driver.TypeString},
-		{Name: "DatabaseName", Type: driver.TypeString},
-		{Name: "Folder", Type: driver.TypeString},
-		{Name: "DocString", Type: driver.TypeString},
+		{Name: columnTable, Type: driver.TypeString},
+		{Name: columnDatabase, Type: driver.TypeString},
+		{Name: columnFolder, Type: driver.TypeString},
+		{Name: columnDocString, Type: driver.TypeString},
 	}, rows)
 }
 
@@ -149,11 +254,11 @@ func (m *Mock) showTableSchemaCmd(db driver.QueryDatabase, tail string) ([]drive
 	}
 
 	return resultTable([]driver.Column{
-		{Name: "TableName", Type: driver.TypeString},
-		{Name: "Schema", Type: driver.TypeString},
-		{Name: "DatabaseName", Type: driver.TypeString},
-		{Name: "Folder", Type: driver.TypeString},
-		{Name: "DocString", Type: driver.TypeString},
+		{Name: columnTable, Type: driver.TypeString},
+		{Name: columnSchema, Type: driver.TypeString},
+		{Name: columnDatabase, Type: driver.TypeString},
+		{Name: columnFolder, Type: driver.TypeString},
+		{Name: columnDocString, Type: driver.TypeString},
 	}, [][]any{{t.Name, schema, db.Name, "", ""}}), nil
 }
 
@@ -177,8 +282,8 @@ func (m *Mock) databaseSchemaTabular(db driver.QueryDatabase) []driver.Table {
 	}
 
 	return resultTable([]driver.Column{
-		{Name: "DatabaseName", Type: driver.TypeString},
-		{Name: "TableName", Type: driver.TypeString},
+		{Name: columnDatabase, Type: driver.TypeString},
+		{Name: columnTable, Type: driver.TypeString},
 		{Name: "ColumnName", Type: driver.TypeString},
 		{Name: "ColumnType", Type: driver.TypeString},
 	}, rows)

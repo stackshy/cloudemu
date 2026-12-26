@@ -8,6 +8,9 @@ type Tables interface {
 	// .show tables, on a database and returns its result tables. A command it
 	// does not know is InvalidArgument.
 	RunControlCommand(ctx context.Context, db QueryDatabase, command string) ([]Table, error)
+	// RunQuery runs a query on a database. A query the emulator cannot run is
+	// Unimplemented.
+	RunQuery(ctx context.Context, db QueryDatabase, query string) (*Table, error)
 }
 
 // QueryDatabase names a database the way a query client does. Cluster is the

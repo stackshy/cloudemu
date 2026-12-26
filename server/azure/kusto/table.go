@@ -97,3 +97,53 @@ type oneAPIError struct {
 func writeDataError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, oneAPIErrorResponse{Error: oneAPIError{Code: code, Message: message}})
 }
+
+// primaryResult is the kind and the name of the table that holds the rows of
+// a query.
+const primaryResult = "PrimaryResult"
+
+// v2Header is the first frame of a v2 response.
+type v2Header struct {
+	FrameType     string `json:"FrameType"`
+	IsProgressive bool   `json:"IsProgressive"`
+	Version       string `json:"Version"`
+}
+
+type v2Table struct {
+	FrameType string     `json:"FrameType"`
+	TableID   int        `json:"TableId"`
+	TableKind string     `json:"TableKind"`
+	TableName string     `json:"TableName"`
+	Columns   []v2Column `json:"Columns"`
+	Rows      [][]any    `json:"Rows"`
+}
+
+type v2Column struct {
+	ColumnName string `json:"ColumnName"`
+	ColumnType string `json:"ColumnType"`
+}
+
+// v2Completion is the last frame of a v2 response.
+type v2Completion struct {
+	FrameType string `json:"FrameType"`
+	HasErrors bool   `json:"HasErrors"`
+	Cancelled bool   `json:"Cancelled"` //nolint:misspell // the name on the wire
+}
+
+// writeV2 writes a query result as the frames of a non-progressive v2
+// response.
+func writeV2(w http.ResponseWriter, t *driver.Table) {
+	columns := make([]v2Column, len(t.Columns))
+	for i, c := range t.Columns {
+		columns[i] = v2Column{ColumnName: c.Name, ColumnType: string(c.Type)}
+	}
+
+	writeJSON(w, http.StatusOK, []any{
+		v2Header{FrameType: "DataSetHeader", Version: "v2.0"},
+		v2Table{
+			FrameType: "DataTable", TableKind: primaryResult, TableName: primaryResult,
+			Columns: columns, Rows: normalizeRows(t.Rows),
+		},
+		v2Completion{FrameType: "DataSetCompletion"},
+	})
+}

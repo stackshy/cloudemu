@@ -11,10 +11,13 @@ import (
 // tableChunk is how many tables a list reads under one lock.
 const tableChunk = 100
 
-// tableData is a table a client created.
+// tableData is a table a client created. A row holds the ingested text of
+// each column, "" for null, so a value reads back exactly after a snapshot.
+// Rows are only appended.
 type tableData struct {
 	Name    string          `json:"name"`
 	Columns []driver.Column `json:"columns"`
+	Rows    [][]string      `json:"rows,omitempty"`
 }
 
 // databasePrefix starts the store key of every table of db. Kusto names are
