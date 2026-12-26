@@ -198,6 +198,64 @@ func timeSnapshot(ctx context.Context, inst *servetest.Instance) (time.Duration,
 	return time.Since(start), err
 }
 
+const (
+	// latencyDelay is the serve latency and the chaos delay of
+	// TestLatencyDoesNotBlockSnapshot. It is far above snapshotBudget.
+	latencyDelay  = 5 * time.Second
+	latencyBudget = 2 * time.Minute
+)
+
+// TestLatencyDoesNotBlockSnapshot: a request that sleeps, for serve --latency
+// or for a chaos scenario, does not hold up GET /_cloudemu/snapshot.
+func TestLatencyDoesNotBlockSnapshot(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		flags []string
+		chaos *servetest.Scenario
+	}{
+		{name: "serve latency", flags: []string{"--latency", latencyDelay.String()}},
+		{name: "chaos delay", chaos: &servetest.Scenario{
+			Scenario: "latency", Cloud: "aws", Service: "messagequeue", Latency: latencyDelay.String(), Duration: latencyBudget.String(),
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), latencyBudget)
+			defer cancel()
+
+			inst := servetest.Start(t, servetest.WithLeg(servetest.LegOther), servetest.WithProviders(servetest.AWS),
+				servetest.WithFlags(tc.flags...))
+
+			if tc.chaos != nil {
+				if _, err := inst.Admin().Chaos(ctx, tc.chaos); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			start, done := time.Now(), make(chan error, 1)
+
+			go func() {
+				_, err := awsSQS(inst).CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String("slow")})
+				done <- err
+			}()
+
+			time.Sleep(longRequestsSettle)
+
+			took, err := timeSnapshot(ctx, inst)
+			if err != nil || took > snapshotBudget {
+				t.Errorf("GET /_cloudemu/snapshot during the sleep took %s with error %v, want at most %s", took, err, snapshotBudget)
+			}
+
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+
+			if slept := time.Since(start); slept < latencyDelay {
+				t.Fatalf("CreateQueue took %s, want at least the delay of %s", slept, latencyDelay)
+			}
+		})
+	}
+}
+
 func holdSQSReceive(ctx context.Context, inst *servetest.Instance, wg *sync.WaitGroup) error {
 	c := awsSQS(inst)
 
@@ -528,6 +586,7 @@ const (
 	eksWorkers       = 4
 	childExports     = 300
 	childWorkers     = 4
+	raceExports      = 20
 	churnPause       = 5 * time.Millisecond // keeps the state of a long churn small
 	busyExportBudget = 10 * time.Second
 	instantBudget    = 10 * time.Minute
@@ -547,7 +606,6 @@ func TestPersistConsistency(t *testing.T) {
 	runServeRows(t, []serveRow{{
 		Name: "P10", Leg: servetest.LegOther, Run: snapshotsUnderChurn(p10Snapshots, p10Snapshots),
 		Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.Azure)},
-		Gap:  &servetest.Gap{Issues: []string{"B3"}, Symptom: "orphan", Flaky: true},
 	}})
 }
 
@@ -946,33 +1004,35 @@ func TestEKSClusterAndDataPlaneOneInstant(t *testing.T) {
 
 	inst := servetest.Start(t, servetest.WithLeg(servetest.LegOther), servetest.WithProviders(servetest.AWS, servetest.K8s))
 
-	servetest.Expect(t, &servetest.Gap{Issues: []string{"B3"}, Symptom: "no data plane", Flaky: true}, "EKS and data plane", func() error {
+	servetest.Expect(t, nil, "EKS and data plane", func() error {
 		ctx, cancel := context.WithTimeout(t.Context(), instantBudget)
 		defer cancel()
 
-		c := awsEKS(inst) // one client keeps its connections
-
-		churn := func(ctx context.Context, worker, round int) error {
-			name := fmt.Sprintf("instant-%d-%d", worker, round)
-			if _, err := c.CreateCluster(ctx, &awseks.CreateClusterInput{
-				Name: aws.String(name), RoleArn: aws.String("arn:aws:iam::123456789012:role/eks"),
-				ResourcesVpcConfig: &ekstypes.VpcConfigRequest{SubnetIds: []string{"subnet-a", "subnet-b"}},
-			}); err != nil {
-				return err
-			}
-
-			_, err := c.DeleteCluster(ctx, &awseks.DeleteClusterInput{Name: aws.String(name)})
-
-			return err
-		}
-
-		files, err := churnedExports(ctx, t.TempDir(), inst, eksExports, eksWorkers, churn)
+		files, err := churnedExports(ctx, t.TempDir(), inst, eksExports, eksWorkers, eksChurn(inst))
 		if err != nil {
 			return err
 		}
 
 		return eachSnapshot(files, everyClusterHasDataPlane)
 	})
+}
+
+func eksChurn(inst *servetest.Instance) churnStep {
+	c := awsEKS(inst) // one client keeps its connections
+
+	return func(ctx context.Context, worker, round int) error {
+		name := fmt.Sprintf("instant-%d-%d", worker, round)
+		if _, err := c.CreateCluster(ctx, &awseks.CreateClusterInput{
+			Name: aws.String(name), RoleArn: aws.String("arn:aws:iam::123456789012:role/eks"),
+			ResourcesVpcConfig: &ekstypes.VpcConfigRequest{SubnetIds: []string{"subnet-a", "subnet-b"}},
+		}); err != nil {
+			return err
+		}
+
+		_, err := c.DeleteCluster(ctx, &awseks.DeleteClusterInput{Name: aws.String(name)})
+
+		return err
+	}
 }
 
 func everyClusterHasDataPlane(state []byte) error {
@@ -1020,7 +1080,7 @@ func TestSnapshotNeverHoldsChildWithoutParent(t *testing.T) {
 			on := servetest.Options(servetest.WithLeg(servetest.LegOther), servetest.WithProviders(servetest.AWS, servetest.Azure))
 			inst := servetest.Start(t, append(opts, on)...)
 
-			servetest.Expect(t, &servetest.Gap{Issues: []string{"B3"}, Symptom: "orphan", Flaky: true}, name, func() error {
+			servetest.Expect(t, nil, name, func() error {
 				return childrenKeepParents(t, inst, on)
 			})
 		})
@@ -1153,4 +1213,33 @@ func noOrphanMapping(ctx context.Context, inst *servetest.Instance) error {
 	}
 
 	return nil
+}
+
+// TestCaptureUnderLoadRace: snapshots and background saves while requests of
+// every kind above write. Start's log scan fails the test on a data race that a
+// serve built with -race (CLOUDEMU_SERVE_RACE=1) reports.
+func TestCaptureUnderLoadRace(t *testing.T) {
+	servetest.Heavy(t)
+
+	inst := servetest.Start(t, servetest.WithLeg(servetest.LegOther),
+		servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.K8s),
+		servetest.WithPersist("scheduled"), servetest.WithFlags("--persist-interval", "150ms"))
+
+	ctx, cancel := context.WithTimeout(t.Context(), instantBudget)
+	defer cancel()
+
+	azure, err := newAzureClients(ctx, inst)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mappings, err := mappingChurn(ctx, inst)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := churnedExports(ctx, t.TempDir(), inst, raceExports, childWorkers,
+		vpcChurn(awsEC2(inst)), vnetChurn(azure), eksChurn(inst), mappings); err != nil {
+		t.Fatal(err)
+	}
 }

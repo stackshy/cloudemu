@@ -113,12 +113,12 @@ func TestControlRoutes(t *testing.T) {
 // TestControlHealthCheck: health is 503 with the check's fields while it
 // reports a problem, and 200 again once it reports none.
 func TestControlHealthCheck(t *testing.T) {
-	var problem map[string]string
+	var problem map[string]any
 
 	c := admin.NewControl(admin.NewBackend(handler("backend")), func() ([]string, error) { return nil, nil }, nil, nil, nil, nil)
-	c.SetHealthCheck(func() map[string]string { return problem })
+	c.SetHealthCheck(func() (map[string]any, bool) { return problem, problem == nil })
 
-	problem = map[string]string{"stateFile": "/data/state.json", "error": "read-only file system"}
+	problem = map[string]any{"stateFile": "/data/state.json", "error": "read-only file system"}
 
 	rec := httptest.NewRecorder()
 	c.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, admin.Prefix+"health", nil))

@@ -105,29 +105,15 @@ type Options struct {
 }
 
 // ExportAll captures the state of every provider in targets into one Snapshot.
-// It is the whole-emulator core shared by the persist-on-stop path and the
-// snapshot admin endpoint. Each provider's value is its SnapshotServices() map.
-//
-// Providers are captured in the order of their names, so the clouds that
-// register Kubernetes clusters (aws, azure, gcp) come before kubernetes. A
-// cluster created in between is then saved in the data plane only, and never
-// as a cloud's cluster with no data plane behind it.
+// Each provider's value is its SnapshotServices() map. It is one instant only
+// while nothing writes to them: serve pauses its writers around Freeze.
 func ExportAll(ctx context.Context, targets map[string]Services, opts Options) (Snapshot, error) {
-	snap := Snapshot{
-		Format: Format, FormatVersion: FormatVersion,
-		Providers: make(map[string]ProviderState, len(targets)), Bodies: snapshot.BodyTable{},
+	f, err := freeze(ctx, targets, opts, nil)
+	if err != nil {
+		return Snapshot{}, err
 	}
 
-	for _, name := range sortedKeys(targets) {
-		ps, err := exportServices(ctx, targets[name], opts, snap.Bodies)
-		if err != nil {
-			return Snapshot{}, fmt.Errorf("export %s: %w", name, err)
-		}
-
-		snap.Providers[name] = ps
-	}
-
-	return snap, nil
+	return f.Encode(ctx)
 }
 
 // Ensure returns the services of a provider key that has no target yet, or
@@ -225,50 +211,15 @@ func targetFor(name string, targets map[string]Services, ensure Ensure) (Service
 
 // Export captures a provider's current state by calling each service's
 // identity-preserving self-snapshot, keyed by service name under
-// ProviderState.Services. Keys are visited in sorted order for stable output.
+// ProviderState.Services, with the object bodies beside them.
 func Export(ctx context.Context, services Services, opts Options) (ProviderState, error) {
-	bodies := snapshot.BodyTable{}
-
-	ps, err := exportServices(ctx, services, opts, bodies)
+	snap, err := ExportAll(ctx, map[string]Services{"": services}, opts)
 	if err != nil {
 		return ProviderState{}, err
 	}
 
-	ps.Bodies = bodies
-
-	return ps, nil
-}
-
-// exportServices is Export with the object bodies put in bodies.
-func exportServices(ctx context.Context, services Services, opts Options, bodies snapshot.BodyTable) (ProviderState, error) {
-	ps := ProviderState{Services: map[string]json.RawMessage{}}
-
-	for _, name := range sortedKeys(services) {
-		s := services[name]
-		if s == nil {
-			continue
-		}
-
-		f, err := s.Snapshot(ctx, snapshot.Options{IncludeBodies: opts.IncludeAssets})
-		if err != nil {
-			return ProviderState{}, fmt.Errorf("snapshot %s: %w", name, err)
-		}
-
-		seg, err := snapshot.Encode(ctx, f, bodies)
-		if err != nil {
-			return ProviderState{}, fmt.Errorf("encode %s: %w", name, err)
-		}
-
-		ps.Services[name] = seg.State
-	}
-
-	if len(ps.Services) == 0 {
-		ps.Services = nil
-	}
-
-	// Read after every service was captured: any id inside the snapshot was
-	// minted before this load, so the value covers all of them.
-	ps.IDCounter = idgen.Counter()
+	ps := snap.Providers[""]
+	ps.Bodies = snap.Bodies
 
 	return ps, nil
 }

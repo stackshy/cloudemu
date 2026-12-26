@@ -3,6 +3,8 @@ package kubernetes
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"reflect"
 	"sort"
 	"time"
 
@@ -203,44 +205,95 @@ func (s *ClusterState) matchingWebhooksLocked(plural, op string, gvr metav1.Grou
 	return out
 }
 
+// admissionReview is one object on its way through the admission webhooks.
+type admissionReview struct {
+	op                   string
+	gvr                  metav1.GroupVersionResource
+	obj                  *unstructured.Unstructured // as the request wrote it
+	mutating, validating []webhookCall
+
+	mutated *unstructured.Unstructured // nil when no webhook patched obj
+}
+
+// reviewNeededError stops a write under s.mu whose object the webhooks have
+// not seen. doAdmitted calls them after the unlock.
+type reviewNeededError struct{ review *admissionReview }
+
+func (*reviewNeededError) Error() string { return "k8s api: object needs an admission review" }
+
+// admissionTries is how often a write asks the webhooks again because the
+// stored object changed meanwhile. The apiserver retries a patch as often.
+const admissionTries = 5
+
+// doAdmitted serves a request on a resource. The webhooks run while no lock is
+// held, so a slow one holds up neither other requests nor a snapshot: the
+// write starts over with their answer, and asks them again when the object it
+// makes is no longer the one they saw.
+func (s *ClusterState) doAdmitted(ctx context.Context, req *Request) (*Result, error) {
+	for range admissionTries {
+		res, err := s.doResource(req)
+
+		var needed *reviewNeededError
+		if !errors.As(err, &needed) {
+			return res, err
+		}
+
+		if denied := s.runAdmission(ctx, needed.review); denied != nil {
+			return nil, cerrors.NewReason(codeOfStatus(denied.Code), string(denied.Reason), denied.Message).
+				WithDetails(&metav1.Status{Code: denied.Code, Reason: denied.Reason, Message: denied.Message})
+		}
+
+		req.review = needed.review
+	}
+
+	return nil, conflict("k8s api: the object has been modified; please apply your changes to the latest version and try again")
+}
+
+// covers reports whether the webhooks saw obj. What the server stamps on each
+// try does not count.
+func (r *admissionReview) covers(op string, gvr metav1.GroupVersionResource, obj *unstructured.Unstructured) bool {
+	return r != nil && r.op == op && r.gvr == gvr && reflect.DeepEqual(r.unstamped(r.obj), r.unstamped(obj))
+}
+
+func (r *admissionReview) unstamped(obj *unstructured.Unstructured) map[string]any {
+	c := obj.DeepCopy()
+	c.SetManagedFields(nil)
+
+	if r.op == opCreate {
+		c.SetCreationTimestamp(metav1.Time{})
+		c.SetResourceVersion("")
+	}
+
+	return c.Object
+}
+
 // runAdmission runs every matching mutating webhook (applying its patch, if
 // any, before the next one sees the object) and then every matching
-// validating webhook against the final object. Callers hold s.mu, so the
-// outbound HTTP call runs with the cluster lock held, which is an accepted
-// simplification for an opt-in, deliberately non-concurrent mock.
-//
-// Returns the mutated object (nil if no mutating webhook patched it) and, on
-// a denial or an unrecoverable failurePolicy=Fail error, the Status to
-// return to the client instead of persisting the write.
-func (s *ClusterState) runAdmission(
-	op string, gvr metav1.GroupVersionResource, obj *unstructured.Unstructured,
-) (*unstructured.Unstructured, *metav1.Status) {
-	current := obj
-	mutated := false
+// validating webhook against the final object, which it leaves in r.mutated
+// when a webhook patched it. On a denial or an unrecoverable
+// failurePolicy=Fail error it returns the Status to answer with instead of
+// persisting the write. Callers do not hold s.mu.
+func (s *ClusterState) runAdmission(ctx context.Context, r *admissionReview) *metav1.Status {
+	current := r.obj
 
-	for _, wh := range s.matchingWebhooksLocked(pluralMutatingWebhooks, op, gvr) {
-		resp, denied := s.callWebhook(wh, op, gvr, current)
+	for _, wh := range r.mutating {
+		resp, denied := s.callWebhook(ctx, wh, r.op, r.gvr, current)
 		if denied != nil {
-			return nil, denied
+			return denied
 		}
 
 		if patched, ok := applyAdmissionPatch(current, resp); ok {
-			current = patched
-			mutated = true
+			current, r.mutated = patched, patched
 		}
 	}
 
-	for _, wh := range s.matchingWebhooksLocked(pluralValidatingWebhooks, op, gvr) {
-		if _, denied := s.callWebhook(wh, op, gvr, current); denied != nil {
-			return nil, denied
+	for _, wh := range r.validating {
+		if _, denied := s.callWebhook(ctx, wh, r.op, r.gvr, current); denied != nil {
+			return denied
 		}
 	}
 
-	if mutated {
-		return current, nil
-	}
-
-	return nil, nil
+	return nil
 }
 
 // callWebhook invokes one webhook and folds its failurePolicy into the
@@ -248,9 +301,9 @@ func (s *ClusterState) runAdmission(
 // denied=nil); under Fail (the default) it becomes a denial. An explicit
 // allowed=false response always becomes a denial regardless of failurePolicy.
 func (s *ClusterState) callWebhook(
-	wh webhookCall, op string, gvr metav1.GroupVersionResource, obj *unstructured.Unstructured,
+	ctx context.Context, wh webhookCall, op string, gvr metav1.GroupVersionResource, obj *unstructured.Unstructured,
 ) (*admissionv1.AdmissionResponse, *metav1.Status) {
-	resp, ok := s.postAdmissionReview(wh, op, gvr, obj)
+	resp, ok := s.postAdmissionReview(ctx, wh, op, gvr, obj)
 	if !ok {
 		if wh.failurePolicy == admissionregv1.Ignore {
 			return nil, nil
@@ -333,7 +386,7 @@ func applyAdmissionPatch(cur *unstructured.Unstructured, resp *admissionv1.Admis
 // usable AdmissionResponse (no URL configured, transport error, bad JSON);
 // the caller applies failurePolicy to decide what that means.
 func (s *ClusterState) postAdmissionReview(
-	wh webhookCall, op string, gvr metav1.GroupVersionResource, obj *unstructured.Unstructured,
+	ctx context.Context, wh webhookCall, op string, gvr metav1.GroupVersionResource, obj *unstructured.Unstructured,
 ) (*admissionv1.AdmissionResponse, bool) {
 	if wh.url == "" {
 		return nil, false
@@ -344,9 +397,7 @@ func (s *ClusterState) postAdmissionReview(
 		return nil, false
 	}
 
-	// The caller holds s.mu, which an export takes too, so the write scope must
-	// not park here: the call gets a ctx without it.
-	ctx, cancel := context.WithTimeout(context.Background(), defaultAdmissionTimeout)
+	ctx, cancel := context.WithTimeout(ctx, defaultAdmissionTimeout)
 	defer cancel()
 
 	resp, err := s.admissionClient.Do(ctx, outbound.Request{
@@ -381,14 +432,14 @@ func buildAdmissionReview(op string, gvr metav1.GroupVersionResource, obj *unstr
 	}
 }
 
-// admission runs the admission chain (a no-op when admission is disabled, the
-// default). It answers a webhook's denial as an error that carries the
-// Status, so it is written with the webhook's own code. obj is any pointer
-// accepted by runtime.DefaultUnstructuredConverter (a typed *corev1.Pod or
-// *appsv1.Deployment, or a *unstructured.Unstructured for the registry path)
-// and is mutated in place when a mutating webhook returned a patch. Callers
-// hold s.mu.
-func (s *ClusterState) admission(op string, gvr metav1.GroupVersionResource, obj any) error {
+// admission is the admission step of a write (a no-op when admission is
+// disabled, the default, or no webhook matches). When the webhooks have seen
+// obj it takes over what they changed, else it stops the write with a
+// reviewNeededError. obj is any pointer accepted by
+// runtime.DefaultUnstructuredConverter (a typed *corev1.Pod or
+// *appsv1.Deployment, or a *unstructured.Unstructured for the registry path).
+// Callers hold s.mu.
+func (s *ClusterState) admission(req *Request, op string, gvr metav1.GroupVersionResource, obj metav1.Object) error {
 	if !s.admissionEnabled {
 		return nil
 	}
@@ -398,17 +449,46 @@ func (s *ClusterState) admission(op string, gvr metav1.GroupVersionResource, obj
 		return nil
 	}
 
-	mutated, denied := s.runAdmission(op, gvr, u)
-	if denied != nil {
-		return cerrors.NewReason(codeOfStatus(denied.Code), string(denied.Reason), denied.Message).
-			WithDetails(&metav1.Status{Code: denied.Code, Reason: denied.Reason, Message: denied.Message})
+	if r := req.review; r.covers(op, gvr, u) {
+		r.apply(obj)
+
+		return nil
 	}
 
-	if mutated != nil {
-		applyAdmissionResult(obj, mutated)
+	r := &admissionReview{
+		op: op, gvr: gvr, obj: u.DeepCopy(),
+		mutating:   s.matchingWebhooksLocked(pluralMutatingWebhooks, op, gvr),
+		validating: s.matchingWebhooksLocked(pluralValidatingWebhooks, op, gvr),
 	}
 
-	return nil
+	if len(r.mutating)+len(r.validating) == 0 {
+		return nil
+	}
+
+	return &reviewNeededError{review: r}
+}
+
+// newObjectUID returns the UID of the object the request creates. It stays the
+// one the webhooks saw.
+func (r *Request) newObjectUID() types.UID {
+	if r.review != nil {
+		return r.review.obj.GetUID()
+	}
+
+	return types.UID(newUID())
+}
+
+// apply makes obj the object the webhooks agreed to. The resource version is
+// that of this try.
+func (r *admissionReview) apply(obj metav1.Object) {
+	version := obj.GetResourceVersion()
+
+	if r.mutated != nil {
+		applyAdmissionResult(obj, r.mutated.DeepCopy())
+	}
+
+	obj.SetCreationTimestamp(r.obj.GetCreationTimestamp())
+	obj.SetResourceVersion(version)
 }
 
 func toAdmissionUnstructured(obj any) (*unstructured.Unstructured, bool) {

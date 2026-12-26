@@ -22,6 +22,15 @@ func Encoded(v any) (Frozen, error) {
 	return encoded(raw), nil
 }
 
+// Value returns a Frozen that marshals v when it is encoded, so writers do not
+// wait for that. v holds only what no writer changes: memstore.Freeze views,
+// copies made under the service's lock and values that writers replace whole.
+func Value(v any) Frozen { return value{v: v} }
+
+type value struct{ v any }
+
+func (f value) Encode(_ context.Context, e *Encoder) error { return e.State(f.v) }
+
 type encoded json.RawMessage
 
 func (f encoded) Encode(_ context.Context, e *Encoder) error {

@@ -72,7 +72,7 @@ func (s *ClusterState) createDeploymentLocked(req *Request, namespace string, in
 	in.TypeMeta = metav1.TypeMeta{Kind: "Deployment", APIVersion: "apps/v1"}
 	in.Generation = 1
 
-	if err := s.admission(opCreate, gvrDeployments(), in); err != nil {
+	if err := s.admission(req, opCreate, gvrDeployments(), in); err != nil {
 		return nil, err
 	}
 

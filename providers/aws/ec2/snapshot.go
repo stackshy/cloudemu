@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/reconcile"
@@ -22,21 +23,21 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // immediately.
 type ec2Snapshot struct {
 	Instances         map[string]*instanceSnapshot `json:"instances,omitempty"`
-	Volumes           json.RawMessage              `json:"volumes,omitempty"`
-	Snapshots         json.RawMessage              `json:"snapshots,omitempty"`
-	Images            json.RawMessage              `json:"images,omitempty"`
-	KeyPairs          json.RawMessage              `json:"keyPairs,omitempty"`
-	SpotRequests      json.RawMessage              `json:"spotRequests,omitempty"`
-	Templates         json.RawMessage              `json:"templates,omitempty"`
-	TemplateVersions  json.RawMessage              `json:"templateVersions,omitempty"`
-	PlacementGroups   json.RawMessage              `json:"placementGroups,omitempty"`
-	ProfileAssocs     json.RawMessage              `json:"iamProfileAssociations,omitempty"`
+	Volumes           memstore.Frozen              `json:"volumes,omitzero"`
+	Snapshots         memstore.Frozen              `json:"snapshots,omitzero"`
+	Images            memstore.Frozen              `json:"images,omitzero"`
+	KeyPairs          memstore.Frozen              `json:"keyPairs,omitzero"`
+	SpotRequests      memstore.Frozen              `json:"spotRequests,omitzero"`
+	Templates         memstore.Frozen              `json:"templates,omitzero"`
+	TemplateVersions  memstore.Frozen              `json:"templateVersions,omitzero"`
+	PlacementGroups   memstore.Frozen              `json:"placementGroups,omitzero"`
+	ProfileAssocs     memstore.Frozen              `json:"iamProfileAssociations,omitzero"`
 	ASGs              map[string]*asgSnapshot      `json:"asgs,omitempty"`
 	ManagedVisibility string                       `json:"managedVisibility,omitempty"`
 	ClientTokens      map[string][]string          `json:"clientTokens,omitempty"`
 	SubnetIPCounters  map[string]int               `json:"subnetIpCounters,omitempty"`
 	Counters          countersSnapshot             `json:"counters"`
-	ReservedInstances json.RawMessage              `json:"reservedInstances,omitempty"`
+	ReservedInstances riSnapshot                   `json:"reservedInstances,omitzero"`
 }
 
 type countersSnapshot struct {
@@ -80,7 +81,7 @@ type instanceSnapshot struct {
 
 type asgSnapshot struct {
 	Config   driver.AutoScalingGroup `json:"config"`
-	Policies json.RawMessage         `json:"policies,omitempty"`
+	Policies memstore.Frozen         `json:"policies,omitzero"`
 }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. EC2 holds no bulk
@@ -88,28 +89,14 @@ type asgSnapshot struct {
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := ec2Snapshot{Instances: m.snapshotInstances()}
 
-	ri, err := m.reservedInstances.encodeState()
-	if err != nil {
-		return nil, err
-	}
-
-	snap.ReservedInstances = ri
-
-	if err := m.snapshotStores(&snap); err != nil {
-		return nil, err
-	}
-
-	asgs, err := m.snapshotASGs()
-	if err != nil {
-		return nil, err
-	}
-
-	snap.ASGs = asgs
+	snap.ReservedInstances = m.reservedInstances.freeze()
+	snap.ASGs = m.snapshotASGs()
+	m.snapshotStores(&snap)
 
 	m.mu.RLock()
 	snap.ManagedVisibility = m.managedResourceVisibility
-	snap.ClientTokens = m.clientTokens
-	snap.SubnetIPCounters = m.subnetIPCounters
+	snap.ClientTokens, _ = memstore.CloneTree(m.clientTokens).(map[string][]string)
+	snap.SubnetIPCounters = maps.Clone(m.subnetIPCounters)
 	m.mu.RUnlock()
 
 	snap.Counters = countersSnapshot{
@@ -117,7 +104,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		AMI: m.amiCounter.Load(), Key: m.keyCounter.Load(), PG: m.pgCounter.Load(),
 	}
 
-	return snapshot.Encoded(snap)
+	return snapshot.Value(snap), nil
 }
 
 // snapshotInstances promotes each stored instanceData to its exported snapshot
@@ -143,51 +130,30 @@ func (m *Mock) snapshotInstances() map[string]*instanceSnapshot {
 	return out
 }
 
-func (m *Mock) snapshotStores(snap *ec2Snapshot) error {
-	dumps := []struct {
-		dst *json.RawMessage
-		fn  func() ([]byte, error)
-	}{
-		{&snap.Volumes, m.volumes.Snapshot},
-		{&snap.Snapshots, m.snapshots.Snapshot},
-		{&snap.Images, m.images.Snapshot},
-		{&snap.KeyPairs, m.keyPairs.Snapshot},
-		{&snap.SpotRequests, m.spotRequests.Snapshot},
-		{&snap.Templates, m.templates.Snapshot},
-		{&snap.TemplateVersions, m.templateVersions.Snapshot},
-		{&snap.PlacementGroups, m.placementGroups.Snapshot},
-		{&snap.ProfileAssocs, m.iamProfileAssociations.Snapshot},
-	}
-
-	for _, d := range dumps {
-		b, err := d.fn()
-		if err != nil {
-			return fmt.Errorf("ec2: snapshot store: %w", err)
-		}
-
-		*d.dst = b
-	}
-
-	return nil
+func (m *Mock) snapshotStores(snap *ec2Snapshot) {
+	snap.Volumes = m.volumes.Freeze()
+	snap.Snapshots = m.snapshots.Freeze()
+	snap.Images = m.images.Freeze()
+	snap.KeyPairs = m.keyPairs.Freeze()
+	snap.SpotRequests = m.spotRequests.Freeze()
+	snap.Templates = m.templates.Freeze()
+	snap.TemplateVersions = m.templateVersions.Freeze()
+	snap.PlacementGroups = m.placementGroups.Freeze()
+	snap.ProfileAssocs = m.iamProfileAssociations.Freeze()
 }
 
-func (m *Mock) snapshotASGs() (map[string]*asgSnapshot, error) {
+func (m *Mock) snapshotASGs() map[string]*asgSnapshot {
 	if m.asgs.Len() == 0 {
-		return nil, nil
+		return nil
 	}
 
 	out := make(map[string]*asgSnapshot, m.asgs.Len())
 
 	for name, a := range m.asgs.All() {
-		pol, err := a.policies.Snapshot()
-		if err != nil {
-			return nil, fmt.Errorf("ec2: snapshot asg policies: %w", err)
-		}
-
-		out[name] = &asgSnapshot{Config: a.config, Policies: pol}
+		out[name] = &asgSnapshot{Config: a.config, Policies: a.policies.Freeze()}
 	}
 
-	return out, nil
+	return out
 }
 
 // Restore rebuilds the mock's state under the original identities: instance ids
@@ -199,7 +165,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("ec2: parse snapshot: %w", err)
 	}
 
-	if err := m.reservedInstances.loadState(snap.ReservedInstances); err != nil {
+	if err := m.reservedInstances.thaw(&snap.ReservedInstances); err != nil {
 		return err
 	}
 
@@ -269,25 +235,21 @@ func (m *Mock) restoreInstances(instances map[string]*instanceSnapshot) {
 
 func (m *Mock) restoreStores(snap *ec2Snapshot) error {
 	loads := []struct {
-		src json.RawMessage
-		fn  func([]byte) error
+		src memstore.Frozen
+		fn  func(memstore.Frozen) error
 	}{
-		{snap.Volumes, m.volumes.LoadSnapshot},
-		{snap.Snapshots, m.snapshots.LoadSnapshot},
-		{snap.Images, m.images.LoadSnapshot},
-		{snap.KeyPairs, m.keyPairs.LoadSnapshot},
-		{snap.SpotRequests, m.spotRequests.LoadSnapshot},
-		{snap.Templates, m.templates.LoadSnapshot},
-		{snap.TemplateVersions, m.templateVersions.LoadSnapshot},
-		{snap.PlacementGroups, m.placementGroups.LoadSnapshot},
-		{snap.ProfileAssocs, m.iamProfileAssociations.LoadSnapshot},
+		{snap.Volumes, m.volumes.Thaw},
+		{snap.Snapshots, m.snapshots.Thaw},
+		{snap.Images, m.images.Thaw},
+		{snap.KeyPairs, m.keyPairs.Thaw},
+		{snap.SpotRequests, m.spotRequests.Thaw},
+		{snap.Templates, m.templates.Thaw},
+		{snap.TemplateVersions, m.templateVersions.Thaw},
+		{snap.PlacementGroups, m.placementGroups.Thaw},
+		{snap.ProfileAssocs, m.iamProfileAssociations.Thaw},
 	}
 
 	for _, l := range loads {
-		if len(l.src) == 0 {
-			continue
-		}
-
 		if err := l.fn(l.src); err != nil {
 			return fmt.Errorf("ec2: restore store: %w", err)
 		}
@@ -299,10 +261,8 @@ func (m *Mock) restoreStores(snap *ec2Snapshot) error {
 func (m *Mock) restoreASGs(asgs map[string]*asgSnapshot) error {
 	for name, a := range asgs {
 		ad := &asgData{config: a.Config, policies: memstore.New[driver.ScalingPolicy]()}
-		if len(a.Policies) > 0 {
-			if err := ad.policies.LoadSnapshot(a.Policies); err != nil {
-				return fmt.Errorf("ec2: restore asg policies: %w", err)
-			}
+		if err := ad.policies.Thaw(a.Policies); err != nil {
+			return fmt.Errorf("ec2: restore asg policies: %w", err)
 		}
 
 		m.asgs.Set(name, ad)

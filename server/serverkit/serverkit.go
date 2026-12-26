@@ -19,7 +19,6 @@ package serverkit
 import (
 	"context"
 	"crypto/tls"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -30,6 +29,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -246,12 +246,14 @@ type App struct {
 	rebuildMu sync.Mutex
 	*providerSet
 
-	// exportMu guards an in-flight state export (flusher save or admin snapshot)
-	// against provider teardown: every export holds it for read across the whole
-	// ExportAll, and an install and closeProviders take it for write, so neither
-	// stops the background work or closes the engine view of the exported
-	// providers. It is taken before rebuildMu, never after.
+	// exportMu guards a capture (flusher save or admin snapshot) against
+	// provider teardown: takeCapture holds it for read while it reads the
+	// providers, and an install and closeProviders take it for write, so neither
+	// stops the background work or closes the engine view of the providers it
+	// reads. It is taken before rebuildMu, never after.
 	exportMu sync.RWMutex
+	// stuck is the last freeze takeCapture gave up on, nil once it returned.
+	stuck atomic.Pointer[persist.StuckError]
 }
 
 // providerSet is one generation of the emulated clouds: the providers of one
@@ -392,37 +394,11 @@ func normalizePersist(cfg *Config) error {
 	return nil
 }
 
-// newFlusher builds the App's flusher, injecting a save closure that reads the
-// live snapshot targets under rebuildMu (the same guard swap and shutdown use)
-// so a concurrent reset can't race the export.
+// newFlusher builds the App's flusher over saveState. Every save honors the
+// asset setting (bodies on by default).
 func (a *App) newFlusher() *flusher {
-	save := func(ctx context.Context, includeAssets bool) error {
-		// Hold the export read-guard across the whole save so a concurrent
-		// Rebuild()/reset cannot Close() the providers being exported (see
-		// exportMu). rebuildMu is taken only to read the current snapshot targets.
-		a.exportMu.RLock()
-		defer a.exportMu.RUnlock()
-
-		a.rebuildMu.Lock()
-		targets, err := a.persistTargets()
-		a.rebuildMu.Unlock()
-
-		if err != nil {
-			return err
-		}
-
-		return snapshotState(ctx, a.cfg.StateFile, includeAssets, targets)
-	}
-
-	return newFlusher(
-		a.cfg.PersistStrategy,
-		a.cfg.PersistInterval,
-		!a.cfg.PersistMetadataOnly, // every save honors the asset setting (bodies on by default)
-		save,
-		a.out,
-		a.cfg.Quiet,
-		a.cfg.StateFile,
-	)
+	return newFlusher(a.cfg.PersistStrategy, a.cfg.PersistInterval, !a.cfg.PersistMetadataOnly,
+		a.saveState, a.clock, a.out, a.cfg.Quiet, a.cfg.StateFile)
 }
 
 // markDirty records a state mutation for the flusher. It is a no-op when
@@ -916,8 +892,8 @@ func (s *providerSet) awsRegionEnsure() persist.Ensure {
 
 // closeProviders closes each provider best-effort, stopping its background
 // work. It runs after the shutdown snapshot, never before, and never aborts on an error: a failed close is logged, not fatal. It takes
-// exportMu for write so it blocks until any in-flight export (flusher save or
-// admin snapshot) that may still be reading these providers has finished.
+// exportMu for write so it blocks until any capture (flusher save or admin
+// snapshot) that may still be reading these providers has finished.
 func (a *App) closeProviders(running []*Backend) {
 	a.exportMu.Lock()
 	defer a.exportMu.Unlock()
@@ -961,30 +937,6 @@ func (a *App) seedFor(provider string) func(context.Context, []byte) (int, error
 
 		return f.ResourceCount(), nil
 	}
-}
-
-// snapshot captures current state as JSON. It acts on the whole emulator, like
-// reset, so a call to any provider port covers every provider.
-func (a *App) snapshot() ([]byte, error) {
-	// Same export read-guard as the flusher save: a concurrent reset must not tear
-	// down the providers this export reads (see exportMu).
-	a.exportMu.RLock()
-	defer a.exportMu.RUnlock()
-
-	a.rebuildMu.Lock()
-	cur, err := a.persistTargets()
-	a.rebuildMu.Unlock()
-
-	if err != nil {
-		return nil, err
-	}
-
-	snap, err := persist.ExportAll(context.Background(), cur, persist.Options{IncludeAssets: true})
-	if err != nil {
-		return nil, err
-	}
-
-	return json.MarshalIndent(snap, "", "  ")
 }
 
 // restore replaces the whole state with the posted snapshot, all of it or
@@ -1317,7 +1269,6 @@ func (a *App) shutdown(servers []listenerServer) error {
 	// below), keeping the engines readable through the export.
 	// Stop the ticks first so none can change state after the final save.
 	a.ticker.stop()
-	a.warnBusyWriters()
 
 	if err := a.flusher.Stop(ctx); err != nil && shutErr == nil {
 		shutErr = err

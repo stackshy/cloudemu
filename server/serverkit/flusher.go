@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/config"
 )
 
 // Persistence strategies. They mirror the LocalStack SNAPSHOT_SAVE_STRATEGY
@@ -40,12 +42,24 @@ const (
 	// defaultOnRequestDebounce is the quiet window on-request waits for after
 	// the last mutation before saving, capped by defaultOnRequestMaxWait.
 	defaultOnRequestDebounce = 50 * time.Millisecond
+	// defaultOnRequestRetry is when on-request tries again after a save that did
+	// not happen, if no request comes first.
+	defaultOnRequestRetry = 5 * time.Second
+
+	// While saves are skipped for this many periods, but at least
+	// minSkipAlarm, health turns bad (owner decision 5).
+	skipAlarmPeriods = 3
+	minSkipAlarm     = 30 * time.Second
+
+	// finalSaveRetry is the wait between two tries of the save on stop.
+	finalSaveRetry = 50 * time.Millisecond
 )
 
-// The health fields of a failed save (owner decision 5).
+// The health fields of the saves (owner decision 5).
 const (
-	healthStateFile = "stateFile"
-	healthError     = "error"
+	healthSkippedSaves = "skippedSaves"
+	healthStateFile    = "stateFile"
+	healthError        = "error"
 )
 
 // errFinalSave means the save on stop failed, so the state file does not hold
@@ -53,8 +67,8 @@ const (
 var errFinalSave = errors.New("state not saved on stop to state file")
 
 // saveFunc performs one whole-emulator snapshot to the state file. includeAssets
-// controls whether object bodies are written. It is injected so serverkit owns
-// the snapTargets locking and tests can substitute a deterministic save.
+// controls whether object bodies are written. It is injected so tests can
+// substitute a deterministic save.
 type saveFunc func(ctx context.Context, includeAssets bool) error
 
 // flusher is the single owner of every automatic persistence save. It runs a
@@ -68,6 +82,7 @@ type flusher struct {
 	interval time.Duration
 	debounce time.Duration
 	maxWait  time.Duration
+	retry    time.Duration
 	// includeAssets governs whether object bodies are written on EVERY save:
 	// periodic, on-request, and the final shutdown save alike. It is
 	// !PersistMetadataOnly, so the default persists bodies on every save (matching
@@ -76,6 +91,7 @@ type flusher struct {
 	includeAssets bool
 
 	save      saveFunc
+	clock     config.Clock // times the runs of skipped saves
 	out       io.Writer
 	quiet     bool
 	stateFile string
@@ -91,6 +107,11 @@ type flusher struct {
 	// saveErr holds the error of the last save, nil once a save succeeds.
 	// health reads it (owner decision 5).
 	saveErr atomic.Pointer[string]
+	// skips counts the saves that did not happen because the writers did not
+	// come to rest. skippedSince is when the running row of them began, zero
+	// when the last save was none, and only the goroutine that saves uses it.
+	skips        atomic.Int64
+	skippedSince time.Time
 
 	stopCh chan struct{}
 	wg     sync.WaitGroup
@@ -100,15 +121,17 @@ type flusher struct {
 // defaults here; tests construct a flusher directly to shrink them.
 func newFlusher(
 	strategy string, interval time.Duration, includeAssets bool,
-	save saveFunc, out io.Writer, quiet bool, stateFile string,
+	save saveFunc, clock config.Clock, out io.Writer, quiet bool, stateFile string,
 ) *flusher {
 	return &flusher{
 		strategy:      strategy,
 		interval:      interval,
 		debounce:      defaultOnRequestDebounce,
 		maxWait:       defaultOnRequestMaxWait,
+		retry:         defaultOnRequestRetry,
 		includeAssets: includeAssets,
 		save:          save,
+		clock:         clock,
 		out:           out,
 		quiet:         quiet,
 		stateFile:     stateFile,
@@ -171,9 +194,12 @@ func (f *flusher) scheduledLoop() {
 
 // onRequestLoop waits for a mutation signal, then coalesces the burst before
 // saving. The single-flight save runs inside this goroutine, so a save slower
-// than the arrival rate can never overlap itself.
+// than the arrival rate can never overlap itself. State a save left dirty is
+// tried again after retry.
 func (f *flusher) onRequestLoop() {
 	defer f.wg.Done()
+
+	var retry <-chan time.Time
 
 	for {
 		select {
@@ -183,6 +209,15 @@ func (f *flusher) onRequestLoop() {
 			if !f.coalesceAndSave() {
 				return
 			}
+		case <-retry:
+			if f.dirty.Swap(false) {
+				f.runSave()
+			}
+		}
+
+		retry = nil
+		if f.dirty.Load() {
+			retry = time.After(f.retry)
 		}
 	}
 }
@@ -237,8 +272,17 @@ func (f *flusher) runSave() {
 }
 
 // record keeps the outcome of a save for health and logs every failure as an
-// error naming the state file. It returns err.
+// error naming the state file. A save that was skipped is no failure until
+// skips go on for longer than skipAlarm. It returns err.
 func (f *flusher) record(err error) error {
+	if skipped(err) {
+		f.recordSkip(err)
+
+		return err
+	}
+
+	f.skippedSince = time.Time{}
+
 	if err == nil {
 		f.saveErr.Store(nil)
 
@@ -252,26 +296,58 @@ func (f *flusher) record(err error) error {
 	return err
 }
 
-// health returns nil while state saves work (or none ran yet), and otherwise
-// the state file and the last save error.
-func (f *flusher) health() map[string]string {
-	if f == nil {
-		return nil
+func (f *flusher) recordSkip(err error) {
+	f.skips.Add(1)
+
+	now := f.clock.Now()
+	if f.skippedSince.IsZero() {
+		f.skippedSince = now
 	}
+
+	// A set saveErr is a failed write or an alarm already given.
+	if unsaved := now.Sub(f.skippedSince); unsaved >= f.skipAlarm() && f.saveErr.Load() == nil {
+		msg := fmt.Sprintf("not saved for %s: %v", unsaved, err)
+		f.saveErr.Store(&msg)
+		fmt.Fprintf(f.out, "error: state file %s %s\n", f.stateFile, msg)
+	}
+}
+
+// skipAlarm is how long saves may be skipped in a row before that is a
+// failure.
+func (f *flusher) skipAlarm() time.Duration {
+	period := f.interval
+	if f.strategy == StrategyOnRequest {
+		period = f.retry
+	}
+
+	return max(skipAlarmPeriods*period, minSkipAlarm)
+}
+
+// health returns how many saves were skipped, and ok while state reaches the
+// state file. When it does not, the fields name the file and the last error.
+func (f *flusher) health() (fields map[string]any, ok bool) {
+	if f == nil {
+		return nil, true
+	}
+
+	fields = map[string]any{healthSkippedSaves: f.skips.Load()}
 
 	msg := f.saveErr.Load()
 	if msg == nil {
-		return nil
+		return fields, true
 	}
 
-	return map[string]string{healthStateFile: f.stateFile, healthError: *msg}
+	fields[healthStateFile], fields[healthError] = f.stateFile, *msg
+
+	return fields, false
 }
 
 // Stop halts the background loop, waits for any in-flight save to finish, then
 // performs the single deterministic final save (unless the strategy is manual).
 // Because the loop has fully drained before this final save, no earlier save can
-// rename over it and regress the on-disk snapshot to an earlier state. A failed
-// final save is returned, so serve exits non-zero.
+// rename over it and regress the on-disk snapshot to an earlier state. While
+// writers keep the final save from happening it is tried again until ctx ends.
+// A failed final save is returned, so serve exits non-zero.
 func (f *flusher) Stop(ctx context.Context) error {
 	if f == nil {
 		return nil
@@ -284,8 +360,8 @@ func (f *flusher) Stop(ctx context.Context) error {
 		return nil
 	}
 
-	if err := f.record(f.save(ctx, f.includeAssets)); err != nil {
-		return fmt.Errorf("%w: %s", errFinalSave, f.stateFile)
+	if err := f.record(f.finalSave(ctx)); err != nil {
+		return fmt.Errorf("%w: %s: %w", errFinalSave, f.stateFile, err)
 	}
 
 	if !f.quiet {
@@ -293,4 +369,19 @@ func (f *flusher) Stop(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+func (f *flusher) finalSave(ctx context.Context) error {
+	for {
+		err := f.save(ctx, f.includeAssets)
+		if !skipped(err) {
+			return err
+		}
+
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(finalSaveRetry):
+		}
+	}
 }

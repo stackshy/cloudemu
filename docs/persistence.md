@@ -105,8 +105,16 @@ Details:
 - A scope parks while it waits: while it reads the request body, after its
   first 64 KiB of response or its first flush, and during long waits such as an
   SQS long poll, a Kinesis or Logs live stream, a Step Functions sync wait, a
-  Kubernetes watch or exec, or a chaos delay. On shutdown, serve prints the
-  writers still running when the final save starts.
+  Kubernetes watch or exec, or a chaos delay.
+- Every snapshot is one instant across all clouds and the Kubernetes data plane.
+  To take one, serve lets the running writes finish (for up to 1 s), holds new
+  ones back while it takes a view of the state, and lets them go on before it
+  encodes the view and writes the file. A snapshot never holds a child whose
+  parent it lacks because of a write that was half done.
+- A save that cannot pause the writers within 1 s is skipped, so no half-done
+  write reaches the file. The next save tries again. `/_cloudemu/health`
+  counts these saves in `skippedSaves`. On shutdown, the final save tries again
+  until `--shutdown-timeout`.
 - Every save (background, on-request and shutdown) includes object bodies by
   default, so an S3 object survives a crash with its contents instead of coming
   back as an empty key. LocalStack behaves the same way. Pass
@@ -143,6 +151,10 @@ A save that fails (a read-only or full disk, a missing directory) logs
 
 The state stays marked as changed, so the next save tries again. If the save on
 shutdown fails, serve exits non-zero.
+
+Skipped saves (see above) are no failure at first. When changed state stays
+unsaved because of them for three save intervals, and for 30 s at least, serve
+logs the error once and health answers the same 503 until a save succeeds.
 
 ### Crash-safe writes
 
@@ -275,6 +287,10 @@ below) need `-H "Authorization: Bearer $CLOUDEMU_ADMIN_TOKEN"` and return `401`
 without it. See the control-plane section of
 [standalone-server.md](standalone-server.md#resetting-state-between-tests-_cloudemu)
 for the related `reset`/`seed` endpoints.
+
+An export, and a save of a named snapshot below, answers `503` with
+`Retry-After: 1` when a request keeps the state busy for more than 1 s; the body
+names the request. `cloudemu snapshot save` tries again up to three times.
 
 ### Time travel (`/_cloudemu/snapshot/{name}`)
 
