@@ -537,12 +537,12 @@ func TestSummarizeResolutionFloor(t *testing.T) {
 // validation in front of it.
 func TestAggregateNeverSpinsOnZeroStep(t *testing.T) {
 	_, now := newMock(t)
-	points := []metricPoint{{timestamp: now.Add(-30 * time.Second), value: 7}}
+	points := []driver.MetricDatum{{Timestamp: now.Add(-30 * time.Second), Value: 7}}
 
 	done := make(chan int, 1)
 
 	go func() {
-		stamps, _ := aggregate(points, now.Add(-time.Minute), now, 0, statAverage)
+		stamps, _ := aggregate(points, now.Add(-time.Minute), 0, statAverage)
 		done <- len(stamps)
 	}()
 
