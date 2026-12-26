@@ -18,6 +18,10 @@ type requestIncreaseInput struct {
 	DesiredValue float64 `json:"DesiredValue"`
 }
 
+type getRequestedChangeInput struct {
+	RequestID string `json:"RequestId"`
+}
+
 type listHistoryInput struct {
 	ServiceCode string `json:"ServiceCode"`
 	QuotaCode   string `json:"QuotaCode"`
@@ -65,7 +69,9 @@ type listServiceQuotasOutput struct {
 	Quotas []serviceQuota `json:"Quotas"`
 }
 
-type requestIncreaseOutput struct {
+// requestedQuotaOutput answers RequestServiceQuotaIncrease and
+// GetRequestedServiceQuotaChange.
+type requestedQuotaOutput struct {
 	RequestedQuota requestedQuota `json:"RequestedQuota"`
 }
 
