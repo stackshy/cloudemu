@@ -229,14 +229,6 @@ ImageTagUpdater is an optional capability for replacing the tag set of an
 | --- | --- |
 | `UpdateImageTags` |  |
 
-### InstanceResolver
-
-InstanceResolver is an optional capability: finding an instance by any id
-
-| Operation | Description |
-| --- | --- |
-| `ResolveInstance` | ResolveInstance returns the driver id of the instance ref names, for use |
-
 ### KeyPairGenerator
 
 KeyPairGenerator is an optional Azure-only capability for the ARM

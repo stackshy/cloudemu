@@ -1,3 +1,0 @@
-go build ./...
-go test -count=1 ./features/topology ./providers/aws/ec2 ./providers/aws/s3 ./providers/azure/virtualmachines ./providers/azure/blobstorage ./providers/gcp/compute ./providers/gcp/gcs ./providers/oci/... ./services/compute/... ./services/storage/... ./services/pricing ./services/cost ./services/resourcediscovery ./persist ./server/azure/resourcegraph
-go run ./internal/compatgen

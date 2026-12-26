@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/services/pricing"
-	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
 func approx(a, b float64) bool { return math.Abs(a-b) < 0.01 }
@@ -110,102 +109,5 @@ func TestMonthlyUsageBasedIsZero(t *testing.T) {
 		if got := pricing.Monthly("aws", tc[0], tc[1], "", "us-east-1", nil); got != 0 {
 			t.Fatalf("%s/%s = %.4f, want 0 (usage-based)", tc[0], tc[1], got)
 		}
-	}
-}
-
-// Object storage costs the stored gigabytes at the rate of their class.
-func TestMonthlyObjectStorage(t *testing.T) {
-	const gb = int64(1 << 30)
-
-	cases := []struct {
-		provider, sku, region, class string
-		perGB                        float64
-	}{
-		{"aws", "", "us-east-1", "STANDARD", 0.023},
-		{"aws", "", "us-east-1", "STANDARD_IA", 0.0125},
-		{"aws", "", "us-east-1", "DEEP_ARCHIVE", 0.00099},
-		{"aws", "", "us-east-1", "SNOW", 0.023}, // an unlisted class costs the default one
-		{"azure", "Standard_LRS", "eastus", "Hot", 0.0208},
-		{"azure", "Standard_RAGRS", "eastus", "Cool", 0.0425},
-		{"azure", "Premium_LRS", "eastus", "Premium", 0.15},
-		{"azure", "", "eastus", "Archive", 0.00099},
-		{"gcp", "", "us-central1", "STANDARD", 0.02},
-		{"gcp", "", "US", "NEARLINE", 0.015},
-		{"gcp", "", "us-central1", "ARCHIVE", 0.0012},
-		{"oci", "", "us-ashburn-1", "Standard", 0.0255},
-		{"oci", "", "us-ashburn-1", "InfrequentAccess", 0.01},
-		{"oci", "", "us-ashburn-1", "Archive", 0.0026},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.provider+"/"+tc.class+tc.sku, func(t *testing.T) {
-			bucket := func(size int64) float64 {
-				return pricing.Monthly(tc.provider, "storage", "Bucket", tc.sku, tc.region,
-					map[string]any{"sizeBytes": size, "storageClass": tc.class})
-			}
-
-			if got := bucket(100 * gb); math.Abs(got-100*tc.perGB) > 1e-9 {
-				t.Errorf("100 GB = %v, want %v", got, 100*tc.perGB)
-			}
-
-			if got := bucket(0); got != 0 {
-				t.Errorf("an empty bucket = %v, want 0", got)
-			}
-		})
-	}
-}
-
-// A discovered bucket adds up its classes, and any other resource costs what
-// Monthly says.
-func TestMonthlyResource(t *testing.T) {
-	bucket := &resourcediscovery.Resource{
-		Provider: "aws", Service: "storage", Type: "Bucket", Region: "us-east-1",
-		StoredBytes: map[string]int64{"STANDARD": 1 << 30, "GLACIER": 2 << 30},
-	}
-	if got, want := pricing.MonthlyResource(bucket), 0.023+2*0.0036; math.Abs(got-want) > 1e-9 {
-		t.Fatalf("bucket = %v, want %v", got, want)
-	}
-
-	bucket.StoredBytes = nil
-	if got := pricing.MonthlyResource(bucket); got != 0 {
-		t.Fatalf("empty bucket = %v, want 0", got)
-	}
-
-	vm := &resourcediscovery.Resource{Provider: "aws", Service: "compute", Type: "Instance", SKU: "t3.micro", Region: "us-east-1"}
-	if got, want := pricing.MonthlyResource(vm), 0.0104*pricing.HoursPerMonth; math.Abs(got-want) > 1e-9 {
-		t.Fatalf("instance = %v, want %v", got, want)
-	}
-}
-
-func TestMonthlyOCI(t *testing.T) {
-	const hours = pricing.HoursPerMonth
-
-	size := func(ocpus, gb float64) map[string]any { return map[string]any{"ocpus": ocpus, "memoryInGBs": gb} }
-
-	cases := []struct {
-		name, service, typ, sku string
-		props                   map[string]any
-		want                    float64
-	}{
-		{"flexible", "compute", "Instance", "VM.Standard.E4.Flex", size(2, 32), (2*0.025 + 32*0.0015) * hours},
-		{"bare metal", "compute", "Instance", "BM.Standard.E4.128", size(128, 2048), (128*0.025 + 2048*0.0015) * hours},
-		{"memory included", "compute", "Instance", "VM.Standard2.4", size(4, 60), 4 * 0.0638 * hours},
-		{"numbered series", "compute", "Instance", "VM.Standard3.Flex", size(1, 16), (0.04 + 16*0.0015) * hours},
-		{"unknown shape", "compute", "Instance", "VM.New.Flex", size(1, 1), 0.10 * hours},
-		{"unknown size", "compute", "Instance", "VM.Standard.E4.Flex", nil, 0.10 * hours},
-		{"block volume", "compute", "Volume", "", map[string]any{"diskSizeGB": 100, "diskIOPSReadWrite": 10}, 100 * (0.0255 + 10*0.0017)},
-		{"load balancer", "loadbalancer", "LoadBalancer", "", nil, 0.0113 * hours},
-		{"database", "relationaldb", "DBInstance", "MySQL.8", nil, 8 * 0.0366 * hours},
-		{"public ip", "networking", "ElasticIP", "", nil, 0},
-		{"nat gateway", "networking", "NatGateway", "", nil, 0},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := pricing.Monthly("oci", tc.service, tc.typ, tc.sku, "us-ashburn-1", tc.props)
-			if math.Abs(got-tc.want) > 1e-6 {
-				t.Fatalf("got %v, want %v", got, tc.want)
-			}
-		})
 	}
 }

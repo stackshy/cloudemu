@@ -55,7 +55,7 @@ func Estimate(ctx context.Context, inv Inventory) ([]Line, float64, error) {
 	for i := range res {
 		r := &res[i]
 
-		est := pricing.MonthlyResource(r)
+		est := pricing.Monthly(r.Provider, r.Service, r.Type, r.SKU, r.Region, r.Properties)
 		if est <= 0 || !pricing.ComputeInstanceBillable(r.Service, r.Type, r.State) {
 			continue
 		}

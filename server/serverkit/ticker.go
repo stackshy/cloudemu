@@ -11,7 +11,17 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-// scheduler runs the serve background ticks. Each source gets its own
+// tickSource returns the Tickables to call on one tick. It runs on every tick,
+// so a reset that swaps providers or a newly built AWS region is picked up.
+type tickSource func() []config.Tickable
+
+// tickEntry is one registered source and the interval it runs on.
+type tickEntry struct {
+	interval time.Duration
+	source   tickSource
+}
+
+// scheduler runs the serve background ticks. Each entry gets its own
 // goroutine and ticker. It is only started by Serve, so library mode never
 // ticks. Every Tick runs in its own write scope of gate, on a ctx that ends
 // when the scheduler stops.
@@ -20,7 +30,7 @@ type scheduler struct {
 	gate     *snapshot.Gate
 	onChange func() // called when any Tickable reports a change
 
-	entries []TickSource
+	entries []tickEntry
 
 	cancel context.CancelFunc // ends the loops and their Ticks; nil when not running
 	wg     sync.WaitGroup
@@ -31,14 +41,13 @@ func newScheduler(clock config.Clock, gate *snapshot.Gate, onChange func()) *sch
 }
 
 // add registers a source. An interval of zero or less turns the entry off.
-// list runs on every tick, so a reset that swaps providers or a newly built
-// AWS region is picked up. Call add before start.
-func (s *scheduler) add(interval time.Duration, list func() []config.Tickable) {
+// Call it before start.
+func (s *scheduler) add(interval time.Duration, source tickSource) {
 	if interval <= 0 {
 		return
 	}
 
-	s.entries = append(s.entries, TickSource{Interval: interval, List: list})
+	s.entries = append(s.entries, tickEntry{interval: interval, source: source})
 }
 
 // start launches one goroutine per entry. It is a no-op when already running.
@@ -57,10 +66,10 @@ func (s *scheduler) start() {
 	}
 }
 
-func (s *scheduler) loop(ctx context.Context, e TickSource) {
+func (s *scheduler) loop(ctx context.Context, e tickEntry) {
 	defer s.wg.Done()
 
-	t := time.NewTicker(e.Interval)
+	t := time.NewTicker(e.interval)
 	defer t.Stop()
 
 	for {
@@ -68,20 +77,20 @@ func (s *scheduler) loop(ctx context.Context, e TickSource) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if s.runOnce(ctx, e.List) && s.onChange != nil {
+			if s.runOnce(ctx, e.source) && s.onChange != nil {
 				s.onChange()
 			}
 		}
 	}
 }
 
-// runOnce ticks every Tickable list returns and reports whether any of them
-// changed state.
-func (s *scheduler) runOnce(ctx context.Context, list func() []config.Tickable) bool {
+// runOnce ticks every Tickable the source returns and reports whether any of
+// them changed state.
+func (s *scheduler) runOnce(ctx context.Context, source tickSource) bool {
 	now := s.clock.Now()
 	changed := false
 
-	for _, t := range list() {
+	for _, t := range source() {
 		if t != nil && s.tickOne(ctx, t, now) {
 			changed = true
 		}

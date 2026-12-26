@@ -371,8 +371,6 @@ func (e *Engine) walkCompute(ctx context.Context) ([]Resource, error) {
 		props := map[string]any{}
 		putStr(props, "priority", inst.Priority)
 		putStr(props, "licenseType", inst.LicenseType)
-		putFloat(props, "ocpus", inst.OCPUs)
-		putFloat(props, "memoryInGBs", inst.MemoryInGBs)
 		// osType nests under storageProfile.osDisk to match the real Azure ARG
 		// VM shape (a discoverer reads it there). Only Azure VMs set OSType; the
 		// AWS/GCP compute mocks leave it empty, so no Azure shape leaks onto them.
@@ -880,10 +878,6 @@ func (e *Engine) walkStorage(ctx context.Context) ([]Resource, error) {
 			return nil, err
 		}
 
-		if err := e.applyStoredBytes(ctx, &res); err != nil {
-			return nil, err
-		}
-
 		out = append(out, res)
 	}
 
@@ -928,32 +922,10 @@ func (e *Engine) walkStorageAccounts(ctx context.Context) ([]Resource, map[strin
 			return nil, nil, err
 		}
 
-		if err := e.applyStoredBytes(ctx, &res); err != nil {
-			return nil, nil, err
-		}
-
 		out = append(out, res)
 	}
 
 	return out, names, nil
-}
-
-// applyStoredBytes records what the bucket res stores, for a driver that can
-// tell. A bucket deleted since it was listed stores nothing.
-func (e *Engine) applyStoredBytes(ctx context.Context, res *Resource) error {
-	usage, ok := e.drivers.Storage.(storagedriver.BucketUsage)
-	if !ok {
-		return nil
-	}
-
-	stored, err := usage.StoredBytes(ctx, res.ID)
-	if err != nil && !cerrors.IsNotFound(err) {
-		return fmt.Errorf("walkStorage usage %q: %w", res.ID, err)
-	}
-
-	res.StoredBytes = stored
-
-	return nil
 }
 
 // applyStorageAttrs folds a bucket's optional storage-account attributes onto
@@ -1378,12 +1350,6 @@ func putStr(m map[string]any, key, val string) {
 }
 
 func putInt(m map[string]any, key string, val int) {
-	if val > 0 {
-		m[key] = val
-	}
-}
-
-func putFloat(m map[string]any, key string, val float64) {
 	if val > 0 {
 		m[key] = val
 	}

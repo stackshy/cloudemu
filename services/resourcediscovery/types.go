@@ -51,9 +51,6 @@ type Resource struct {
 	// renderer (Azure Resource Graph) echoes. Empty for resources with no run
 	// state, which cost treats as billable (unchanged).
 	State string
-	// StoredBytes is what a bucket stores per storage class. Like State it is a
-	// cost input kept out of Properties, which Azure Resource Graph echoes.
-	StoredBytes map[string]int64
 	// Zones are the availability zones the resource occupies.
 	Zones []string
 	// Properties is an open bag of resource-specific attributes (e.g. disk

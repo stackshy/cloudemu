@@ -611,9 +611,7 @@ func (m *Mock) DescribeInstances(
 
 	for _, inst := range all {
 		if matchesFilters(inst, filters) {
-			di := toInstance(inst)
-			di.OCPUs, di.MemoryInGBs = m.sizeLocked(inst)
-			out = append(out, di)
+			out = append(out, toInstance(inst))
 			nsgs = append(nsgs, copyStrings(inst.NSGIDs))
 		}
 	}
@@ -737,25 +735,6 @@ func (m *Mock) InstancesInCompartment(compartmentID string) []string {
 	return out
 }
 
-// sizeLocked returns the OCPUs and memory of inst: what a flexible shape was
-// launched with, else the shape's own. Callers hold mu.
-func (m *Mock) sizeLocked(inst *instanceData) (ocpus, memoryInGBs float64) {
-	shape, _ := m.shapes.Get(inst.Shape)
-	ocpus, memoryInGBs = float64(shape.OCPUs), float64(shape.MemoryInGBs)
-
-	if d, ok := m.details.Get(inst.ID); ok && d.ShapeConfig != nil {
-		if d.ShapeConfig.OCPUs > 0 {
-			ocpus = float64(d.ShapeConfig.OCPUs)
-		}
-
-		if d.ShapeConfig.MemoryInGBs > 0 {
-			memoryInGBs = float64(d.ShapeConfig.MemoryInGBs)
-		}
-	}
-
-	return ocpus, memoryInGBs
-}
-
 func toInstance(d *instanceData) driver.Instance {
 	var operator *driver.OperatorInfo
 	if d.Managed {
@@ -867,13 +846,4 @@ func firstOr(values []string, fallback string) string {
 	}
 
 	return fallback
-}
-
-// ResolveInstance returns ref when it is an instance OCID this service holds.
-func (m *Mock) ResolveInstance(_ context.Context, ref string) (string, error) {
-	if !m.instances.Has(ref) {
-		return "", cerrors.Newf(cerrors.NotFound, "instance %s not found", ref)
-	}
-
-	return ref, nil
 }

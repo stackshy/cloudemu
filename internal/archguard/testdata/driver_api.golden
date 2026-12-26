@@ -1290,7 +1290,6 @@ services/compute/driver.ImageCopier.CopyImage(context.Context, CopyImageInput) (
 services/compute/driver.ImageRegistrar.RegisterImage(context.Context, RegisterImageInput) (*ImageInfo, error)
 services/compute/driver.ImageTagUpdater.UpdateImageTags(context.Context, string, map[string]string) (*ImageInfo, error)
 services/compute/driver.InstanceMetadataModifier.ModifyInstanceMetadataOptions(context.Context, string, MetadataOptions) (*MetadataOptions, error)
-services/compute/driver.InstanceResolver.ResolveInstance(context.Context, string) (string, error)
 services/compute/driver.KeyPairGenerator.GenerateKeyPair(context.Context, string) (*KeyPairInfo, error)
 services/compute/driver.KeyPairImporter.ImportKeyPair(context.Context, ImportKeyPairInput) (*KeyPairInfo, error)
 services/compute/driver.LaunchTemplateModifier.ModifyLaunchTemplate(context.Context, ModifyLaunchTemplateInput) (*LaunchTemplate, error)
@@ -4075,7 +4074,6 @@ services/storage/driver.Bucket.SetBucketVersioning(context.Context, string, bool
 services/storage/driver.Bucket.UploadPart(context.Context, string, string, string, int, []byte) (*UploadPart, error)
 services/storage/driver.BucketAttributes.BucketAttributes(context.Context, string) (AccountAttributes, error)
 services/storage/driver.BucketCreator.CreateBucketWithOptions(context.Context, string, CreateBucketOptions) error
-services/storage/driver.BucketUsage.StoredBytes(context.Context, string) (map[string]int64, error)
 services/storage/driver.ConditionalBucket.PutObjectConditional(context.Context, string, string, []byte, string, map[string]string, S3PutPrecondition) (*ObjectInfo, error)
 services/storage/driver.GCSExtensions.BucketAttrsGCS(context.Context, string) (GCSBucketMeta, error)
 services/storage/driver.GCSExtensions.BucketIAMPolicy(context.Context, string) ([]byte, error)

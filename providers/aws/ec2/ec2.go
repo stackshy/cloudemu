@@ -2860,12 +2860,3 @@ func describeResources[T any](store *memstore.Store[*T], ids []string) []T {
 
 	return result
 }
-
-// ResolveInstance returns ref when it is an EC2 instance id (i-...) this service holds.
-func (m *Mock) ResolveInstance(_ context.Context, ref string) (string, error) {
-	if !m.instances.Has(ref) {
-		return "", cerrors.Newf(cerrors.NotFound, "instance %s not found", ref)
-	}
-
-	return ref, nil
-}

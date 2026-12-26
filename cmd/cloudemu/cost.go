@@ -60,7 +60,7 @@ func printCost(body []byte) error {
 	}
 
 	if len(resp.ByService) == 0 {
-		fmt.Println("nothing to estimate: no always-on resources and no stored objects (requests and other usage are not priced)")
+		fmt.Println("no always-on resources to estimate (usage-based services are not priced)")
 
 		return nil
 	}
@@ -78,8 +78,8 @@ func printCost(body []byte) error {
 		fmt.Printf("%-24s %11s%.2f\n", k, "$", resp.ByService[k])
 	}
 
-	fmt.Printf("%-24s %11s%.2f\n", "TOTAL", "$", resp.EstimatedMonthlyUSD)
-	fmt.Println("note: rough estimate of always-on resources and stored objects; requests, DB throughput and data transfer are excluded")
+	fmt.Printf("%-24s %11s%.2f\n", "TOTAL (always-on)", "$", resp.EstimatedMonthlyUSD)
+	fmt.Println("note: rough estimate of always-on resources; usage-based services (storage ops, DB throughput) are excluded")
 
 	return nil
 }

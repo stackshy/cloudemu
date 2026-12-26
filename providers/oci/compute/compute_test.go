@@ -764,35 +764,3 @@ func TestSecondaryVNICAttachment(t *testing.T) {
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(f.compute.DetachVNIC(f.ctx, primary[0].ID)),
 		"the primary VNIC is detached with the instance")
 }
-
-// TestDescribeInstancesReportsSize: an instance has the OCPUs and memory its
-// flexible shape was launched with, else the shape's own.
-func TestDescribeInstancesReportsSize(t *testing.T) {
-	f := newFixture(t)
-	inst := f.launch(t)
-
-	size := func() (float64, float64) {
-		t.Helper()
-
-		got, err := f.compute.DescribeInstances(f.ctx, []string{inst.ID}, nil)
-		require.NoError(t, err)
-		require.Len(t, got, 1)
-
-		return got[0].OCPUs, got[0].MemoryInGBs
-	}
-
-	def, ok := f.compute.Shape(shape)
-	require.True(t, ok)
-
-	ocpus, memory := size()
-	assert.InDelta(t, def.OCPUs, ocpus, 0)
-	assert.InDelta(t, def.MemoryInGBs, memory, 0)
-
-	require.NoError(t, f.compute.SetInstanceDetails(inst.ID, ocicompute.InstanceDetails{
-		ShapeConfig: &ocicompute.ShapeConfig{OCPUs: 4, MemoryInGBs: 48},
-	}))
-
-	ocpus, memory = size()
-	assert.InDelta(t, 4, ocpus, 0)
-	assert.InDelta(t, 48, memory, 0)
-}

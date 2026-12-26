@@ -197,7 +197,7 @@ func TestServiceTickablesCoverEveryRegion(t *testing.T) {
 	west := app.awsMux.GetOrCreate("us-west-2")
 	perRegion := len(west.Tickables())
 
-	got := app.tickables(providerAWS, 0)
+	got := app.serviceTickables()
 	if len(got) != 2*perRegion {
 		t.Fatalf("tickables = %d, want %d (default region and us-west-2)", len(got), 2*perRegion)
 	}
@@ -218,7 +218,7 @@ func TestServiceTickablesCoverEveryRegion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got = app.tickables(providerAWS, 0)
+	got = app.serviceTickables()
 	if len(got) != perRegion {
 		t.Fatalf("after reset tickables = %v, want only the new default region", got)
 	}

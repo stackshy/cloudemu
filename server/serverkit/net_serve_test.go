@@ -13,10 +13,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/vpc"
 )
 
-func emptyNetBackends() []*Backend {
+func emptyNetEngine() *topology.Engine {
 	o := config.NewOptions()
 
-	return []*Backend{{Name: providerAWS, Topology: topology.New(ec2.New(o), vpc.New(o), route53.New(o))}}
+	return topology.New(ec2.New(o), vpc.New(o), route53.New(o))
 }
 
 func TestNetPort(t *testing.T) {
@@ -32,44 +32,44 @@ func TestNetPort(t *testing.T) {
 }
 
 func TestServeCanConnectValidation(t *testing.T) {
-	aws := emptyNetBackends()
+	eng := emptyNetEngine()
 
 	// Missing from/to → 400.
 	rec := httptest.NewRecorder()
-	serveCanConnect(rec, httptest.NewRequest(http.MethodGet, "/_cloudemu/net/can-connect", nil), aws)
+	serveCanConnect(rec, httptest.NewRequest(http.MethodGet, "/_cloudemu/net/can-connect", nil), eng)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("missing params = %d, want 400", rec.Code)
 	}
 
 	// Invalid port → 400.
 	rec = httptest.NewRecorder()
-	serveCanConnect(rec, httptest.NewRequest(http.MethodGet, "/_cloudemu/net/can-connect?from=i-a&to=i-b&port=x", nil), aws)
+	serveCanConnect(rec, httptest.NewRequest(http.MethodGet, "/_cloudemu/net/can-connect?from=i-a&to=i-b&port=x", nil), eng)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad port = %d, want 400", rec.Code)
 	}
 
-	// Unknown instance → 404 naming it.
+	// Unknown instance → engine NotFound → 400 with an error body.
 	rec = httptest.NewRecorder()
-	serveCanConnect(rec, httptest.NewRequest(http.MethodGet, "/_cloudemu/net/can-connect?from=i-a&to=i-b&port=80", nil), aws)
-	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "instance i-a not found") {
-		t.Fatalf("unknown instance = %d %q, want 404 naming i-a", rec.Code, rec.Body.String())
+	serveCanConnect(rec, httptest.NewRequest(http.MethodGet, "/_cloudemu/net/can-connect?from=i-a&to=i-b&port=80", nil), eng)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "error") {
+		t.Fatalf("unknown instance = %d %q, want 400 error", rec.Code, rec.Body.String())
 	}
 }
 
 func TestServeTraceValidation(t *testing.T) {
-	aws := emptyNetBackends()
+	eng := emptyNetEngine()
 
 	// Missing destination IP → 400.
 	rec := httptest.NewRecorder()
-	serveTrace(rec, httptest.NewRequest(http.MethodGet, "/_cloudemu/net/trace?from=i-a", nil), aws)
+	serveTrace(rec, httptest.NewRequest(http.MethodGet, "/_cloudemu/net/trace?from=i-a", nil), eng)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("missing dest = %d, want 400", rec.Code)
 	}
 
-	// Unknown instance → 404.
+	// Unknown instance → engine error → 400.
 	rec = httptest.NewRecorder()
-	serveTrace(rec, httptest.NewRequest(http.MethodGet, "/_cloudemu/net/trace?from=i-a&to=10.0.0.5", nil), aws)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("unknown instance trace = %d, want 404", rec.Code)
+	serveTrace(rec, httptest.NewRequest(http.MethodGet, "/_cloudemu/net/trace?from=i-a&to=10.0.0.5", nil), eng)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown instance trace = %d, want 400", rec.Code)
 	}
 }

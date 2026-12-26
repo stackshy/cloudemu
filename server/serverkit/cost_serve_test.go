@@ -9,6 +9,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
 func TestServeCostEstimatesInventory(t *testing.T) {
@@ -22,10 +23,10 @@ func TestServeCostEstimatesInventory(t *testing.T) {
 		t.Fatalf("run instances: %v", err)
 	}
 
-	backends := []*Backend{{Name: providerAWS, Inventory: oneInventory(aws.ResourceDiscovery)}}
+	engines := map[string][]*resourcediscovery.Engine{"aws": {aws.ResourceDiscovery}}
 
 	rec := httptest.NewRecorder()
-	serveCost(rec, httptest.NewRequest(http.MethodGet, "/_cloudemu/cost", nil), backends)
+	serveCost(rec, httptest.NewRequest(http.MethodGet, "/_cloudemu/cost", nil), engines)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("cost status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
@@ -44,10 +45,10 @@ func TestServeCostEstimatesInventory(t *testing.T) {
 }
 
 func TestServeCostEmptyInventory(t *testing.T) {
-	backends := []*Backend{{Name: providerAWS, Inventory: oneInventory(cloudemu.NewAWS().ResourceDiscovery)}}
+	engines := map[string][]*resourcediscovery.Engine{"aws": {cloudemu.NewAWS().ResourceDiscovery}}
 
 	rec := httptest.NewRecorder()
-	serveCost(rec, httptest.NewRequest(http.MethodGet, "/_cloudemu/cost", nil), backends)
+	serveCost(rec, httptest.NewRequest(http.MethodGet, "/_cloudemu/cost", nil), engines)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("cost status = %d, want 200", rec.Code)
 	}

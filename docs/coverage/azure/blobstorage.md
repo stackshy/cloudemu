@@ -222,14 +222,6 @@ BucketAttributes is an OPTIONAL capability, discovered by type assertion (like
 | --- | --- |
 | `BucketAttributes` |  |
 
-### BucketUsage
-
-BucketUsage is an optional capability: how many bytes a bucket stores, for
-
-| Operation | Description |
-| --- | --- |
-| `StoredBytes` | StoredBytes returns the bytes the cloud bills for storage in bucket, per |
-
 ### ObjectCopier
 
 ObjectCopier is an OPTIONAL capability (discovered by type assertion, like

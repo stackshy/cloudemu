@@ -761,16 +761,6 @@ func (a *API) RequestSpotInstances(ctx context.Context, cfg driver.SpotRequestCo
 		})
 }
 
-func (a *API) ResolveInstance(ctx context.Context, ref string) (string, error) {
-	if a.chain == nil {
-		return a.Mock.ResolveInstance(ctx, ref)
-	}
-
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ResolveInstance", CanFail: true},
-		func() map[string]any { return map[string]any{"ref": ref} },
-		func(ctx context.Context) (string, error) { return a.Mock.ResolveInstance(ctx, ref) })
-}
-
 func (a *API) RunInstances(ctx context.Context, cfg driver.InstanceConfig, count int) ([]driver.Instance, error) {
 	if a.chain == nil {
 		return a.Mock.RunInstances(ctx, cfg, count)

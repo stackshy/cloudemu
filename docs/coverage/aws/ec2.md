@@ -101,14 +101,6 @@ InstanceMetadataModifier is an optional AWS-only capability for
 | --- | --- |
 | `ModifyInstanceMetadataOptions` |  |
 
-### InstanceResolver
-
-InstanceResolver is an optional capability: finding an instance by any id
-
-| Operation | Description |
-| --- | --- |
-| `ResolveInstance` | ResolveInstance returns the driver id of the instance ref names, for use |
-
 ### KeyPairImporter
 
 KeyPairImporter is an optional AWS-only capability for EC2 ImportKeyPair

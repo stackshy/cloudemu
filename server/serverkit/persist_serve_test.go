@@ -153,7 +153,7 @@ func TestAdminRestoreRefusesOlderBuild(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	if err := app.backend("aws").Seed.Storage.CreateBucket(ctx, "kept"); err != nil {
+	if err := app.targets["aws"].Storage.CreateBucket(ctx, "kept"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -171,7 +171,7 @@ func TestAdminRestoreRefusesOlderBuild(t *testing.T) {
 		t.Fatalf("restore = %d %s, want 400 naming the older build", resp.StatusCode, body)
 	}
 
-	if b, _ := app.backend("aws").Seed.Storage.ListBuckets(ctx); len(b) != 1 {
+	if b, _ := app.targets["aws"].Storage.ListBuckets(ctx); len(b) != 1 {
 		t.Fatalf("buckets after a refused restore = %d, want the 1 live bucket", len(b))
 	}
 }
