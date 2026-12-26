@@ -1,14 +1,28 @@
+// Package costmanagement answers Azure Cost Management queries. It prices the
+// resources that exist through services/cost and services/pricing, so the same
+// resources always cost the same. It holds no state.
 package costmanagement
 
 import (
+	"context"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/server/azure/resourcegraph"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/services/cost"
+	"github.com/stackshy/cloudemu/v2/services/cost/driver"
 	"github.com/stackshy/cloudemu/v2/services/pricing"
+	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
+
+// currency is the single currency the emulator prices in; services/pricing
+// returns USD figures.
+const currency = "USD"
+
+// defaultCostColumn is the name of the cost column when a request omits its
+// aggregation (or an aggregation omits its column name).
+const defaultCostColumn = "Cost"
 
 // keySep separates the per-dimension values of a composite grouping key. It is
 // a control byte that cannot occur in any dimension value.
@@ -31,6 +45,34 @@ const (
 // ~= the monthly figure both FinOps surfaces report and the two can't drift.
 const hoursPerDay = 24.0
 
+var _ driver.CostManagement = (*Mock)(nil)
+
+// Mock prices an inventory.
+type Mock struct {
+	inv   cost.Inventory
+	clock config.Clock
+}
+
+// New returns a mock over inv, the resource discovery engine of the provider.
+// The clock dates the timeframe of a query.
+func New(inv cost.Inventory, clock config.Clock) *Mock {
+	return &Mock{inv: inv, clock: clock}
+}
+
+// QueryUsage prices the resources and shapes them into the columns and rows of
+// the query. The estimate is not split by scope. See
+// https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage.
+func (m *Mock) QueryUsage(ctx context.Context, _ string, def *driver.QueryDefinition) (*driver.QueryResult, error) {
+	lines, _, err := cost.Estimate(ctx, m.inv)
+	if err != nil {
+		return nil, err
+	}
+
+	columns, rows := shape(def, lines, m.clock.Now().UTC())
+
+	return &driver.QueryResult{Columns: columns, Rows: rows}, nil
+}
+
 // shape turns the priced cost lines into the Cost Management columns/rows for
 // the requested granularity and grouping. Column order follows the real API:
 // the cost aggregation column(s) first, then one column per grouping dimension,
@@ -42,10 +84,10 @@ const hoursPerDay = 24.0
 // day in the period, each pro-rated to a per-day rate; Monthly emits one row per
 // group at the full monthly figure; an absent/None granularity emits a single
 // aggregate over the period. now dates the timeframe.
-func shape(def *queryDefinition, lines []cost.Line, now time.Time) (columns []column, rows [][]any) {
+func shape(def *driver.QueryDefinition, lines []cost.Line, now time.Time) (columns []driver.Column, rows [][]any) {
 	costCols := costColumnNames(def)
 	groupNames := groupingNames(def)
-	gran := strings.ToLower(def.Dataset.Granularity)
+	gran := strings.ToLower(def.Granularity)
 
 	dateCol, hasDate := granularityColumn(gran)
 	columns = buildColumns(costCols, dateCol, hasDate, groupNames)
@@ -63,29 +105,29 @@ func shape(def *queryDefinition, lines []cost.Line, now time.Time) (columns []co
 }
 
 // buildColumns assembles the column descriptors in wire order.
-func buildColumns(costCols []string, dateCol column, hasDate bool, groupNames []string) []column {
-	columns := make([]column, 0, len(costCols)+len(groupNames)+trailingSlots)
+func buildColumns(costCols []string, dateCol driver.Column, hasDate bool, groupNames []string) []driver.Column {
+	columns := make([]driver.Column, 0, len(costCols)+len(groupNames)+trailingSlots)
 
 	for _, name := range costCols {
-		columns = append(columns, column{Name: name, Type: "Number"})
+		columns = append(columns, driver.Column{Name: name, Type: "Number"})
 	}
 
 	for _, name := range groupNames {
-		columns = append(columns, column{Name: name, Type: "String"})
+		columns = append(columns, driver.Column{Name: name, Type: "String"})
 	}
 
 	if hasDate {
 		columns = append(columns, dateCol)
 	}
 
-	return append(columns, column{Name: "Currency", Type: "String"})
+	return append(columns, driver.Column{Name: "Currency", Type: "String"})
 }
 
 // dailyRows spreads the estate over each day in the query's time period, one row
 // (per group) per day carrying the per-day pro-rated cost stamped with that
 // day's yyyymmdd UsageDate. An empty estate yields no rows, matching the
 // aggregate path.
-func dailyRows(def *queryDefinition, costCols, groupNames []string, lines []cost.Line, now time.Time) [][]any {
+func dailyRows(def *driver.QueryDefinition, costCols, groupNames []string, lines []cost.Line, now time.Time) [][]any {
 	if len(lines) == 0 {
 		return [][]any{}
 	}
@@ -196,8 +238,8 @@ func buildRow(costCols []string, total, dateVal any, hasDate bool, dims []string
 // aggregation's own column name (e.g. {name:"PreTaxCost"} -> "PreTaxCost"), not
 // the dictionary alias; aliases are sorted so the order is deterministic. A
 // request with no aggregation gets a single default "Cost" column.
-func costColumnNames(def *queryDefinition) []string {
-	aggs := def.Dataset.Aggregation
+func costColumnNames(def *driver.QueryDefinition) []string {
+	aggs := def.Aggregation
 	if len(aggs) == 0 {
 		return []string{defaultCostColumn}
 	}
@@ -224,14 +266,14 @@ func costColumnNames(def *queryDefinition) []string {
 }
 
 // groupingNames returns the requested grouping dimension column names in order.
-func groupingNames(def *queryDefinition) []string {
-	if len(def.Dataset.Grouping) == 0 {
+func groupingNames(def *driver.QueryDefinition) []string {
+	if len(def.Grouping) == 0 {
 		return nil
 	}
 
-	names := make([]string, 0, len(def.Dataset.Grouping))
+	names := make([]string, 0, len(def.Grouping))
 
-	for _, g := range def.Dataset.Grouping {
+	for _, g := range def.Grouping {
 		if g.Name != "" {
 			names = append(names, g.Name)
 		}
@@ -245,14 +287,14 @@ func groupingNames(def *queryDefinition) []string {
 // real Cost Management does); Monthly carries a BillingMonth timestamp.
 // "None"/absent granularity has no date column: a single aggregate over the
 // period.
-func granularityColumn(gran string) (column, bool) {
+func granularityColumn(gran string) (driver.Column, bool) {
 	switch gran {
 	case granularityDaily:
-		return column{Name: "UsageDate", Type: "Number"}, true
+		return driver.Column{Name: "UsageDate", Type: "Number"}, true
 	case granularityMonthly:
-		return column{Name: "BillingMonth", Type: "Datetime"}, true
+		return driver.Column{Name: "BillingMonth", Type: "Datetime"}, true
 	default:
-		return column{}, false
+		return driver.Column{}, false
 	}
 }
 
@@ -270,12 +312,12 @@ func monthlyDateValue(now time.Time) any {
 // Custom uses the request's explicit time period. An unrecognized or malformed
 // timeframe falls back to month-to-date, so a granular query always yields at
 // least one day. now is the query time.
-func queryDateRange(def *queryDefinition, now time.Time) (start, end time.Time) {
+func queryDateRange(def *driver.QueryDefinition, now time.Time) (start, end time.Time) {
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 
 	switch strings.ToLower(def.Timeframe) {
 	case "custom":
-		if from, to, ok := customRange(def.TimePeriod); ok {
+		if from, to, ok := customRange(def.From, def.To); ok {
 			return from, to
 		}
 	case "thelastmonth", "thelastbillingmonth":
@@ -290,13 +332,9 @@ func queryDateRange(def *queryDefinition, now time.Time) (start, end time.Time) 
 
 // customRange resolves a Custom timeframe's explicit [from, to] day range,
 // reporting ok=false when the period is absent, unparsable, or inverted.
-func customRange(tp *timePeriod) (start, end time.Time, ok bool) {
-	if tp == nil {
-		return time.Time{}, time.Time{}, false
-	}
-
-	from, okFrom := parseCMDate(tp.From)
-	to, okTo := parseCMDate(tp.To)
+func customRange(fromDate, toDate string) (start, end time.Time, ok bool) {
+	from, okFrom := parseCMDate(fromDate)
+	to, okTo := parseCMDate(toDate)
 
 	if !okFrom || !okTo || to.Before(from) {
 		return time.Time{}, time.Time{}, false
@@ -338,9 +376,9 @@ func groupValue(dimension string, line *cost.Line) string {
 	case "servicename":
 		return serviceLabel(line.Service)
 	case "resourcetype":
-		return resourcegraph.AzureType(line.Service, line.Type)
+		return resourcediscovery.AzureType(line.Service, line.Type)
 	case "resourcegroup", "resourcegroupname":
-		return resourcegraph.ResourceGroupOf(line.ARN)
+		return resourcediscovery.AzureResourceGroupOf(line.ARN)
 	case "resourcelocation":
 		return line.Region
 	default:

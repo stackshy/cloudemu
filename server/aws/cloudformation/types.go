@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
-	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 )
 
 // responseMetadata is the trailing <ResponseMetadata><RequestId/> every query

@@ -108,7 +108,7 @@ import (
 	bedrockagentdriver "github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 	bedrockagentruntimedriver "github.com/stackshy/cloudemu/v2/services/bedrockagentruntime/driver"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
-	cfnsvc "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfndriver "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 	cloudfrontdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 	cloudtraildriver "github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
 	codeartifactdriver "github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
@@ -303,7 +303,7 @@ type Drivers struct {
 	Location locationdriver.Location
 	// CloudFormation serves the CloudFormation query protocol (CreateStack,
 	// DescribeStacks, …) against the stack orchestrator.
-	CloudFormation cfnsvc.API
+	CloudFormation cfndriver.API
 	// CloudFront serves the CloudFront REST/XML protocol (2020-05-31) against the
 	// cloudfront driver. It must register before the S3 catch-all.
 	CloudFront cloudfrontdriver.CloudFront

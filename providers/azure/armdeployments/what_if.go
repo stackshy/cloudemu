@@ -28,6 +28,8 @@ const (
 	modeComplete       = "Complete"
 	resultFormatIDOnly = "ResourceIdOnly"
 	whatIfSucceeded    = "Succeeded"
+
+	nameKey = "name"
 )
 
 // WhatIf predicts what a deployment would change. A planned resource is Create
@@ -109,7 +111,7 @@ func createChange(p *driver.PlannedResource) driver.WhatIfChange {
 	change := driver.WhatIfChange{ResourceID: p.ID, ChangeType: changeCreate}
 
 	if p.DesiredErr == nil {
-		identity := map[string]any{"id": p.ID, "name": p.Name, "type": p.Type, "apiVersion": p.APIVersion}
+		identity := map[string]any{"id": p.ID, nameKey: p.Name, "type": p.Type, "apiVersion": p.APIVersion}
 		change.After = mergeInto(identity, p.Desired)
 	}
 

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfndriver "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 )
 
 func TestRollbackStackFromUpdateFailed(t *testing.T) {
@@ -108,7 +109,7 @@ func TestClientRequestTokens(t *testing.T) {
 	}
 
 	_, err = m.UpdateStack(ctx, &cfn.UpdateStackInput{StackName: "s", TemplateBody: paramModified, ClientRequestToken: "tok-1"})
-	assertException(t, err, cfn.ExceptionTokenAlreadyExists, "")
+	assertException(t, err, cfndriver.ExceptionTokenAlreadyExists, "")
 
 	_, err = m.UpdateStack(ctx, &cfn.UpdateStackInput{StackName: "s", TemplateBody: paramModified, ClientRequestToken: "tok-2"})
 	requireNoError(t, err)
@@ -120,10 +121,10 @@ func TestClientRequestTokens(t *testing.T) {
 	assertEqual(t, *p.updates, 1, "one real update")
 
 	err = m.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s", ClientRequestToken: "tok-2"})
-	assertException(t, err, cfn.ExceptionTokenAlreadyExists, "")
+	assertException(t, err, cfndriver.ExceptionTokenAlreadyExists, "")
 
 	err = m.ContinueUpdateRollback(ctx, &cfn.ContinueUpdateRollbackInput{StackName: "s", ClientRequestToken: "tok-1"})
-	assertException(t, err, cfn.ExceptionTokenAlreadyExists, "")
+	assertException(t, err, cfndriver.ExceptionTokenAlreadyExists, "")
 
 	requireNoError(t, m.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s", ClientRequestToken: "tok-3"}))
 }
