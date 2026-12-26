@@ -9,8 +9,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -94,10 +92,7 @@ const (
 
 // authzPlan is the resolved authorization for one request.
 type authzPlan struct {
-	kind planKind
-	// req is the probe the plan was resolved on, or nil when the request did
-	// not parse. A deny is rendered from it, since its form is already parsed.
-	req    *http.Request
+	kind   planKind
 	checks []awsauthz.Check
 	// cond holds the service condition keys a ContextResolver returned.
 	cond map[string]string
@@ -107,9 +102,9 @@ type authzPlan struct {
 }
 
 // resolvePlan picks the plan from the handler dispatch will run (h, found on
-// probe by probeRoute). probed=false means the request did not parse.
-func (g *gateConfig) resolvePlan(probe *http.Request, h server.Handler, probed bool) authzPlan {
-	if !probed {
+// probe by probeRoute). parsed=false means the request did not parse.
+func (g *gateConfig) resolvePlan(probe *http.Request, h server.Handler, parsed bool) authzPlan {
+	if !parsed {
 		return authzPlan{kind: planUnmapped}
 	}
 
@@ -126,14 +121,14 @@ func (g *gateConfig) resolvePlan(probe *http.Request, h server.Handler, probed b
 	}
 
 	if svc := iamService(h); servicePrefix.MatchString(svc) {
-		return authzPlan{kind: planServiceWide, req: probe, action: svc + ":*"}
+		return authzPlan{kind: planServiceWide, action: svc + ":*"}
 	}
 
 	if g.authnOnly[h] {
 		return authzPlan{kind: planAuthnOnly}
 	}
 
-	return authzPlan{kind: planUnmapped, req: probe}
+	return authzPlan{kind: planUnmapped}
 }
 
 // resolverPlan is the plan of a handler that names its own checks (a
@@ -156,10 +151,10 @@ func (g *gateConfig) resolverPlan(probe *http.Request, h server.Handler) (authzP
 	}
 
 	if !known {
-		return authzPlan{kind: planUnknownOp, req: probe, action: iamService(h) + ":" + rawOperation(probe)}, true
+		return authzPlan{kind: planUnknownOp, action: iamService(h) + ":" + rawOperation(probe)}, true
 	}
 
-	return authzPlan{kind: planChecks, req: probe, checks: checks, cond: cond}, true
+	return authzPlan{kind: planChecks, checks: checks, cond: cond}, true
 }
 
 // jsonRPCPlan binds a JSON-RPC request to its action through the target
@@ -169,10 +164,10 @@ func (g *gateConfig) resolverPlan(probe *http.Request, h server.Handler) (authzP
 func (*gateConfig) jsonRPCPlan(probe *http.Request, h server.Handler) authzPlan {
 	service, op, ok := jsonRPCTarget(probe)
 	if !ok || service != iamService(h) {
-		return authzPlan{kind: planJSONDeny, req: probe, action: service + ":" + op}
+		return authzPlan{kind: planJSONDeny, action: service + ":" + op}
 	}
 
-	return authzPlan{kind: planChecks, req: probe, checks: awsauthz.Single(service+":"+op, "")}
+	return authzPlan{kind: planChecks, checks: awsauthz.Single(service+":"+op, "")}
 }
 
 // forbiddenFor returns the first action of the plan that a credential of kind
@@ -193,16 +188,6 @@ func (p authzPlan) forbiddenFor(kind stssrv.SessionKind) string {
 	}
 
 	return ""
-}
-
-// denyTarget is the request a deny is rendered from: the probe when there is
-// one, else the original request.
-func (p authzPlan) denyTarget(r *http.Request) *http.Request {
-	if p.req != nil {
-		return p.req
-	}
-
-	return r
 }
 
 // iamService returns the IAM service prefix a handler declares, or "".
@@ -234,7 +219,7 @@ func rawOperation(probe *http.Request) string {
 
 // authorize applies plan to the authenticated caller p. On allow it returns
 // the request carrying the principal and the gate's evaluation; on deny it
-// has written the 403.
+// returns the message of the refusal.
 //
 // kind is the STS session kind of a temporary credential. A role session is
 // strict: its principal is the role, which is evaluated on its policies
@@ -243,21 +228,18 @@ func rawOperation(probe *http.Request) string {
 // operations AWS never lets it call (stssrv.SessionKind.Forbids), whatever
 // its policies say.
 func (g *gateConfig) authorize(
-	w http.ResponseWriter, r *http.Request, h server.Handler, plan authzPlan, p *authctx.Principal, kind stssrv.SessionKind,
-) (*http.Request, bool) {
+	r *http.Request, h server.Handler, plan authzPlan, p *authctx.Principal, kind stssrv.SessionKind,
+) (out *http.Request, denied string) {
 	if plan.kind == planNoHandler || plan.kind == planAuthnOnly {
-		return withPrincipal(r, *p), true
+		return withPrincipal(r, *p), ""
 	}
 
 	if plan.kind == planJSONDeny {
-		writeAccessDenied(w, plan.denyTarget(r), h, denyMessage(p, plan.action, "", false))
-		return r, false
+		return r, denyMessage(p, plan.action, "", false)
 	}
 
 	if action := plan.forbiddenFor(kind); action != "" {
-		writeAccessDenied(w, plan.denyTarget(r), h, "User: "+principalARN(p)+" is not authorized to perform: "+action)
-
-		return r, false
+		return r, "User: " + principalARN(p) + " is not authorized to perform: " + action
 	}
 
 	ev := awsauthz.Evaluation{Principal: *p, CondCtx: awsauthz.ConditionContext(r, p, g.scope, g.clock.Now())}
@@ -266,13 +248,12 @@ func (g *gateConfig) authorize(
 	shortcut := !strict && (isAdminPrincipal(*p) || !principalHasPolicies(r, *p, g.iam))
 
 	if msg := g.decide(r, p, plan, &ev, shortcut); msg != "" {
-		writeAccessDenied(w, plan.denyTarget(r), h, msg)
-		return r, false
+		return r, msg
 	}
 
 	r = withPrincipal(r, *p)
 
-	return r.WithContext(awsauthz.WithEvaluation(r.Context(), &ev)), true
+	return r.WithContext(awsauthz.WithEvaluation(r.Context(), &ev)), ""
 }
 
 // decide evaluates the plans that depend on the caller's policies. It
@@ -449,34 +430,6 @@ func denyMessage(p *authctx.Principal, action, resource string, explicit bool) s
 	}
 
 	return msg + " because no identity-based policy allows the " + action + " action"
-}
-
-// writeAccessDenied renders an authorization 403. A handler with its own 403
-// shape writes it; otherwise the shape follows the request: the query
-// protocol gets the XML AccessDenied error, everything else the JSON
-// AccessDeniedException (with X-Amzn-Errortype).
-func writeAccessDenied(w http.ResponseWriter, r *http.Request, h server.Handler, msg string) {
-	if dw, ok := h.(awsauthz.DenyWriter); ok {
-		dw.WriteAccessDenied(w, r, msg)
-		return
-	}
-
-	if isQueryShaped(r) {
-		awsquery.WriteRequestError(w, r, http.StatusForbidden, "AccessDenied", msg)
-		return
-	}
-
-	awsjson.WriteError(w, http.StatusForbidden, "AccessDeniedException", msg)
-}
-
-// isQueryShaped reports whether r is an AWS query-protocol request: no
-// X-Amz-Target, and a form body or an Action in the query string.
-func isQueryShaped(r *http.Request) bool {
-	if r.Header.Get("X-Amz-Target") != "" {
-		return false
-	}
-
-	return strings.HasPrefix(r.Header.Get("Content-Type"), urlEncodedForm) || r.URL.Query().Get("Action") != ""
 }
 
 // principalARN returns a stable identifier for the caller in an error message,

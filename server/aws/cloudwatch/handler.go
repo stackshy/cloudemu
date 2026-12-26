@@ -94,11 +94,11 @@ func (h *Handler) SetIPAMMetrics(ipam netdriver.IPAMMetrics) {
 // operation is in the path; awsJson1_0, by X-Amz-Target; and query, by the
 // SigV4 signing name, since its actions share EC2's form.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(server.PickCodec(codecOf), []server.Route{
 		{Service: sigV4Service, Match: server.Match{PathPrefix: pathPrefix}, Owns: isCBORRequest},
 		{Service: sigV4Service, Match: server.Match{TargetPrefix: jsonTargetPrefix}, Owns: isJSONRequest},
 		{Service: sigV4Service, Match: server.Match{SigningName: sigV4Service}, Owns: isQueryRequest},
-	}
+	})
 }
 
 // isCBORRequest reports whether r is an rpc-v2-cbor CloudWatch call.

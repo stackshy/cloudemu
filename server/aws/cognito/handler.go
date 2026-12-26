@@ -96,7 +96,9 @@ func New(d cognitodriver.Cognito) *Handler {
 
 // Routes declares the X-Amz-Target prefix of the service's JSON protocol.
 func (*Handler) Routes() []server.Route {
-	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}}})
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{
+		{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}, Public: isPublicOp},
+	})
 }
 
 // ServeHTTP dispatches Cognito operations based on X-Amz-Target.

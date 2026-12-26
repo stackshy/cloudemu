@@ -75,7 +75,7 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the secret collections on a vault host and, on the bare host, under
 // the vault name.
 func (h *Handler) Routes() []server.Route {
-	return vaultRoutes(h.claims, pathPrefix, deletedPrefix)
+	return server.WithCodec(azurearm.DataPlane(errorTable("SecretNotFound")), vaultRoutes(h.claims, pathPrefix, deletedPrefix))
 }
 
 // vaultRoutes declares the data-plane collections under prefixes, narrowed by

@@ -125,7 +125,7 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the policy and the attestors.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.ProjectRoutes("binaryauthorization", h.claims, policySeg, attestorsSeg)
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.ProjectRoutes("binaryauthorization", h.claims, policySeg, attestorsSeg))
 }
 
 // ServeHTTP routes on the parsed path and method.

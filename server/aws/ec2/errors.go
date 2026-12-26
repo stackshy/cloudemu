@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
@@ -92,4 +93,14 @@ func writeNetworkACLAssocErr(w http.ResponseWriter, err error) {
 	}
 
 	writeErrWithNotFound(w, err, notFound, codeDependencyViolation)
+}
+
+// codecOf returns the codec of the API r calls: Auto Scaling's for one of its
+// actions, else EC2's.
+func codecOf(r *http.Request) server.Codec {
+	if autoScalingRoutes[r.FormValue("Action")] != nil {
+		return awsquery.Query(asgNamespace, asgErrorTable())
+	}
+
+	return awsquery.EC2(awsquery.EC2Errors())
 }

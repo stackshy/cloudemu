@@ -94,7 +94,9 @@ func (h *Handler) senderID(r *http.Request) string {
 // AWS server's query router sends the query protocol here before the routes
 // are tried.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}}}
+	return server.WithCodec(server.PickCodec(codecOf), []server.Route{
+		{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}},
+	})
 }
 
 // ServeHTTP serves an SQS request in the JSON protocol, or in the query

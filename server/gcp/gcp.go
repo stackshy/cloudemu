@@ -437,10 +437,10 @@ func assemble(d Drivers) *server.Server {
 	// An opt-in /<api>.googleapis.com/ path alias names the API for paths more
 	// than one service serves (see sharedpath). Any other path is untouched.
 	srv := server.MustNew(server.Gates{Cloud: "gcp", Normalizers: []server.Normalizer{NormalizeAlias}}, hs...)
-	srv.SetNotImplemented(writeNotImplemented)
+	srv.SetNotImplemented(gcprest.OnePlatform.WriteNotImplemented)
 
 	if d.EnforceAuth {
-		srv.SetPreDispatch(newAuthGate(newAuthenticator(&d, tokens, iamH)))
+		srv.SetPreDispatch(newAuthGate(newAuthenticator(&d, tokens, iamH), srv.Resolve))
 	}
 
 	if d.EnforceAuth && d.K8sVerifiers != nil {

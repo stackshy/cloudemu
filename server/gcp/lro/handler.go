@@ -188,9 +188,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the location operations no other member serves.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.LocationOperations().Choose("longrunning", h.claims),
-	}
+	})
 }
 
 // ServeHTTP dispatches Get/Cancel/Delete for a location-scoped operation. An

@@ -54,9 +54,9 @@ func (*PublishHandler) claims(r *http.Request) bool {
 
 // Routes declares the event publish path.
 func (p *PublishHandler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), []server.Route{{
 		Service: providerName, Match: server.Match{Template: publishPath, Methods: []string{http.MethodPost}}, Owns: p.claims,
-	}}
+	}})
 }
 
 // topicFromHost extracts the topic name from an Event Grid topic host of the

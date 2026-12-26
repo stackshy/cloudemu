@@ -37,6 +37,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -147,7 +148,7 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the instances, shared with Cloud Spanner on v1, the tiers and
 // the flags on every surface of the API.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.Routes(sharedpath.SQLAdmin, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.Routes(sharedpath.SQLAdmin, h.claims,
 		pathFlags,
 		pathFlagsBeta,
 		pathPrefix+"{project}/"+resourceTiers+"/**",
@@ -157,7 +158,7 @@ func (h *Handler) Routes() []server.Route {
 		pathPrefixBare+"{project}/"+resourceInstances+"/**",
 	),
 		sharedpath.ProjectInstances().Choose(sharedpath.SQLAdmin, h.claims),
-	)
+	))
 }
 
 // path components parsed out of the URL.

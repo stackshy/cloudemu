@@ -204,9 +204,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the Cloud DNS API.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.Routes("dns", h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("dns", h.claims,
 		pathPrefix+"{project}/**",
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

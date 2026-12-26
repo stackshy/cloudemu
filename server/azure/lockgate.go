@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/locks"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -20,6 +21,19 @@ type preDispatch = func(http.ResponseWriter, *http.Request) (*http.Request, bool
 // request.
 type resolver = func(*http.Request) (*http.Request, *server.Route, server.Handler)
 
+// refuse writes err with the codec of the route that claims r, or as ARM when
+// none does, and stops dispatch.
+func refuse(w http.ResponseWriter, r *http.Request, resolve resolver, err error) (*http.Request, bool) {
+	var codec server.Codec = azurearm.ARM
+	if _, route, _ := resolve(r); route != nil && route.Codec != nil {
+		codec = route.Codec
+	}
+
+	codec.WriteError(w, r, err)
+
+	return r, false
+}
+
 // newLockGate builds the management-lock enforcement pre-dispatch hook. It is
 // the single chokepoint that applies Azure lock semantics to every resource
 // type at once, before routing: no per-handler edits.
@@ -28,7 +42,7 @@ type resolver = func(*http.Request) (*http.Request, *server.Route, server.Handle
 //   - Non-control-plane paths (not under /subscriptions/) are data plane and
 //     exempt: locks are control-plane only.
 //   - GET/HEAD (reads) are always allowed.
-//   - The locks API itself is self-exempt (its own routes), so a caller can always
+//   - The routes of the locks API are exempt (server.LockExempt), so a caller can always
 //     create, read or delete a lock, including to remove a lock and unlock a
 //     scope it would otherwise cover.
 //   - Any other mutating method (DELETE/PUT/PATCH/POST) is checked against the
@@ -48,7 +62,7 @@ func newLockGate(h *locks.Handler, resolve resolver) preDispatch {
 		}
 
 		// The locks management API is always allowed, so a scope can be unlocked.
-		if _, _, served := resolve(r); served == server.Handler(h) {
+		if _, route, _ := resolve(r); route != nil && route.Locks == server.LockExempt {
 			return r, true
 		}
 
@@ -57,12 +71,10 @@ func newLockGate(h *locks.Handler, resolve resolver) preDispatch {
 			return r, true
 		}
 
-		azurearm.WriteError(w, http.StatusConflict, "ScopeLocked", fmt.Sprintf(
+		return refuse(w, r, resolve, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonScopeLocked, fmt.Sprintf(
 			"The scope '%s' cannot perform '%s' operation because the following scope(s) are locked: "+
 				"'%s'. Please remove the lock and try again.",
-			r.URL.Path, operationNoun(r.Method), lockedScope))
-
-		return r, false
+			r.URL.Path, operationNoun(r.Method), lockedScope)))
 	}
 }
 

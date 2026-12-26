@@ -40,6 +40,7 @@ func (*WellKnown) Routes() []server.Route {
 			Service: iamService,
 			Match:   server.Match{Template: "/{pool}/.well-known/{doc}", Methods: []string{http.MethodGet}},
 			Owns:    claimsRequest,
+			Public:  server.Always,
 		},
 	})
 }
@@ -48,10 +49,6 @@ func (*WellKnown) Routes() []server.Route {
 func claimsRequest(r *http.Request) bool {
 	return r.Method == http.MethodGet && wellKnownPath.MatchString(r.URL.Path)
 }
-
-// PublicRequest reports that the .well-known documents need no credentials.
-// It answers true only for the exact routes this handler declares.
-func (*WellKnown) PublicRequest(r *http.Request) bool { return claimsRequest(r) }
 
 // IAMService returns the IAM service prefix of the user-pool documents. They
 // are public, so no request reaches IAM authorization.

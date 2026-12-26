@@ -111,9 +111,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the jobs, shared with Cloud Run.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(jobsSeg).Choose(sharedpath.CloudScheduler, h.claims),
-	}
+	})
 }
 
 // ServeHTTP routes on the parsed path and method.

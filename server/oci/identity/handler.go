@@ -210,7 +210,7 @@ func (*Handler) Routes() []server.Route {
 		)
 	}
 
-	return routes
+	return server.WithCodec(ocirest.OCI, routes)
 }
 
 // routeService is the OCI service the identity routes belong to.

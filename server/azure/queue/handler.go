@@ -32,6 +32,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -144,13 +145,13 @@ func (h *Handler) claims(r *http.Request) bool {
 // as a member of the bare-host storage group: there the account a path names
 // shows only in stored state.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(azurestorage.Storage(errorTable()), []server.Route{
 		{
 			Service: storageService, Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceQueue)},
 			Owns: azurearm.OutsideSubscriptions,
 		},
 		{Service: storageService, Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: azurearm.OffStorageHost, Probe: h.claims},
-	}
+	})
 }
 
 // storageService is the resource provider namespace of the service.

@@ -93,11 +93,11 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the assets, the feeds and the custom methods on a scope.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.Routes(serviceLabel, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes(serviceLabel, h.claims,
 		apiPrefix+"{scopeType}/{scope}",
 		apiPrefix+"{scopeType}/{scope}/assets/**",
 		apiPrefix+"{scopeType}/{scope}/feeds/**",
-	)
+	))
 }
 
 func pathHasSegment(p, seg string) bool {

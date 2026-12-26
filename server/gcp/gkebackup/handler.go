@@ -182,10 +182,10 @@ func (h *Handler) claims(r *http.Request) bool {
 // Routes declares the restore plans and, shared, the backup plans and
 // operations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.LocationRoutes(sharedpath.GKEBackup, h.claims, restorePlansColl),
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(sharedpath.GKEBackup, h.claims, restorePlansColl),
 		sharedpath.Shared(backupPlansColl).Choose(sharedpath.GKEBackup, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.GKEBackup, h.claims),
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

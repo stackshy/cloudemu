@@ -159,9 +159,6 @@ func TestErrorsGolden(t *testing.T) {
 		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage), Exception: "ServiceQuotaExceededException", ResourceType: "repository"})
 	})
 	reason("writeUploadError MaxBytesError{}", func(w http.ResponseWriter, r *http.Request) { writeUploadError(w, &http.MaxBytesError{}) })
-	pair("Handler.WriteAccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).WriteAccessDenied(w, r, servetest.ErrorGoldenMessage)
-	})
 	pair("notFoundPath", func(w http.ResponseWriter, r *http.Request) { notFoundPath(w, "path") })
 	pair("writeError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) { writeError(w, 400, "ValidationException", errorBody{}) })
 	pair("writeError 402 ServiceQuotaExceededException", func(w http.ResponseWriter, r *http.Request) {

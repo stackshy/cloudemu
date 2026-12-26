@@ -159,8 +159,8 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the ARM resource types the handler serves and the function
 // invocation path.
 func (h *Handler) Routes() []server.Route {
-	return append(server.ARMRoutes(providerName, h.claims, resourceType, serverFarmsType, checkNameType),
-		server.Route{Service: providerName, Match: server.Match{Template: invokePathPrefix + "{function}/**"}, Owns: h.claims})
+	return server.WithCodec(azurearm.ARM, append(server.ARMRoutes(providerName, h.claims, resourceType, serverFarmsType, checkNameType),
+		server.Route{Service: providerName, Match: server.Match{Template: invokePathPrefix + "{function}/**"}, Owns: h.claims}))
 }
 
 // isInvokeRequest reports whether r addresses the Functions HTTP-invoke surface

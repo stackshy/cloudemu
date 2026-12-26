@@ -102,8 +102,8 @@ func Service(r *http.Request) string {
 // Verify checks the request's SigV4 signature against the secret resolved for
 // its access key id. On success it returns the resolved principal; on failure a
 // cloudemu error whose reason names the fault (see reasons.go). body is the
-// buffered request body (the gate reads and restores it). clock drives timestamp-expiry evaluation, so a FakeClock makes
-// it deterministic in tests.
+// buffered request body (the gate reads and restores it). clock drives
+// timestamp-expiry evaluation, so a FakeClock makes it deterministic in tests.
 //
 // Beyond the signature it enforces two body/time bindings a captured-but-valid
 // signature would otherwise slip past:

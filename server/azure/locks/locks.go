@@ -176,7 +176,12 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes("Microsoft.Authorization", h.claims, "locks")
+	routes := server.ARMRoutes("Microsoft.Authorization", h.claims, "locks")
+	for i := range routes {
+		routes[i].Locks = server.LockExempt
+	}
+
+	return routes
 }
 
 // ServeHTTP routes by whether the URL names a lock (CRUD) or is a collection

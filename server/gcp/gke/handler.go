@@ -59,6 +59,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
 const (
@@ -223,11 +224,11 @@ func (h *Handler) Routes() []server.Route {
 		betaPathPrefix+"{project}/"+zonesSeg+"/**",
 	)
 
-	return append(append(routes, zonal...),
+	return server.WithCodec(gcprest.OnePlatform, append(append(routes, zonal...),
 		sharedpath.Shared(resourceClusters).Choose(sharedpath.Container, h.claims),
 		sharedpath.CollectionVerbs().Choose(sharedpath.Container, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.Container, h.claims),
-	)
+	))
 }
 
 // gkePath holds the parsed components of a GKE URL.

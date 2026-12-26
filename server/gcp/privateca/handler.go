@@ -281,9 +281,9 @@ func (h *Handler) claims(r *http.Request) bool {
 // Routes declares the CA pools and certificate templates and, shared, the
 // operations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.LocationRoutes(serviceLabel, h.claims, caPoolsColl, templatesColl),
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(serviceLabel, h.claims, caPoolsColl, templatesColl),
 		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path, verb, and method.

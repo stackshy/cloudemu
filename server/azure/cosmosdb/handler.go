@@ -414,7 +414,9 @@ func isServedPath(rest string) bool {
 // account or a resource name depending on the accounts that exist, which
 // shows only in stored state, so the data plane is a group the router asks.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{Service: armProvider, Group: dataPlaneGroup, Owns: azurearm.OffStorageHost, Probe: h.claims}}
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.CosmosErrors()), []server.Route{
+		{Service: armProvider, Group: dataPlaneGroup, Owns: azurearm.OffStorageHost, Probe: h.claims},
+	})
 }
 
 // dataPlaneGroup is the route group of the Cosmos DB data plane.

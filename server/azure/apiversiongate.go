@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	operationssrv "github.com/stackshy/cloudemu/v2/server/azure/operations"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
@@ -35,7 +36,7 @@ var firstResourcesAPIVersion = time.Date(2014, time.April, 1, 0, 0, 0, 0, time.U
 // 400 InvalidApiVersionParameter before the request reaches the resource
 // provider. Other resource types keep their own handling, and operation poll
 // URLs are exempt.
-func newAPIVersionGate(clock config.Clock) preDispatch {
+func newAPIVersionGate(clock config.Clock, resolve resolver) preDispatch {
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		if !isResourceManagerPath(r.URL.Path) {
 			return r, true
@@ -43,17 +44,13 @@ func newAPIVersionGate(clock config.Clock) preDispatch {
 
 		version := r.URL.Query().Get("api-version")
 		if version == "" {
-			azurearm.WriteError(w, http.StatusBadRequest, "MissingApiVersionParameter",
-				"The api-version query parameter (?api-version=) is required for all requests.")
-
-			return r, false
+			return refuse(w, r, resolve, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonMissingAPIVersion,
+				"The api-version query parameter (?api-version=) is required for all requests."))
 		}
 
 		if !validAPIVersion(version, clock.Now()) {
-			azurearm.WriteError(w, http.StatusBadRequest, "InvalidApiVersionParameter",
-				"The api-version '"+version+"' is invalid. The supported versions are dated from '2014-04-01' to the current date.")
-
-			return r, false
+			return refuse(w, r, resolve, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidAPIVersion,
+				"The api-version '"+version+"' is invalid. The supported versions are dated from '2014-04-01' to the current date."))
 		}
 
 		return r, true

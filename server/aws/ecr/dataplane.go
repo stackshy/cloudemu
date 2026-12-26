@@ -12,6 +12,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -33,7 +34,7 @@ import (
 // The emulator does not authenticate registry requests: without --enforce-auth
 // every request is served, with or without the Basic credential
 // GetAuthorizationToken issues. Under --enforce-auth the SigV4 gate rejects
-// them with an OCI 401 (WriteAuthError), since docker sends Basic auth.
+// them with an OCI 401 and a Basic challenge, since docker sends Basic auth.
 
 // Registry v2 header names and values.
 const (
@@ -283,7 +284,7 @@ func StarportBucketRegion(path string) string {
 // under /v2, and the ECR layer bucket (Starport) path, whose bucket name no
 // template can spell, as a predicate the router tries in declared order.
 func (*DataPlane) Routes() []server.Route {
-	return []server.Route{
+	routes := []server.Route{
 		{
 			Service: iamServiceName,
 			Match: server.Match{Hosts: []string{
@@ -294,6 +295,13 @@ func (*DataPlane) Routes() []server.Route {
 		{Service: iamServiceName, Match: server.Match{Template: v2Root + "/**"}, Owns: claimsRequest},
 		{Service: iamServiceName, Owns: claimsRequest},
 	}
+
+	for i := range routes {
+		routes[i].Codec, routes[i].Public = server.PickCodec(codecOf), isPresignedLayer
+	}
+
+	return routes
+
 }
 
 // claimsRequest reports whether r is a request this handler serves.
@@ -324,13 +332,13 @@ func claimsRequest(r *http.Request) bool {
 	return !foreignRequest(r, rt)
 }
 
-// PublicRequest reports whether r is a presigned starport layer download
+// isPresignedLayer reports whether r is a presigned starport layer download
 // request carrying a query-string signature. Under --enforce-auth, clients
 // following a 307 redirect strip the registry Authorization header and
 // GetDownloadUrlForLayer callers fetch the returned URL directly without AWS
 // SigV4 headers; the handler itself validates the cryptographic signature and
 // expiry on the URL. Registry /v2/ routes remain protected.
-func (*DataPlane) PublicRequest(r *http.Request) bool {
+func isPresignedLayer(r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
@@ -473,24 +481,17 @@ func isException(err error, exc string) bool {
 	return stderrors.As(err, &ex) && ex.ECRException() == exc
 }
 
-// WriteAuthError renders an authentication failure from the SigV4 gate as the
-// OCI 401 docker understands, with the Basic challenge real ECR sends. Under
-// --enforce-auth docker's Basic credential is not yet accepted (registry
-// requests carry no SigV4 signature), so pushes and pulls fail here with a
-// clear "unauthorized" instead of an AWS 403.
-func (*DataPlane) WriteAuthError(w http.ResponseWriter, r *http.Request, _ int, _, msg string) {
+// codecOf returns the codec of the protocol r speaks: S3's for a layer download,
+// which S3 serves, else the registry's. A registry 401 carries the Basic
+// challenge real ECR sends, so docker knows to log in.
+func codecOf(r *http.Request) server.Codec {
 	if StarportBucketRegion(r.URL.Path) != "" {
-		writeS3Error(w, http.StatusForbidden, "AccessDenied", msg)
-		return
+		return awsrestxml.S3(awsrestxml.S3Errors())
 	}
 
-	w.Header().Set(headerAuthenticate, `Basic realm="https://`+r.Host+`/",service="`+ecrServiceName+`"`)
-	distribution.WriteError(w, http.StatusUnauthorized, distribution.CodeUnauthorized, msg)
-}
-
-// WriteAccessDenied renders an IAM denial in the OCI error shape.
-func (*DataPlane) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	distribution.WriteError(w, http.StatusForbidden, distribution.CodeDenied, msg)
+	return distribution.Codec{Errors: registryErrors(), Challenge: func(r *http.Request) string {
+		return `Basic realm="https://` + r.Host + `/",service="` + ecrServiceName + `"`
+	}}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

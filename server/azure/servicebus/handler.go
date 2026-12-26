@@ -212,8 +212,8 @@ func (h *Handler) claims(r *http.Request) bool {
 // Bus entity or a storage queue shows only in stored state, so the data plane
 // is a group the router asks.
 func (h *Handler) Routes() []server.Route {
-	return append(server.ARMRoutes(providerName, claimsARM, resourceType, checkNamePath),
-		server.Route{Service: providerName, Group: dataPlaneGroup, Owns: isEntityPath, Probe: h.claims})
+	return server.WithCodec(azurearm.ARM, append(server.ARMRoutes(providerName, claimsARM, resourceType, checkNamePath),
+		server.Route{Service: providerName, Group: dataPlaneGroup, Owns: isEntityPath, Probe: h.claims}))
 }
 
 // dataPlaneGroup is the route group of the messaging data plane.

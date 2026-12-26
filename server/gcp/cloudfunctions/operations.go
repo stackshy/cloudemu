@@ -47,10 +47,10 @@ func (*OperationsHandler) claims(r *http.Request) bool {
 // Routes declares the operations of both generations, shared with other
 // services.
 func (h *OperationsHandler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
 		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
-	}
+	})
 }
 
 // operationName is the name of the operation a poll path addresses.

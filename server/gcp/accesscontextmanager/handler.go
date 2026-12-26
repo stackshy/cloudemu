@@ -210,11 +210,11 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the access policies and, shared, the operations this service started.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.Routes(serviceLabel, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.Routes(serviceLabel, h.claims,
 		"/v1/"+accessPoliciesSeg+"/**",
 	),
 		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

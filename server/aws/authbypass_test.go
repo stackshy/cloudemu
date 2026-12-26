@@ -12,7 +12,7 @@ import (
 
 // TestEnforcedGateBypassAttempts replays every known way of getting an unsigned
 // request past --enforce-auth. Each must be rejected by the gate itself with
-// 403 MissingAuthenticationToken, so it never reaches a handler.
+// the missing-token answer of its protocol, so it never reaches a handler.
 func TestEnforcedGateBypassAttempts(t *testing.T) {
 	ts, _ := enforcedServer(t)
 
@@ -101,11 +101,22 @@ func TestEnforcedGateBypassAttempts(t *testing.T) {
 			status, body := doRaw(t, ts, tc.req)
 			// An execute-api marker routes to API Gateway's own data plane, which
 			// answers with its spaced message; every other case is the auth gate's.
-			if status != http.StatusForbidden || !(strings.Contains(body, missingTok) || strings.Contains(body, "Missing Authentication Token")) {
-				t.Fatalf("status %d, body %s; want 403 %s", status, body, missingTok)
+			if !refusedUnsigned(status, body) {
+				t.Fatalf("status %d, body %s; want the missing-token refusal", status, body)
 			}
 		})
 	}
+}
+
+// refusedUnsigned reports whether an answer is the refusal of an unsigned
+// request in one of the AWS protocols: JSON-RPC uses 400, S3 its own AccessDenied.
+func refusedUnsigned(status int, body string) bool {
+	if strings.Contains(body, `"__type":"`+missingTok+`Exception"`) && status == http.StatusBadRequest {
+		return true
+	}
+
+	return status == http.StatusForbidden &&
+		(strings.Contains(body, missingTok) || strings.Contains(body, "Missing Authentication Token") || strings.Contains(body, s3XMLDenied))
 }
 
 // TestSDKAnonymousSTSCallIsRejected drives the real STS client, which sends

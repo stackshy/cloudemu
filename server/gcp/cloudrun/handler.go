@@ -133,14 +133,14 @@ func (h *Handler) claims(r *http.Request) bool {
 // Routes declares the hosts of the deployed services, the Knative API and,
 // shared, the services, jobs and locations.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		{Service: sharedpath.CloudRun, Match: server.Match{Hosts: []string{"*" + serviceHostMarker}}, Owns: h.claims},
 		{Service: sharedpath.CloudRun, Match: server.Match{PathPrefix: servingPrefix}, Owns: h.claims},
 		{Service: sharedpath.CloudRun, Match: server.Match{PathPrefix: runPrefix}, Owns: h.claims},
 		sharedpath.Shared(servicesSeg).Choose(sharedpath.CloudRun, h.claims),
 		sharedpath.Shared(jobsSeg).Choose(sharedpath.CloudRun, h.claims),
 		sharedpath.Locations().Choose(sharedpath.CloudRun, h.claims),
-	}
+	})
 }
 
 // ServeHTTP routes by URL shape, or to a service invoke when the request

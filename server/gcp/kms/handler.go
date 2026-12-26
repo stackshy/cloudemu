@@ -232,13 +232,13 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the key rings, also under the doubled version the Terraform
 // provider sends, and the verbs on a location.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.Routes(serviceLabel, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.Routes(serviceLabel, h.claims,
 		pathPrefix+"{project}/locations/{location}/"+keyRingsSeg+"/**",
 		"/v1"+pathPrefix+"{project}/locations/{location}/"+keyRingsSeg+"/**",
 		"/v1"+pathPrefix+"{project}/locations/{location}",
 	),
 		sharedpath.Locations().Choose(serviceLabel, h.claims),
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed endpoint kind.

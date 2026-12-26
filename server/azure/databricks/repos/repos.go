@@ -23,6 +23,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 const (
@@ -74,9 +75,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the Repos API.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), []server.Route{{
 		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/" + resRepos + "/**"}, Owns: h.claims,
-	}}
+	}})
 }
 
 // ServeHTTP routes by method and by the presence of a {repo_id} segment.

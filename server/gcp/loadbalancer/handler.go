@@ -114,7 +114,7 @@ func (*Handler) claims(r *http.Request) bool {
 func (h *Handler) Routes() []server.Route {
 	types := append(slices.Sorted(maps.Keys(resourceKind)), resourceBackendServices, resourceForwardingRules)
 
-	return sharedpath.ComputeRoutes(h.claims, types...)
+	return server.WithCodec(gcprest.LegacyAPI, sharedpath.ComputeRoutes(h.claims, types...))
 }
 
 // ServeHTTP routes the request based on resource type and method.

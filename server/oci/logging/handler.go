@@ -181,10 +181,10 @@ func (*Handler) Routes() []server.Route {
 		})
 	}
 
-	return append(routes,
+	return server.WithCodec(ocirest.OCI, append(routes,
 		server.Route{Service: "loggingingestion", Match: server.Match{Template: "/" + versionIngestion + "/" + segLogs + nestedSegments}},
 		server.Route{Service: "loggingsearch", Match: server.Match{Template: "/" + versionSearch + "/" + segSearch}},
-	)
+	))
 }
 
 // nestedSegments are the segments a Logging path may carry after its

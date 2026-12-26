@@ -132,9 +132,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the datasets and everything below them.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.Routes("bigquery", h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("bigquery", h.claims,
 		pathPrefix+"{project}/"+segDatasets+"/**",
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

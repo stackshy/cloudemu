@@ -101,9 +101,9 @@ func (*NamespaceDataPlaneHandler) claims(r *http.Request) bool {
 
 // Routes declares the namespace topic operations on an Event Grid host.
 func (h *NamespaceDataPlaneHandler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), []server.Route{{
 		Service: providerName, Match: server.Match{Hosts: []string{"*eventgrid*"}, Methods: []string{http.MethodPost}}, Owns: h.claims,
-	}}
+	}})
 }
 
 func (h *NamespaceDataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

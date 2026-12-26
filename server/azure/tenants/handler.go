@@ -38,9 +38,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the tenants collection.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.ARM, []server.Route{{
 		Service: "Microsoft.Resources", Match: server.Match{Template: basePath, Methods: []string{http.MethodGet}}, Owns: h.claims,
-	}}
+	}})
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, _ *http.Request) {

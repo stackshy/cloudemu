@@ -1,4 +1,4 @@
-package azurearm
+package azurearm_test
 
 import (
 	"flag"
@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -37,54 +38,58 @@ func TestErrorsGolden(t *testing.T) {
 		add(servetest.ErrorSectionPairs, name, write)
 	}
 
-	codes("WriteCErr", func(w http.ResponseWriter, r *http.Request, err error) { WriteCErr(w, err) })
-	codes("WriteParentNotFound", func(w http.ResponseWriter, r *http.Request, err error) { WriteParentNotFound(w, err) })
-	pair("WriteChildNotImplemented", func(w http.ResponseWriter, r *http.Request) { WriteChildNotImplemented(w, new(ResourcePath)) })
+	codes("WriteCErr", func(w http.ResponseWriter, r *http.Request, err error) { azurearm.WriteCErr(w, err) })
+	codes("WriteParentNotFound", func(w http.ResponseWriter, r *http.Request, err error) { azurearm.WriteParentNotFound(w, err) })
+	pair("WriteChildNotImplemented", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteChildNotImplemented(w, new(azurearm.ResourcePath))
+	})
 	pair("WriteError 400 BadRequest", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 400, "BadRequest", servetest.ErrorGoldenMessage)
+		azurearm.WriteError(w, 400, "BadRequest", servetest.ErrorGoldenMessage)
 	})
 	pair("WriteError 400 InvalidParameter", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 400, "InvalidParameter", servetest.ErrorGoldenMessage)
+		azurearm.WriteError(w, 400, "InvalidParameter", servetest.ErrorGoldenMessage)
 	})
 	pair("WriteError 400 InvalidRequestContent", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 400, "InvalidRequestContent", servetest.ErrorGoldenMessage)
+		azurearm.WriteError(w, 400, "InvalidRequestContent", servetest.ErrorGoldenMessage)
 	})
 	pair("WriteError 404 InvalidResourceType", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 404, "InvalidResourceType", servetest.ErrorGoldenMessage)
+		azurearm.WriteError(w, 404, "InvalidResourceType", servetest.ErrorGoldenMessage)
 	})
 	pair("WriteError 404 ParentResourceNotFound", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 404, "ParentResourceNotFound", servetest.ErrorGoldenMessage)
+		azurearm.WriteError(w, 404, "ParentResourceNotFound", servetest.ErrorGoldenMessage)
 	})
 	pair("WriteError 404 ResourceNotFound", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 404, "ResourceNotFound", servetest.ErrorGoldenMessage)
+		azurearm.WriteError(w, 404, "ResourceNotFound", servetest.ErrorGoldenMessage)
 	})
 	pair("WriteError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+		azurearm.WriteError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
 	})
 	pair("WriteError 409 Conflict", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 409, "Conflict", servetest.ErrorGoldenMessage)
+		azurearm.WriteError(w, 409, "Conflict", servetest.ErrorGoldenMessage)
 	})
 	pair("WriteError 409 PreconditionFailed", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 409, "PreconditionFailed", servetest.ErrorGoldenMessage)
+		azurearm.WriteError(w, 409, "PreconditionFailed", servetest.ErrorGoldenMessage)
 	})
 	pair("WriteError 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
+		azurearm.WriteError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
 	})
 	pair("WriteError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 501, "NotImplemented", servetest.ErrorGoldenMessage)
+		azurearm.WriteError(w, 501, "NotImplemented", servetest.ErrorGoldenMessage)
 	})
-	pair("WriteExtensionNotImplemented", func(w http.ResponseWriter, r *http.Request) { WriteExtensionNotImplemented(w, new(ResourcePath)) })
+	pair("WriteExtensionNotImplemented", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteExtensionNotImplemented(w, new(azurearm.ResourcePath))
+	})
 	pair("writeStorageXMLError 400 InvalidQueryParameterValue", func(w http.ResponseWriter, r *http.Request) {
-		writeStorageXMLError(w, 400, "InvalidQueryParameterValue", servetest.ErrorGoldenMessage)
+		azurearm.WriteStorageXMLError(w, 400, "InvalidQueryParameterValue", servetest.ErrorGoldenMessage)
 	})
 	pair("writeStorageXMLError 400 InvalidXmlDocument", func(w http.ResponseWriter, r *http.Request) {
-		writeStorageXMLError(w, 400, "InvalidXmlDocument", servetest.ErrorGoldenMessage)
+		azurearm.WriteStorageXMLError(w, 400, "InvalidXmlDocument", servetest.ErrorGoldenMessage)
 	})
 	pair("writeStorageXMLError 405 UnsupportedHttpVerb", func(w http.ResponseWriter, r *http.Request) {
-		writeStorageXMLError(w, 405, "UnsupportedHttpVerb", servetest.ErrorGoldenMessage)
+		azurearm.WriteStorageXMLError(w, 405, "UnsupportedHttpVerb", servetest.ErrorGoldenMessage)
 	})
 	pair("writeStorageXMLError 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
-		writeStorageXMLError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
+		azurearm.WriteStorageXMLError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

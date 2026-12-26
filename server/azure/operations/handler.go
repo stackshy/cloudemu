@@ -52,7 +52,7 @@ func (*Handler) claims(r *http.Request) bool { return IsPollPath(r.URL.Path) }
 
 // Routes declares the poll paths of every resource provider.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{Service: resourcesNamespace, Owns: h.claims}}
+	return server.WithCodec(azurearm.ARM, []server.Route{{Service: resourcesNamespace, Owns: h.claims}})
 }
 
 // IsPollPath reports whether urlPath is the poll URL of an operation.

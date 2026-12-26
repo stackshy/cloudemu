@@ -111,7 +111,9 @@ func (*MachineLearningHandler) claims(r *http.Request) bool {
 
 // Routes declares every resource type of the Machine Learning namespace.
 func (h *MachineLearningHandler) Routes() []server.Route {
-	return []server.Route{{Service: mlProvider, Match: server.Match{ARM: &server.ARMType{Namespace: mlProvider}}, Owns: h.claims}}
+	return server.WithCodec(azurearm.ARM, []server.Route{
+		{Service: mlProvider, Match: server.Match{ARM: &server.ARMType{Namespace: mlProvider}}, Owns: h.claims},
+	})
 }
 
 // ServeHTTP routes by the top-level resource type.

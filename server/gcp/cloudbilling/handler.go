@@ -193,12 +193,12 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the billing accounts with their budgets, the billing
 // info of a project and the service catalog.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.Routes("cloudbilling", h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("cloudbilling", h.claims,
 		pathPrefix+billingAccountsSeg+"/**",
 		pathPrefix+"projects/{project}/"+billingInfoSeg,
 		pathPrefix+servicesSeg,
 		pathPrefix+servicesSeg+"/{service}/"+skusSeg,
-	)
+	))
 }
 
 // ServeHTTP dispatches on the parsed route.

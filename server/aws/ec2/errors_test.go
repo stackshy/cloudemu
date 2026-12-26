@@ -344,9 +344,6 @@ func TestErrorsGolden(t *testing.T) {
 	reason("writeVPCErr InvalidArgument \"InvalidVpcRange:\"", func(w http.ResponseWriter, r *http.Request) {
 		writeVPCErr(w, cerrors.New(cerrors.InvalidArgument, "InvalidVpcRange:"))
 	})
-	pair("Handler.WriteAccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).WriteAccessDenied(w, r, servetest.ErrorGoldenMessage)
-	})
 	pair("awsquery.WriteErrorResponse 400 http://autoscaling.amazonaws.com/doc/2011-01-01/ Sender InvalidAction", func(w http.ResponseWriter, r *http.Request) {
 		awsquery.WriteErrorResponse(w, 400, "http://autoscaling.amazonaws.com/doc/2011-01-01/", "Sender", "InvalidAction", servetest.ErrorGoldenMessage)
 	})

@@ -146,7 +146,7 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the Logging API.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.Routes("logging", h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("logging", h.claims,
 		entriesWrite,
 		entriesList,
 		resourceDescriptors,
@@ -157,7 +157,7 @@ func (h *Handler) Routes() []server.Route {
 		basePrefix+"{parentType}/{parent}/"+metricsCollection+"/**",
 		basePrefix+"{parentType}/{parent}/"+locationsSeg+"/{location}/"+bucketsCollection+"/**",
 		basePrefix+"{parentType}/{parent}/"+locationsSeg+"/{location}/"+bucketsCollection+":"+verbCreateAsync,
-	)
+	))
 }
 
 // ServeHTTP routes on the path and method.

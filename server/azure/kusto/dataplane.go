@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
 )
 
@@ -62,7 +63,7 @@ func (h *DataPlaneHandler) Routes() []server.Route {
 		routes = append(routes, server.Route{Service: providerName, Match: server.Match{Template: p}, Owns: h.claims})
 	}
 
-	return routes
+	return server.WithCodec(azurearm.DataPlane(mgmtErrors()), routes)
 }
 
 // dataPaths are the data-plane endpoints, as clients write them.

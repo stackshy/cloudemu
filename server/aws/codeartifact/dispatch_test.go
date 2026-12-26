@@ -72,19 +72,22 @@ func TestMatchesIgnoresS3VirtualHostedRequests(t *testing.T) {
 	}
 
 	r = httptest.NewRequest(http.MethodGet, "http://localhost:4566/v1/domain?domain=d", nil)
-	r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/codeartifact/aws4_request, SignedHeaders=host, Signature=x")
+	r.Header.Set("Authorization",
+		"AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/codeartifact/aws4_request, SignedHeaders=host, Signature=x")
 
 	if !servetest.Claims(h, r) {
 		t.Error("did not claim a request signed for codeartifact")
 	}
 }
 
-// TestWriteAccessDeniedIsRestJSON proves the 403 keeps the restJson1 shape.
-func TestWriteAccessDeniedIsRestJSON(t *testing.T) {
+// TestDenialIsRestJSON proves the 403 keeps the restJson1 shape.
+func TestDenialIsRestJSON(t *testing.T) {
 	h := codeartifact.New(nil)
-	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/v1/domain?domain=d", nil)
+	r.Header.Set("Authorization",
+		"AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/codeartifact/aws4_request, SignedHeaders=host, Signature=x")
 
-	h.WriteAccessDenied(w, httptest.NewRequest(http.MethodGet, "/v1/domain?domain=d", nil), "nope")
+	w := servetest.Deny(h, r, "nope")
 
 	if w.Code != http.StatusForbidden || w.Header().Get("X-Amzn-Errortype") != "AccessDeniedException" {
 		t.Fatalf("status=%d errortype=%q", w.Code, w.Header().Get("X-Amzn-Errortype"))

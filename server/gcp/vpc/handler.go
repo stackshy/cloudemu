@@ -195,9 +195,9 @@ func (h *Handler) Routes() []server.Route {
 		types = append(types, k[0])
 	}
 
-	return append(sharedpath.ComputeRoutes(h.claims, types...), server.Route{
+	return server.WithCodec(gcprest.LegacyAPI, append(sharedpath.ComputeRoutes(h.claims, types...), server.Route{
 		Service: sharedpath.Compute, Match: server.Match{PathPrefix: orgPrefix}, Owns: h.claims,
-	})
+	}))
 }
 
 // ServeHTTP routes the request based on resource type and method.

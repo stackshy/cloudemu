@@ -162,14 +162,14 @@ const routeService = "workrequests"
 func (*Handler) Routes() []server.Route {
 	get := []string{http.MethodGet}
 
-	return []server.Route{
+	return server.WithCodec(ocirest.OCI, []server.Route{
 		{Service: routeService, Match: server.Match{Template: "/" + segment + "/{id?}/{sub?}", Methods: get}},
 		{
 			Service: routeService,
 			Match:   server.Match{Template: "/{version}/" + segment + "/{id?}/{sub?}", Methods: get},
 			Owns:    versioned,
 		},
-	}
+	})
 }
 
 // versioned reports whether the path starts with a date-style API version.

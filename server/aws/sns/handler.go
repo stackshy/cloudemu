@@ -134,8 +134,8 @@ func (*Handler) Routes() []server.Route {
 	return server.WithCodec(awsquery.Query(Namespace, errorTable()), []server.Route{
 		{Service: serviceName, Match: server.Match{
 			Template: "/", Methods: get, Query: map[string]string{"Action": actionConfirmSubscription},
-		}},
-		{Service: serviceName, Match: server.Match{Template: "/{cert}", Methods: get}, Owns: isSigningCertRequest},
+		}, Public: isConfirmLink},
+		{Service: serviceName, Match: server.Match{Template: "/{cert}", Methods: get}, Owns: isSigningCertRequest, Public: server.Always},
 		{Service: serviceName, Owns: claimsQuery},
 	})
 }

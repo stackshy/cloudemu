@@ -21,6 +21,7 @@ import (
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	aadprov "github.com/stackshy/cloudemu/v2/providers/azure/aad"
 	azuredatabricks "github.com/stackshy/cloudemu/v2/providers/azure/databricks"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 )
 
@@ -60,12 +61,18 @@ func TestEnforceAuthNeedsTokens(t *testing.T) {
 	New(Drivers{EnforceAuth: true})
 }
 
+// invalidTokenCode is ARM's code for a missing or refused bearer token.
+const invalidTokenCode = "InvalidAuthenticationToken"
+
+// unrouted is the resolver of a server without handlers.
+func unrouted(r *http.Request) (*http.Request, *server.Route, server.Handler) { return r, nil, nil }
+
 // runGate feeds a request carrying authHeader through the gate under fixedNow and
 // returns whether dispatch proceeded plus the recorded response.
 func runGate(t *testing.T, authHeader string, fixedNow time.Time) (bool, *authctx.AzurePrincipal, *httptest.ResponseRecorder) {
 	t.Helper()
 
-	gate := newAuthGate(aadprov.NewIssuer(config.NewFakeClock(fixedNow)))
+	gate := newAuthGate(aadprov.NewIssuer(config.NewFakeClock(fixedNow)), unrouted)
 
 	req := httptest.NewRequest(http.MethodGet, "/subscriptions/sub/resource", nil)
 	if authHeader != "" {

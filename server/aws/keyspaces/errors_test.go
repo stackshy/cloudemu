@@ -40,9 +40,6 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
-	pair("CBORHandler.WriteAccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		new(CBORHandler).WriteAccessDenied(w, r, servetest.ErrorGoldenMessage)
-	})
 	pair("awsjson.WriteError 400 ConflictException", func(w http.ResponseWriter, r *http.Request) {
 		awsjson.WriteError(w, 400, "ConflictException", servetest.ErrorGoldenMessage)
 	})

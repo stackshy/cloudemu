@@ -512,15 +512,73 @@ func declaredServers(t *testing.T) map[string][]server.Handler {
 }
 
 // TestGuardRoutesDeclared builds the server of every cloud: each handler
-// declares routes, every route names its service, and no two routes overlap.
+// declares routes, every route names its service and the codec of its errors, and
+// no two routes overlap. server/azure checks the Azure codecs.
+//
+// API Gateway supplies its own codec: the body of a refused invocation is the
+// gateway response the user configured.
 func TestGuardRoutesDeclared(t *testing.T) {
+	own := map[string][]string{"aws": {"apigateway.invocationCodec", "apigatewayv2.invocationCodec"}}
+
 	for name, hs := range declaredServers(t) {
 		t.Run(name, func(t *testing.T) {
 			assert.NotEmpty(t, hs)
+			servetest.CheckCodecs(t, hs, own[name]...)
 
 			_, err := server.NewRouter(hs)
 			require.NoError(t, err)
 		})
+	}
+}
+
+// namedCodec is a codec told apart by its name.
+type namedCodec string
+
+func (c namedCodec) WriteError(w http.ResponseWriter, _ *http.Request, _ error) {
+	_, _ = io.WriteString(w, string(c))
+}
+func (c namedCodec) WriteNotImplemented(w http.ResponseWriter, _ *http.Request) {
+	_, _ = io.WriteString(w, string(c))
+}
+
+// TestResolveAfterPicker: a request the picker gives to a handler keeps the
+// route of that handler that claims it. With no such route the handler still
+// answers in its own protocol, and never as a public route.
+func TestResolveAfterPicker(t *testing.T) {
+	open := server.Route{Service: "svc", Match: server.Match{Template: "/open"}, Codec: namedCodec("svc"), Public: server.Always}
+	private := server.Route{Service: "svc", Match: server.Match{Template: "/private"}, Codec: namedCodec("private")}
+	h := &routed{routes: []server.Route{open, private}}
+
+	s := server.MustNew(server.Gates{Cloud: "aws"}, h)
+	s.SetRouter(func(*http.Request) (server.Handler, bool) { return h, true })
+
+	for path, want := range map[string]struct {
+		codec  namedCodec
+		public bool
+	}{"/open": {"svc", true}, "/private": {"private", false}, "/elsewhere": {"svc", false}} {
+		_, got, picked := s.Resolve(httptest.NewRequest(http.MethodGet, path, http.NoBody))
+		require.NotNil(t, got, path)
+		assert.Equal(t, server.Handler(h), picked, path)
+		assert.Equal(t, want.codec, got.Codec, path)
+		assert.Equal(t, want.public, got.Public != nil, path)
+	}
+}
+
+// TestPickCodec: a route with two protocols answers in the one the request
+// speaks, and WithCodec leaves the codec a route already has.
+func TestPickCodec(t *testing.T) {
+	pick := server.PickCodec(func(r *http.Request) server.Codec { return namedCodec(r.Method) })
+	routes := server.WithCodec(pick, []server.Route{{Service: "a"}, {Service: "b", Codec: namedCodec("own")}})
+
+	for i, want := range []string{http.MethodPut, "own"} {
+		for _, write := range []func(w http.ResponseWriter, r *http.Request){
+			func(w http.ResponseWriter, r *http.Request) { routes[i].Codec.WriteError(w, r, errRead) },
+			routes[i].Codec.WriteNotImplemented,
+		} {
+			rec := httptest.NewRecorder()
+			write(rec, httptest.NewRequest(http.MethodPut, "/", http.NoBody))
+			assert.Equal(t, want, rec.Body.String())
+		}
 	}
 }
 

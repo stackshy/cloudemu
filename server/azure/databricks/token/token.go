@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 const maxBodyBytes = 1 << 20
@@ -85,9 +86,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the Token API.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), []server.Route{{
 		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/" + resToken + "/**"}, Owns: h.claims,
-	}}
+	}})
 }
 
 // ServeHTTP routes by action.

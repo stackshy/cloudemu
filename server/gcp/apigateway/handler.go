@@ -229,14 +229,14 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the APIs and gateways on both versions and, shared, the operations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.Routes(serviceLabel, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.Routes(serviceLabel, h.claims,
 		"/v1/projects/{project}/locations/{location}/"+apisSeg+"/**",
 		"/v1/projects/{project}/locations/{location}/"+gatewaysSeg+"/**",
 		"/v1beta/projects/{project}/locations/{location}/"+apisSeg+"/**",
 		"/v1beta/projects/{project}/locations/{location}/"+gatewaysSeg+"/**",
 	),
 		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path level and method.

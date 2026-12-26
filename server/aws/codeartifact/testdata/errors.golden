@@ -720,15 +720,6 @@ X-Amzn-Errortype: ServiceQuotaExceededException
 }
 
 [pairs]
-## Handler.WriteAccessDenied
-status: 403
-Content-Type: application/json
-X-Amzn-Errortype: AccessDeniedException
-
-{
-  "message": "golden \"msg\" & <tag>"
-}
-
 ## notFoundPath
 status: 404
 Content-Type: application/json

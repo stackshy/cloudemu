@@ -40,9 +40,6 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeChangeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeChangeErr(w, err) })
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	codes("writeHealthCheckErr", func(w http.ResponseWriter, r *http.Request, err error) { writeHealthCheckErr(w, err) })
-	pair("Handler.WriteAccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).WriteAccessDenied(w, r, servetest.ErrorGoldenMessage)
-	})
 	pair("Handler.writeTagsFailure", func(w http.ResponseWriter, r *http.Request) { new(Handler).writeTagsFailure(w, new(opArgs)) })
 	pair("writeError 400 HostedZoneNotEmpty", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "HostedZoneNotEmpty", servetest.ErrorGoldenMessage)

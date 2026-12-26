@@ -9,6 +9,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
@@ -50,7 +51,9 @@ func (*RegistrationHandler) claims(r *http.Request) bool {
 
 // Routes declares the registration paths on a Service Bus host.
 func (h *RegistrationHandler) Routes() []server.Route {
-	return []server.Route{{Service: providerName, Match: server.Match{Hosts: []string{"*" + sbHostSuffix}}, Owns: h.claims}}
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), []server.Route{
+		{Service: providerName, Match: server.Match{Hosts: []string{"*" + sbHostSuffix}}, Owns: h.claims},
+	})
 }
 
 func hostOnly(host string) string {

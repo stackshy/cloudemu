@@ -147,9 +147,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the queues with their tasks.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.Routes("cloudtasks", h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("cloudtasks", h.claims,
 		pathPrefix+"{project}/locations/{location}/"+queuesSeg+"/**",
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

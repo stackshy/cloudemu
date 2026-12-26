@@ -60,7 +60,7 @@ func (h *Handler) Routes() []server.Route {
 		)
 	}
 
-	return routes
+	return server.WithCodec(k8sstatus.Codec{}, routes)
 }
 
 // everyPath claims every request on the Kubernetes listener.

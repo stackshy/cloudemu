@@ -140,7 +140,7 @@ func (h *Handler) Routes() []server.Route {
 		})
 	}
 
-	return routes
+	return server.WithCodec(azurearm.ARM, routes)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

@@ -57,11 +57,11 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the instances and, shared, the operations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.Routes(serviceLabel, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.Routes(serviceLabel, h.claims,
 		basePrefix+"projects/{project}/instances/**",
 	),
 		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
-	)
+	))
 }
 
 // route is a parsed Bigtable Admin request path.

@@ -216,10 +216,10 @@ func (*Handler) Routes() []server.Route {
 		})
 	}
 
-	return append(routes, server.Route{
+	return server.WithCodec(ocirest.OCI, append(routes, server.Route{
 		Service: "secrets",
 		Match:   server.Match{Template: "/" + apiVersionBundles + "/" + segSecretBundles + nested},
-	})
+	}))
 }
 
 // ServeHTTP routes on API version, then on collection.

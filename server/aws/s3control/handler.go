@@ -70,12 +70,6 @@ func claimsRequest(r *http.Request) bool {
 // IAMService returns the IAM service prefix of the operations served here.
 func (*Handler) IAMService() string { return serviceName }
 
-// WriteAccessDenied writes the 403 this service returns when IAM denies a
-// call, in its own XML error shape.
-func (*Handler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	writeError(w, http.StatusForbidden, "AccessDenied", msg)
-}
-
 // IAMChecks names the action and resource of a request. The S3 tagging
 // actions on a bucket are s3:ListTagsForResource, s3:TagResource and
 // s3:UntagResource, all on the bucket ARN.

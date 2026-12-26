@@ -75,7 +75,7 @@ func (h *Handler) Routes() []server.Route {
 		templates = append(templates, "/v3/projects/{project}/"+c+"/**")
 	}
 
-	return sharedpath.Routes("monitoring", h.claims, templates...)
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("monitoring", h.claims, templates...))
 }
 
 // route is a parsed resource path: the collection under parent and the

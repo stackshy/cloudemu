@@ -70,9 +70,9 @@ func enforceAuthRows() []serveRow {
 		{Name: "aws/auth/unsigned", Opts: auth, Run: awsUnsignedRejected},
 		{Name: "aws/auth/seeded-key", Opts: auth, Run: awsSeededKeyWorks},
 		{Name: "aws/auth/bad-signature", Opts: auth, Run: awsBadSignature},
-		{Name: "aws/auth/s3-shape", Opts: auth, Gap: xmlAuthErrorGap(), Run: awsS3AuthShape},
-		{Name: "aws/auth/lambda-shape", Opts: auth, Gap: xmlAuthErrorGap(), Run: awsLambdaAuthShape},
-		{Name: "aws/auth/eks-shape", Opts: auth, Gap: xmlAuthErrorGap(), Run: awsEKSAuthShape},
+		{Name: "aws/auth/s3-shape", Opts: auth, Run: awsS3AuthShape},
+		{Name: "aws/auth/lambda-shape", Opts: auth, Run: awsLambdaAuthShape},
+		{Name: "aws/auth/eks-shape", Opts: auth, Run: awsEKSAuthShape},
 		{Name: "aws/auth/dynamodb-shape", Opts: auth, Run: awsDynamoDBAuthShape},
 		{Name: "aws/auth/query-forms", Opts: auth, Run: awsQueryFormsAuthorized},
 		{Name: "azure/auth/bearer", Opts: auth, Run: azureBearer},
@@ -198,8 +198,8 @@ const trustEC2 = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow",` +
 	`"Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}`
 
 // awsBadSignature is G03: the seeded key id with a wrong secret is refused
-// with 403 SignatureDoesNotMatch, read by the SDK of a query service (STS)
-// and a JSON service (DynamoDB). The S3 REST-XML shape of the same refusal is
+// as the SDK of each protocol reads it: 403 SignatureDoesNotMatch from a query
+// service (STS), 400 InvalidSignatureException from a JSON one (DynamoDB). The S3 REST-XML shape of the same refusal is
 // G04's.
 func awsBadSignature(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
@@ -216,13 +216,7 @@ func awsBadSignature(t *testing.T, inst *servetest.Instance) error {
 
 	_, err = dynamodb.NewFromConfig(cfg).ListTables(ctx, &dynamodb.ListTablesInput{})
 
-	return wantAPIError("ListTables with a wrong secret", err, http.StatusForbidden, "SignatureDoesNotMatch")
-}
-
-// xmlAuthErrorGap: under --enforce-auth an unsigned REST call is answered in the
-// awsQuery error envelope, whatever protocol the service speaks.
-func xmlAuthErrorGap() *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"F2"}, Symptom: "<ErrorResponse><Error>"}
+	return wantAPIError("ListTables with a wrong secret", err, http.StatusBadRequest, "InvalidSignatureException")
 }
 
 // anonymousAWS is an aws-sdk-go-v2 config that signs nothing.
@@ -391,7 +385,7 @@ func queryAuthCases(queueURL, queuePath, keyID string) []queryAuthCase {
 // for every query API serve routes by scope. A user whose policy grants none
 // of those actions gets 403 AccessDenied (EC2: UnauthorizedOperation) naming
 // <service>:<Action> and changes nothing; a user granted exactly those
-// actions gets 200. The same denied SendMessage in the JSON protocol gets 403
+// actions gets 200. The same denied SendMessage in the JSON protocol gets 400
 // AccessDeniedException. Before the query router, an SQS query request
 // reached EC2 and was authorized as ec2:<Action>.
 func awsQueryFormsAuthorized(t *testing.T, inst *servetest.Instance) error {
@@ -447,7 +441,7 @@ func awsQueryFormsAuthorized(t *testing.T, inst *servetest.Instance) error {
 }
 
 // sqsJSONDenied sends SendMessage as denied in the JSON protocol, as the SDK
-// does: 403 with X-Amzn-Errortype AccessDeniedException naming
+// does: 400 with X-Amzn-Errortype AccessDeniedException naming
 // sqs:SendMessage.
 func sqsJSONDenied(ctx context.Context, inst *servetest.Instance, queueURL string, denied awsKey) error {
 	const op = "JSON SendMessage without sqs:SendMessage"
@@ -455,7 +449,7 @@ func sqsJSONDenied(ctx context.Context, inst *servetest.Instance, queueURL strin
 	_, sendErr := sqs.NewFromConfig(awsConfig(inst, "us-east-1", denied)).SendMessage(ctx, &sqs.SendMessageInput{
 		QueueUrl: aws.String(queueURL), MessageBody: aws.String("json form"),
 	})
-	if err := wantAPIError(op, sendErr, http.StatusForbidden, "AccessDeniedException"); err != nil {
+	if err := wantAPIError(op, sendErr, http.StatusBadRequest, "AccessDeniedException"); err != nil {
 		return err
 	}
 

@@ -5,8 +5,10 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
@@ -145,4 +147,16 @@ func writeQueryTableErr(w http.ResponseWriter, errs wire.Table[awsquery.Entry], 
 	}
 
 	awsquery.WriteQueryCErr(w, queryNamespace, errs, err)
+}
+
+// codecOf returns the codec of the protocol r speaks.
+func codecOf(r *http.Request) server.Codec {
+	switch _, proto, _ := cloudwatchOp(r); proto {
+	case protoQuery:
+		return awsquery.Query(queryNamespace, queryErrorTable())
+	case protoJSON:
+		return awsjson.RPC(awsjson.Errors())
+	default:
+		return awscbor.RPCv2(errorTable())
+	}
 }

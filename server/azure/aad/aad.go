@@ -20,6 +20,7 @@ import (
 	"path"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 // metadataPath is the ARM environment-discovery path azurerm fetches from the
@@ -31,22 +32,6 @@ const entraService = "Microsoft.Entra"
 
 // contentTypeJSON is the response content type for both endpoints.
 const contentTypeJSON = "application/json"
-
-// IsBootstrapRequest reports whether r is one an AAD bootstrap handler serves:
-// GET metadata discovery, POST to an OAuth2 token endpoint, GET OpenID Connect
-// discovery and its keys, or an unsupported interactive sign-in endpoint (which
-// answers an error). The Azure auth gate uses it to exempt these
-// requests from bearer-token enforcement: a caller cannot present a token to the
-// endpoint that issues tokens, and discovery precedes auth.
-//
-// It uses the handlers' own claims, so the method counts as well as the path.
-// A request on one of these paths with another method (PUT /{container}/oauth2/
-// token, for example) is not served by an AAD handler and would reach the blob
-// fallback, so it must go through the gate like any other request.
-func IsBootstrapRequest(r *http.Request) bool {
-	return (&MetadataHandler{}).claims(r) || (&TokenHandler{}).claims(r) || (&OpenIDHandler{}).claims(r) ||
-		(&UnsupportedFlowHandler{}).claims(r)
-}
 
 // MetadataHandler serves GET /metadata/endpoints. It returns an Azure
 // environment document whose resourceManager and login endpoints reference the
@@ -70,9 +55,10 @@ func (*MetadataHandler) claims(r *http.Request) bool {
 
 // Routes declares the cloud metadata document.
 func (h *MetadataHandler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.ARM, []server.Route{{
 		Service: entraService, Match: server.Match{Template: metadataPath, Methods: []string{http.MethodGet}}, Owns: h.claims,
-	}}
+		Public: server.Always,
+	}})
 }
 
 // ServeHTTP writes the environment-discovery document, self-referential to the

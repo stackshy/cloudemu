@@ -1,7 +1,6 @@
 package aws
 
 import (
-	"net/http"
 	"testing"
 )
 
@@ -27,9 +26,7 @@ func TestAuthzMatrixTimestreamWrite(t *testing.T) {
 			wantNotDenied(t, status, body)
 
 			status, body = call("ts-other-"+op, allow("timestream:DescribeEndpoints"))
-			if status != http.StatusForbidden {
-				t.Fatalf("%s without its action: status %d %s, want 403", op, status, body)
-			}
+			wantDeniedRPC(t, status, body, "timestream:"+op)
 		})
 	}
 }

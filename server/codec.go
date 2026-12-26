@@ -19,8 +19,12 @@ type Codec interface {
 type PickCodec func(r *http.Request) Codec
 
 // WriteError writes err in the protocol of r.
-func (p PickCodec) WriteError(w http.ResponseWriter, r *http.Request, err error) { p(r).WriteError(w, r, err) }
+func (p PickCodec) WriteError(w http.ResponseWriter, r *http.Request, err error) {
+	p(r).WriteError(w, r, err)
+}
 
 // WriteNotImplemented answers an operation cloudemu does not have, in the
 // protocol of r.
-func (p PickCodec) WriteNotImplemented(w http.ResponseWriter, r *http.Request) { p(r).WriteNotImplemented(w, r) }
+func (p PickCodec) WriteNotImplemented(w http.ResponseWriter, r *http.Request) {
+	p(r).WriteNotImplemented(w, r)
+}

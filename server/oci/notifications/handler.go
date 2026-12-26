@@ -160,10 +160,10 @@ type route struct {
 // Routes declares the two ONS collections under /20181201, each with its
 // items, sub-collections and actions.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(ocirest.OCI, []server.Route{
 		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + segTopics + "/{id?}/{sub?}/{action?}"}},
 		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + segSubscriptions + "/{id?}/{sub?}/{action?}"}},
-	}
+	})
 }
 
 // routeService is the OCI service the notification routes belong to.

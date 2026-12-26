@@ -141,10 +141,10 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the endpoints and operations, shared with other services.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(endpointsColl).Choose(sharedpath.IntrusionDetection, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.IntrusionDetection, h.claims),
-	}
+	})
 }
 
 // ServeHTTP routes on the parsed path and method.

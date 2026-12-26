@@ -22,6 +22,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 const wsfsMaxBodyBytes = 11 << 20
@@ -75,9 +76,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the Workspace API.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), []server.Route{{
 		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/workspace/**"}, Owns: h.claims,
-	}}
+	}})
 }
 
 // ServeHTTP routes by the action segment.

@@ -11,12 +11,15 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 )
 
 // RoutingRow is one probe of a routing golden file: a request and the route
@@ -351,6 +354,28 @@ func Claims(h server.Handler, r *http.Request) bool {
 	return claimedBy(h, r) != nil
 }
 
+// Public reports whether the route of h that claims r serves it without
+// credentials.
+func Public(h server.Handler, r *http.Request) bool {
+	route := claimedBy(h, r)
+
+	return route != nil && route.Public != nil && route.Public(r)
+}
+
+// Refuse returns how the route of h that claims r writes err, an error raised
+// before the handler runs.
+func Refuse(h server.Handler, r *http.Request, err error) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	claimedBy(h, r).Codec.WriteError(rec, r, err)
+
+	return rec
+}
+
+// Deny is Refuse for an IAM denial with msg.
+func Deny(h server.Handler, r *http.Request, msg string) *httptest.ResponseRecorder {
+	return Refuse(h, r, cerrors.NewReason(cerrors.PermissionDenied, sigv4.ReasonAccessDenied, msg))
+}
+
 // claimedBy returns the route of h that claims r, or nil.
 func claimedBy(h server.Handler, r *http.Request) *server.Route {
 	rt, err := server.NewRouter([]server.Handler{h}, parseForm)
@@ -432,6 +457,51 @@ func CheckNoCatchAll(tb testing.TB, cloud string, handlers []server.Handler, pro
 		if strings.HasPrefix(key, cloud+"/") && !claimed[key] {
 			tb.Errorf("%s: %s no longer claims its probe: remove the line", CatchAllFile, key)
 		}
+	}
+}
+
+// wirePackages is where the codec of a protocol lives.
+const wirePackages = "github.com/stackshy/cloudemu/v2/server/wire/"
+
+// CheckCodecs reports every route without a codec, and every codec that is not
+// one of server/wire, unless own lists its type: a handler may supply a codec
+// only when the error body is provider state.
+func CheckCodecs(tb testing.TB, handlers []server.Handler, own ...string) {
+	tb.Helper()
+
+	unused := map[string]bool{}
+	for _, name := range own {
+		unused[name] = true
+	}
+
+	for _, h := range handlers {
+		for _, route := range h.Routes() {
+			codec := route.Codec
+			if pick, ok := codec.(server.PickCodec); ok {
+				codec = pick(httptest.NewRequest(http.MethodGet, "/", http.NoBody))
+			}
+
+			if codec == nil {
+				tb.Errorf("%T: a route of %s has no codec", h, route.Service)
+
+				continue
+			}
+
+			typ := reflect.TypeOf(codec)
+			for typ.Kind() == reflect.Pointer {
+				typ = typ.Elem()
+			}
+
+			delete(unused, typ.String())
+
+			if !strings.HasPrefix(typ.PkgPath(), wirePackages) && !slices.Contains(own, typ.String()) {
+				tb.Errorf("%T: codec %s is not from server/wire", h, typ)
+			}
+		}
+	}
+
+	for name := range unused {
+		tb.Errorf("no route uses the listed codec %s: remove it", name)
 	}
 }
 

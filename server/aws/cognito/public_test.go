@@ -63,7 +63,7 @@ func TestPublicOpsMatchSDKModel(t *testing.T) {
 	}
 }
 
-func TestPublicRequestOnlyOnTheJSONRPCRoute(t *testing.T) {
+func TestPublicOpOnlyOnTheJSONRPCRoute(t *testing.T) {
 	cases := []struct {
 		name, method, host, path, target string
 		want                             bool
@@ -92,8 +92,8 @@ func TestPublicRequestOnlyOnTheJSONRPCRoute(t *testing.T) {
 				r.Header.Set("X-Amz-Target", tc.target)
 			}
 
-			if got := (&Handler{}).PublicRequest(r); got != tc.want {
-				t.Fatalf("PublicRequest = %v, want %v", got, tc.want)
+			if got := isPublicOp(r); got != tc.want {
+				t.Fatalf("isPublicOp = %v, want %v", got, tc.want)
 			}
 		})
 	}

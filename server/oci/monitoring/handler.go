@@ -101,10 +101,10 @@ func New(mon mondriver.Monitoring) *Handler {
 // Routes declares /20180401/metrics and /20180401/alarms with everything
 // under them.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(ocirest.OCI, []server.Route{
 		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + resourceMetrics + "/**"}},
 		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + resourceAlarms + "/**"}},
-	}
+	})
 }
 
 // routeService is the OCI service the monitoring routes belong to.

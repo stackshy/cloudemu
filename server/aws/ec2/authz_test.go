@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 )
 
@@ -46,25 +47,28 @@ func TestIAMChecksSplitsAutoScaling(t *testing.T) {
 	}
 }
 
-func TestWriteAccessDeniedShape(t *testing.T) {
+// TestDenialShape: an IAM denial answers with the code and envelope of the API
+// the action belongs to.
+func TestDenialShape(t *testing.T) {
 	h := New(nil, nil, "123456789012")
 
-	for body, code := range map[string]string{
-		"Action=RunInstances":           "<Code>UnauthorizedOperation</Code>",
-		"Action=CreateAutoScalingGroup": "<Code>AccessDenied</Code>",
+	for body, want := range map[string][]string{
+		"Action=RunInstances": {
+			"<Response><Errors><Error><Code>UnauthorizedOperation</Code>",
+			"You are not authorized to perform this operation. User: u is not authorized",
+		},
+		"Action=CreateAutoScalingGroup": {"<ErrorResponse xmlns=\"" + asgNamespace + "\">", "<Code>AccessDenied</Code>"},
 	} {
-		// The gate passes the request IAMChecks already parsed.
-		req := queryRequest(body)
-		if err := req.ParseForm(); err != nil {
-			t.Fatalf("parse: %v", err)
+		rec := servetest.Deny(h, queryRequest(body), "User: u is not authorized")
+
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s: status %d, want 403", body, rec.Code)
 		}
 
-		rec := httptest.NewRecorder()
-		h.WriteAccessDenied(rec, req, "User: u is not authorized")
-
-		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), code) ||
-			!strings.Contains(rec.Body.String(), "<Response><Errors><Error>") {
-			t.Errorf("%s: %d %s, want 403 %s in the EC2 envelope", body, rec.Code, rec.Body, code)
+		for _, part := range want {
+			if !strings.Contains(rec.Body.String(), part) {
+				t.Errorf("%s: %s lacks %s", body, rec.Body, part)
+			}
 		}
 	}
 }

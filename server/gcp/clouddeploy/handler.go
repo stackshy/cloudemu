@@ -179,9 +179,9 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the pipelines and targets and, shared, the operations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.LocationRoutes(serviceLabel, h.claims, pipelinesColl, targetsColl),
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(serviceLabel, h.claims, pipelinesColl, targetsColl),
 		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

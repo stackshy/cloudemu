@@ -138,9 +138,6 @@ func TestErrorsGolden(t *testing.T) {
 	reason("writeRestoreErr NotFound \"bucket \"", func(w http.ResponseWriter, r *http.Request) {
 		writeRestoreErr(w, cerrors.New(cerrors.NotFound, "bucket "), "versionID")
 	})
-	pair("Handler.WriteAccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).WriteAccessDenied(w, r, servetest.ErrorGoldenMessage)
-	})
 	pair("writeError 400 BadDigest", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BadDigest", servetest.ErrorGoldenMessage)
 	})

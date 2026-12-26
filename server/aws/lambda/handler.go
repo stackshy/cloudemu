@@ -27,6 +27,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -271,7 +272,7 @@ func New(fn sdrv.Serverless, opts ...Option) *Handler {
 
 // Routes declares the Lambda REST API, one route per versioned prefix, and
 // invocations through a function URL host.
-func (*Handler) Routes() []server.Route {
+func (h *Handler) Routes() []server.Route {
 	prefixes := []string{
 		pathPrefix, tagsPrefix, esmPrefix, concurrencyWritePrefix, concurrencyReadPrefix, layersPrefix,
 		functionURLPrefix, eventInvokeConfigPrefix, codeSigningConfigsPrefix, accountSettingsPath, codeSigningPrefix,
@@ -280,13 +281,14 @@ func (*Handler) Routes() []server.Route {
 	routes := make([]server.Route, 0, len(prefixes)+1)
 	routes = append(routes, server.Route{
 		Service: serviceName, Match: server.Match{Hosts: []string{"*" + functionURLHostMarker + "*"}}, Owns: claimsRequest,
+		Public: h.isOpenFunctionURL, Codec: awsjson.REST(errorTable()).WithMessage(functionURLForbidden),
 	})
 
 	for _, p := range prefixes {
 		routes = append(routes, server.Route{Service: serviceName, Match: server.Match{PathPrefix: p}, Owns: claimsRequest})
 	}
 
-	return routes
+	return server.WithCodec(awsjson.REST(errorTable()), routes)
 }
 
 // claimsRequest reports whether r is a request this handler serves.

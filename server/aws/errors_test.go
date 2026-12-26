@@ -43,9 +43,6 @@ func TestErrorsGolden(t *testing.T) {
 	pair("awsquery.WriteRequestError 403 AccessDenied", func(w http.ResponseWriter, r *http.Request) {
 		awsquery.WriteRequestError(w, r, 403, "AccessDenied", servetest.ErrorGoldenMessage)
 	})
-	pair("writeAccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		writeAccessDenied(w, r, nil, servetest.ErrorGoldenMessage)
-	})
 	pair("awsrestxml.WriteNotImplemented", func(w http.ResponseWriter, r *http.Request) {
 		awsrestxml.WriteNotImplemented(w, servetest.ErrorGoldenMessage)
 	})

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
 )
@@ -18,6 +19,7 @@ func cwRequest(path, ctype, body string, header map[string]string) *http.Request
 	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 	r.Header.Set("Content-Type", ctype)
 	r.Header.Set("Authorization", monitoringAuth)
+	r.Header.Set("X-Amz-Date", "20260101T000000Z")
 
 	for k, v := range header {
 		r.Header.Set(k, v)
@@ -46,7 +48,7 @@ func TestIAMChecksFollowsDispatch(t *testing.T) {
 		req  *http.Request
 		want string
 	}{
-		{"cbor", cwRequest(pathPrefix+"GraniteServiceVersion20100801/operation/PutMetricData", "application/cbor", "", cbor),
+		{"cbor", cwRequest("/service/GraniteServiceVersion20100801/operation/PutMetricData", "application/cbor", "", cbor),
 			"cloudwatch:PutMetricData"},
 		{"cbor with a query Action", cwRequest(pathPrefix+"GraniteServiceVersion20100801/operation/PutMetricData?Action=DescribeAlarms",
 			"application/cbor", "", cbor), "cloudwatch:PutMetricData"},
@@ -77,24 +79,26 @@ func TestIAMChecksFollowsDispatch(t *testing.T) {
 	}
 }
 
-func TestWriteAccessDeniedPerProtocol(t *testing.T) {
+// TestDenialPerProtocol: an IAM denial answers in the protocol of the request.
+func TestDenialPerProtocol(t *testing.T) {
 	h := New(nil)
 
 	for name, tc := range map[string]struct {
-		req   *http.Request
-		ctype string
-		code  string
+		req    *http.Request
+		status int
+		ctype  string
+		code   string
 	}{
-		"query": {cwRequest("/", formContentTypeForTest, "Action=PutMetricData", nil), "text/xml", "<Code>AccessDenied</Code>"},
+		"query": {cwRequest("/", formContentTypeForTest, "Action=PutMetricData", nil),
+			http.StatusForbidden, "text/xml", "<Code>AccessDenied</Code>"},
 		"json": {cwRequest("/", "application/x-amz-json-1.0", "{}", map[string]string{jsonTargetHeader: jsonTargetPrefix + "PutMetricData"}),
-			jsonContentType, "AccessDeniedException"},
-		"cbor": {cwRequest(pathPrefix+"GraniteServiceVersion20100801/operation/PutMetricData", "application/cbor", "",
-			map[string]string{awscbor.ProtocolHeader: awscbor.Protocol}), "application/cbor", "AccessDeniedException"},
+			http.StatusBadRequest, jsonContentType, "AccessDeniedException"},
+		"cbor": {cwRequest("/service/GraniteServiceVersion20100801/operation/PutMetricData", "application/cbor", "",
+			map[string]string{awscbor.ProtocolHeader: awscbor.Protocol}), http.StatusForbidden, "application/cbor", "AccessDeniedException"},
 	} {
-		rec := httptest.NewRecorder()
-		h.WriteAccessDenied(rec, tc.req, "denied")
+		rec := servetest.Deny(h, tc.req, "denied")
 
-		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), tc.code) ||
+		if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.code) ||
 			!strings.HasPrefix(rec.Header().Get("Content-Type"), tc.ctype) {
 			t.Errorf("%s: %d %q %q", name, rec.Code, rec.Header().Get("Content-Type"), rec.Body)
 		}

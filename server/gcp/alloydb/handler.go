@@ -37,6 +37,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -130,11 +131,11 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the backups and, shared, the clusters with their verbs and the operations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.LocationRoutes(sharedpath.AlloyDB, h.claims, collectionBackups),
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(sharedpath.AlloyDB, h.claims, collectionBackups),
 		sharedpath.Shared(collectionClusters).Choose(sharedpath.AlloyDB, h.claims),
 		sharedpath.CollectionVerbs().Choose(sharedpath.AlloyDB, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.AlloyDB, h.claims),
-	)
+	))
 }
 
 // alloyPath is the parsed AlloyDB request path.

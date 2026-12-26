@@ -192,10 +192,10 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the namespaces on both API versions.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.Routes("servicedirectory", h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("servicedirectory", h.claims,
 		"/"+apiV1+"/projects/{project}/locations/{location}/"+namespacesSeg+"/**",
 		"/"+apiV1Beta1+"/projects/{project}/locations/{location}/"+namespacesSeg+"/**",
-	)
+	))
 }
 
 // rpcSet bundles the five collection/item handlers for one resource level so a

@@ -147,11 +147,12 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the Backup and DR collections and, shared, the backup plans and operations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.LocationRoutes(sharedpath.BackupDR, h.claims, vaultsColl, "backupPlanAssociations", "managementServers",
-		"dataSourceReferences", "resourceBackupConfigs", "serviceConfig"),
-		sharedpath.Shared("backupPlans").Choose(sharedpath.BackupDR, h.claims),
-		sharedpath.LocationOperations().Choose(sharedpath.BackupDR, h.claims),
-	)
+	return server.WithCodec(gcprest.OnePlatform,
+		append(sharedpath.LocationRoutes(sharedpath.BackupDR, h.claims, vaultsColl, "backupPlanAssociations", "managementServers",
+			"dataSourceReferences", "resourceBackupConfigs", "serviceConfig"),
+			sharedpath.Shared("backupPlans").Choose(sharedpath.BackupDR, h.claims),
+			sharedpath.LocationOperations().Choose(sharedpath.BackupDR, h.claims),
+		))
 }
 
 // ServeHTTP routes on the parsed path and method.
