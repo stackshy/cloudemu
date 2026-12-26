@@ -432,6 +432,7 @@ github.com/stackshy/cloudemu/v2/services/route53resolver/driver.*ResolverDnssecC
 github.com/stackshy/cloudemu/v2/services/route53resolver/driver.*ResolverEndpoint
 github.com/stackshy/cloudemu/v2/services/route53resolver/driver.*ResolverRule
 github.com/stackshy/cloudemu/v2/services/route53resolver/driver.*ResolverRuleAssociation
+github.com/stackshy/cloudemu/v2/services/savingsplans/driver.Plan
 github.com/stackshy/cloudemu/v2/services/scheduler/driver.*AppEngineHTTPTarget
 github.com/stackshy/cloudemu/v2/services/scheduler/driver.*HTTPTarget
 github.com/stackshy/cloudemu/v2/services/scheduler/driver.*Job

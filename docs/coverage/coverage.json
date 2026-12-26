@@ -20376,34 +20376,47 @@
   },
   {
     "service": "savingsplans",
-    "interface": "provider-native",
+    "interface": "SavingsPlans",
     "operations": [
       {
-        "name": "CreateSavingsPlan"
+        "name": "CreateSavingsPlan",
+        "doc": "CreateSavingsPlan buys a plan and returns its id. A purchase time in the"
       },
       {
-        "name": "DeleteQueuedSavingsPlan"
+        "name": "DeleteQueuedSavingsPlan",
+        "doc": "DeleteQueuedSavingsPlan cancels a plan that has not started yet."
       },
       {
-        "name": "DescribeSavingsPlanRates"
+        "name": "DescribeSavingsPlanRates",
+        "doc": "DescribeSavingsPlanRates returns the rates of one plan."
       },
       {
-        "name": "DescribeSavingsPlans"
+        "name": "DescribeSavingsPlans",
+        "doc": "DescribeSavingsPlans returns the matching plans, ordered by id, each with"
       },
       {
-        "name": "DescribeSavingsPlansOfferingRates"
+        "name": "DescribeSavingsPlansOfferingRates",
+        "doc": "DescribeSavingsPlansOfferingRates returns the rates of the named"
       },
       {
-        "name": "DescribeSavingsPlansOfferings"
+        "name": "DescribeSavingsPlansOfferings",
+        "doc": "DescribeSavingsPlansOfferings returns the matching offerings, ordered by"
       },
       {
-        "name": "ListTagsForResource"
+        "name": "ListReportCommitments",
+        "doc": "ListReportCommitments returns the plans in force at any time in"
       },
       {
-        "name": "TagResource"
+        "name": "ListTagsForResource",
+        "doc": "ListTagsForResource returns the tags of the plan with this ARN."
       },
       {
-        "name": "UntagResource"
+        "name": "TagResource",
+        "doc": "TagResource adds tags to a plan, replacing the values of keys it has."
+      },
+      {
+        "name": "UntagResource",
+        "doc": "UntagResource removes tag keys from a plan. A key it lacks is ignored."
       }
     ],
     "providers": {
