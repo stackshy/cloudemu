@@ -72,6 +72,9 @@ func TestReadRoutingGoldenRejects(t *testing.T) {
 		"GET - /v1/x *a.Handler",
 		"GET - /v1/x -> *a.Handler extra",
 		"GET - /v1/x -> *a.Handler expected-before b",
+		"GET - /v1/x -> *a.Handler public",
+		"GET - /v1/x -> *a.Handler public ``",
+		"GET - /v1/x -> *a.Handler public why expected-after b",
 		"GET - /v1/x nocolon -> *a.Handler",
 		"GET - /v1/x `X-A:b -> *a.Handler",
 	} {
@@ -86,7 +89,8 @@ func TestReadRoutingGoldenRejects(t *testing.T) {
 func TestCheckRoutingGoldenUpdate(t *testing.T) {
 	const body = "# keep\nGET - /a -> ?\n\n" +
 		"GET - /b `X-A:b c` -> old expected-after new\n" +
-		"GET - /c -> same\n"
+		"GET - /c -> same\n" +
+		"GET - /d -> ? public `any one`\n"
 
 	path := writeGolden(t, body)
 
@@ -108,7 +112,8 @@ func TestCheckRoutingGoldenUpdate(t *testing.T) {
 
 	want := "# keep\nGET - /a -> won/a\n\n" +
 		"GET - /b `X-A:b c` -> old expected-after new\n" +
-		"GET - /c -> same\n"
+		"GET - /c -> same\n" +
+		"GET - /d -> won/d public `any one`\n"
 	if string(b) != want {
 		t.Errorf("file after update:\n%s\nwant:\n%s", b, want)
 	}
@@ -148,6 +153,55 @@ func TestCheckRoutingCoverage(t *testing.T) {
 
 	if len(rec.errors) != 1 || !strings.Contains(rec.errors[0], "http.HandlerFunc") {
 		t.Errorf("errors = %q, want one naming http.HandlerFunc", rec.errors)
+	}
+}
+
+// TestCheckRoutesNeedAuth checks a row answered without credentials fails
+// unless it is marked public, a refused public row fails, and a signed row is
+// sent both without its signature and with it.
+func TestCheckRoutesNeedAuth(t *testing.T) {
+	const status = http.StatusForbidden
+
+	for _, tc := range []struct {
+		name, body string
+		bare       int // the answer without an Authorization header
+		signed     int // the answer with one
+		want       []string
+	}{
+		{"refused", "GET - /a -> h\n", status, 0, nil},
+		{"open", "GET - /a -> h\n", http.StatusOK, 0, []string{"answered 200"}},
+		{"open but missing", "GET - /a -> h\n", http.StatusNotFound, 0, []string{"answered 404"}},
+		{"public", "GET - /a -> h public `a key set`\n", http.StatusNotFound, 0, nil},
+		{"stale public", "GET - /a -> h expected-after b public `a key set`\n", status, 0, []string{"marked public (a key set)"}},
+		{"unsigned open", "GET - /a sigv4=sqs -> h\n", http.StatusOK, status, []string{"answered 200"}},
+		{"placeholder signature open", "GET - /a sigv4=sqs -> h\n", status, http.StatusOK, []string{"answered 200"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, err := ReadRoutingGolden(writeGolden(t, tc.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			rec := &recordingTB{TB: t}
+
+			CheckRoutesNeedAuth(rec, rows, func(r RoutingRow) int {
+				if r.Request().Header.Get("Authorization") == "" {
+					return tc.bare
+				}
+
+				return tc.signed
+			})
+
+			if len(rec.errors) != len(tc.want) {
+				t.Fatalf("errors = %q, want %q", rec.errors, tc.want)
+			}
+
+			for i, want := range tc.want {
+				if !strings.Contains(rec.errors[i], want) {
+					t.Errorf("error %q, want it to hold %q", rec.errors[i], want)
+				}
+			}
+		})
 	}
 }
 

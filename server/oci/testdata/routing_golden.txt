@@ -39,7 +39,7 @@ GET - /n -> *objectstorage.Handler
 GET - /n/ns1 -> *objectstorage.Handler
 GET - /n/ns1/b?compartmentId=ocid1.tenancy.oc1..x1 -> *objectstorage.Handler
 PUT - /n/ns1/b/bkt1/o/key.txt body=hello -> *objectstorage.Handler
-GET - /p/token1/n/ns1/b/bkt1/o/key.txt -> *objectstorage.Handler
+GET - /p/token1/n/ns1/b/bkt1/o/key.txt -> *objectstorage.Handler public `the token in a pre-authenticated request URL is the credential`
 
 # Networking (VCN) and Compute share /20160918 by collection.
 GET - /20160918/vcns -> *vcn.Handler
@@ -82,9 +82,9 @@ GET - /20180222/workRequests/ocid1.workrequest.oc1.iad.a -> *workrequest.Handler
 GET - /20160918/workRequests/abc/errors -> *workrequest.Handler
 GET - /20160918/workRequests/a/b/c -> <nil>
 GET - /workRequests/ocid1.workrequest.oc1.iad.a -> *workrequest.Handler
-GET - /n/ns/b/tfb/o/workRequests/x -> *objectstorage.Handler
+GET - /n/ns/b/tfb/o/workRequests/x -> *objectstorage.Handler public `a public bucket serves its objects to anyone`
 GET - /n/ns/b/workRequests -> *objectstorage.Handler
-GET - /p/tok/n/ns/b/tfb/o/workRequests -> *objectstorage.Handler
+GET - /p/tok/n/ns/b/tfb/o/workRequests -> *objectstorage.Handler public `the token in a pre-authenticated request URL is the credential`
 GET - /v1/workRequests/abc -> <nil>
 GET - /20160918/vcns/workRequests -> *vcn.Handler
 
@@ -96,7 +96,7 @@ GET - /20160918/dynamicGroups/ocid1.dynamicgroup.oc1..aaa -> *identity.Handler
 GET - /20160918/compartments -> *identity.Handler
 GET - /20160918/policies/ -> *identity.Handler
 GET - /20181201/users -> <nil>
-GET - /n/tenancy/b/bucket/o/key -> *objectstorage.Handler
+GET - /n/tenancy/b/bucket/o/key -> *objectstorage.Handler public `a public bucket serves its objects to anyone`
 GET - / -> <nil>
 GET - /20160918/users/ocid1.user.oc1..aaa/groups -> <nil>
 GET - /20160918/ -> <nil>
@@ -141,9 +141,9 @@ GET - /20200531//logGroups -> <nil>
 GET - /n/axaxnpcrorw5 -> *objectstorage.Handler
 GET - /n/axaxnpcrorw5/b -> *objectstorage.Handler
 GET - /n/axaxnpcrorw5/b/photos -> *objectstorage.Handler
-GET - /n/axaxnpcrorw5/b/photos/o/dir/a.jpg -> *objectstorage.Handler
+GET - /n/axaxnpcrorw5/b/photos/o/dir/a.jpg -> *objectstorage.Handler public `a public bucket serves its objects to anyone`
 GET - /n/axaxnpcrorw5/b/photos/u/big -> *objectstorage.Handler
-GET - /p/tok/n/axaxnpcrorw5/b/photos/o/a.jpg -> *objectstorage.Handler
+GET - /p/tok/n/axaxnpcrorw5/b/photos/o/a.jpg -> *objectstorage.Handler public `the token in a pre-authenticated request URL is the credential`
 GET - /n/axaxnpcrorw5/b/photos/retentionRules -> *objectstorage.Handler
 GET - /n/axaxnpcrorw5/pe -> *objectstorage.Handler
 GET - /20160918/subnets/ocid1.subnet.oc1.iad.a -> *vcn.Handler
@@ -172,7 +172,7 @@ POST - /20160918/localPeeringGateways/ocid1.localpeeringgateway.oc1.iad.a/action
 GET - /20160918/remotePeeringConnections -> *vcn.Handler
 GET - /20160918/vnicAttachments -> *compute.Handler
 GET - /20180828/vcns -> <nil>
-GET - /n/tenancy/b/bucket/o/object -> *objectstorage.Handler
+GET - /n/tenancy/b/bucket/o/object -> *objectstorage.Handler public `a public bucket serves its objects to anyone`
 GET - /20160918 -> <nil>
 GET - /20160918/vcns/a/b/c/d -> <nil>
 
