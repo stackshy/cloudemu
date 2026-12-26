@@ -40,12 +40,12 @@ X-Amzn-Errortype: ConflictException
 }
 
 ## writeErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalServiceErrorException
+X-Amzn-Errortype: AccessDeniedException
 
 {
-  "__type": "InternalServiceErrorException",
+  "__type": "AccessDeniedException",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -70,52 +70,52 @@ X-Amzn-Errortype: InternalServiceErrorException
 }
 
 ## writeErr Unimplemented
-status: 500
+status: 404
 Content-Type: application/json
-X-Amzn-Errortype: InternalServiceErrorException
+X-Amzn-Errortype: UnknownOperationException
 
 {
-  "__type": "InternalServiceErrorException",
+  "__type": "UnknownOperationException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/json
-X-Amzn-Errortype: InternalServiceErrorException
+X-Amzn-Errortype: LimitExceededException
 
 {
-  "__type": "InternalServiceErrorException",
+  "__type": "LimitExceededException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
-X-Amzn-Errortype: InternalServiceErrorException
+X-Amzn-Errortype: ServiceUnavailableException
 
 {
-  "__type": "InternalServiceErrorException",
+  "__type": "ServiceUnavailableException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unauthenticated
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalServiceErrorException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
-  "__type": "InternalServiceErrorException",
+  "__type": "UnrecognizedClientException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Aborted
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalServiceErrorException
+X-Amzn-Errortype: ConflictException
 
 {
-  "__type": "InternalServiceErrorException",
+  "__type": "ConflictException",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -160,12 +160,12 @@ X-Amzn-Errortype: ConflictException
 }
 
 ## writeOK PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalServiceErrorException
+X-Amzn-Errortype: AccessDeniedException
 
 {
-  "__type": "InternalServiceErrorException",
+  "__type": "AccessDeniedException",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -190,52 +190,52 @@ X-Amzn-Errortype: InternalServiceErrorException
 }
 
 ## writeOK Unimplemented
-status: 500
+status: 404
 Content-Type: application/json
-X-Amzn-Errortype: InternalServiceErrorException
+X-Amzn-Errortype: UnknownOperationException
 
 {
-  "__type": "InternalServiceErrorException",
+  "__type": "UnknownOperationException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeOK ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/json
-X-Amzn-Errortype: InternalServiceErrorException
+X-Amzn-Errortype: LimitExceededException
 
 {
-  "__type": "InternalServiceErrorException",
+  "__type": "LimitExceededException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeOK Unavailable
-status: 500
+status: 503
 Content-Type: application/json
-X-Amzn-Errortype: InternalServiceErrorException
+X-Amzn-Errortype: ServiceUnavailableException
 
 {
-  "__type": "InternalServiceErrorException",
+  "__type": "ServiceUnavailableException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeOK Unauthenticated
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalServiceErrorException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
-  "__type": "InternalServiceErrorException",
+  "__type": "UnrecognizedClientException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeOK Aborted
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalServiceErrorException
+X-Amzn-Errortype: ConflictException
 
 {
-  "__type": "InternalServiceErrorException",
+  "__type": "ConflictException",
   "message": "golden \"msg\" & <tag>"
 }
 
