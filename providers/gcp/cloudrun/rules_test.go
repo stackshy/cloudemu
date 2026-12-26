@@ -144,6 +144,19 @@ func TestContainerFieldRules(t *testing.T) {
 	}
 }
 
+func TestListPageSize(t *testing.T) {
+	m := newMock(t, nil)
+
+	for requested, want := range map[int]int{0: 100, 1: 1, 5000: 5000} {
+		if got, err := m.ListPageSize(requested); err != nil || got != want {
+			t.Errorf("ListPageSize(%d) = %d, %v; want %d", requested, got, err, want)
+		}
+	}
+
+	_, err := m.ListPageSize(-1)
+	wantCode(t, err, cerrors.InvalidArgument, "page_size: must not be negative, got -1.")
+}
+
 func TestRevisionNameAndEtagAndAllowMissing(t *testing.T) {
 	m := newMock(t, nil)
 	ctx := context.Background()

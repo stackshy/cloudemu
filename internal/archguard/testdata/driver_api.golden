@@ -1034,6 +1034,7 @@ services/cloudrun/driver.CloudRun.GetTask(context.Context, string) (*Task, error
 services/cloudrun/driver.CloudRun.Invoke(context.Context, string, InvokeRequest) (*InvokeResponse, error)
 services/cloudrun/driver.CloudRun.ListExecutions(context.Context, string) ([]Execution, error)
 services/cloudrun/driver.CloudRun.ListJobs(context.Context) ([]Job, error)
+services/cloudrun/driver.CloudRun.ListPageSize(int) (int, error)
 services/cloudrun/driver.CloudRun.ListRevisions(context.Context, string) ([]Revision, error)
 services/cloudrun/driver.CloudRun.ListServices(context.Context) ([]Service, error)
 services/cloudrun/driver.CloudRun.ListTasks(context.Context, string) ([]Task, error)

@@ -88,7 +88,6 @@ const (
 	serviceTypeURL     = "type.googleapis.com/google.cloud.run.v2.Service"
 	taskTypeURL        = "type.googleapis.com/google.cloud.run.v2.Task"
 	revisionTypeURL    = "type.googleapis.com/google.cloud.run.v2.Revision"
-	defaultPageSize    = 100
 )
 
 // Handler serves Cloud Run Admin API v2 requests against a CloudRun driver.
@@ -300,7 +299,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	items, next, err := pageInScope(r, p, jobs, jobScope, toJobResource)
+	items, next, err := pageInScope(h, r, p, jobs, jobScope, toJobResource)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -312,7 +311,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p *crPath) {
 // pageInScope pages the resources stored in the requested project and location,
 // addressing each one under its own location.
 func pageInScope[S, W any](
-	r *http.Request, p *crPath, items []S, scope func(*S) (project, location string), conv func(*S, *crPath) W,
+	h *Handler, r *http.Request, p *crPath, items []S, scope func(*S) (project, location string), conv func(*S, *crPath) W,
 ) (page []W, next string, err error) {
 	items = slices.DeleteFunc(items, func(v S) bool {
 		project, location := scope(&v)
@@ -320,7 +319,7 @@ func pageInScope[S, W any](
 		return project != p.project || !inLocation(location, p.location)
 	})
 
-	return pageConvert(r, items, func(v *S) W {
+	return pageConvert(h, r, items, func(v *S) W {
 		_, location := scope(v)
 
 		return conv(v, p.at(location))
@@ -472,7 +471,7 @@ func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	items, next, err := pageConvert(r, tasks, func(t *driver.Task) taskResource { return toTaskResource(t, exec, p) })
+	items, next, err := pageConvert(h, r, tasks, func(t *driver.Task) taskResource { return toTaskResource(t, exec, p) })
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -508,7 +507,7 @@ func (h *Handler) listTasksWildcard(w http.ResponseWriter, r *http.Request, p *c
 		}
 	}
 
-	items, next, err := pageConvert(r, all, func(t *taskResource) taskResource { return *t })
+	items, next, err := pageConvert(h, r, all, func(t *taskResource) taskResource { return *t })
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -530,7 +529,7 @@ func (h *Handler) getExecution(w http.ResponseWriter, r *http.Request, p *crPath
 func (h *Handler) listExecutions(w http.ResponseWriter, r *http.Request, p *crPath) {
 	job := p.jobName(p.name)
 
-	listPaged(w, r,
+	listPaged(h, w, r,
 		func() ([]driver.Execution, error) { return h.cr.ListExecutions(r.Context(), job) },
 		func(e *driver.Execution) executionResource { return toExecutionResource(e, p.at(e.Location)) },
 		func(items []executionResource, next string) listExecutionsResponse {
@@ -696,8 +695,8 @@ func (p *crPath) serviceName(id string) string {
 // paginate resolves pageSize / pageToken query params into the indices of the
 // requested page over a total-length slice, plus the next page token (empty on
 // the last page).
-func paginate(total int, r *http.Request) (indices []int, next string, err error) {
-	size, err := pageSize(r)
+func (h *Handler) paginate(total int, r *http.Request) (indices []int, next string, err error) {
+	size, err := h.pageSize(r)
 	if err != nil {
 		return nil, "", err
 	}
@@ -728,27 +727,22 @@ func paginate(total int, r *http.Request) (indices []int, next string, err error
 	return indices, next, nil
 }
 
-// pageSize reads the pageSize parameter, an int32. Absent or 0 means the default.
-func pageSize(r *http.Request) (int, error) {
+// pageSize reads the pageSize parameter, an int32. An absent one is 0, which
+// asks for the default.
+func (h *Handler) pageSize(r *http.Request) (int, error) {
 	raw := r.URL.Query().Get("pageSize")
 	if raw == "" {
-		return defaultPageSize, nil
+		return h.cr.ListPageSize(0)
 	}
 
 	const decimal, int32Bits = 10, 32
 
 	n, err := strconv.ParseInt(raw, decimal, int32Bits)
-
-	switch {
-	case err != nil:
+	if err != nil {
 		return 0, cerrors.Newf(cerrors.InvalidArgument, "Invalid value at 'page_size' (TYPE_INT32), %q", raw)
-	case n < 0:
-		return 0, cerrors.Newf(cerrors.InvalidArgument, "page_size: must not be negative, got %d.", n)
-	case n == 0:
-		return defaultPageSize, nil
-	default:
-		return int(n), nil
 	}
+
+	return h.cr.ListPageSize(int(n))
 }
 
 // pageStart reads the start offset from the pageToken parameter.
@@ -791,6 +785,7 @@ func decodePageToken(token, path string) (offset int, ok bool) {
 // to its wire shape, and writes the envelope built by wrap. list, conv, and wrap
 // are the only parts that vary between endpoints.
 func listPaged[D, W, R any](
+	h *Handler,
 	w http.ResponseWriter,
 	r *http.Request,
 	list func() ([]D, error),
@@ -808,7 +803,7 @@ func listPaged[D, W, R any](
 		return
 	}
 
-	items, next, err := pageConvert(r, ds, conv)
+	items, next, err := pageConvert(h, r, ds, conv)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -819,8 +814,8 @@ func listPaged[D, W, R any](
 
 // pageConvert selects the requested page over items and maps each element to
 // its wire shape, returning the converted page and the next page token.
-func pageConvert[S, W any](r *http.Request, items []S, conv func(*S) W) (page []W, next string, err error) {
-	idx, next, err := paginate(len(items), r)
+func pageConvert[S, W any](h *Handler, r *http.Request, items []S, conv func(*S) W) (page []W, next string, err error) {
+	idx, next, err := h.paginate(len(items), r)
 	if err != nil {
 		return nil, "", err
 	}

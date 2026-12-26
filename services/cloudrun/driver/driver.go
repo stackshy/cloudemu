@@ -103,6 +103,10 @@ type CloudRun interface {
 	// ListExecutions returns every stored execution of the named job.
 	ListExecutions(ctx context.Context, jobName string) ([]Execution, error)
 
+	// ListPageSize returns how many items a list call that asks for requested
+	// items per page answers with: 0 means the default.
+	ListPageSize(requested int) (int, error)
+
 	// CreateService stores a service spec and materializes its first Revision,
 	// returning the reconciled service serving traffic at a stable URL.
 	CreateService(ctx context.Context, cfg ServiceConfig) (*Service, error)

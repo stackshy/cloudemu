@@ -23,6 +23,7 @@ const (
 	maxMaxRetries      = 10
 	minPort            = 1
 	maxPort            = 65535
+	defaultPageSize    = 100
 	portNameHTTP1      = "http1"
 	portNameH2C        = "h2c"
 	limitCPU           = "cpu"

@@ -256,7 +256,7 @@ func (h *Handler) listServices(w http.ResponseWriter, r *http.Request, p *crPath
 		return
 	}
 
-	items, next, err := pageInScope(r, p, svcs, serviceScope, toServiceResource)
+	items, next, err := pageInScope(h, r, p, svcs, serviceScope, toServiceResource)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -282,7 +282,7 @@ func (h *Handler) deleteService(w http.ResponseWriter, r *http.Request, p *crPat
 const wildcardID = "-"
 
 func (h *Handler) listRevisions(w http.ResponseWriter, r *http.Request, p *crPath) {
-	listPaged(w, r,
+	listPaged(h, w, r,
 		func() ([]driver.Revision, error) { return h.cr.ListRevisions(r.Context(), p.serviceName(p.name)) },
 		func(rev *driver.Revision) revisionResource { return toRevisionResource(rev, p.at(rev.Location)) },
 		func(items []revisionResource, next string) listRevisionsResponse {

@@ -193,7 +193,6 @@ func (m *Mock) UpdateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job
 	}
 
 	applyJobDefaults(&cfg)
-
 	if err := validateJobConfig(&cfg); err != nil {
 		return nil, err
 	}
@@ -252,6 +251,19 @@ func (m *Mock) GetJob(ctx context.Context, name string) (*driver.Job, error) {
 	}
 
 	return cloneJob(job), nil
+}
+
+// ListPageSize returns the page size of a list call, the default for 0.
+func (*Mock) ListPageSize(requested int) (int, error) {
+	if requested < 0 {
+		return 0, cerrors.Newf(cerrors.InvalidArgument, "page_size: must not be negative, got %d.", requested)
+	}
+
+	if requested == 0 {
+		return defaultPageSize, nil
+	}
+
+	return requested, nil
 }
 
 // ListJobs returns every stored job.
