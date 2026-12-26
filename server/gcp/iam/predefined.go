@@ -20,7 +20,6 @@ const (
 	defaultTestablePage   = 100
 	maxTestablePage       = 1000
 	defaultRolesListPage  = 300
-	customRolesSupported  = "SUPPORTED"
 	fullResourceNameField = "fullResourceName"
 )
 
@@ -210,7 +209,7 @@ func (*Handler) queryTestablePermissions(w http.ResponseWriter, r *http.Request)
 	items := make([]permission, 0, len(cat))
 
 	for _, p := range cat {
-		items = append(items, permission{Name: p.Name, Title: p.Title, Stage: p.Stage, CustomRolesSupportLevel: customRolesSupported})
+		items = append(items, permission{Name: p.Name, Title: p.Title, Stage: p.Stage, CustomRolesSupportLevel: p.Support})
 	}
 
 	size := in.PageSize

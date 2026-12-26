@@ -176,14 +176,14 @@ func TestFullServerComputeDelete(t *testing.T) {
 	}
 }
 
-// TestFullServerGCSDoesNotSwallowAPIPaths guards the #321 fix: an unclaimed
-// API-version path is NOT misrouted to GCS as a bogus bucket lookup.
+// TestFullServerGCSDoesNotSwallowAPIPaths guards the #321 fix: an API-version
+// path is NOT misrouted to GCS as a bogus bucket lookup; IAM answers this one.
 func TestFullServerGCSDoesNotSwallowAPIPaths(t *testing.T) {
 	ts := fullServer(t)
 
 	code, body := do(t, ts, http.MethodGet, "/v1/roles", "")
-	if strings.Contains(body, "bucket") {
-		t.Errorf("/v1/roles misrouted to GCS: code=%d body=%s", code, body)
+	if code != http.StatusOK || !strings.HasPrefix(body, `{"roles":[{"name":"roles/`) {
+		t.Errorf("/v1/roles not served by IAM: code=%d body=%.200s", code, body)
 	}
 }
 

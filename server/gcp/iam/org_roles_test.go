@@ -1,8 +1,15 @@
 package iam_test
 
 import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/server/gcp/iam"
 	iamv1 "google.golang.org/api/iam/v1"
 )
 
@@ -76,4 +83,178 @@ func TestOrgCustomRoleLifecycle(t *testing.T) {
 	if _, err := svc.Organizations.Roles.Undelete(name, &iamv1.UndeleteRoleRequest{}).Do(); err != nil {
 		t.Fatalf("undelete org role: %v", err)
 	}
+}
+
+// TestCustomRoleQuotaError pins GCP-058: role 301 of a project or organization
+// fails with 429 RESOURCE_EXHAUSTED.
+func TestCustomRoleQuotaError(t *testing.T) {
+	svc := newSDKService(t)
+
+	create := map[string]func(id string) error{
+		"project": func(id string) error {
+			_, err := svc.Projects.Roles.Create("projects/"+testProject, &iamv1.CreateRoleRequest{RoleId: id}).Do()
+			return err
+		},
+		"organization": func(id string) error {
+			_, err := svc.Organizations.Roles.Create("organizations/1234", &iamv1.CreateRoleRequest{RoleId: id}).Do()
+			return err
+		},
+	}
+
+	for scope, do := range create {
+		for i := range 300 {
+			if err := do(fmt.Sprintf("Reader_%d", i)); err != nil {
+				t.Fatalf("%s role %d: %v", scope, i, err)
+			}
+		}
+
+		err := do("Reader_300")
+		requireAPIError(t, err, http.StatusTooManyRequests, "RESOURCE_EXHAUSTED")
+
+		if err == nil || !strings.Contains(err.Error(), "Maximum is: 300") {
+			t.Errorf("%s: error does not name the limit: %v", scope, err)
+		}
+	}
+}
+
+// TestCreateRejectsInvalidParent pins GCP-057: roles and service accounts are
+// only created under a complete project or organization ID.
+func TestCreateRejectsInvalidParent(t *testing.T) {
+	h := iam.New(cloudemu.NewGCP().IAM)
+	role := `{"roleId":"Reader","role":{"title":"r","includedPermissions":["storage.objects.get"]}}`
+	account := `{"accountId":"worker-1"}`
+
+	for _, tc := range []struct {
+		parent string
+		ok     bool
+	}{
+		{"projects/*", false},
+		{"projects/-", false},
+		{"projects/UPPER_bad", false},
+		{"projects/9lives", false},
+		{"projects/ends-", false},
+		{"projects/" + strings.Repeat("a", 31), false},
+		{"projects/nodomain:my-project", false},
+		{"projects/example.com:Bad", false},
+		{"projects/organizations:778", false},
+		{"projects/organizations:bad", false},
+		{"organizations/*", false},
+		{"organizations/-", false},
+		{"organizations/company-name", false},
+		{"projects/demo", true},
+		{"projects/" + strings.Repeat("a", 30), true},
+		{"projects/415104041262", true},
+		{"projects/example.com:my-project", true},
+		{"organizations/845301245771", true},
+	} {
+		bodies := map[string]string{"/roles": role}
+		if strings.HasPrefix(tc.parent, "projects/") {
+			bodies["/serviceAccounts"] = account
+		}
+
+		for collection, body := range bodies {
+			code, out := call(h, http.MethodPost, "/v1/"+tc.parent+collection, body)
+
+			switch {
+			case tc.ok && code != http.StatusOK:
+				t.Errorf("POST %s%s = %d %s, want 200", tc.parent, collection, code, out)
+			case !tc.ok && (code != http.StatusBadRequest || !strings.Contains(out, "INVALID_ARGUMENT") || !strings.Contains(out, tc.parent)):
+				t.Errorf("POST %s%s = %d %s, want 400 naming the parent", tc.parent, collection, code, out)
+			}
+		}
+	}
+
+	// A domain-scoped project gives its accounts a reversed domain.
+	email := "worker-1@my-project.example.com.iam.gserviceaccount.com"
+	if code, out := call(h, http.MethodGet, "/v1/projects/example.com:my-project/serviceAccounts/"+email, ""); code != http.StatusOK {
+		t.Errorf("get account of a domain-scoped project = %d %s", code, out)
+	}
+
+	// A /v1/projects/ path whose project starts with orgScopePrefix must be
+	// refused for every method and never reach the organization's role.
+	const orgRole = "/v1/organizations/845301245771/roles/Reader"
+	const forgedParent = "projects/organizations:845301245771"
+	const forgedRole = "/v1/" + forgedParent + "/roles/Reader"
+
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodGet, "/v1/" + forgedParent + "/roles", ""},
+		{http.MethodGet, forgedRole, ""},
+		{http.MethodDelete, forgedRole, ""},
+		{http.MethodPatch, forgedRole, `{"title":"hijacked"}`},
+		{http.MethodPost, forgedRole + ":undelete", "{}"},
+	} {
+		code, out := call(h, tc.method, tc.path, tc.body)
+		if code != http.StatusBadRequest || !strings.Contains(out, "INVALID_ARGUMENT") || !strings.Contains(out, forgedParent) {
+			t.Errorf("%s %s = %d %s, want 400 INVALID_ARGUMENT naming %s", tc.method, tc.path, code, out, forgedParent)
+		}
+	}
+
+	if code, out := call(h, http.MethodGet, orgRole, ""); code != http.StatusOK || strings.Contains(out, `"deleted":true`) {
+		t.Errorf("organization role after forged calls = %d %s, want live 200", code, out)
+	}
+}
+
+// TestUnknownChildPathLeavesParentAlone pins GCP-059: a request on a path below
+// a role, account or key is a 404 and does not act on that resource.
+func TestUnknownChildPathLeavesParentAlone(t *testing.T) {
+	h := iam.New(cloudemu.NewGCP().IAM)
+
+	must := func(method, path, body string) string {
+		t.Helper()
+
+		code, out := call(h, method, path, body)
+		if code != http.StatusOK {
+			t.Fatalf("%s %s = %d %s", method, path, code, out)
+		}
+
+		return out
+	}
+
+	role := `{"roleId":"Reader","role":{"title":"r","includedPermissions":["storage.objects.get"]}}`
+	accounts := "/v1/projects/demo/serviceAccounts"
+	account := accounts + "/worker-1@demo.iam.gserviceaccount.com"
+
+	must(http.MethodPost, "/v1/projects/demo/roles", role)
+	must(http.MethodPost, "/v1/organizations/123/roles", role)
+	must(http.MethodPost, accounts, `{"accountId":"worker-1"}`)
+
+	var key struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(must(http.MethodPost, account+"/keys", "{}")), &key); err != nil {
+		t.Fatal(err)
+	}
+
+	for parent, children := range map[string][]string{
+		"/v1/projects/demo/roles/Reader":     {"/bindings", "//bindings", "/a/b/c", "/bindings:undelete"},
+		"/v1/organizations/123/roles/Reader": {"/bindings"},
+		"/v1/" + key.Name:                    {"/versions", "/versions/1", "/versions/1:disable"},
+		account:                              {"/bogus", "//keys", "/keys//x"},
+	} {
+		before := must(http.MethodGet, parent, "")
+
+		for _, child := range children {
+			for _, method := range []string{http.MethodDelete, http.MethodGet, http.MethodPatch, http.MethodPost} {
+				if code, out := call(h, method, parent+child, "{}"); code != http.StatusNotFound {
+					t.Errorf("%s %s%s = %d %s, want 404", method, parent, child, code, out)
+				}
+			}
+		}
+
+		if after := must(http.MethodGet, parent, ""); after != before {
+			t.Errorf("%s changed: %s, was %s", parent, after, before)
+		}
+	}
+}
+
+// call sends one request to h and returns the status and body.
+func call(h http.Handler, method, path, body string) (code int, out string) {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+
+	return rec.Code, rec.Body.String()
 }

@@ -42,6 +42,7 @@ package iam
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -61,6 +62,15 @@ const (
 	keysSeg            = "keys"
 
 	undeleteVerb = "undelete"
+
+	// domainSep splits the domain from the ID of a domain-scoped project
+	// ("example.com:my-project").
+	domainSep = ":"
+
+	// Path segments after /v1/projects/ of the deepest resource of each kind:
+	// {p}/roles/{role} and {p}/serviceAccounts/{email}/keys/{key}.
+	maxRoleSegments = 3
+	maxKeySegments  = 5
 )
 
 // Handler serves iam.googleapis.com v1 REST requests against the IAM driver.
@@ -137,9 +147,12 @@ type route struct {
 	verb    string // trailing ":method" (getIamPolicy, signBlob, …), or ""
 }
 
-// parseRoute splits the URL after /v1/projects/. Returns ok=false if the
-// shape doesn't match what the IAM v1 SDK emits.
-func parseRoute(urlPath string) (route, bool) {
+// parseRoute splits the URL after /v1/projects/ or /v1/organizations/.
+// ok=false means no IAM v1 method has that shape, so a call on an unknown child
+// ("…/roles/{r}/x") never reaches its parent. A non-empty badProject means a
+// /v1/projects/ segment starts with orgScopePrefix, which ServeHTTP rejects
+// with 400 INVALID_ARGUMENT so it cannot collide with the organization scope.
+func parseRoute(urlPath string) (rt route, badProject string, ok bool) {
 	tail, org := strings.CutPrefix(urlPath, orgPathPrefix)
 	if !org {
 		tail = strings.TrimPrefix(urlPath, pathPrefix)
@@ -149,16 +162,20 @@ func parseRoute(urlPath string) (route, bool) {
 
 	// GCP one-off methods are POSTs to "…/{resource}:method". Split the trailing
 	// ":method" off the final segment before path splitting (SA emails and role
-	// ids contain no ':').
+	// ids contain no ':', but a domain-scoped project does).
 	var verb string
-	if i := strings.LastIndex(tail, ":"); i >= 0 {
+	if i := strings.LastIndex(tail, ":"); i > strings.LastIndex(tail, "/") {
 		verb = tail[i+1:]
 		tail = tail[:i]
 	}
 
 	parts := strings.Split(tail, "/")
-	if len(parts) < 2 { //nolint:mnd // need at least project + kind
-		return route{}, false
+	if !validRouteParts(parts) {
+		return route{}, "", false
+	}
+
+	if !org && strings.HasPrefix(parts[0], orgScopePrefix) {
+		return route{}, parts[0], false
 	}
 
 	r := route{project: parts[0], kind: parts[1], verb: verb}
@@ -167,12 +184,18 @@ func parseRoute(urlPath string) (route, bool) {
 	// no service accounts.
 	if org {
 		if r.kind != rolesSeg {
-			return route{}, false
+			return route{}, "", false
 		}
 
 		r.project = orgScope(parts[0])
 	}
 
+	setRouteSegments(&r, parts)
+
+	return r, "", true
+}
+
+func setRouteSegments(r *route, parts []string) {
 	if len(parts) >= 3 { //nolint:mnd // optional resource name segment
 		r.name = parts[2]
 	}
@@ -184,8 +207,21 @@ func parseRoute(urlPath string) (route, bool) {
 	if len(parts) >= 5 { //nolint:mnd // optional sub-resource name (key id)
 		r.subName = parts[4]
 	}
+}
 
-	return r, true
+// validRouteParts reports whether path segments have a valid depth for their
+// resource kind and contain no empty segment (which would alias the parent).
+func validRouteParts(parts []string) bool {
+	if len(parts) < 2 { //nolint:mnd // need at least project + kind
+		return false
+	}
+
+	limit := maxKeySegments
+	if parts[1] == rolesSeg {
+		limit = maxRoleSegments
+	}
+
+	return len(parts) <= limit && !slices.Contains(parts, "")
 }
 
 // ServeHTTP routes by URL shape and HTTP verb.
@@ -200,9 +236,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rt, ok := parseRoute(r.URL.Path)
+	rt, badProject, ok := parseRoute(r.URL.Path)
+	if badProject != "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", invalidProjectMessage(badProject))
+		return
+	}
+
 	if !ok {
-		writeError(w, http.StatusBadRequest, "invalidArgument", "malformed IAM v1 path")
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Method not found: "+r.Method+" "+r.URL.Path)
 		return
 	}
 
@@ -364,8 +405,9 @@ func (h *Handler) routeRoleVerb(w http.ResponseWriter, r *http.Request, rt *rout
 	writeError(w, http.StatusNotFound, "notFound", "unknown method: "+rt.verb)
 }
 
-// orgScopePrefix marks the role scope of an organization. A colon never occurs
-// in a project id, so an organization scope cannot collide with a project.
+// orgScopePrefix marks the role scope of an organization. Domain-scoped
+// project IDs contain a colon ("example.com:my-project"), so parseRoute
+// rejects /v1/projects/ segments with this prefix to keep the scopes disjoint.
 const orgScopePrefix = "organizations:"
 
 // orgScope is the role scope of organization org.

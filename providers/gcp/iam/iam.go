@@ -226,6 +226,10 @@ func (m *Mock) CreateRole(ctx context.Context, cfg driver.RoleConfig) (*driver.R
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "role %q already exists", cfg.Name)
 	}
 
+	if err := m.checkRoleQuota(ctx); err != nil {
+		return nil, err
+	}
+
 	path := cfg.Path
 	if path == "" {
 		path = "/"

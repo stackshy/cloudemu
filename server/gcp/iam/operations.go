@@ -47,6 +47,11 @@ const (
 // --- ServiceAccounts ---
 
 func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, project string) {
+	if msg := validateParent(project); msg != "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
+		return
+	}
+
 	var in createServiceAccountRequest
 	if !decodeJSONBody(w, r, &in) {
 		return
@@ -232,6 +237,11 @@ func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, p
 // --- Roles ---
 
 func (h *Handler) createRole(w http.ResponseWriter, r *http.Request, project string) {
+	if msg := validateParent(project); msg != "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
+		return
+	}
+
 	var in createRoleRequest
 	if !decodeJSONBody(w, r, &in) {
 		return
@@ -778,8 +788,13 @@ func (h *Handler) isKeyDisabled(keyID string) bool {
 
 // buildSAEmail constructs a GCP-shaped service account email. Real GCP
 // derives the domain from the project ID; we follow the same convention so
-// returned values look like the real thing.
+// returned values look like the real thing. The domain-scoped project
+// "example.com:my-project" gives "{id}@my-project.example.com.iam...".
 func buildSAEmail(accountID, project string) string {
+	if domain, id, ok := strings.Cut(project, domainSep); ok {
+		project = id + "." + domain
+	}
+
 	return accountID + "@" + project + ".iam.gserviceaccount.com"
 }
 
@@ -1083,6 +1098,8 @@ func writeCErr(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
 	case cerrors.IsFailedPrecondition(err):
 		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", msg)
+	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
+		writeError(w, http.StatusTooManyRequests, "RESOURCE_EXHAUSTED", msg)
 	default:
 		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
 	}
