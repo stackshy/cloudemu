@@ -15,6 +15,11 @@ type LBConfig struct {
 	SecurityGroups []string
 	IPAddressType  string // "ipv4", "dualstack"
 	Tags           map[string]string
+	// ResourceGroup is the Azure resource group the load balancer belongs to.
+	// Empty keeps the historical "cloud-mock" placeholder group, which is what
+	// callers that are not scoped to a resource group (the portable API, AWS
+	// and GCP) continue to get.
+	ResourceGroup string
 }
 
 // LBInfo describes a load balancer.

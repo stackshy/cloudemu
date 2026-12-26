@@ -61,7 +61,13 @@ func (m *Mock) CreateLoadBalancer(_ context.Context, cfg driver.LBConfig) (*driv
 	}
 
 	id := idgen.GenerateID("azlb-")
-	arn := idgen.AzureID(m.opts.AccountID, "cloud-mock", "Microsoft.Network", "loadBalancers", cfg.Name)
+
+	rg := cfg.ResourceGroup
+	if rg == "" {
+		rg = "cloud-mock"
+	}
+
+	arn := idgen.AzureID(m.opts.AccountID, rg, "Microsoft.Network", "loadBalancers", cfg.Name)
 	dnsName := fmt.Sprintf("%s.%s.cloudapp.azure.com", cfg.Name, m.opts.Region)
 
 	subnets := make([]string, len(cfg.Subnets))
