@@ -49,7 +49,7 @@ func nicKey(resourceGroup, name string) string {
 // idempotent by (resourceGroup, name): a second PUT to the same pair updates
 // the existing interface rather than creating a duplicate, matching ARM.
 func (m *Mock) CreateOrUpdateNetworkInterface(
-	_ context.Context, resourceGroup, name string, cfg driver.AzureNICConfig,
+	ctx context.Context, resourceGroup, name string, cfg driver.AzureNICConfig,
 ) (*driver.AzureNIC, error) {
 	if resourceGroup == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "resource group is required")
@@ -57,6 +57,10 @@ func (m *Mock) CreateOrUpdateNetworkInterface(
 
 	if name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "network interface name is required")
+	}
+
+	if err := m.checkLoadBalancerRefs(ctx, cfg.IPConfigs); err != nil {
+		return nil, err
 	}
 
 	m.nicMu.Lock()
@@ -370,11 +374,12 @@ func toAzureNIC(n *nicData) driver.AzureNIC {
 	configs := make([]driver.AzureIPConfig, len(n.IPConfigs))
 	copy(configs, n.IPConfigs)
 
-	// Deep-copy each ipConfiguration's backend-pool and application-security-group
-	// membership so a caller mutating the returned slice cannot reach back into
+	// Deep-copy each ipConfiguration's backend-pool, inbound-NAT-rule and
+	// application-security-group membership so a caller mutating the returned slice cannot reach back into
 	// stored state.
 	for i := range configs {
 		configs[i].LBBackendPoolIDs = append([]string(nil), n.IPConfigs[i].LBBackendPoolIDs...)
+		configs[i].LBInboundNatRuleIDs = append([]string(nil), n.IPConfigs[i].LBInboundNatRuleIDs...)
 		configs[i].ASGIDs = append([]string(nil), n.IPConfigs[i].ASGIDs...)
 	}
 

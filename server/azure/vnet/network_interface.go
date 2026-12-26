@@ -8,7 +8,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -48,6 +47,7 @@ type nicIPConfigRequestProps struct {
 	Subnet                          *armIDRef  `json:"subnet,omitempty"`
 	PublicIPAddress                 *armIDRef  `json:"publicIPAddress,omitempty"`
 	LoadBalancerBackendAddressPools []armIDRef `json:"loadBalancerBackendAddressPools,omitempty"`
+	LoadBalancerInboundNatRules     []armIDRef `json:"loadBalancerInboundNatRules,omitempty"`
 	ApplicationSecurityGroups       []armIDRef `json:"applicationSecurityGroups,omitempty"`
 }
 
@@ -89,6 +89,7 @@ type nicIPConfigResponseProps struct {
 	Subnet                          *armIDRef  `json:"subnet,omitempty"`
 	PublicIPAddress                 *armIDRef  `json:"publicIPAddress,omitempty"`
 	LoadBalancerBackendAddressPools []armIDRef `json:"loadBalancerBackendAddressPools,omitempty"`
+	LoadBalancerInboundNatRules     []armIDRef `json:"loadBalancerInboundNatRules,omitempty"`
 	ApplicationSecurityGroups       []armIDRef `json:"applicationSecurityGroups,omitempty"`
 }
 
@@ -135,7 +136,7 @@ func (h *Handler) routeNIC(w http.ResponseWriter, r *http.Request, rp azurearm.R
 			return
 		}
 
-		h.getEffectiveRouteTable(w, r, rp, svc)
+		h.getEffectiveRouteTable(w, r, rp)
 
 		return
 	}
@@ -180,12 +181,6 @@ func (h *Handler) createNIC(w http.ResponseWriter, r *http.Request, rp azurearm.
 
 	ipConfigs, err := h.buildIPConfigs(r.Context(), rp.ResourceGroup, rp.ResourceName, req.Properties.IPConfigurations)
 	if err != nil {
-		var refErr *refError
-		if errors.As(err, &refErr) {
-			azurearm.WriteError(w, http.StatusBadRequest, "InvalidResourceReference", refErr.Error())
-			return
-		}
-
 		if cerrors.IsFailedPrecondition(err) {
 			azurearm.WriteError(w, http.StatusBadRequest, "PublicIPAddressCannotBeAssignedToMultipleIpConfigs", cerrors.Message(err))
 			return
@@ -223,7 +218,7 @@ func (h *Handler) createNIC(w http.ResponseWriter, r *http.Request, rp azurearm.
 
 	nic, err := svc.CreateOrUpdateNetworkInterface(r.Context(), rp.ResourceGroup, rp.ResourceName, cfg)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeReasonErr(w, err)
 		return
 	}
 
@@ -340,16 +335,13 @@ func (h *Handler) buildIPConfigs(
 		p := in[i].Properties
 
 		cfg := netdriver.AzureIPConfig{
-			Name:             in[i].Name,
-			PrivateIP:        p.PrivateIPAddress,
-			AllocationMethod: p.PrivateIPAllocationMethod,
-			Primary:          p.Primary,
-			LBBackendPoolIDs: refIDs(p.LoadBalancerBackendAddressPools),
-			ASGIDs:           refIDs(p.ApplicationSecurityGroups),
-		}
-
-		if err := h.checkPoolRefs(ctx, cfg.LBBackendPoolIDs); err != nil {
-			return nil, err
+			Name:                in[i].Name,
+			PrivateIP:           p.PrivateIPAddress,
+			AllocationMethod:    p.PrivateIPAllocationMethod,
+			Primary:             p.Primary,
+			LBBackendPoolIDs:    refIDs(p.LoadBalancerBackendAddressPools),
+			LBInboundNatRuleIDs: refIDs(p.LoadBalancerInboundNatRules),
+			ASGIDs:              refIDs(p.ApplicationSecurityGroups),
 		}
 
 		if p.Subnet != nil {
@@ -392,8 +384,9 @@ func (h *Handler) buildIPConfigs(
 }
 
 // refIDs extracts the non-empty ARM resource ids from a slice of id references
-// (an ipConfiguration's loadBalancerBackendAddressPools or
-// applicationSecurityGroups), dropping empty references. It returns nil when
+// (an ipConfiguration's loadBalancerBackendAddressPools,
+// loadBalancerInboundNatRules or applicationSecurityGroups), dropping empty
+// references. It returns nil when
 // none are present so an unassociated ipConfiguration carries no membership.
 func refIDs(refs []armIDRef) []string {
 	if len(refs) == 0 {
@@ -606,6 +599,8 @@ func toNICResponse(nic *netdriver.AzureNIC, rp azurearm.ResourcePath) nicRespons
 				rc.Properties.LoadBalancerBackendAddressPools, armIDRef{ID: poolID})
 		}
 
+		rc.Properties.LoadBalancerInboundNatRules = toIDRefs(c.LBInboundNatRuleIDs)
+
 		for _, asgID := range c.ASGIDs {
 			rc.Properties.ApplicationSecurityGroups = append(
 				rc.Properties.ApplicationSecurityGroups, armIDRef{ID: asgID})
@@ -625,44 +620,15 @@ func toNICResponse(nic *netdriver.AzureNIC, rp azurearm.ResourcePath) nicRespons
 	return out
 }
 
-// checkPoolRefs verifies every referenced load balancer backend pool exists.
-// It is a no-op when no load balancer lookup is wired.
-func (h *Handler) checkPoolRefs(ctx context.Context, poolIDs []string) error {
-	if h.lbs == nil {
-		return nil
+// writeReasonErr answers a refused rule with 400 and the ARM code the provider
+// gave as the reason, and any other error like WriteCErr.
+func writeReasonErr(w http.ResponseWriter, err error) {
+	if reason := cerrors.ReasonOf(err); reason != "" && (cerrors.IsInvalidArgument(err) || cerrors.IsFailedPrecondition(err)) {
+		azurearm.WriteError(w, http.StatusBadRequest, reason, cerrors.Message(err))
+		return
 	}
 
-	for _, id := range poolIDs {
-		rp, ok := azurearm.ParsePath(id)
-		if !ok || !strings.EqualFold(rp.ResourceType, "loadBalancers") ||
-			!strings.EqualFold(rp.SubResource, "backendAddressPools") || rp.SubResourceName == "" {
-			return cerrors.Newf(cerrors.InvalidArgument, "malformed loadBalancerBackendAddressPools id %q", id)
-		}
-
-		lb, err := h.lbs.GetAzureLoadBalancer(ctx, rp.ResourceGroup, rp.ResourceName)
-		if err != nil || !hasPool(lb.BackendPools, rp.SubResourceName) {
-			return &refError{id: id}
-		}
-	}
-
-	return nil
-}
-
-func hasPool(pools []string, name string) bool {
-	for _, p := range pools {
-		if strings.EqualFold(p, name) {
-			return true
-		}
-	}
-
-	return false
-}
-
-// refError marks a reference to a resource that does not exist.
-type refError struct{ id string }
-
-func (e *refError) Error() string {
-	return "Resource " + e.id + " referenced by resource was not found."
+	azurearm.WriteCErr(w, err)
 }
 
 // VNetExists reports whether the virtual network with the given ARM id exists.
@@ -675,10 +641,4 @@ func (h *Handler) VNetExists(ctx context.Context, id string) bool {
 	_, err := findVNetInGroup(ctx, h.net, rp.ResourceGroup, rp.ResourceName)
 
 	return err == nil
-}
-
-// SetLBResolver wires the load balancer lookup used to validate NIC backend
-// pool references.
-func (h *Handler) SetLBResolver(lbs lbdriver.AzureLoadBalancers) {
-	h.lbs = lbs
 }
