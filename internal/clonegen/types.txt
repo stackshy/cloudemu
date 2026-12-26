@@ -469,6 +469,7 @@ github.com/stackshy/cloudemu/v2/services/serverless/driver.CodeSigningConfig
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Endpoint
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Namespace
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Service
+github.com/stackshy/cloudemu/v2/services/servicenetworking/driver.Connection
 github.com/stackshy/cloudemu/v2/services/sesv2/driver.*Contact
 github.com/stackshy/cloudemu/v2/services/sesv2/driver.*CustomVerificationEmailTemplate
 github.com/stackshy/cloudemu/v2/services/sesv2/driver.*DedicatedIP

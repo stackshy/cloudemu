@@ -91,7 +91,6 @@ server/gcp/firestore/admin_state.go:import providers/gcp/firestore	debt	H1	WS4-0
 server/gcp/gcp.go:import providers/gcp/cloudasset	debt	H1	WS2-27
 server/gcp/gcp.go:import providers/gcp/filestore	debt	H1	WS2-24
 server/gcp/gcp.go:import providers/gcp/monitoring	debt	H1	WS4-02c
-server/gcp/gcp.go:import providers/gcp/servicenetworking	debt	H1	WS2-26
 server/gcp/gcp.go:import providers/kubernetes	debt	H1	WS4-02c
 server/gcp/gke/handler.go:import providers/gcp/gke	debt	H1	WS4-02c
 server/gcp/gke/instancegroupmanager.go:import providers/gcp/compute	debt	H1	DEF-driver-partial-ops
@@ -110,7 +109,6 @@ server/gcp/loadbalancer/handler.go:import providers/gcp/loadbalancer	debt	H1	WS4
 server/gcp/loadbalancer/operations.go:import providers/gcp/loadbalancer	debt	H1	WS4-02c
 server/gcp/loadbalancer/resources.go:import providers/gcp/loadbalancer	debt	H1	WS4-02c
 server/gcp/pubsub/wirestate.go:import providers/gcp/pubsub	debt	H1	WS4-02c
-server/gcp/servicenetworking/handler.go:import providers/gcp/servicenetworking	debt	H1	WS2-26
 server/oci/compute/bootvolume.go:import providers/oci/compute	debt	H1	WS4-02c
 server/oci/compute/convert.go:import providers/oci/compute	debt	H1	WS4-02c
 server/oci/compute/handler.go:import providers/oci/compute	debt	H1	WS4-02c
