@@ -52,6 +52,11 @@ const (
 	j06Page     = 10
 	j06MaxRatio = 3.0
 	j06Writers  = 8
+
+	// j09Snapshots is how many snapshots J09 takes in a pull request, and
+	// j09Nightly how many every night.
+	j09Snapshots = 100
+	j09Nightly   = 1000
 )
 
 // TestServeScale holds the scale rows: what serve keeps, and how fast it
@@ -67,6 +72,11 @@ func TestServeScale(t *testing.T) {
 		{Name: "J04-blob", Leg: servetest.LegAzure, Run: scaleBlobMetricState},
 		{Name: "J04-gcs", Leg: servetest.LegGCP, Run: scaleGCSMetricState},
 		{Name: "J06", Leg: servetest.LegAWS, Run: scaleListPage},
+		{
+			Name: "J09", Leg: servetest.LegOther, Run: snapshotsUnderChurn(j09Snapshots, j09Nightly),
+			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.Azure)},
+			Gap:  &servetest.Gap{Issues: []string{"B3"}, Symptom: "orphan", Flaky: true},
+		},
 	})
 }
 
