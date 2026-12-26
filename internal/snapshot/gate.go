@@ -185,6 +185,11 @@ func (g *Gate) Pause(ctx context.Context, drain time.Duration) (resume func(), e
 		case <-ctx.Done():
 		}
 
+		// Ages as they are now; none is left when the last one ended just late.
+		if late := g.Writers(); len(late) > 0 {
+			busy = late
+		}
+
 		resume()
 
 		return nil, &BusyError{Writers: busy}
