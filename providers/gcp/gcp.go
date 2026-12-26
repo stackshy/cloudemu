@@ -153,7 +153,7 @@ type Provider struct {
 	GKEHub               *gkehubprov.API              `snapshot:"gkehub"`
 	DataFusion           *datafusionprov.API          `snapshot:"datafusion"`
 	Filestore            *filestoreprov.Mock          `snapshot:"filestore"`
-	CloudBilling         *cloudbillingprov.Mock       `snapshot:"cloudbilling"`
+	CloudBilling         *cloudbillingprov.API        `snapshot:"cloudbilling"`
 	ServiceNetworking    *servicenetworkingprov.Mock  `snapshot:"servicenetworking"`
 	// CloudAsset holds the Cloud Asset Inventory feeds; asset search reads
 	// the other services through ResourceDiscovery.
@@ -243,7 +243,7 @@ func New(opts ...config.Option) *Provider {
 		GKEHub:               gkehubprov.NewAPI(gkehubprov.New(o), chain, "gkehub"),
 		DataFusion:           datafusionprov.NewAPI(datafusionprov.New(o), chain, "datafusion"),
 		Filestore:            filestoreprov.New(o),
-		CloudBilling:         cloudbillingprov.New(),
+		CloudBilling:         cloudbillingprov.NewAPI(cloudbillingprov.New(), chain, "cloudbilling"),
 		ServiceNetworking:    servicenetworkingprov.New(),
 		CloudAsset:           cloudassetprov.New(),
 		ResourceIAM:          resourceiam.New(),

@@ -12,7 +12,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cloudassetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
-	cloudbillingprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudbilling"
 	filestoreprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
 	kmsprov "github.com/stackshy/cloudemu/v2/providers/gcp/kms"
 	gcpmon "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
@@ -90,6 +89,7 @@ import (
 	badriver "github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	certmanagerdriver "github.com/stackshy/cloudemu/v2/services/certificatemanager/driver"
+	billingdriver "github.com/stackshy/cloudemu/v2/services/cloudbilling/driver"
 	clouddeploydriver "github.com/stackshy/cloudemu/v2/services/clouddeploy/driver"
 	cloudidsdriver "github.com/stackshy/cloudemu/v2/services/cloudids/driver"
 	cloudrundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
@@ -404,7 +404,7 @@ type Drivers struct {
 	// Filestore, CloudBilling and ServiceNetworking hold those services'
 	// state. Leave one nil to omit its handler.
 	Filestore         *filestoreprov.Mock
-	CloudBilling      *cloudbillingprov.Mock
+	CloudBilling      billingdriver.CloudBilling
 	ServiceNetworking *servicenetworkingprov.Mock
 	ProjectID         string
 	// Clock is the provider's clock: the auth gate, the token store and the
