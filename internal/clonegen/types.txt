@@ -428,8 +428,8 @@ github.com/stackshy/cloudemu/v2/services/networking/driver.*VPCBlockPublicAccess
 github.com/stackshy/cloudemu/v2/services/networking/driver.*VPCEndpoint
 github.com/stackshy/cloudemu/v2/services/networking/driver.*VPNConnection
 github.com/stackshy/cloudemu/v2/services/networking/driver.*VPNGateway
-github.com/stackshy/cloudemu/v2/services/predefinedtags/driver.Name
 github.com/stackshy/cloudemu/v2/services/operations/driver.Operation
+github.com/stackshy/cloudemu/v2/services/predefinedtags/driver.Name
 github.com/stackshy/cloudemu/v2/services/privateca/driver.Resource
 github.com/stackshy/cloudemu/v2/services/privatedns/driver.PrivateZone
 github.com/stackshy/cloudemu/v2/services/privatedns/driver.RecordSet

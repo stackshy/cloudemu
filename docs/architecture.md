@@ -208,7 +208,7 @@ The architecture audit found the issues below. `internal/servetest` parses this 
 | A4 | open | - | WS2-38 | Cosmos TTL never expires after restore |
 | A5 | open | - | WS2-36 | Databricks data shared by every workspace |
 | A6 | open | - | WS2-43 | Uploads in progress dropped |
-| A7 | open | - | WS2-40 | STS and GCP OAuth credentials die on restart |
+| A7 | fixed | - | WS2-40 | STS and GCP OAuth credentials die on restart |
 | A8 | fixed | - | WS2-20 | Savings Plans per region |
 | A9 | open | - | WS3-35 | Handler-held data missing from resource lists |
 | A10 | fixed | - | WS4-26 | Store hands out shared pointers |
