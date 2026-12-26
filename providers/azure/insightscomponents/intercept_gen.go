@@ -30,7 +30,7 @@ func (a *API) CreateAPIKey(ctx context.Context, ref driver.ComponentRef, in *dri
 		return a.Mock.CreateAPIKey(ctx, ref, in)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "appinsights", Native: a.native, Operation: "CreateAPIKey", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "insightscomponents", Native: a.native, Operation: "CreateAPIKey", CanFail: true},
 		func() map[string]any { return map[string]any{"ref": ref, "in": in} },
 		func(ctx context.Context) (*driver.APIKey, error) { return a.Mock.CreateAPIKey(ctx, ref, in) })
 }
@@ -40,7 +40,7 @@ func (a *API) CreateOrUpdateComponent(ctx context.Context, ref driver.ComponentR
 		return a.Mock.CreateOrUpdateComponent(ctx, ref, in)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "appinsights", Native: a.native, Operation: "CreateOrUpdateComponent", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "insightscomponents", Native: a.native, Operation: "CreateOrUpdateComponent", CanFail: true},
 		func() map[string]any { return map[string]any{"ref": ref, "in": in} },
 		func(ctx context.Context) (*driver.Component, error) {
 			return a.Mock.CreateOrUpdateComponent(ctx, ref, in)
@@ -52,7 +52,7 @@ func (a *API) DeleteAPIKey(ctx context.Context, ref driver.ComponentRef, keyID s
 		return a.Mock.DeleteAPIKey(ctx, ref, keyID)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "appinsights", Native: a.native, Operation: "DeleteAPIKey", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "insightscomponents", Native: a.native, Operation: "DeleteAPIKey", CanFail: true},
 		func() map[string]any { return map[string]any{"ref": ref, "keyID": keyID} },
 		func(ctx context.Context) (*driver.APIKey, error) { return a.Mock.DeleteAPIKey(ctx, ref, keyID) })
 }
@@ -62,7 +62,7 @@ func (a *API) DeleteComponent(ctx context.Context, ref driver.ComponentRef) (boo
 		return a.Mock.DeleteComponent(ctx, ref)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "appinsights", Native: a.native, Operation: "DeleteComponent", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "insightscomponents", Native: a.native, Operation: "DeleteComponent", CanFail: true},
 		func() map[string]any { return map[string]any{"ref": ref} },
 		func(ctx context.Context) (bool, error) { return a.Mock.DeleteComponent(ctx, ref) })
 }
@@ -72,7 +72,7 @@ func (a *API) GetAPIKey(ctx context.Context, ref driver.ComponentRef, keyID stri
 		return a.Mock.GetAPIKey(ctx, ref, keyID)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "appinsights", Native: a.native, Operation: "GetAPIKey", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "insightscomponents", Native: a.native, Operation: "GetAPIKey", CanFail: true},
 		func() map[string]any { return map[string]any{"ref": ref, "keyID": keyID} },
 		func(ctx context.Context) (*driver.APIKey, error) { return a.Mock.GetAPIKey(ctx, ref, keyID) })
 }
@@ -82,7 +82,7 @@ func (a *API) GetBillingFeatures(ctx context.Context, ref driver.ComponentRef) (
 		return a.Mock.GetBillingFeatures(ctx, ref)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "appinsights", Native: a.native, Operation: "GetBillingFeatures", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "insightscomponents", Native: a.native, Operation: "GetBillingFeatures", CanFail: true},
 		func() map[string]any { return map[string]any{"ref": ref} },
 		func(ctx context.Context) (map[string]any, error) { return a.Mock.GetBillingFeatures(ctx, ref) })
 }
@@ -92,7 +92,7 @@ func (a *API) GetComponent(ctx context.Context, ref driver.ComponentRef) (*drive
 		return a.Mock.GetComponent(ctx, ref)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "appinsights", Native: a.native, Operation: "GetComponent", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "insightscomponents", Native: a.native, Operation: "GetComponent", CanFail: true},
 		func() map[string]any { return map[string]any{"ref": ref} },
 		func(ctx context.Context) (*driver.Component, error) { return a.Mock.GetComponent(ctx, ref) })
 }
@@ -102,7 +102,7 @@ func (a *API) ListAPIKeys(ctx context.Context, ref driver.ComponentRef) ([]drive
 		return a.Mock.ListAPIKeys(ctx, ref)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "appinsights", Native: a.native, Operation: "ListAPIKeys", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "insightscomponents", Native: a.native, Operation: "ListAPIKeys", CanFail: true},
 		func() map[string]any { return map[string]any{"ref": ref} },
 		func(ctx context.Context) ([]driver.APIKey, error) { return a.Mock.ListAPIKeys(ctx, ref) })
 }
@@ -112,7 +112,7 @@ func (a *API) ListComponents(ctx context.Context, subscription string, resourceG
 		return a.Mock.ListComponents(ctx, subscription, resourceGroup)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "appinsights", Native: a.native, Operation: "ListComponents", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "insightscomponents", Native: a.native, Operation: "ListComponents", CanFail: true},
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup}
 		},
@@ -126,7 +126,7 @@ func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resou
 		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "appinsights", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "insightscomponents", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup}
 		},
@@ -138,7 +138,7 @@ func (a *API) UpdateBillingFeatures(ctx context.Context, ref driver.ComponentRef
 		return a.Mock.UpdateBillingFeatures(ctx, ref, in)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "appinsights", Native: a.native, Operation: "UpdateBillingFeatures", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "insightscomponents", Native: a.native, Operation: "UpdateBillingFeatures", CanFail: true},
 		func() map[string]any { return map[string]any{"ref": ref, "in": in} },
 		func(ctx context.Context) (map[string]any, error) { return a.Mock.UpdateBillingFeatures(ctx, ref, in) })
 }
@@ -148,7 +148,7 @@ func (a *API) UpdateComponent(ctx context.Context, ref driver.ComponentRef, in *
 		return a.Mock.UpdateComponent(ctx, ref, in)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "appinsights", Native: a.native, Operation: "UpdateComponent", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "insightscomponents", Native: a.native, Operation: "UpdateComponent", CanFail: true},
 		func() map[string]any { return map[string]any{"ref": ref, "in": in} },
 		func(ctx context.Context) (*driver.Component, error) { return a.Mock.UpdateComponent(ctx, ref, in) })
 }

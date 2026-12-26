@@ -179,7 +179,7 @@ func (m *Mock) DeleteComponent(_ context.Context, ref driver.ComponentRef) (bool
 // ListComponents returns the components of a subscription, narrowed to one
 // resource group when resourceGroup is not empty, sorted by group and name.
 func (m *Mock) ListComponents(_ context.Context, subscription, resourceGroup string) ([]driver.Component, error) {
-	found := m.store.Filter(func(_ string, c driver.Component) bool { //nolint:gocritic // the store holds values
+	found := m.store.Filter(func(_ string, c driver.Component) bool {
 		return strings.EqualFold(c.Subscription, subscription) &&
 			(resourceGroup == "" || strings.EqualFold(c.ResourceGroup, resourceGroup))
 	})
@@ -196,7 +196,7 @@ func (m *Mock) ListComponents(_ context.Context, subscription, resourceGroup str
 
 // PurgeResourceGroup deletes every component of a resource group.
 func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
-	_, err := m.store.DeleteWhere(func(_ string, c driver.Component) (bool, error) { //nolint:gocritic // the store holds values
+	_, err := m.store.DeleteWhere(func(_ string, c driver.Component) (bool, error) {
 		return strings.EqualFold(c.Subscription, subscription) && strings.EqualFold(c.ResourceGroup, resourceGroup), nil
 	})
 

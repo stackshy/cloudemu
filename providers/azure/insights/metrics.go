@@ -61,7 +61,7 @@ func (m *Mock) unwire(ctx context.Context, res *driver.Resource) {
 }
 
 func (m *Mock) alertNameInUse(name string) bool {
-	for _, res := range m.ofType(driver.TypeMetricAlerts) { //nolint:gocritic // the store holds values
+	for _, res := range m.ofType(driver.TypeMetricAlerts) {
 		if res.Name == name {
 			return true
 		}

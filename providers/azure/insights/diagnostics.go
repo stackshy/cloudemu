@@ -235,7 +235,9 @@ func addGroup(out map[string]string, group string, cats []driver.DiagnosticSetti
 
 // sinkConflict rejects a setting that sends a category to a destination another
 // setting on the same resource already sends that category to.
-func sinkConflict(uri, name string, props map[string]any, others []driver.DiagnosticSetting, cats []driver.DiagnosticSettingsCategory) error {
+func sinkConflict(
+	uri, name string, props map[string]any, others []driver.DiagnosticSetting, cats []driver.DiagnosticSettingsCategory,
+) error {
 	mine := sinks(props)
 	myCats := enabledCategories(props, cats)
 

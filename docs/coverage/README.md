@@ -25,6 +25,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `apprunner` | [AppRunner](./aws/apprunner.md) | - | - | - | 27 |
 | `appsync` | [AppSync](./aws/appsync.md) | - | - | - | 49 |
 | `aps` | [APS](./aws/aps.md) | - | - | - | 21 |
+| `armdeployments` | - | [ARMDeployments](./azure/armdeployments.md) | - | - | 5 |
 | `aro` | - | [ARO](./azure/aro.md) | - | - | 11 |
 | `athena` | [Athena](./aws/athena.md) | - | - | - | 38 |
 | `azureai` | - | [AI](./azure/ai.md) | - | - | 92 |
@@ -126,6 +127,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `managedidentity` | - | [ManagedIdentity](./azure/managedidentity.md) | - | - | 12 |
 | `managedkafka` | - | - | [ManagedKafka](./gcp/managedkafka.md) | - | 11 |
 | `managedlustre` | - | [ManagedLustre](./azure/managedlustre.md) | - | - | 12 |
+| `managementlocks` | - | [ManagementLocks](./azure/managementlocks.md) | - | - | 5 |
 | `memorydb` | [MemoryDB](./aws/memorydb.md) | - | - | - | 33 |
 | `messagequeue` | [SQS](./aws/sqs.md) | [QueueStorage](./azure/queuestorage.md) | [PubSub](./gcp/pubsub.md) | - | 14 |
 | `metastore` | - | - | [Metastore](./gcp/metastore.md) | - | 6 |
@@ -141,6 +143,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `opensearch` | [OpenSearch](./aws/opensearch.md) | - | - | - | 96 |
 | `parameterstore` | [SSM](./aws/ssm.md) | - | - | - | 9 |
 | `postgresflex` | - | [PostgresFlex](./azure/postgresflex.md) | - | - | 21 |
+| `predefinedtags` | - | [PredefinedTags](./azure/predefinedtags.md) | - | - | 5 |
 | `privateca` | - | - | [PrivateCA](./gcp/privateca.md) | - | 26 |
 | `privatedns` | - | [PrivateDNS](./azure/privatedns.md) | - | - | 13 |
 | `providers` | - | [Providers](./azure/providers.md) | - | - | 4 |
@@ -152,10 +155,11 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `relationaldb` | [Redshift](./aws/redshift.md) | [MySQLFlex](./azure/mysqlflex.md) | [AlloyDB](./gcp/alloydb.md) | - | 21 |
 | `resourceexplorer2` | [ResourceExplorer](./aws/resourceexplorer.md) | - | - | - | 17 |
 | `resourcegraph` | - | [Resourcegraph](./azure/resourcegraph.md) | - | - | 3 |
-| `resourcegroups` | - | [ResourceGroups](./azure/resourcegroups.md) | - | - | 7 |
+| `resourcegroups` | - | [ResourceGroups](./azure/resourcegroups.md) | - | - | 6 |
 | `resourcegroupstaggingapi` | [Resourcegroupstaggingapi](./aws/resourcegroupstaggingapi.md) | - | - | - | 5 |
 | `resourcemanager` | - | - | [ResourceManager](./gcp/resourcemanager.md) | - | 13 |
 | `route53resolver` | [Route53Resolver](./aws/route53resolver.md) | - | - | - | 72 |
+| `rpregistration` | - | [RPRegistration](./azure/rpregistration.md) | - | - | 4 |
 | `s3control` | [S3Control](./aws/s3control.md) | - | - | - | 3 |
 | `sagemaker` | [SageMaker](./aws/sagemaker.md) | - | - | - | 207 |
 | `savingsplans` | [SavingsPlans](./aws/savingsplans.md) | - | - | - | 9 |

@@ -94,7 +94,7 @@ func (h *Handler) declaredIDs(tree []planned) map[string]bool {
 // and those of the deployments it nested in turn, so a resource is kept even
 // when its template could not be expanded ahead of time.
 func (h *Handler) addRecordedOutputs(sub, rg, name string, ids map[string]bool, depth int) {
-	d, ok := h.store.Get(sub, rg, name)
+	d, ok := h.store.Recorded(sub, rg, name)
 	if !ok || depth >= maxNestingDepth {
 		return
 	}

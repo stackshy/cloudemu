@@ -267,7 +267,7 @@ func (m *Mock) ofType(typ string) []driver.Resource {
 func (m *Mock) filter(keep func(*driver.Resource) bool) []driver.Resource {
 	var out []driver.Resource
 
-	for _, r := range m.resources.All() { //nolint:gocritic // the store holds values
+	for _, r := range m.resources.All() {
 		if keep(&r) {
 			out = append(out, r)
 		}

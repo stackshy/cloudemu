@@ -1,2 +1,1 @@
-go test -race -count=1 ./providers/azure ./providers/azure/insights ./providers/azure/insightscomponents ./providers/azure/monitor
-go test -count=1 ./cmd/cloudemu ./server/serverkit/... ./compat/azure/...
+go test -race -count=1 ./providers/azure ./providers/azure/insights ./providers/azure/insightscomponents ./providers/azure/monitor ./providers/azure/managementlocks ./providers/azure/predefinedtags ./providers/azure/rpregistration ./providers/azure/armdeployments ./providers/azure/resourcegroups ./server/azure ./server/azure/locks ./server/azure/providers ./server/azure/deployments ./server/azure/resourcegroups ./server/azure/resourcegraph ./server/azure/appinsights
