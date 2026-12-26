@@ -175,7 +175,7 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		topics:    memstore.New[*topicData](),
 		opts:      opts,
-		httpState: newHTTPState(),
+		httpState: newHTTPState(opts),
 	}
 }
 

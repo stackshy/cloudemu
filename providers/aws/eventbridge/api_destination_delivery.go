@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
@@ -114,8 +115,8 @@ func parseHTTPParameters(raw string) targetHTTPParameters {
 	return p
 }
 
-// retryLimits returns how many retries a failed call gets and the wall-clock
-// time after which no further retry is made: the RetryPolicy's event age, but
+// retryLimits returns how many retries a failed call gets and the time after
+// which no further retry is made: the RetryPolicy's event age, but
 // never more than maxRetryWindow from start.
 func retryLimits(raw string, start time.Time) (retries int, deadline time.Time) {
 	var p retryPolicy
@@ -200,17 +201,18 @@ func (m *Mock) Close() error {
 	return m.deliveries.Close()
 }
 
-// sleep waits for d and reports false when ctx ends first.
-func sleep(ctx context.Context, d time.Duration) bool {
+// sleep waits for d on the clock, with the job's write scope parked, and
+// reports false when ctx ends first.
+func (m *Mock) sleep(ctx context.Context, d time.Duration) bool {
 	if d <= 0 {
 		return ctx.Err() == nil
 	}
 
-	t := time.NewTimer(d)
-	defer t.Stop()
+	unpark := snapshot.Park(ctx)
+	defer unpark()
 
 	select {
-	case <-t.C:
+	case <-m.opts.Clock.After(d):
 		return true
 	case <-ctx.Done():
 		return false
@@ -227,7 +229,7 @@ func (m *Mock) dispatchAPIDestination(ctx context.Context, t *driver.Target, bod
 		return false
 	}
 
-	retries, deadline := retryLimits(t.RetryPolicy, time.Now())
+	retries, deadline := retryLimits(t.RetryPolicy, m.opts.Clock.Now())
 
 	for attempt := 0; ; attempt++ {
 		delivered, retry, retryAfter := m.callOnce(ctx, call)
@@ -240,7 +242,7 @@ func (m *Mock) dispatchAPIDestination(ctx context.Context, t *driver.Target, bod
 		}
 
 		delay := retryDelay(attempt, retryAfter)
-		if time.Now().Add(delay).After(deadline) || !sleep(ctx, delay) {
+		if m.opts.Clock.Now().Add(delay).After(deadline) || !m.sleep(ctx, delay) {
 			return false
 		}
 	}
@@ -250,7 +252,8 @@ func (m *Mock) dispatchAPIDestination(ctx context.Context, t *driver.Target, bod
 // event, whether a failure may be retried, and the endpoint's Retry-After. A
 // 401 or 407 drops the cached OAuth token so a retry fetches a fresh one.
 func (m *Mock) callOnce(ctx context.Context, call *destinationCall) (delivered, retry bool, retryAfter time.Duration) {
-	if !sleep(ctx, m.limiter.reserve(call.dest.ARN, call.dest.InvocationRateLimitPerSecond, time.Now())) {
+	wait := m.limiter.reserve(call.dest.ARN, call.dest.InvocationRateLimitPerSecond, m.opts.Clock.Now())
+	if !m.sleep(ctx, wait) {
 		return false, false, 0
 	}
 
@@ -314,6 +317,10 @@ func (m *Mock) sendToDestination(ctx context.Context, call *destinationCall) (st
 	if err != nil {
 		return 0, 0, err
 	}
+
+	// The endpoint may take its time, and the call changes no state.
+	unpark := snapshot.Park(ctx)
+	defer unpark()
 
 	resp, err := m.httpClient.Do(req)
 	if err != nil {

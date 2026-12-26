@@ -129,8 +129,6 @@ providers/aws/savingsplans.Mock.accountID	static	-	set from options at construct
 providers/aws/savingsplans.Mock.offerings	static	-	built-in offering catalog
 providers/aws/savingsplans.Mock.region	static	-	set from options at construction
 providers/aws/sfn.Mock.activityPoll	static	-	set from options at construction
-providers/aws/sfn.Mock.activityQueue	debt	I1	WS4-10
-providers/aws/sfn.Mock.pending	debt	I1	WS4-10
 providers/aws/sfn.Mock.runs	transient	-	running execution goroutines
 providers/aws/sfn.execData.closeEmitted	transient	-	events already sent in this process
 providers/aws/sfn.execData.gen	transient	-	running execution goroutines

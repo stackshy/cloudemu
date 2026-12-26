@@ -4,16 +4,17 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 )
 
 const (
-	// httpWorkers is the fixed number of goroutines that POST to subscribers, so
-	// a burst of publishes never spawns a goroutine per delivery.
-	httpWorkers = 8
-	// httpQueueSize bounds deliveries waiting for a worker. A delivery that
-	// finds the queue full is dropped and counted as failed, as SNS eventually
+	// httpWorkers is how many POSTs to subscribers run at once, so a burst of
+	// publishes never spawns a goroutine per delivery. A delivery that finds the
+	// pool's queue full is dropped and counted as failed, as SNS eventually
 	// gives up on a subscriber it cannot keep up with.
-	httpQueueSize = 1024
+	httpWorkers = 8
 	// httpPerEndpoint caps concurrent POSTs to one endpoint, so a subscriber
 	// that hangs can hold at most this many workers and the rest keep serving
 	// other subscribers.
@@ -26,15 +27,10 @@ const (
 	httpBacklogPerEndpoint = 256
 )
 
-// dispatcher is one generation of the delivery pipeline: a bounded queue drained
-// by a fixed worker pool, all tied to one cancelable context. Restore and Close
-// cancel the generation, so no POST starts after them.
+// dispatcher keeps the POSTs to each endpoint within httpPerEndpoint. It
+// belongs to one state of the mock: Restore replaces it, and a delivery of the
+// old one is not sent.
 type dispatcher struct {
-	ctx    context.Context //nolint:containedctx // the generation's lifetime, canceled on Restore/Close
-	cancel context.CancelFunc
-	queue  chan *httpDelivery
-	once   sync.Once
-
 	mu       sync.Mutex
 	inflight map[string]int
 	// backlog parks deliveries for an endpoint that already has
@@ -45,14 +41,7 @@ type dispatcher struct {
 }
 
 func newDispatcher() *dispatcher {
-	ctx, cancel := context.WithCancel(context.Background())
-
-	return &dispatcher{
-		ctx: ctx, cancel: cancel,
-		queue:    make(chan *httpDelivery, httpQueueSize),
-		inflight: map[string]int{},
-		backlog:  map[string][]*httpDelivery{},
-	}
+	return &dispatcher{inflight: map[string]int{}, backlog: map[string][]*httpDelivery{}}
 }
 
 // acquire takes one of d's endpoint's concurrent-POST slots. When the endpoint
@@ -134,86 +123,57 @@ func (disp *dispatcher) drainBacklog(endpoint string) []*httpDelivery {
 	return parked
 }
 
-// requeueAfter puts d back on the queue after delay unless the generation has
-// been canceled by then.
-func (m *Mock) requeueAfter(disp *dispatcher, d *httpDelivery, delay time.Duration) {
-	time.AfterFunc(delay, func() {
-		if disp.ctx.Err() == nil {
-			m.enqueue(disp, d)
-		}
-	})
+// dispatcherRef holds the pool the deliveries run on and the current
+// dispatcher.
+type dispatcherRef struct {
+	pool *lifecycle.Pool
+
+	mu  sync.Mutex
+	cur *dispatcher
 }
 
-// dispatcherRef holds the current generation; the zero value creates it lazily.
-type dispatcherRef struct {
-	mu     sync.Mutex
-	cur    *dispatcher
-	closed bool
+func newDispatcherRef(o *config.Options) dispatcherRef {
+	return dispatcherRef{pool: lifecycle.NewPool(o, "sns http delivery", httpWorkers, lifecycle.DefaultQueue), cur: newDispatcher()}
 }
 
 func (r *dispatcherRef) get() *dispatcher {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if r.closed {
-		return nil
-	}
-
-	if r.cur == nil {
-		r.cur = newDispatcher()
-	}
-
 	return r.cur
 }
 
-// reset cancels the current generation (in-flight and queued deliveries are
-// abandoned); the next delivery starts a fresh one. With final set, the Mock
-// accepts no further deliveries.
-func (r *dispatcherRef) reset(final bool) {
-	r.mu.Lock()
-	cur := r.cur
-	r.cur = nil
-	r.closed = r.closed || final
-	r.mu.Unlock()
+// reset abandons every delivery in flight, queued, parked or waiting for a
+// retry. Later deliveries use a fresh dispatcher. It comes after the pool's
+// reset, since a canceled POST gives its slot back to no one.
+func (r *dispatcherRef) reset() {
+	r.pool.Reset()
 
-	if cur != nil {
-		cur.cancel()
-	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.cur = newDispatcher()
 }
 
 // Close stops all http(s) deliveries. Called when the provider is torn down.
 func (m *Mock) Close() error {
-	m.disp.reset(true)
-
-	return nil
+	return m.disp.pool.Close()
 }
 
 // sendHTTP queues a delivery. It never blocks the caller or holds a provider
 // lock: when the queue is full the delivery is dropped and recorded as failed.
 func (m *Mock) sendHTTP(d *httpDelivery) {
-	disp := m.disp.get()
-	if disp == nil {
-		return
-	}
-
-	disp.once.Do(func() {
-		for range httpWorkers {
-			go m.worker(disp)
-		}
-	})
-
-	m.enqueue(disp, d)
+	m.enqueue(m.disp.get(), d)
 }
 
 func (m *Mock) enqueue(disp *dispatcher, d *httpDelivery) bool {
-	select {
-	case disp.queue <- d:
+	if m.disp.pool.Submit(func(ctx context.Context) { m.attempt(ctx, disp, d) }) {
 		return true
-	default:
-		m.recordOutcome(d, false)
-
-		return false
 	}
+
+	m.recordOutcome(d, false)
+
+	return false
 }
 
 // handOff queues the next parked delivery, which already holds the slot its
@@ -232,21 +192,11 @@ func (m *Mock) handOff(disp *dispatcher, next *httpDelivery) {
 	}
 }
 
-func (m *Mock) worker(disp *dispatcher) {
-	for {
-		select {
-		case <-disp.ctx.Done():
-			return
-		case d := <-disp.queue:
-			m.attempt(disp, d)
-		}
-	}
-}
-
 // attempt makes one POST. A retryable failure is rescheduled on a timer, so the
-// worker is free for other subscribers while it backs off.
-func (m *Mock) attempt(disp *dispatcher, d *httpDelivery) {
-	if disp.ctx.Err() != nil {
+// worker is free for other subscribers while it backs off. A POST that Close or
+// Restore canceled is no failed delivery: nothing is recorded.
+func (m *Mock) attempt(ctx context.Context, disp *dispatcher, d *httpDelivery) {
+	if ctx.Err() != nil || m.disp.get() != disp {
 		return
 	}
 
@@ -258,17 +208,21 @@ func (m *Mock) attempt(disp *dispatcher, d *httpDelivery) {
 
 	d.tries++
 
-	retry, ok := m.post(disp.ctx, d)
+	retry, ok := m.post(ctx, d)
 
-	if next := disp.release(d.endpoint); next != nil && disp.ctx.Err() == nil {
+	if ctx.Err() != nil {
+		return
+	}
+
+	if next := disp.release(d.endpoint); next != nil {
 		m.handOff(disp, next)
 	}
 
 	switch {
 	case ok:
 		m.recordOutcome(d, true)
-	case retry && d.tries < httpDeliveryAttempts && disp.ctx.Err() == nil:
-		m.requeueAfter(disp, d, time.Duration(d.tries)*httpRetryDelay)
+	case retry && d.tries < httpDeliveryAttempts:
+		m.disp.pool.After(time.Duration(d.tries)*httpRetryDelay, func() { m.enqueue(disp, d) })
 	default:
 		m.recordOutcome(d, false)
 	}

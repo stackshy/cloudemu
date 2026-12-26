@@ -70,8 +70,12 @@ func (h *Handler) startLiveTail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := endOnShutdown(r.Context())
+	// The session ends with the request or when the server begins shutting
+	// down, so an open one does not hold a graceful shutdown until its timeout.
+	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+
+	defer context.AfterFunc(wire.Shutdown(r.Context()), cancel)()
 
 	sess, err := ext.StartLiveTail(ctx, &logdriver.StartLiveTailInput{
 		LogGroupIdentifiers:   req.LogGroupIdentifiers,
@@ -110,24 +114,6 @@ func (h *Handler) startLiveTail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	streamLiveTail(stream, sess)
-}
-
-// endOnShutdown returns a context that ends with the request or when the
-// server begins shutting down, so an open session doesn't hold a graceful
-// shutdown until its timeout.
-func endOnShutdown(req context.Context) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(req)
-	shutdown := wire.ShutdownSignal(req)
-
-	go func() {
-		select {
-		case <-shutdown:
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
-
-	return ctx, cancel
 }
 
 // streamLiveTail writes each update until the session ends or a write fails.

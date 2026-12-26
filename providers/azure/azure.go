@@ -447,11 +447,12 @@ func wireCrossService(p *Provider) {
 	p.Search.SetMonitoring(p.Monitor.Mock)
 }
 
-// Tickables returns the services that do time-driven work. The serve
-// background ticker calls each one on its interval. New time-driven services
-// register here.
+// Tickables returns the services that do time-driven work, found by
+// lifecycle.Discover, in the order one tick runs them: the monitoring service
+// after the services that publish metrics (see config.TickPhaser). The serve
+// background ticker calls each one on its interval.
 func (p *Provider) Tickables() []config.Tickable {
-	return []config.Tickable{p.Monitor}
+	return lifecycle.Ticks(lifecycle.Discover(p).Tickables)
 }
 
 // Close stops the background work of every service (found by
@@ -461,7 +462,7 @@ func (p *Provider) Tickables() []config.Tickable {
 // belong to whoever passed them in (serve closes its own after the final
 // save). It is safe to call more than once.
 func (p *Provider) Close() error {
-	return lifecycle.CloseAll(lifecycle.Discover(p)...)
+	return lifecycle.CloseAll(lifecycle.Discover(p).Closers)
 }
 
 // SnapshotServices returns every service the provider snapshots, keyed by the

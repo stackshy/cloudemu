@@ -2,12 +2,14 @@ package aws
 
 import (
 	"context"
+	"io"
 	"maps"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -188,31 +190,18 @@ func (m *RegionMux) LiveEngines() []*resourcediscovery.Engine {
 }
 
 // Close stops the background work of every built region's provider, so the
-// mux itself is the closer the assembly layer tracks across a reset swap.
-// Close is idempotent; it never closes engines.
+// mux itself is the closer the assembly layer tracks across a reset swap. The
+// global services every region shares are closed once. Close is safe to call
+// more than once; it never closes engines.
 func (m *RegionMux) Close() error {
-	m.mu.Lock()
-
-	providers := make([]*awsprovider.Provider, 0, len(m.built))
-	for _, e := range m.built {
-		providers = append(providers, e.Provider)
-	}
-
-	m.mu.Unlock()
-
-	var firstErr error
+	providers := m.LiveProviders()
+	closers := make([][]io.Closer, 0, len(providers))
 
 	for _, p := range providers {
-		if p == nil {
-			continue
-		}
-
-		if err := p.Close(); err != nil && firstErr == nil {
-			firstErr = err
-		}
+		closers = append(closers, lifecycle.Discover(p).Closers)
 	}
 
-	return firstErr
+	return lifecycle.CloseAll(closers...)
 }
 
 // AggregatingInventory fans ListAll/List out over every live region's engine, so
