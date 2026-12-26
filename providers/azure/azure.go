@@ -414,6 +414,10 @@ func New(opts ...config.Option) *Provider {
 func wireCrossService(p *Provider) {
 	p.VirtualMachines.SetMonitoring(p.Monitor.Mock.AutoMetrics())
 	p.VirtualMachines.SetNICAttacher(p.VNet.Mock)
+	p.VNet.SetVMPower(p.VirtualMachines.Mock)
+	p.VNet.SetLoadBalancers(p.LB.Mock)
+	p.VNet.SetPrivateDNS(p.PrivateDNS.Mock)
+	p.LB.SetNetworkInterfaces(p.VNet.Mock)
 	p.BlobStorage.SetMonitoring(p.Monitor.Mock.AutoMetrics())
 	p.CosmosDB.SetMonitoring(p.Monitor.Mock.AutoMetrics())
 	p.Functions.SetMonitoring(p.Monitor.Mock.AutoMetrics())
