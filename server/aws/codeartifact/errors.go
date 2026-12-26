@@ -7,6 +7,8 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
 
@@ -28,11 +30,7 @@ type errorBody struct {
 
 // writeError writes a restJson1 error response with the given exception type.
 func writeError(w http.ResponseWriter, status int, errType string, body errorBody) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(body)
+	awsjson.WriteRESTError(w, status, errType, body.Message, body)
 }
 
 // WriteAccessDenied writes the authorization 403 in the restJson1 shape, so an
@@ -41,55 +39,19 @@ func (*Handler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg st
 	writeError(w, http.StatusForbidden, "AccessDeniedException", errorBody{Message: msg})
 }
 
-// statusForException returns the HTTP status for a CodeArtifact exception name.
-func statusForException(exception string) int {
-	switch exception {
-	case driver.ExNotFound:
-		return http.StatusNotFound
-	case driver.ExValidation:
-		return http.StatusBadRequest
-	case driver.ExConflict:
-		return http.StatusConflict
-	case driver.ExServiceQuota:
-		return http.StatusPaymentRequired
-	default:
-		return http.StatusInternalServerError
-	}
-}
-
-// exceptionForCode maps a canonical cloudemu code to a CodeArtifact exception
-// name for errors that did not carry an explicit driver.APIError tag.
-func exceptionForCode(err error) (status int, errType string) {
-	switch {
-	case cerrors.IsNotFound(err):
-		return http.StatusNotFound, driver.ExNotFound
-	case cerrors.IsAlreadyExists(err):
-		return http.StatusConflict, driver.ExConflict
-	case cerrors.IsInvalidArgument(err):
-		return http.StatusBadRequest, driver.ExValidation
-	default:
-		return http.StatusInternalServerError, driver.ExInternal
-	}
-}
-
-// writeErr maps a driver error to the precise CodeArtifact exception. Tagged
-// driver.APIError values are honored first so the exact exception name and its
-// resource identity are preserved; untagged errors fall back to the
-// canonical-code mapping.
+// writeErr writes err as CodeArtifact answers it: a tagged driver.APIError
+// names its exception and the resource.
 func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
+	body := errorBody{Message: cerrors.Message(err)}
 
 	var apiErr *driver.APIError
 	if errors.As(err, &apiErr) {
-		writeError(w, statusForException(apiErr.Exception), apiErr.Exception, errorBody{
-			Message: msg, ResourceID: apiErr.ResourceID, ResourceType: apiErr.ResourceType, Reason: apiErr.Reason,
-		})
-
-		return
+		body.ResourceID, body.ResourceType, body.Reason = apiErr.ResourceID, apiErr.ResourceType, apiErr.Reason
+		err = wire.WithReason(err, apiErr.Exception)
 	}
 
-	status, errType := exceptionForCode(err)
-	writeError(w, status, errType, errorBody{Message: msg})
+	e := awsjson.ByType(awsjson.RESTErrors()).Resolve(err)
+	writeError(w, e.Status, e.Type, body)
 }
 
 // writeErrNoNotFound is writeErr for an operation the API does not model

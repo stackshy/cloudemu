@@ -6,7 +6,7 @@ Content-Type: application/json; charset=utf-8
   "errors": [
     {
       "code": "MANIFEST_UNKNOWN",
-      "message": "manifest \"nope\" not found"
+      "message": "image \"nope\" not found in repository \"app\""
     }
   ]
 }
