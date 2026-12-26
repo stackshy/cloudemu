@@ -40,23 +40,23 @@ X-Amzn-Errortype: InvalidOperationException
 }
 
 ## writeErr PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailableException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailableException"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailableException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailableException"
+  "__type": "ThrottlingException"
 }
 
 ## writeErr Internal
@@ -70,13 +70,13 @@ X-Amzn-Errortype: ServiceUnavailableException
 }
 
 ## writeErr Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailableException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailableException"
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr ResourceExhausted
@@ -90,7 +90,7 @@ X-Amzn-Errortype: LimitExceededException
 }
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
 X-Amzn-Errortype: ServiceUnavailableException
 
@@ -100,23 +100,23 @@ X-Amzn-Errortype: ServiceUnavailableException
 }
 
 ## writeErr Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailableException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailableException"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailableException
+X-Amzn-Errortype: OperationAbortedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailableException"
+  "__type": "OperationAbortedException"
 }
 
 ## writeQueryErr NotFound
@@ -160,23 +160,23 @@ X-Amzn-Errortype: InvalidOperationException
 }
 
 ## writeQueryErr PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailableException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailableException"
+  "__type": "AccessDeniedException"
 }
 
 ## writeQueryErr Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailableException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailableException"
+  "__type": "ThrottlingException"
 }
 
 ## writeQueryErr Internal
@@ -190,13 +190,13 @@ X-Amzn-Errortype: ServiceUnavailableException
 }
 
 ## writeQueryErr Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailableException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailableException"
+  "__type": "UnknownOperationException"
 }
 
 ## writeQueryErr ResourceExhausted
@@ -210,7 +210,7 @@ X-Amzn-Errortype: LimitExceededException
 }
 
 ## writeQueryErr Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
 X-Amzn-Errortype: ServiceUnavailableException
 
@@ -220,23 +220,23 @@ X-Amzn-Errortype: ServiceUnavailableException
 }
 
 ## writeQueryErr Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailableException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailableException"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeQueryErr Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailableException
+X-Amzn-Errortype: OperationAbortedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailableException"
+  "__type": "OperationAbortedException"
 }
 
 [reasons]

@@ -17,10 +17,12 @@ const codeThrottled = "Throttled"
 // still soft-deleted is a Conflict with its reason as the inner code.
 // https://learn.microsoft.com/en-us/azure/key-vault/general/rest-error-codes
 func errorTable(notFound string) wire.Table[azurearm.DataPlaneEntry] {
-	errs := azurearm.DataPlaneErrors().With(wire.Table[azurearm.DataPlaneEntry]{Codes: map[cerrors.Code]azurearm.DataPlaneEntry{
+	shared := azurearm.DataPlaneErrors()
+
+	errs := shared.With(wire.Table[azurearm.DataPlaneEntry]{Codes: map[cerrors.Code]azurearm.DataPlaneEntry{
 		cerrors.NotFound:           {Status: http.StatusNotFound, Code: notFound},
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "BadParameter"},
-		cerrors.FailedPrecondition: {Status: http.StatusForbidden, Code: "Forbidden"},
+		cerrors.FailedPrecondition: shared.Codes[cerrors.PermissionDenied], // a disabled key
 		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Code: codeThrottled},
 		cerrors.ResourceExhausted:  {Status: http.StatusTooManyRequests, Code: codeThrottled},
 	}})

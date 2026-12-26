@@ -54,7 +54,6 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: driver.ExBadRequest},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: driver.ExInternalFailure},
 		cerrors.ResourceExhausted:  {Status: http.StatusTooManyRequests, Type: "LimitExceededException"},
-		cerrors.Unauthenticated:    {Status: http.StatusUnauthorized, Type: "UnauthorizedException"},
 		cerrors.Aborted:            {Status: http.StatusConflict, Type: driver.ExConcurrentMod},
 	}})
 }

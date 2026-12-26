@@ -22,9 +22,11 @@ package apimanagement
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -141,6 +143,26 @@ func (h *Handler) serveServiceTree(w http.ResponseWriter, r *http.Request, rp *a
 // resource-group delete cascades into them.
 func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
 	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
+}
+
+// writeErr maps a provider error onto APIM's ARM error codes: validation
+// failures are 400 ValidationError, a stale If-Match is 412 PreconditionFailed,
+// and the three service conflicts carry their specific 409 codes.
+func writeErr(w http.ResponseWriter, err error) {
+	msg := cerrors.Message(err)
+
+	switch {
+	case errors.Is(err, apimanagement.ErrLocationMismatch):
+		azurearm.WriteError(w, http.StatusConflict, "InvalidResourceLocation", msg)
+	case errors.Is(err, apimanagement.ErrNameNotAvailable):
+		azurearm.WriteError(w, http.StatusConflict, "ServiceAlreadyExists", msg)
+	case errors.Is(err, apimanagement.ErrSoftDeleted):
+		azurearm.WriteError(w, http.StatusConflict, "ServiceAlreadyExistsInSoftDeletedState", msg)
+	case errors.Is(err, apimanagement.ErrTierNotSupported):
+		azurearm.WriteError(w, http.StatusBadRequest, "MethodNotAllowedInPricingTier", msg)
+	default:
+		azurearm.WriteCErrFrom(w, errorTable(), err)
+	}
 }
 
 // methodNotAllowed writes the ARM 405.
