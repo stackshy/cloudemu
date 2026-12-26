@@ -22,10 +22,8 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // The registered Go handlers (funcData.handler and m.handlers), the wired
 // monitoring/opts deps, and the mutex are intentionally not serialized: a
 // restored function reports its stored config and versions, and a Go handler is
-// re-registered by the host process. Uploaded deployment-package bytes are not
-// stored in this mock at all (they are pushed to the configured FunctionEngine on
-// deploy), so what survives is the function configuration and per-version
-// CodeSHA, not raw code bytes.
+// re-registered by the host process. The deployment package of a function is an
+// asset: a metadata-only snapshot leaves it out.
 type funcsSnapshot struct {
 	Funcs    map[string]*funcSnapshot  `json:"funcs,omitempty"`
 	Layers   map[string]*layerSnapshot `json:"layers,omitempty"`
@@ -43,6 +41,7 @@ type funcSnapshot struct {
 	NextVersion  int                       `json:"nextVersion,omitempty"`
 	Aliases      map[string]*aliasSnapshot `json:"aliases,omitempty"`
 	Concurrency  *driver.ConcurrencyConfig `json:"concurrency,omitempty"`
+	Source       []byte                    `json:"source,omitempty"`
 }
 
 // versionSnapshot mirrors versionData (all fields unexported).
@@ -66,13 +65,13 @@ type layerSnapshot struct {
 	NextVer  int             `json:"nextVer,omitempty"`
 }
 
-// Snapshot captures every function, layer, and mapping as JSON. includeAssets is
-// unused: see the funcsSnapshot note on deployment bytes.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// Snapshot captures every function, layer, and mapping as JSON. includeAssets
+// adds the deployment packages.
+func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	snap := funcsSnapshot{Funcs: m.snapshotFuncs(), Layers: m.snapshotLayers()}
+	snap := funcsSnapshot{Funcs: m.snapshotFuncs(includeAssets), Layers: m.snapshotLayers()}
 
 	mappings, err := m.mappings.Snapshot()
 	if err != nil {
@@ -90,7 +89,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 // snapshotFuncs promotes every funcData into its exported form. The caller holds
 // m.mu.
-func (m *Mock) snapshotFuncs() map[string]*funcSnapshot {
+func (m *Mock) snapshotFuncs(includeAssets bool) map[string]*funcSnapshot {
 	if m.funcs.Len() == 0 {
 		return nil
 	}
@@ -106,6 +105,10 @@ func (m *Mock) snapshotFuncs() map[string]*funcSnapshot {
 		fs := &funcSnapshot{
 			Info: fd.info, EngineBacked: fd.engineBacked,
 			NextVersion: fd.nextVersion, Concurrency: fd.concurrency,
+		}
+
+		if includeAssets {
+			fs.Source = fd.source
 		}
 
 		for _, v := range fd.versions {
@@ -185,6 +188,7 @@ func (m *Mock) restoreFuncs(funcs map[string]*funcSnapshot) {
 			info: fs.Info, engineBacked: fs.EngineBacked,
 			nextVersion: fs.NextVersion, concurrency: fs.Concurrency,
 			aliases: memstore.New[*aliasData](),
+			source:  fs.Source,
 		}
 
 		for _, v := range fs.Versions {

@@ -2,6 +2,7 @@
 package cloudfunctions
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -56,6 +57,7 @@ type funcData struct {
 	nextVersion  int
 	aliases      *memstore.Store[*aliasData]
 	concurrency  *driver.ConcurrencyConfig
+	source       []byte // deployment package of the last deploy that carried one
 }
 
 // Mock is an in-memory mock implementation of Google Cloud Functions.
@@ -169,6 +171,7 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 		info: info, handler: h,
 		nextVersion: initialVersion,
 		aliases:     memstore.New[*aliasData](),
+		source:      bytes.Clone(cfg.Code),
 	}
 
 	// Claim the name atomically BEFORE deploying to the engine. funcengine's
@@ -239,6 +242,21 @@ func (m *Mock) GetFunction(_ context.Context, name string) (*driver.FunctionInfo
 	return &info, nil
 }
 
+// FunctionSource returns a copy of the deployment package a function was last
+// deployed with. A function deployed without one has none to return.
+func (m *Mock) FunctionSource(name string) ([]byte, error) {
+	fd, ok := m.funcs.Get(name)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", name)
+	}
+
+	if len(fd.source) == 0 {
+		return nil, cerrors.Newf(cerrors.NotFound, "function %s has no source archive to download", name)
+	}
+
+	return bytes.Clone(fd.source), nil
+}
+
 func (m *Mock) ListFunctions(_ context.Context) ([]driver.FunctionInfo, error) {
 	all := m.funcs.All()
 	infos := make([]driver.FunctionInfo, 0, len(all))
@@ -297,6 +315,7 @@ func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.Funct
 		cur.info = info
 		if deployed {
 			cur.engineBacked = backed
+			cur.source = bytes.Clone(cfg.Code)
 		}
 
 		return cur

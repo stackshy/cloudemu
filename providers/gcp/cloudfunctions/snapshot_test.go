@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -76,5 +77,51 @@ func TestSnapshotRoundTripCloudFunctions(t *testing.T) {
 
 	if lv, err := dst.GetLayerVersion(ctx, "shared", 1); err != nil || lv.ContentSize != int64(len("layer-bytes")) {
 		t.Fatalf("restored layer version = %+v, err %v", lv, err)
+	}
+}
+
+// TestSnapshotFunctionSource checks that the deployment package survives a
+// restore, except in a metadata-only snapshot, and that an update replaces it
+// only when it carries code.
+func TestSnapshotFunctionSource(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+
+	if _, err := src.CreateFunction(ctx, driver.FunctionConfig{Name: "fn1", Runtime: "python312", Code: []byte("one")}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	for _, step := range []struct{ code, want string }{{"", "one"}, {"two", "two"}} {
+		if _, err := src.UpdateFunction(ctx, "fn1", driver.FunctionConfig{Code: []byte(step.code)}); err != nil {
+			t.Fatalf("update: %v", err)
+		}
+
+		if got, err := src.FunctionSource("fn1"); err != nil || string(got) != step.want {
+			t.Fatalf("source after update %q = %q, %v, want %q", step.code, got, err, step.want)
+		}
+	}
+
+	got, _ := src.FunctionSource("fn1")
+	got[0] = 'X'
+
+	for assets, want := range map[bool]string{true: "two", false: ""} {
+		raw, err := src.Snapshot(ctx, assets)
+		if err != nil {
+			t.Fatalf("snapshot: %v", err)
+		}
+
+		dst := newTestMock()
+		if err := dst.Restore(ctx, raw); err != nil {
+			t.Fatalf("restore: %v", err)
+		}
+
+		restored, err := dst.FunctionSource("fn1")
+		if string(restored) != want || cerrors.IsNotFound(err) != (want == "") {
+			t.Errorf("assets %v: source = %q, %v, want %q", assets, restored, err, want)
+		}
+	}
+
+	if _, err := src.FunctionSource("none"); !cerrors.IsNotFound(err) {
+		t.Errorf("source of a missing function: %v, want NotFound", err)
 	}
 }

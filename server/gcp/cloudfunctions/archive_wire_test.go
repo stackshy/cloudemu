@@ -97,3 +97,89 @@ func TestSourceArchiveURLMalformedRejected(t *testing.T) {
 		t.Fatalf("create with non-gs archive = %d, want 400", code)
 	}
 }
+
+// download calls generateDownloadUrl on a v2 function and GETs the URL.
+func download(t *testing.T, ts *httptest.Server, name string) (status int, body string) {
+	t.Helper()
+
+	code, reply := send(t, http.MethodPost, ts.URL+v2Functions+"/"+name+":generateDownloadUrl", "{}")
+	if code != http.StatusOK {
+		t.Fatalf("generateDownloadUrl = %d %s", code, reply)
+	}
+
+	var out struct {
+		DownloadURL string `json:"downloadUrl"`
+	}
+	if err := json.Unmarshal([]byte(reply), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	return send(t, http.MethodGet, out.DownloadURL, "")
+}
+
+// TestGenerateDownloadURLServesSource checks that the downloadUrl returns the
+// source archive, from an upload, a bucket or a 1st gen deploy.
+func TestGenerateDownloadURLServesSource(t *testing.T) {
+	ts, _, cloud := newArchiveServer(t)
+	ctx := context.Background()
+
+	if err := cloud.GCS.CreateBucket(ctx, "src"); err != nil {
+		t.Fatalf("CreateBucket: %v", err)
+	}
+
+	if err := cloud.GCS.PutObject(ctx, "src", "fn.zip", []byte("bucket-zip"), "application/zip", nil); err != nil {
+		t.Fatalf("PutObject: %v", err)
+	}
+
+	_, reply := send(t, http.MethodPost, ts.URL+v2Functions+":generateUploadUrl", "{}")
+
+	var upload struct {
+		UploadURL     string          `json:"uploadUrl"`
+		StorageSource json.RawMessage `json:"storageSource"`
+	}
+	if err := json.Unmarshal([]byte(reply), &upload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	if code := put(t, upload.UploadURL, []byte("upload-zip")); code != http.StatusOK {
+		t.Fatalf("PUT = %d", code)
+	}
+
+	for name, source := range map[string]string{
+		"uploaded": `{"storageSource":` + string(upload.StorageSource) + `}`,
+		"bucket":   `{"storageSource":{"bucket":"src","object":"fn.zip"}}`,
+		"missing":  `{"storageSource":{"bucket":"src","object":"none.zip"}}`,
+		"repo":     `{"repoSource":{"repoName":"r","branchName":"m"}}`,
+	} {
+		if code, body := send(t, http.MethodPost, ts.URL+v2Functions+"?functionId="+name,
+			`{"buildConfig":{"runtime":"nodejs22","entryPoint":"h","source":`+source+`}}`); code != http.StatusOK {
+			t.Fatalf("create %s = %d %s", name, code, body)
+		}
+	}
+
+	if code := createFromArchive(t, ts, "gen1", "h", "gs://src/fn.zip"); code != http.StatusOK {
+		t.Fatalf("create gen1 = %d", code)
+	}
+
+	for name, want := range map[string]string{"uploaded": "upload-zip", "bucket": "bucket-zip"} {
+		if code, body := download(t, ts, name); code != http.StatusOK || body != want {
+			t.Errorf("download %s = %d %q, want 200 %q", name, code, body, want)
+		}
+	}
+
+	for _, name := range []string{"missing", "repo"} {
+		if code, body := download(t, ts, name); code != http.StatusNotFound {
+			t.Errorf("download %s = %d %q, want 404", name, code, body)
+		}
+	}
+
+	if code, _ := send(t, http.MethodPost, ts.URL+v2Functions+"/nope:generateDownloadUrl", "{}"); code != http.StatusNotFound {
+		t.Errorf("generateDownloadUrl of a missing function = %d, want 404", code)
+	}
+
+	// createFromArchive deploys to the project of functionsPath.
+	code, body := send(t, http.MethodGet, ts.URL+functionsPath+"/gen1:downloadSource", "")
+	if code != http.StatusOK || body != "bucket-zip" {
+		t.Errorf("download gen1 = %d %q, want 200 bucket-zip", code, body)
+	}
+}

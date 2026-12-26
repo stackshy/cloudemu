@@ -54,6 +54,7 @@ const (
 	anyLocation     = "-"
 	runtimesSeg     = "runtimes"
 	contentTypeJSON = "application/json"
+	contentTypeZip  = "application/zip"
 	maxBodyBytes    = 5 << 20
 	// maxUploadBytes bounds a source-zip PUT; real gen1 caps uploads at 100 MiB.
 	maxUploadBytes = 100 << 20
@@ -72,6 +73,8 @@ const (
 	// actionGenerateDownloadURL mints a URL to download a function's source
 	// (gen2 functions.generateDownloadUrl).
 	actionGenerateDownloadURL = "generateDownloadUrl"
+	// actionDownloadSource is the action a generated download URL points back at.
+	actionDownloadSource = "downloadSource"
 	// actionGetIamPolicy / actionSetIamPolicy are the IAM invoker-policy verbs.
 	actionGetIamPolicy = "getIamPolicy"
 	actionSetIamPolicy = "setIamPolicy"
@@ -298,7 +301,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveAction dispatches the ":action" verbs (call, generateUploadUrl,
-// uploadSource, get/setIamPolicy). It returns true when it handled the request;
+// uploadSource, downloadSource, get/setIamPolicy). It returns true when it handled the request;
 // false lets ServeHTTP fall through to the plain resource/collection routes.
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, p functionPath) bool {
 	switch p.action {
@@ -324,6 +327,8 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, p function
 		h.generateUploadURL(w, r, p)
 	case actionUploadSource:
 		h.uploadSource(w, r)
+	case actionDownloadSource:
+		h.downloadSource(w, r, v2Path{project: p.project, location: p.location, name: p.name})
 	default:
 		return false
 	}
