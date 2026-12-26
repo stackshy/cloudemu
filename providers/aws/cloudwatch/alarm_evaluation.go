@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -31,6 +32,9 @@ type alarmNotice struct {
 func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	return m.evaluateDue(context.Background(), now)
 }
+
+// TickPhase runs the alarms after the services that publish metrics in the same tick.
+func (*Mock) TickPhase() int { return config.TickPhaseMonitor }
 
 // evaluateDue evaluates each alarm whose evaluation interval has passed since
 // it was last evaluated, updates the composites above the alarms that changed,

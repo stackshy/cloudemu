@@ -88,3 +88,21 @@ func (c *FakeClock) Set(t time.Time) {
 type Tickable interface {
 	Tick(ctx context.Context, now time.Time) bool
 }
+
+// The phases of one background tick, in the order they run.
+const (
+	// TickPhaseProduce is for services that publish metrics and settle their
+	// own work. It is the phase of a Tickable that is no TickPhaser.
+	TickPhaseProduce = iota
+	// TickPhaseMonitor is for the monitoring services: their alarms see the
+	// metrics the first phase just published.
+	TickPhaseMonitor
+	// TickPhaseSettle is for services that act on the result of the others.
+	TickPhaseSettle
+)
+
+// TickPhaser is a Tickable that runs in a later phase of the tick than the
+// first. Services of one phase run in no promised order.
+type TickPhaser interface {
+	TickPhase() int
+}

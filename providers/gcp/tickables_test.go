@@ -1,19 +1,21 @@
 package gcp_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
 )
 
-// TestTickablesRegistersCloudMonitoring checks the serve ticker reaches Cloud
-// Monitoring, so due alert policies are evaluated without a read.
-func TestTickablesRegistersCloudMonitoring(t *testing.T) {
+// TestTickOrder checks the serve ticker reaches Pub/Sub and Cloud Monitoring,
+// in that order: an alert policy sees the subscription gauges published in the
+// same tick.
+func TestTickOrder(t *testing.T) {
 	p := gcp.New()
 
-	got := p.Tickables()
-	if len(got) != 2 || got[0] != config.Tickable(p.CloudMonitoring) || got[1] != config.Tickable(p.PubSub) {
-		t.Fatalf("Tickables() = %v, want this provider's CloudMonitoring and PubSub", got)
+	want := []config.Tickable{p.PubSub, p.CloudMonitoring}
+	if got := p.Tickables(); !slices.Equal(got, want) {
+		t.Fatalf("Tickables() = %v, want %v", got, want)
 	}
 }

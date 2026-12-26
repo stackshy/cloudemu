@@ -151,7 +151,7 @@ func New(opts *config.Options) *Mock {
 		namespaces:  newNamespaceStore(),
 		opts:        opts,
 		httpClient:  &http.Client{Timeout: webhookDeliveryTimeout},
-		background:  lifecycle.NewPool(backgroundPublishers, lifecycle.DefaultQueue),
+		background:  lifecycle.NewPool(opts, "eventgrid resource event", backgroundPublishers, lifecycle.DefaultQueue),
 	}
 }
 

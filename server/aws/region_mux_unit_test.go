@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	apigwv2driver "github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 // regionHandler is a marker handler that echoes which region it belongs to.
@@ -153,6 +155,64 @@ func TestMuxEnumeratesLiveRegions(t *testing.T) {
 	// GetOrCreate("") maps to the default region and returns the base provider.
 	if mux.GetOrCreate("") != base {
 		t.Error(`GetOrCreate("") did not return the default-region provider`)
+	}
+}
+
+// TestMuxCloseEndsEveryRegionsWork: Close ends the Live Tail sessions of every
+// built region, and a second Close finds nothing left to do.
+func TestMuxCloseEndsEveryRegionsWork(t *testing.T) {
+	base := cloudemu.NewAWS()
+	mux := awsserver.NewRegionMux(base.Region,
+		awsserver.RegionEntry{Server: regionHandler(base.Region), Provider: base},
+		func(region string) awsserver.RegionEntry {
+			p := awsprovider.NewRegional(base.Globals(), config.WithRegion(region))
+
+			return awsserver.RegionEntry{Server: regionHandler(region), Provider: p}
+		},
+	)
+
+	_ = mux.GetOrCreate(regionWest)
+	_ = mux.GetOrCreate("eu-west-1")
+
+	var sessions []logdriver.LiveTailSession
+
+	for _, p := range mux.LiveProviders() {
+		g, err := p.CloudWatchLogs.CreateLogGroup(t.Context(), logdriver.LogGroupConfig{Name: "g"})
+		if err != nil {
+			t.Fatalf("CreateLogGroup in %s: %v", p.Region, err)
+		}
+
+		in := &logdriver.StartLiveTailInput{LogGroupIdentifiers: []string{strings.TrimSuffix(g.ResourceID, ":*")}}
+
+		sess, err := p.CloudWatchLogs.StartLiveTail(t.Context(), in)
+		if err != nil {
+			t.Fatalf("StartLiveTail in %s: %v", p.Region, err)
+		}
+
+		sessions = append(sessions, sess)
+	}
+
+	for range 2 {
+		if err := mux.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}
+
+	for i, sess := range sessions {
+		drained := make(chan struct{})
+
+		go func() {
+			defer close(drained)
+
+			for range sess.Updates() {
+			}
+		}()
+
+		select {
+		case <-drained:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("session %d is still open after Close", i)
+		}
 	}
 }
 
