@@ -152,6 +152,7 @@ github.com/stackshy/cloudemu/v2/providers/azure/keyvault.*certData
 github.com/stackshy/cloudemu/v2/providers/azure/keyvault.*keyData
 github.com/stackshy/cloudemu/v2/providers/azure/keyvault.*secretData
 github.com/stackshy/cloudemu/v2/providers/azure/keyvault.keyVersion
+github.com/stackshy/cloudemu/v2/providers/azure/kusto.clusterData
 github.com/stackshy/cloudemu/v2/providers/azure/loganalytics.*logGroup
 github.com/stackshy/cloudemu/v2/providers/azure/loganalytics.*logStream
 github.com/stackshy/cloudemu/v2/providers/azure/monitor.*alarmData
@@ -352,6 +353,10 @@ github.com/stackshy/cloudemu/v2/services/frontdoor/driver.AzureFrontDoorProfile
 github.com/stackshy/cloudemu/v2/services/gkebackup/driver.Resource
 github.com/stackshy/cloudemu/v2/services/gkehub/driver.Resource
 github.com/stackshy/cloudemu/v2/services/iam/driver.*InstanceProfileInfo
+github.com/stackshy/cloudemu/v2/services/kusto/driver.Cluster
+github.com/stackshy/cloudemu/v2/services/kusto/driver.ClusterSettings
+github.com/stackshy/cloudemu/v2/services/kusto/driver.Database
+github.com/stackshy/cloudemu/v2/services/kusto/driver.SKU
 github.com/stackshy/cloudemu/v2/services/managedkafka/driver.*TLSConfig
 github.com/stackshy/cloudemu/v2/services/managedkafka/driver.Cluster
 github.com/stackshy/cloudemu/v2/services/managedkafka/driver.Topic

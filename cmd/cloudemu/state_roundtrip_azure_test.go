@@ -50,10 +50,8 @@ import (
 // azureRows are the Azure state round-trip rows (plan 6.1). Every row first
 // makes sure its subscription exists. The Databricks data-plane rows are in
 // databricksRows. The default-parent rows G25a (Databricks secret scope on a
-// host that names no workspace) and G26a (Kusto table) are not here: G25a
-// belongs with WS2-31t, and G26a loses its state in every mode today, because
-// the Kusto data plane keeps it outside the providers (A2); it belongs with
-// WS2-29t.
+// host that names no workspace) and G26a (Kusto table) are not here: they
+// belong with WS2-31t and WS2-29t.
 func azureRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "azure/resources/group+identity", Create: azGroupIdentityCreate, Read: azGroupIdentityRead, Want: azGroupIdentityWant()},
@@ -75,10 +73,7 @@ func azureRows() []servetest.Case {
 			Want: azEventGridWant(),
 		},
 		{Name: "azure/kusto/cluster+database", Create: azKustoCreate, Read: azKustoRead, Want: azKustoWant()},
-		{
-			Name: "azure/kusto/table", Create: azKustoTableCreate, Read: azKustoTableRead, Want: azKustoTableWant(),
-			Gap: &servetest.Gap{Issues: []string{"A2"}, Symptom: "table missing"},
-		},
+		{Name: "azure/kusto/table", Create: azKustoTableCreate, Read: azKustoTableRead, Want: azKustoTableWant()},
 		{Name: "azure/vnet/network+subnet", Create: azVNetCreate, Read: azVNetRead, Want: azVNetWant()},
 		{Name: "azure/sql/server+database", Create: azSQLCreate, Read: azSQLRead, Want: azSQLWant()},
 		{Name: "azure/keyvault/vault+secret", Create: azKeyVaultCreate, Read: azKeyVaultRead, Want: azKeyVaultWant()},
