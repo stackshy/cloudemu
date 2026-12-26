@@ -187,8 +187,8 @@ code of the monitoring providers is `internal/monitoring/{alarmeval,alarmrule,me
 
 Cross-cutting behaviors (not capabilities) live under `features/` instead:
 `recorder`, `metrics`, `ratelimit`, `inject`, `chaos`, `topology`, plus `vcr`
-(wire record/replay), `timetravel` (named state save/rewind/fork) and `quota`
-(per-service quota registry). These have no `driver/` either.
+(wire record/replay) and `timetravel` (named state save/rewind/fork). These have
+no `driver/` either.
 
 ---
 

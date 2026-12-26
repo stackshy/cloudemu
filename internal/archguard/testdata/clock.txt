@@ -1,5 +1,4 @@
 config/options.go:NewOptions	allow	-	the default clock of every Options; callers override it with config.WithClock
-features/quota/quota.go:New	debt	G2	WS2-54
 features/timetravel/timetravel.go:New	debt	G2	WS1-P16
 features/vcr/vcr.go:New	debt	G2	WS1-P16
 internal/k8spki/pki.go:ServingTLSConfig	debt	A12	WS1-P15a	2
