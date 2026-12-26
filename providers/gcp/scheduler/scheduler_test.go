@@ -2,6 +2,7 @@ package scheduler_test
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -584,5 +585,133 @@ func TestPatchUnrelatedFieldOnLegacyInvalidSchedule(t *testing.T) {
 
 	if _, err := m.PatchJob(ctx, driver.JobConfig{Name: name, TimeZone: "Etc/UTC"}, []string{"timeZone"}); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("PatchJob timeZone on invalid stored schedule err = %v, want InvalidArgument", err)
+	}
+}
+
+// patchOne creates base, patches it with cfg under mask and returns the result.
+func patchOne(t *testing.T, base, cfg driver.JobConfig, mask ...string) *driver.Job {
+	t.Helper()
+
+	m := newMock()
+	ctx := context.Background()
+	base.Name, base.Schedule = parent+"/jobs/one", "0 * * * *"
+	cfg.Name = base.Name
+
+	if _, err := m.CreateJob(ctx, base); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	got, err := m.PatchJob(ctx, cfg, mask)
+	if err != nil {
+		t.Fatalf("PatchJob %v: %v", mask, err)
+	}
+
+	return got
+}
+
+// TestPatchNestedMask: a nested mask path changes that subfield only, for
+// every message a job holds.
+func TestPatchNestedMask(t *testing.T) {
+	pubsub := driver.JobConfig{PubsubTarget: &driver.PubsubTarget{
+		TopicName: "projects/p/topics/t", Data: []byte("d"), Attributes: map[string]string{"a": "1"},
+	}}
+
+	got := patchOne(t, pubsub, driver.JobConfig{PubsubTarget: &driver.PubsubTarget{Attributes: map[string]string{"b": "2"}}},
+		"pubsubTarget.attributes").PubsubTarget
+	if got.TopicName != "projects/p/topics/t" || string(got.Data) != "d" || len(got.Attributes) != 1 || got.Attributes["b"] != "2" {
+		t.Errorf("pubsubTarget = %+v, want only attributes changed", got)
+	}
+
+	appEngine := driver.JobConfig{AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{
+		HTTPMethod: "PUT", RelativeURI: "/old", Headers: map[string]string{"X-Keep": "1"}, Body: []byte("b"),
+		AppEngineRouting: &driver.AppEngineRouting{Service: "web", Version: "v1"},
+	}}
+
+	ae := patchOne(t, appEngine, driver.JobConfig{AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{
+		HTTPMethod: "POST", RelativeURI: "/new", AppEngineRouting: &driver.AppEngineRouting{Version: "v2"},
+	}}, "appEngineHttpTarget.relativeUri", "app_engine_http_target.app_engine_routing.version").AppEngineHTTPTarget
+	if ae.RelativeURI != "/new" || ae.HTTPMethod != "PUT" || ae.Headers["X-Keep"] != "1" || string(ae.Body) != "b" ||
+		*ae.AppEngineRouting != (driver.AppEngineRouting{Service: "web", Version: "v2"}) {
+		t.Errorf("appEngineHttpTarget = %+v routing %+v, want only relativeUri and version changed", ae, ae.AppEngineRouting)
+	}
+}
+
+// TestPatchNestedMaskClears: a masked subfield missing from the body is
+// cleared, back to its default where it has one.
+func TestPatchNestedMaskClears(t *testing.T) {
+	base := httpCfg("")
+	base.HTTPTarget.HTTPMethod = "PUT"
+	base.HTTPTarget.Body = []byte("b")
+	base.RetryConfig = &driver.RetryConfig{RetryCount: 3, MinBackoffDuration: "10s"}
+
+	got := patchOne(t, base, driver.JobConfig{}, "httpTarget.body", "httpTarget.httpMethod", "retryConfig.minBackoffDuration")
+	if got.HTTPTarget.Body != nil || got.HTTPTarget.HTTPMethod != "POST" || got.HTTPTarget.URI != base.HTTPTarget.URI {
+		t.Errorf("httpTarget = %+v, want body cleared, method POST, uri kept", got.HTTPTarget)
+	}
+
+	if got.RetryConfig.MinBackoffDuration != "5s" || got.RetryConfig.RetryCount != 3 {
+		t.Errorf("retryConfig = %+v, want default minBackoffDuration and retryCount kept", got.RetryConfig)
+	}
+
+	// Clearing a subfield of a message the job does not have adds nothing.
+	if got := patchOne(t, httpCfg(""), driver.JobConfig{}, "retryConfig.retryCount", "pubsubTarget.data"); got.RetryConfig != nil ||
+		got.PubsubTarget != nil {
+		t.Errorf("job gained %+v / %+v from cleared subfields", got.RetryConfig, got.PubsubTarget)
+	}
+}
+
+// TestPatchAuthToken: oauthToken and oidcToken are one oneof, so setting one
+// drops the other, and gcloud's --clear-auth-token (every subfield masked, none
+// sent) leaves no token.
+func TestPatchAuthToken(t *testing.T) {
+	base := httpCfg("")
+	base.HTTPTarget.OidcToken = &driver.OidcToken{ServiceAccountEmail: "a@x", Audience: "aud"}
+
+	patch := driver.JobConfig{HTTPTarget: &driver.HTTPTarget{OAuthToken: &driver.OAuthToken{ServiceAccountEmail: "b@x"}}}
+
+	got := patchOne(t, base, patch, "httpTarget.oauthToken.serviceAccountEmail").HTTPTarget
+	if got.OidcToken != nil || got.OAuthToken == nil || got.OAuthToken.ServiceAccountEmail != "b@x" {
+		t.Errorf("tokens = %+v / %+v, want only oauthToken", got.OAuthToken, got.OidcToken)
+	}
+
+	got = patchOne(t, base, driver.JobConfig{HTTPTarget: &driver.HTTPTarget{}},
+		"httpTarget.oauthToken.scope", "httpTarget.oauthToken.serviceAccountEmail",
+		"httpTarget.oidcToken.audience", "httpTarget.oidcToken.serviceAccountEmail").HTTPTarget
+	if got.OidcToken != nil || got.OAuthToken != nil {
+		t.Errorf("tokens = %+v / %+v, want none", got.OAuthToken, got.OidcToken)
+	}
+}
+
+// TestPatchMaskPaths: a path the Job does not have is refused and changes
+// nothing; output-only paths are ignored (AIP-203) and "*" replaces everything.
+func TestPatchMaskPaths(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	cfg := httpCfg(parent + "/jobs/mask")
+
+	if _, err := m.CreateJob(ctx, cfg); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	cfg.Description = "changed"
+
+	for _, path := range []string{
+		"noSuchField", "httpTarget.nope", "httpTarget.", "schedule.x", "retryConfig.nope", "pubsubTarget.nope",
+		"appEngineHttpTarget.appEngineRouting.nope", "httpTarget.oidcToken.nope", "httpTarget.headers.X-Keep",
+	} {
+		_, err := m.PatchJob(ctx, cfg, []string{"description", path})
+		if !cerrors.IsInvalidArgument(err) || !strings.Contains(cerrors.Message(err), path) {
+			t.Errorf("mask %q: err = %v, want InvalidArgument naming the path", path, err)
+		}
+	}
+
+	got, err := m.PatchJob(ctx, cfg, []string{"state", "userUpdateTime", "status.code", "name"})
+	if err != nil || got.Description != "" {
+		t.Fatalf("output-only mask = %+v, %v; want success and nothing changed", got, err)
+	}
+
+	got, err = m.PatchJob(ctx, cfg, []string{"*"})
+	if err != nil || got.Description != "changed" {
+		t.Fatalf("mask * = %+v, %v; want the job replaced", got, err)
 	}
 }

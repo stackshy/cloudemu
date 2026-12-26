@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	sched "google.golang.org/api/cloudscheduler/v1"
@@ -293,5 +294,72 @@ func assertGoogleErr(t *testing.T, err error, wantCode int) {
 
 	if gerr.Code != wantCode {
 		t.Fatalf("error code = %d, want %d", gerr.Code, wantCode)
+	}
+}
+
+// createSDKJob creates job under testParent and fails the test on an error.
+func createSDKJob(t *testing.T, svc *sched.Service, job *sched.Job) *sched.Job {
+	t.Helper()
+
+	created, err := svc.Projects.Locations.Jobs.Create(testParent, job).Do()
+	if err != nil {
+		t.Fatalf("Create %s: %v", job.Name, err)
+	}
+
+	return created
+}
+
+// TestSDKPatchNestedMaskKeepsSiblings sends the update gcloud sends for
+// "jobs update http --uri --max-retry-attempts": the body carries gcloud's own
+// defaults for the fields the mask does not name, and those must be ignored.
+func TestSDKPatchNestedMaskKeepsSiblings(t *testing.T) {
+	svc := newSchedulerService(t)
+	name := testParent + "/jobs/nested"
+
+	createSDKJob(t, svc, &sched.Job{
+		Name:     name,
+		Schedule: "*/5 * * * *",
+		HttpTarget: &sched.HttpTarget{
+			Uri: "https://example.com/hook", HttpMethod: "PUT", Body: b64("keep-me"),
+			Headers: map[string]string{"X-Keep": "1"},
+		},
+		RetryConfig: &sched.RetryConfig{
+			RetryCount: 4, MinBackoffDuration: "10s", MaxBackoffDuration: "600s", MaxRetryDuration: "300s", MaxDoublings: 2,
+		},
+	})
+
+	got, err := svc.Projects.Locations.Jobs.Patch(name, &sched.Job{
+		HttpTarget: &sched.HttpTarget{Uri: "https://example.com/new", HttpMethod: "POST"},
+		RetryConfig: &sched.RetryConfig{
+			RetryCount: 1, MinBackoffDuration: "5s", MaxBackoffDuration: "3600s", MaxDoublings: 5,
+		},
+	}).UpdateMask("httpTarget.uri,retryConfig.retryCount").Do()
+	if err != nil {
+		t.Fatalf("Patch: %v", err)
+	}
+
+	if h := got.HttpTarget; h.Uri != "https://example.com/new" || h.HttpMethod != "PUT" || h.Body != b64("keep-me") || h.Headers["X-Keep"] != "1" {
+		t.Errorf("httpTarget = %+v, want only uri changed", h)
+	}
+
+	if r := got.RetryConfig; r.RetryCount != 1 || r.MinBackoffDuration != "10s" || r.MaxBackoffDuration != "600s" ||
+		r.MaxRetryDuration != "300s" || r.MaxDoublings != 2 {
+		t.Errorf("retryConfig = %+v, want only retryCount changed", r)
+	}
+}
+
+// TestSDKPatchUnknownMask400: a mask path the Job does not have is refused, and
+// the message names it.
+func TestSDKPatchUnknownMask400(t *testing.T) {
+	svc := newSchedulerService(t)
+	name := testParent + "/jobs/badmask"
+
+	createSDKJob(t, svc, &sched.Job{Name: name, Schedule: "0 * * * *", HttpTarget: &sched.HttpTarget{Uri: "https://e.example"}})
+
+	_, err := svc.Projects.Locations.Jobs.Patch(name, &sched.Job{Description: "x"}).UpdateMask("noSuchField").Do()
+	assertGoogleErr(t, err, 400)
+
+	if !strings.Contains(err.Error(), "noSuchField") {
+		t.Errorf("error %v does not name the path", err)
 	}
 }

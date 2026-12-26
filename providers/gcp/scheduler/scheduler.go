@@ -32,6 +32,7 @@ const (
 	defaultMaxBackoff      = "3600s"
 	defaultMaxRetryDur     = "0s"
 	defaultMaxDoublings    = 5
+	defaultHTTPMethod      = "POST"
 )
 
 // System headers Cloud Scheduler injects on the request it dispatches. Real
@@ -128,16 +129,25 @@ func (m *Mock) PatchJob(_ context.Context, cfg driver.JobConfig, mask []string) 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	job, ok := m.jobs.Get(cfg.Name)
+	stored, ok := m.jobs.Get(cfg.Name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", cfg.Name)
 	}
 
-	if err := validatePatchedSchedule(job, cfg, mask); err != nil {
+	// Patch a copy, so a refused patch leaves the stored job unchanged.
+	job := cloneJob(stored)
+	if err := applyMask(job, jobFromConfig(cfg), mask); err != nil {
 		return nil, err
 	}
 
-	applyMask(job, cfg, mask)
+	// A patch that leaves both fields alone (e.g. only description) is not
+	// blocked by a schedule stored before validation existed.
+	if maskHas(mask, pathSchedule) || maskHas(mask, pathTimeZone) {
+		if err := validateSchedule(job.Schedule, job.TimeZone); err != nil {
+			return nil, err
+		}
+	}
+
 	job.UserUpdateTime = m.opts.Clock.Now()
 	applyDefaults(job)
 
@@ -216,34 +226,18 @@ func (m *Mock) view(j *driver.Job) *driver.Job {
 	return cp
 }
 
-// validatePatchedSchedule checks the schedule and time zone the job would have
-// once the mask is applied, before anything is changed.
-//
-//nolint:gocritic // hugeParam: cfg mirrors the driver interface's value semantics.
-func validatePatchedSchedule(job *driver.Job, cfg driver.JobConfig, mask []string) error {
-	// A patch that leaves both fields alone (e.g. only description) is not
-	// blocked by a schedule stored before validation existed.
-	if !maskHas(mask, "schedule") && !maskHas(mask, "timeZone") {
-		return nil
-	}
-
-	schedule, tz := job.Schedule, job.TimeZone
-
-	if maskHas(mask, "schedule") {
-		schedule = cfg.Schedule
-	}
-
-	if maskHas(mask, "timeZone") {
-		tz = cfg.TimeZone
-	}
-
-	return validateSchedule(schedule, tz)
-}
-
 // applyDefaults fills the output defaults a real Cloud Scheduler server returns.
 func applyDefaults(j *driver.Job) {
 	if j.AttemptDeadline == "" {
 		j.AttemptDeadline = defaultAttemptDeadline
+	}
+
+	if t := j.HTTPTarget; t != nil && t.HTTPMethod == "" {
+		t.HTTPMethod = defaultHTTPMethod
+	}
+
+	if t := j.AppEngineHTTPTarget; t != nil && t.HTTPMethod == "" {
+		t.HTTPMethod = defaultHTTPMethod
 	}
 
 	injectSystemHeaders(j)

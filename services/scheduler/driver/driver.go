@@ -43,8 +43,9 @@ type Scheduler interface {
 	ListJobs(ctx context.Context, parent string) ([]Job, error)
 
 	// PatchJob applies a field-mask update to an existing job and returns it.
-	// Only the fields named in mask are replaced; an empty mask replaces every
-	// field present in cfg.
+	// Only the fields named in mask are replaced, and a nested path
+	// (httpTarget.uri) leaves its sibling fields untouched. An empty mask or "*"
+	// replaces every field. A path that names no Job field is InvalidArgument.
 	PatchJob(ctx context.Context, cfg JobConfig, mask []string) (*Job, error)
 
 	// DeleteJob removes a job by its full resource name.
