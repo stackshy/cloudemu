@@ -6,11 +6,11 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	datastreamprovider "github.com/stackshy/cloudemu/v2/providers/gcp/datastream"
-	"github.com/stackshy/cloudemu/v2/providers/operations"
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 )
 
 func newHandler() *Handler {
-	mock := datastreamprovider.New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
+	mock := datastreamprovider.New(config.NewOptions(config.WithProjectID("p")))
 
 	return New(mock)
 }
@@ -52,10 +52,22 @@ func TestMatchesNarrowing(t *testing.T) {
 	}
 }
 
-// TestMatchesLeavesOperationsToPoller: server/gcp/lro answers every operation
-// poll, also with 404 for a name nobody made, so this handler claims none.
-func TestMatchesLeavesOperationsToPoller(t *testing.T) {
-	if newHandler().Matches(request(http.MethodGet, "/v1/projects/p/locations/us-central1/operations/op-1")) {
-		t.Fatal("handler claims an operation poll")
+// TestMatchesOperationsYieldToPoller verifies the handler claims operation polls
+// only when it has no shared LRO registry: a standalone package server answers
+// its own polls, while in an assembled server the shared poller wins (so it
+// never regresses another service's operations into a 404).
+func TestMatchesOperationsYieldToPoller(t *testing.T) {
+	standalone := newHandler()
+
+	opPath := "/v1/projects/p/locations/us-central1/operations/op-1"
+	if !standalone.Matches(request(http.MethodGet, opPath)) {
+		t.Fatalf("standalone handler should claim its own operation polls")
+	}
+
+	shared := newHandler()
+	shared.SetOperationRegistry(lro.NewRegistry())
+
+	if shared.Matches(request(http.MethodGet, opPath)) {
+		t.Fatalf("handler with shared registry must yield operation polls to the poller")
 	}
 }

@@ -10,7 +10,7 @@ GCP's `backupdr` service · portable interface `driver.BackupDR` · [GCP index](
 | `CreateBackupVault` | CreateBackupVault creates a vault; the retention duration is required. |
 | `DeleteBackupVault` | DeleteBackupVault deletes a vault, honoring force, allowMissing and etag. |
 | `GetBackupVault` | GetBackupVault returns one vault by identity. |
-| `GetOperation` | GetOperation resolves a (done) long-running operation by name. |
+| `GetOperation` | GetOperation resolves a (done) long-running operation by name, for a |
 | `ListBackupVaults` | ListBackupVaults lists a project's vaults in a location ("-" for every location). |
 | `UpdateBackupVault` | UpdateBackupVault applies a field-masked update and rotates the etag. |
 

@@ -560,17 +560,10 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// the poller replays their typed response and 404s an operation name that
 	// was never created (as real GCP does).
 	opsReg := lro.NewRegistry()
-	// A handler that renders its own operations joins below, where it is built.
-	renderers := map[string]gcprest.ResultRenderer{
+	lroH := lro.New(d.Operations, map[string]gcprest.ResultRenderer{
 		sdrv.FunctionOperationService:   cloudfunctions.OperationRenderer{},
 		cloudrundriver.OperationService: cloudrunsrv.OperationRenderer{},
-
-		crdriver.ArtifactRegistryOperationService: artifactregistry.OperationRenderer{},
-		ebdriver.EventarcOperationService:         eventarc.OperationRenderer{},
-		cachedriver.RedisOperationService:         memorystoresrv.OperationRenderer{},
-		rdbdriver.AlloyDBOperationService:         alloydbsrv.OperationRenderer{},
-	}
-	lroH := lro.New(d.Operations, renderers)
+	})
 	lroH.SetOperationRegistry(opsReg)
 	hs = append(hs, lroH)
 
@@ -650,7 +643,9 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// falls through to Cloud Functions. Its accessPolicies grammar never
 	// collides with a /v1/projects/ handler.
 	if d.AccessContextManager != nil {
-		hs = append(hs, acmsrv.New(d.AccessContextManager))
+		acmH := acmsrv.New(d.AccessContextManager)
+		acmH.SetOperationRegistry(opsReg)
+		hs = append(hs, acmH)
 	}
 
 	// CloudFunctions matches /v1/projects/{p}/locations/{l}/functions paths
@@ -799,7 +794,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// (registered above), which the handler's Matches yields to.
 	if d.Composer != nil {
 		composerH := composersrv.New(d.Composer)
-		renderers[composerdriver.OperationService] = composerH
+		composerH.SetOperationRegistry(opsReg)
 		hs = append(hs, composerH)
 	}
 
@@ -812,7 +807,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// handler's Matches yields to.
 	if d.CloudDeploy != nil {
 		clouddeployH := clouddeploysrv.New(d.CloudDeploy)
-		renderers[clouddeploydriver.OperationService] = clouddeployH
+		clouddeployH.SetOperationRegistry(opsReg)
 		hs = append(hs, clouddeployH)
 	}
 
@@ -825,7 +820,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// handler's Matches yields to.
 	if d.Datastream != nil {
 		datastreamH := datastreamsrv.New(d.Datastream)
-		renderers[datastreamdriver.OperationService] = datastreamH
+		datastreamH.SetOperationRegistry(opsReg)
 		hs = append(hs, datastreamH)
 	}
 
@@ -838,7 +833,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// by the shared LRO poller, which the handler's Matches yields to.
 	if d.CertificateManager != nil {
 		certmanagerH := certmanagersrv.New(d.CertificateManager)
-		renderers[certmanagerdriver.OperationService] = certmanagerH
+		certmanagerH.SetOperationRegistry(opsReg)
 		hs = append(hs, certmanagerH)
 	}
 
@@ -895,7 +890,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// owned by the shared LRO poller, which the handler's Matches yields to.
 	if d.Dataplex != nil {
 		dataplexH := dataplexsrv.New(d.Dataplex)
-		renderers[dataplexdriver.OperationService] = dataplexH
+		dataplexH.SetOperationRegistry(opsReg)
 		hs = append(hs, dataplexH)
 	}
 
@@ -940,7 +935,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// owned by the shared LRO poller, which the handler's Matches yields to.
 	if d.CloudIDS != nil {
 		cloudidsH := cloudidssrv.New(d.CloudIDS)
-		renderers[cloudidsdriver.OperationService] = cloudidsH
+		cloudidsH.SetOperationRegistry(opsReg)
 
 		if d.VertexAI != nil {
 			cloudidsH.SetSharedPath()
@@ -957,7 +952,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// prefix.
 	if d.BackupDR != nil {
 		backupdrH := backupdrsrv.New(d.BackupDR)
-		renderers[backupdrdriver.OperationService] = backupdrH
+		backupdrH.SetOperationRegistry(opsReg)
 		hs = append(hs, backupdrH)
 	}
 
@@ -972,7 +967,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// handler's Matches yields to.
 	if d.DataFusion != nil {
 		datafusionH := datafusionsrv.New(d.DataFusion)
-		renderers[datafusiondriver.OperationService] = datafusionH
+		datafusionH.SetOperationRegistry(opsReg)
 		hs = append(hs, datafusionH)
 	}
 
@@ -1057,10 +1052,12 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// /v1/projects/ handler, so registration order among them is unconstrained;
 	// registered before Firestore's permissive prefix. It serves its own /v1beta/
 	// operation polls (the shared LRO poller, registered above, owns only the /v1/
-	// operations space, which the handler leaves to it).
+	// operations space, which the handler yields to it); the handler still
+	// registers created operations into the shared poller so a /v1/ SDK poll
+	// resolves their typed response.
 	if d.APIGateway != nil {
 		apigatewayH := apigatewaysrv.New(d.APIGateway)
-		renderers[agdriver.OperationService] = apigatewayH
+		apigatewayH.SetOperationRegistry(opsReg)
 		hs = append(hs, apigatewayH)
 	}
 
@@ -1071,6 +1068,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// owns (see alloydb/shared.go and gke/shared.go).
 	if d.AlloyDB != nil {
 		alloyH := alloydbsrv.New(d.AlloyDB)
+		alloyH.SetOperationRegistry(opsReg)
 
 		if d.GKE != nil {
 			alloyH.SetSharedPath(gkeNamer{m: d.GKE})
@@ -1113,6 +1111,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// among the /v1/projects/ family, before Firestore's catch-all.
 	if d.ArtifactRegistry != nil {
 		arH := artifactregistry.New(d.ArtifactRegistry)
+		arH.SetOperationRegistry(opsReg)
 		arH.SetIAMStore(d.ResourceIAM)
 		hs = append(hs, arH)
 	}
@@ -1130,8 +1129,10 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	var eaH *eventarc.Handler
 
 	if d.Eventarc != nil {
-		eaH = eventarc.New(d.Eventarc, d.Clock)
+		eaH = eventarc.New(d.Eventarc)
+		eaH.SetOperationRegistry(opsReg)
 		eaH.SetIAMStore(d.ResourceIAM)
+		eaH.SetClock(d.Clock)
 
 		// Destination validation: a trigger create/patch is rejected when it
 		// names a Cloud Function / Cloud Run service that doesn't exist,
@@ -1209,6 +1210,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	if d.Memorystore != nil {
 		msH := memorystoresrv.New(d.Memorystore)
 		msH.SetSharedPath()
+		msH.SetOperationRegistry(opsReg)
 		hs = append(hs, msH)
 	}
 

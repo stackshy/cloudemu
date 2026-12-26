@@ -19,8 +19,10 @@
 //
 // Location-scoped operations: a vault's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. This handler never claims them. The backupVaults resource-type
-// guard keeps this handler disjoint from every other /v1/projects/ handler.
+// poller owns. Matches returns false for operation paths when a shared registry
+// is wired, letting that poller win; a standalone package server (no registry)
+// serves its own polls. The backupVaults resource-type guard keeps this handler
+// disjoint from every other /v1/projects/ handler.
 //
 // Known gap (not implemented): backupPlans, backupPlanAssociations,
 // dataSources, backups and managementServers. This handler does not claim
@@ -37,6 +39,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
 )
@@ -45,6 +48,7 @@ const (
 	pathPrefix       = "/v1/projects/"
 	projectsSeg      = "projects"
 	locationsSeg     = "locations"
+	operationsSeg    = "operations"
 	vaultsColl       = "backupVaults"
 	vaultIDParam     = "backupVaultId"
 	minResourceParts = 4 // [projects, {p}, locations, {l}]
@@ -56,21 +60,31 @@ const (
 // Handler serves backupdr.googleapis.com v1 requests against a BackupDR driver.
 type Handler struct {
 	db bdrdriver.BackupDR
+
+	// ops records created operations with the shared poller so a client that
+	// polls the returned operation name gets the typed response (and unknown
+	// names 404). Nil in a standalone package server, where this handler serves
+	// its own /operations/ poll.
+	ops *lro.Registry
 }
 
 // New returns a Backup and DR handler backed by db.
 func New(db bdrdriver.BackupDR) *Handler { return &Handler{db: db} }
 
+// SetOperationRegistry wires the shared LRO poller so created operations are
+// resolvable (with their response) through the full server's operations host.
+func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
+
 // route holds the parsed components of a Backup and DR v1 path.
 type route struct {
 	project  string
 	location string
-	resource string // "backupVaults" or a collection not emulated yet
-	name     string // vault id; empty for the collection
+	resource string // "backupVaults" | "operations"
+	name     string // vault id or operation id; empty for the collection
 }
 
 // parseRoute extracts the components of a Backup and DR v1 path. It recognizes
-// only the backupVaults resources under a locations scope.
+// only the backupVaults and operations resources under a locations scope.
 func parseRoute(urlPath string) (route, bool) {
 	if !strings.HasPrefix(urlPath, pathPrefix) {
 		return route{}, false
@@ -96,7 +110,7 @@ func parseRoute(urlPath string) (route, bool) {
 
 // knownResource reports whether seg is a resource collection this handler serves.
 func knownResource(seg string) bool {
-	return seg == vaultsColl || unemulatedColl(seg)
+	return seg == vaultsColl || seg == operationsSeg || unemulatedColl(seg)
 }
 
 // unemulatedColl reports the Backup and DR collections that exist on the real
@@ -112,12 +126,21 @@ func unemulatedColl(seg string) bool {
 	}
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/backupVaults[/…] paths. The
-// shared poller (server/gcp/lro) serves the operations.
+// Matches claims /v1/projects/{p}/locations/{l}/{backupVaults|operations}[/…]
+// paths. An operations path is claimed only when this handler has no shared LRO
+// registry (a standalone package server); in an assembled server the shared
+// poller owns it.
 func (h *Handler) Matches(r *http.Request) bool {
-	_, ok := parseRoute(r.URL.Path)
+	rt, ok := parseRoute(r.URL.Path)
+	if !ok {
+		return false
+	}
 
-	return ok
+	if rt.resource == operationsSeg && h.ops != nil {
+		return false
+	}
+
+	return true
 }
 
 // ServeHTTP routes on the parsed path and method.
@@ -125,6 +148,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Backup and DR path")
+		return
+	}
+
+	if rt.resource == operationsSeg {
+		h.serveOperation(w, r)
 		return
 	}
 

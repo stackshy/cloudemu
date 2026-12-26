@@ -39,7 +39,9 @@
 //   - Bare LIST: claimed only when this store owns an instance in the addressed
 //     (project, location).
 //
-// Operations paths belong to the shared poller (server/gcp/lro).
+// Operations paths are owned by the shared lro.Handler; this handler yields them
+// whenever a shared registry is wired, claiming them only in a standalone
+// package server.
 //
 // Scope: the instance control plane only. The CDAP pipeline/data plane, DNS
 // peerings, and IAM policy verbs are out of scope (see BUILDOUT_BACKLOG.md).
@@ -49,6 +51,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafusion/driver"
@@ -59,6 +62,7 @@ const (
 	projectsSeg      = "projects"
 	locationsSeg     = "locations"
 	instancesSeg     = "instances"
+	operationsSeg    = "operations"
 	restartVerb      = "restart"
 	minResourceParts = 4 // [projects, {p}, locations, {l}]
 
@@ -72,23 +76,33 @@ const (
 // driver.
 type Handler struct {
 	db dfdriver.DataFusion
+
+	// ops records created operations with the shared poller so a client that
+	// polls the returned operation name gets the typed response (and unknown
+	// names 404). Nil in a standalone package server, where this handler serves
+	// its own /operations/ poll.
+	ops *lro.Registry
 }
 
 // New returns a Data Fusion handler backed by db.
 func New(db dfdriver.DataFusion) *Handler { return &Handler{db: db} }
 
+// SetOperationRegistry wires the shared LRO poller so created operations are
+// resolvable (with their response) through the full server's operations host.
+func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
+
 // route holds the parsed components of a Data Fusion v1 path.
 type route struct {
 	project  string
 	location string
-	resource string // "instances"
-	name     string // instance id; empty for the collection
+	resource string // "instances" | "operations"
+	name     string // instance id or operation id; empty for the collection
 	verb     string // custom verb after ':' on an item (e.g. "restart"); empty otherwise
 }
 
-// parseRoute extracts the components of a Data Fusion v1 path. It recognizes
-// only the instances resource under a locations scope, and the :restart custom
-// verb on an instance item.
+// parseRoute extracts the components of a Data Fusion v1 path. It recognizes only
+// the instances and operations resources under a locations scope, and the
+// :restart custom verb on an instance item.
 func parseRoute(urlPath string) (route, bool) {
 	if !strings.HasPrefix(urlPath, pathPrefix) {
 		return route{}, false
@@ -105,7 +119,7 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 
 	rt := route{project: parts[1], location: parts[3], resource: rest[0]}
-	if rt.resource != instancesSeg {
+	if rt.resource != instancesSeg && rt.resource != operationsSeg {
 		return route{}, false
 	}
 
@@ -137,6 +151,12 @@ func (h *Handler) Matches(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
+	}
+
+	// Operations are owned by the shared lro.Handler in an assembled server;
+	// claim them only when standalone (no shared registry).
+	if rt.resource == operationsSeg {
+		return h.ops == nil
 	}
 
 	if sharedpath.Yield(r, sharedpath.DataFusion, sharedpath.File, sharedpath.Redis, sharedpath.SecureSourceManager) {
@@ -178,6 +198,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch rt.resource {
+	case operationsSeg:
+		h.serveOperation(w, r, &rt)
 	case instancesSeg:
 		h.serveInstances(w, r, &rt)
 	default:

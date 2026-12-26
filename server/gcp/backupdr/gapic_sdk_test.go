@@ -2,6 +2,7 @@ package backupdr_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	bdrserver "github.com/stackshy/cloudemu/v2/server/gcp/backupdr"
 )
 
 // newGAPIC returns the idiomatic cloud.google.com/go/backupdr/apiv1 REST client
@@ -102,22 +104,70 @@ func TestGAPICDeleteWaitSharedPoller(t *testing.T) {
 	assertDeleteWaits(t, c, v.GetName())
 }
 
+// TestGAPICDeleteWaitStandalone drives the same flow against a standalone
+// package handler (no shared registry), which serves its own operation polls.
+func TestGAPICDeleteWaitStandalone(t *testing.T) {
+	cloud := cloudemu.NewGCP(config.WithClock(config.NewFakeClock(fixedNow)))
+	c := newGAPIC(t, bdrserver.New(cloud.BackupDR))
+
+	v, opName := gapicCreate(t, c, "gapic-vault")
+
+	// A create poll through the standalone handler must carry the vault too.
+	polled, err := c.CreateBackupVaultOperation(opName).Wait(context.Background())
+	if err != nil {
+		t.Fatalf("CreateBackupVault Wait (polled %s): %v", opName, err)
+	}
+
+	if polled.GetName() != v.GetName() {
+		t.Fatalf("polled create response name = %q, want %q", polled.GetName(), v.GetName())
+	}
+
+	assertDeleteWaits(t, c, v.GetName())
+}
+
 // fixedNow is the fake-clock start for the GAPIC tests.
 //
 //nolint:gochecknoglobals // immutable test fixture
 var fixedNow = time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 
-// TestGAPICCreatePollAfterDelete: the operation of a create reports the vault
-// as the create left it, also when the vault is gone.
-func TestGAPICCreatePollAfterDelete(t *testing.T) {
+// TestStandalonePollShapes: a standalone poll of an unknown operation, or of a
+// create whose vault has since been deleted, replays google.protobuf.Empty.
+func TestStandalonePollShapes(t *testing.T) {
 	cloud := cloudemu.NewGCP(config.WithClock(config.NewFakeClock(fixedNow)))
-	c := newGAPIC(t, gcpserver.NewFromProvider(cloud))
+	ts := httptest.NewServer(bdrserver.New(cloud.BackupDR))
+	t.Cleanup(ts.Close)
 
-	v, opName := gapicCreate(t, c, "gone")
+	c := newGAPIC(t, bdrserver.New(cloud.BackupDR))
+	v, createOp := gapicCreate(t, c, "gone")
 	assertDeleteWaits(t, c, v.GetName())
 
-	polled, err := c.CreateBackupVaultOperation(opName).Wait(t.Context())
-	if err != nil || polled.GetName() != v.GetName() || polled.GetUid() != v.GetUid() {
-		t.Fatalf("polled create = %v, %v; want %v", polled, err, v)
+	parent := "projects/" + sdkProject + "/locations/" + sdkLocation
+	for _, name := range []string{createOp, parent + "/operations/never-created"} {
+		resp, err := http.Get(ts.URL + "/v1/" + name) //nolint:noctx // test poll
+		if err != nil {
+			t.Fatalf("poll %s: %v", name, err)
+		}
+
+		var op struct {
+			Done     bool           `json:"done"`
+			Response map[string]any `json:"response"`
+		}
+
+		err = json.NewDecoder(resp.Body).Decode(&op)
+		resp.Body.Close()
+
+		if err != nil || !op.Done || op.Response["@type"] != "type.googleapis.com/google.protobuf.Empty" {
+			t.Fatalf("poll %s = %+v (%v), want done with an Empty response", name, op, err)
+		}
+	}
+
+	resp, err := http.Post(ts.URL+"/v1/"+parent+"/operations/x", "application/json", nil) //nolint:noctx // test
+	if err != nil {
+		t.Fatalf("POST operation: %v", err)
+	}
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("POST operation = %d, want 405", resp.StatusCode)
 	}
 }

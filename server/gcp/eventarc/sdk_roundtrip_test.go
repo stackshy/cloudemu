@@ -23,9 +23,7 @@ func newEventarcService(t *testing.T) *eventarc.Service {
 	t.Helper()
 
 	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{
-		Eventarc: cloud.Eventarc, ResourceIAM: cloud.ResourceIAM, Operations: cloud.Operations,
-	})
+	srv := gcpserver.New(gcpserver.Drivers{Eventarc: cloud.Eventarc, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

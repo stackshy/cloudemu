@@ -22,9 +22,7 @@ func newARService(t *testing.T) (*ar.Service, crdriver.ContainerRegistry) {
 	t.Helper()
 
 	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{
-		ArtifactRegistry: cloud.ArtifactRegistry, ResourceIAM: cloud.ResourceIAM, Operations: cloud.Operations,
-	})
+	srv := gcpserver.New(gcpserver.Drivers{ArtifactRegistry: cloud.ArtifactRegistry, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

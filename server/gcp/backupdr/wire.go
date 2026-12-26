@@ -181,20 +181,33 @@ func toVaultJSON(v *bdrdriver.BackupVault) vaultJSON {
 
 // writeVaultOperation writes a completed operation carrying the vault as its
 // Any-typed response (create/patch).
-func writeVaultOperation(w http.ResponseWriter, op *bdrdriver.Operation, v *bdrdriver.BackupVault) {
+func (h *Handler) writeVaultOperation(w http.ResponseWriter, op *bdrdriver.Operation, v *bdrdriver.BackupVault) {
 	raw, err := json.Marshal(vaultAny{Type: vaultTypeURL, vaultJSON: toVaultJSON(v)})
 	if err != nil {
 		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: raw})
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, raw))
 }
 
 // writeEmptyOperation writes a completed operation whose response is
 // google.protobuf.Empty (delete, and polls with no vault to return).
-func writeEmptyOperation(w http.ResponseWriter, op *bdrdriver.Operation) {
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: emptyResponse})
+func (h *Handler) writeEmptyOperation(w http.ResponseWriter, op *bdrdriver.Operation) {
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, emptyResponse))
+}
+
+// doneOperation builds a completed google.longrunning.Operation and records it
+// with the shared LRO poller (a no-op on a nil registry) so a client polling
+// the returned name resolves the same done operation with the same response.
+// A validateOnly operation has no name and is not registered: nothing was
+// mutated, so there is nothing to poll.
+func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
+	if h.ops != nil && name != "" {
+		h.ops.Register(name, resp)
+	}
+
+	return operationJSON{Name: name, Done: true, Response: resp}
 }
 
 // writeErr maps a driver error onto the Google JSON error envelope, using the

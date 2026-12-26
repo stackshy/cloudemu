@@ -194,8 +194,6 @@ func (m *Mock) instanceCache(name string) (*cacheData, error) {
 }
 
 // UpgradeRedisVersion moves an instance to a newer Redis version.
-//
-//cloudemu:operation lro
 func (m *Mock) UpgradeRedisVersion(_ context.Context, name, version string) (*driver.CacheInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -225,8 +223,6 @@ func (m *Mock) UpgradeRedisVersion(_ context.Context, name, version string) (*dr
 }
 
 // FailoverCache moves the primary of a STANDARD_HA instance to its other zone.
-//
-//cloudemu:operation lro
 func (m *Mock) FailoverCache(_ context.Context, name, dataProtectionMode string) (*driver.CacheInfo, error) {
 	switch dataProtectionMode {
 	case "", "DATA_PROTECTION_MODE_UNSPECIFIED", "LIMITED_DATA_LOSS", "FORCE_DATA_LOSS":
@@ -305,8 +301,6 @@ func parseGCSURI(uri string) (bucket, key string, err error) {
 
 // ExportCache writes the instance data to Cloud Storage, overwriting any object
 // already there.
-//
-//cloudemu:operation lro
 func (m *Mock) ExportCache(ctx context.Context, name, uri string) (*driver.CacheInfo, error) {
 	bucket, key, err := parseGCSURI(uri)
 	if err != nil {
@@ -348,8 +342,6 @@ func (m *Mock) dumpItems(name string) (*driver.CacheInfo, []byte, error) {
 // ImportCache replaces the instance data with an RDB file from Cloud Storage.
 // Only files written by ExportCache carry keys cloudemu can read; any other RDB
 // file leaves the instance empty.
-//
-//cloudemu:operation lro
 func (m *Mock) ImportCache(ctx context.Context, name, uri string) (*driver.CacheInfo, error) {
 	bucket, key, err := parseGCSURI(uri)
 	if err != nil {

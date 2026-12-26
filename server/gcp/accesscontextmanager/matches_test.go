@@ -6,11 +6,10 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	acmprovider "github.com/stackshy/cloudemu/v2/providers/gcp/accesscontextmanager"
-	"github.com/stackshy/cloudemu/v2/providers/operations"
 )
 
 func newHandler() *Handler {
-	mock := acmprovider.New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
+	mock := acmprovider.New(config.NewOptions(config.WithProjectID("p")))
 
 	return New(mock)
 }
@@ -55,7 +54,7 @@ func TestMatchesNarrowing(t *testing.T) {
 // /v1/operations/{id} poll only for an operation it actually minted, so a
 // sibling handler's root operations (Cloud Functions gen1) fall through.
 func TestMatchesClaimsOnlyOwnRootOperations(t *testing.T) {
-	mock := acmprovider.New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
+	mock := acmprovider.New(config.NewOptions(config.WithProjectID("p")))
 	h := New(mock)
 
 	// Foreign root operation: not minted here -> yield to a sibling.

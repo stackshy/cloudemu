@@ -12,7 +12,7 @@ GCP's `datastream` service · portable interface `driver.Datastream` · [GCP ind
 | `DeleteConnectionProfile` |  |
 | `DeleteStream` |  |
 | `GetConnectionProfile` |  |
-| `GetOperation` | GetOperation resolves a (done) long-running operation by name. |
+| `GetOperation` | GetOperation resolves a (done) long-running operation by name, for a |
 | `GetStream` |  |
 | `ListConnectionProfiles` |  |
 | `ListStreams` |  |

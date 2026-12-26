@@ -11,8 +11,7 @@ type Request struct {
 	Scope Scope
 	// Account is the account the call acts in.
 	Account string
-	// Region is the AWS region from the SigV4 credential scope, or the GCP
-	// location from the request path.
+	// Region is the AWS region from the SigV4 credential scope.
 	Region string
 	// Project is the GCP project from the request path.
 	Project string
@@ -112,13 +111,6 @@ func RegionOr(ctx context.Context, fallback string) string {
 	}
 
 	return fallback
-}
-
-// LocationOr returns the GCP location the call addressed,
-// "projects/{p}/locations/{l}", with project and location for what was not
-// stamped. An operation is polled in that location.
-func LocationOr(ctx context.Context, project, location string) string {
-	return "projects/" + ProjectOr(ctx, project) + "/locations/" + RegionOr(ctx, location)
 }
 
 // AllProjects returns a copy of ctx that asks list and scan operations to cover

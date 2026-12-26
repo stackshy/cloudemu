@@ -13,7 +13,6 @@ import (
 // created via the AlloyDB-native capability. cfg.ClusterID is the cluster;
 // cfg.ID is the instance name; cfg.InstanceClass carries the machine size.
 //
-//cloudemu:operation lro
 //nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
 	if err := validName("instance", cfg.ID); err != nil {
@@ -174,7 +173,6 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 
 // ModifyInstance applies the non-zero fields of input to an existing instance.
 //
-//cloudemu:operation lro
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) ModifyInstance(
 	_ context.Context, id string, input rdsdriver.ModifyInstanceInput,
@@ -214,8 +212,6 @@ func (m *Mock) ModifyInstance(
 
 // DeleteInstance removes an instance and detaches it from its cluster, tearing
 // down its real database if one backs it.
-//
-//cloudemu:operation lro
 func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 	key, err := m.instanceKeyOf(id)
 	if err != nil {
@@ -261,8 +257,6 @@ func removeStr(items []string, s string) []string {
 }
 
 // RebootInstance maps to the AlloyDB instances.restart action.
-//
-//cloudemu:operation lro
 func (m *Mock) RebootInstance(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -23,7 +23,7 @@ import (
 // "repository name is required". Both aliases must now create the repository.
 func TestCreateRepositoryIDParamAliases(t *testing.T) {
 	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{ArtifactRegistry: cloud.ArtifactRegistry, Operations: cloud.Operations})
+	srv := gcpserver.New(gcpserver.Drivers{ArtifactRegistry: cloud.ArtifactRegistry})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 

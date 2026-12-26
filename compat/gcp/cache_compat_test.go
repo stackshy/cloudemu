@@ -21,7 +21,7 @@ import (
 // (Set/Get/Incr/...) are unrouted gaps.
 func TestGCPCacheCompat(t *testing.T) {
 	provider := cloudemu.NewGCP()
-	sess := compat.BootGCP(t, gcpserver.Drivers{Memorystore: provider.Memorystore, Operations: provider.Operations})
+	sess := compat.BootGCP(t, gcpserver.Drivers{Memorystore: provider.Memorystore})
 	ctx := context.Background()
 
 	svc, err := redis.NewService(ctx,

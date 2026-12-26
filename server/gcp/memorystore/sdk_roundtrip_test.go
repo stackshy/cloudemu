@@ -25,7 +25,6 @@ func newRedisService(t *testing.T) *redis.Service {
 	cloud := cloudemu.NewGCP()
 	srv := gcpserver.New(gcpserver.Drivers{
 		Memorystore: cloud.Memorystore,
-		Operations:  cloud.Operations,
 		// Firestore also wired so we exercise dispatch precedence: Memorystore's
 		// instances/operations guard must win over Firestore's /v1/projects/
 		// prefix match.

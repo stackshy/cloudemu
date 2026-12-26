@@ -113,7 +113,7 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	writeResourceOperation(w, rt, lvl, op, res)
+	h.writeResourceOperation(w, rt, lvl, op, res)
 }
 
 // getResource handles GET .../{collection}/{id}.
@@ -184,7 +184,7 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	writeResourceOperation(w, rt, lvl, op, res)
+	h.writeResourceOperation(w, rt, lvl, op, res)
 }
 
 // deleteResource handles DELETE .../{collection}/{id}. The operation completes
@@ -196,7 +196,27 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: emptyResponse})
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, emptyResponse))
+}
+
+// serveOperation resolves a (done) long-running operation poll for a standalone
+// package server (no shared registry). The operation resource name is the request
+// path without the /v1/ version prefix.
+func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	name := strings.TrimPrefix(r.URL.Path, "/v1/")
+
+	op, err := h.db.GetOperation(r.Context(), name)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

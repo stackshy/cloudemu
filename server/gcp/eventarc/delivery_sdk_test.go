@@ -17,7 +17,6 @@ import (
 	pubsub "google.golang.org/api/pubsub/v1"
 
 	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
@@ -454,7 +453,7 @@ func (brokenTransport) CreateManagedSubscription(_ context.Context, _, topic, _ 
 // TestTriggerCreateTransportFailure: the client gets the transport's error and
 // no trigger is left.
 func TestTriggerCreateTransportFailure(t *testing.T) {
-	h := eventarcsrv.New(cloudemu.NewGCP().Eventarc, config.RealClock{})
+	h := eventarcsrv.New(cloudemu.NewGCP().Eventarc)
 	h.SetTransport(brokenTransport{})
 
 	ts := httptest.NewServer(h)

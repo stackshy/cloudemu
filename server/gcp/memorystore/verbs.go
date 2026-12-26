@@ -87,7 +87,7 @@ func (h *Handler) serveInstanceVerb(w http.ResponseWriter, r *http.Request, rt *
 		return
 	}
 
-	writeInstanceOperation(w, r, toInstanceJSON(rt.project, rt.location, rt.name, updated))
+	h.writeInstanceOperation(w, rt, rt.name, rt.verb, updated)
 }
 
 // decodeVerb reads the request body of a custom method. It writes the error

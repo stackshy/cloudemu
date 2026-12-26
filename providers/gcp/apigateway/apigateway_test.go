@@ -8,7 +8,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/apigateway"
-	"github.com/stackshy/cloudemu/v2/providers/operations"
 	agdriver "github.com/stackshy/cloudemu/v2/services/apigatewaygcp/driver"
 )
 
@@ -21,9 +20,7 @@ const (
 	gwID     = "my-gw"
 )
 
-func newMock() *apigateway.Mock {
-	return apigateway.New(config.NewOptions(), operations.New(config.RealClock{}, operations.Limits{}))
-}
+func newMock() *apigateway.Mock { return apigateway.New(config.NewOptions()) }
 
 func ctx() context.Context { return context.Background() }
 

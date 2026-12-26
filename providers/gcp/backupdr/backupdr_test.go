@@ -11,9 +11,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
-	"github.com/stackshy/cloudemu/v2/providers/operations"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
-	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const (
@@ -27,7 +25,7 @@ func newMock(t *testing.T) (*Mock, *config.FakeClock) {
 
 	clk := config.NewFakeClock(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 
-	return New(config.NewOptions(config.WithProjectID(testProject), config.WithClock(clk)), operations.New(config.RealClock{}, operations.Limits{})), clk
+	return New(config.NewOptions(config.WithProjectID(testProject), config.WithClock(clk))), clk
 }
 
 func vaultCfg(id string) *bdrdriver.BackupVaultConfig {
@@ -285,6 +283,11 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	if err != nil || got.UID != v.UID || got.Etag != v.Etag {
 		t.Fatalf("restored vault = %+v (err %v), want uid/etag of %+v", got, err, v)
 	}
+
+	_, op, err := restored.CreateBackupVault(ctx, vaultCfg("vault-2"))
+	if err != nil || !strings.Contains(op.Name, "/operation-2-") {
+		t.Fatalf("opSeq not restored: %v %+v", err, op)
+	}
 }
 
 func TestCreateAcceptsDocumentedIDs(t *testing.T) {
@@ -371,17 +374,6 @@ func TestRetentionLock(t *testing.T) {
 	}
 }
 
-func recordedOps(t *testing.T, m *Mock) int {
-	t.Helper()
-
-	ops, err := m.ops.ListOperations(t.Context(), "projects/"+testProject+"/locations/"+testLocation, opdriver.Filter{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return len(ops)
-}
-
 func TestValidateOnlyRecordsNoOperation(t *testing.T) {
 	m, _ := newMock(t)
 	ctx := context.Background()
@@ -390,7 +382,7 @@ func TestValidateOnlyRecordsNoOperation(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	before := recordedOps(t, m)
+	before := len(m.operations.All())
 
 	dry := vaultCfg("dry-run")
 	dry.ValidateOnly = true
@@ -416,7 +408,7 @@ func TestValidateOnlyRecordsNoOperation(t *testing.T) {
 		}
 	}
 
-	if after := recordedOps(t, m); after != before {
+	if after := len(m.operations.All()); after != before {
 		t.Fatalf("validateOnly recorded %d operations", after-before)
 	}
 
@@ -439,7 +431,8 @@ func TestGetOperation(t *testing.T) {
 		t.Fatalf("GetOperation(%s) = %+v, %v", op.Name, got, err)
 	}
 
-	if unknown, err := m.GetOperation(ctx, "projects/p/locations/l/operations/nope"); !cerrors.IsNotFound(err) {
-		t.Fatalf("unknown op = %+v, %v; want not found", unknown, err)
+	unknown, err := m.GetOperation(ctx, "projects/p/locations/l/operations/nope")
+	if err != nil || !unknown.Done || unknown.Type != "" {
+		t.Fatalf("unknown op = %+v, %v", unknown, err)
 	}
 }

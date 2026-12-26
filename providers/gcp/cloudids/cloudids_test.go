@@ -9,14 +9,13 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
-	"github.com/stackshy/cloudemu/v2/providers/operations"
 	idsdriver "github.com/stackshy/cloudemu/v2/services/cloudids/driver"
 )
 
 func newMock(t *testing.T) *Mock {
 	t.Helper()
 
-	return New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
+	return New(config.NewOptions(config.WithProjectID("p")))
 }
 
 func rawFields(kv map[string]string) map[string]json.RawMessage {

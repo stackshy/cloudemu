@@ -43,13 +43,11 @@ EventarcResources serves GCP Eventarc's channels and Advanced resources.
 
 ### EventarcTriggers
 
-EventarcTriggers is the optional capability behind the triggers of GCP
+EventarcTriggers creates GCP Eventarc triggers.
 
 | Operation | Description |
 | --- | --- |
 | `CreateEventarcTrigger` | CreateEventarcTrigger stores a trigger whose name is free on its bus. |
-| `DeleteEventarcTrigger` | DeleteEventarcTrigger removes a trigger and returns it. |
-| `PutEventarcTrigger` | PutEventarcTrigger stores a trigger, replacing any previous one, and |
 
 ## Not in scope
 

@@ -4,19 +4,29 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	gapic "cloud.google.com/go/alloydb/apiv1"
 	"cloud.google.com/go/alloydb/apiv1/alloydbpb"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	alloyprov "github.com/stackshy/cloudemu/v2/providers/gcp/alloydb"
+	alloysrv "github.com/stackshy/cloudemu/v2/server/gcp/alloydb"
 )
 
 func newGapicClient(t *testing.T) *gapic.AlloyDBAdminClient {
 	t.Helper()
 
-	ts := newServer(t, testLocation)
+	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	opts := config.NewOptions(config.WithClock(fc), config.WithRegion(testLocation), config.WithProjectID(testProject))
+
+	ts := httptest.NewServer(alloysrv.New(alloyprov.New(opts)))
+	t.Cleanup(ts.Close)
 
 	c, err := gapic.NewAlloyDBAdminRESTClient(context.Background(),
 		option.WithEndpoint(ts.URL), option.WithoutAuthentication(), option.WithHTTPClient(ts.Client()))

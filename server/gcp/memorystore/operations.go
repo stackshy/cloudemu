@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -48,7 +47,7 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	writeInstanceOperation(w, r, toInstanceJSON(rt.project, rt.location, instanceID, info))
+	h.writeInstanceOperation(w, &rt, instanceID, "create", info)
 }
 
 // getInstance handles GET .../instances/{i}: Get. The instance id is unique
@@ -238,7 +237,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	writeInstanceOperation(w, r, toInstanceJSON(rt.project, rt.location, rt.name, updated))
+	h.writeInstanceOperation(w, &rt, rt.name, "update", updated)
 }
 
 // deleteInstance handles DELETE .../instances/{i}: Delete. The operation
@@ -254,5 +253,5 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	opmeta.WriteRecorded(w, r, opmeta.Empty(), operationMetadata)
+	h.writeOperation(w, &rt, rt.name, "delete", emptyResponse)
 }

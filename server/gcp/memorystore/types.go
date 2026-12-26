@@ -1,11 +1,14 @@
 package memorystore
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
@@ -78,9 +81,23 @@ type listInstancesResponse struct {
 	NextPageToken string         `json:"nextPageToken,omitempty"`
 }
 
+// operationJSON mirrors google.longrunning.Operation. Mutating ops complete
+// inline, so `done` is always true; `response` carries the resulting resource.
+type operationJSON struct {
+	Name     string          `json:"name"`
+	Metadata json.RawMessage `json:"metadata,omitempty"`
+	Done     bool            `json:"done"`
+	Response json.RawMessage `json:"response,omitempty"`
+}
+
 // instanceResourceName builds the full API resource name for an instance.
 func instanceResourceName(project, location, instanceID string) string {
 	return "projects/" + project + "/locations/" + location + "/instances/" + instanceID
+}
+
+// operationResourceName builds the full API resource name for an operation.
+func operationResourceName(project, location, operationID string) string {
+	return "projects/" + project + "/locations/" + location + "/operations/" + operationID
 }
 
 // resolveLocation returns the instance's stored region (the create-time location
@@ -299,7 +316,7 @@ const (
 	// created in, so Get/List scope by location and reconstruct the resource name
 	// from the instance's true location rather than the request path. Real
 	// Memorystore instance names are unique per (project, location).
-	locationTag = cachedriver.RedisLocationTag
+	locationTag = "cloudemu:gcpLocation"
 )
 
 // fieldMask is the set of instance fields a PATCH updateMask selects. A nil mask
@@ -520,6 +537,68 @@ func stateOrReady(status string) string {
 	}
 
 	return status
+}
+
+// emptyResponse is google.protobuf.Empty wrapped as an Any, a delete
+// operation's response.
+//
+//nolint:gochecknoglobals // immutable wire constant
+var emptyResponse = json.RawMessage(`{"@type":"type.googleapis.com/google.protobuf.Empty"}`)
+
+// instanceResponseAny encodes inst as the google.protobuf.Any a create or
+// update operation's response carries. The gapic Wait unpacks the response by
+// its "@type", so without it the call fails with a mismatched message type.
+//
+//nolint:gocritic // instanceJSON is the response value, encoded once per operation.
+func instanceResponseAny(inst instanceJSON) (json.RawMessage, error) {
+	return json.Marshal(struct {
+		Type string `json:"@type"`
+		instanceJSON
+	}{Type: "type.googleapis.com/google.cloud.redis.v1.Instance", instanceJSON: inst})
+}
+
+// operationMetadata is google.cloud.redis.v1.OperationMetadata as an Any.
+func (h *Handler) operationMetadata(target, verb string) json.RawMessage {
+	now := h.clock.Now().UTC().Format(time.RFC3339Nano)
+
+	raw, err := json.Marshal(map[string]string{
+		"@type":      "type.googleapis.com/google.cloud.redis.v1.OperationMetadata",
+		"createTime": now,
+		"endTime":    now,
+		"target":     target,
+		"verb":       verb,
+		"apiVersion": "v1",
+	})
+	if err != nil {
+		return nil
+	}
+
+	return raw
+}
+
+// writeOperation answers a mutation with a completed google.longrunning.Operation
+// and records it with the shared LRO poller, so a client polling the returned
+// name resolves the same done operation in the full server.
+func (h *Handler) writeOperation(w http.ResponseWriter, rt *route, instanceID, verb string, resp json.RawMessage) {
+	name := operationResourceName(rt.project, rt.location, opmeta.NewID(h.clock.Now()))
+	meta := h.operationMetadata(instanceResourceName(rt.project, rt.location, instanceID), verb)
+
+	h.ops.RegisterWithMetadata(name, resp, meta)
+
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: name, Metadata: meta, Done: true, Response: resp})
+}
+
+// writeInstanceOperation is writeOperation with the instance as the response.
+func (h *Handler) writeInstanceOperation(
+	w http.ResponseWriter, rt *route, instanceID, verb string, info *cachedriver.CacheInfo,
+) {
+	raw, err := instanceResponseAny(toInstanceJSON(rt.project, rt.location, instanceID, info))
+	if err != nil {
+		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		return
+	}
+
+	h.writeOperation(w, rt, instanceID, verb, raw)
 }
 
 // lookup fetches the addressed instance, answering a miss in this project and

@@ -39,6 +39,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/accesscontextmanager/driver"
 )
@@ -76,10 +77,22 @@ type childColl struct {
 // AccessContextManager driver.
 type Handler struct {
 	db acmdriver.AccessContextManager
+
+	// ops records created operations with the shared poller so a project-scoped
+	// sibling poll is never affected. Access Context Manager operations are root
+	// scoped and served by this handler itself; the registry is wired only for
+	// API parity with sibling handlers.
+	ops *lro.Registry
 }
 
 // New returns an Access Context Manager handler backed by db.
 func New(db acmdriver.AccessContextManager) *Handler { return &Handler{db: db} }
+
+// SetOperationRegistry wires the shared LRO poller for API parity with sibling
+// GCP handlers. Access Context Manager operations are organization-scoped
+// (/v1/operations/{id}) and resolved by this handler directly, so the registry
+// is not consulted for them.
+func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 
 // childColls binds the two nested collections to h's driver method values, keyed
 // by their path segment.

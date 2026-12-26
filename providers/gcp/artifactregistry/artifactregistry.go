@@ -82,8 +82,6 @@ func New(opts *config.Options) *Mock {
 }
 
 // CreateRepository creates a new Artifact Registry repository.
-//
-//cloudemu:operation lro
 func (m *Mock) CreateRepository(_ context.Context, cfg driver.RepositoryConfig) (*driver.Repository, error) {
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "repository name is required")
@@ -131,8 +129,6 @@ func (m *Mock) CreateRepository(_ context.Context, cfg driver.RepositoryConfig) 
 }
 
 // DeleteRepository deletes an Artifact Registry repository.
-//
-//cloudemu:operation lro
 func (m *Mock) DeleteRepository(_ context.Context, name string, force bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -323,8 +319,6 @@ func (m *Mock) ListImages(_ context.Context, repository string) ([]driver.ImageD
 }
 
 // DeleteImage deletes an image from an Artifact Registry repository by reference.
-//
-//cloudemu:operation lro
 func (m *Mock) DeleteImage(_ context.Context, repository, reference string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

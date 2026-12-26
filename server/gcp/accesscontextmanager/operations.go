@@ -1,6 +1,7 @@
 package accesscontextmanager
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 const (
 	defaultPageSize = 500
 	maxPageSize     = 500
+	childNameParts  = 4 // [accessPolicies, {num}, {coll}, {id}]
 )
 
 // createPolicy handles POST /v1/accessPolicies. The operation completes inline.
@@ -35,7 +37,7 @@ func (h *Handler) createPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeDoneOp(w, op.Name, responseAny(policyTypeURL, raw))
+	h.writeDoneOp(w, op.Name, responseAny(policyTypeURL, raw))
 }
 
 // getPolicy handles GET /v1/accessPolicies/{p}.
@@ -109,7 +111,7 @@ func (h *Handler) patchPolicy(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	writeDoneOp(w, op.Name, responseAny(policyTypeURL, raw))
+	h.writeDoneOp(w, op.Name, responseAny(policyTypeURL, raw))
 }
 
 // deletePolicy handles DELETE /v1/accessPolicies/{p}.
@@ -120,7 +122,7 @@ func (h *Handler) deletePolicy(w http.ResponseWriter, r *http.Request, rt route)
 		return
 	}
 
-	writeDoneOp(w, op.Name, nil)
+	h.writeDoneOp(w, op.Name, nil)
 }
 
 // createChild handles POST .../{collection}?{idParam}=.
@@ -228,11 +230,12 @@ func (h *Handler) deleteChild(w http.ResponseWriter, r *http.Request, rt route, 
 		return
 	}
 
-	writeDoneOp(w, op.Name, nil)
+	h.writeDoneOp(w, op.Name, nil)
 }
 
-// serveOperation resolves a (done) root operation poll. A create or patch poll
-// carries the same response the mutating call returned.
+// serveOperation resolves a (done) root operation poll, re-rendering the target
+// resource as the operation's typed response so a create/patch poll carries the
+// same bytes the mutating call returned.
 func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, rt route) {
 	if r.Method != http.MethodGet {
 		writeMethodNotAllowed(w)
@@ -245,38 +248,52 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	resp, err := h.renderOpResponse(op)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
+	var resp json.RawMessage
+	if op.Type != "delete" {
+		resp = h.renderOpResponse(r.Context(), op)
 	}
 
-	writeDoneOp(w, op.Name, resp)
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: resp})
 }
 
-// renderOpResponse renders the resource as the call left it, or nothing after a
-// delete.
-func (h *Handler) renderOpResponse(op *acmdriver.Operation) (json.RawMessage, error) {
-	switch {
-	case op.Policy != nil:
-		raw, err := policyToJSON(op.Policy)
+// renderOpResponse re-renders the resource an operation acted on as its Any-typed
+// response, reading from the store so the bytes match the mutating call.
+func (h *Handler) renderOpResponse(ctx context.Context, op *acmdriver.Operation) json.RawMessage {
+	if op.Kind == "policy" {
+		p, err := h.db.GetPolicy(ctx, strings.TrimPrefix(op.TargetName, "accessPolicies/"))
 		if err != nil {
-			return nil, err
+			return nil
 		}
 
-		return responseAny(policyTypeURL, raw), nil
-	case op.Child != nil:
-		col := h.childColls()[collForKind(op.Kind)]
-
-		raw, err := col.toChildJSON(op.Child)
+		raw, err := policyToJSON(p)
 		if err != nil {
-			return nil, err
+			return nil
 		}
 
-		return responseAny(col.typeURL, raw), nil
-	default:
-		return nil, nil
+		return responseAny(policyTypeURL, raw)
 	}
+
+	col := h.childColls()[collForKind(op.Kind)]
+	if col == nil {
+		return nil
+	}
+
+	parts := strings.Split(op.TargetName, "/")
+	if len(parts) != childNameParts {
+		return nil
+	}
+
+	ch, err := col.get(ctx, parts[1], parts[childNameParts-1])
+	if err != nil {
+		return nil
+	}
+
+	raw, err := col.toChildJSON(ch)
+	if err != nil {
+		return nil
+	}
+
+	return responseAny(col.typeURL, raw)
 }
 
 // writeChildOperation writes a completed operation carrying the child resource
@@ -288,11 +305,16 @@ func (h *Handler) writeChildOperation(w http.ResponseWriter, col *childColl, op 
 		return
 	}
 
-	writeDoneOp(w, op.Name, responseAny(col.typeURL, raw))
+	h.writeDoneOp(w, op.Name, responseAny(col.typeURL, raw))
 }
 
-// writeDoneOp writes a completed google.longrunning.Operation.
-func writeDoneOp(w http.ResponseWriter, name string, resp json.RawMessage) {
+// writeDoneOp writes a completed google.longrunning.Operation and records it with
+// the shared LRO poller (a no-op on a nil registry) for parity with siblings.
+func (h *Handler) writeDoneOp(w http.ResponseWriter, name string, resp json.RawMessage) {
+	if h.ops != nil {
+		h.ops.Register(name, resp)
+	}
+
 	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: name, Done: true, Response: resp})
 }
 

@@ -132,7 +132,7 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	writeResourceOperation(w, col, rt.version, op, res)
+	h.writeResourceOperation(w, col, rt.version, op, res)
 }
 
 // getResource handles GET .../{collection}/{id}.
@@ -199,7 +199,7 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	writeResourceOperation(w, col, rt.version, op, res)
+	h.writeResourceOperation(w, col, rt.version, op, res)
 }
 
 // deleteResource handles DELETE .../{collection}/{id}. The operation completes
@@ -211,13 +211,14 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
 }
 
-// serveOperation resolves a (done) long-running operation poll of the
-// google-beta provider, whose /v1beta/ base path the shared poller does not
-// own. The operation resource name is the request path without the version
-// prefix.
+// serveOperation resolves a (done) long-running operation poll. The google-beta
+// provider polls at its /v1beta/ base path, a space the shared LRO poller does
+// not own. This handler therefore always answers it; a standalone /v1/ package
+// server (no shared registry) is answered here too. The operation resource name
+// is the request path without the version prefix.
 func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, rt *route) {
 	if r.Method != http.MethodGet {
 		writeMethodNotAllowed(w)
@@ -232,14 +233,9 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	var resp json.RawMessage
-
-	if op.Resource != nil {
-		if resp, err = h.operationResponse(rt.version, op.TargetName, op.Resource); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
-	}
+	h.mu.RLock()
+	resp := h.responses[op.Name]
+	h.mu.RUnlock()
 
 	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: resp})
 }
@@ -259,7 +255,7 @@ func writeResource(w http.ResponseWriter, col *collection, res *agdriver.Resourc
 
 // writeResourceOperation writes a completed operation carrying the resource as
 // its Any-typed response (create/patch).
-func writeResourceOperation(
+func (h *Handler) writeResourceOperation(
 	w http.ResponseWriter, col *collection, version string, op *agdriver.Operation, res *agdriver.Resource,
 ) {
 	raw, err := col.toResourceJSON(res)
@@ -268,7 +264,24 @@ func writeResourceOperation(
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: col.responseAny(version, raw)})
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, col.responseAny(version, raw)))
+}
+
+// doneOperation builds a completed google.longrunning.Operation and records it
+// with the shared LRO poller (a no-op on a nil registry) so a /v1/ client polling
+// the returned name resolves the same done operation (with its response).
+func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
+	if h.ops != nil {
+		h.ops.Register(name, resp)
+	}
+
+	if resp != nil {
+		h.mu.Lock()
+		h.responses[name] = resp
+		h.mu.Unlock()
+	}
+
+	return operationJSON{Name: name, Done: true, Response: resp}
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

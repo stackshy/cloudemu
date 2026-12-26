@@ -134,7 +134,7 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
 }
 
 // restartInstance handles POST .../instances/{id}:restart. It runs the state
@@ -149,6 +149,26 @@ func (h *Handler) restartInstance(w http.ResponseWriter, r *http.Request, rt *ro
 	}
 
 	h.writeInstanceOperation(w, op, res)
+}
+
+// serveOperation resolves a (done) long-running operation poll for a standalone
+// package server (no shared registry). The operation resource name is the
+// request path without the /v1/ version prefix.
+func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, _ *route) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	name := strings.TrimPrefix(r.URL.Path, "/v1/")
+
+	op, err := h.db.GetOperation(r.Context(), name)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
 }
 
 // writeInstance renders a driver resource as datafusion/v1 wire JSON.
@@ -173,7 +193,18 @@ func (h *Handler) writeInstanceOperation(w http.ResponseWriter, op *dfdriver.Ope
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: responseAny(raw)})
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, responseAny(raw)))
+}
+
+// doneOperation builds a completed google.longrunning.Operation and records it
+// with the shared LRO poller (a no-op on a nil registry) so a client polling the
+// returned name resolves the same done operation (with its response).
+func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
+	if h.ops != nil {
+		h.ops.Register(name, resp)
+	}
+
+	return operationJSON{Name: name, Done: true, Response: resp}
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

@@ -182,6 +182,35 @@ func (f *fakeInventory) List(_ context.Context, q resourcediscovery.Query) ([]re
 	}}, f.err
 }
 
+// TestCloudAssetUpdateCopies: the feed an update returns shares nothing with
+// the stored one, and a list is scoped to its parent.
+func TestCloudAssetUpdateCopies(t *testing.T) {
+	m := newMock()
+	createFeed(t, m, testFeed)
+
+	contentType := "IAM_POLICY"
+
+	got, err := m.UpdateFeed(t.Context(), testFeed, &driver.FeedPatch{ContentType: &contentType})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got.FeedOutputConfig["pubsubDestination"].(map[string]any)["topic"] = "changed"
+
+	want := feed(testFeed)
+	want.ContentType = contentType
+
+	if again := getFeed(t, m, testFeed); !reflect.DeepEqual(again, want) {
+		t.Errorf("stored feed = %+v, want %+v", again, want)
+	}
+
+	for parent, n := range map[string]int{"projects/p": 1, "projects/q": 0} {
+		if feeds, err := m.ListFeeds(t.Context(), parent); err != nil || len(feeds) != n {
+			t.Errorf("ListFeeds(%s) = %d feeds, %v; want %d", parent, len(feeds), err, n)
+		}
+	}
+}
+
 func TestExportAssets(t *testing.T) {
 	m, inv := newMock(), &fakeInventory{}
 	req := &driver.ExportRequest{

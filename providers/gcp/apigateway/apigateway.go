@@ -8,15 +8,16 @@ package apigateway
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/providers/operations"
 	agdriver "github.com/stackshy/cloudemu/v2/services/apigatewaygcp/driver"
-	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 var _ agdriver.APIGateway = (*Mock)(nil)
@@ -37,24 +38,23 @@ const (
 type Mock struct {
 	mu sync.RWMutex
 
-	apis     *memstore.Store[agdriver.Resource]
-	configs  *memstore.Store[agdriver.Resource]
-	gateways *memstore.Store[agdriver.Resource]
+	apis       *memstore.Store[agdriver.Resource]
+	configs    *memstore.Store[agdriver.Resource]
+	gateways   *memstore.Store[agdriver.Resource]
+	operations *memstore.Store[agdriver.Operation]
 
-	opts *config.Options
-	// ops holds the operations the mutating calls return.
-	ops opdriver.Store
+	opSeq atomic.Uint64
+	opts  *config.Options
 }
 
 // New creates a new API Gateway mock.
-// The operations it returns are recorded in ops and read back from it.
-func New(opts *config.Options, ops opdriver.Store) *Mock {
+func New(opts *config.Options) *Mock {
 	return &Mock{
-		apis:     memstore.New[agdriver.Resource](),
-		configs:  memstore.New[agdriver.Resource](),
-		gateways: memstore.New[agdriver.Resource](),
-		opts:     opts,
-		ops:      ops,
+		apis:       memstore.New[agdriver.Resource](),
+		configs:    memstore.New[agdriver.Resource](),
+		gateways:   memstore.New[agdriver.Resource](),
+		operations: memstore.New[agdriver.Operation](),
+		opts:       opts,
 	}
 }
 
@@ -84,34 +84,19 @@ func notFoundErr(kind, name string) error {
 	return cerrors.Newf(cerrors.NotFound, "%s %q not found", kind, name)
 }
 
-// newOp records the completed operation that did opType on target and returns
-// it. res is the resource as the call left it, nil after a delete. The caller
-// holds the write lock.
-func (m *Mock) newOp(
-	project, location, opType, target string, res *agdriver.Resource,
-) (*agdriver.Operation, error) {
-	rec, err := operations.RecordResult(m.ops,
-		operations.LocationStart(m.opts.Clock, agdriver.OperationService, project, location, opType, target), res)
-	if err != nil {
-		return nil, err
+// newOp records a completed operation scoped to the project+location it acted in
+// and returns it. The caller holds the write lock.
+func (m *Mock) newOp(project, location, opType, target string) *agdriver.Operation {
+	scope := "projects/" + project + "/locations/" + location
+	op := agdriver.Operation{
+		Name:       fmt.Sprintf("%s/operations/operation-%d-%s", scope, m.opSeq.Add(1), idgen.UUID()),
+		Done:       true,
+		TargetName: target,
+		Type:       opType,
 	}
+	m.operations.Set(op.Name, op)
 
-	return toOperation(&rec)
-}
-
-// toOperation is a record in the driver's shape.
-func toOperation(rec *opdriver.Operation) (*agdriver.Operation, error) {
-	op := &agdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
-	if rec.Result == nil {
-		return op, nil
-	}
-
-	op.Resource = &agdriver.Resource{}
-	if err := json.Unmarshal(rec.Result, op.Resource); err != nil {
-		return nil, err
-	}
-
-	return op, nil
+	return &op
 }
 
 // store returns a stored resource clone for a create response, minting the
@@ -191,12 +176,8 @@ func (m *Mock) patchIn(
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	s.Set(key, r)
 
+	op := m.newOp(cfg.Project, cfg.Location, "update", key)
 	out := r.Clone()
-
-	op, err := m.newOp(cfg.Project, cfg.Location, "update", key, &out)
-	if err != nil {
-		return nil, nil, err
-	}
 
 	return &out, op, nil
 }
@@ -214,7 +195,7 @@ func (m *Mock) delFrom(s *memstore.Store[agdriver.Resource], kind, project, loca
 
 	s.Delete(key)
 
-	return m.newOp(project, location, "delete", key, nil)
+	return m.newOp(project, location, "delete", key), nil
 }
 
 // CreateAPI provisions a new api.
@@ -235,12 +216,7 @@ func (m *Mock) CreateAPI(_ context.Context, cfg *agdriver.Config) (*agdriver.Res
 		Project: cfg.Project, Location: cfg.Location, ID: cfg.ID, Fields: cfg.Fields,
 	})
 
-	op, err := m.newOp(cfg.Project, cfg.Location, "create", key, &out)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return &out, op, nil
+	return &out, m.newOp(cfg.Project, cfg.Location, "create", key), nil
 }
 
 // GetAPI returns an api by identity.
@@ -274,7 +250,7 @@ func (m *Mock) DeleteAPI(_ context.Context, project, location, id string) (*agdr
 	m.apis.Delete(key)
 	deletePrefixed(m.configs, key+"/"+configsColl+"/")
 
-	return m.newOp(project, location, "delete", key, nil)
+	return m.newOp(project, location, "delete", key), nil
 }
 
 // CreateAPIConfig provisions a new api config under an existing api.
@@ -306,12 +282,7 @@ func (m *Mock) CreateAPIConfig(_ context.Context, cfg *agdriver.Config) (
 		Project: cfg.Project, Location: cfg.Location, API: cfg.API, ID: cfg.ID, Fields: cfg.Fields,
 	})
 
-	op, err := m.newOp(cfg.Project, cfg.Location, "create", key, &out)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return &out, op, nil
+	return &out, m.newOp(cfg.Project, cfg.Location, "create", key), nil
 }
 
 // GetAPIConfig returns an api config by identity.
@@ -362,12 +333,7 @@ func (m *Mock) CreateGateway(_ context.Context, cfg *agdriver.Config) (
 		Project: cfg.Project, Location: cfg.Location, ID: cfg.ID, Fields: cfg.Fields,
 	})
 
-	op, err := m.newOp(cfg.Project, cfg.Location, "create", key, &out)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return &out, op, nil
+	return &out, m.newOp(cfg.Project, cfg.Location, "create", key), nil
 }
 
 // GetGateway returns a gateway by identity.
@@ -406,12 +372,8 @@ func (m *Mock) PatchGateway(_ context.Context, cfg *agdriver.Config, mask []stri
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.gateways.Set(key, r)
 
+	op := m.newOp(cfg.Project, cfg.Location, "update", key)
 	out := r.Clone()
-
-	op, err := m.newOp(cfg.Project, cfg.Location, "update", key, &out)
-	if err != nil {
-		return nil, nil, err
-	}
 
 	return &out, op, nil
 }
@@ -442,15 +404,20 @@ func (m *Mock) checkAPIConfigRef(fields map[string]json.RawMessage) error {
 	return nil
 }
 
-// GetOperation returns an operation of this service by name, or a NotFound
-// error.
-func (m *Mock) GetOperation(ctx context.Context, name string) (*agdriver.Operation, error) {
-	rec, err := operations.Owned(ctx, m.ops, agdriver.OperationService, name)
-	if err != nil {
-		return nil, err
+// GetOperation returns a recorded (done) long-running operation by name. An
+// operation that was never created is NOT_FOUND, matching real GCP.
+func (m *Mock) GetOperation(_ context.Context, name string) (*agdriver.Operation, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	op, ok := m.operations.Get(name)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "operation %q not found", name)
 	}
 
-	return toOperation(rec)
+	out := op
+
+	return &out, nil
 }
 
 // requireIDLocation validates the id and location present on every create.

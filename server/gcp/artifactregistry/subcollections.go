@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
@@ -92,7 +91,7 @@ func (h *Handler) deletePackage(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	opmeta.WriteRecorded(w, r, opmeta.Empty(), operationMetadata)
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt, nil))
 }
 
 // deleteVersion removes a single version (packages.versions.delete). The version
@@ -114,7 +113,7 @@ func (h *Handler) deleteVersion(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	opmeta.WriteRecorded(w, r, opmeta.Empty(), operationMetadata)
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt, nil))
 }
 
 // requireGet writes a 404 (matching the sub-collection's read-only error shape)

@@ -3,10 +3,16 @@ package alloydb_test
 import (
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	alloydb "google.golang.org/api/alloydb/v1"
 	"google.golang.org/api/option"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	alloyprov "github.com/stackshy/cloudemu/v2/providers/gcp/alloydb"
+	alloysrv "github.com/stackshy/cloudemu/v2/server/gcp/alloydb"
 )
 
 // newRegionClient serves AlloyDB from a mock whose default region differs from
@@ -14,7 +20,11 @@ import (
 func newRegionClient(t *testing.T, region string) *alloydb.Service {
 	t.Helper()
 
-	ts := newServer(t, region)
+	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	opts := config.NewOptions(config.WithClock(fc), config.WithRegion(region), config.WithProjectID(testProject))
+
+	ts := httptest.NewServer(alloysrv.New(alloyprov.New(opts)))
+	t.Cleanup(ts.Close)
 
 	svc, err := alloydb.NewService(context.Background(),
 		option.WithEndpoint(ts.URL), option.WithoutAuthentication(), option.WithHTTPClient(ts.Client()))

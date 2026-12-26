@@ -8,7 +8,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
-	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -65,12 +64,9 @@ func (a *API) CreateAlloyDBCluster(ctx context.Context, cfg rdsdriver.AlloyDBClu
 		return a.Mock.CreateAlloyDBCluster(ctx, cfg)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "CreateAlloyDBCluster", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "CreateAlloyDBCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*rdsdriver.Cluster, error) { return a.Mock.CreateAlloyDBCluster(ctx, cfg) },
-		func(ctx context.Context, out *rdsdriver.Cluster) (opdriver.Start, bool) {
-			return a.Mock.createAlloyDBClusterOperation(ctx, cfg, out)
-		})
+		func(ctx context.Context) (*rdsdriver.Cluster, error) { return a.Mock.CreateAlloyDBCluster(ctx, cfg) })
 }
 
 func (a *API) CreateAlloyDBInstance(ctx context.Context, cfg rdsdriver.AlloyDBInstanceConfig) (*rdsdriver.Instance, error) {
@@ -81,12 +77,9 @@ func (a *API) CreateAlloyDBInstance(ctx context.Context, cfg rdsdriver.AlloyDBIn
 		return a.Mock.CreateAlloyDBInstance(ctx, cfg)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "CreateAlloyDBInstance", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "CreateAlloyDBInstance", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*rdsdriver.Instance, error) { return a.Mock.CreateAlloyDBInstance(ctx, cfg) },
-		func(ctx context.Context, out *rdsdriver.Instance) (opdriver.Start, bool) {
-			return a.Mock.createAlloyDBInstanceOperation(ctx, cfg, out)
-		})
+		func(ctx context.Context) (*rdsdriver.Instance, error) { return a.Mock.CreateAlloyDBInstance(ctx, cfg) })
 }
 
 func (a *API) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (*rdsdriver.Cluster, error) {
@@ -97,12 +90,9 @@ func (a *API) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (*
 		return a.Mock.CreateCluster(ctx, cfg)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "CreateCluster", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "CreateCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*rdsdriver.Cluster, error) { return a.Mock.CreateCluster(ctx, cfg) },
-		func(ctx context.Context, out *rdsdriver.Cluster) (opdriver.Start, bool) {
-			return a.Mock.createClusterOperation(ctx, cfg, out)
-		})
+		func(ctx context.Context) (*rdsdriver.Cluster, error) { return a.Mock.CreateCluster(ctx, cfg) })
 }
 
 func (a *API) CreateClusterSnapshot(ctx context.Context, cfg rdsdriver.ClusterSnapshotConfig) (*rdsdriver.ClusterSnapshot, error) {
@@ -113,13 +103,10 @@ func (a *API) CreateClusterSnapshot(ctx context.Context, cfg rdsdriver.ClusterSn
 		return a.Mock.CreateClusterSnapshot(ctx, cfg)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "CreateClusterSnapshot", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "CreateClusterSnapshot", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
 		func(ctx context.Context) (*rdsdriver.ClusterSnapshot, error) {
 			return a.Mock.CreateClusterSnapshot(ctx, cfg)
-		},
-		func(ctx context.Context, out *rdsdriver.ClusterSnapshot) (opdriver.Start, bool) {
-			return a.Mock.createClusterSnapshotOperation(ctx, cfg, out)
 		})
 }
 
@@ -144,12 +131,9 @@ func (a *API) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) 
 		return a.Mock.CreateInstance(ctx, cfg)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "CreateInstance", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "CreateInstance", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*rdsdriver.Instance, error) { return a.Mock.CreateInstance(ctx, cfg) },
-		func(ctx context.Context, out *rdsdriver.Instance) (opdriver.Start, bool) {
-			return a.Mock.createInstanceOperation(ctx, cfg, out)
-		})
+		func(ctx context.Context) (*rdsdriver.Instance, error) { return a.Mock.CreateInstance(ctx, cfg) })
 }
 
 func (a *API) CreateSecondaryCluster(ctx context.Context, cfg rdsdriver.SecondaryClusterConfig) (*rdsdriver.Cluster, error) {
@@ -160,12 +144,9 @@ func (a *API) CreateSecondaryCluster(ctx context.Context, cfg rdsdriver.Secondar
 		return a.Mock.CreateSecondaryCluster(ctx, cfg)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "CreateSecondaryCluster", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "CreateSecondaryCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*rdsdriver.Cluster, error) { return a.Mock.CreateSecondaryCluster(ctx, cfg) },
-		func(ctx context.Context, out *rdsdriver.Cluster) (opdriver.Start, bool) {
-			return a.Mock.createSecondaryClusterOperation(ctx, cfg, out)
-		})
+		func(ctx context.Context) (*rdsdriver.Cluster, error) { return a.Mock.CreateSecondaryCluster(ctx, cfg) })
 }
 
 func (a *API) CreateSnapshot(ctx context.Context, arg1 rdsdriver.SnapshotConfig) (*rdsdriver.Snapshot, error) {
@@ -202,12 +183,9 @@ func (a *API) DeleteAlloyDBCluster(ctx context.Context, id string, force bool) e
 		return a.Mock.DeleteAlloyDBCluster(ctx, id, force)
 	}
 
-	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DeleteAlloyDBCluster", CanFail: true, OpKind: "lro"},
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DeleteAlloyDBCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "force": force} },
-		func(ctx context.Context) error { return a.Mock.DeleteAlloyDBCluster(ctx, id, force) },
-		func(ctx context.Context) (opdriver.Start, bool) {
-			return a.Mock.deleteAlloyDBClusterOperation(ctx, id, force)
-		})
+		func(ctx context.Context) error { return a.Mock.DeleteAlloyDBCluster(ctx, id, force) })
 }
 
 func (a *API) DeleteCluster(ctx context.Context, id string) error {
@@ -218,10 +196,9 @@ func (a *API) DeleteCluster(ctx context.Context, id string) error {
 		return a.Mock.DeleteCluster(ctx, id)
 	}
 
-	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DeleteCluster", CanFail: true, OpKind: "lro"},
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DeleteCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteCluster(ctx, id) },
-		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteClusterOperation(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteCluster(ctx, id) })
 }
 
 func (a *API) DeleteClusterSnapshot(ctx context.Context, id string) error {
@@ -232,12 +209,9 @@ func (a *API) DeleteClusterSnapshot(ctx context.Context, id string) error {
 		return a.Mock.DeleteClusterSnapshot(ctx, id)
 	}
 
-	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DeleteClusterSnapshot", CanFail: true, OpKind: "lro"},
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DeleteClusterSnapshot", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteClusterSnapshot(ctx, id) },
-		func(ctx context.Context) (opdriver.Start, bool) {
-			return a.Mock.deleteClusterSnapshotOperation(ctx, id)
-		})
+		func(ctx context.Context) error { return a.Mock.DeleteClusterSnapshot(ctx, id) })
 }
 
 func (a *API) DeleteDatabase(ctx context.Context, cluster string, name string) error {
@@ -261,10 +235,9 @@ func (a *API) DeleteInstance(ctx context.Context, id string) error {
 		return a.Mock.DeleteInstance(ctx, id)
 	}
 
-	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DeleteInstance", CanFail: true, OpKind: "lro"},
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DeleteInstance", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteInstance(ctx, id) },
-		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteInstanceOperation(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteInstance(ctx, id) })
 }
 
 func (a *API) DeleteSnapshot(ctx context.Context, arg1 string) error {
@@ -357,13 +330,10 @@ func (a *API) FailoverInstance(ctx context.Context, clusterID string, instanceID
 		return a.Mock.FailoverInstance(ctx, clusterID, instanceID)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "FailoverInstance", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "FailoverInstance", CanFail: true},
 		func() map[string]any { return map[string]any{"clusterID": clusterID, "instanceID": instanceID} },
 		func(ctx context.Context) (*rdsdriver.Instance, error) {
 			return a.Mock.FailoverInstance(ctx, clusterID, instanceID)
-		},
-		func(ctx context.Context, out *rdsdriver.Instance) (opdriver.Start, bool) {
-			return a.Mock.failoverInstanceOperation(ctx, clusterID, instanceID, out)
 		})
 }
 
@@ -427,12 +397,9 @@ func (a *API) ModifyCluster(ctx context.Context, id string, input rdsdriver.Modi
 		return a.Mock.ModifyCluster(ctx, id, input)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "ModifyCluster", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "ModifyCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "input": input} },
-		func(ctx context.Context) (*rdsdriver.Cluster, error) { return a.Mock.ModifyCluster(ctx, id, input) },
-		func(ctx context.Context, out *rdsdriver.Cluster) (opdriver.Start, bool) {
-			return a.Mock.modifyClusterOperation(ctx, id, input, out)
-		})
+		func(ctx context.Context) (*rdsdriver.Cluster, error) { return a.Mock.ModifyCluster(ctx, id, input) })
 }
 
 func (a *API) ModifyInstance(ctx context.Context, id string, input rdsdriver.ModifyInstanceInput) (*rdsdriver.Instance, error) {
@@ -443,12 +410,9 @@ func (a *API) ModifyInstance(ctx context.Context, id string, input rdsdriver.Mod
 		return a.Mock.ModifyInstance(ctx, id, input)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "ModifyInstance", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "ModifyInstance", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "input": input} },
-		func(ctx context.Context) (*rdsdriver.Instance, error) { return a.Mock.ModifyInstance(ctx, id, input) },
-		func(ctx context.Context, out *rdsdriver.Instance) (opdriver.Start, bool) {
-			return a.Mock.modifyInstanceOperation(ctx, id, input, out)
-		})
+		func(ctx context.Context) (*rdsdriver.Instance, error) { return a.Mock.ModifyInstance(ctx, id, input) })
 }
 
 func (a *API) PromoteCluster(ctx context.Context, id string) (*rdsdriver.Cluster, error) {
@@ -459,12 +423,9 @@ func (a *API) PromoteCluster(ctx context.Context, id string) (*rdsdriver.Cluster
 		return a.Mock.PromoteCluster(ctx, id)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "PromoteCluster", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "PromoteCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*rdsdriver.Cluster, error) { return a.Mock.PromoteCluster(ctx, id) },
-		func(ctx context.Context, out *rdsdriver.Cluster) (opdriver.Start, bool) {
-			return a.Mock.promoteClusterOperation(ctx, id, out)
-		})
+		func(ctx context.Context) (*rdsdriver.Cluster, error) { return a.Mock.PromoteCluster(ctx, id) })
 }
 
 func (a *API) RebootInstance(ctx context.Context, id string) error {
@@ -475,10 +436,9 @@ func (a *API) RebootInstance(ctx context.Context, id string) error {
 		return a.Mock.RebootInstance(ctx, id)
 	}
 
-	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "RebootInstance", CanFail: true, OpKind: "lro"},
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "RebootInstance", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.RebootInstance(ctx, id) },
-		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.rebootInstanceOperation(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.RebootInstance(ctx, id) })
 }
 
 func (a *API) RestartInstance(ctx context.Context, clusterID string, instanceID string) (*rdsdriver.Instance, error) {
@@ -489,13 +449,10 @@ func (a *API) RestartInstance(ctx context.Context, clusterID string, instanceID 
 		return a.Mock.RestartInstance(ctx, clusterID, instanceID)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "RestartInstance", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "RestartInstance", CanFail: true},
 		func() map[string]any { return map[string]any{"clusterID": clusterID, "instanceID": instanceID} },
 		func(ctx context.Context) (*rdsdriver.Instance, error) {
 			return a.Mock.RestartInstance(ctx, clusterID, instanceID)
-		},
-		func(ctx context.Context, out *rdsdriver.Instance) (opdriver.Start, bool) {
-			return a.Mock.restartInstanceOperation(ctx, clusterID, instanceID, out)
 		})
 }
 
@@ -507,13 +464,10 @@ func (a *API) RestoreClusterFromSnapshot(ctx context.Context, input rdsdriver.Re
 		return a.Mock.RestoreClusterFromSnapshot(ctx, input)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "RestoreClusterFromSnapshot", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "RestoreClusterFromSnapshot", CanFail: true},
 		func() map[string]any { return map[string]any{"input": input} },
 		func(ctx context.Context) (*rdsdriver.Cluster, error) {
 			return a.Mock.RestoreClusterFromSnapshot(ctx, input)
-		},
-		func(ctx context.Context, out *rdsdriver.Cluster) (opdriver.Start, bool) {
-			return a.Mock.restoreClusterFromSnapshotOperation(ctx, input, out)
 		})
 }
 
@@ -592,13 +546,10 @@ func (a *API) UpdateAlloyDBBackup(ctx context.Context, id string, update rdsdriv
 		return a.Mock.UpdateAlloyDBBackup(ctx, id, update)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "UpdateAlloyDBBackup", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "UpdateAlloyDBBackup", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "update": update} },
 		func(ctx context.Context) (*rdsdriver.ClusterSnapshot, error) {
 			return a.Mock.UpdateAlloyDBBackup(ctx, id, update)
-		},
-		func(ctx context.Context, out *rdsdriver.ClusterSnapshot) (opdriver.Start, bool) {
-			return a.Mock.updateAlloyDBBackupOperation(ctx, id, update, out)
 		})
 }
 

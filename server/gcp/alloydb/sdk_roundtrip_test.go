@@ -12,9 +12,9 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
-	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	alloyprov "github.com/stackshy/cloudemu/v2/providers/gcp/alloydb"
+	alloysrv "github.com/stackshy/cloudemu/v2/server/gcp/alloydb"
 )
 
 const (
@@ -22,24 +22,15 @@ const (
 	testLocation = "us-central1"
 )
 
-// newServer serves AlloyDB and its operations, with region as the provider's
-// default.
-func newServer(t *testing.T, region string) *httptest.Server {
-	t.Helper()
-
-	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
-	cloud := cloudemu.NewGCP(config.WithClock(fc), config.WithRegion(region), config.WithProjectID(testProject))
-
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{AlloyDB: cloud.AlloyDB, Operations: cloud.Operations, Clock: fc}))
-	t.Cleanup(ts.Close)
-
-	return ts
-}
-
 func newSDKClient(t *testing.T) *alloydb.Service {
 	t.Helper()
 
-	ts := newServer(t, testLocation)
+	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	opts := config.NewOptions(config.WithClock(fc), config.WithRegion(testLocation), config.WithProjectID(testProject))
+
+	h := alloysrv.New(alloyprov.New(opts))
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
 
 	svc, err := alloydb.NewService(context.Background(),
 		option.WithEndpoint(ts.URL),
@@ -466,7 +457,10 @@ func TestSDKAlloyDBClusterMetadata(t *testing.T) {
 }
 
 func TestAlloyDBRawGetPromoteRejected(t *testing.T) {
-	ts := newServer(t, testLocation)
+	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	opts := config.NewOptions(config.WithClock(fc), config.WithRegion(testLocation), config.WithProjectID(testProject))
+	ts := httptest.NewServer(alloysrv.New(alloyprov.New(opts)))
+	t.Cleanup(ts.Close)
 
 	// A GET on the :promote custom method must not trigger the state change.
 	resp, err := ts.Client().Get(ts.URL + "/v1/" + parent() + "/clusters/c1:promote")

@@ -5,6 +5,7 @@ import (
 
 	alloydb "google.golang.org/api/alloydb/v1"
 
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -54,7 +55,8 @@ func (h *Handler) createBackup(w http.ResponseWriter, r *http.Request, p *alloyP
 		return
 	}
 
-	writeDoneOp(w, r, toWireBackup(snap, defaultBackupType), backupTypeURL)
+	p.backupID = snap.ID // the operation targets the created backup
+	writeJSON(w, http.StatusOK, h.doneOperation(p, "create-backup", backupTypeURL, toWireBackup(snap, defaultBackupType)))
 }
 
 func (h *Handler) listBackups(w http.ResponseWriter, r *http.Request, _ *alloyPath) {
@@ -111,7 +113,7 @@ func (h *Handler) patchBackup(w http.ResponseWriter, r *http.Request, p *alloyPa
 		return
 	}
 
-	writeDoneOp(w, r, toWireBackup(snap, defaultBackupType), backupTypeURL)
+	writeJSON(w, http.StatusOK, h.doneOperation(p, "update-backup", backupTypeURL, toWireBackup(snap, defaultBackupType)))
 }
 
 func (h *Handler) deleteBackup(w http.ResponseWriter, r *http.Request, p *alloyPath) {
@@ -120,5 +122,15 @@ func (h *Handler) deleteBackup(w http.ResponseWriter, r *http.Request, p *alloyP
 		return
 	}
 
-	writeDoneOp(w, r, nil, "")
+	writeJSON(w, http.StatusOK, h.doneOperation(p, "delete-backup", "", nil))
+}
+
+func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, p *alloyPath) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", r.Method)
+		return
+	}
+
+	name := "projects/" + p.project + "/locations/" + p.location + "/operations/" + p.operationID
+	lro.ServeGet(w, h.registry(), name)
 }

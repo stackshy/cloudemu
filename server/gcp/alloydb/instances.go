@@ -92,7 +92,8 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, p *allo
 	}
 
 	info, _ := adb.AlloyDBInstanceInfo(r.Context(), p.clusterID, inst.ID)
-	writeDoneOp(w, r, toWireInstance(inst, info), instanceTypeURL)
+	p.subID = inst.ID // the operation targets the created instance
+	writeJSON(w, http.StatusOK, h.doneOperation(p, "create-instance", instanceTypeURL, h.toWireInstance(inst, info)))
 }
 
 func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, p *alloyPath) {
@@ -116,7 +117,7 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, p *alloy
 		}
 
 		info, _ := adb.AlloyDBInstanceInfo(r.Context(), p.clusterID, all[i].ID)
-		out.Instances = append(out.Instances, toWireInstance(&all[i], info))
+		out.Instances = append(out.Instances, h.toWireInstance(&all[i], info))
 	}
 
 	writeJSON(w, http.StatusOK, out)
@@ -141,7 +142,7 @@ func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, p *alloyPa
 	}
 
 	info, _ := adb.AlloyDBInstanceInfo(r.Context(), p.clusterID, p.subID)
-	writeJSON(w, http.StatusOK, toWireInstance(&insts[0], info))
+	writeJSON(w, http.StatusOK, h.toWireInstance(&insts[0], info))
 }
 
 func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, p *alloyPath) {
@@ -169,7 +170,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, p *alloy
 	}
 
 	info, _ := adb.AlloyDBInstanceInfo(r.Context(), p.clusterID, p.subID)
-	writeDoneOp(w, r, toWireInstance(inst, info), instanceTypeURL)
+	writeJSON(w, http.StatusOK, h.doneOperation(p, "update-instance", instanceTypeURL, h.toWireInstance(inst, info)))
 }
 
 func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, p *alloyPath) {
@@ -178,7 +179,7 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, p *allo
 		return
 	}
 
-	writeDoneOp(w, r, nil, "")
+	writeJSON(w, http.StatusOK, h.doneOperation(p, "delete-instance", "", nil))
 }
 
 func (h *Handler) instanceAction(w http.ResponseWriter, r *http.Request, p *alloyPath) {
@@ -205,5 +206,5 @@ func (h *Handler) instanceAction(w http.ResponseWriter, r *http.Request, p *allo
 	}
 
 	info, _ := adb.AlloyDBInstanceInfo(r.Context(), p.clusterID, p.subID)
-	writeDoneOp(w, r, toWireInstance(inst, info), instanceTypeURL)
+	writeJSON(w, http.StatusOK, h.doneOperation(p, p.subAction+"-instance", instanceTypeURL, h.toWireInstance(inst, info)))
 }

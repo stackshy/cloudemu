@@ -10,7 +10,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
-	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -50,12 +49,9 @@ func (a *API) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.
 		return a.Mock.CreateCache(ctx, cfg)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "CreateCache", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "CreateCache", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.CacheInfo, error) { return a.Mock.CreateCache(ctx, cfg) },
-		func(ctx context.Context, out *driver.CacheInfo) (opdriver.Start, bool) {
-			return a.Mock.createCacheOperation(ctx, cfg, out)
-		})
+		func(ctx context.Context) (*driver.CacheInfo, error) { return a.Mock.CreateCache(ctx, cfg) })
 }
 
 func (a *API) Decr(ctx context.Context, cacheName string, key string) (int64, error) {
@@ -105,10 +101,9 @@ func (a *API) DeleteCache(ctx context.Context, name string) error {
 		return a.Mock.DeleteCache(ctx, name)
 	}
 
-	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "DeleteCache", CanFail: true, OpKind: "lro"},
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "DeleteCache", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
-		func(ctx context.Context) error { return a.Mock.DeleteCache(ctx, name) },
-		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteCacheOperation(ctx, name) })
+		func(ctx context.Context) error { return a.Mock.DeleteCache(ctx, name) })
 }
 
 func (a *API) Expire(ctx context.Context, cacheName string, key string, ttl time.Duration) error {
@@ -132,12 +127,9 @@ func (a *API) ExportCache(ctx context.Context, name string, uri string) (*driver
 		return a.Mock.ExportCache(ctx, name, uri)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "ExportCache", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "ExportCache", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "uri": uri} },
-		func(ctx context.Context) (*driver.CacheInfo, error) { return a.Mock.ExportCache(ctx, name, uri) },
-		func(ctx context.Context, out *driver.CacheInfo) (opdriver.Start, bool) {
-			return a.Mock.exportCacheOperation(ctx, name, uri, out)
-		})
+		func(ctx context.Context) (*driver.CacheInfo, error) { return a.Mock.ExportCache(ctx, name, uri) })
 }
 
 func (a *API) FailoverCache(ctx context.Context, name string, dataProtectionMode string) (*driver.CacheInfo, error) {
@@ -148,13 +140,10 @@ func (a *API) FailoverCache(ctx context.Context, name string, dataProtectionMode
 		return a.Mock.FailoverCache(ctx, name, dataProtectionMode)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "FailoverCache", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "FailoverCache", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "dataProtectionMode": dataProtectionMode} },
 		func(ctx context.Context) (*driver.CacheInfo, error) {
 			return a.Mock.FailoverCache(ctx, name, dataProtectionMode)
-		},
-		func(ctx context.Context, out *driver.CacheInfo) (opdriver.Start, bool) {
-			return a.Mock.failoverCacheOperation(ctx, name, dataProtectionMode, out)
 		})
 }
 
@@ -218,12 +207,9 @@ func (a *API) ImportCache(ctx context.Context, name string, uri string) (*driver
 		return a.Mock.ImportCache(ctx, name, uri)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "ImportCache", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "ImportCache", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "uri": uri} },
-		func(ctx context.Context) (*driver.CacheInfo, error) { return a.Mock.ImportCache(ctx, name, uri) },
-		func(ctx context.Context, out *driver.CacheInfo) (opdriver.Start, bool) {
-			return a.Mock.importCacheOperation(ctx, name, uri, out)
-		})
+		func(ctx context.Context) (*driver.CacheInfo, error) { return a.Mock.ImportCache(ctx, name, uri) })
 }
 
 func (a *API) Incr(ctx context.Context, cacheName string, key string) (int64, error) {
@@ -331,12 +317,9 @@ func (a *API) UpdateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.
 		return a.Mock.UpdateCache(ctx, cfg)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "UpdateCache", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "UpdateCache", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.CacheInfo, error) { return a.Mock.UpdateCache(ctx, cfg) },
-		func(ctx context.Context, out *driver.CacheInfo) (opdriver.Start, bool) {
-			return a.Mock.updateCacheOperation(ctx, cfg, out)
-		})
+		func(ctx context.Context) (*driver.CacheInfo, error) { return a.Mock.UpdateCache(ctx, cfg) })
 }
 
 func (a *API) UpgradeRedisVersion(ctx context.Context, name string, version string) (*driver.CacheInfo, error) {
@@ -347,12 +330,9 @@ func (a *API) UpgradeRedisVersion(ctx context.Context, name string, version stri
 		return a.Mock.UpgradeRedisVersion(ctx, name, version)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "UpgradeRedisVersion", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "UpgradeRedisVersion", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "version": version} },
 		func(ctx context.Context) (*driver.CacheInfo, error) {
 			return a.Mock.UpgradeRedisVersion(ctx, name, version)
-		},
-		func(ctx context.Context, out *driver.CacheInfo) (opdriver.Start, bool) {
-			return a.Mock.upgradeRedisVersionOperation(ctx, name, version, out)
 		})
 }

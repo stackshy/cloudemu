@@ -9,7 +9,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
-	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -35,12 +34,9 @@ func (a *API) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig)
 		return a.Mock.CreateRepository(ctx, cfg)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "CreateRepository", CanFail: true, OpKind: "lro"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "CreateRepository", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.Repository, error) { return a.Mock.CreateRepository(ctx, cfg) },
-		func(ctx context.Context, out *driver.Repository) (opdriver.Start, bool) {
-			return a.Mock.createRepositoryOperation(ctx, cfg, out)
-		})
+		func(ctx context.Context) (*driver.Repository, error) { return a.Mock.CreateRepository(ctx, cfg) })
 }
 
 func (a *API) CreateTag(ctx context.Context, repository string, digest string, tag string) error {
@@ -64,12 +60,9 @@ func (a *API) DeleteImage(ctx context.Context, repository string, reference stri
 		return a.Mock.DeleteImage(ctx, repository, reference)
 	}
 
-	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "DeleteImage", CanFail: true, OpKind: "lro"},
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "DeleteImage", CanFail: true},
 		func() map[string]any { return map[string]any{"repository": repository, "reference": reference} },
-		func(ctx context.Context) error { return a.Mock.DeleteImage(ctx, repository, reference) },
-		func(ctx context.Context) (opdriver.Start, bool) {
-			return a.Mock.deleteImageOperation(ctx, repository, reference)
-		})
+		func(ctx context.Context) error { return a.Mock.DeleteImage(ctx, repository, reference) })
 }
 
 func (a *API) DeleteLifecyclePolicy(ctx context.Context, repository string) (*driver.LifecyclePolicy, error) {
@@ -95,12 +88,9 @@ func (a *API) DeleteRepository(ctx context.Context, name string, force bool) err
 		return a.Mock.DeleteRepository(ctx, name, force)
 	}
 
-	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "DeleteRepository", CanFail: true, OpKind: "lro"},
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "DeleteRepository", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "force": force} },
-		func(ctx context.Context) error { return a.Mock.DeleteRepository(ctx, name, force) },
-		func(ctx context.Context) (opdriver.Start, bool) {
-			return a.Mock.deleteRepositoryOperation(ctx, name, force)
-		})
+		func(ctx context.Context) error { return a.Mock.DeleteRepository(ctx, name, force) })
 }
 
 func (a *API) EvaluateLifecyclePolicy(ctx context.Context, repository string) ([]string, error) {

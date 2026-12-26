@@ -56,7 +56,7 @@ func (h *Handler) createVault(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	writeVaultOperation(w, op, v)
+	h.writeVaultOperation(w, op, v)
 }
 
 // getVault handles GET .../backupVaults/{id}. The view param is accepted and
@@ -145,7 +145,7 @@ func (h *Handler) patchVault(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	writeVaultOperation(w, op, v)
+	h.writeVaultOperation(w, op, v)
 }
 
 // deleteVault handles DELETE .../backupVaults/{id}. force, allowMissing, etag
@@ -183,7 +183,59 @@ func (h *Handler) deleteVault(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	writeEmptyOperation(w, op)
+	h.writeEmptyOperation(w, op)
+}
+
+// serveOperation resolves a (done) long-running operation poll for a
+// standalone package server (no shared registry). The operation resource name
+// is the request path without the /v1/ version prefix. The replayed operation
+// carries the same `response` the mutating call returned: the target vault for
+// a create or update (its current state, while it still exists) and
+// google.protobuf.Empty otherwise, so a GAPIC Wait on a rebuilt operation
+// handle decodes it.
+func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	name := strings.TrimPrefix(r.URL.Path, "/v1/")
+
+	op, err := h.db.GetOperation(r.Context(), name)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if v := h.operationVault(r, op); v != nil {
+		h.writeVaultOperation(w, op, v)
+		return
+	}
+
+	h.writeEmptyOperation(w, op)
+}
+
+// operationVault returns the vault a create or update operation acted on, or
+// nil for a delete, an unknown operation, or a vault that no longer exists.
+func (h *Handler) operationVault(r *http.Request, op *bdrdriver.Operation) *bdrdriver.BackupVault {
+	if op.Type == "delete" || op.TargetName == "" {
+		return nil
+	}
+
+	// projects/{p}/locations/{l}/backupVaults/{id}
+	const targetParts, collIdx, idIdx = 6, 4, 5
+
+	parts := strings.Split(op.TargetName, "/")
+	if len(parts) != targetParts || parts[collIdx] != vaultsColl {
+		return nil
+	}
+
+	v, err := h.db.GetBackupVault(r.Context(), parts[1], parts[3], parts[idIdx])
+	if err != nil {
+		return nil
+	}
+
+	return v
 }
 
 // boolParam reads an optional boolean query parameter; a malformed value is a

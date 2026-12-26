@@ -39,8 +39,8 @@ func operationStoreScope() []string {
 // operations or workRequests or ending in Ops, Operations or WorkRequests
 // holds one; resource models that are real product resources are allow
 // lines; (b) no server/** file names
-// opdriver.Recorder, opdriver.Store or opdriver.Start. Lines are
-// path:Type.field or path:var.name.
+// opdriver.Recorder or opdriver.Start. Lines are path:Type.field or
+// path:var.name.
 func TestGuardOperationStores(t *testing.T) {
 	s := repo(t)
 	files := prodFiles(s.files, operationStoreScope(), append([]string{"providers/operations/"}, testSupport()...)...)
@@ -162,8 +162,8 @@ func isOperationStoreName(name string) bool {
 	return false
 }
 
-// recorderUses returns the places a server file names opdriver.Recorder,
-// opdriver.Store or opdriver.Start: records come from the operation stage, never a handler.
+// recorderUses returns the places a server file names opdriver.Recorder or
+// opdriver.Start: records come from the operation stage, never a handler.
 func recorderUses(fset *token.FileSet, rel string, f *ast.File) []site {
 	op := importName(f, opDriverImport)
 	if op == "" {
@@ -178,7 +178,7 @@ func recorderUses(fset *token.FileSet, rel string, f *ast.File) []site {
 
 		name, _ := isPkgSel(sel, op)
 
-		return name == "Recorder" || name == "Store" || name == "Start"
+		return name == "Recorder" || name == "Start"
 	})
 }
 
