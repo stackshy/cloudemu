@@ -10,7 +10,7 @@ import (
 type partitionQueryRequest struct {
 	StructuredQuery structuredQuery `json:"structuredQuery"`
 	PartitionCount  aggInt64        `json:"partitionCount"`
-	PageSize        int             `json:"pageSize"`
+	PageSize        int32           `json:"pageSize"`
 	PageToken       string          `json:"pageToken"`
 }
 
@@ -47,7 +47,7 @@ func (h *Handler) partitionQuery(w http.ResponseWriter, r *http.Request, base st
 
 	sort.Slice(items, func(i, j int) bool { return compareNames(itemName(items[i]), itemName(items[j])) < 0 })
 
-	page, perr := pagination.Paginate(splitPoints(items, p, int(req.PartitionCount)), req.PageToken, req.PageSize)
+	page, perr := pagination.Paginate(splitPoints(items, p, int(req.PartitionCount)), req.PageToken, int(req.PageSize))
 	if perr != nil {
 		invalidArgument("invalid pageToken").write(w)
 		return
@@ -74,7 +74,7 @@ func validatePartitionQuery(req *partitionQueryRequest) *apiError {
 		}
 	}
 
-	return nil
+	return validatePageSize(req.PageSize)
 }
 
 func hasUnpartitionableClause(q *structuredQuery) bool {

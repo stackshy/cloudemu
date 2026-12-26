@@ -172,6 +172,15 @@ func (v value) MarshalJSON() ([]byte, error) {
 	return json.Marshal(map[string]string{keyDoubleValue: name})
 }
 
+// validatePageSize checks the pageSize of a JSON request body.
+func validatePageSize(n int32) *apiError {
+	if n < 0 {
+		return invalidArgument(fmt.Sprintf("invalid pageSize %d: must not be negative", n))
+	}
+
+	return nil
+}
+
 // validateResourceID applies the document and collection id rules.
 func validateResourceID(id string) *apiError {
 	switch {

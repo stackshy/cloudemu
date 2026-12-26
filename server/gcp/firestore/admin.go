@@ -634,7 +634,7 @@ func writeAdminList(
 		return
 	}
 
-	size, err := adminPageSize(q.Get("pageSize"), len(items))
+	size, err := parsePageSize(q.Get("pageSize"), len(items))
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -668,11 +668,11 @@ func writeAdminList(
 	gcprest.WriteJSON(w, http.StatusOK, out)
 }
 
-// adminPageSize parses a pageSize parameter, an int32. Absent or zero means
-// all results.
-func adminPageSize(raw string, all int) (int, error) {
+// parsePageSize parses a pageSize query parameter, an int32. Absent or zero
+// means def.
+func parsePageSize(raw string, def int) (int, error) {
 	if raw == "" {
-		return all, nil
+		return def, nil
 	}
 
 	n, err := strconv.ParseInt(raw, 10, 32)
@@ -681,7 +681,7 @@ func adminPageSize(raw string, all int) (int, error) {
 	}
 
 	if n == 0 {
-		return all, nil
+		return def, nil
 	}
 
 	return int(n), nil

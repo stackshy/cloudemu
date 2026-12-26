@@ -1370,6 +1370,14 @@ func (h *Handler) getDocument(w http.ResponseWriter, r *http.Request, p firestor
 // truncating at the driver's default limit), the optional orderBy, and
 // mask.fieldPaths field projection.
 func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request, p firestorePath) {
+	q := r.URL.Query()
+
+	size, err := parsePageSize(q.Get("pageSize"), 0) // 0 is the paginator's default page
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	// Fetch the whole collection, then order + page in the handler so orderBy
 	// stays correct across page boundaries.
 	result, err := h.db.Scan(r.Context(), dbdriver.ScanInput{Table: p.tableKey(), Limit: allResults})
@@ -1385,12 +1393,10 @@ func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request, p firest
 		return
 	}
 
-	q := r.URL.Query()
-
 	items := result.Items
 	applyListOrderBy(items, q.Get("orderBy"))
 
-	page, perr := pagination.Paginate(items, q.Get("pageToken"), atoiOr(q.Get("pageSize"), 0))
+	page, perr := pagination.Paginate(items, q.Get("pageToken"), size)
 	if perr != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid pageToken")
 		return
@@ -1488,19 +1494,6 @@ func projectFieldPath(src, dst map[string]value, segs []string) {
 	}
 
 	projectFieldPath(sv.MapValue.Fields, node.MapValue.Fields, segs[1:])
-}
-
-// atoiOr parses s as an int, returning def when s is empty or invalid.
-func atoiOr(s string, def int) int {
-	if s == "" {
-		return def
-	}
-
-	if n, err := strconv.Atoi(s); err == nil {
-		return n
-	}
-
-	return def
 }
 
 func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p firestorePath) {

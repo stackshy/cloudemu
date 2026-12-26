@@ -187,7 +187,7 @@ func newTransactionID() string {
 
 // listCollectionIDsRequest mirrors the paging fields of ListCollectionIdsRequest.
 type listCollectionIDsRequest struct {
-	PageSize  int    `json:"pageSize"`
+	PageSize  int32  `json:"pageSize"`
 	PageToken string `json:"pageToken"`
 }
 
@@ -213,6 +213,11 @@ func (h *Handler) listCollectionIDs(w http.ResponseWriter, r *http.Request, base
 		return
 	}
 
+	if aerr := validatePageSize(req.PageSize); aerr != nil {
+		aerr.write(w)
+		return
+	}
+
 	parent, perr := parseFirestorePath(base)
 	if perr != nil {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", perr.Error())
@@ -228,7 +233,7 @@ func (h *Handler) listCollectionIDs(w http.ResponseWriter, r *http.Request, base
 	ids := immediateCollectionIDs(names, parent.namespacePrefix(), parent.parentPath())
 	sort.Strings(ids)
 
-	page, pgerr := pagination.Paginate(ids, req.PageToken, req.PageSize)
+	page, pgerr := pagination.Paginate(ids, req.PageToken, int(req.PageSize))
 	if pgerr != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid pageToken")
 		return
