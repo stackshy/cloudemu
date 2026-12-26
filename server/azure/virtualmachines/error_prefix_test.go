@@ -20,9 +20,9 @@ import (
 func TestCreateVMMissingNICMessageHasNoInternalPrefix(t *testing.T) {
 	opts := config.NewOptions(config.WithRegion("eastus"))
 	compute := azurecompute.New(opts)
-	net := azurevnet.New(opts)
+	compute.SetNetworkInterfaces(azurevnet.New(opts))
 
-	h := virtualmachines.New(compute, net)
+	h := virtualmachines.New(compute, true)
 
 	ts := httptest.NewServer(h)
 	defer ts.Close()

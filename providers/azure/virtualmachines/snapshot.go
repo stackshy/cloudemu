@@ -18,7 +18,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // an exported form (the stored instanceData has an unexported engineBacked
 // flag); the driver-typed stores round-trip through the generic memstore
 // helper. The state machine is rebuilt from each restored instance's stored
-// state. The nicAttacher hook is a live cross-service wiring, not state, and is
+// state. The nics and keyVault hooks are live cross-service wiring, not state, and are
 // re-attached by the provider factory rather than serialized.
 type vmSnapshot struct {
 	Instances    map[string]*instanceSnapshot `json:"instances,omitempty"`

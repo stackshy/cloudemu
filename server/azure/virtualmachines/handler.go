@@ -30,8 +30,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // providerName is the ARM provider this handler serves.
@@ -66,24 +64,16 @@ const (
 // Handler serves ARM JSON requests for Microsoft.Compute/virtualMachines.
 type Handler struct {
 	compute computedriver.Compute
-	// net is the networking driver used to validate that a VM's networkProfile
-	// references an existing NIC. It is optional: a nil net (or one that does
-	// not implement AzureNetworkInterfaces) skips the existence check.
-	net netdriver.Networking
-	// keyVault validates a disk encryption set's key vault and key. It is
-	// optional: nil skips the check.
-	keyVault secretsdriver.Secrets
+	// networkServed is false in a server without the network service. Its
+	// clients cannot create a network interface, so a VM's networkProfile is
+	// echoed but not passed on.
+	networkServed bool
 }
 
-// SetKeyVault wires the Key Vault driver a disk encryption set's activeKey is
-// validated against. Without it the key reference is stored unchecked.
-func (h *Handler) SetKeyVault(kv secretsdriver.Secrets) { h.keyVault = kv }
-
-// New returns a virtualMachines handler backed by c. net is the networking
-// driver used to validate networkProfile NIC references; pass nil to disable
-// the check (e.g. when no networking driver is wired).
-func New(c computedriver.Compute, net netdriver.Networking) *Handler {
-	return &Handler{compute: c, net: net}
+// New returns a virtualMachines handler backed by c. networkServed tells whether
+// the same server serves the network interfaces a VM references.
+func New(c computedriver.Compute, networkServed bool) *Handler {
+	return &Handler{compute: c, networkServed: networkServed}
 }
 
 // Matches reports whether the handler serves r.

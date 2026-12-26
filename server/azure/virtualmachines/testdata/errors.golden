@@ -778,6 +778,17 @@ Content-Type: application/json
   }
 }
 
+## writeVMPutErr NetworkInterfaceNotFound
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NetworkInterfaceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
 [pairs]
 ## azurearm.WriteChildNotImplemented
 status: 501

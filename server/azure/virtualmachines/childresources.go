@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -34,6 +35,11 @@ func putStatus(created bool) int {
 func writePutErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) {
 		azurearm.WriteParentNotFound(w, err)
+		return
+	}
+
+	if cerrors.ReasonOf(err) == computedriver.AzureCodeNetworkInterfaceNotFound {
+		azurearm.WriteError(w, http.StatusBadRequest, computedriver.AzureCodeNetworkInterfaceNotFound, cerrors.Message(err))
 		return
 	}
 
@@ -82,8 +88,8 @@ func childID(subscription, resourceGroup, parentType, parentName string, segs ..
 }
 
 // writeVMPutErr answers a failed VM create or update. A network interface
-// already attached to another VM is ARM's 400 NicInUse; anything else maps by
-// its canonical code.
+// already attached to another VM is ARM's 400 NicInUse and a missing one 400
+// NetworkInterfaceNotFound; anything else maps by its canonical code.
 func writeVMPutErr(w http.ResponseWriter, subscription string, err error) {
 	var inUse *netdriver.AzureNICInUseError
 	if errors.As(err, &inUse) {
@@ -92,6 +98,11 @@ func writeVMPutErr(w http.ResponseWriter, subscription string, err error) {
 			" is used by existing resource "+inUse.VMID+". In order to delete the network interface, it must be"+
 			" dissociated from the resource. To learn more, see aka.ms/deletenic.")
 
+		return
+	}
+
+	if cerrors.ReasonOf(err) == computedriver.AzureCodeNetworkInterfaceNotFound {
+		azurearm.WriteError(w, http.StatusBadRequest, computedriver.AzureCodeNetworkInterfaceNotFound, cerrors.Message(err))
 		return
 	}
 

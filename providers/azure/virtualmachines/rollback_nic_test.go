@@ -18,7 +18,7 @@ import (
 const rollbackNICRG = "rg-1"
 
 // newVMMockWithVNet builds a VM mock wired to a real vnet mock as its
-// NICAttacher (mirroring the provider factory's SetNICAttacher), optionally
+// network interfaces (mirroring the provider factory), optionally
 // backed by a compute engine, so a failed RunInstances exercises the real
 // attach/detach cross-reference path end to end.
 func newVMMockWithVNet(engine config.ComputeEngine) (*Mock, *vnet.Mock) {
@@ -31,7 +31,7 @@ func newVMMockWithVNet(engine config.ComputeEngine) (*Mock, *vnet.Mock) {
 
 	net := vnet.New(config.NewOptions(config.WithClock(clk), config.WithAccountID("test-sub")))
 	m := New(config.NewOptions(vmOpts...))
-	m.SetNICAttacher(net)
+	m.SetNetworkInterfaces(net)
 
 	return m, net
 }

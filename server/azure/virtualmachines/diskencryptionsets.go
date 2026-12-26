@@ -1,25 +1,17 @@
 package virtualmachines
 
 import (
-	"context"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
-	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 const (
 	resourceTypeDiskEncryptionSets = "diskEncryptionSets"
 	subResourceAssociated          = "associatedResources"
 	provisioningSucceededDES       = "Succeeded"
-	managedHSMHostSuffix           = ".managedhsm."
-	keysPathSegment                = "keys"
-	ktyRSAPrefix                   = "RSA"
-	minKeySegments                 = 2 // keys/{name}
-	maxKeySegments                 = 3 // keys/{name}/{version}
 )
 
 type desKeyWire struct {
@@ -101,7 +93,7 @@ func (h *Handler) serveDiskEncryptionSetItem(
 			return
 		}
 
-		azurearm.WriteJSON(w, http.StatusOK, h.toDESResponse(r.Context(), des))
+		azurearm.WriteJSON(w, http.StatusOK, toDESResponse(des))
 	case http.MethodDelete:
 		// Deleting an absent set is idempotent in ARM: 204.
 		status := http.StatusOK
@@ -130,9 +122,7 @@ func (h *Handler) listDiskEncryptionSets(
 		return
 	}
 
-	writeValueList(w, sets, func(d *computedriver.AzureDiskEncryptionSet) desResponse {
-		return h.toDESResponse(r.Context(), d)
-	})
+	writeValueList(w, sets, toDESResponse)
 }
 
 // listDESAssociatedResources answers ListAssociatedResources. Disks, snapshots
@@ -177,18 +167,13 @@ func (h *Handler) putDiskEncryptionSet(
 
 	req.applyTo(&des, r.Method == http.MethodPut)
 
-	if ae := h.checkDESKey(r.Context(), &des); ae != nil {
-		azurearm.WriteError(w, ae.status, ae.code, ae.message)
-		return
-	}
-
 	stored, err := store.PutDiskEncryptionSet(r.Context(), des)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, h.toDESResponse(r.Context(), stored))
+	azurearm.WriteJSON(w, http.StatusOK, toDESResponse(stored))
 }
 
 // baseDiskEncryptionSet is the set a request applies to: the stored one for a
@@ -268,18 +253,10 @@ func (req *desRequest) applyTo(des *computedriver.AzureDiskEncryptionSet, replac
 	}
 }
 
-// toDESResponse renders a set. When the set follows the latest key version the
-// reported activeKey is the key's current version.
-func (h *Handler) toDESResponse(ctx context.Context, des *computedriver.AzureDiskEncryptionSet) desResponse {
+// toDESResponse renders a set.
+func toDESResponse(des *computedriver.AzureDiskEncryptionSet) desResponse {
 	id := azurearm.BuildResourceID(des.Subscription, des.ResourceGroup, providerName,
 		resourceTypeDiskEncryptionSets, des.Name)
-
-	keyURL := des.ActiveKey.KeyURL
-	if des.RotationToLatestKeyVersionEnabled {
-		if latest := h.latestKeyURL(ctx, keyURL); latest != "" {
-			keyURL = latest
-		}
-	}
 
 	props := desRespProps{
 		ProvisioningState:                 provisioningSucceededDES,
@@ -288,7 +265,7 @@ func (h *Handler) toDESResponse(ctx context.Context, des *computedriver.AzureDis
 		FederatedClientID:                 des.FederatedClientID,
 	}
 
-	if keyURL != "" {
+	if keyURL := des.ActiveKey.KeyURL; keyURL != "" {
 		props.ActiveKey = &desKeyWire{KeyURL: keyURL}
 		if des.ActiveKey.SourceVaultID != "" {
 			props.ActiveKey.SourceVault = &subResource{ID: des.ActiveKey.SourceVaultID}
@@ -299,150 +276,4 @@ func (h *Handler) toDESResponse(ctx context.Context, des *computedriver.AzureDis
 		ID: id, Name: des.Name, Type: providerName + "/" + resourceTypeDiskEncryptionSets,
 		Location: des.Location, Tags: des.Tags, Identity: fromDriverIdentity(des.Identity), Properties: props,
 	}
-}
-
-// keyRef is a Key Vault key URL split into vault, key name and version.
-type keyRef struct {
-	vault   string
-	name    string
-	version string
-}
-
-// parseKeyURL splits a Key Vault key URL into vault, key name and version. Two
-// forms are accepted, matching how the Key Vault data plane is addressed: the
-// vault host https://{vault}.vault.azure.net/keys/{name}[/{version}], and the
-// bare host of a local server, https://host:port/{vault}/keys/{name}[/{version}].
-// A bare-host URL without a vault segment (the id a local server reports for a
-// key) parses with an empty vault. ok is false for a URL that is none of these.
-func parseKeyURL(raw string) (keyRef, bool) {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return keyRef{}, false
-	}
-
-	segs := strings.Split(strings.Trim(u.Path, "/"), "/")
-	vault := ""
-
-	if i := strings.Index(strings.ToLower(u.Hostname()), ".vault."); i > 0 {
-		vault = u.Hostname()[:i]
-	} else if !strings.EqualFold(segs[0], keysPathSegment) {
-		vault, segs = segs[0], segs[1:]
-	}
-
-	if len(segs) < minKeySegments || len(segs) > maxKeySegments || !strings.EqualFold(segs[0], keysPathSegment) || segs[1] == "" {
-		return keyRef{}, false
-	}
-
-	ref := keyRef{vault: strings.ToLower(vault), name: segs[1]}
-	if len(segs) == maxKeySegments {
-		ref.version = segs[2]
-	}
-
-	return ref, true
-}
-
-// latestKeyURL returns rawURL pointing at the key's current version, or "" when
-// it cannot be resolved.
-func (h *Handler) latestKeyURL(ctx context.Context, rawURL string) string {
-	keys, ok := h.keyVault.(secretsdriver.KeyVaultKeys)
-	ref, parsed := parseKeyURL(rawURL)
-
-	if !ok || !parsed || ref.vault == "" {
-		return ""
-	}
-
-	key, err := keys.GetKey(ctx, ref.vault, ref.name, "")
-	if err != nil {
-		return ""
-	}
-
-	if ref.version != "" {
-		return strings.TrimSuffix(rawURL, ref.version) + key.Version
-	}
-
-	return strings.TrimSuffix(rawURL, "/") + "/" + key.Version
-}
-
-// checkDESKey validates a set's activeKey against Key Vault: the URL must be a
-// key URL, the key must exist and be an RSA key, sourceVault must be the vault
-// the URL names, and the URL must carry a version unless the set follows the
-// latest key version. A set without a wired Key Vault, or a managed HSM key, is
-// not checked.
-func (h *Handler) checkDESKey(ctx context.Context, des *computedriver.AzureDiskEncryptionSet) *armError {
-	keyURL := des.ActiveKey.KeyURL
-	if keyURL == "" {
-		return nil
-	}
-
-	ref, ok := parseKeyURL(keyURL)
-	if !ok {
-		return &armError{http.StatusBadRequest, codeInvalidParameter,
-			"The key URL '" + keyURL + "' is not a valid Key Vault key URL."}
-	}
-
-	if ref.version == "" && !des.RotationToLatestKeyVersionEnabled {
-		return &armError{http.StatusBadRequest, codeInvalidParameter,
-			"The key URL '" + keyURL + "' must include the key version unless rotationToLatestKeyVersionEnabled is true."}
-	}
-
-	if ae := vaultMismatch(des.ActiveKey.SourceVaultID, &ref); ae != nil {
-		return ae
-	}
-
-	if ref.vault == "" || strings.Contains(strings.ToLower(keyURL), managedHSMHostSuffix) {
-		return nil
-	}
-
-	return h.checkKeyExists(ctx, &ref, keyURL)
-}
-
-// checkKeyExists looks the key up in Key Vault: its vault must be live, the key
-// (at its version) must exist, and it must be an RSA key.
-func (h *Handler) checkKeyExists(ctx context.Context, ref *keyRef, keyURL string) *armError {
-	keys, ok := h.keyVault.(secretsdriver.KeyVaultKeys)
-	if !ok {
-		return nil
-	}
-
-	if vaults, isVaults := h.keyVault.(secretsdriver.KeyVaultVaults); isVaults && vaults.IsVaultSoftDeleted(ref.vault) {
-		return &armError{http.StatusBadRequest, codeInvalidParameter, "The Key Vault '" + ref.vault + "' was not found."}
-	}
-
-	key, err := keys.GetKey(ctx, ref.vault, ref.name, ref.version)
-	if err != nil {
-		return &armError{http.StatusBadRequest, codeInvalidParameter,
-			"The Key Vault key '" + keyURL + "' was not found."}
-	}
-
-	if !strings.HasPrefix(strings.ToUpper(key.Kty), ktyRSAPrefix) {
-		return &armError{http.StatusBadRequest, codeInvalidParameter,
-			"The Key Vault key '" + ref.name + "' is a " + key.Kty + " key; a disk encryption set needs an RSA key."}
-	}
-
-	return nil
-}
-
-// vaultMismatch rejects a sourceVault that is not the vault the key URL names.
-// A key URL that names no vault takes the sourceVault's name.
-func vaultMismatch(sourceVaultID string, ref *keyRef) *armError {
-	if sourceVaultID == "" {
-		return nil
-	}
-
-	vp, ok := azurearm.ParsePath(sourceVaultID)
-	if !ok || vp.ResourceName == "" {
-		return &armError{http.StatusBadRequest, codeInvalidParameter,
-			"The source vault id '" + sourceVaultID + "' is malformed."}
-	}
-
-	if ref.vault == "" {
-		ref.vault = vp.ResourceName
-	}
-
-	if !strings.EqualFold(vp.ResourceName, ref.vault) {
-		return &armError{http.StatusBadRequest, codeInvalidParameter,
-			"The key URL names vault '" + ref.vault + "' but sourceVault is '" + vp.ResourceName + "'."}
-	}
-
-	return nil
 }
