@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/config"
 )
 
 // TestGetProject: projects.get reports the project ACTIVE with a number, which
@@ -12,7 +14,7 @@ import (
 // the network name.
 func TestGetProject(t *testing.T) {
 	rec := httptest.NewRecorder()
-	New().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/projects/demo", nil))
+	New(config.RealClock{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/projects/demo", nil))
 
 	body := rec.Body.String()
 	for _, want := range []string{`"projectId":"demo"`, `"projectNumber":"123456789012"`, `"lifecycleState":"ACTIVE"`} {
@@ -23,7 +25,7 @@ func TestGetProject(t *testing.T) {
 }
 
 func TestMatches(t *testing.T) {
-	h := New()
+	h := New(config.RealClock{})
 
 	cases := []struct {
 		name   string

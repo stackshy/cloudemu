@@ -18125,6 +18125,15 @@
         ]
       },
       {
+        "name": "InstanceBackups",
+        "doc": "InstanceBackups deletes a backup run through the instance it belongs to. A",
+        "operations": [
+          {
+            "name": "DeleteBackupRun"
+          }
+        ]
+      },
+      {
         "name": "ManagedInstances",
         "doc": "ManagedInstances is an OPTIONAL Azure SQL capability covering SQL Managed",
         "operations": [
@@ -18280,6 +18289,18 @@
         "operations": [
           {
             "name": "PromoteReplica"
+          }
+        ]
+      },
+      {
+        "name": "ReplicaReplication",
+        "doc": "ReplicaReplication starts and stops replication on a read replica. The",
+        "operations": [
+          {
+            "name": "StartReplica"
+          },
+          {
+            "name": "StopReplica"
           }
         ]
       },
