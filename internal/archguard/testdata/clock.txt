@@ -33,8 +33,6 @@ providers/kubernetes/apiserver.go:NewAPIServer	debt	G2	WS3-16
 providers/kubernetes/state.go:newClusterState	debt	G2	WS3-16
 providers/openshift/ocm/ocm.go:Mock.now	debt	G2	WS3-16
 server/aws/costexplorer/savingsplans.go:Handler.now	debt	G1	WS2-20
-server/aws/sts/operations.go:Handler.synthCredentials	debt	G1	WS2-39
-server/aws/sts/sessions.go:NewSessionStore	debt	G1	WS2-39
 server/azure/acr/auth.go:mintFakeRefreshToken	debt	G1	WS3-33
 server/azure/blobstorage/sas.go:enforceSAS	debt	G1	WS3-33
 server/azure/cosmosdb/handler.go:New	debt	G1	WS2-37

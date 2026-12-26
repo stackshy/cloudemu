@@ -21,6 +21,7 @@ import (
 	smithy "github.com/aws/smithy-go"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -43,9 +44,9 @@ type enforcedSTS struct {
 func newEnforcedSTS(t *testing.T) *enforcedSTS {
 	t.Helper()
 
-	cloud := cloudemu.NewAWS()
+	cloud := cloudemu.NewAWS(config.WithEnforceAuth())
 	ts := newServer(t, awsserver.Drivers{
-		IAM: cloud.IAM, STS: true, AccountID: testAccountID, Region: testRegion, EnforceAuth: true,
+		IAM: cloud.IAM, STS: cloud.STS, AccountID: testAccountID, Region: testRegion, EnforceAuth: true,
 	})
 
 	return &enforcedSTS{t: t, url: ts.URL, cloud: cloud}
