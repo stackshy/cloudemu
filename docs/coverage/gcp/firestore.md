@@ -32,6 +32,30 @@ GCP's `database` service · portable interface `driver.Database` · [GCP index](
 | `UpdateStreamConfig` | Streams / Change Feed |
 | `UpdateTTL` | TTL |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### FirestoreAdmin
+
+FirestoreAdmin is the Firestore Admin API: databases, composite indexes and
+
+| Operation | Description |
+| --- | --- |
+| `CreateFirestoreDatabase` | CreateFirestoreDatabase stores db with its UID, etag and times, and |
+| `CreateFirestoreIndex` | CreateFirestoreIndex stores index under a new IndexID and returns it. |
+| `DeleteFirestoreDatabase` | DeleteFirestoreDatabase removes the database with its documents, indexes |
+| `DeleteFirestoreIndex` |  |
+| `FinishFirestoreTransfer` | FinishFirestoreTransfer is the last step of an export or import, after the |
+| `GetFirestoreDatabase` |  |
+| `GetFirestoreField` | GetFirestoreField returns the configuration of a field, the inherited one |
+| `GetFirestoreIndex` |  |
+| `ListFirestoreDatabases` |  |
+| `ListFirestoreFields` | ListFirestoreFields lists the configured fields of a collection group. |
+| `ListFirestoreIndexes` | ListFirestoreIndexes lists the indexes of a collection group, or of every |
+| `UpdateFirestoreDatabase` |  |
+| `UpdateFirestoreField` |  |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._
