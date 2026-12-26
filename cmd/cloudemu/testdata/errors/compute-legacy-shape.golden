@@ -1,0 +1,17 @@
+# https://cloud.google.com/compute/docs/troubleshooting/troubleshooting-api-errors
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "MSG",
+        "reason": "notFound"
+      }
+    ],
+    "message": "MSG"
+  }
+}
