@@ -30,12 +30,11 @@ import (
 // k8sRows are the Kubernetes and OpenShift state round-trip rows (plan 6.1).
 // They trust the chain the Kubernetes listener presents, fetched again on
 // every call, because the serving CA changes on each start until WS1-P15a.
-// For the same reason no row compares the advertised cluster CA: that is
-// S96a-d.
+// Only the cluster-ca rows (S96a-d) compare the advertised cluster CA.
 func k8sRows() []servetest.Case {
 	awsK8s := []servetest.Cloud{servetest.AWS, servetest.K8s}
 
-	return []servetest.Case{
+	return append(clusterCARows(), []servetest.Case{
 		{Name: "aws/eks/cluster+configmap", Clouds: awsK8s, Create: eksConfigMapCreate, Read: eksConfigMapRead, Want: eksConfigMapWant()},
 		{Name: "k8s/deployment", Clouds: awsK8s, Create: deploymentCreate, Read: deploymentRead, Want: deploymentWant()},
 		{Name: "openshift/rosa-dataplane", Clouds: awsK8s, Create: rosaCreate, Read: openshiftRead, Want: openshiftWant()},
@@ -43,7 +42,7 @@ func k8sRows() []servetest.Case {
 			Name: "openshift/aro-dataplane", Clouds: []servetest.Cloud{servetest.Azure, servetest.K8s}, Create: aroCreate, Read: openshiftRead,
 			Want: openshiftWant(),
 		},
-	}
+	}...)
 }
 
 // k8sConfig is a client-go config for a cluster endpoint on the Kubernetes
