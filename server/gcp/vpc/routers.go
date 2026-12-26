@@ -3,6 +3,7 @@ package vpc
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
@@ -64,11 +65,68 @@ func (h *Handler) routeRouters(w http.ResponseWriter, r *http.Request, rp gcpres
 	}
 }
 
+// ASNs a Cloud Router can use: the RFC 6996 private ranges, and the one public
+// ASN Google reserves for Partner Interconnect.
+const (
+	minPrivateASN16        = 64512
+	maxPrivateASN16        = 65534
+	minPrivateASN32        = 4200000000
+	maxPrivateASN32        = 4294967294
+	partnerInterconnectASN = 16550
+)
+
+const (
+	natIPAllocateAuto   = "AUTO_ONLY"
+	natIPAllocateManual = "MANUAL_ONLY"
+)
+
 // routerBody is the slice of a router this handler needs to read. Everything
-// else the caller sends (NAT blocks, BGP settings) is stored verbatim and
-// echoed back, so a caller that patches an unmodelled field still reads it.
+// the caller sends is stored verbatim and echoed back, so a caller that patches
+// an unmodelled field still reads it.
 type routerBody struct {
 	Name string `json:"name"`
+	Bgp  struct {
+		Asn json.Number `json:"asn"`
+	} `json:"bgp"`
+	Nats []struct {
+		NatIPAllocateOption string `json:"natIpAllocateOption"`
+	} `json:"nats"`
+}
+
+// checkRouterFields validates the router fields that need no lookup: the BGP
+// ASN and the NAT IP allocation option of each NAT gateway.
+func checkRouterFields(w http.ResponseWriter, req *routerBody) bool {
+	if asn := req.Bgp.Asn.String(); asn != "" && !validRouterASN(asn) {
+		writeInvalidField(w, "resource.bgp.asn", asn,
+			"Must be a private ASN (64512-65534 or 4200000000-4294967294) or 16550.")
+
+		return false
+	}
+
+	for i := range req.Nats {
+		switch opt := req.Nats[i].NatIPAllocateOption; opt {
+		case "", natIPAllocateAuto, natIPAllocateManual:
+		default:
+			writeInvalidField(w, "resource.nats["+strconv.Itoa(i)+"].natIpAllocateOption", opt,
+				"Must be AUTO_ONLY or MANUAL_ONLY.")
+
+			return false
+		}
+	}
+
+	return true
+}
+
+// validRouterASN reports whether s is an ASN a Cloud Router can use.
+func validRouterASN(s string) bool {
+	asn, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return false
+	}
+
+	return asn == partnerInterconnectASN ||
+		(asn >= minPrivateASN16 && asn <= maxPrivateASN16) ||
+		(asn >= minPrivateASN32 && asn <= maxPrivateASN32)
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -78,7 +136,7 @@ func (h *Handler) insertRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	if !checkResourceName(w, req.Name) || !h.checkRouterNetwork(w, r, body) {
+	if !checkResourceName(w, req.Name) || !checkRouterFields(w, &req) || !h.checkRouterNetwork(w, r, body) {
 		return
 	}
 
@@ -149,8 +207,8 @@ func (h *Handler) patchRouter(w http.ResponseWriter, r *http.Request, rp gcprest
 		return
 	}
 
-	body, _, ok := decodeRouter(w, r)
-	if !ok {
+	body, req, ok := decodeRouter(w, r)
+	if !ok || !checkRouterFields(w, &req) {
 		return
 	}
 
@@ -182,8 +240,8 @@ func (h *Handler) updateRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	body, _, ok := decodeRouter(w, r)
-	if !ok || !checkRouterNetworkUnchanged(w, rp.Project, prior, body) {
+	body, req, ok := decodeRouter(w, r)
+	if !ok || !checkRouterFields(w, &req) || !checkRouterNetworkUnchanged(w, rp.Project, prior, body) {
 		return
 	}
 

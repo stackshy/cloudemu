@@ -2,6 +2,7 @@ package vpc_test
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -150,5 +151,62 @@ func TestRouterNetworkImmutable(t *testing.T) {
 
 	if _, got = rawCall(t, ts, "GET", router, ""); got["network"] != link || got["description"] != "only" {
 		t.Errorf("network = %v, description = %v, want %s and only", got["network"], got["description"], link)
+	}
+}
+
+// TestRouterFieldValidation (GCP-116): insert, patch and update accept only an
+// ASN Cloud Router can use and a documented natIpAllocateOption.
+func TestRouterFieldValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"rv-n","autoCreateSubnetworks":false}`)
+	wantCode(t, "seed network", st, 200, b)
+
+	st, b = rawCall(t, ts, "POST", "regions/us-central1/routers", `{"name":"rt","network":"global/networks/rv-n"}`)
+	wantCode(t, "seed router", st, 200, b)
+
+	calls := []struct{ method, path, name string }{
+		{"POST", "regions/us-central1/routers", "new"},
+		{"PATCH", "regions/us-central1/routers/rt", "rt"},
+		{"PUT", "regions/us-central1/routers/rt", "rt"},
+	}
+
+	send := func(method, path, name, fields string) (int, map[string]any) {
+		return rawCall(t, ts, method, path, `{"name":"`+name+`","network":"global/networks/rv-n",`+fields+`}`)
+	}
+
+	for _, c := range calls {
+		for _, asn := range []string{"0", "1", "16549", "64511", "65535", "4199999999", "4294967295"} {
+			st, b := send(c.method, c.path, c.name, `"bgp":{"asn":`+asn+`}`)
+			wantCode(t, c.method+" asn "+asn, st, 400, b)
+
+			if want := "'resource.bgp.asn': '" + asn + "'"; !strings.Contains(errMessage(b), want) {
+				t.Errorf("%s asn %s: message %q, want it to contain %q", c.method, asn, errMessage(b), want)
+			}
+		}
+
+		st, b := send(c.method, c.path, c.name,
+			`"nats":[{"name":"n1","natIpAllocateOption":"AUTO_ONLY"},{"name":"n2","natIpAllocateOption":"BOGUS"}]`)
+		wantCode(t, c.method+" natIpAllocateOption", st, 400, b)
+
+		if want := "'resource.nats[1].natIpAllocateOption': 'BOGUS'"; !strings.Contains(errMessage(b), want) {
+			t.Errorf("%s: message %q, want it to contain %q", c.method, errMessage(b), want)
+		}
+	}
+
+	st, _ = rawCall(t, ts, "GET", "regions/us-central1/routers/new", "")
+	if st != 404 {
+		t.Errorf("GET rejected router status = %d, want 404", st)
+	}
+
+	for i, fields := range []string{
+		`"bgp":{"asn":16550}`, `"bgp":{"asn":64512}`, `"bgp":{"asn":65534}`,
+		`"bgp":{"asn":4200000000}`, `"bgp":{"asn":4294967294}`, `"bgp":{"advertiseMode":"DEFAULT"}`,
+		`"nats":[{"name":"n1","natIpAllocateOption":"AUTO_ONLY"}]`,
+		`"nats":[{"name":"n1","natIpAllocateOption":"MANUAL_ONLY"}]`,
+		`"nats":[{"name":"n1","type":"PRIVATE"}]`,
+	} {
+		st, b := send("POST", "regions/us-central1/routers", "ok"+strconv.Itoa(i), fields)
+		wantCode(t, "insert "+fields, st, 200, b)
 	}
 }
