@@ -108,6 +108,8 @@ func (req *clusterRequest) input() driver.ClusterInput {
 		Settings: driver.ClusterSettings{
 			EngineType:             req.Properties.EngineType,
 			PublicNetworkAccess:    req.Properties.PublicNetworkAccess,
+			PublicIPType:           req.Properties.PublicIPType,
+			RestrictOutbound:       req.Properties.RestrictOutbound,
 			EnableStreamingIngest:  req.Properties.EnableStreamingIngest,
 			EnableDiskEncryption:   req.Properties.EnableDiskEncryption,
 			EnableDoubleEncryption: req.Properties.EnableDoubleEncryption,
@@ -144,6 +146,8 @@ func toClusterResource(c *driver.Cluster) clusterResource {
 			DataIngestionURI:       c.DataIngestionURI,
 			EngineType:             c.Settings.EngineType,
 			PublicNetworkAccess:    c.Settings.PublicNetworkAccess,
+			PublicIPType:           c.Settings.PublicIPType,
+			RestrictOutbound:       c.Settings.RestrictOutbound,
 			EnableStreamingIngest:  c.Settings.EnableStreamingIngest,
 			EnableDiskEncryption:   c.Settings.EnableDiskEncryption,
 			EnableDoubleEncryption: c.Settings.EnableDoubleEncryption,
