@@ -22,16 +22,19 @@ import (
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 )
 
-// callLog keeps the operation of every driver call it sees.
+// callLog keeps the operation of every vault call it sees; a create also looks
+// its compartment up on the identity service.
 type callLog struct {
 	mu  sync.Mutex
 	ops []string
 }
 
 func (l *callLog) Intercept(ctx context.Context, c *config.Call, next func(context.Context) error) error {
-	l.mu.Lock()
-	l.ops = append(l.ops, c.Operation)
-	l.mu.Unlock()
+	if c.Native == "vault" {
+		l.mu.Lock()
+		l.ops = append(l.ops, c.Operation)
+		l.mu.Unlock()
+	}
 
 	return next(ctx)
 }

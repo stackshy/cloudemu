@@ -262,7 +262,10 @@ func TestChangeSecretCompartment(t *testing.T) {
 
 	_, err := m.ChangeSecretCompartment(ctx, s.ID, otherCompart, "")
 	require.NoError(t, err)
-	assert.Equal(t, otherCompart, m.SecretCompartment(s.ID))
+
+	moved, err := m.GetOCISecret(ctx, s.ID)
+	require.NoError(t, err)
+	assert.Equal(t, otherCompart, moved.CompartmentID)
 
 	left, err := m.ListOCISecrets(ctx, testCompartment, "", "")
 	require.NoError(t, err)
@@ -271,7 +274,6 @@ func TestChangeSecretCompartment(t *testing.T) {
 	assert.Equal(t, cerrors.InvalidArgument, errCode(m.ChangeSecretCompartment(ctx, s.ID, "", "")))
 	assert.Equal(t, cerrors.NotFound,
 		errCode(m.ChangeSecretCompartment(ctx, "ocid1.vaultsecret.oc1.iad.x", otherCompart, "")))
-	assert.Empty(t, m.SecretCompartment("ocid1.vaultsecret.oc1.iad.x"))
 }
 
 // OCI scopes secret names to the vault, so the same name in two vaults is two
