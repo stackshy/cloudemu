@@ -682,7 +682,7 @@ func TestListObjectsDefaultPageSizeIsOCIs1000(t *testing.T) {
 
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
 	assert.Len(t, list.Objects, 100)
-	assert.NotEmpty(t, list.NextStartWith)
+	assert.Equal(t, "k-100", list.NextStartWith, "the name of the next object")
 
 	rec = f.do(t, http.MethodGet, f.bucketPath("photos")+"/o?start="+list.NextStartWith, nil)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -692,8 +692,14 @@ func TestListObjectsDefaultPageSizeIsOCIs1000(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
 	assert.Len(t, list.Objects, 50)
 
-	rec = f.do(t, http.MethodGet, f.bucketPath("photos")+"/o?start=%7Bbroken", nil)
-	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	// start is any object name: one past the last object lists nothing.
+	rec = f.do(t, http.MethodGet, f.bucketPath("photos")+"/o?start=%7Bpast", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	list.Objects = nil
+
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	assert.Empty(t, list.Objects)
 
 	rec = f.do(t, http.MethodGet, f.bucketPath("missing")+"/o", nil)
 	assert.Equal(t, http.StatusNotFound, rec.Code)
