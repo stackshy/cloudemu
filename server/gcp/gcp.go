@@ -1139,7 +1139,9 @@ func New(d Drivers) *server.Server {
 	// family, /compute/v1/, and /dns/v1/, so registration order relative to them
 	// is unconstrained. Registered before the GCS fallback for consistency.
 	if d.CloudLogging != nil {
-		srv.Register(cloudloggingsrv.New(d.CloudLogging))
+		logH := cloudloggingsrv.New(d.CloudLogging)
+		logH.SetOperationRegistry(opsReg)
+		srv.Register(logH)
 	}
 
 	// Filestore (file.googleapis.com) shares the exact same path grammar as

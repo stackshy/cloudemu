@@ -19,10 +19,13 @@ const testProject = "demo"
 func newLoggingService(t *testing.T) *logging.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{CloudLogging: cloud.CloudLogging})
+	return newLoggingServiceFor(t, gcpserver.Drivers{CloudLogging: cloudemu.NewGCP().CloudLogging})
+}
 
-	ts := httptest.NewServer(srv)
+func newLoggingServiceFor(t *testing.T, drivers gcpserver.Drivers) *logging.Service {
+	t.Helper()
+
+	ts := httptest.NewServer(gcpserver.New(drivers))
 	t.Cleanup(ts.Close)
 
 	svc, err := logging.NewService(context.Background(),

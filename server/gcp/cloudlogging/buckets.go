@@ -3,7 +3,9 @@ package cloudlogging
 import (
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -89,7 +91,7 @@ func bucketConverter(parent string) func(*logdriver.LogBucket) logBucketJSON {
 }
 
 // serveBuckets serves a location's buckets and their views.
-func serveBuckets(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
+func (h *Handler) serveBuckets(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
 	if bucket, rest, nested := strings.Cut(rt.id, "/"); nested {
 		collection, view, _ := strings.Cut(rest, "/")
 		if collection != viewsCollection {
@@ -103,7 +105,7 @@ func serveBuckets(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLoggi
 	}
 
 	if rt.verb != "" {
-		serveAsyncBucket(w, r, gcp, rt)
+		h.serveAsyncBucket(w, r, gcp, rt)
 		return
 	}
 
@@ -196,8 +198,9 @@ func updateFromBody(
 }
 
 // serveAsyncBucket serves createAsync and updateAsync, which finish at once
-// and return a done operation holding the bucket.
-func serveAsyncBucket(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
+// and return a done operation holding the bucket. The operation is recorded, so
+// a later operations.get returns it again.
+func (h *Handler) serveAsyncBucket(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
 	run := createFromBody
 
 	switch {
@@ -213,23 +216,35 @@ func serveAsyncBucket(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPL
 	}
 
 	if b, ok, err := run(w, r, gcp, rt); ok {
-		respond(w, b, err, func(b *logdriver.LogBucket) map[string]any {
+		respond(w, b, err, func(b *logdriver.LogBucket) bucketOperationJSON {
 			out := bucketConverter(rt.parent)(b)
-			return doneBucketOperation(rt.verb, &out)
+			op := doneBucketOperation(b.UpdatedAt, &out)
+			h.ops.RegisterWithMetadata(op.Name, op.Response, op.Metadata)
+
+			return op
 		})
 	}
 }
 
-func doneBucketOperation(verb string, b *logBucketJSON) map[string]any {
+// bucketOperationJSON is the google.longrunning.Operation of an async bucket
+// call.
+type bucketOperationJSON struct {
+	Name     string         `json:"name"`
+	Done     bool           `json:"done"`
+	Metadata map[string]any `json:"metadata"`
+	Response any            `json:"response"`
+}
+
+func doneBucketOperation(now time.Time, b *logBucketJSON) bucketOperationJSON {
 	const typePrefix = "type.googleapis.com/google.logging.v2."
 
-	parent, id, _ := strings.Cut(b.Name, "/"+bucketsCollection+"/")
+	location, _, _ := strings.Cut(b.Name, "/"+bucketsCollection+"/")
 
-	return map[string]any{
-		"name":     parent + "/operations/" + verb + "-" + id,
-		"done":     true,
-		"metadata": map[string]any{typeKey: typePrefix + "BucketMetadata", "state": "OPERATION_STATE_SUCCEEDED"},
-		"response": struct {
+	return bucketOperationJSON{
+		Name:     location + "/" + operationsCollection + "/" + opmeta.NewID(now),
+		Done:     true,
+		Metadata: map[string]any{typeKey: typePrefix + "BucketMetadata", "state": "OPERATION_STATE_SUCCEEDED"},
+		Response: struct {
 			Type string `json:"@type"`
 			logBucketJSON
 		}{typePrefix + "LogBucket", *b},

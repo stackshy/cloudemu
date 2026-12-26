@@ -13,6 +13,7 @@
 //	     /v2/{parent}/metrics[/{metric}]
 //	     /v2/{parent}/locations/{l}/buckets[/{bucket}[/views[/{view}]]]
 //	POST .../buckets:createAsync, .../buckets/{bucket}:updateAsync (done operations)
+//	GET  /v2/{parent}/locations/{l}/operations/{operation}
 //
 // The /v2/ URL space is disjoint from the /v1/projects/ family (Firestore, IAM,
 // ...), /compute/v1/, and /dns/v1/, so registration order relative to them is
@@ -23,6 +24,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -40,6 +42,7 @@ const (
 	exclusionsCollection = "exclusions"
 	metricsCollection    = "metrics"
 	bucketsCollection    = "buckets"
+	operationsCollection = "operations"
 	viewsCollection      = "views"
 	projectsSeg          = "projects"
 	locationsSeg         = "locations"
@@ -48,12 +51,19 @@ const (
 // Handler serves logging.googleapis.com v2 requests against a logging driver.
 type Handler struct {
 	logs logdriver.Logging
+	// ops holds the createAsync and updateAsync operations a client polls.
+	ops *lro.Registry
 }
 
 // New returns a Cloud Logging handler backed by l.
 func New(l logdriver.Logging) *Handler {
-	return &Handler{logs: l}
+	return &Handler{logs: l, ops: lro.NewRegistry()}
 }
+
+// SetOperationRegistry records this handler's operations in the server-wide
+// registry instead of its own, so that Cloud Run and Cloud Functions, which
+// share the /v2 projects operations path, answer a poll too.
+func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 
 // route is a parsed {parent}/{collection} URL.
 type route struct {
@@ -92,7 +102,7 @@ func parseRoute(p string) (rt route, ok bool) {
 
 		return rt, true
 	case locationsSeg:
-		return parseBucketRoute(rt.parent, parts)
+		return parseLocationRoute(rt.parent, parts)
 	default:
 		return route{}, false
 	}
@@ -111,12 +121,24 @@ func parentFrom(kind, id string) (string, bool) {
 	}
 }
 
-// parseBucketRoute finishes a {parent}/locations/{l}/buckets route.
-func parseBucketRoute(parent string, parts []string) (route, bool) {
-	const bucketSegments = 5
+// parseLocationRoute finishes a {parent}/locations/{l}/buckets or
+// {parent}/locations/{l}/operations/{operation} route.
+func parseLocationRoute(parent string, parts []string) (route, bool) {
+	const (
+		bucketSegments    = 5
+		operationSegments = 6
+	)
 
 	if len(parts) < bucketSegments {
 		return route{}, false
+	}
+
+	if parts[4] == operationsCollection {
+		if len(parts) != operationSegments || parts[5] == "" || strings.Contains(parts[5], ":") {
+			return route{}, false
+		}
+
+		return route{parent: parent, location: parts[3], collection: operationsCollection, id: parts[5]}, true
 	}
 
 	collection, verb, _ := strings.Cut(parts[4], ":")
@@ -182,10 +204,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	serveResource(w, r, gcp, &rt)
+	h.serveResource(w, r, gcp, &rt)
 }
 
-func serveResource(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
+func (h *Handler) serveResource(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
 	switch rt.collection {
 	case logsCollection:
 		serveLogs(w, r, gcp, rt)
@@ -195,8 +217,12 @@ func serveResource(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogg
 		serveExclusions(w, r, gcp, rt)
 	case metricsCollection:
 		serveMetrics(w, r, gcp, rt)
+	case operationsCollection:
+		if allow(w, r, http.MethodGet) {
+			lro.ServeGet(w, h.ops, strings.TrimPrefix(r.URL.Path, basePrefix))
+		}
 	default:
-		serveBuckets(w, r, gcp, rt)
+		h.serveBuckets(w, r, gcp, rt)
 	}
 }
 
