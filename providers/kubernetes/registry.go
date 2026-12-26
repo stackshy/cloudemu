@@ -190,14 +190,14 @@ func (s *ClusterState) doRegistry(st *registryStore, req *Request) (*Result, err
 	if st.def.namespaced && req.Namespace == "" {
 		// Cluster-wide list across namespaces (GET only).
 		if req.Verb != VerbGet && req.Verb != VerbList {
-			return nil, methodNotAllowed("k8s api: " + st.def.plural + " cluster-wide: method not allowed: " + req.method())
+			return nil, methodNotAllowed(st.def.plural + " cluster-wide: method not allowed: " + req.method())
 		}
 
 		return s.registryList(st, "", req)
 	}
 
 	if st.def.namespaced && !s.namespaceExists(req.Namespace) {
-		return nil, notFound("k8s api: namespace not found: " + req.Namespace)
+		return nil, objectNotFound("", resourceNamespaces, req.Namespace)
 	}
 
 	if req.Name == "" {
@@ -216,7 +216,7 @@ func (s *ClusterState) registryCollection(st *registryStore, req *Request) (*Res
 	case VerbDeleteCollection:
 		return s.registryDeleteCollection(st, req)
 	default:
-		return nil, methodNotAllowed("k8s api: " + st.def.plural + " collection: method not allowed: " + req.method())
+		return nil, methodNotAllowed(st.def.plural + " collection: method not allowed: " + req.method())
 	}
 }
 
@@ -231,7 +231,7 @@ func (s *ClusterState) registryItem(st *registryStore, req *Request) (*Result, e
 	case VerbDelete:
 		return s.registryDelete(st, req)
 	default:
-		return nil, methodNotAllowed("k8s api: " + st.def.plural + " item: method not allowed: " + req.method())
+		return nil, methodNotAllowed(st.def.plural + " item: method not allowed: " + req.method())
 	}
 }
 
@@ -325,7 +325,7 @@ func (s *ClusterState) registryCreate(st *registryStore, req *Request) (*Result,
 	}
 
 	if obj.GetName() == "" {
-		return nil, badRequest("k8s api: " + st.def.kind + ": metadata.name is required")
+		return nil, badRequest(st.def.kind + ": metadata.name is required")
 	}
 
 	if err := bindURLNamespace(st, obj, req.Namespace); err != nil {
@@ -338,7 +338,7 @@ func (s *ClusterState) registryCreate(st *registryStore, req *Request) (*Result,
 	defer s.mu.Unlock()
 
 	if _, ok := st.items[key]; ok {
-		return nil, alreadyExists("k8s api: " + st.def.kind + " already exists: " + key)
+		return nil, objectAlreadyExists(st.def.group, st.def.plural, obj.GetName())
 	}
 
 	obj.SetAPIVersion(st.def.apiVersion())
@@ -400,7 +400,7 @@ func (s *ClusterState) registryGet(st *registryStore, req *Request) (*Result, er
 
 	obj, ok := st.items[objKey(req.Namespace, req.Name)]
 	if !ok {
-		return nil, notFound("k8s api: " + st.def.kind + " not found: " + objKey(req.Namespace, req.Name))
+		return nil, objectNotFound(st.def.group, st.def.plural, req.Name)
 	}
 
 	return &Result{Object: st.present(obj), Kind: st.def.groupKind()}, nil
@@ -423,7 +423,7 @@ func (s *ClusterState) registryUpdate(st *registryStore, req *Request) (*Result,
 
 	cur, ok := st.items[objKey(namespace, name)]
 	if !ok {
-		return nil, notFound("k8s api: " + st.def.kind + " not found: " + objKey(namespace, name))
+		return nil, objectNotFound(st.def.group, st.def.plural, name)
 	}
 
 	in.SetNamespace(cur.GetNamespace())
@@ -503,7 +503,7 @@ func (s *ClusterState) registryPatch(st *registryStore, req *Request) (*Result, 
 			return s.registryApplyCreateLocked(st, req)
 		}
 
-		return nil, notFound("k8s api: " + st.def.kind + " not found: " + objKey(namespace, name))
+		return nil, objectNotFound(st.def.group, st.def.plural, name)
 	}
 
 	// Snapshot server-owned metadata before the patch so an RFC-7396 null-delete
@@ -588,7 +588,7 @@ func (s *ClusterState) registryDelete(st *registryStore, req *Request) (*Result,
 
 	obj, ok := st.items[key]
 	if !ok {
-		return nil, notFound("k8s api: " + st.def.kind + " not found: " + key)
+		return nil, objectNotFound(st.def.group, st.def.plural, req.Name)
 	}
 
 	if err := preconditionsError(&req.Options.Delete, req.Group, st.def.kind, obj); err != nil {
@@ -650,7 +650,7 @@ func (s *ClusterState) teardownRegistryObjectLocked(st *registryStore, key strin
 func applyUnstructuredPatch(req *Request, cur *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 	curBytes, err := json.Marshal(cur.Object)
 	if err != nil {
-		return nil, badRequest("k8s api: marshal current object: " + err.Error())
+		return nil, badRequest("marshal current object: " + err.Error())
 	}
 
 	switch ct := req.PatchType; ct {
@@ -665,12 +665,12 @@ func applyUnstructuredPatch(req *Request, cur *unstructured.Unstructured) (*unst
 		contentTypeStrategicMerge, contentTypeApplyPatch:
 		merged, err := mergePatch(curBytes, req.Body)
 		if err != nil {
-			return nil, badRequest("k8s api: apply patch: " + err.Error())
+			return nil, badRequest("apply patch: " + err.Error())
 		}
 
 		return decodeUnstructured(merged)
 	default:
-		return nil, badRequest("k8s api: unsupported patch content-type: " + ct)
+		return nil, badRequest("unsupported patch content-type: " + ct)
 	}
 }
 
@@ -683,7 +683,7 @@ func applyUnstructuredPatch(req *Request, cur *unstructured.Unstructured) (*unst
 func decodeUnstructured(merged []byte) (*unstructured.Unstructured, error) {
 	out := &unstructured.Unstructured{}
 	if err := out.UnmarshalJSON(merged); err != nil {
-		return nil, badRequest("k8s api: decode patched object: " + err.Error())
+		return nil, badRequest("decode patched object: " + err.Error())
 	}
 
 	return out, nil
@@ -693,12 +693,12 @@ func decodeUnstructured(merged []byte) (*unstructured.Unstructured, error) {
 func applyRFC6902(curBytes, patch []byte) ([]byte, error) {
 	p, err := jsonpatch.DecodePatch(patch)
 	if err != nil {
-		return nil, badRequest("k8s api: decode json patch: " + err.Error())
+		return nil, badRequest("decode json patch: " + err.Error())
 	}
 
 	merged, err := p.Apply(curBytes)
 	if err != nil {
-		return nil, badRequest("k8s api: apply json patch: " + err.Error())
+		return nil, badRequest("apply json patch: " + err.Error())
 	}
 
 	return merged, nil

@@ -12,13 +12,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-)
-
-// Portal setting names (…/portalsettings/{name}).
-const (
-	PortalSignIn     = "signin"
-	PortalSignUp     = "signup"
-	PortalDelegation = "delegation"
+	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 // Tenant access names (…/tenant/{name}).
@@ -36,47 +30,6 @@ const (
 // delegationValidationKey is the secret key of the delegation settings; Azure
 // returns it only from listSecrets, never from a GET.
 const delegationValidationKey = "validationKey"
-
-// ChildResource is a stored child resource of a service (an API, a product,
-// the service policy or a portal setting): its name, its properties block as
-// Azure returns it, and its etag, which changes on every write.
-type ChildResource struct {
-	Name       string          `json:"name"`
-	Properties json.RawMessage `json:"properties"`
-	Etag       string          `json:"etag"`
-}
-
-// TenantAccess is a tenant access information entity (access or gitAccess):
-// whether direct management / git access is enabled, and its principal and
-// keys, which only listSecrets reveals.
-type TenantAccess struct {
-	Name         string `json:"name"`
-	Enabled      bool   `json:"enabled"`
-	PrincipalID  string `json:"principalId"`
-	PrimaryKey   string `json:"primaryKey"`
-	SecondaryKey string `json:"secondaryKey"`
-	Etag         string `json:"etag"`
-}
-
-// Children are the child resources held for one service.
-type Children struct {
-	APIs     map[string]*ChildResource `json:"apis,omitempty"`
-	Products map[string]*ChildResource `json:"products,omitempty"`
-	Policy   *ChildResource            `json:"policy,omitempty"`
-	Portal   map[string]*ChildResource `json:"portalSettings,omitempty"`
-	Tenant   map[string]*TenantAccess  `json:"tenantAccess,omitempty"`
-
-	// Sub holds the other child collections of the service, keyed by their
-	// lowercase path under the service: "namedvalues", "backends", "loggers",
-	// "subscriptions", and the collections nested under an API or product
-	// ("apis/{id}/operations", "apis/{id}/policies", "products/{id}/policies").
-	Sub map[string]map[string]*ChildResource `json:"sub,omitempty"`
-}
-
-// ErrTierNotSupported reports a child resource that does not exist in the
-// service's tier (the developer portal settings and tenant access on
-// Consumption and v2).
-var ErrTierNotSupported = errors.New("not supported in this API Management tier")
 
 // hasDeveloperPortal reports whether the tier has the classic developer portal
 // and tenant access surface: every tier but Consumption and the v2 tiers.
@@ -135,14 +88,14 @@ type delegationSeed struct {
 // Consumption gets the sample Echo API and the Starter and Unlimited products,
 // and the tiers with a developer portal get its default settings and the tenant
 // access entities.
-func seedChildren(s *Service) *Children {
+func seedChildren(s *driver.Service) *driver.Children {
 	c := defaultSettings(s)
 
 	if s.SkuName == skuConsumption {
 		return c
 	}
 
-	c.APIs = map[string]*ChildResource{
+	c.APIs = map[string]*driver.ChildResource{
 		"echo-api": newChild(s, "apis", "echo-api", apiSeed{
 			DisplayName:          "Echo API",
 			APIRevision:          "1",
@@ -155,7 +108,7 @@ func seedChildren(s *Service) *Children {
 		}),
 	}
 
-	c.Products = map[string]*ChildResource{
+	c.Products = map[string]*driver.ChildResource{
 		"starter": newChild(s, "products", "starter", productSeed{
 			DisplayName:          "Starter",
 			Description:          "Subscribers will be able to run 5 calls/minute up to a maximum of 100 calls/week.",
@@ -178,24 +131,24 @@ func seedChildren(s *Service) *Children {
 
 // defaultSettings is the developer portal settings and tenant access a service
 // starts with (none on the tiers without a developer portal).
-func defaultSettings(s *Service) *Children {
-	c := &Children{}
+func defaultSettings(s *driver.Service) *driver.Children {
+	c := &driver.Children{}
 	if !hasDeveloperPortal(s.SkuName) {
 		return c
 	}
 
-	c.Portal = map[string]*ChildResource{
-		PortalSignIn:     newChild(s, "portalsettings", PortalSignIn, enabledFlag{}),
-		PortalSignUp:     newChild(s, "portalsettings", PortalSignUp, signUpSeed{Enabled: true}),
-		PortalDelegation: newChild(s, "portalsettings", PortalDelegation, delegationSeed{}),
+	c.Portal = map[string]*driver.ChildResource{
+		driver.PortalSignIn:     newChild(s, "portalsettings", driver.PortalSignIn, enabledFlag{}),
+		driver.PortalSignUp:     newChild(s, "portalsettings", driver.PortalSignUp, signUpSeed{Enabled: true}),
+		driver.PortalDelegation: newChild(s, "portalsettings", driver.PortalDelegation, delegationSeed{}),
 	}
 
 	principals := map[string]string{TenantAccessName: "integration", TenantGitAccessName: "git"}
-	c.Tenant = map[string]*TenantAccess{}
+	c.Tenant = map[string]*driver.TenantAccess{}
 
 	for n, principal := range principals {
 		seed := "apimanagement/tenant/" + serviceKey(s.Subscription, s.ResourceGroup, s.Name) + "/" + n
-		c.Tenant[strings.ToLower(n)] = &TenantAccess{
+		c.Tenant[strings.ToLower(n)] = &driver.TenantAccess{
 			Name:         n,
 			PrincipalID:  principal,
 			PrimaryKey:   secretKey(seed + "/primary"),
@@ -213,28 +166,23 @@ func secretKey(seed string) string {
 }
 
 // newChild builds a seeded child resource with its first etag.
-func newChild(s *Service, kind, name string, props any) *ChildResource {
+func newChild(s *driver.Service, kind, name string, props any) *driver.ChildResource {
 	raw, err := json.Marshal(props)
 	if err != nil {
 		raw = json.RawMessage(`{}`)
 	}
 
-	return &ChildResource{
+	return &driver.ChildResource{
 		Name:       name,
 		Properties: raw,
 		Etag:       idgen.SyntheticGUID("apimanagement/" + serviceKey(s.Subscription, s.ResourceGroup, s.Name) + "/" + kind + "/" + name),
 	}
 }
 
-// rotate gives a child resource a new etag after a write.
-func (c *ChildResource) rotate() {
-	c.Etag = idgen.SyntheticGUID("apimanagement/child/" + c.Name + "/" + c.Etag + "/" + string(c.Properties))
-}
-
 // editChildrenLocked changes the children of a service childrenLocked found.
 // The caller holds m.mu for writing.
-func (m *Mock) editChildrenLocked(sub, rg, name string, fn func(*Children)) {
-	_, _ = m.children.Mutate(serviceKey(sub, rg, name), func(p **Children) error {
+func (m *Mock) editChildrenLocked(sub, rg, name string, fn func(*driver.Children)) {
+	_, _ = m.children.Mutate(serviceKey(sub, rg, name), func(p **driver.Children) error {
 		fn(*p)
 
 		return nil
@@ -244,7 +192,7 @@ func (m *Mock) editChildrenLocked(sub, rg, name string, fn func(*Children)) {
 // childrenLocked returns the live service at sub/rg/name and its children.
 // A service and its children are stored together, so a missing record of
 // either is a missing service. The caller holds m.mu.
-func (m *Mock) childrenLocked(sub, rg, name string) (*Service, *Children, error) {
+func (m *Mock) childrenLocked(sub, rg, name string) (*driver.Service, *driver.Children, error) {
 	k := serviceKey(sub, rg, name)
 
 	s, ok := m.services.Get(k)
@@ -276,7 +224,7 @@ func childIfMatch(etag, ifMatch, kind, name string) error {
 }
 
 // collection selects one of the named child collections.
-func collection(c *Children, kind string) map[string]*ChildResource {
+func collection(c *driver.Children, kind string) map[string]*driver.ChildResource {
 	switch k := strings.ToLower(kind); k {
 	case "apis":
 		return c.APIs
@@ -288,7 +236,7 @@ func collection(c *Children, kind string) map[string]*ChildResource {
 }
 
 // listChildren returns a child collection sorted by name.
-func (m *Mock) listChildren(sub, rg, svc, kind string) ([]ChildResource, error) {
+func (m *Mock) listChildren(sub, rg, svc, kind string) ([]driver.ChildResource, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -301,7 +249,7 @@ func (m *Mock) listChildren(sub, rg, svc, kind string) ([]ChildResource, error) 
 		return nil, err
 	}
 
-	out := make([]ChildResource, 0, len(collection(c, kind)))
+	out := make([]driver.ChildResource, 0, len(collection(c, kind)))
 	for _, r := range collection(c, kind) {
 		out = append(out, *r.Clone())
 	}
@@ -312,22 +260,22 @@ func (m *Mock) listChildren(sub, rg, svc, kind string) ([]ChildResource, error) 
 }
 
 // getChild returns one member of a child collection.
-func (m *Mock) getChild(sub, rg, svc, kind, name string) (ChildResource, error) {
+func (m *Mock) getChild(sub, rg, svc, kind, name string) (driver.ChildResource, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	_, c, err := m.childrenLocked(sub, rg, svc)
 	if err != nil {
-		return ChildResource{}, err
+		return driver.ChildResource{}, err
 	}
 
 	if err := parentExists(c, kind); err != nil {
-		return ChildResource{}, err
+		return driver.ChildResource{}, err
 	}
 
 	r, ok := collection(c, kind)[strings.ToLower(name)]
 	if !ok {
-		return ChildResource{}, childNotFound(kind, name)
+		return driver.ChildResource{}, childNotFound(kind, name)
 	}
 
 	return *r.Clone(), nil
@@ -357,7 +305,7 @@ func (m *Mock) deleteChild(sub, rg, svc, kind, name, ifMatch string) (bool, erro
 		return false, err
 	}
 
-	m.editChildrenLocked(sub, rg, svc, func(c *Children) {
+	m.editChildrenLocked(sub, rg, svc, func(c *driver.Children) {
 		delete(collection(c, kind), strings.ToLower(name))
 		dropNested(c, kind, name)
 	})
@@ -366,12 +314,12 @@ func (m *Mock) deleteChild(sub, rg, svc, kind, name, ifMatch string) (bool, erro
 }
 
 // ListAPIs returns the service's APIs, sorted by id.
-func (m *Mock) ListAPIs(_ context.Context, sub, rg, svc string) ([]ChildResource, error) {
+func (m *Mock) ListAPIs(_ context.Context, sub, rg, svc string) ([]driver.ChildResource, error) {
 	return m.listChildren(sub, rg, svc, "apis")
 }
 
 // GetAPI returns one API of the service.
-func (m *Mock) GetAPI(_ context.Context, sub, rg, svc, apiID string) (ChildResource, error) {
+func (m *Mock) GetAPI(_ context.Context, sub, rg, svc, apiID string) (driver.ChildResource, error) {
 	return m.getChild(sub, rg, svc, "apis", apiID)
 }
 
@@ -381,12 +329,12 @@ func (m *Mock) DeleteAPI(_ context.Context, sub, rg, svc, apiID, ifMatch string)
 }
 
 // ListProducts returns the service's products, sorted by id.
-func (m *Mock) ListProducts(_ context.Context, sub, rg, svc string) ([]ChildResource, error) {
+func (m *Mock) ListProducts(_ context.Context, sub, rg, svc string) ([]driver.ChildResource, error) {
 	return m.listChildren(sub, rg, svc, "products")
 }
 
 // GetProduct returns one product of the service.
-func (m *Mock) GetProduct(_ context.Context, sub, rg, svc, productID string) (ChildResource, error) {
+func (m *Mock) GetProduct(_ context.Context, sub, rg, svc, productID string) (driver.ChildResource, error) {
 	return m.getChild(sub, rg, svc, "products", productID)
 }
 
@@ -397,17 +345,17 @@ func (m *Mock) DeleteProduct(_ context.Context, sub, rg, svc, productID, ifMatch
 
 // GetPolicy returns the service-level (global) policy, or NotFound when none is
 // set.
-func (m *Mock) GetPolicy(_ context.Context, sub, rg, svc string) (ChildResource, error) {
+func (m *Mock) GetPolicy(_ context.Context, sub, rg, svc string) (driver.ChildResource, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	_, c, err := m.childrenLocked(sub, rg, svc)
 	if err != nil {
-		return ChildResource{}, err
+		return driver.ChildResource{}, err
 	}
 
 	if c.Policy == nil {
-		return ChildResource{}, childNotFound("policy", "policy")
+		return driver.ChildResource{}, childNotFound("policy", "policy")
 	}
 
 	return *c.Policy.Clone(), nil
@@ -417,10 +365,10 @@ func (m *Mock) GetPolicy(_ context.Context, sub, rg, svc string) (ChildResource,
 // xml or rawxml; the -link formats, which make Azure fetch the document, are
 // not supported). The document must be well-formed XML. It reports whether the
 // policy was newly created.
-func (m *Mock) PutPolicy(_ context.Context, sub, rg, svc, value, format, ifMatch string) (ChildResource, bool, error) {
+func (m *Mock) PutPolicy(_ context.Context, sub, rg, svc, value, format, ifMatch string) (driver.ChildResource, bool, error) {
 	format, err := validatePolicy(value, format)
 	if err != nil {
-		return ChildResource{}, false, err
+		return driver.ChildResource{}, false, err
 	}
 
 	m.mu.Lock()
@@ -428,7 +376,7 @@ func (m *Mock) PutPolicy(_ context.Context, sub, rg, svc, value, format, ifMatch
 
 	_, c, err := m.childrenLocked(sub, rg, svc)
 	if err != nil {
-		return ChildResource{}, false, err
+		return driver.ChildResource{}, false, err
 	}
 
 	created := c.Policy == nil
@@ -437,23 +385,23 @@ func (m *Mock) PutPolicy(_ context.Context, sub, rg, svc, value, format, ifMatch
 	// A conditional write on a policy that does not exist yet fails: no etag
 	// can match it.
 	if mErr := childIfMatch(current, ifMatch, "policy", "policy"); mErr != nil {
-		return ChildResource{}, false, mErr
+		return driver.ChildResource{}, false, mErr
 	}
 
 	policy := c.Policy.Clone()
 	if created {
-		policy = &ChildResource{Name: "policy"}
+		policy = &driver.ChildResource{Name: "policy"}
 	}
 
 	raw, err := json.Marshal(map[string]string{"value": value, "format": format})
 	if err != nil {
-		return ChildResource{}, false, cerrors.Newf(cerrors.Internal, "encode policy: %v", err)
+		return driver.ChildResource{}, false, cerrors.Newf(cerrors.Internal, "encode policy: %v", err)
 	}
 
 	policy.Properties = raw
-	policy.rotate()
+	rotate(policy)
 
-	m.editChildrenLocked(sub, rg, svc, func(c *Children) { c.Policy = policy })
+	m.editChildrenLocked(sub, rg, svc, func(c *driver.Children) { c.Policy = policy })
 
 	return *policy.Clone(), created, nil
 }
@@ -511,21 +459,21 @@ func (m *Mock) DeletePolicy(_ context.Context, sub, rg, svc, ifMatch string) (bo
 		return false, err
 	}
 
-	m.editChildrenLocked(sub, rg, svc, func(c *Children) { c.Policy = nil })
+	m.editChildrenLocked(sub, rg, svc, func(c *driver.Children) { c.Policy = nil })
 
 	return true, nil
 }
 
 // portalLocked returns the named portal setting of a service whose tier has a
 // developer portal. The caller holds m.mu.
-func (m *Mock) portalLocked(sub, rg, svc, name string) (*ChildResource, error) {
+func (m *Mock) portalLocked(sub, rg, svc, name string) (*driver.ChildResource, error) {
 	s, c, err := m.childrenLocked(sub, rg, svc)
 	if err != nil {
 		return nil, err
 	}
 
 	if !hasDeveloperPortal(s.SkuName) {
-		return nil, coded(ErrTierNotSupported, cerrors.Newf(cerrors.InvalidArgument,
+		return nil, coded(driver.ErrTierNotSupported, cerrors.Newf(cerrors.InvalidArgument,
 			"portal settings are not supported in the %s tier", s.SkuName))
 	}
 
@@ -540,13 +488,13 @@ func (m *Mock) portalLocked(sub, rg, svc, name string) (*ChildResource, error) {
 // GetPortalSetting returns a developer portal setting (signin, signup or
 // delegation). The delegation validation key is a secret and is left out; read
 // it with DelegationValidationKey.
-func (m *Mock) GetPortalSetting(_ context.Context, sub, rg, svc, name string) (ChildResource, error) {
+func (m *Mock) GetPortalSetting(_ context.Context, sub, rg, svc, name string) (driver.ChildResource, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	r, err := m.portalLocked(sub, rg, svc, name)
 	if err != nil {
-		return ChildResource{}, err
+		return driver.ChildResource{}, err
 	}
 
 	out := *r.Clone()
@@ -558,10 +506,10 @@ func (m *Mock) GetPortalSetting(_ context.Context, sub, rg, svc, name string) (C
 // PutPortalSetting replaces a developer portal setting's properties block.
 func (m *Mock) PutPortalSetting(
 	_ context.Context, sub, rg, svc, name string, props json.RawMessage, ifMatch string,
-) (ChildResource, error) {
+) (driver.ChildResource, error) {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(props, &obj); err != nil || obj == nil {
-		return ChildResource{}, cerrors.New(cerrors.InvalidArgument, "properties must be a JSON object")
+		return driver.ChildResource{}, cerrors.New(cerrors.InvalidArgument, "properties must be a JSON object")
 	}
 
 	m.mu.Lock()
@@ -569,18 +517,18 @@ func (m *Mock) PutPortalSetting(
 
 	stored, err := m.portalLocked(sub, rg, svc, name)
 	if err != nil {
-		return ChildResource{}, err
+		return driver.ChildResource{}, err
 	}
 
 	if err := childIfMatch(stored.Etag, ifMatch, "portal setting", name); err != nil {
-		return ChildResource{}, err
+		return driver.ChildResource{}, err
 	}
 
 	r := stored.Clone()
 	r.Properties = append(json.RawMessage(nil), props...)
-	r.rotate()
+	rotate(r)
 
-	m.editChildrenLocked(sub, rg, svc, func(c *Children) { c.Portal[strings.ToLower(name)] = r })
+	m.editChildrenLocked(sub, rg, svc, func(c *driver.Children) { c.Portal[strings.ToLower(name)] = r })
 
 	out := *r.Clone()
 	out.Properties = withoutKey(out.Properties, delegationValidationKey)
@@ -594,7 +542,7 @@ func (m *Mock) DelegationValidationKey(_ context.Context, sub, rg, svc string) (
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	r, err := m.portalLocked(sub, rg, svc, PortalDelegation)
+	r, err := m.portalLocked(sub, rg, svc, driver.PortalDelegation)
 	if err != nil {
 		return "", err
 	}
@@ -631,14 +579,14 @@ func withoutKey(raw json.RawMessage, key string) json.RawMessage {
 
 // tenantLocked returns a tenant access entity of a service whose tier supports
 // it. The caller holds m.mu.
-func (m *Mock) tenantLocked(sub, rg, svc, name string) (*TenantAccess, error) {
+func (m *Mock) tenantLocked(sub, rg, svc, name string) (*driver.TenantAccess, error) {
 	s, c, err := m.childrenLocked(sub, rg, svc)
 	if err != nil {
 		return nil, err
 	}
 
 	if !hasDeveloperPortal(s.SkuName) {
-		return nil, coded(ErrTierNotSupported, cerrors.Newf(cerrors.InvalidArgument,
+		return nil, coded(driver.ErrTierNotSupported, cerrors.Newf(cerrors.InvalidArgument,
 			"tenant access is not supported in the %s tier", s.SkuName))
 	}
 
@@ -652,13 +600,13 @@ func (m *Mock) tenantLocked(sub, rg, svc, name string) (*TenantAccess, error) {
 
 // GetTenantAccess returns a tenant access entity (access or gitAccess),
 // including its keys; the HTTP layer reveals them only from listSecrets.
-func (m *Mock) GetTenantAccess(_ context.Context, sub, rg, svc, name string) (TenantAccess, error) {
+func (m *Mock) GetTenantAccess(_ context.Context, sub, rg, svc, name string) (driver.TenantAccess, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	t, err := m.tenantLocked(sub, rg, svc, name)
 	if err != nil {
-		return TenantAccess{}, err
+		return driver.TenantAccess{}, err
 	}
 
 	return *t, nil
@@ -667,17 +615,17 @@ func (m *Mock) GetTenantAccess(_ context.Context, sub, rg, svc, name string) (Te
 // UpdateTenantAccess enables or disables a tenant access entity.
 func (m *Mock) UpdateTenantAccess(
 	_ context.Context, sub, rg, svc, name string, enabled *bool, ifMatch string,
-) (TenantAccess, error) {
+) (driver.TenantAccess, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	stored, err := m.tenantLocked(sub, rg, svc, name)
 	if err != nil {
-		return TenantAccess{}, err
+		return driver.TenantAccess{}, err
 	}
 
 	if err := childIfMatch(stored.Etag, ifMatch, "tenant access", name); err != nil {
-		return TenantAccess{}, err
+		return driver.TenantAccess{}, err
 	}
 
 	t := *stored
@@ -687,10 +635,15 @@ func (m *Mock) UpdateTenantAccess(
 
 	t.Etag = idgen.SyntheticGUID("apimanagement/tenant/" + t.Name + "/" + t.Etag)
 
-	m.editChildrenLocked(sub, rg, svc, func(c *Children) {
+	m.editChildrenLocked(sub, rg, svc, func(c *driver.Children) {
 		updated := t
 		c.Tenant[strings.ToLower(name)] = &updated
 	})
 
 	return t, nil
+}
+
+// rotate gives a child resource a new etag after a write.
+func rotate(c *driver.ChildResource) {
+	c.Etag = idgen.SyntheticGUID("apimanagement/child/" + c.Name + "/" + c.Etag + "/" + string(c.Properties))
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -78,7 +79,7 @@ func (d containerAppsDiscovery) DiscoverResources(
 // row's properties bag: the template's containers (each with its
 // resources.cpu/.memory) and scale.minReplicas/maxReplicas. Returns nil when the
 // app carries no template, so an empty properties block is omitted.
-func appCostProps(a *containerapps.ContainerApp) map[string]any {
+func appCostProps(a *driver.ContainerApp) map[string]any {
 	tmpl := map[string]any{}
 
 	if containers := containerProps(a.Template.Containers); len(containers) > 0 {
@@ -107,7 +108,7 @@ func appCostProps(a *containerapps.ContainerApp) map[string]any {
 	return map[string]any{"template": tmpl}
 }
 
-func containerProps(containers []containerapps.Container) []any {
+func containerProps(containers []driver.Container) []any {
 	out := make([]any, 0, len(containers))
 
 	for i := range containers {

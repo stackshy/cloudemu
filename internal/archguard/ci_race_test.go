@@ -10,8 +10,10 @@ import (
 
 // fakeGoList prints the import path of every package argument of go list,
 // as if each held tests, and logs nothing else. With -C <dir> the paths are
-// under example.com/m/<dir>.
+// under example.com/m/<dir>. For the load rows it also prints the variables
+// that decide whether they start a serve and build it with -race.
 const fakeGoList = `mod=example.com/m
+case "$*" in *TestServeLoad*) echo "load rows: CLOUDEMU_SERVE=$CLOUDEMU_SERVE CLOUDEMU_SERVE_RACE=$CLOUDEMU_SERVE_RACE." ;; esac
 if [ "$1" = -C ]; then mod="$mod/$2"; shift 2; fi
 if [ "$1" = list ]; then
   for a in "$@"; do case "$a" in ./*) echo "$mod/${a#./}" ;; esac; done
@@ -26,8 +28,9 @@ const contribRaceSkip = "-skip ^TestTerraformLifecycle$"
 // contrib directory without a go.mod and a testdata file: it must race-test
 // the changed root-module packages, with -race and -count=1, and the changed
 // packages of the contrib module in its own directory, without the tofu
-// lifecycle rows, and leave testdata out. Nightly and on manual dispatch it
-// must race-test the whole tree.
+// lifecycle rows, and leave testdata out. It must also run the load rows on a
+// race-built serve. Nightly and on manual dispatch it must race-test the whole
+// tree.
 func TestGuardRaceOnChangedPackages(t *testing.T) {
 	t.Parallel()
 
@@ -80,6 +83,7 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 	}
 
 	out = append(out, checkContribRace(r.calls)...)
+	out = append(out, checkLoadRace(r)...)
 
 	for _, c := range r.calls {
 		if (strings.HasPrefix(c, "go test") || strings.HasPrefix(c, "go -C ") && strings.Contains(c, " test ")) &&
@@ -99,6 +103,22 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 	}
 
 	return out
+}
+
+// checkLoadRace wants the load rows run on a serve the harness builds with
+// -race: CLOUDEMU_SERVE_RACE=1, and not CLOUDEMU_SERVE=guards, which skips
+// every row.
+func checkLoadRace(r result) []string {
+	ran := slices.ContainsFunc(r.calls, func(c string) bool {
+		return strings.Contains(c, "-run ^TestServeLoad$ ") && strings.HasSuffix(c, " ./cmd/cloudemu")
+	})
+
+	if !ran || !strings.Contains(r.output, "load rows: CLOUDEMU_SERVE= CLOUDEMU_SERVE_RACE=1.") {
+		return []string{"the Race step does not run TestServeLoad of ./cmd/cloudemu on a race-built serve on a pull request " +
+			"(CLOUDEMU_SERVE_RACE=1 without CLOUDEMU_SERVE=guards)"}
+	}
+
+	return nil
 }
 
 // checkContribRace wants the changed package of contrib/x race-tested by one
@@ -185,6 +205,9 @@ func TestRaceOnChangedPackagesCatches(t *testing.T) {
 		"contrib-lifecycle-rows": {`-skip '^TestTerraformLifecycle$' $mpkgs`, "$mpkgs", "without " + contribRaceSkip},
 		"contrib-testdata":       {`"contrib/$m/*.go" | awk '!/\/testdata\//'`, `"contrib/$m/*.go" | cat`, "did not change"},
 		"contrib-no-gomod":       {`[ -f "contrib/$m/go.mod" ] || continue`, "true", "which has no go.mod"},
+		"load-rows-dropped":      {"-run '^TestServeLoad$' ./cmd/cloudemu", "-run '^TestServeNet$' ./cmd/cloudemu", "race-built serve"},
+		"load-rows-skipped":      {`CLOUDEMU_SERVE="" CLOUDEMU_SERVE_RACE=1`, "CLOUDEMU_SERVE_RACE=1", "race-built serve"},
+		"load-rows-no-race":      {"CLOUDEMU_SERVE_RACE=1 ", "", "race-built serve"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			wf := readCI(t, path)

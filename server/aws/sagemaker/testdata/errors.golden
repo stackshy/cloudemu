@@ -40,23 +40,23 @@ X-Amzn-Errortype: ValidationException
 }
 
 ## writeDriverError PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalFailure
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalFailure"
+  "__type": "AccessDeniedException"
 }
 
 ## writeDriverError Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalFailure
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalFailure"
+  "__type": "ThrottlingException"
 }
 
 ## writeDriverError Internal
@@ -70,13 +70,13 @@ X-Amzn-Errortype: InternalFailure
 }
 
 ## writeDriverError Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalFailure
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalFailure"
+  "__type": "UnknownOperationException"
 }
 
 ## writeDriverError ResourceExhausted
@@ -90,33 +90,33 @@ X-Amzn-Errortype: ResourceLimitExceeded
 }
 
 ## writeDriverError Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalFailure
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalFailure"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeDriverError Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalFailure
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalFailure"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeDriverError Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalFailure
+X-Amzn-Errortype: ConflictException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalFailure"
+  "__type": "ConflictException"
 }
 
 ## writeNotFoundAsValidation NotFound
@@ -250,13 +250,13 @@ X-Amzn-Errortype: ValidationError
 }
 
 ## writeRuntimeError AlreadyExists
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalFailure
+X-Amzn-Errortype: ValidationError
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalFailure"
+  "__type": "ValidationError"
 }
 
 ## writeRuntimeError InvalidArgument
@@ -280,23 +280,23 @@ X-Amzn-Errortype: ValidationError
 }
 
 ## writeRuntimeError PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalFailure
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalFailure"
+  "__type": "AccessDeniedException"
 }
 
 ## writeRuntimeError Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalFailure
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalFailure"
+  "__type": "ThrottlingException"
 }
 
 ## writeRuntimeError Internal
@@ -310,53 +310,53 @@ X-Amzn-Errortype: InternalFailure
 }
 
 ## writeRuntimeError Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalFailure
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalFailure"
+  "__type": "UnknownOperationException"
 }
 
 ## writeRuntimeError ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalFailure
+X-Amzn-Errortype: LimitExceededException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalFailure"
+  "__type": "LimitExceededException"
 }
 
 ## writeRuntimeError Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalFailure
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalFailure"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeRuntimeError Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalFailure
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalFailure"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeRuntimeError Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalFailure
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalFailure"
+  "__type": "ConcurrentModificationException"
 }
 
 [reasons]

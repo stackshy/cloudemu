@@ -150,7 +150,7 @@ func armCreateOrUpdateDatabase(
 	}
 
 	key := dbNS(rp.ResourceName, db)
-	h.meta.PutDatabase(key)
+	h.db.Meta().PutDatabase(key)
 
 	// Shared (database-level) throughput, keyed by the database's dbNS: the same
 	// key the data plane's offer lookup derives, so it round-trips there too.
@@ -185,7 +185,7 @@ func databasesInAccount(h *Handler, account string) []string {
 
 	// Only this account's namespace: the default account's keys ("{db}") must
 	// not leak into a named account and vice versa.
-	for _, key := range h.meta.DatabaseKeys() {
+	for _, key := range h.db.Meta().DatabaseKeys() {
 		if id, ok := accountDBName(key, account); ok {
 			names = append(names, id)
 		}
@@ -208,7 +208,7 @@ func armRenderDatabase(h *Handler, rp *azurearm.ResourcePath, db string, spec *a
 			Resource: &armDatabaseGetResource{
 				ID:    db,
 				RID:   resourceRID(key),
-				TS:    tsOf(h.meta.DatabaseUpdatedAt(key)),
+				TS:    tsOf(h.db.Meta().DatabaseUpdatedAt(key)),
 				ETag:  azurearm.ETag(id),
 				Colls: spec.databaseColls,
 				Users: spec.databaseUsers,

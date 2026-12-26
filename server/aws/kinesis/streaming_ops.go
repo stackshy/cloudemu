@@ -200,17 +200,11 @@ func writeSubscribeEvent(es *awseventstream.Writer, res *kinesisdriver.Subscribe
 // SubscribeToShardEventStream carries ResourceNotFoundException,
 // ResourceInUseException, ... members), which the SDK surfaces from Err().
 func writeException(es *awseventstream.Writer, err error) {
-	exType := "InternalFailureException"
+	exType := streamErrorTable().Resolve(err).Type
 
 	var apiErr *kinesisdriver.APIError
-
-	switch {
-	case errors.As(err, &apiErr):
+	if errors.As(err, &apiErr) {
 		exType = apiErr.Exception
-	case cerrors.IsNotFound(err):
-		exType = "ResourceNotFoundException"
-	case cerrors.IsAlreadyExists(err), cerrors.IsFailedPrecondition(err):
-		exType = "ResourceInUseException"
 	}
 
 	payload, mErr := json.Marshal(map[string]string{"message": cerrors.Message(err)})

@@ -1534,6 +1534,34 @@ services/database/driver.Backuper.RestoreTableToPointInTime(context.Context, str
 services/database/driver.ContributorInsighter.DescribeContributorInsights(context.Context, string, string) (string, float64, error)
 services/database/driver.ContributorInsighter.ListContributorInsights(context.Context, string) ([]ContributorInsightsSummary, error)
 services/database/driver.ContributorInsighter.UpdateContributorInsights(context.Context, string, string, bool) (string, error)
+services/database/driver.CosmosMeta.ContainerSettings(string) CosmosContainerSettings
+services/database/driver.CosmosMeta.ContainerUpdatedAt(string) time.Time
+services/database/driver.CosmosMeta.DatabaseExists(string) bool
+services/database/driver.CosmosMeta.DatabaseKeys() []string
+services/database/driver.CosmosMeta.DatabaseUpdatedAt(string) time.Time
+services/database/driver.CosmosMeta.DeleteContainer(string)
+services/database/driver.CosmosMeta.DeleteDatabase(string)
+services/database/driver.CosmosMeta.DeleteRoleAssignment(string, string) error
+services/database/driver.CosmosMeta.DeleteRoleDefinition(string, string, string) error
+services/database/driver.CosmosMeta.DeleteScript(string, CosmosScriptKind, string) error
+services/database/driver.CosmosMeta.GetRoleAssignment(string, string) (CosmosRoleAssignment, error)
+services/database/driver.CosmosMeta.GetRoleDefinition(string, string, string) (CosmosRoleDefinition, error)
+services/database/driver.CosmosMeta.GetScript(string, CosmosScriptKind, string) (CosmosScript, error)
+services/database/driver.CosmosMeta.ListRoleAssignments(string) []CosmosRoleAssignment
+services/database/driver.CosmosMeta.ListRoleDefinitions(string, string) []CosmosRoleDefinition
+services/database/driver.CosmosMeta.ListScripts(string, CosmosScriptKind) []CosmosScript
+services/database/driver.CosmosMeta.MongoSettings(string) (CosmosMongoCollectionSettings, bool)
+services/database/driver.CosmosMeta.Offer(string) (CosmosOffer, bool)
+services/database/driver.CosmosMeta.OfferKeys() []string
+services/database/driver.CosmosMeta.PurgeAccount(string)
+services/database/driver.CosmosMeta.PutDatabase(string)
+services/database/driver.CosmosMeta.PutRoleAssignment(string, string, *CosmosRoleAssignment) (CosmosRoleAssignment, bool, error)
+services/database/driver.CosmosMeta.PutRoleDefinition(string, string, *CosmosRoleDefinition) (CosmosRoleDefinition, bool, error)
+services/database/driver.CosmosMeta.PutScript(string, CosmosScriptKind, *CosmosScript, CosmosScriptWrite) (CosmosScript, bool, error)
+services/database/driver.CosmosMeta.RegisterDatabase(string) bool
+services/database/driver.CosmosMeta.SetContainerSettings(string, CosmosContainerSettings)
+services/database/driver.CosmosMeta.SetMongoSettings(string, CosmosMongoCollectionSettings)
+services/database/driver.CosmosMeta.SetOffer(string, CosmosOffer) CosmosOffer
 services/database/driver.Database.BatchGetItems(context.Context, string, []map[string]any) ([]map[string]any, error)
 services/database/driver.Database.BatchPutItems(context.Context, string, []map[string]any) error
 services/database/driver.Database.CreateIndex(context.Context, string, GSIConfig) (*IndexInfo, error)

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"net/http"
 	"sync"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -51,7 +51,10 @@ type Mock struct {
 	monitoring mondriver.Monitoring
 	functions  FunctionInvoker
 	cloudRun   CloudRunInvoker
-	httpClient *http.Client
+	httpClient outbound.Client
+	// deliveries runs the HTTP endpoint deliveries of published events; Close
+	// and Restore stop them.
+	deliveries *lifecycle.Pool
 
 	// resMu makes the check-then-write of a resource atomic.
 	resMu     sync.Mutex
@@ -100,7 +103,8 @@ func New(opts *config.Options) *Mock {
 		buses:      memstore.New[*busData](),
 		resources:  memstore.New[*driver.EventarcResource](),
 		opts:       opts,
-		httpClient: &http.Client{Timeout: deliveryTimeout},
+		httpClient: outbound.New(deliveryTimeout),
+		deliveries: lifecycle.NewPool(opts, "eventarc delivery", maxDeliveries, lifecycle.DefaultQueue),
 	}
 }
 

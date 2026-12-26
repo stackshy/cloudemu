@@ -13,9 +13,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/communication"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/communication/driver"
 )
 
 const (
@@ -27,11 +27,11 @@ const (
 // Store is the minimal communicationServices backend the handler needs.
 // *communication.Mock satisfies it.
 type Store interface {
-	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *communication.Input) (communication.Communication, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (communication.Communication, error)
+	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *driver.Input) (driver.Communication, bool, error)
+	Get(ctx context.Context, sub, rg, name string) (driver.Communication, error)
 	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]communication.Communication, error)
-	ListBySubscription(ctx context.Context, sub string) ([]communication.Communication, error)
+	ListByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Communication, error)
+	ListBySubscription(ctx context.Context, sub string) ([]driver.Communication, error)
 	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
@@ -223,7 +223,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		items []communication.Communication
+		items []driver.Communication
 		err   error
 	)
 
@@ -247,8 +247,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 }
 
 // inputFromRequest builds a full create/update Input from a request body.
-func inputFromRequest(req *communicationRequest) communication.Input {
-	in := communication.Input{
+func inputFromRequest(req *communicationRequest) driver.Input {
+	in := driver.Input{
 		Tags:     req.Tags,
 		Identity: toDriverIdentity(req.Identity),
 	}
@@ -266,7 +266,7 @@ func inputFromRequest(req *communicationRequest) communication.Input {
 // producing the Input for a create-or-update that preserves everything the PATCH
 // did not mention. dataLocation is immutable and always taken from the stored
 // value.
-func mergePatch(existing *communication.Communication, req *communicationRequest) communication.Input {
+func mergePatch(existing *driver.Communication, req *communicationRequest) driver.Input {
 	in := inputFromExisting(existing)
 
 	if req.Tags != nil {
@@ -293,8 +293,8 @@ func mergePatch(existing *communication.Communication, req *communicationRequest
 // inputFromExisting rebuilds a create/update input from a stored resource so a
 // PATCH that omits a field preserves it. The identity type and user-assigned id
 // keys are carried; the mock re-mints the ids deterministically.
-func inputFromExisting(s *communication.Communication) communication.Input {
-	return communication.Input{
+func inputFromExisting(s *driver.Communication) driver.Input {
+	return driver.Input{
 		Tags:              s.Tags,
 		Identity:          identityInputFrom(s.Identity),
 		DataLocation:      s.DataLocation,
@@ -305,17 +305,17 @@ func inputFromExisting(s *communication.Communication) communication.Input {
 
 // identityInputFrom rebuilds a create/update identity input from a stored
 // identity. Only the type and the user-assigned id keys are carried.
-func identityInputFrom(in *communication.Identity) *communication.Identity {
+func identityInputFrom(in *driver.Identity) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &communication.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]communication.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = communication.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 

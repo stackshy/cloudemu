@@ -144,9 +144,10 @@ providers/azure/appconfiguration.Mock.tenantID	static	-	set from options at cons
 providers/azure/blobstorage.containerMeta.deleting	transient	-	container delete in flight
 providers/azure/chaosstudio.Mock.tenantID	static	-	set from options at construction
 providers/azure/communication.Mock.tenantID	static	-	set from options at construction
+providers/azure/containerinstances.groupData.handle	transient	-	container handle of this process; ReconcileEngines gets a new one
 providers/azure/devcenter.Mock.tenantID	static	-	set from options at construction
 providers/azure/digitaltwins.Mock.tenantID	static	-	set from options at construction
-providers/azure/eventgrid.Mock.background	transient	-	background publishes in flight in this process
+providers/azure/eventgrid.Mock.deliveries	transient	-	deliveries in flight in this process
 providers/azure/eventgrid.ruleData.dest	derived	-	restoreBus parses the saved rule description
 providers/azure/eventgrid.ruleData.filter	derived	-	restoreBus parses the saved rule description
 providers/azure/healthcareapis.Mock.tenantID	static	-	set from options at construction
@@ -154,6 +155,7 @@ providers/azure/loadtesting.Mock.tenantID	static	-	set from options at construct
 providers/azure/logic.Mock.tenantID	static	-	set from options at construction
 providers/azure/managedgrafana.Mock.tenantID	static	-	set from options at construction
 providers/azure/managedlustre.Mock.tenantID	static	-	set from options at construction
+providers/azure/monitor.Mock.webhooks	transient	-	deliveries in flight in this process
 providers/azure/mysqlflex.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
 providers/azure/postgresflex.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
 providers/azure/purview.Mock.tenantID	static	-	set from options at construction
@@ -169,6 +171,7 @@ providers/azure/webpubsub.Mock.tenantID	static	-	set from options at constructio
 providers/gcp/cloudlogging.Mock.filters	transient	-	compiled filter cache
 providers/gcp/cloudsql.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
 providers/gcp/compute.Mock.sm	derived	-	restoreInstances sets each state
+providers/gcp/eventarc.Mock.deliveries	transient	-	deliveries in flight in this process
 providers/gcp/gcs.bucketMeta.softExpiry	derived	-	restoreBucket re-adds each soft-deleted generation
 providers/gcp/gke.Mock.clusterSettle	transient	-	settle window; a restored resource reports its settled state
 providers/gcp/gke.Mock.nodePoolSettle	transient	-	settle window; a restored resource reports its settled state
@@ -177,6 +180,7 @@ providers/gcp/gke.Mock.syncs	transient	-	node syncs in flight
 providers/gcp/managedkafka.Mock.creating	transient	-	settle window; a restored resource reports its settled state
 providers/gcp/memorystore.Mock.creating	transient	-	creates in flight
 providers/gcp/memorystore.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
+providers/gcp/monitoring.Mock.webhooks	transient	-	deliveries in flight in this process
 providers/gcp/pubsub.Mock.pendingWire	transient	-	restored wire state held until the handler attaches
 providers/kubernetes.APIServer.admissionEnabled	static	-	config re-injected at registration
 providers/kubernetes.APIServer.baseURL	static	-	set by the server at registration
