@@ -6,11 +6,11 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	workflowsprovider "github.com/stackshy/cloudemu/v2/providers/gcp/workflows"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 )
 
 func newHandler() *Handler {
-	mock := workflowsprovider.New(config.NewOptions(config.WithProjectID("p")))
+	mock := workflowsprovider.New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
 
 	return New(mock)
 }
@@ -31,7 +31,6 @@ func TestMatchesNarrowing(t *testing.T) {
 	}{
 		{"workflows collection", "/v1/projects/p/locations/us-central1/workflows", true},
 		{"workflow item", "/v1/projects/p/locations/us-central1/workflows/wf", true},
-		{"operations (standalone owns them)", "/v1/projects/p/locations/us-central1/operations/op-1", true},
 		{"environments space (composer)", "/v1/projects/p/locations/us-central1/environments/e", false},
 		{"deliveryPipelines space (clouddeploy)", "/v1/projects/p/locations/us-central1/deliveryPipelines/dp", false},
 		{"instances space (memorystore/filestore)", "/v1/projects/p/locations/us-central1/instances/i", false},
@@ -50,20 +49,10 @@ func TestMatchesNarrowing(t *testing.T) {
 	}
 }
 
-// TestMatchesYieldsOperationsToSharedPoller verifies that once a shared LRO
-// registry is wired, this handler stops claiming operation paths so the shared
-// poller owns them (and does not steal a sibling's operation).
-func TestMatchesYieldsOperationsToSharedPoller(t *testing.T) {
-	h := newHandler()
-	h.SetOperationRegistry(lro.NewRegistry())
-
-	opPath := "/v1/projects/p/locations/us-central1/operations/op-1"
-	if h.Matches(request(http.MethodGet, opPath)) {
-		t.Fatalf("Matches claimed operations path with a shared registry wired")
-	}
-
-	// Resource paths are still claimed.
-	if !h.Matches(request(http.MethodGet, "/v1/projects/p/locations/us-central1/workflows/wf")) {
-		t.Fatalf("Matches stopped claiming its own resource path")
+// TestMatchesLeavesOperationsToPoller: server/gcp/lro answers every operation
+// poll, also with 404 for a name nobody made, so this handler claims none.
+func TestMatchesLeavesOperationsToPoller(t *testing.T) {
+	if newHandler().Matches(request(http.MethodGet, "/v1/projects/p/locations/us-central1/operations/op-1")) {
+		t.Fatal("handler claims an operation poll")
 	}
 }

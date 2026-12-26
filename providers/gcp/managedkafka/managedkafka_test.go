@@ -9,6 +9,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
 )
 
@@ -23,7 +24,7 @@ func newMock(t *testing.T) (*Mock, *config.FakeClock) {
 
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 
-	return New(config.NewOptions(config.WithProjectID(proj), config.WithClock(clock))), clock
+	return New(config.NewOptions(config.WithProjectID(proj), config.WithClock(clock)), operations.New(config.RealClock{}, operations.Limits{})), clock
 }
 
 func cluster(id string) *mkdriver.Cluster {

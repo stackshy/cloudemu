@@ -29,7 +29,6 @@ server/azure/eventgrid.topicKeyGens	debt	A1	WS2-45	2
 server/azure/resourcegroups.operation	debt	C1	WS2-15	4
 server/gcp/firestore.txnRead	debt	G1	WS2-63	2
 server/gcp/firestore.txnState	debt	G1	WS2-63	3
-server/gcp/lro.entry	debt	C1	WS2-09	3
 server/gcp/pubsub.iamBinding	debt	A1	WS2-50	3
 server/gcp/pubsub.iamPolicy	debt	A1	WS2-50	3
 server/gcp/pubsub.snapState	debt	A1	WS2-50	6

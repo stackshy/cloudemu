@@ -3,7 +3,6 @@ package filestore
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/filestore/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -21,10 +20,10 @@ type OperationRenderer struct{}
 
 // RenderOperationResult implements gcprest.ResultRenderer.
 func (OperationRenderer) RenderOperationResult(op *opdriver.Operation) (response, metadata json.RawMessage, err error) {
-	metadata = opmeta.Metadata(opMetaTypeURL, op.Created, op.Target, op.Type)
+	metadata = gcprest.OperationMetadata(opMetaTypeURL, op.Created, op.Target, op.Type)
 
 	if op.Result == nil {
-		return opmeta.Empty(), metadata, nil
+		return gcprest.EmptyAny(), metadata, nil
 	}
 
 	var inst driver.Instance
