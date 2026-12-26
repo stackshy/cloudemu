@@ -45,6 +45,8 @@ func (m *Mock) CreateAlarm(ctx context.Context, cfg driver.AlarmConfig) error {
 		alarm.StateTransitionedTimestamp = existing.StateTransitionedTimestamp
 		alarm.LastEvaluatedAt = existing.LastEvaluatedAt
 		alarm.Tags = existing.Tags
+
+		m.metrics.Unwatch(cfg.Name, alarmMetrics(existing))
 	}
 
 	var (
@@ -61,6 +63,7 @@ func (m *Mock) CreateAlarm(ctx context.Context, cfg driver.AlarmConfig) error {
 	}
 
 	m.alarms.Set(cfg.Name, alarm)
+	m.metrics.Watch(cfg.Name, alarmMetrics(alarm))
 
 	// A band alarm's model is created with the alarm, including when an
 	// existing alarm is changed into one.
