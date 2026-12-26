@@ -89,14 +89,17 @@ const (
 // directory, or <fixture>-<flag> for a serve-flag row over an existing
 // fixture (then Fixture names the directory). A row runs every step its
 // backend can run unless Steps limits it; Gaps marks steps that fail today.
+// EnforceAuth starts serve with --enforce-auth and has an aws row sign with a
+// key seeded before init.
 type lifecycleRow struct {
-	Name     string
-	Fixture  string
-	Flags    []string
-	Leg      string
-	Backends []backend
-	Steps    []step
-	Gaps     map[step]*servetest.Gap
+	Name        string
+	Fixture     string
+	Flags       []string
+	EnforceAuth bool
+	Leg         string
+	Backends    []backend
+	Steps       []step
+	Gaps        map[step]*servetest.Gap
 }
 
 func (r lifecycleRow) fixture() string {
@@ -134,6 +137,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
 		{Name: "azure-eventhub", Leg: legAzure, Backends: serve},
 		{Name: "basic", Leg: legAWS, Backends: both},
+		{Name: "basic-enforce-auth", Fixture: "basic", EnforceAuth: true, Leg: legAWS, Backends: serve},
 		{Name: "cloudwatch-alarms", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-logs", Leg: legAWS, Backends: both},
 		{Name: "codeartifact", Leg: legAWS, Backends: both},
@@ -242,6 +246,10 @@ func startTarget(t *testing.T, row lifecycleRow, b backend) *target {
 		servetest.WithPersist("on-shutdown"),
 	}, servetest.WithFlags(row.Flags...))
 
+	if row.EnforceAuth {
+		opts = append(opts, servetest.WithEnforceAuth(""))
+	}
+
 	inst := servetest.Start(t, opts...)
 
 	return &target{url: inst.URL, inst: inst}
@@ -301,6 +309,25 @@ func legVars(t *testing.T, leg string, tg *target) map[string]string {
 	default:
 		return map[string]string{"endpoint": tg.url[servetest.AWS]}
 	}
+}
+
+// seedAWSKey registers an IAM access key through /_cloudemu/seed, the only way
+// to get the first key under --enforce-auth, and returns the variables that
+// make the provider sign with it.
+func seedAWSKey(t *testing.T, tg *target) map[string]string {
+	t.Helper()
+
+	const (
+		id     = "AKIATERRAFORMSEED001"
+		secret = "terraform-seeded-secret"
+	)
+
+	require.NoError(t, tg.inst.Admin().Seed(t.Context(), map[string]any{"iamUsers": []map[string]any{{
+		"name":       "terraform",
+		"accessKeys": []map[string]string{{"accessKeyId": id, "secretAccessKey": secret}},
+	}}}))
+
+	return map[string]string{"access_key": id, "secret_key": secret}
 }
 
 // legEnv is the environment a leg's providers need after init. azurerm
@@ -559,6 +586,11 @@ func newWorkdir(t *testing.T, bin string, row lifecycleRow, tg *target, initMu *
 	t.Helper()
 
 	w := &workdir{initMu: initMu, bin: bin, row: row, tg: tg, vars: legVars(t, row.Leg, tg), env: legEnv(t, row.Leg, tg), tag: tagBefore}
+
+	if row.EnforceAuth && row.Leg == legAWS {
+		maps.Copy(w.vars, seedAWSKey(t, tg))
+	}
+
 	w.tf = w.newTerraform(t, copyFixture(t, row.fixture()))
 
 	return w
@@ -1297,7 +1329,7 @@ func checkRow(r lifecycleRow, dirs []string) []string {
 	}
 
 	for _, b := range r.Backends {
-		if b != backendServe && (b != backendInProcess || r.Leg != legAWS || len(r.Flags) > 0) {
+		if b != backendServe && (b != backendInProcess || r.Leg != legAWS || len(r.Flags) > 0 || r.EnforceAuth) {
 			out = append(out, fmt.Sprintf("row %s: backend %q (in-process runs only AWS rows without serve flags)", r.Name, b))
 		}
 	}
