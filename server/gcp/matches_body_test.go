@@ -17,7 +17,7 @@ import (
 // A gate or a later handler reads the same request, so a Matches that
 // truncates the body would let them see a different request.
 func TestMatchesLeaveBodyIntact(t *testing.T) {
-	hs, _, _ := handlers(DriversFrom(cloudemu.NewGCP()))
+	hs, _ := handlers(DriversFrom(cloudemu.NewGCP()))
 
 	// Bigger than every peek limit (the largest is 8 MiB), and valid JSON so a
 	// peek that parses it keeps going.
