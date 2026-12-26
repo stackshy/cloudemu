@@ -29,6 +29,7 @@ import (
 	cwltypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
+	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
 	kinesistypes "github.com/aws/aws-sdk-go-v2/service/kinesis/types"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
@@ -923,13 +924,18 @@ func TestEKSClusterAndDataPlaneOneInstant(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), instantBudget)
 		defer cancel()
 
+		c := awsEKS(inst) // one client keeps its connections
+
 		churn := func(ctx context.Context, worker, round int) error {
 			name := fmt.Sprintf("instant-%d-%d", worker, round)
-			if _, err := eksCluster(ctx, inst, name); err != nil {
+			if _, err := c.CreateCluster(ctx, &awseks.CreateClusterInput{
+				Name: aws.String(name), RoleArn: aws.String("arn:aws:iam::123456789012:role/eks"),
+				ResourcesVpcConfig: &ekstypes.VpcConfigRequest{SubnetIds: []string{"subnet-a", "subnet-b"}},
+			}); err != nil {
 				return err
 			}
 
-			_, err := awsEKS(inst).DeleteCluster(ctx, &awseks.DeleteClusterInput{Name: aws.String(name)})
+			_, err := c.DeleteCluster(ctx, &awseks.DeleteClusterInput{Name: aws.String(name)})
 
 			return err
 		}
