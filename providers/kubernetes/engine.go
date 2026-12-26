@@ -99,17 +99,14 @@ type StatusDetails = metav1.StatusDetails
 // Cause is one field-level cause of an engine error.
 type Cause = metav1.StatusCause
 
-// Do runs one request against a cluster. Errors are *cerrors.Error with the
-// apiserver's StatusReason as Reason and StatusDetails as Details.
-//
-//nolint:gocritic // hugeParam: the engine API takes a request by value, so a caller's stays its own.
-func (a *APIServer) Do(_ context.Context, cluster string, req Request) (*Result, error) {
+// do is Do inside the interceptor chain.
+func (a *APIServer) do(cluster string, req *Request) (*Result, error) {
 	s, err := a.cluster(cluster)
 	if err != nil {
 		return nil, err
 	}
 
-	res, err := s.do(&req)
+	res, err := s.do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -119,13 +116,8 @@ func (a *APIServer) Do(_ context.Context, cluster string, req Request) (*Result,
 	return res, nil
 }
 
-// Watch opens a watch on a collection. A request the kind serves no watch for
-// (a single object, a kind that cannot be watched, a missing namespace) gets
-// ErrNotWatched: the apiserver answers it as the get or list it also is, so
-// the caller sends it to Do. The caller closes the watch.
-//
-//nolint:gocritic // hugeParam: the engine API takes a request by value, so a caller's stays its own.
-func (a *APIServer) Watch(ctx context.Context, cluster string, req Request) (Watch, error) {
+// watch is Watch inside the interceptor chain.
+func (a *APIServer) watch(ctx context.Context, cluster string, req *Request) (Watch, error) {
 	s, err := a.cluster(cluster)
 	if err != nil {
 		return nil, err
@@ -134,12 +126,11 @@ func (a *APIServer) Watch(ctx context.Context, cluster string, req Request) (Wat
 	s.settleVersion()
 	s.settle()
 
-	return s.watch(ctx, &req)
+	return s.watch(ctx, req)
 }
 
-// Discovery lists the API groups and resources a cluster serves, and its
-// version.
-func (a *APIServer) Discovery(_ context.Context, cluster string) (Discovery, error) {
+// discovery is Discovery inside the interceptor chain.
+func (a *APIServer) discovery(cluster string) (Discovery, error) {
 	s, err := a.cluster(cluster)
 	if err != nil {
 		return Discovery{}, err

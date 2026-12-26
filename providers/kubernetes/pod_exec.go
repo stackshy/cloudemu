@@ -26,17 +26,14 @@ type Streams struct {
 	Stdout, Stderr io.Writer
 }
 
-// Exec runs a session in a Pod. It calls open for the streams once it knows
-// the Pod exists, so that a client of a missing Pod gets a plain error, and
-// returns when the session is over; the caller then closes the streams. An
-// error of open is returned as it is.
-func (a *APIServer) Exec(ctx context.Context, cluster string, req ExecRequest, open func() (Streams, error)) error {
+// exec is Exec inside the interceptor chain.
+func (a *APIServer) exec(ctx context.Context, cluster string, req *ExecRequest, open func() (Streams, error)) error {
 	s, err := a.cluster(cluster)
 	if err != nil {
 		return err
 	}
 
-	return s.exec(ctx, &req, open)
+	return s.exec(ctx, req, open)
 }
 
 func (s *ClusterState) exec(ctx context.Context, req *ExecRequest, open func() (Streams, error)) error {
