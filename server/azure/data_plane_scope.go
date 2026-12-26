@@ -19,6 +19,8 @@ const (
 	kustoHostSuffix = ".kusto.windows.net"
 	// kustoIngestPrefix is what the ingestion host of a cluster adds to its name.
 	kustoIngestPrefix = "ingest-"
+
+	serviceBusHostSuffix = ".servicebus.windows.net"
 )
 
 // dataPlaneKinds returns every kind a route may declare, by service.
@@ -32,6 +34,7 @@ func dataPlaneKinds() map[string]scope.DataPlaneKind {
 		},
 		{Service: scope.DataPlaneKeyVault, HostSuffix: keyvaultsrv.HostSuffixes(), KeepCase: true, Parse: hostLabel},
 		{Service: scope.DataPlaneKusto, HostSuffix: []string{kustoHostSuffix}, Parse: kustoCluster},
+		{Service: scope.DataPlaneServiceBus, HostSuffix: []string{serviceBusHostSuffix}, Parse: hostLabel},
 		{Service: scope.DataPlaneStorage, HostSuffix: azurearm.StorageHostSuffixes(), Parse: storageAccount},
 	} {
 		kinds[k.Service] = k

@@ -15,6 +15,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -160,7 +161,8 @@ func (h *Handler) serveDataPlane(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if tgt.namespace == "" {
-		tgt.namespace = hostNamespace(r.Host)
+		req, _ := scope.FromContext(r.Context())
+		tgt.namespace = req.DataPlane.Key
 		tgt.hostScoped = tgt.namespace != ""
 	}
 
@@ -783,21 +785,6 @@ func writeDataPlaneError(w http.ResponseWriter, status int, detail string) {
 	w.Header().Set("Content-Type", xmlContentType)
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(buf.String()))
-}
-
-// hostNamespace returns the namespace a {namespace}.servicebus.windows.net
-// host names, or "" for any other host.
-func hostNamespace(host string) string {
-	if i := strings.IndexByte(host, ':'); i >= 0 {
-		host = host[:i]
-	}
-
-	name, ok := strings.CutSuffix(strings.ToLower(host), sbHost)
-	if !ok || name == "" || strings.Contains(name, ".") {
-		return ""
-	}
-
-	return name
 }
 
 func writeLockError(w http.ResponseWriter, err error) {

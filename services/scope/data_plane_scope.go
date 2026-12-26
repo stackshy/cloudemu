@@ -11,6 +11,7 @@ const (
 	DataPlaneDatabricks = "databricks"
 	DataPlaneKeyVault   = "keyvault"
 	DataPlaneKusto      = "kusto"
+	DataPlaneServiceBus = "servicebus"
 	DataPlaneStorage    = "storage"
 )
 

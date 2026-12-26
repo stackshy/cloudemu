@@ -29,6 +29,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -208,16 +209,28 @@ func (h *Handler) claims(r *http.Request) bool {
 }
 
 // Routes declares the ARM resource types the handler serves and the
-// messaging data plane. Whether a /messages or /sessions path names a Service
-// Bus entity or a storage queue shows only in stored state, so the data plane
-// is a group the router asks.
+// messaging data plane. On a {namespace}.servicebus.windows.net host every
+// /messages path is Service Bus's, even when the entity is missing, so it gets
+// the Service Bus 404. On any other host, whether a /messages or /sessions path
+// names a Service Bus entity or a storage queue shows only in stored state, so
+// the data plane is a group the router asks.
 func (h *Handler) Routes() []server.Route {
 	return append(server.ARMRoutes(providerName, claimsARM, resourceType, checkNamePath),
-		server.Route{Service: providerName, Group: dataPlaneGroup, Owns: isEntityPath, Probe: h.claims})
+		server.Route{Service: providerName, DataPlane: scope.DataPlaneServiceBus,
+			Match: server.Match{Hosts: []string{"*" + sbHost}}, Owns: isMessagesPath},
+		server.Route{Service: providerName, DataPlane: scope.DataPlaneServiceBus,
+			Group: dataPlaneGroup, Owns: isEntityPath, Probe: h.claims})
 }
 
 // dataPlaneGroup is the route group of the messaging data plane.
 const dataPlaneGroup = "azure-servicebus-data-plane"
+
+// isMessagesPath reports whether r addresses the messages of a named entity.
+func isMessagesPath(r *http.Request) bool {
+	tgt, ok := parseDataPlanePath(r.URL.Path)
+
+	return ok && tgt.entity != ""
+}
 
 // isEntityPath reports whether r addresses an entity's messages or sessions.
 func isEntityPath(r *http.Request) bool {
@@ -277,18 +290,14 @@ func isStorageRequest(r *http.Request) bool {
 // is claimed only when the entity resolves to a known Service Bus queue or
 // topic; an unknown entity is declined so Queue Storage can serve it.
 //
-// A request to a {namespace}.servicebus.windows.net host, or one addressing an
-// entity under a namespace this handler holds (/{namespace}/{entity}/messages),
-// is Service Bus's even when the entity is missing, so it gets the Service Bus
-// 404 instead of falling through to the storage handlers.
+// A request addressing an entity under a namespace this handler holds
+// (/{namespace}/{entity}/messages) is Service Bus's even when the entity is
+// missing, so it gets the Service Bus 404 instead of falling through to the
+// storage handlers.
 func (h *Handler) claimsDataPlane(r *http.Request) bool {
 	tgt, parsed := parseDataPlanePath(r.URL.Path)
 	if !parsed || tgt.entity == "" {
 		return false
-	}
-
-	if hostNamespace(r.Host) != "" {
-		return true
 	}
 
 	if isStorageRequest(r) {

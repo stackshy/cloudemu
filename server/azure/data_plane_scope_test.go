@@ -30,6 +30,8 @@ func TestDataPlaneKinds(t *testing.T) {
 		{"kusto ingestion host", scope.DataPlaneKusto, "ingest-Help.westeurope.kusto.windows.net:443", "", "help.westeurope"},
 		{"kusto ingestion host without a cluster", scope.DataPlaneKusto, "ingest-.kusto.windows.net", "", ""},
 		{"kusto default", scope.DataPlaneKusto, "localhost:4568", "", ""},
+		{"service bus host", scope.DataPlaneServiceBus, "MyNS.servicebus.windows.net:443", "", "myns"},
+		{"service bus default", scope.DataPlaneServiceBus, "127.0.0.1:4568", "", ""},
 		{"storage blob host", scope.DataPlaneStorage, "Acct.blob.core.windows.net", "", "acct"},
 		{"storage host in China", scope.DataPlaneStorage, "acct.queue.core.chinacloudapi.cn", "", "acct"},
 		{"storage host of no service", scope.DataPlaneStorage, "acct.other.core.windows.net", "", ""},
