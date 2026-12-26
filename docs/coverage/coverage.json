@@ -5170,6 +5170,10 @@
         "doc": "ListJobs returns every stored job, across projects and locations."
       },
       {
+        "name": "ListPageSize",
+        "doc": "ListPageSize returns how many items a list call that asks for requested"
+      },
+      {
         "name": "ListRevisions",
         "doc": "ListRevisions returns every stored revision of the named service."
       },

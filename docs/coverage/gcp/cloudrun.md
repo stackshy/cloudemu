@@ -3,7 +3,7 @@
 
 GCP's `cloudrun` service · portable interface `driver.CloudRun` · [GCP index](./README.md)
 
-## Operations (28)
+## Operations (29)
 
 | Operation | Description |
 | --- | --- |
@@ -27,6 +27,7 @@ GCP's `cloudrun` service · portable interface `driver.CloudRun` · [GCP index](
 | `Invoke` | Invoke executes the named service (bare id or fully qualified name) |
 | `ListExecutions` | ListExecutions returns every stored execution of the named job. |
 | `ListJobs` | ListJobs returns every stored job, across projects and locations. |
+| `ListPageSize` | ListPageSize returns how many items a list call that asks for requested |
 | `ListRevisions` | ListRevisions returns every stored revision of the named service. |
 | `ListServices` | ListServices returns every stored service, across projects and locations. |
 | `ListTasks` | ListTasks returns the tasks of the named execution. |
