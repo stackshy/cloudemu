@@ -163,19 +163,8 @@ func (g *Gate) Pause(ctx context.Context, drain time.Duration) (resume func(), e
 
 	p := &pause{over: make(chan struct{}), retired: make(chan struct{}), changed: make(chan struct{}, 1)}
 
-	for !g.paused.CompareAndSwap(nil, p) {
-		other := g.paused.Load()
-		if other == nil {
-			continue
-		}
-
-		select {
-		case <-other.over:
-		case <-deadline:
-			return nil, &BusyError{Writers: g.Writers()}
-		case <-ctx.Done():
-			return nil, &BusyError{Writers: g.Writers()}
-		}
+	if !g.begin(ctx, p, deadline) {
+		return nil, &BusyError{Writers: g.Writers()}
 	}
 
 	resume = sync.OnceFunc(func() {
@@ -200,6 +189,27 @@ func (g *Gate) Pause(ctx context.Context, drain time.Duration) (resume func(), e
 
 		return nil, &BusyError{Writers: busy}
 	}
+}
+
+// begin makes p the running pause once no other one runs, and reports false when
+// deadline or ctx ends first.
+func (g *Gate) begin(ctx context.Context, p *pause, deadline <-chan time.Time) bool {
+	for !g.paused.CompareAndSwap(nil, p) {
+		other := g.paused.Load()
+		if other == nil {
+			continue
+		}
+
+		select {
+		case <-other.over:
+		case <-deadline:
+			return false
+		case <-ctx.Done():
+			return false
+		}
+	}
+
+	return true
 }
 
 // Retire ends every scope, all of them parked. Call it once during a Pause,

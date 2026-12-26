@@ -43,11 +43,11 @@
      }
     },
     {
-     "name": "seed gocache",
+     "name": "seed gocache-race",
      "continue-on-error": true,
      "uses": "actions/download-artifact@v4",
      "with": {
-      "name": "gocache",
+      "name": "gocache-race",
       "path": "/tmp/seed",
       "run-id": "51930107456",
       "github-token": "${{ github.token }}"

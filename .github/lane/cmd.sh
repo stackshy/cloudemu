@@ -1,1 +1,1 @@
-go vet ./internal/outbound ./providers/kubernetes ./providers/azure/monitor ./providers/azure/eventgrid ./providers/gcp/eventarc ./providers/gcp/monitoring ./providers/aws/eventbridge ./providers/aws/sns ./providers/aws/apigateway ./server/gcp/pubsub
+go test -race -count=1 ./internal/snapshot

@@ -110,7 +110,8 @@ func (c *client) Do(ctx context.Context, r Request) (Response, error) {
 		req.Header = http.Header(r.Header)
 	}
 
-	defer snapshot.Park(ctx)()
+	resume := snapshot.Park(ctx)
+	defer resume()
 
 	resp, err := c.http.Do(req)
 	if err != nil {

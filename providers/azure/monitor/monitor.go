@@ -323,7 +323,7 @@ func (m *Mock) CreateAlarm(ctx context.Context, cfg driver.AlarmConfig) error {
 // alert and carries its actions and window. Microsoft Learn ("Types of Azure
 // Monitor alerts") says the rule "fires an alert when all conditions are met"
 // and resolves when at least one is no longer true.
-func (m *Mock) CreateAlarmAllOf(_ context.Context, cfgs []driver.AlarmConfig) error {
+func (m *Mock) CreateAlarmAllOf(ctx context.Context, cfgs []driver.AlarmConfig) error {
 	if len(cfgs) == 0 {
 		return cerrors.New(cerrors.InvalidArgument, "at least one criterion is required")
 	}
