@@ -159,6 +159,12 @@ func baseURL(r *http.Request) string {
 	return scheme + "://" + r.Host
 }
 
+// LoginEndpoint is the sign-in endpoint for a client that reached the emulator
+// with r.
+func LoginEndpoint(r *http.Request) string {
+	return baseURL(r)
+}
+
 // writeJSON marshals v and writes it as a JSON response with the given status.
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	body, err := json.Marshal(v)

@@ -45,6 +45,7 @@ GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/pro
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.EventHub/namespaces/n1?api-version=2023-01-01 -> *eventhub.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Kusto/Clusters/n1?api-version=2023-01-01 -> *kusto.Handler
 POST - /v1/rest/mgmt -> *kusto.DataPlaneHandler
+GET - /v1/rest/auth/metadata -> *kusto.DataPlaneHandler public `clients read where to sign in before they have a token`
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Synapse/workspaces/n1?api-version=2023-01-01 -> *synapse.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Insights/components/n1?api-version=2023-01-01 -> *appinsights.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Sql/servers/n1?api-version=2023-01-01 -> *sql.Handler

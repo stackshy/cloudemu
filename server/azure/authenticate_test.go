@@ -330,14 +330,16 @@ func TestAuthGateAcceptsEmulatorIssuedToken(t *testing.T) {
 	}
 }
 
-// TestAuthGateOpenIDDiscoveryUnauthenticated: OIDC discovery precedes login, so
-// it must stay reachable without a token under EnforceAuth.
+// TestAuthGateOpenIDDiscoveryUnauthenticated: OIDC discovery and the sign-in
+// settings of a Kusto cluster precede login, so they must stay reachable
+// without a token under EnforceAuth.
 func TestAuthGateOpenIDDiscoveryUnauthenticated(t *testing.T) {
-	srv := New(Drivers{EnforceAuth: true, Tokens: realTokens()})
+	srv := New(Drivers{EnforceAuth: true, Tokens: realTokens(), Kusto: azureprovider.New().Kusto})
 
 	for _, p := range []string{
 		"/11111111-1111-1111-1111-111111111111/v2.0/.well-known/openid-configuration",
 		"/common/discovery/v2.0/keys",
+		"/v1/rest/auth/metadata",
 	} {
 		req := httptest.NewRequest(http.MethodGet, p, nil)
 		rec := httptest.NewRecorder()
@@ -361,6 +363,7 @@ func TestAuthGateBootstrapExemptionIsMethodScoped(t *testing.T) {
 		{http.MethodGet, "/mycontainer/oauth2/token"},
 		{http.MethodPut, "/mycontainer/oauth2/v2.0/token"},
 		{http.MethodPut, "/metadata/endpoints"},
+		{http.MethodPost, "/v1/rest/auth/metadata"},
 	} {
 		req := httptest.NewRequest(c.method, c.path, strings.NewReader("data"))
 		req.Header.Set("x-ms-blob-type", "BlockBlob")
