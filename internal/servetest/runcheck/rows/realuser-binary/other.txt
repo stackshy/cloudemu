@@ -73,6 +73,7 @@ cmd/cloudemu:TestReadStateMissing
 cmd/cloudemu:TestResetLeavesCarriedStateAlone
 cmd/cloudemu:TestRestoreEmptyDataPlaneSection
 cmd/cloudemu:TestRestoreInstallsClusterCA
+cmd/cloudemu:TestRestoreRejectsInconsistentBundle/cluster-without-dataplane
 cmd/cloudemu:TestRunDir
 cmd/cloudemu:TestRunLifecycleUnknown
 cmd/cloudemu:TestRunStartAlreadyRunning

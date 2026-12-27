@@ -41,6 +41,7 @@ cmd/cloudemu:TestProcessAliveIgnoresZombies
 cmd/cloudemu:TestReadEndpointsDialsLoopback
 cmd/cloudemu:TestReadEndpointsPrunesEmpty
 cmd/cloudemu:TestReadStateMissing
+cmd/cloudemu:TestRestoreRejectsInconsistentBundle/lease-without-holder
 cmd/cloudemu:TestRunDir
 cmd/cloudemu:TestRunLifecycleUnknown
 cmd/cloudemu:TestRunStartAlreadyRunning

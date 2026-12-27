@@ -8,8 +8,10 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,6 +20,8 @@ import (
 	"time"
 
 	"cloud.google.com/go/storage"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventgrid/armeventgrid/v2"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -803,4 +807,127 @@ func TestCheckpointDoesNotCopyBodies(t *testing.T) {
 
 		return nil
 	})
+}
+
+// TestRestoreRejectsInconsistentBundle holds the rows that restore a bundle
+// where every service loads but two of them do not fit: a child without its
+// parent. The answer is a 400 that names both.
+func TestRestoreRejectsInconsistentBundle(t *testing.T) {
+	gap := &servetest.Gap{Issues: []string{"B3"}, Symptom: "status 200"}
+
+	runPersistRows(t, []persistRow{
+		{label: "orphan-topic", leg: servetest.LegAzure, gap: gap, run: restoreOrphanTopic},
+		{label: "cluster-without-dataplane", leg: servetest.LegOther, gap: gap, run: restoreClusterWithoutDataPlane},
+		{label: "lease-without-holder", leg: servetest.LegGCP, gap: gap, run: restoreLeaseWithoutHolder},
+	})
+}
+
+const (
+	orphanGroup   = "validate-rg"
+	orphanTopic   = "validate-topic"
+	orphanCluster = "validate-eks"
+)
+
+// restoreOrphanTopic drops the resource group of an Event Grid topic.
+func restoreOrphanTopic(t *testing.T, on servetest.Option) error {
+	ctx := t.Context()
+	inst := servetest.Start(t, servetest.WithProviders(servetest.Azure), on)
+
+	if err := azGroup(ctx, inst, orphanGroup, nil); err != nil {
+		return err
+	}
+
+	topics, err := armeventgrid.NewTopicsClient(azureSubscription, sdkCred(), azureOpts(inst))
+	if err != nil {
+		return err
+	}
+
+	p, err := topics.BeginCreateOrUpdate(ctx, orphanGroup, orphanTopic, armeventgrid.Topic{Location: to.Ptr(azLocation)}, nil)
+	if err != nil {
+		return err
+	}
+
+	if _, err := p.PollUntilDone(ctx, nil); err != nil {
+		return err
+	}
+
+	return refusedWithout(ctx, inst, "azure", "resourcegroups", nil, orphanGroup, orphanGroup, orphanTopic)
+}
+
+// restoreClusterWithoutDataPlane drops the data plane of an EKS cluster.
+func restoreClusterWithoutDataPlane(t *testing.T, on servetest.Option) error {
+	ctx := t.Context()
+	inst := servetest.Start(t, servetest.WithProviders(servetest.AWS, servetest.K8s), on)
+
+	cfg, err := eksCluster(ctx, inst, orphanCluster)
+	if err != nil {
+		return err
+	}
+
+	uid := cfg.Host[strings.LastIndex(cfg.Host, "/")+1:]
+
+	return refusedWithout(ctx, inst, "kubernetes", "dataplane", []string{"clusters"}, uid, orphanCluster, uid)
+}
+
+// restoreLeaseWithoutHolder drops the instance that leases a subnet IP.
+func restoreLeaseWithoutHolder(t *testing.T, on servetest.Option) error {
+	ctx := t.Context()
+	inst := servetest.Start(t, servetest.WithProviders(servetest.GCP), on)
+
+	ref, err := networkCreate(ctx, &servetest.Env{Inst: inst})
+	if err != nil {
+		return err
+	}
+
+	return refusedWithout(ctx, inst, "gcp", "gce", []string{"instances"}, ref["vm"], ref["subnet"], ref["vm"])
+}
+
+// refusedWithout exports inst, drops every entry that names name from the map
+// at path of one service, and wants the restore of the rest refused with names
+// in the answer.
+func refusedWithout(ctx context.Context, inst *servetest.Instance, provider, service string, path []string, name string, names ...string) error {
+	before, err := inst.Admin().Export(ctx)
+	if err != nil {
+		return err
+	}
+
+	var editErr error
+
+	bad, err := editServices(ctx, before, provider, func(s persist.Segments) { s[service], editErr = dropEntries(s[service], path, name) })
+	if err = errors.Join(err, editErr); err != nil {
+		return err
+	}
+
+	return refusedRestore(ctx, inst, before, bad, names...)
+}
+
+// dropEntries removes the entries whose key or value holds name from the map at
+// path in state, a JSON object. Dropping none is an error.
+func dropEntries(state json.RawMessage, path []string, name string) (json.RawMessage, error) {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(state, &root); err != nil {
+		return nil, err
+	}
+
+	if len(path) > 0 {
+		child, err := dropEntries(root[path[0]], path[1:], name)
+		if err != nil {
+			return nil, err
+		}
+
+		root[path[0]] = child
+
+		return json.Marshal(root)
+	}
+
+	n := len(root)
+	maps.DeleteFunc(root, func(key string, v json.RawMessage) bool {
+		return strings.Contains(key, name) || bytes.Contains(v, []byte(name))
+	})
+
+	if len(root) == n {
+		return nil, fmt.Errorf("%w: no entry names %s", errMismatch, name)
+	}
+
+	return json.Marshal(root)
 }

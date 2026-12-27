@@ -38,6 +38,7 @@ cmd/cloudemu:TestRGDeleteNeverSnapshotsDeleting
 cmd/cloudemu:TestReadEndpointsDialsLoopback
 cmd/cloudemu:TestReadEndpointsPrunesEmpty
 cmd/cloudemu:TestReadStateMissing
+cmd/cloudemu:TestRestoreRejectsInconsistentBundle/orphan-topic
 cmd/cloudemu:TestRunDir
 cmd/cloudemu:TestRunLifecycleUnknown
 cmd/cloudemu:TestRunStartAlreadyRunning
