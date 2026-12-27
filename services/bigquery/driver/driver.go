@@ -19,12 +19,16 @@ import (
 )
 
 // Views of a dataset, the part of it GetDatasetView returns. An unspecified view
-// is DatasetViewFull.
+// is DatasetViewBasic: the metadata and the access list. DatasetViewBasicReplica
+// and DatasetViewFull add replication details, which a Dataset does not model, so
+// they return the same fields.
 const (
-	DatasetViewUnspecified = "DATASET_VIEW_UNSPECIFIED"
-	DatasetViewMetadata    = "METADATA"
-	DatasetViewACL         = "ACL"
-	DatasetViewFull        = "FULL"
+	DatasetViewUnspecified  = "DATASET_VIEW_UNSPECIFIED"
+	DatasetViewMetadata     = "METADATA"
+	DatasetViewACL          = "ACL"
+	DatasetViewBasic        = "BASIC"
+	DatasetViewBasicReplica = "BASIC_REPLICA_METADATA_VIEW"
+	DatasetViewFull         = "FULL"
 )
 
 // Views of a table, the part of it GetTableView returns. An unspecified view is

@@ -138,7 +138,7 @@ func (m *Mock) GetDatasetView(ctx context.Context, project, datasetID, view stri
 	}
 
 	switch view {
-	case "", driver.DatasetViewUnspecified, driver.DatasetViewFull:
+	case "", driver.DatasetViewUnspecified, driver.DatasetViewBasic, driver.DatasetViewBasicReplica, driver.DatasetViewFull:
 	case driver.DatasetViewMetadata:
 		ds.Access = nil
 	case driver.DatasetViewACL:

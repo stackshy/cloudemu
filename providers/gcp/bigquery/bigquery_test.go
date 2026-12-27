@@ -328,11 +328,13 @@ func TestGetDatasetView(t *testing.T) {
 	acl := driver.Dataset{ProjectID: testProject, DatasetID: "ds1", Etag: full.Etag, Access: full.Access}
 
 	for view, want := range map[string]*driver.Dataset{
-		"":                            full,
-		driver.DatasetViewUnspecified: full,
-		driver.DatasetViewFull:        full,
-		driver.DatasetViewMetadata:    &metadata,
-		driver.DatasetViewACL:         &acl,
+		"":                             full,
+		driver.DatasetViewUnspecified:  full,
+		driver.DatasetViewBasic:        full,
+		driver.DatasetViewBasicReplica: full,
+		driver.DatasetViewFull:         full,
+		driver.DatasetViewMetadata:     &metadata,
+		driver.DatasetViewACL:          &acl,
 	} {
 		got, err := m.GetDatasetView(ctx, testProject, "ds1", view)
 		requireNoError(t, err)
