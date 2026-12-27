@@ -31,6 +31,7 @@ func azureComputeRows() []servetest.Case {
 	return []servetest.Case{
 		azRow("azure/acr/registry+webhook+replication", "rt-rg-acr", azACRParts("rt-rg-acr")...),
 		azRow("azure/aks/cluster+agent-pool+maintenance", "rt-rg-aks", azAKSParts("rt-rg-aks")...),
+		azRow("azure/aks/aad-cluster", "rt-rg-aks-aad", azAKSEntraPart("rt-rg-aks-aad")),
 		azRow("azure/aro/cluster", "rt-rg-arocompute", azAROParts("rt-rg-arocompute")...),
 		azRow("azure/batch/account+pool", "rt-rg-batch", azBatchParts("rt-rg-batch")...),
 		azRow("azure/containerapps/environment+app+secret+revision", "rt-rg-capps", azContainerAppParts("rt-rg-capps")...),
@@ -292,6 +293,36 @@ const (
 	rtAKSPool        = "workers"
 	rtAKSMaintenance = "default"
 )
+
+// azAKSEntraPart is a cluster only Microsoft Entra users can sign in to.
+func azAKSEntraPart(rg string) azPart {
+	const name = "rt-aks-aad"
+
+	cluster := armcontainerservice.ManagedCluster{
+		Location: to.Ptr(azLocation),
+		Identity: &armcontainerservice.ManagedClusterIdentity{Type: to.Ptr(armcontainerservice.ResourceIdentityTypeSystemAssigned)},
+		Properties: &armcontainerservice.ManagedClusterProperties{
+			DNSPrefix: to.Ptr("rtaksaad"), DisableLocalAccounts: to.Ptr(true),
+			AADProfile: &armcontainerservice.ManagedClusterAADProfile{
+				Managed: to.Ptr(true), EnableAzureRBAC: to.Ptr(true), TenantID: to.Ptr("44444444-4444-4444-4444-444444444444"),
+				AdminGroupObjectIDs: []*string{to.Ptr("55555555-5555-5555-5555-555555555555")},
+			},
+		},
+	}
+
+	return azPart{
+		name: "cluster", sent: cluster,
+		put: azDo(armcontainerservice.NewManagedClustersClient, func(ctx context.Context, c *armcontainerservice.ManagedClustersClient) error {
+			p, err := c.BeginCreateOrUpdate(ctx, rg, name, cluster, nil)
+
+			return azWait(ctx, p, err)
+		}),
+		get: azRead(armcontainerservice.NewManagedClustersClient,
+			func(ctx context.Context, c *armcontainerservice.ManagedClustersClient) (any, error) {
+				return c.Get(ctx, rg, name, nil)
+			}),
+	}
+}
 
 func azAKSParts(rg string) []azPart {
 	cluster := armcontainerservice.ManagedCluster{
