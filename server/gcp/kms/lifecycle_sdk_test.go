@@ -782,3 +782,22 @@ func TestKMSImportOnlyKeyRefusesGeneratedVersion(t *testing.T) {
 		t.Fatalf("a refused create left versions: %+v", list.CryptoKeyVersions)
 	}
 }
+
+func TestKMSUpdatePrimaryVersionRequiresID(t *testing.T) {
+	svc, _ := newKMSService(t)
+	mustKeyRing(t, svc)
+
+	keys := svc.Projects.Locations.KeyRings.CryptoKeys
+
+	ck, err := keys.Create(testKeyRingName, &cloudkms.CryptoKey{Purpose: "ENCRYPT_DECRYPT"}).CryptoKeyId("k1").Do()
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	_, err = keys.UpdatePrimaryVersion(ck.Name, &cloudkms.UpdateCryptoKeyPrimaryVersionRequest{}).Do()
+	wantStatus(t, err, "INVALID_ARGUMENT", "cryptoKeyVersionId")
+
+	// A version that does not exist stays NOT_FOUND.
+	_, err = keys.UpdatePrimaryVersion(ck.Name, &cloudkms.UpdateCryptoKeyPrimaryVersionRequest{CryptoKeyVersionId: "9"}).Do()
+	assertAPICode(t, err, http.StatusNotFound)
+}

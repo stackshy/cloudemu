@@ -44,6 +44,10 @@ func (m *Mock) findVersion(ref *Ref) (CryptoKey, Version, error) {
 
 // UpdateCryptoKeyPrimaryVersion makes versionID the primary of an ENCRYPT_DECRYPT key.
 func (m *Mock) UpdateCryptoKeyPrimaryVersion(ref *Ref, versionID string) (CryptoKey, error) {
+	if versionID == "" {
+		return CryptoKey{}, cerrors.New(cerrors.InvalidArgument, "cryptoKeyVersionId is required")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
