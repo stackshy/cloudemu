@@ -40,10 +40,13 @@ const (
 	minAccountIDLen = 6
 	maxAccountIDLen = 30
 
-	privateKeyTypeJSON = "TYPE_GOOGLE_CREDENTIALS_FILE"
-	keyAlgRSA2048      = "KEY_ALG_RSA_2048"
-	keyAlgRSA1024      = "KEY_ALG_RSA_1024"
-	stageAlpha         = "ALPHA"
+	privateKeyTypeUnspecified = "TYPE_UNSPECIFIED"
+	privateKeyTypePKCS12      = "TYPE_PKCS12_FILE"
+	privateKeyTypeJSON        = "TYPE_GOOGLE_CREDENTIALS_FILE"
+	keyAlgUnspecified         = "KEY_ALG_UNSPECIFIED"
+	keyAlgRSA2048             = "KEY_ALG_RSA_2048"
+	keyAlgRSA1024             = "KEY_ALG_RSA_1024"
+	stageAlpha                = "ALPHA"
 
 	pageSizeBits = 32 // page_size is a proto int32
 	listKeyBytes = 9
@@ -279,7 +282,7 @@ func (h *Handler) createRole(w http.ResponseWriter, r *http.Request, project str
 		Title:               in.Role.Title,
 		Description:         in.Role.Description,
 		IncludedPermissions: in.Role.IncludedPermissions,
-		Stage:               in.Role.Stage,
+		Stage:               string(in.Role.Stage),
 	}
 
 	if msg := validateRoleProps(&props); msg != "" {
@@ -670,7 +673,7 @@ func applyRoleMask(props *roleProps, in *role, mask maskSet) {
 	}
 
 	if mask.has("stage") {
-		props.Stage = in.Stage
+		props.Stage = string(in.Stage)
 	}
 }
 
@@ -678,8 +681,8 @@ func applyRoleMask(props *roleProps, in *role, mask maskSet) {
 
 // createKeyRequest is the optional POST body of serviceAccounts.keys.create.
 type createKeyRequest struct {
-	PrivateKeyType string `json:"privateKeyType"`
-	KeyAlgorithm   string `json:"keyAlgorithm"`
+	PrivateKeyType privateKeyType `json:"privateKeyType"`
+	KeyAlgorithm   keyAlgorithm   `json:"keyAlgorithm"`
 }
 
 func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, email string) {
@@ -710,24 +713,24 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, ema
 // 2048-bit RSA keys.
 func requestedKeyAlgorithm(w http.ResponseWriter, in *createKeyRequest) (string, bool) {
 	switch in.PrivateKeyType {
-	case "", "TYPE_UNSPECIFIED", privateKeyTypeJSON:
-	case "TYPE_PKCS12_FILE":
+	case "", privateKeyTypeUnspecified, privateKeyTypeJSON:
+	case privateKeyTypePKCS12:
 		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "cloudemu does not issue PKCS12 key files")
 		return "", false
 	default:
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid value for privateKeyType: "+in.PrivateKeyType)
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid value for privateKeyType: "+string(in.PrivateKeyType))
 		return "", false
 	}
 
 	switch in.KeyAlgorithm {
-	case "", "KEY_ALG_UNSPECIFIED", keyAlgRSA2048:
+	case "", keyAlgUnspecified, keyAlgRSA2048:
 		return keyAlgRSA2048, true
 	case keyAlgRSA1024:
 		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED",
 			"cloudemu does not issue 1024-bit RSA keys (KEY_ALG_RSA_1024); use KEY_ALG_RSA_2048")
 		return "", false
 	default:
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid value for keyAlgorithm: "+in.KeyAlgorithm)
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid value for keyAlgorithm: "+string(in.KeyAlgorithm))
 		return "", false
 	}
 }
@@ -972,7 +975,7 @@ func toRoleJSON(project, roleID string, props *roleProps) role {
 		Title:               props.Title,
 		Description:         props.Description,
 		IncludedPermissions: props.IncludedPermissions,
-		Stage:               stage,
+		Stage:               roleStage(stage),
 		Etag:                roleEtag(project, roleID, props),
 	}
 }

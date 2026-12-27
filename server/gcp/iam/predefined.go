@@ -46,7 +46,7 @@ func (h *Handler) serveGlobal(w http.ResponseWriter, r *http.Request) {
 
 // predefinedRoleJSON renders a catalog role; includedPermissions only under view FULL.
 func predefinedRoleJSON(cr *rolecatalog.Role, full bool) role {
-	out := role{Name: cr.Name, Title: cr.Title, Description: cr.Description, Stage: cr.Stage, Etag: predefinedRoleEtag}
+	out := role{Name: cr.Name, Title: cr.Title, Description: cr.Description, Stage: roleStage(cr.Stage), Etag: predefinedRoleEtag}
 	if full {
 		out.IncludedPermissions = cr.Permissions
 	}
@@ -116,10 +116,10 @@ func (h *Handler) listGlobalRoles(w http.ResponseWriter, r *http.Request) {
 }
 
 type queryRolesRequest struct {
-	FullResourceName string `json:"fullResourceName"`
-	View             string `json:"view"`
-	PageSize         int32  `json:"pageSize"`
-	PageToken        string `json:"pageToken"`
+	FullResourceName string   `json:"fullResourceName"`
+	View             roleView `json:"view"`
+	PageSize         int32    `json:"pageSize"`
+	PageToken        string   `json:"pageToken"`
 }
 
 // queryGrantableRoles answers roles:queryGrantableRoles: the predefined roles,
@@ -142,7 +142,7 @@ func (h *Handler) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	full, ok := h.wantsFullView(w, in.View)
+	full, ok := h.wantsFullView(w, string(in.View))
 	if !ok {
 		return
 	}

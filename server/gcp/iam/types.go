@@ -54,13 +54,13 @@ type listServiceAccountsResponse struct {
 // carries name + path + permissions doc; everything else is reconstructed
 // from the request payload.
 type role struct {
-	Name                string   `json:"name"`
-	Title               string   `json:"title,omitempty"`
-	Description         string   `json:"description,omitempty"`
-	IncludedPermissions []string `json:"includedPermissions,omitempty"`
-	Stage               string   `json:"stage,omitempty"`
-	Etag                string   `json:"etag,omitempty"`
-	Deleted             bool     `json:"deleted,omitempty"`
+	Name                string    `json:"name"`
+	Title               string    `json:"title,omitempty"`
+	Description         string    `json:"description,omitempty"`
+	IncludedPermissions []string  `json:"includedPermissions,omitempty"`
+	Stage               roleStage `json:"stage,omitempty"`
+	Etag                string    `json:"etag,omitempty"`
+	Deleted             bool      `json:"deleted,omitempty"`
 }
 
 // createRoleRequest is the POST body for Roles.Create.
