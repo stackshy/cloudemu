@@ -42,21 +42,35 @@ func (m *Mock) cloneSNVpc(a *driver.SNVpcAssociation) driver.SNVpcAssociation {
 	return out
 }
 
+// checkAssociationVPC requires the VPC of a new association, after its service
+// network. It asks the networking service without holding m.mu.
+func (m *Mock) checkAssociationVPC(ctx context.Context, in *driver.CreateSNVpcAssociationInput) error {
+	m.mu.Lock()
+	_, err := m.resolveSN(in.ServiceNetworkID)
+	m.mu.Unlock()
+
+	if err != nil || m.networking == nil {
+		return err
+	}
+
+	_, err = m.networking.DescribeVPCs(ctx, []string{in.VpcID})
+
+	return err
+}
+
 func (m *Mock) CreateSNVpcAssociation(
 	ctx context.Context, in *driver.CreateSNVpcAssociationInput,
 ) (*driver.SNVpcAssociation, error) {
+	if err := m.checkAssociationVPC(ctx, in); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	sn, err := m.resolveSN(in.ServiceNetworkID)
 	if err != nil {
 		return nil, err
-	}
-
-	if m.networking != nil {
-		if _, err = m.networking.DescribeVPCs(ctx, []string{in.VpcID}); err != nil {
-			return nil, err
-		}
 	}
 
 	id, err := idgen.GenerateLongID("snva-")
