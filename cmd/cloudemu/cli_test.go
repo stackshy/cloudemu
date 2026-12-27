@@ -375,6 +375,23 @@ func TestCLIRestart(t *testing.T) {
 			}},
 			want: `^cli-eh-ns\s+Standard\s+2\s+Succeeded\s*$`,
 		},
+		{
+			name: "az-synapse-workspace", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{
+				{"az", "group", "create", "-n", "cli-syn-rg", "-l", "eastus"},
+				{"az", "storage", "account", "create", "-g", "cli-syn-rg", "-n", "clisynstore", "-l", "eastus", "--hns", "true"},
+				{
+					"az", "synapse", "workspace", "create", "-g", "cli-syn-rg", "-n", "cli-syn-ws", "-l", "eastus",
+					"--storage-account", "clisynstore", "--file-system", "data",
+					"--sql-admin-login-user", "sqladmin", "--sql-admin-login-password", "Not-a-real-1",
+				},
+			},
+			after: [][]string{{
+				"az", "synapse", "workspace", "show", "-g", "cli-syn-rg", "-n", "cli-syn-ws",
+				"--query", "[name,sqlAdministratorLogin,defaultDataLakeStorage.filesystem,provisioningState]", "-o", "tsv",
+			}},
+			want: `^cli-syn-ws\s+sqladmin\s+data\s+Succeeded\s*$`,
+		},
 		cliWhatIfRow(t),
 	})
 }
