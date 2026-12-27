@@ -45,7 +45,7 @@ const (
 var (
 	labelKeyPattern   = regexp.MustCompile(`^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`)
 	labelValuePattern = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
-	durationPattern   = regexp.MustCompile(`^-?[0-9]+(\.[0-9]{1,9})?s$`)
+	durationPattern   = regexp.MustCompile(`^-?\d+(\.\d{1,9})?s$`)
 )
 
 // Ref addresses a key ring, crypto key or version by its path ids.
