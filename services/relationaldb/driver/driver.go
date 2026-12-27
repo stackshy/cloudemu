@@ -1505,6 +1505,15 @@ type Users interface {
 	DeleteUser(ctx context.Context, instance, name string) error
 }
 
+// HostUsers is an OPTIONAL capability of a Users driver whose engine tells
+// accounts of the same name apart by the host they connect from (MySQL
+// 'user'@'host'), discovered by type assertion. An empty host means any host
+// ("%"). Engines without host accounts ignore host.
+type HostUsers interface {
+	GetUserAtHost(ctx context.Context, instance, name, host string) (*User, error)
+	DeleteUserAtHost(ctx context.Context, instance, name, host string) error
+}
+
 // SslCertConfig describes a client SSL certificate to create (Cloud SQL).
 type SslCertConfig struct {
 	Instance   string

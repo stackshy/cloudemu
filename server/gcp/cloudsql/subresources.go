@@ -217,7 +217,7 @@ func toWireDatabase(d *rdsdriver.Database, project string) database {
 
 // serveUsersRoute handles the Cloud SQL user quirk: Get uses /users/{name}
 // while Delete and Update act on the /users collection with a ?name= query
-// parameter.
+// parameter. All three take ?host=, which selects one of a MySQL user's accounts.
 func (h *Handler) serveUsersRoute(w http.ResponseWriter, r *http.Request, p *sqlPath) {
 	u, ok := h.usersCap()
 	if !ok {
@@ -268,8 +268,26 @@ func (h *Handler) insertUser(w http.ResponseWriter, r *http.Request, p *sqlPath,
 	h.completeOp(w, p.project, "insert-user", "CREATE_USER", "instances", p.name)
 }
 
+// getUserAtHost and deleteUserAtHost act on the user the ?host= parameter
+// selects, on a driver that keeps accounts apart by host.
+func getUserAtHost(r *http.Request, u rdsdriver.Users, instance, name string) (*rdsdriver.User, error) {
+	if hosts, ok := u.(rdsdriver.HostUsers); ok {
+		return hosts.GetUserAtHost(r.Context(), instance, name, r.URL.Query().Get("host"))
+	}
+
+	return u.GetUser(r.Context(), instance, name)
+}
+
+func deleteUserAtHost(r *http.Request, u rdsdriver.Users, instance, name string) error {
+	if hosts, ok := u.(rdsdriver.HostUsers); ok {
+		return hosts.DeleteUserAtHost(r.Context(), instance, name, r.URL.Query().Get("host"))
+	}
+
+	return u.DeleteUser(r.Context(), instance, name)
+}
+
 func (*Handler) getUser(w http.ResponseWriter, r *http.Request, p *sqlPath, u rdsdriver.Users) {
-	out, err := u.GetUser(r.Context(), p.name, p.subName)
+	out, err := getUserAtHost(r, u, p.name, p.subName)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -315,7 +333,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, p *sqlPath,
 func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, p *sqlPath, u rdsdriver.Users) {
 	name := r.URL.Query().Get("name")
 
-	if err := u.DeleteUser(r.Context(), p.name, name); err != nil {
+	if err := deleteUserAtHost(r, u, p.name, name); err != nil {
 		writeErr(w, err)
 		return
 	}

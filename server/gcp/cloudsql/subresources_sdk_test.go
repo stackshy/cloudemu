@@ -2,6 +2,8 @@ package cloudsql_test
 
 import (
 	"context"
+	"net/http"
+	"slices"
 	"testing"
 
 	sqladmin "google.golang.org/api/sqladmin/v1"
@@ -281,5 +283,91 @@ func TestSDKCloudSQLErrorPaths(t *testing.T) {
 
 	if _, err := svc.BackupRuns.Delete(project, "ghost", 12345).Context(ctx).Do(); err == nil {
 		t.Error("BackupRuns.Delete on missing instance: expected error")
+	}
+}
+
+// userAccounts lists an instance's users as name@host.
+func userAccounts(t *testing.T, svc *sqladmin.Service, project, instance string) []string {
+	t.Helper()
+
+	list, err := svc.Users.List(project, instance).Context(context.Background()).Do()
+	if err != nil {
+		t.Fatalf("Users.List: %v", err)
+	}
+
+	out := make([]string, 0, len(list.Items))
+	for _, u := range list.Items {
+		out = append(out, u.Name+"@"+u.Host)
+	}
+
+	return out
+}
+
+// TestSDKCloudSQLMySQLUsersAreKeyedByHost pins that 'alice'@'%' and
+// 'alice'@'10.0.0.%' are two accounts and that a host nobody has matches none.
+func TestSDKCloudSQLMySQLUsersAreKeyedByHost(t *testing.T) {
+	svc, project := newSDKClient(t)
+	ctx := context.Background()
+
+	if _, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{
+		Name: "my", DatabaseVersion: "MYSQL_8_0", Region: "us-central1",
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("Insert: %v", err)
+	}
+
+	for _, host := range []string{"%", "10.0.0.%", "10.0.0.0/255.255.255.0"} {
+		if _, err := svc.Users.Insert(project, "my", &sqladmin.User{Name: "alice", Host: host}).Context(ctx).Do(); err != nil {
+			t.Fatalf("Users.Insert alice@%s: %v", host, err)
+		}
+
+		got, err := svc.Users.Get(project, "my", "alice").Host(host).Context(ctx).Do()
+		if err != nil || got.Host != host {
+			t.Fatalf("Users.Get alice@%s = %+v, %v", host, got, err)
+		}
+	}
+
+	// An omitted host is "%", which is taken.
+	_, err := svc.Users.Insert(project, "my", &sqladmin.User{Name: "alice"}).Context(ctx).Do()
+	wantAPIError(t, "duplicate alice@%", err, http.StatusConflict, "conflict")
+
+	_, err = svc.Users.Get(project, "my", "alice").Host("wronghost").Context(ctx).Do()
+	wantAPIError(t, "Get with a wrong host", err, http.StatusNotFound, "notFound")
+
+	_, err = svc.Users.Update(project, "my", &sqladmin.User{Password: "x"}).Name("alice").Host("wronghost").Context(ctx).Do()
+	wantAPIError(t, "Update with a wrong host", err, http.StatusNotFound, "notFound")
+
+	_, err = svc.Users.Delete(project, "my").Name("alice").Host("wronghost").Context(ctx).Do()
+	wantAPIError(t, "Delete with a wrong host", err, http.StatusNotFound, "notFound")
+
+	if _, err := svc.Users.Update(project, "my", &sqladmin.User{Password: "x"}).Name("alice").Host("10.0.0.%").Context(ctx).Do(); err != nil {
+		t.Fatalf("Update alice@10.0.0.%%: %v", err)
+	}
+
+	if _, err := svc.Users.Delete(project, "my").Name("alice").Host("10.0.0.%").Context(ctx).Do(); err != nil {
+		t.Fatalf("Delete alice@10.0.0.%%: %v", err)
+	}
+
+	want := []string{"alice@%", "alice@10.0.0.0/255.255.255.0"}
+	if got := userAccounts(t, svc, project, "my"); !slices.Equal(got, want) {
+		t.Fatalf("users = %v, want %v", got, want)
+	}
+}
+
+// TestSDKCloudSQLPostgresUsersIgnoreHost pins that host does not tell accounts
+// apart on an engine without host accounts.
+func TestSDKCloudSQLPostgresUsersIgnoreHost(t *testing.T) {
+	svc, project := newSDKClient(t)
+	ctx := context.Background()
+	mustCreateInstance(t, svc, project, "pg")
+
+	if _, err := svc.Users.Insert(project, "pg", &sqladmin.User{Name: "bob"}).Context(ctx).Do(); err != nil {
+		t.Fatalf("Users.Insert: %v", err)
+	}
+
+	_, err := svc.Users.Insert(project, "pg", &sqladmin.User{Name: "bob", Host: "10.0.0.1"}).Context(ctx).Do()
+	wantAPIError(t, "duplicate bob", err, http.StatusConflict, "conflict")
+
+	if _, err := svc.Users.Delete(project, "pg").Name("bob").Host("10.0.0.1").Context(ctx).Do(); err != nil {
+		t.Fatalf("Users.Delete: %v", err)
 	}
 }
