@@ -177,6 +177,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "gcp-services", Leg: legGCP, Backends: serve},
 		{Name: "gcp-pubsub", Leg: legGCP, Backends: serve},
 		{Name: "gcp-servicenetworking", Leg: legGCP, Backends: serve},
+		{Name: "gcp-serviceusage", Leg: legGCP, Backends: serve},
 		{Name: "k8s-core", Leg: legK8s, Backends: serve},
 		{Name: "networking", Leg: legAWS, Backends: both},
 		{Name: "oci-core", Leg: legOCI, Backends: serve},
@@ -964,6 +965,7 @@ func importIgnore() map[string][]string {
 		"google_cloud_run_v2_service":      {"deletion_protection"},
 		"google_container_cluster":         {"deletion_protection", "resource_labels"}, // its labels argument has another name
 		"google_project":                   {"auto_create_network", "deletion_policy"},
+		"google_project_service":           {"disable_dependent_services", "disable_on_destroy"},
 		"google_firestore_database":        {"deletion_policy"},
 		"google_sql_database_instance":     {"deletion_protection"},
 		"google_storage_bucket":            {"force_destroy"},

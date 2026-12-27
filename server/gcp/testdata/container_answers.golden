@@ -337,6 +337,12 @@ GET /v1/projects/never-created/locations/us-central1/namespaces
 GET /v1/projects/deleted-project/locations/us-central1/namespaces
   403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"servicedirectory.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
 
+*serviceusage.Handler
+GET /v1/projects/never-created/services
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"serviceusage.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/services
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"serviceusage.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
 *spanner.Handler
 GET /v1/projects/never-created/instances?pageSize=10
   403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"spanner.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}

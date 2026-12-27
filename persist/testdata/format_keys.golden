@@ -12253,6 +12253,12 @@ formatVersion: 6
 /providers/gcp/operations/state/operations/[]/result/serviceConfig/serviceAccountEmail string
 /providers/gcp/operations/state/operations/[]/result/serviceConfig/timeoutSeconds number
 /providers/gcp/operations/state/operations/[]/result/serviceConfig/uri string
+/providers/gcp/operations/state/operations/[]/result/services array
+/providers/gcp/operations/state/operations/[]/result/services/[] object
+/providers/gcp/operations/state/operations/[]/result/services/[]/name string
+/providers/gcp/operations/state/operations/[]/result/services/[]/project string
+/providers/gcp/operations/state/operations/[]/result/services/[]/state string
+/providers/gcp/operations/state/operations/[]/result/services/[]/title string
 /providers/gcp/operations/state/operations/[]/result/state string
 /providers/gcp/operations/state/operations/[]/result/tier string
 /providers/gcp/operations/state/operations/[]/result/type string
@@ -12621,6 +12627,11 @@ formatVersion: 6
 /providers/gcp/servicenetworking/state/connections/*/reservedPeeringRanges array
 /providers/gcp/servicenetworking/state/connections/*/reservedPeeringRanges/[] string
 /providers/gcp/servicenetworking/state/connections/*/service string
+/providers/gcp/serviceusage object
+/providers/gcp/serviceusage/state object
+/providers/gcp/serviceusage/state/states object
+/providers/gcp/serviceusage/state/states/* object
+/providers/gcp/serviceusage/state/states/*/* bool
 /providers/gcp/spanner object
 /providers/gcp/spanner/state object
 /providers/gcp/spanner/state/backups object

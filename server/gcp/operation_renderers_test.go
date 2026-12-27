@@ -35,6 +35,7 @@ func notOnLocationPath() map[string]string {
 		"dataproc":             "projects/{p}/regions/{r}/operations/{op}",
 		"firestore":            "databases/{db}/operations/{op}",
 		"servicenetworking":    "operations/{op}",
+		"serviceusage":         "operations/{op}",
 		"spanner":              "instances/{i}/operations/{op}",
 		"sqladmin":             "projects/{p}/operations/{op}",
 	}

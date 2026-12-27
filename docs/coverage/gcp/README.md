@@ -59,6 +59,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [SecureSourceManager](./securesourcemanager.md) | `securesourcemanager` | 19 |
 | [ServiceDirectory](./servicedirectory.md) | `servicedirectory` | 15 |
 | [ServiceNetworking](./servicenetworking.md) | `servicenetworking` | 4 |
+| [ServiceUsage](./serviceusage.md) | `serviceusage` | 6 |
 | [Spanner](./spanner.md) | `spanner` | 27 |
 | [VPC](./vpc.md) | `networking` | 57 |
 | [VPCAccess](./vpcaccess.md) | `vpcaccess` | 6 |

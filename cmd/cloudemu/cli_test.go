@@ -363,6 +363,39 @@ func TestCLIRestart(t *testing.T) {
 			}},
 			want: `/locations/us-central1-a/instances/cli-nfs\s+BASIC_HDD\s+READY`,
 		},
+		{
+			// Cloud Build is not served, so a new project has it disabled.
+			name: "gcloud-services", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{
+				{"gcloud", "services", "enable", "cloudbuild.googleapis.com", "sheets.googleapis.com"},
+				{"gcloud", "services", "disable", "sheets.googleapis.com"},
+			},
+			after: [][]string{{
+				"gcloud", "services", "list", "--enabled", "--filter=config.name:(cloudbuild sheets container)", "--format=value(config.name,state)",
+			}},
+			want: `^cloudbuild\.googleapis\.com\s+ENABLED\ncontainer\.googleapis\.com\s+ENABLED\s*$`,
+		},
+		{
+			// gcloud asks Service Usage whether the API is enabled first.
+			name: "gcloud-gke-cluster", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{"gcloud", "container", "clusters", "create", "cli-gke", "--zone=us-central1-a", "--num-nodes=1"}},
+			after: [][]string{{
+				"gcloud", "container", "clusters", "describe", "cli-gke", "--zone=us-central1-a", "--format=value(name,status,currentNodeCount)",
+			}},
+			want: `(?m)^cli-gke\s+RUNNING\s+1$`,
+		},
+		{
+			name: "gcloud-run-deploy", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "run", "deploy", "cli-run", "--image=us-docker.pkg.dev/cloudrun/container/hello", "--region=us-central1",
+				"--no-allow-unauthenticated",
+			}},
+			after: [][]string{{
+				"gcloud", "run", "services", "describe", "cli-run", "--region=us-central1",
+				"--format=value(metadata.name,status.conditions[0].status)",
+			}},
+			want: `(?m)^cli-run\s+True$`,
+		},
 		cliWhatIfRow(t),
 	})
 }

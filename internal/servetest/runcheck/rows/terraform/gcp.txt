@@ -147,3 +147,13 @@ contrib/terraform:TestTerraformLifecycle/gcp-services/serve/plan
 contrib/terraform:TestTerraformLifecycle/gcp-services/serve/plan-after-update
 contrib/terraform:TestTerraformLifecycle/gcp-services/serve/snapshot-restore
 contrib/terraform:TestTerraformLifecycle/gcp-services/serve/update
+contrib/terraform:TestTerraformLifecycle/gcp-serviceusage/serve/apply
+contrib/terraform:TestTerraformLifecycle/gcp-serviceusage/serve/destroy
+contrib/terraform:TestTerraformLifecycle/gcp-serviceusage/serve/import
+contrib/terraform:TestTerraformLifecycle/gcp-serviceusage/serve/import-missing
+contrib/terraform:TestTerraformLifecycle/gcp-serviceusage/serve/init
+contrib/terraform:TestTerraformLifecycle/gcp-serviceusage/serve/persist-restart
+contrib/terraform:TestTerraformLifecycle/gcp-serviceusage/serve/plan
+contrib/terraform:TestTerraformLifecycle/gcp-serviceusage/serve/plan-after-update
+contrib/terraform:TestTerraformLifecycle/gcp-serviceusage/serve/snapshot-restore
+contrib/terraform:TestTerraformLifecycle/gcp-serviceusage/serve/update

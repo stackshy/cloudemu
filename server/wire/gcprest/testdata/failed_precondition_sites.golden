@@ -132,6 +132,7 @@ providers/gcp/secretmanager mutateVersion | FailedPrecondition | etagMismatch | 
 providers/gcp/secretmanager setState | FailedPrecondition |  | 400 failedPrecondition | version %q is destroyed
 providers/gcp/securesourcemanager DeleteInstance | FailedPrecondition |  | 400 failedPrecondition | instance %q still hosts repositories; delete them first or set force
 providers/gcp/securesourcemanager PatchBranchRule | Aborted | (Reason) | 409 aborted | branch rule %q: %s
+providers/gcp/serviceusage DisableService | FailedPrecondition |  | 400 failedPrecondition | The service %s is not enabled for project %s.
 providers/gcp/spanner DropDatabase | FailedPrecondition |  | 400 failedPrecondition | database %q has drop protection enabled
 providers/gcp/spanner checkDeletable | FailedPrecondition |  | 400 failedPrecondition | cannot delete instance %q: database %q has drop protection enabled
 providers/gcp/spanner checkDeletable | FailedPrecondition |  | 400 failedPrecondition | cannot delete instance %q: it still has backups

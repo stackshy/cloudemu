@@ -66,6 +66,7 @@ import (
 	securesourcemanagersrv "github.com/stackshy/cloudemu/v2/server/gcp/securesourcemanager"
 	servicedirectorysrv "github.com/stackshy/cloudemu/v2/server/gcp/servicedirectory"
 	"github.com/stackshy/cloudemu/v2/server/gcp/servicenetworking"
+	"github.com/stackshy/cloudemu/v2/server/gcp/serviceusage"
 	spannersrv "github.com/stackshy/cloudemu/v2/server/gcp/spanner"
 	vertexaisrv "github.com/stackshy/cloudemu/v2/server/gcp/vertexai"
 	"github.com/stackshy/cloudemu/v2/server/gcp/vpc"
@@ -124,6 +125,7 @@ import (
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	sddriver "github.com/stackshy/cloudemu/v2/services/servicedirectory/driver"
 	sndriver "github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
+	sudriver "github.com/stackshy/cloudemu/v2/services/serviceusage/driver"
 	spannerdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 	vertexaidriver "github.com/stackshy/cloudemu/v2/services/vertexai/driver"
@@ -394,6 +396,9 @@ type Drivers struct {
 	Filestore         filestoredriver.Filestore
 	CloudBilling      billingdriver.CloudBilling
 	ServiceNetworking sndriver.ServiceNetworking
+	// ServiceUsage serves the serviceusage.googleapis.com v1 services of a
+	// project against the serviceusage driver. Leave nil to omit the handler.
+	ServiceUsage sudriver.ServiceUsage
 	// OAuth holds the access tokens of the OAuth2 token endpoint and
 	// generateAccessToken. Leave nil to omit both; the EnforceAuth gate then
 	// takes the admin token and self-signed JWTs only.
@@ -569,6 +574,14 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 
 		if d.Operations != nil {
 			hs = append(hs, servicenetworking.NewOperations(d.Operations))
+		}
+	}
+
+	if d.ServiceUsage != nil {
+		hs = append(hs, serviceusage.New(d.ServiceUsage))
+
+		if d.Operations != nil {
+			hs = append(hs, serviceusage.NewOperations(d.Operations))
 		}
 	}
 

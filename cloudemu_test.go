@@ -9726,6 +9726,20 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 			want: `"network":"projects/p/global/networks/n"`,
 		},
 		{
+			name: "serviceusage",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithGCPProjects("p"))
+				if _, err := p.ServiceUsage.EnableService(t.Context(), "p", "iap.googleapis.com"); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"name":"iap.googleapis.com","title":"Cloud Identity-Aware Proxy API"`,
+		},
+		{
 			name: "cloudasset",
 			start: func(t *testing.T) (http.Handler, string) {
 				t.Helper()

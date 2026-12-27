@@ -55,6 +55,7 @@ cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/secretmanager
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/securesourcemanager/instance+repository+rule
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/servicenetworking/connection
+cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/serviceusage/service
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/sql/instance
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/vertexai/dataset+model+endpoint
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/vpc/default-network
@@ -119,6 +120,7 @@ cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/secretmanager/secret+versi
 cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/securesourcemanager/instance+repository+rule
 cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/servicenetworking/connection
+cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/serviceusage/service
 cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/sql/instance
 cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/vertexai/dataset+model+endpoint
 cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/vpc/default-network
@@ -183,6 +185,7 @@ cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/secretmanager/secret+version
 cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/securesourcemanager/instance+repository+rule
 cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/servicenetworking/connection
+cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/serviceusage/service
 cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/sql/instance
 cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/vertexai/dataset+model+endpoint
 cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/vpc/default-network
@@ -247,6 +250,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/secretmanager/sec
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/securesourcemanager/instance+repository+rule
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/servicenetworking/connection
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/serviceusage/service
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/sql/instance
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/vertexai/dataset+model+endpoint
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/vpc/default-network
@@ -311,6 +315,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/securesourcemanager/instance+repository+rule
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/servicenetworking/connection
+cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/serviceusage/service
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/sql/instance
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/vertexai/dataset+model+endpoint
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/vpc/default-network
@@ -375,6 +380,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/securesourcemanager/instance+repository+rule
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/servicenetworking/connection
+cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/serviceusage/service
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/sql/instance
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/vertexai/dataset+model+endpoint
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/vpc/default-network

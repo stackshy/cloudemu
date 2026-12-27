@@ -11,9 +11,12 @@ cmd/cloudemu:TestCLIRestart/gcloud-asset-feed
 cmd/cloudemu:TestCLIRestart/gcloud-billing-project
 cmd/cloudemu:TestCLIRestart/gcloud-compute-operation
 cmd/cloudemu:TestCLIRestart/gcloud-filestore
+cmd/cloudemu:TestCLIRestart/gcloud-gke-cluster
 cmd/cloudemu:TestCLIRestart/gcloud-pubsub-pull
 cmd/cloudemu:TestCLIRestart/gcloud-pubsub-seek
 cmd/cloudemu:TestCLIRestart/gcloud-redis-operation
+cmd/cloudemu:TestCLIRestart/gcloud-run-deploy
+cmd/cloudemu:TestCLIRestart/gcloud-services
 cmd/cloudemu:TestCLIRestart/gcloud-sql-operations
 cmd/cloudemu:TestCLIRestart/gcloud-vpc-peerings
 cmd/cloudemu:TestCheckPortFree
@@ -110,6 +113,7 @@ cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/operation/name-not-re
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/operation/name-not-reused-sql
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/operation/resourcemanager
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/operation/servicenetworking
+cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/operation/serviceusage
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/operation/spanner
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/operation/sql
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/privateca/pool+authority+certificate
@@ -125,6 +129,7 @@ cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/secretmanager/secret+
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/securesourcemanager/instance+repository+rule
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/servicenetworking/connection
+cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/serviceusage/service
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/sql/instance
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/vertexai/dataset+model+endpoint
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/vpc/default-network
@@ -189,6 +194,7 @@ cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/operation/name-not-reused-fir
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/operation/name-not-reused-sql
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/operation/resourcemanager
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/operation/servicenetworking
+cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/operation/serviceusage
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/operation/spanner
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/operation/sql
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/privateca/pool+authority+certificate
@@ -204,6 +210,7 @@ cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/securesourcemanager/instance+repository+rule
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/servicenetworking/connection
+cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/serviceusage/service
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/sql/instance
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/vertexai/dataset+model+endpoint
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/vpc/default-network
@@ -268,6 +275,7 @@ cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/operation/name-not-reused-fi
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/operation/name-not-reused-sql
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/operation/resourcemanager
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/operation/servicenetworking
+cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/operation/serviceusage
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/operation/spanner
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/operation/sql
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/privateca/pool+authority+certificate
@@ -283,6 +291,7 @@ cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/secretmanager/secret+version
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/securesourcemanager/instance+repository+rule
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/servicenetworking/connection
+cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/serviceusage/service
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/sql/instance
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/vertexai/dataset+model+endpoint
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/vpc/default-network
@@ -364,6 +373,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/operation/name-not-reused
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/operation/name-not-reused-sql
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/operation/resourcemanager
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/operation/servicenetworking
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/operation/serviceusage
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/operation/spanner
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/operation/sql
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/privateca/pool+authority+certificate
@@ -379,6 +389,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/secretmanager/secret+vers
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/securesourcemanager/instance+repository+rule
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/servicenetworking/connection
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/serviceusage/service
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/sql/instance
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/vertexai/dataset+model+endpoint
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/vpc/default-network
@@ -443,6 +454,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/operation/name-not-reused-firesto
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/operation/name-not-reused-sql
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/operation/resourcemanager
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/operation/servicenetworking
+cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/operation/serviceusage
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/operation/spanner
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/operation/sql
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/privateca/pool+authority+certificate
@@ -458,6 +470,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/securesourcemanager/instance+repository+rule
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/servicenetworking/connection
+cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/serviceusage/service
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/sql/instance
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/vertexai/dataset+model+endpoint
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/vpc/default-network
@@ -522,6 +535,7 @@ cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/operation/name-not-reused-firest
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/operation/name-not-reused-sql
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/operation/resourcemanager
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/operation/servicenetworking
+cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/operation/serviceusage
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/operation/spanner
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/operation/sql
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/privateca/pool+authority+certificate
@@ -537,6 +551,7 @@ cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/securesourcemanager/instance+repository+rule
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/servicenetworking/connection
+cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/serviceusage/service
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/sql/instance
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/vertexai/dataset+model+endpoint
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/vpc/default-network
