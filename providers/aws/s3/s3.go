@@ -1366,7 +1366,7 @@ func (m *Mock) GetLifecycleConfig(_ context.Context, bucket string) (*driver.Lif
 		return nil, cerrors.Newf(cerrors.NotFound, "no lifecycle configuration for bucket %q", bucket)
 	}
 
-	return lc, nil
+	return &driver.LifecycleConfig{Rules: slices.Clone(lc.Rules)}, nil
 }
 
 func (m *Mock) EvaluateLifecycle(_ context.Context, bucket string) ([]string, error) {

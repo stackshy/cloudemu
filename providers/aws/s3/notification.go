@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -19,7 +20,7 @@ func (m *Mock) PutBucketNotification(_ context.Context, bucket string, configs [
 	}
 
 	return bkt.config.Mutate(func(c *bucketConfig) error {
-		c.notifications = configs
+		c.notifications = cloneNotifications(configs)
 
 		return nil
 	})
@@ -32,7 +33,17 @@ func (m *Mock) GetBucketNotification(_ context.Context, bucket string) ([]Bucket
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	return bkt.config.Load().notifications, nil
+	return cloneNotifications(bkt.config.Load().notifications), nil
+}
+
+func cloneNotifications(in []BucketNotification) []BucketNotification {
+	out := slices.Clone(in)
+	for i := range out {
+		out[i].Events = slices.Clone(out[i].Events)
+		out[i].Filters = slices.Clone(out[i].Filters)
+	}
+
+	return out
 }
 
 // objectEvent carries the object-level facts an S3 event record reports, so the
