@@ -191,7 +191,6 @@ providers/aws/ec2/asg.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 
 providers/aws/ec2/instance_profile_resolver.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/ec2/networking.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/ec2/subnet_resolver.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/aws/ecr/authtoken.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/ecr/blobs.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/ecr/registry_copy.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/ecr/scan_findings.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line

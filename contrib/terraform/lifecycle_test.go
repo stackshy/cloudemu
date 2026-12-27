@@ -182,6 +182,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "databricks-sql", Leg: legAzure, Backends: serve, Services: []string{"azure/databricks"}},
 		{Name: "databricks-uc", Leg: legAzure, Backends: serve, Services: []string{"azure/databricks"}},
 		{Name: "ecr", Leg: legAWS, Backends: both, Services: []string{"aws@<region>/ecr"}},
+		{Name: "ecr-enforce-auth", Fixture: "ecr", EnforceAuth: true, Leg: legAWS, Backends: serve},
 		{Name: "gcp-cloudbilling", Leg: legGCP, Backends: serve, Services: []string{"gcp/cloudbilling", "gcp/resourcemanager"}},
 		{Name: "gcp-cloudasset", Leg: legGCP, Backends: serve, Steps: stepsWithoutImport(), Services: []string{
 			"gcp/cloudasset", "gcp/pubsub",

@@ -1527,6 +1527,8 @@ services/containerregistry/driver.ContainerRegistry.PutImage(context.Context, *I
 services/containerregistry/driver.ContainerRegistry.PutLifecyclePolicy(context.Context, string, LifecyclePolicy) error
 services/containerregistry/driver.ContainerRegistry.StartImageScan(context.Context, string, string) (*ScanResult, error)
 services/containerregistry/driver.ContainerRegistry.TagImage(context.Context, string, string, string) error
+services/containerregistry/driver.RegistryCredentials.AuthenticateToken(context.Context, string) (TokenHolder, error)
+services/containerregistry/driver.RegistryCredentials.GetAuthorizationToken(context.Context, *TokenHolder) (*AuthorizationToken, error)
 services/cosmospostgresql/driver.CosmosPostgreSQL.CheckNameAvailability(context.Context, string, string) (*NameAvailability, error)
 services/cosmospostgresql/driver.CosmosPostgreSQL.CreateOrUpdateCluster(context.Context, CreateClusterConfig) (*Cluster, bool, error)
 services/cosmospostgresql/driver.CosmosPostgreSQL.CreateOrUpdateFirewallRule(context.Context, CreateFirewallRuleConfig) (*FirewallRule, error)

@@ -10,6 +10,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/aws/ecr"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 )
 
@@ -22,7 +23,10 @@ func fullServer(t *testing.T) (*server.Server, []server.Handler) {
 
 	hs := handlers(d)
 
-	return server.MustNew(servetest.OpenGates("aws"), hs...), hs
+	gates := servetest.OpenGates("aws")
+	gates.Authenticators[ecr.AuthBasic] = gates.Authenticators[gates.DefaultAuth]
+
+	return server.MustNew(gates, hs...), hs
 }
 
 // targetServices is the IAM service of every X-Amz-Target prefix the server

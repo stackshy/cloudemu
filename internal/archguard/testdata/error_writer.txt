@@ -30,7 +30,7 @@ server/aws/ecr/dataplane.go	debt	F1	WS3-05m	5
 server/aws/ecr/dataplane_blobs.go	debt	F1	WS3-05m	5
 server/aws/ecr/dataplane_manifests.go	debt	F1	WS3-05m	15
 server/aws/ecr/errors.go	debt	F1	WS3-03m
-server/aws/ecr/handler.go	debt	F1	WS3-03m	3
+server/aws/ecr/handler.go	debt	F1	WS3-03m	2
 server/aws/ecr/image_scan.go	debt	F1	WS3-03m
 server/aws/ecr/layer_upload.go	debt	F1	WS3-03m	6
 server/aws/ecr/lifecycle_policy.go	debt	F1	WS3-03m	3

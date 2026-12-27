@@ -2,9 +2,11 @@ package aws
 
 import (
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/aws/ecr"
 )
 
-// authSigV4 is the scheme of every route: AWS Signature Version 4.
+// authSigV4 is the scheme of every route that names none: AWS Signature
+// Version 4.
 const authSigV4 server.AuthScheme = "sigv4"
 
 // newGates returns AWS's adapters for the stages of the pipeline over regions,
@@ -17,19 +19,22 @@ func newGates(d *Drivers, regions *RegionSet) server.Gates {
 	}
 
 	return server.Gates{
-		Cloud:          cloudName,
-		Clock:          d.Clock,
-		Codec:          unroutedCodec{},
-		Router:         regions.router,
-		Normalizers:    normalizers,
-		EnforceAuth:    d.EnforceAuth,
-		DefaultAuth:    authSigV4,
-		Authenticators: map[server.AuthScheme]server.Authenticator{authSigV4: newSigV4Authenticator(d, d.authorizer())},
-		Admit:          server.NoAdmission{},
-		Scope:          newScopeResolver(regions),
-		Authorize:      newAuthorizer(d, d.authorizer(), regions),
-		Containers:     server.NoContainers{},
-		Locks:          server.NoLocks{},
-		Audit:          resultSink{events: newEventLog(regions)},
+		Cloud:       cloudName,
+		Clock:       d.Clock,
+		Codec:       unroutedCodec{},
+		Router:      regions.router,
+		Normalizers: normalizers,
+		EnforceAuth: d.EnforceAuth,
+		DefaultAuth: authSigV4,
+		Authenticators: map[server.AuthScheme]server.Authenticator{
+			authSigV4:     newSigV4Authenticator(d, d.authorizer()),
+			ecr.AuthBasic: newECRAuthenticator(d, regions),
+		},
+		Admit:      server.NoAdmission{},
+		Scope:      newScopeResolver(regions),
+		Authorize:  newAuthorizer(d, d.authorizer(), regions),
+		Containers: server.NoContainers{},
+		Locks:      server.NoLocks{},
+		Audit:      resultSink{events: newEventLog(regions)},
 	}
 }

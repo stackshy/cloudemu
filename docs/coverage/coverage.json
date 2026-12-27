@@ -7496,6 +7496,20 @@
             "name": "UpdateTagAttributes"
           }
         ]
+      },
+      {
+        "name": "RegistryCredentials",
+        "doc": "RegistryCredentials issues and checks the credentials of an ECR registry. It",
+        "operations": [
+          {
+            "name": "AuthenticateToken",
+            "doc": "AuthenticateToken returns who a password acts as. A password the registry"
+          },
+          {
+            "name": "GetAuthorizationToken",
+            "doc": "GetAuthorizationToken returns a token that acts as holder for 12 hours."
+          }
+        ]
       }
     ],
     "providers": {

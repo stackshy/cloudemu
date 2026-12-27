@@ -92,6 +92,9 @@ type Mock struct {
 	// upload id. They are wire-flow state and are not snapshotted.
 	uploads *memstore.Store[*uploadSession]
 
+	// tokens holds the issued authorization tokens by the hash of their password.
+	tokens *memstore.Store[registryToken]
+
 	// presignKey signs and verifies short-lived S3-style layer download URLs.
 	// Restore replaces it, so read it through downloadKey.
 	presignKey []byte
@@ -128,6 +131,7 @@ func New(opts *config.Options) *Mock {
 		previewWindows:  settle.NewSet(),
 		previews:        make(map[string]*lifecyclePreview),
 		uploads:         memstore.New[*uploadSession](),
+		tokens:          memstore.New[registryToken](),
 		presignKey:      newPresignKey(),
 	}
 }

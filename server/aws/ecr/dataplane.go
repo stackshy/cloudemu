@@ -31,10 +31,9 @@ import (
 //	POST   /v2/<name>/blobs/uploads/             start, monolithic or mount upload
 //	PATCH  /v2/<name>/blobs/uploads/<id>         upload a chunk (GET, PUT, DELETE too)
 //
-// The emulator does not authenticate registry requests: without --enforce-auth
-// every request is served, with or without the Basic credential
-// GetAuthorizationToken issues. Under --enforce-auth the SigV4 gate rejects
-// them with an OCI 401 and a Basic challenge, since docker sends Basic auth.
+// Without --enforce-auth every request is served. With it, a request needs the
+// Basic credential GetAuthorizationToken issues, and one without it gets an OCI
+// 401 with a Basic challenge.
 
 // Registry v2 header names and values.
 const (
@@ -290,17 +289,28 @@ func (*DataPlane) Routes() []server.Route {
 			Match: server.Match{Hosts: []string{
 				"*.dkr.ecr.*", "*.dkr.ecr-fips.*", "*.dkr-ecr.*", "*.dkr-ecr-fips.*",
 			}},
-			Owns: claimsRequest,
 		},
-		{Service: iamServiceName, Match: server.Match{Template: v2Root + "/**"}, Owns: claimsRequest},
-		{Service: iamServiceName, Owns: claimsRequest},
+		{Service: iamServiceName, Match: server.Match{Template: v2Root + "/**"}},
+		{Service: iamServiceName, Owns: claimsRegistry},
 	}
 
 	for i := range routes {
-		routes[i].Codec, routes[i].Public = server.PickCodec(codecOf), isPresignedLayer
+		routes[i].Owns, routes[i].Auth = claimsRegistry, AuthBasic
 	}
 
-	return routes
+	routes = append(routes, server.Route{Service: iamServiceName, Owns: claimsLayerDownload, Public: isPresignedLayer})
+
+	return server.WithCodec(server.PickCodec(codecOf), routes)
+}
+
+func claimsRegistry(r *http.Request) bool {
+	return StarportBucketRegion(r.URL.Path) == "" && claimsRequest(r)
+}
+
+// claimsLayerDownload reports whether r fetches a layer from the bucket a
+// registry redirects to. The URL carries its own signature.
+func claimsLayerDownload(r *http.Request) bool {
+	return StarportBucketRegion(r.URL.Path) != "" && claimsRequest(r)
 }
 
 // claimsRequest reports whether r is a request this handler serves.
