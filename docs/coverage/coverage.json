@@ -21834,6 +21834,10 @@
             "doc": "ListObjectGenerations returns every generation (current + archived) of the"
           },
           {
+            "name": "PrepareBucketIAMPolicyGCS",
+            "doc": "PrepareBucketIAMPolicyGCS checks a new bucket IAM policy document and"
+          },
+          {
             "name": "PutObjectGCS",
             "doc": "PutObjectGCS writes an object honoring pre (a failed condition returns a"
           },
@@ -21848,6 +21852,24 @@
           {
             "name": "UpdateObjectGCS",
             "doc": "UpdateObjectGCS mutates an existing object's system properties and/or"
+          }
+        ]
+      },
+      {
+        "name": "GCSRequestChecks",
+        "doc": "GCSRequestChecks is the OPTIONAL part of GCSExtensions that checks a request",
+        "operations": [
+          {
+            "name": "CheckBucketGCS",
+            "doc": "CheckBucketGCS reports whether a request with the metageneration conditions"
+          },
+          {
+            "name": "CheckUploadChunkGCS",
+            "doc": "CheckUploadChunkGCS checks one chunk of a resumable upload before its bytes"
+          },
+          {
+            "name": "PrepareBucketIAMPolicyGCS",
+            "doc": "PrepareBucketIAMPolicyGCS checks a new bucket IAM policy document and"
           }
         ]
       },

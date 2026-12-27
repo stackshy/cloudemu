@@ -68,10 +68,21 @@ GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
 | `HeadObjectGCS` | HeadObjectGCS returns an object's info, selecting a specific generation |
 | `ListNotificationConfigs` | ListNotificationConfigs returns every notification config on a bucket |
 | `ListObjectGenerations` | ListObjectGenerations returns every generation (current + archived) of the |
+| `PrepareBucketIAMPolicyGCS` | PrepareBucketIAMPolicyGCS checks a new bucket IAM policy document and |
 | `PutObjectGCS` | PutObjectGCS writes an object honoring pre (a failed condition returns a |
 | `SetBucketAttrsGCS` | SetBucketAttrsGCS records the bucket's location and default storage class |
 | `TouchBucket` | TouchBucket bumps the bucket's metageneration and updated timestamp, |
 | `UpdateObjectGCS` | UpdateObjectGCS mutates an existing object's system properties and/or |
+
+### GCSRequestChecks
+
+GCSRequestChecks is the OPTIONAL part of GCSExtensions that checks a request
+
+| Operation | Description |
+| --- | --- |
+| `CheckBucketGCS` | CheckBucketGCS reports whether a request with the metageneration conditions |
+| `CheckUploadChunkGCS` | CheckUploadChunkGCS checks one chunk of a resumable upload before its bytes |
+| `PrepareBucketIAMPolicyGCS` | PrepareBucketIAMPolicyGCS checks a new bucket IAM policy document and |
 
 ## Not in scope
 
