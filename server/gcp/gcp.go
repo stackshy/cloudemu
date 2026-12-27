@@ -396,8 +396,8 @@ type Drivers struct {
 	// takes the admin token and self-signed JWTs only.
 	OAuth     iamdriver.AccessTokens
 	ProjectID string
-	// Clock is the provider's clock: the auth gate and the time-stamped request observers (the Cloud Audit Log recorder) follow it.
-	// Nil uses the default clock of config.NewOptions.
+	// Clock is the provider's clock: the auth gate follows it. Nil uses the
+	// default clock of config.NewOptions.
 	Clock config.Clock
 	// EnforceAuth turns on GCP request authentication: every request except the
 	// token endpoint, API discovery, signed URLs and /_cloudemu needs a valid

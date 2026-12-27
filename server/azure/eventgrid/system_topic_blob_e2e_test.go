@@ -117,6 +117,7 @@ func newBlobEGServer(t *testing.T) *blobEGServer {
 	srv := azureserver.New(azureserver.Drivers{
 		BlobStorage: cloudP.BlobStorage,
 		EventGrid:   cloudP.EventGrid,
+		Monitor:     cloudP.Monitor,
 		ServiceBus:  cloudP.ServiceBus,
 	})
 

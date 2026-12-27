@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -20,6 +22,10 @@ const (
 
 // Compile-time check that Mock implements the optional recorder capability.
 var _ driver.ActivityLogRecorder = (*Mock)(nil)
+
+// SetResourceEventPublisher wires Event Grid, which raises the Resource Manager
+// event of every operation recorded as succeeded. Nil publishes none.
+func (m *Mock) SetResourceEventPublisher(p ebdriver.EventGridResourceEvents) { m.resourceEvents = p }
 
 // RecordActivityLogEvent appends a management event to the bounded Activity Log
 // the Activity Log API reads. The wire server calls it as ARM activity flows
@@ -44,13 +50,41 @@ func (m *Mock) RecordActivityLogEvent(e *driver.ActivityLogEvent) {
 	}
 
 	if e.Status == "" {
-		e.Status = "Succeeded"
+		e.Status = driver.ActivitySucceeded
 	}
 
 	if e.Level == "" {
-		e.Level = "Informational"
+		e.Level = driver.ActivityInformational
 	}
 
+	m.appendActivity(e)
+	m.publishResourceEvent(e)
+}
+
+// publishResourceEvent hands a succeeded operation to Event Grid, which
+// delivers in the background and counts what it drops.
+func (m *Mock) publishResourceEvent(e *driver.ActivityLogEvent) {
+	if m.resourceEvents == nil || e.Status != driver.ActivitySucceeded {
+		return
+	}
+
+	_ = m.resourceEvents.PublishResourceEvents(recursionguard.WithDepth(context.Background(), e.DeliveryDepth), &ebdriver.ResourceOperation{
+		Subscription:  e.SubscriptionID,
+		ResourceGroup: e.ResourceGroup,
+		ResourceURI:   e.ResourceID,
+		Provider:      e.ResourceProvider,
+		Name:          e.OperationName,
+		CorrelationID: e.CorrelationID,
+		HTTP: ebdriver.ResourceOperationRequest{
+			ClientRequestID: e.HTTPRequest.ClientRequestID,
+			ClientIPAddress: e.HTTPRequest.ClientIPAddress,
+			Method:          e.HTTPRequest.Method,
+			URL:             e.HTTPRequest.URI,
+		},
+	})
+}
+
+func (m *Mock) appendActivity(e *driver.ActivityLogEvent) {
 	m.activityMu.Lock()
 	defer m.activityMu.Unlock()
 

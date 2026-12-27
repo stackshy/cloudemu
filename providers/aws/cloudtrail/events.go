@@ -88,6 +88,10 @@ func (m *Mock) cloudTrailEventJSON(e *driver.Event, now time.Time) string {
 		},
 	}
 
+	if e.ErrorCode != "" {
+		doc["errorCode"], doc["errorMessage"] = e.ErrorCode, e.ErrorMessage
+	}
+
 	b, err := json.Marshal(doc)
 	if err != nil {
 		return ""

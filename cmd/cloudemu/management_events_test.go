@@ -37,23 +37,16 @@ func TestServeManagementEvents(t *testing.T) {
 	auth := []servetest.Option{servetest.WithEnforceAuth("")}
 
 	runServeRows(t, []serveRow{
-		{Name: "aws/audit/failed-call", Run: awsAuditFailedCall, Gap: auditGap("no errorCode")},
-		{Name: "aws/audit/handler-validation", Run: awsAuditHandlerValidation, Gap: auditGap("no errorCode")},
-		{Name: "aws/audit/iam-denied", Opts: auth, Run: awsAuditIAMDenied, Gap: auditGap("no CreateRole event")},
+		{Name: "aws/audit/failed-call", Run: awsAuditFailedCall},
+		{Name: "aws/audit/handler-validation", Run: awsAuditHandlerValidation},
+		{Name: "aws/audit/iam-denied", Opts: auth, Run: awsAuditIAMDenied},
 		{Name: "aws/audit/unsigned-no-event", Opts: auth, Run: awsAuditUnsigned},
-		{Name: "azure/audit/failed-call", Run: azureAuditFailedCall, Gap: auditGap("Succeeded")},
-		{
-			Name: "azure/audit/locked-rg-failed-with-oid", Opts: auth, Run: azureAuditLockedGroup,
-			Gap: auditGap("no .*virtualNetworks/write event"),
-		},
-		{Name: "azure/audit/tags-api-one-operation", Run: azureAuditTagsAPI, Gap: auditGap("Microsoft.Network")},
-		{Name: "azure/audit/extension-names", Run: azureAuditExtensionNames, Gap: auditGap("Microsoft.Network")},
+		{Name: "azure/audit/failed-call", Run: azureAuditFailedCall},
+		{Name: "azure/audit/locked-rg-failed-with-oid", Opts: auth, Run: azureAuditLockedGroup},
+		{Name: "azure/audit/tags-api-one-operation", Run: azureAuditTagsAPI},
+		{Name: "azure/audit/extension-names", Run: azureAuditExtensionNames},
 		{Name: "gcp/audit/status", Run: gcpAuditStatus},
 	})
-}
-
-func auditGap(symptom string) *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"D1"}, Symptom: symptom}
 }
 
 // trailEvent is the part of a CloudTrail record the rows read.

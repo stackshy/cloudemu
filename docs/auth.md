@@ -42,6 +42,8 @@ Every cloud checks a request in the same order (see [the request pipeline](archi
 | Locks | none | management locks | none | none | none |
 | Audit | CloudTrail | Activity Log | Cloud Audit Logs | not modeled (`D1-def-audit`) | not modeled (`D1-def-audit`) |
 
+CloudTrail records the calls a service answered, with `errorCode` and `errorMessage` for a failure, and the calls IAM denied. The Activity Log records writes, deletes and actions as `Started` and then `Succeeded` or `Failed`, and the ones refused for a missing resource group, an unregistered provider or a lock as `Failed`. No cloud records a request that failed authentication.
+
 The ids are rows of the [Deferrals](architecture.md#deferrals) table. A request for something cloudemu does not serve gets the authentication error first too, and the not-implemented answer only with valid credentials.
 
 ## OCI API keys

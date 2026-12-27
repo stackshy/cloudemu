@@ -450,7 +450,7 @@ func assemble(d Drivers) http.Handler {
 	overlay := newPropertyOverlay(d.PropertyOverlay)
 
 	for i, h := range hs {
-		hs[i] = &overlayHandler{Handler: h, overlay: overlay, observers: wired.observers}
+		hs[i] = &overlayHandler{Handler: h, overlay: overlay}
 	}
 
 	srv := server.MustNew(newGates(&d, &wired), hs...)
@@ -468,15 +468,6 @@ type wiring struct {
 	// internal is what handlers read and write other resources through. New
 	// binds it once the server exists.
 	internal *server.InternalRef
-	hooks
-}
-
-// hooks holds the handlers that join a cross-handler hook. Each joins by name
-// where it is built, so nothing searches the handler list for them;
-// TestEveryHookHandlerIsWired fails for a handler that implements a hook and
-// did not join it.
-type hooks struct {
-	observers []resourceWriteObserver
 }
 
 // handlers returns the Azure handlers for every non-nil driver in d, in
@@ -484,10 +475,7 @@ type hooks struct {
 //
 //nolint:gocritic,gocyclo,gocognit,funlen // Drivers is all interface fields; one if-per-driver is the simplest expression
 func handlers(d Drivers) ([]server.Handler, wiring) {
-	var (
-		hs     []server.Handler
-		joined hooks
-	)
+	var hs []server.Handler
 
 	// Management locks are constructed once and shared: the same instance is
 	// registered as the CRUD handler and handed to the enforcement gate below,
@@ -969,7 +957,6 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		egHandler := eventgridsrv.New(d.EventGrid)
 		hs = append(hs, egHandler)
 		egHandler.SetRouter(internal)
-		joined.observers = append(joined.observers, egHandler)
 		// Data-plane publish endpoint (POST /api/events, topic taken from the request
 		// Host).
 		hs = append(hs, eventgridsrv.NewPublishHandler(d.EventGrid))
@@ -1052,7 +1039,6 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	hs = append(hs, databricksDataPlane(&d)...)
 
-	// Created above and joined to the resource-group purge cascade.
 	if dataFactoryHandler != nil {
 		hs = append(hs, dataFactoryHandler)
 	}
@@ -1266,7 +1252,6 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		rg:        rgHandler,
 		locks:     locksHandler,
 		internal:  internal,
-		hooks:     joined,
 	}
 }
 

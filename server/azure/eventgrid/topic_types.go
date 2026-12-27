@@ -11,6 +11,7 @@ const (
 	topicTypesPath        = "/providers/Microsoft.EventGrid/topicTypes"
 	topicTypeResourceType = "Microsoft.EventGrid/topicTypes"
 	eventTypeResourceType = "Microsoft.EventGrid/topicTypes/eventTypes"
+	resourcesProvider     = "Microsoft.Resources"
 	segEventTypes         = "eventTypes"
 	regionalResource      = "RegionalResource"
 	globalResource        = "GlobalResource"
@@ -51,9 +52,9 @@ func topicTypeCatalog() []topicTypeSpec {
 				"Microsoft.KeyVault.CertificateExpired", "Microsoft.KeyVault.KeyNewVersionCreated", "Microsoft.KeyVault.KeyNearExpiry",
 				"Microsoft.KeyVault.KeyExpired", "Microsoft.KeyVault.SecretNewVersionCreated", "Microsoft.KeyVault.SecretNearExpiry",
 				"Microsoft.KeyVault.SecretExpired", "Microsoft.KeyVault.VaultAccessPolicyChanged"}},
-		{"Microsoft.Resources.ResourceGroups", rmProvider, "Resource Groups", "Resource management events under a resource group.",
+		{"Microsoft.Resources.ResourceGroups", resourcesProvider, "Resource Groups", "Resource management events under a resource group.",
 			globalResource, "ResourceGroup", "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}", rmEvents},
-		{"Microsoft.Resources.Subscriptions", rmProvider, "Azure Subscriptions",
+		{"Microsoft.Resources.Subscriptions", resourcesProvider, "Azure Subscriptions",
 			"Resource management events under an Azure subscription.",
 			globalResource, "AzureSubscription", "/subscriptions/{subscriptionId}", rmEvents},
 		{"Microsoft.ServiceBus.Namespaces", "Microsoft.ServiceBus", "Service Bus Namespaces", "Service Bus events.",

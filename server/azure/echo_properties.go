@@ -84,25 +84,16 @@ func normalizeOverlayKey(id string) string {
 	return id[:start] + strings.ToLower(id[start:end]) + id[end:]
 }
 
-// resourceWriteObserver is told about every ARM write (PUT, PATCH, DELETE,
-// POST) the server answered with a 2xx. Event Grid implements it to publish
-// Resource Manager events.
-type resourceWriteObserver interface {
-	ObserveResourceWrite(r *http.Request)
-}
-
 // overlayHandler wraps a handler so that unmodeled properties on ARM
 // resource requests survive into the response. It only engages for ARM resource
 // paths (which begin with /subscriptions/) so the storage/table/queue
 // data-plane handlers (which return XML or binary) are never buffered or
 // rewritten. Non-JSON responses, error responses, and responses without a
 // top-level id/properties pair pass through untouched. The provider drops the
-// entries of a deleted resource (containers.Registry.PurgeExtensions). Every
-// successful write is reported to observers.
+// entries of a deleted resource (containers.Registry.PurgeExtensions).
 type overlayHandler struct {
 	server.Handler
-	overlay   *propertyOverlay
-	observers []resourceWriteObserver
+	overlay *propertyOverlay
 }
 
 func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -123,14 +114,6 @@ func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rec := &captureWriter{ResponseWriter: w}
 	h.Handler.ServeHTTP(rec, r)
-
-	succeeded := rec.status >= 200 && rec.status < 300
-
-	if succeeded && r.Method != http.MethodGet && r.Method != http.MethodHead {
-		for _, o := range h.observers {
-			o.ObserveResourceWrite(r)
-		}
-	}
 
 	if !echo || !rec.rewrite(w, r, reqProps, h.overlay) {
 		rec.flush(w)

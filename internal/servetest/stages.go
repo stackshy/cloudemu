@@ -2,6 +2,7 @@ package servetest
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -39,6 +40,27 @@ func CheckStages(tb testing.TB, g *server.Gates, dir string, want map[server.Sta
 
 	if a, ok := g.Audit.(server.NoAudit); ok {
 		deferralNames(tb, a.Deferral, dir)
+	}
+}
+
+// CheckAudited checks which stages a cloud records the requests of that end
+// there. g must have a backend to record in.
+func CheckAudited(tb testing.TB, g *server.Gates, want ...server.Stage) {
+	tb.Helper()
+
+	var got []server.Stage
+
+	for _, s := range []server.Stage{
+		server.StageRoute, server.StageAuthenticate, server.StageAdmit, server.StageScope, server.StageAuthorize,
+		server.StageContainers, server.StageLocks, server.StageHandler,
+	} {
+		if g.Audit.Records(s) {
+			got = append(got, s)
+		}
+	}
+
+	if !slices.Equal(got, want) {
+		tb.Errorf("%s records requests that end at %v, want %v", g.Cloud, got, want)
 	}
 }
 

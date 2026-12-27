@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -22,7 +21,6 @@ const (
 type auditor struct {
 	logs           logdriver.GCPLogging
 	defaultProject string
-	clock          config.Clock
 	// buckets resolves the project of a Cloud Storage bucket; nil when the
 	// storage backend cannot.
 	buckets bucketProjects
@@ -35,7 +33,7 @@ type bucketProjects interface {
 // newAuditor returns the audit stage over d's Cloud Logging, or one that
 // records nothing when d has none.
 func newAuditor(d *Drivers) *auditor {
-	a := &auditor{defaultProject: d.ProjectID, clock: d.Clock}
+	a := &auditor{defaultProject: d.ProjectID}
 	a.logs, _ = d.CloudLogging.(logdriver.GCPLogging)
 	a.buckets, _ = d.Storage.(bucketProjects)
 
@@ -56,6 +54,8 @@ func (a *auditor) Begin(r *http.Request, c *server.Call) func(server.Result) {
 	return func(res server.Result) { a.record(&call, res) }
 }
 
+// record writes the entry without a timestamp: Cloud Logging stamps it from its
+// own clock, like every entry it receives.
 func (a *auditor) record(call *auditCall, res server.Result) {
 	project := call.project
 	if project == "" {
@@ -82,7 +82,6 @@ func (a *auditor) record(call *auditCall, res server.Result) {
 		Entries: []logdriver.GCPLogEntry{{
 			LogName:      auditLogName(project),
 			Severity:     severity,
-			Timestamp:    a.clock.Now().UTC(),
 			Resource:     &logdriver.MonitoredResource{Type: call.resourceType, Labels: call.labels},
 			ProtoPayload: payload,
 		}},

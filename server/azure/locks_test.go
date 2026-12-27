@@ -50,15 +50,28 @@ func TestIsControlPlane(t *testing.T) {
 }
 
 func TestARMOperation(t *testing.T) {
-	const vm = "Microsoft.Compute/virtualMachines/"
+	const (
+		vm    = "Microsoft.Compute/virtualMachines/"
+		group = "Microsoft.Resources/subscriptions/resourceGroups/"
+		vnet  = gateRG + "/providers/Microsoft.Network/virtualNetworks/net"
+	)
 
 	tests := []struct{ method, path, want string }{
 		{http.MethodDelete, gateVM, vm + "delete"},
 		{http.MethodPut, gateVM, vm + "write"},
 		{http.MethodPatch, gateVM, vm + "write"},
-		{http.MethodPost, gateVM + "/start", vm + "action"},
+		{http.MethodPost, gateVM + "/start", vm + "start/action"},
 		{http.MethodGet, gateVM, vm + "read"},
-		{http.MethodPut, gateRG, "write"},
+		{http.MethodPut, gateRG, group + "write"},
+		{http.MethodPost, gateRG + "/exportTemplate", group + "exportTemplate/action"},
+		{http.MethodPut, "/subscriptions/S1/tagNames/env", "write"},
+		{http.MethodPut, vnet + "/subnets/a", "Microsoft.Network/virtualNetworks/subnets/write"},
+		{http.MethodPut, vnet + "/providers/Microsoft.Authorization/locks/l", "Microsoft.Authorization/locks/write"},
+		{http.MethodPatch, vnet + "/providers/Microsoft.Resources/tags/default", "Microsoft.Resources/tags/write"},
+		{http.MethodPut, "/subscriptions/S1/resourceGroups/providers/providers/Microsoft.Network/virtualNetworks/providers",
+			"Microsoft.Network/virtualNetworks/write"},
+		{http.MethodPost, "/subscriptions/S1/providers/Microsoft.Storage/checkNameAvailability",
+			"Microsoft.Storage/checkNameAvailability/action"},
 		{http.MethodDelete, dataURL, "delete"},
 	}
 

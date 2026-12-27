@@ -270,6 +270,10 @@ type Event struct {
 	CloudTrailEvent string
 	AccessKeyID     string
 	ReadOnly        string
+	// ErrorCode and ErrorMessage are the error a failed call answered with;
+	// empty for one that succeeded.
+	ErrorCode    string
+	ErrorMessage string
 }
 
 // PublicKey is a digest-signing public key returned by ListPublicKeys.

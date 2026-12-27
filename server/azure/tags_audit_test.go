@@ -12,6 +12,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
@@ -23,7 +24,7 @@ import (
 // The write the API sends to the network is not in it.
 func TestTagsAPIRecordsOneOperation(t *testing.T) {
 	ctx := context.Background()
-	p := cloudemu.NewAzure()
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions("sub-tags-audit"))
 
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(p))
 	t.Cleanup(ts.Close)
@@ -53,7 +54,10 @@ func TestTagsAPIRecordsOneOperation(t *testing.T) {
 		t.Fatalf("create vnet: %v", err)
 	}
 
-	before := len(p.Monitor.ListActivityLogEvents(mondriver.ActivityLogQuery{}))
+	earlier, err := p.Monitor.ListActivityLogEvents(ctx, mondriver.ActivityLogQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	tags, err := armresources.NewTagsClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
@@ -69,11 +73,13 @@ func TestTagsAPIRecordsOneOperation(t *testing.T) {
 		t.Fatalf("update tags at scope: %v", err)
 	}
 
-	gap := &servetest.Gap{Issues: []string{"D1"}, Symptom: "Microsoft.Network"}
+	servetest.Expect(t, nil, "tags operation", func() error {
+		events, err := p.Monitor.ListActivityLogEvents(ctx, mondriver.ActivityLogQuery{})
+		if err != nil {
+			return err
+		}
 
-	servetest.Expect(t, gap, "tags operation", func() error {
-		events := p.Monitor.ListActivityLogEvents(mondriver.ActivityLogQuery{})
-		events = events[:len(events)-before]
+		events = events[:len(events)-len(earlier)]
 
 		var got []string
 		for i := range events {

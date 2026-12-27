@@ -3,7 +3,6 @@ package azure
 import (
 	"net/http"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -74,40 +73,18 @@ func handlerKey(h server.Handler) string {
 	return strings.TrimPrefix(ty.PkgPath(), modPath) + "." + ty.Name()
 }
 
-// TestEveryHookHandlerIsWired fails when a listed handler implements a
-// cross-handler hook without having joined it in handlers, joined twice, or
-// joined out of list order. The list may be searched here because a test is
-// not a handler.
+// TestEveryHookHandlerIsWired fails for a handler with a method that used to
+// join it to work on other handlers' resources: purging a resource group, moving
+// or dropping what hangs off a resource, watching writes. The provider does all
+// of it, so nothing in the server would call the method.
 func TestEveryHookHandlerIsWired(t *testing.T) {
-	listed, wired := handlers(driversWithEverything(t))
-
-	checkJoined(t, listed, wired.observers)
-}
-
-func checkJoined[T any](t *testing.T, listed []server.Handler, joined []T) {
-	t.Helper()
-
-	hook := reflect.TypeFor[T]().Name()
-
-	var want, got []string
+	listed, _ := handlers(driversWithEverything(t))
 
 	for _, h := range listed {
-		if _, ok := h.(T); ok {
-			want = append(want, handlerKey(h))
+		for _, hook := range []string{"PurgeResourceGroup", "MoveTree", "EvictTree", "ObserveResourceWrite"} {
+			if _, ok := reflect.TypeOf(h).MethodByName(hook); ok {
+				t.Errorf("%s has the hook %s, which nothing calls: do it in the provider", handlerKey(h), hook)
+			}
 		}
-	}
-
-	for _, j := range joined {
-		h, ok := any(j).(server.Handler)
-		if !ok {
-			t.Fatalf("%T joined %s and is not a handler", j, hook)
-		}
-
-		got = append(got, handlerKey(h))
-	}
-
-	if len(want) == 0 || !slices.Equal(got, want) {
-		t.Errorf("%s: joined in handlers:\n%s\nhandlers that implement it, in list order:\n%s", hook,
-			strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

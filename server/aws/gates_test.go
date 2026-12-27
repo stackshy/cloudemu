@@ -11,7 +11,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 )
 
-// TestGuardStagesPerCloudAWS pins the adapter behind every stage of the pipeline.
+// TestGuardStagesPerCloudAWS pins the adapter behind every stage of the pipeline
+// and the stages whose requests are in CloudTrail.
 func TestGuardStagesPerCloudAWS(t *testing.T) {
 	g := newGates(&Drivers{}, &RegionSet{})
 
@@ -24,6 +25,8 @@ func TestGuardStagesPerCloudAWS(t *testing.T) {
 		server.StageLocks:        "server.NoLocks",
 		"audit":                  "aws.eventLog",
 	})
+
+	servetest.CheckAudited(t, &g, server.StageAuthorize, server.StageHandler)
 }
 
 // TestScopeAfterAuthenticate: a request that does not authenticate builds no

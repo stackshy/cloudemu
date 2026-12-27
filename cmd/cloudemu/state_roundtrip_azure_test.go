@@ -94,10 +94,7 @@ func azureRows() []servetest.Case {
 		{
 			Name: "azure/monitor/activity-log", Create: azActivityCreate, Read: azActivityRead, Want: azActivityWant(),
 		},
-		{
-			Name: "azure/activitylog/failed-event", Create: azFailedEventCreate, Read: azFailedEventRead, Want: azFailedEventWant(),
-			Gap: auditGap("no errorCode"),
-		},
+		{Name: "azure/activitylog/failed-event", Create: azFailedEventCreate, Read: azFailedEventRead, Want: azFailedEventWant()},
 		{Name: "azure/monitor/notification-ids", Create: azNotifyCreate, Read: azNotifyRead, Check: azNotifyCheck, Want: azNotifyWant()},
 		{
 			Name:   "azure/eventhub/namespace+hub+consumer-group+rules",
@@ -2640,7 +2637,7 @@ func azActivityCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, err
 // azActivityWant is the event of azActivityCreate, as azActivityRead reports it.
 func azActivityWant() servetest.Observed {
 	return servetest.Observed{
-		"events":    "1",
+		"events":    "4", // the group and the identity, each Started and Succeeded
 		"operation": "Microsoft.ManagedIdentity/userAssignedIdentities/write",
 		"resource": "/subscriptions/" + azureSubscription + "/resourceGroups/" + s53Group +
 			"/providers/Microsoft.ManagedIdentity/userAssignedIdentities/" + s53Identity,
@@ -2722,9 +2719,6 @@ func azFailedEventRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (
 	}
 
 	ev := events[len(events)-1]
-	if deref(ev.Status.Value) != "Failed" {
-		return nil, fmt.Errorf("%w: no errorCode: the refused write is %s", errUnexpected, deref(ev.Status.Value))
-	}
 
 	return servetest.Observed{
 		"operation": operationOf(ev), "status": deref(ev.Status.Value), "level": deref((*string)(ev.Level)),

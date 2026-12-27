@@ -71,24 +71,38 @@ func (h *ActivityLogHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": value})
 }
 
+// localizedText is a value of the API with its display text.
+type localizedText struct {
+	Value          string `json:"value"`
+	LocalizedValue string `json:"localizedValue"`
+}
+
 // activityLogJSON renders one event in the shape the Activity Log API returns.
 func activityLogJSON(e *mondriver.ActivityLogEvent) map[string]any {
+	eventName := localizedText{Value: "EndRequest", LocalizedValue: "End request"}
+	if e.Status == mondriver.ActivityStarted {
+		eventName = localizedText{Value: "BeginRequest", LocalizedValue: "Begin request"}
+	}
+
 	return map[string]any{
 		"eventDataId":       e.EventID,
 		"correlationId":     e.CorrelationID,
-		"eventName":         map[string]any{"value": "EndRequest", "localizedValue": "End request"},
-		"operationName":     map[string]any{"value": e.OperationName, "localizedValue": e.OperationName},
-		"status":            map[string]any{"value": e.Status, "localizedValue": e.Status},
+		"eventName":         eventName,
+		"operationName":     localizable(e.OperationName),
+		"status":            localizable(e.Status),
 		"level":             e.Level,
 		"resourceId":        e.ResourceID,
 		"resourceGroupName": e.ResourceGroup,
-		"resourceProviderName": map[string]any{
-			"value": e.ResourceProvider, "localizedValue": e.ResourceProvider,
+
+		"resourceProviderName": localizable(e.ResourceProvider),
+		"subscriptionId":       e.SubscriptionID,
+		"caller":               e.Caller,
+		"eventTimestamp":       e.EventTimestamp.UTC().Format(time.RFC3339Nano),
+		"httpRequest": map[string]any{
+			"clientRequestId": e.HTTPRequest.ClientRequestID, "clientIpAddress": e.HTTPRequest.ClientIPAddress,
+			"method": e.HTTPRequest.Method, "uri": e.HTTPRequest.URI,
 		},
-		"subscriptionId": e.SubscriptionID,
-		"caller":         e.Caller,
-		"eventTimestamp": e.EventTimestamp.UTC().Format(time.RFC3339Nano),
-		"category":       map[string]any{"value": "Administrative", "localizedValue": "Administrative"},
+		"category": localizable("Administrative"),
 	}
 }
 
