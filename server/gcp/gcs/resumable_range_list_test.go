@@ -416,6 +416,77 @@ func TestResumableChunkMustMatchContentRange(t *testing.T) {
 	}
 }
 
+// TestResumableUploadWithoutContentRange: a request without a Content-Range
+// header carries the whole object. Bytes the session already holds are ignored,
+// and a header that is present but malformed is still refused.
+func TestResumableUploadWithoutContentRange(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("whole-bucket")
+
+	type step struct {
+		header []string // Content-Range values, nil sends no header
+		body   string
+		status int
+		want   string // part of the response body
+	}
+
+	for name, tc := range map[string]struct {
+		steps  []step
+		stored string
+	}{
+		"single request": {[]step{{nil, "hello", http.StatusOK, `"size":"5"`}}, "hello"},
+		"empty object":   {[]step{{nil, "", http.StatusOK, `"size":"0"`}}, ""},
+		"after a first part": {[]step{
+			{[]string{"bytes 0-1/5"}, "he", http.StatusPermanentRedirect, ""},
+			{nil, "hello", http.StatusOK, `"size":"5"`},
+		}, "hello"},
+		"overlapping chunk": {[]step{
+			{[]string{"bytes 0-2/5"}, "hel", http.StatusPermanentRedirect, ""},
+			{[]string{"bytes 1-4/5"}, "ello", http.StatusOK, `"size":"5"`},
+		}, "hello"},
+		"after refused requests": {[]step{
+			{[]string{"0-4/5"}, "wrong", http.StatusBadRequest, "malformed Content-Range"},
+			{[]string{""}, "wrong", http.StatusBadRequest, "malformed Content-Range"},
+			{[]string{"bytes 0-2/5"}, "hel", http.StatusPermanentRedirect, ""},
+			{nil, "he", http.StatusBadRequest, "already holds 3 byte(s), more than the 2 byte(s)"},
+			{nil, "hello", http.StatusOK, `"size":"5"`},
+		}, "hello"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			object := strings.ReplaceAll(name, " ", "-")
+			_, hdr, _ := g.do(http.MethodPost, "/upload/storage/v1/b/whole-bucket/o?uploadType=resumable&name="+object, "{}")
+
+			for _, s := range tc.steps {
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, hdr.Get("Location"), strings.NewReader(s.body))
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if s.header != nil {
+					req.Header["Content-Range"] = s.header
+				}
+
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				raw, _ := io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+
+				if resp.StatusCode != s.status || !strings.Contains(string(raw), s.want) {
+					t.Fatalf("Content-Range %q with body %q: %d %s, want %d %s", s.header, s.body, resp.StatusCode, raw, s.status, s.want)
+				}
+			}
+
+			status, _, got := g.do(http.MethodGet, "/storage/v1/b/whole-bucket/o/"+object+"?alt=media", "")
+			if status != http.StatusOK || got != tc.stored {
+				t.Errorf("stored object = %d %q, want %q", status, got, tc.stored)
+			}
+		})
+	}
+}
+
 // listNames returns the object names and prefixes of an objects.list request.
 func listNames(g *rawGCS, bucket, query string) (items, prefixes []string) {
 	g.t.Helper()

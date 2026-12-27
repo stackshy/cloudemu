@@ -278,6 +278,12 @@ func (*Mock) CheckUploadChunkGCS(_ context.Context, chunk *driver.GCSUploadChunk
 	}
 
 	if chunk.Total >= 0 && chunk.Held > chunk.Total {
+		if chunk.ContentRange == "" {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Invalid request. The upload already holds %d byte(s), more than the %d byte(s) of the object in the request body.",
+				chunk.Held, chunk.Total)
+		}
+
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"Invalid request. The upload already holds %d byte(s), more than Content-Range %q declares.",
 			chunk.Held, chunk.ContentRange)

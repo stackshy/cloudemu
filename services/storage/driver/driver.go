@@ -1595,9 +1595,10 @@ type GCSExtensions interface {
 
 // GCSUploadChunk is one request of a resumable upload.
 type GCSUploadChunk struct {
-	// ContentRange is the header as sent, for error messages.
+	// ContentRange is the header as sent, for error messages. It is empty for a
+	// request without the header, whose body is the whole object.
 	ContentRange string
-	// Start and End are the inclusive byte range of the header. A request that
+	// Start and End are the inclusive byte range of the body. A request that
 	// carries no bytes ("bytes */total") has Start 0 and End -1.
 	Start, End int64
 	// Total is the declared object size, negative while unknown.

@@ -1351,7 +1351,8 @@ func readResumableInitMetadata(w http.ResponseWriter, r *http.Request) (meta upl
 	return meta, true
 }
 
-// uploadResumableChunk appends one Content-Range chunk to its session's buffer.
+// uploadResumableChunk appends one chunk, or the whole object when the request
+// has no Content-Range header, to its session's buffer.
 // Until the final chunk it replies 308 Resume Incomplete with a Range header; on
 // the final chunk it commits the assembled object through the normal write path
 // and replies 200 with the object resource.
@@ -1376,17 +1377,13 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 
-	contentRange := r.Header.Get("Content-Range")
-
-	start, end, total, ok := parseContentRange(contentRange)
+	chunk, ok := uploadChunk(r.Header, int64(len(data)))
 	if !ok {
-		writeError(w, http.StatusBadRequest, "invalid", fmt.Sprintf("malformed Content-Range %q", contentRange))
+		writeError(w, http.StatusBadRequest, "invalid", fmt.Sprintf("malformed Content-Range %q", chunk.ContentRange))
 		return
 	}
 
-	buffered, contiguous, err := sess.appendChunk(r.Context(), h.checks, data, &storagedriver.GCSUploadChunk{
-		ContentRange: contentRange, Start: start, End: end, Total: total, Size: int64(len(data)),
-	})
+	buffered, contiguous, err := sess.appendChunk(r.Context(), h.checks, data, chunk)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -1395,7 +1392,7 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, s
 	// The upload commits only once the buffer holds the full declared size and no
 	// gap was left behind. Gating finality on a chunk claiming the last byte would
 	// wrongly commit a short object when that chunk arrives after a gap.
-	if !contiguous || total == rangeTotalUnknown || buffered < total {
+	if !contiguous || chunk.Total == rangeTotalUnknown || buffered < chunk.Total {
 		writeResumeIncomplete(w, r, buffered)
 		return
 	}
@@ -1403,8 +1400,23 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, s
 	h.commitResumable(w, r, sessionID, sess)
 }
 
+// uploadChunk reads the byte range of a resumable upload request whose body is
+// size bytes long. A request without a Content-Range header carries the whole
+// object. ok is false when the header is there but malformed.
+func uploadChunk(header http.Header, size int64) (chunk *storagedriver.GCSUploadChunk, ok bool) {
+	if len(header.Values("Content-Range")) == 0 {
+		return &storagedriver.GCSUploadChunk{End: size - 1, Total: size, Size: size}, true
+	}
+
+	chunk = &storagedriver.GCSUploadChunk{ContentRange: header.Get("Content-Range"), Size: size}
+	chunk.Start, chunk.End, chunk.Total, ok = parseContentRange(chunk.ContentRange)
+
+	return chunk, ok
+}
+
 // appendChunk has the driver check a chunk against the bytes the session holds,
-// then appends a contiguous one and reports the resulting buffered length.
+// then appends the bytes past those and reports the resulting buffered length.
+// Bytes at an offset the session already holds are ignored, as GCS does.
 // contiguous is false when a bytes-carrying chunk begins past the current buffer
 // length (a gap). Nothing is appended in that case. A status-probe (no bytes) or
 // an already-buffered replay no-ops but stays contiguous.
@@ -1427,8 +1439,8 @@ func (s *resumableSession) appendChunk(
 		return chunk.Held, false, nil
 	}
 
-	if len(data) > 0 && chunk.Start == chunk.Held {
-		s.buf = append(s.buf, data...)
+	if held := chunk.Held - chunk.Start; len(data) > 0 && held < int64(len(data)) {
+		s.buf = append(s.buf, data[held:]...)
 	}
 
 	return int64(len(s.buf)), true, nil

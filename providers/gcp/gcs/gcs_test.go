@@ -1191,6 +1191,11 @@ func TestCheckUploadChunkGCS(t *testing.T) {
 			driver.GCSUploadChunk{ContentRange: "bytes */3", End: -1, Total: 3, Held: 5},
 			`Invalid request. The upload already holds 5 byte(s), more than Content-Range "bytes */3" declares.`,
 		},
+		"whole object": {chunk: driver.GCSUploadChunk{End: 4, Total: 5, Size: 5, Held: 2}},
+		"holds more than the whole object": {
+			driver.GCSUploadChunk{End: 1, Total: 2, Size: 2, Held: 5},
+			"Invalid request. The upload already holds 5 byte(s), more than the 2 byte(s) of the object in the request body.",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := m.CheckUploadChunkGCS(context.Background(), &tc.chunk)

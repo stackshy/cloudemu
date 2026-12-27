@@ -238,6 +238,31 @@ func TestPlainBackendMissingBucket(t *testing.T) {
 	}
 }
 
+// TestPlainBackendResumableUpload uploads to a backend that checks no chunks: a
+// range past the held bytes stores nothing, and a request without a
+// Content-Range completes the object.
+func TestPlainBackendResumableUpload(t *testing.T) {
+	backend := cloudemu.NewGCP().GCS
+	require.NoError(t, backend.CreateBucket(context.Background(), "plain"))
+
+	h := gcs.New(plainBucket{backend})
+
+	w := serveWrapped(h, http.MethodPost, "/upload/storage/v1/b/plain/o?uploadType=resumable&name=obj", "{}", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	session := w.Header().Get("Location")
+
+	w = serveWrapped(h, http.MethodPut, session, "", "bytes 5-9/10")
+	require.Equal(t, http.StatusPermanentRedirect, w.Code, w.Body.String())
+	assert.Empty(t, w.Header().Get("Range"))
+
+	w = serveWrapped(h, http.MethodPut, session, "hello", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	w = serveWrapped(h, http.MethodGet, "/storage/v1/b/plain/o/obj?alt=media", "", "")
+	assert.Equal(t, "hello", w.Body.String())
+}
+
 // vanishingBucket is a GCS backend whose buckets are deleted right after they
 // are listed, as by a second client.
 type vanishingBucket struct {
