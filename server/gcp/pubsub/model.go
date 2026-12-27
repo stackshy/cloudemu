@@ -34,6 +34,7 @@ const (
 	deletedTopicName = "_deleted-topic_"
 
 	maskLabels           = "labels"
+	maskAckDeadline      = "ackDeadlineSeconds"
 	maskMessageRetention = "messageRetentionDuration"
 	maskSchemaSettings   = "schemaSettings"
 	maskKmsKeyName       = "kmsKeyName"

@@ -307,7 +307,7 @@ func applySubMask(dst, src *subscription, masks []string) error {
 	setters := subMaskSetters()
 
 	for _, m := range masks {
-		if m == "ackDeadlineSeconds" && !validAckDeadline(src.AckDeadlineSeconds) {
+		if m == maskAckDeadline && !validAckDeadline(src.AckDeadlineSeconds) {
 			return cerrors.New(cerrors.InvalidArgument, ackDeadlineRangeMsg)
 		}
 
@@ -335,7 +335,7 @@ func validAckDeadline(s int) bool {
 // copies that one field from the request into the stored config.
 func subMaskSetters() map[string]func(dst, src *subscription) {
 	return map[string]func(dst, src *subscription){
-		"ackDeadlineSeconds":  func(d, s *subscription) { d.AckDeadlineSeconds = s.AckDeadlineSeconds },
+		maskAckDeadline:       func(d, s *subscription) { d.AckDeadlineSeconds = s.AckDeadlineSeconds },
 		"retryPolicy":         func(d, s *subscription) { d.RetryPolicy = s.RetryPolicy },
 		"deadLetterPolicy":    func(d, s *subscription) { d.DeadLetterPolicy = s.DeadLetterPolicy },
 		"pushConfig":          func(d, s *subscription) { d.PushConfig = s.PushConfig },
