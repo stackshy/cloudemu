@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/md5"
@@ -1127,6 +1128,8 @@ func cliKubectl(t *testing.T, inst *servetest.Instance) error {
 		{"apply-deploy-yaml", cliKubectlApply},
 		{"explain-deployment", cliKubectlExplain},
 		{"explain-crd", cliKubectlExplainCRD},
+		{"get-wide", cliKubectlGetWide},
+		{"get-watch", cliKubectlGetWatch},
 	} {
 		t.Run(sc.name, func(t *testing.T) {
 			servetest.Expect(t, nil, "CL2/"+sc.name, func() error { return sc.run(t.Context(), t, kubectl) })
@@ -1230,6 +1233,109 @@ func cliKubectlExplainCRD(ctx context.Context, t *testing.T, kubectl cli) error 
 
 	return wantExplain(ctx, kubectl, "widgets.example.com",
 		`(?m)^GROUP: +example\.com$`, `(?m)^KIND: +Widget$`, `(?m)^VERSION: +v1$`, `(?m)^  metadata\t<Object>$`)
+}
+
+// cliKubectlGetWide is CL2/get-wide: `kubectl get -o wide` prints the columns
+// kubectl shows for a pod only in the wide table, with the pod's node and IP.
+func cliKubectlGetWide(ctx context.Context, _ *testing.T, kubectl cli) error {
+	if err := runCL2Pod(ctx, kubectl, "cl2-wide"); err != nil {
+		return err
+	}
+
+	out, err := kubectl.ok(ctx, "get", "pod", "cl2-wide", "-o", "wide")
+	if err != nil {
+		return err
+	}
+
+	want := `^NAME +READY +STATUS +RESTARTS +AGE +IP +NODE +NOMINATED NODE +READINESS GATES\n` +
+		`cl2-wide +1/1 +Running +0 +\S+ +\d+\.\d+\.\d+\.\d+ +[^\s<]\S* +<none> +<none>\n$`
+	if !regexp.MustCompile(want).MatchString(out) {
+		return fmt.Errorf("%w: kubectl get -o wide printed %q, want %s", errUnexpected, out, want)
+	}
+
+	return nil
+}
+
+// cliKubectlGetWatch is CL2/get-watch: `kubectl get -w` prints the table of
+// the pods there are, then a row for a pod created and one for a pod deleted
+// while it watches.
+func cliKubectlGetWatch(ctx context.Context, _ *testing.T, kubectl cli) error {
+	if err := runCL2Pod(ctx, kubectl, "cl2-watch-a"); err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, cliTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, kubectl.path, "get", "pods", "-w", "--output-watch-events")
+	cmd.Env = kubectl.env
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+
+	defer func() {
+		cancel()
+
+		_ = cmd.Wait() // it ends with the kill
+	}()
+
+	lines := bufio.NewScanner(stdout)
+
+	if err := waitLine(lines, `^EVENT +NAME +READY +STATUS +RESTARTS +AGE$`); err != nil {
+		return err
+	}
+
+	if err := waitLine(lines, `^ADDED +cl2-watch-a +1/1 +Running `); err != nil {
+		return err
+	}
+
+	if err := runCL2Pod(ctx, kubectl, "cl2-watch-b"); err != nil {
+		return err
+	}
+
+	if err := waitLine(lines, `^(ADDED|MODIFIED) +cl2-watch-b +1/1 +Running `); err != nil {
+		return err
+	}
+
+	if _, err := kubectl.ok(ctx, "delete", "pod", "cl2-watch-a"); err != nil {
+		return err
+	}
+
+	return waitLine(lines, `^DELETED +cl2-watch-a `)
+}
+
+// runCL2Pod creates a pod and waits until it runs.
+func runCL2Pod(ctx context.Context, kubectl cli, name string) error {
+	if _, err := kubectl.ok(ctx, "run", name, "--image=nginx:1.27", "--restart=Never"); err != nil {
+		return err
+	}
+
+	_, err := kubectl.ok(ctx, "wait", "--for=condition=Ready", "pod/"+name, "--timeout=60s")
+
+	return err
+}
+
+// waitLine reads lines until one matches pattern.
+func waitLine(lines *bufio.Scanner, pattern string) error {
+	re := regexp.MustCompile(pattern)
+
+	var read []string
+
+	for lines.Scan() {
+		if re.MatchString(lines.Text()) {
+			return nil
+		}
+
+		read = append(read, lines.Text())
+	}
+
+	return fmt.Errorf("%w: kubectl get -w ended with no line %s after %q", errUnexpected, pattern, read)
 }
 
 // wantExplain runs `kubectl explain` and checks its output against patterns.

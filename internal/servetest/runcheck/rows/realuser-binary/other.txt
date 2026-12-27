@@ -7,6 +7,8 @@ cmd/cloudemu:TestCLI/CL2/apply-deploy-yaml
 cmd/cloudemu:TestCLI/CL2/explain-crd
 cmd/cloudemu:TestCLI/CL2/explain-deployment
 cmd/cloudemu:TestCLI/CL2/get-missing-configmap
+cmd/cloudemu:TestCLI/CL2/get-watch
+cmd/cloudemu:TestCLI/CL2/get-wide
 cmd/cloudemu:TestCLIAdminCommandsUnderEnforceAuth
 cmd/cloudemu:TestCLICost/cli/cost-object-storage
 cmd/cloudemu:TestCLICost/cli/cost-oci-compute
