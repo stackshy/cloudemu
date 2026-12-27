@@ -57,6 +57,7 @@ const (
 	maxAlarmLookbackDay  = 86400
 	maxAlarmLookbackWeek = 604800
 	hourPeriod           = 3600
+	defaultAlarmPeriod   = 60
 )
 
 // validateAlarmPeriods checks Period and DatapointsToAlarm. A single-metric
@@ -79,11 +80,7 @@ func validateAlarmPeriods(cfg *mondriver.AlarmConfig) error {
 		return nil
 	}
 
-	if cfg.Period == 0 {
-		return nil
-	}
-
-	if !validPeriod(cfg.Period) {
+	if cfg.Period != 0 && !validPeriod(cfg.Period) {
 		return newWireError(errValidation, "Period must be 10, 20, 30 or a multiple of 60")
 	}
 
@@ -92,10 +89,11 @@ func validateAlarmPeriods(cfg *mondriver.AlarmConfig) error {
 
 // validateAlarmLookback checks EvaluationPeriods * Period against the day or
 // week cap that applies to period p. It divides instead of multiplying, so a
-// huge Period or EvaluationPeriods cannot overflow past the cap.
+// huge Period or EvaluationPeriods cannot overflow past the cap. An alarm
+// without a period is evaluated over periods of defaultAlarmPeriod.
 func validateAlarmLookback(p, evaluationPeriods int) error {
 	if p <= 0 {
-		return nil
+		p = defaultAlarmPeriod
 	}
 
 	n := max(evaluationPeriods, 1)

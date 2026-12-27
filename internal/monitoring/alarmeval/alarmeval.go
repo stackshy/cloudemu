@@ -103,6 +103,11 @@ func MatchUnit(datumUnit, want string) bool {
 // defaultPeriodSeconds is the period assumed when an alarm omits one.
 const defaultPeriodSeconds = 60
 
+// maxEvaluationPeriods is the most periods an alarm can look back over: the day
+// CloudWatch allows, in its shortest period of 10 seconds. It bounds what an
+// evaluation allocates.
+const maxEvaluationPeriods = 86400 / 10
+
 // Evaluation cadences from the CloudWatch alarm-evaluation guide. A period
 // under a minute is evaluated every 10 seconds. A window longer than a day is
 // evaluated once an hour. Anything else is evaluated every minute.
@@ -242,10 +247,7 @@ func (p *Params) normalize() (periodDur time.Duration, evalPeriods, datapointsTo
 		period = defaultPeriodSeconds
 	}
 
-	evalPeriods = p.EvaluationPeriods
-	if evalPeriods <= 0 {
-		evalPeriods = 1
-	}
+	evalPeriods = boundedPeriods(p.EvaluationPeriods)
 
 	datapointsToAlarm = p.DatapointsToAlarm
 	if datapointsToAlarm <= 0 || datapointsToAlarm > evalPeriods {
@@ -253,6 +255,19 @@ func (p *Params) normalize() (periodDur time.Duration, evalPeriods, datapointsTo
 	}
 
 	return time.Duration(period) * time.Second, evalPeriods, datapointsToAlarm
+}
+
+// boundedPeriods is n within 1 and maxEvaluationPeriods.
+func boundedPeriods(n int) int {
+	if n <= 0 {
+		return 1
+	}
+
+	if n > maxEvaluationPeriods {
+		return maxEvaluationPeriods
+	}
+
+	return n
 }
 
 // WindowStart is the earliest timestamp an evaluation of p at now considers, so

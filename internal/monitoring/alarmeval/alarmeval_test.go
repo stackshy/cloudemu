@@ -151,3 +151,20 @@ func TestWindowStart(t *testing.T) {
 	p.ExtendedRange = true
 	assert.Equal(t, now.Add(-7*time.Minute), p.WindowStart(now))
 }
+
+// TestEvaluationPeriodsAreBounded: no EvaluationPeriods makes an evaluation
+// allocate more periods than an alarm can have, a day in periods of 10 seconds.
+func TestEvaluationPeriodsAreBounded(t *testing.T) {
+	now := time.Date(2025, 1, 2, 12, 0, 0, 0, time.UTC)
+	datums := []driver.MetricDatum{{Value: 100, Timestamp: now.Add(-time.Second)}}
+
+	for _, wall := range []bool{false, true} {
+		p := alarmeval.Params{
+			Period: 10, EvaluationPeriods: 1 << 62, DatapointsToAlarm: 1, WallClock: wall,
+			Stat: "Average", ComparisonOperator: "GreaterThanThreshold", Threshold: 10,
+		}
+
+		assert.WithinRange(t, p.WindowStart(now), now.Add(-25*time.Hour), now.Add(-23*time.Hour), "wall clock %v", wall)
+		assert.Equal(t, alarmeval.StateAlarm, alarmeval.EvaluateWindow(datums, &p, now).State, "wall clock %v", wall)
+	}
+}
