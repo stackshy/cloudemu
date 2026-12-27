@@ -78,5 +78,5 @@ func (p *partialWriter) finish(expr string) {
 
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(p.status)
-	_, _ = w.Write(body)
+	_, _ = w.Write(body) //nolint:gosec // G705: the body is JSON and is sent with a JSON content type
 }
