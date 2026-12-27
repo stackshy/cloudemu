@@ -86,26 +86,29 @@ func TestWrapDatabaseKeepsFirestoreWriteRules(t *testing.T) {
 		call(http.MethodPatch, docs+"/c/d", `{"fields":`+fields+`}`, want, text)
 		call(http.MethodPost, docs+":commit", `{"writes":[{"update":{"name":`+target+`,"fields":`+fields+`}}]}`, want, text)
 	}
-	increment := func(operand string, want int, text string) {
+	transform := func(op string, want int, text string) {
 		t.Helper()
 
 		call(http.MethodPost, docs+":commit", `{"writes":[{"transform":{"document":`+target+
-			`,"fieldTransforms":[{"fieldPath":"n","increment":`+operand+`}]}}]}`, want, text)
+			`,"fieldTransforms":[{"fieldPath":"n",`+op+`}]}}]}`, want, text)
 	}
 
 	writeAll(reserved, http.StatusBadRequest, "__bad__")
 	writeAll(latitude, http.StatusBadRequest, "latitude 900")
-	increment(`{"stringValue":"x"}`, http.StatusBadRequest, "must be an integer or a double")
+	transform(`"increment":{"stringValue":"x"}`, http.StatusBadRequest, "must be an integer or a double")
+	transform(`"setToServerValue":"BOGUS"`, http.StatusBadRequest, "BOGUS")
+	transform(`"setToServerValue":"","increment":{"integerValue":"2"}`, http.StatusBadRequest, "exactly one")
 	call(http.MethodGet, docs+"/c/d", "", http.StatusNotFound, "NOT_FOUND")
 
 	writeAll(valid, http.StatusOK, "")
-	increment(`{"integerValue":"2"}`, http.StatusOK, "")
+	transform(`"increment":{"integerValue":"2"}`, http.StatusOK, "")
 	call(http.MethodGet, docs+"/c/d", "", http.StatusOK, `"integerValue":"3"`)
 
 	engine.Apply(chaos.ServiceOutage("database", time.Minute))
 	call(http.MethodPost, docs+"/c?documentId=new", `{"fields":`+valid+`}`, http.StatusInternalServerError, "")
 	writeAll(valid, http.StatusInternalServerError, "")
-	increment(`{"integerValue":"2"}`, http.StatusInternalServerError, "")
+	transform(`"increment":{"integerValue":"2"}`, http.StatusInternalServerError, "")
+	transform(`"setToServerValue":"REQUEST_TIME"`, http.StatusInternalServerError, "")
 }
 
 // Databases of the other clouds have no document rules, wrapped or not.

@@ -250,13 +250,13 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, base, acti
 // Write.updateTransforms, applied atomically after the update against the
 // document's current server value.
 type fieldTransform struct {
-	FieldPath             string      `json:"fieldPath"`
-	SetToServerValue      serverValue `json:"setToServerValue,omitempty"` // "REQUEST_TIME"
-	Increment             *value      `json:"increment,omitempty"`
-	Maximum               *value      `json:"maximum,omitempty"`
-	Minimum               *value      `json:"minimum,omitempty"`
-	AppendMissingElements *arrayValue `json:"appendMissingElements,omitempty"`
-	RemoveAllFromArray    *arrayValue `json:"removeAllFromArray,omitempty"`
+	FieldPath             string       `json:"fieldPath"`
+	SetToServerValue      *serverValue `json:"setToServerValue,omitempty"` // "REQUEST_TIME"
+	Increment             *value       `json:"increment,omitempty"`
+	Maximum               *value       `json:"maximum,omitempty"`
+	Minimum               *value       `json:"minimum,omitempty"`
+	AppendMissingElements *arrayValue  `json:"appendMissingElements,omitempty"`
+	RemoveAllFromArray    *arrayValue  `json:"removeAllFromArray,omitempty"`
 }
 
 // serverValue decodes a DocumentTransform.FieldTransform.ServerValue sent as
@@ -268,10 +268,6 @@ type serverValue string
 var serverValueNames = map[int]serverValue{1: serverValueRequestTime}
 
 func (s *serverValue) UnmarshalJSON(b []byte) error {
-	if string(b) == jsonNull { // an unset field
-		return nil
-	}
-
 	if len(b) > 0 && b[0] == '"' {
 		var v string
 		if err := json.Unmarshal(b, &v); err != nil {

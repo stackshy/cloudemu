@@ -352,6 +352,8 @@ func TestInvalidFieldTransforms(t *testing.T) {
 		{`{"fieldPath":"n","setToServerValue":"BOGUS"}`, "BOGUS"},
 		{`{"fieldPath":"n","setToServerValue":"SERVER_VALUE_UNSPECIFIED"}`, "SERVER_VALUE_UNSPECIFIED"},
 		{`{"fieldPath":"n","setToServerValue":7}`, "7"},
+		{`{"fieldPath":"n","setToServerValue":""}`, `setToServerValue \"\"`},
+		{`{"fieldPath":"n","setToServerValue":"","increment":{"integerValue":"1"}}`, "exactly one"},
 		{`{"fieldPath":"n"}`, "exactly one"},
 		{`{"fieldPath":"n","increment":{"integerValue":"1"},"maximum":{"integerValue":"1"}}`, "exactly one"},
 		{`{"increment":{"integerValue":"1"}}`, "empty"},

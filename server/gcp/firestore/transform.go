@@ -20,8 +20,8 @@ func (ft *fieldTransform) native() dbdriver.FieldTransform {
 		out.Ops = append(out.Ops, dbdriver.FieldTransformOp{Kind: kind, Operand: operand})
 	}
 
-	if ft.SetToServerValue != "" {
-		add("setToServerValue", string(ft.SetToServerValue))
+	if ft.SetToServerValue != nil { // set but empty is still an operation, one to refuse
+		add("setToServerValue", string(*ft.SetToServerValue))
 	}
 
 	for _, o := range []struct {
