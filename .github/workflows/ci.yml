@@ -76,6 +76,7 @@ jobs:
       contrib_dockerengine: ${{ steps.classify.outputs.contrib_dockerengine }}
       contrib_server: ${{ steps.classify.outputs.contrib_server }}
       contrib_terraform: ${{ steps.classify.outputs.contrib_terraform }}
+      race_shards: ${{ steps.classify.outputs.race_shards }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -96,13 +97,23 @@ jobs:
               echo "contrib_$m=$v" >> "$GITHUB_OUTPUT"; echo "contrib_$m=$v"
             done
           }
+          # The shards of the Race job: 4 run its fixed subset and a small
+          # change; the whole tree and a change across many directories need 8.
+          few='[1, 2, 3, 4]'; many='[1, 2, 3, 4, 5, 6, 7, 8]'
+          race_shards() { echo "race_shards=$1" >> "$GITHUB_OUTPUT"; echo "race_shards=$1"; }
           if [ "${{ github.event_name }}" != "pull_request" ]; then
+            case "${{ github.event_name }}" in
+              schedule|workflow_dispatch) race_shards "$many" ;;
+              *) race_shards "$few" ;;
+            esac
             echo "non-PR event (${{ github.event_name }}) → run full pipeline"
             # shellcheck disable=SC2086
             emit true true $mods; exit 0
           fi
           files="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
           echo "changed files:"; echo "$files"
+          godirs="$(echo "$files" | awk '/\.go$/ && !/\/testdata\// { sub("/?[^/]*$", ""); if (!($0 in seen)) n++; seen[$0] = 1 } END { print n + 0 }')"
+          if [ "$godirs" -gt 40 ]; then race_shards "$many"; else race_shards "$few"; fi
           root=false; all=false; touched=""
           # docker_doc <file>: the head version shows a docker run line.
           docker_doc() { git show "$HEAD_SHA:$1" 2>/dev/null | grep -q 'docker run'; }
@@ -1316,8 +1327,9 @@ jobs:
         # The full tree built with -race fills a runner's disk ("No space left
         # on device"), so it is split as in the Test job. The run step takes its
         # shard and the count from the strategy; TestGuardRaceOnChangedPackages
-        # runs the step for every shard.
-        shard: [1, 2, 3, 4]
+        # runs the step for every shard. The classifier picks 4 or 8 shards by
+        # what has to run; without its answer all 8 start.
+        shard: ${{ fromJSON(needs.changes.outputs.race_shards || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
     steps:
       # The preinstalled SDKs this job does not use take the disk it needs.
       - name: free disk space
@@ -1375,7 +1387,7 @@ jobs:
           # The packages of this shard out of a list: the slowest are spread one
           # per shard first, every other package goes by line number modulo total.
           mine() {
-            awk -v s="$shard" -v t="$total" -v heavy="server/azure/monitor server/serverkit cmd/cloudemu server/azure/cosmosdb internal/archguard persist internal/coveragegen server/aws/cloudwatchlogs" '
+            awk -v s="$shard" -v t="$total" -v heavy="server/azure internal/servetest cmd/cloudemu server internal/archguard internal/interceptgen internal/clonegen internal/coveragegen persist server/gcp/pubsub internal/vtl server/serverkit" '
               BEGIN { n = split(heavy, h, " "); for (i = 1; i <= n; i++) slot["github.com/stackshy/cloudemu/v2/" h[i]] = (i - 1) % t + 1 }
               { if ($0 in slot) { if (slot[$0] == s) print; next } ; k++; if ((k - 1) % t + 1 == s) print }'
           }

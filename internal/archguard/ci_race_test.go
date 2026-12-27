@@ -1,6 +1,7 @@
 package archguard
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -25,6 +26,14 @@ fi`
 // a contrib module's race run: Contrib (terraform) runs them.
 const contribRaceSkip = "-skip ^TestTerraformLifecycle$"
 
+// raceShardMatrix is the shard list of the Race matrix: the classifier's
+// answer, and every shard when it gave none.
+const raceShardMatrix = "${{ fromJSON(needs.changes.outputs.race_shards || '[1, 2, 3, 4, 5, 6, 7, 8]') }}"
+
+// raceManyDirs is a number of changed package directories that needs every
+// Race shard.
+const raceManyDirs = 60
+
 // TestGuardRaceOnChangedPackages runs the Race step on a pull request that
 // changes a package, a root-level file, a package of a contrib module, a
 // contrib directory without a go.mod and a testdata file: it must race-test
@@ -32,8 +41,9 @@ const contribRaceSkip = "-skip ^TestTerraformLifecycle$"
 // packages of the contrib module in its own directory, without the tofu
 // lifecycle rows, and leave testdata out. It must also run the load rows on a
 // race-built serve. Nightly and on manual dispatch it must race-test the whole
-// tree. The step runs once per shard, and no package or command may be in no
-// shard or in two.
+// tree. The step runs once per shard, for the 4 shards the classifier picks
+// for a small change and the 8 for the whole tree or a change across many
+// directories, and no package or command may be in no shard or in two.
 func TestGuardRaceOnChangedPackages(t *testing.T) {
 	t.Parallel()
 
@@ -48,8 +58,11 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 	t.Helper()
 
 	j, st := runStepOf(t, wf, raceJobName, "go test -race")
+	few, many, out := raceShardLists(t, wf, j)
 
-	var out []string
+	if len(few) == 0 || len(many) == 0 {
+		return out
+	}
 
 	if !fullHistory(j) {
 		out = append(out, fmt.Sprintf("%q must check out with fetch-depth: 0 to diff the PR with its base", raceJobName))
@@ -63,13 +76,36 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 			"contrib/x/testdata/t.go": "package t // changed", "contrib/y/y.go": "package y // changed",
 			"a/testdata/t.go": "package t // changed"})
 
-	exprs := map[string]string{"github.event_name": "pull_request"}
-
-	r := runRaceShards(t, j, stepRun{script: st.Run, exprs: exprs, dir: dir,
-		env: map[string]string{"BASE_SHA": ids[0], "CLOUDEMU_SERVE": "guards"}, tools: map[string]string{"go": fakeGoList}})
-	if r.code != 0 {
-		return append(out, fmt.Sprintf("the Race step fails on a pull request: %s", r.output))
+	for _, shards := range [][]string{few, many} {
+		r := runRaceShards(t, shards, stepRun{script: st.Run, exprs: map[string]string{"github.event_name": "pull_request"}, dir: dir,
+			env: map[string]string{"BASE_SHA": ids[0], "CLOUDEMU_SERVE": "guards"}, tools: map[string]string{"go": fakeGoList}})
+		out = append(out, checkPullRequestRace(r)...)
 	}
+
+	for _, event := range []string{"schedule", "workflow_dispatch"} {
+		r := runRaceShards(t, many, stepRun{script: st.Run, exprs: map[string]string{"github.event_name": event}, dir: dir,
+			env: map[string]string{"CLOUDEMU_SERVE": "guards"}, tools: map[string]string{"go": fakeGoList}})
+
+		raced := racedPackages(r.calls)
+		slices.Sort(raced)
+
+		if want := treePackages(); r.code != 0 || !slices.Equal(raced, want) || !allNightlyRuns(r.calls) {
+			out = append(out, fmt.Sprintf("on %s the Race step must run %q with every package in exactly one shard, ran %v", event,
+				nightlyRaceRun, r.calls))
+		}
+	}
+
+	return out
+}
+
+// checkPullRequestRace checks what every shard of the Race step together ran
+// on the pull request of checkRace.
+func checkPullRequestRace(r result) []string {
+	if r.code != 0 {
+		return []string{fmt.Sprintf("the Race step fails on a pull request: %s", r.output)}
+	}
+
+	var out []string
 
 	raced := racedPackages(r.calls)
 
@@ -101,33 +137,67 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 		}
 	}
 
-	for _, event := range []string{"schedule", "workflow_dispatch"} {
-		exprs["github.event_name"] = event
+	return out
+}
 
-		r := runRaceShards(t, j, stepRun{script: st.Run, exprs: exprs, dir: dir, env: map[string]string{"CLOUDEMU_SERVE": "guards"},
-			tools: map[string]string{"go": fakeGoList}})
+// raceShardLists wants the Race matrix to take its shards from the
+// classifier, and returns the shards the classifier picks for a small and
+// for a wide change: few for a pull request with one changed package and for
+// a push, which runs only the fixed subset, many for a pull request that
+// changes raceManyDirs packages, the nightly run and a manual dispatch.
+func raceShardLists(t *testing.T, wf ciWorkflow, j ciJob) (few, many []string, out []string) {
+	t.Helper()
 
-		raced := racedPackages(r.calls)
-		slices.Sort(raced)
+	if got := fmt.Sprint(j.Strategy.Matrix["shard"]); got != raceShardMatrix {
+		return nil, nil, []string{fmt.Sprintf("the Race matrix must take its shards from the classifier, %s, got %s", raceShardMatrix, got)}
+	}
 
-		if want := treePackages(); r.code != 0 || !slices.Equal(raced, want) || !allNightlyRuns(r.calls) {
-			out = append(out, fmt.Sprintf("on %s the Race step must run %q with every package in exactly one shard, ran %v", event,
-				nightlyRaceRun, r.calls))
+	_, st := runStepOf(t, wf, changesJobName, "docker_doc")
+	wide := map[string]string{}
+
+	for i := range raceManyDirs {
+		wide[fmt.Sprintf("p%d/x.go", i)] = "package x"
+	}
+
+	smallDir, small := gitRepo(t, map[string]string{"base.txt": "base"}, map[string]string{"a/a.go": "package a"})
+	wideDir, large := gitRepo(t, map[string]string{"base.txt": "base"}, wide)
+
+	few = shardList(classify(t, st, smallDir, "pull_request", small[0], small[1])["race_shards"])
+	many = shardList(classify(t, st, wideDir, "pull_request", large[0], large[1])["race_shards"])
+
+	if len(few) != 4 || len(many) != 8 {
+		out = append(out, fmt.Sprintf("the classifier must give 4 Race shards for one changed package and 8 for %d, got %v and %v",
+			raceManyDirs, few, many))
+	}
+
+	for event, want := range map[string][]string{"push": few, "schedule": many, "workflow_dispatch": many} {
+		if got := shardList(classify(t, st, smallDir, event, small[0], small[1])["race_shards"]); !slices.Equal(got, want) {
+			out = append(out, fmt.Sprintf("the classifier gives the Race shards %v on %s, want %v", got, event, want))
 		}
+	}
+
+	return few, many, out
+}
+
+// shardList parses a race_shards output, nil when it is no list of numbers.
+func shardList(s string) []string {
+	var ids []int
+	if json.Unmarshal([]byte(s), &ids) != nil {
+		return nil
+	}
+
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, strconv.Itoa(id))
 	}
 
 	return out
 }
 
-// runRaceShards runs the step for every shard of the job's matrix with the
-// strategy values GitHub gives it, and joins the calls and the output.
-func runRaceShards(t *testing.T, j ciJob, st stepRun) result {
+// runRaceShards runs the step for every shard with the strategy values
+// GitHub gives it, and joins the calls and the output.
+func runRaceShards(t *testing.T, shards []string, st stepRun) result {
 	t.Helper()
-
-	shards := matrixValues(j.Strategy.Matrix["shard"])
-	if len(shards) == 0 {
-		return result{code: 1, output: "the Race matrix lists no shard"}
-	}
 
 	var all result
 
@@ -298,6 +368,51 @@ func TestRaceOnChangedPackagesCatches(t *testing.T) {
 					st.Run = strings.Replace(st.Run, tc.from, tc.to, 1)
 				})
 			})
+
+			if p := checkRace(t, wf); !strings.Contains(strings.Join(p, "\n"), tc.want) {
+				t.Fatalf("problems = %v, want one with %q", p, tc.want)
+			}
+		})
+	}
+}
+
+// TestRaceShardsCatches proves the guard on breaks of the shard choice.
+func TestRaceShardsCatches(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(repo(t).root, ciFile)
+
+	classifier := func(from, to string) func(wf *ciWorkflow) {
+		return func(wf *ciWorkflow) {
+			editJob(wf, changesJobName, func(j *ciJob) {
+				editRunSteps(j, "docker_doc", func(st *ciStep) {
+					if !strings.Contains(st.Run, from) {
+						t.Fatalf("the classifier has no %q", from)
+					}
+
+					st.Run = strings.Replace(st.Run, from, to, 1)
+				})
+			})
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		mutate func(wf *ciWorkflow)
+		want   string
+	}{
+		"fixed-matrix": {func(wf *ciWorkflow) {
+			editJob(wf, raceJobName, func(j *ciJob) { j.Strategy.Matrix["shard"] = []any{1, 2, 3, 4} })
+		}, "from the classifier"},
+		"every-change-all-shards": {classifier(`-gt 40 ]`, `-ge 0 ]`), "4 Race shards for one changed package"},
+		"wide-change-few-shards":  {classifier(`-gt 40 ]`, `-gt 4000 ]`), "8 for 60"},
+		"nightly-few-shards":      {classifier(`schedule|workflow_dispatch) race_shards "$many"`, `schedule|workflow_dispatch) race_shards "$few"`), "on schedule"},
+		"no-answer-on-push":       {classifier(`*) race_shards "$few" ;;`, `*) ;;`), "on push"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			wf := readCI(t, path)
+			tc.mutate(&wf)
 
 			if p := checkRace(t, wf); !strings.Contains(strings.Join(p, "\n"), tc.want) {
 				t.Fatalf("problems = %v, want one with %q", p, tc.want)
