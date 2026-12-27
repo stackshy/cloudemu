@@ -12,8 +12,9 @@
 //     http://localhost:4569/alloydb.googleapis.com/v1/projects/... Rewrite
 //     strips that segment before dispatch and records the label.
 //
-// Only labels in a fixed set are honored, so an unknown label never makes a
-// handler yield.
+// API honors only the labels in a fixed set, so an unknown label never makes a
+// handler yield. Named also reports the googleapis hosts outside that set, for a
+// path that every API serves.
 package sharedpath
 
 import (
@@ -51,9 +52,14 @@ const (
 	googleapisSuffix = ".googleapis.com"
 	localhostSuffix  = ".localhost"
 	mtlsSuffix       = ".mtls"
+	regionalSuffix   = ".rep" // <api>.<region>.rep.googleapis.com
 )
 
-type ctxKey struct{}
+// ctxKey holds the known label of the path alias, hostKey its host as sent.
+type (
+	ctxKey  struct{}
+	hostKey struct{}
+)
 
 // API returns the hinted label: the one Rewrite recorded from the path alias,
 // else the one in the Host header. It returns "" when neither names a known
@@ -64,6 +70,34 @@ func API(r *http.Request) string {
 	}
 
 	return hostLabel(r.Host)
+}
+
+// Named returns the API of the googleapis host that the path alias, else the
+// Host header, names, also when it is not a known label. It returns "" when
+// neither names one; an unknown <name>.localhost is a name of this machine.
+func Named(r *http.Request) string {
+	host, ok := r.Context().Value(hostKey{}).(string)
+	if !ok {
+		host = r.Host
+	}
+
+	if label := hostLabel(host); label != "" {
+		return label
+	}
+
+	name, ok := strings.CutSuffix(hostName(host), googleapisSuffix)
+	if !ok {
+		return ""
+	}
+
+	name = strings.TrimSuffix(name, mtlsSuffix)
+
+	if regional, ok := strings.CutSuffix(name, regionalSuffix); ok {
+		name, _, _ = strings.Cut(regional, ".")
+	}
+
+	// <region>-<api>, as in hostLabel.
+	return name[strings.LastIndexByte(name, '-')+1:]
 }
 
 // Is reports whether the request is hinted for mine.
@@ -89,8 +123,8 @@ func Yield(r *http.Request, mine string, group ...string) bool {
 }
 
 // Rewrite is a server pre-dispatch hook. When the first path segment ends in
-// ".googleapis.com" it strips that segment from the path, records the label
-// when it is known, and returns the replacement request. Any other path is
+// ".googleapis.com" it strips that segment from the path, records the host
+// and its label when that is known, and returns the replacement request. Any other path is
 // returned unchanged. It never stops dispatch.
 func Rewrite(_ http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 	host, rest, ok := splitAlias(r.URL.Path)
@@ -98,7 +132,7 @@ func Rewrite(_ http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		return r, true
 	}
 
-	ctx := r.Context()
+	ctx := context.WithValue(r.Context(), hostKey{}, host)
 	if label := hostLabel(host); label != "" {
 		ctx = context.WithValue(ctx, ctxKey{}, label)
 	}
@@ -141,14 +175,19 @@ func splitAlias(path string) (host, rest string, ok bool) {
 	return seg, rest, true
 }
 
-// hostLabel maps a host (with or without port) to a known label, or "".
-func hostLabel(host string) string {
+// hostName returns host in lower case, without its port.
+func hostName(host string) string {
 	h, _, err := net.SplitHostPort(host)
 	if err != nil {
 		h = host
 	}
 
-	h = strings.ToLower(h)
+	return strings.ToLower(h)
+}
+
+// hostLabel maps a host (with or without port) to a known label, or "".
+func hostLabel(host string) string {
+	h := hostName(host)
 
 	switch {
 	case strings.HasSuffix(h, googleapisSuffix):

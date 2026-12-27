@@ -59,3 +59,63 @@ func TestDiscoveryDocument(t *testing.T) {
 
 	mustDo(t, ts, http.MethodGet, strings.TrimPrefix(doc["baseUrl"].(string), ts.URL)+"projects/p/datasets", "")
 }
+
+// TestDiscoveryDocumentAPIHint covers requests that name an API by path alias
+// or Host header: BigQuery answers only the ones that name BigQuery or no API.
+func TestDiscoveryDocumentAPIHint(t *testing.T) {
+	cloud := cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{BigQuery: cloud.BigQuery, Storage: cloud.GCS}))
+	t.Cleanup(ts.Close)
+
+	for _, tc := range []struct {
+		host, alias string
+		served      bool
+	}{
+		{"", "", true},
+		{"", "/bigquery.googleapis.com", true},
+		{"", "/BigQuery.googleapis.com", true},
+		{"", "/bigquery.mtls.googleapis.com", true},
+		{"", "/us-east4-bigquery.googleapis.com", true},
+		{"", "/bigquery.us-east4.rep.googleapis.com", true},
+		{"bigquery.googleapis.com", "", true},
+		{"bigquery.googleapis.com:443", "", true},
+		{"bigquery.localhost:4569", "", true},
+		{"gcp.localhost:4569", "", true}, // a name of this machine, not of an API
+		{"cloudfunctions.googleapis.com", "/bigquery.googleapis.com", true},
+		{"", "/cloudfunctions.googleapis.com", false},
+		{"", "/run.googleapis.com", false},
+		{"", "/us-east4-cloudfunctions.googleapis.com", false},
+		{"", "/logging.us-east4.rep.googleapis.com", false},
+		{"cloudfunctions.googleapis.com", "", false},
+		{"cloudfunctions.mtls.googleapis.com:443", "", false},
+		{"run.googleapis.com", "", false},
+		{"run.localhost:4569", "", false},
+		{"bigquery.googleapis.com", "/cloudfunctions.googleapis.com", false},
+	} {
+		t.Run(tc.host+tc.alias, func(t *testing.T) {
+			req, err := http.NewRequest(http.MethodGet, ts.URL+tc.alias+"/$discovery/rest?version=v2", http.NoBody)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if tc.host != "" {
+				req.Host = tc.host
+			}
+
+			resp, err := ts.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+
+			want := http.StatusNotFound
+			if tc.served {
+				want = http.StatusOK
+			}
+
+			if resp.StatusCode != want {
+				t.Errorf("status = %d, want %d", resp.StatusCode, want)
+			}
+		})
+	}
+}

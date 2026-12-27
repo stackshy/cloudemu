@@ -15,6 +15,9 @@ const (
 	discoveryPath    = "/$discovery/rest"
 	discoveryVersion = "v2"
 	servicePath      = "/bigquery/v2/"
+
+	// apiName is the label of the bigquery.googleapis.com host.
+	apiName = "bigquery"
 )
 
 // discoveryDoc is Google's BigQuery v2 Discovery document, an unchanged copy of
@@ -27,8 +30,13 @@ var discoveryDoc []byte
 // isDiscovery reports whether r asks for the BigQuery v2 Discovery document. A
 // request addressed to another API by host name or path alias is not BigQuery's.
 func isDiscovery(r *http.Request) bool {
-	return r.Method == http.MethodGet && r.URL.Path == discoveryPath &&
-		r.URL.Query().Get("version") == discoveryVersion && sharedpath.API(r) == ""
+	if r.Method != http.MethodGet || r.URL.Path != discoveryPath || r.URL.Query().Get("version") != discoveryVersion {
+		return false
+	}
+
+	api := sharedpath.Named(r)
+
+	return api == "" || api == apiName
 }
 
 // serveDiscovery answers with the Discovery document. Its URLs name this
