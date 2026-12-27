@@ -14,6 +14,7 @@ const (
 	defaultProbePeriod    = 10
 	defaultProbeFailures  = 3
 	defaultProbePath      = "/"
+	fieldLivenessProbe    = "livenessProbe"
 	maxProbeSeconds       = 3600
 	maxStartupSeconds     = 240
 	maxFileMode           = 0o777
@@ -26,7 +27,7 @@ const (
 // probePtrs returns where c keeps each of its probes, by API field name.
 func probePtrs(c *driver.Container) map[string]**driver.Probe {
 	return map[string]**driver.Probe{
-		"startupProbe": &c.StartupProbe, "livenessProbe": &c.LivenessProbe, "readinessProbe": &c.ReadinessProbe,
+		"startupProbe": &c.StartupProbe, fieldLivenessProbe: &c.LivenessProbe, "readinessProbe": &c.ReadinessProbe,
 	}
 }
 
@@ -66,21 +67,9 @@ func applyProbeDefaults(c *driver.Container) {
 // validateTaskSettings checks the volumes of the template at the path at, and the
 // probes, mounts and dependencies of its containers.
 func validateTaskSettings(at string, s *driver.TaskSettings, cs []driver.Container) error {
-	volumes := make(map[string]*driver.Volume, len(s.Volumes))
-
-	for i := range s.Volumes {
-		v := &s.Volumes[i]
-		field := at + ".volumes[" + strconv.Itoa(i) + "]"
-
-		if err := validateVolume(field, v); err != nil {
-			return err
-		}
-
-		if volumes[v.Name] != nil {
-			return cerrors.Newf(cerrors.InvalidArgument, "%s.name: duplicate volume name %q.", field, v.Name)
-		}
-
-		volumes[v.Name] = v
+	volumes, err := validateVolumes(at, s.Volumes)
+	if err != nil {
+		return err
 	}
 
 	names := make(map[string]bool, len(cs))
@@ -99,14 +88,45 @@ func validateTaskSettings(at string, s *driver.TaskSettings, cs []driver.Contain
 			return err
 		}
 
-		for _, dep := range cs[i].DependsOn {
-			if dep == "" || dep == cs[i].Name || !names[dep] {
-				return cerrors.Newf(cerrors.InvalidArgument, "%s.dependsOn: %q is not the name of another container.", field, dep)
-			}
+		if err := validateDependsOn(field, &cs[i], names); err != nil {
+			return err
 		}
 	}
 
 	return nil
+}
+
+// validateDependsOn checks that c depends only on other containers in names.
+func validateDependsOn(at string, c *driver.Container, names map[string]bool) error {
+	for _, dep := range c.DependsOn {
+		if dep == "" || dep == c.Name || !names[dep] {
+			return cerrors.Newf(cerrors.InvalidArgument, "%s.dependsOn: %q is not the name of another container.", at, dep)
+		}
+	}
+
+	return nil
+}
+
+// validateVolumes checks the volumes of a template and returns them by name.
+func validateVolumes(at string, vs []driver.Volume) (map[string]*driver.Volume, error) {
+	volumes := make(map[string]*driver.Volume, len(vs))
+
+	for i := range vs {
+		v := &vs[i]
+		field := at + ".volumes[" + strconv.Itoa(i) + "]"
+
+		if err := validateVolume(field, v); err != nil {
+			return nil, err
+		}
+
+		if volumes[v.Name] != nil {
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "%s.name: duplicate volume name %q.", field, v.Name)
+		}
+
+		volumes[v.Name] = v
+	}
+
+	return volumes, nil
 }
 
 func validateVolume(at string, v *driver.Volume) error {
@@ -176,17 +196,27 @@ func validateMounts(at string, mounts []driver.VolumeMount, volumes map[string]*
 			return cerrors.Newf(cerrors.InvalidArgument, "%s.name: %q is not the name of a volume.", field, vm.Name)
 		}
 
-		switch {
-		case v.CloudSQLInstance != nil && vm.MountPath != "" && vm.MountPath != cloudSQLMountPath:
-			return cerrors.Newf(cerrors.InvalidArgument,
-				"%s.mountPath: a Cloud SQL volume must be mounted at %s, got %q.", field, cloudSQLMountPath, vm.MountPath)
-		case v.CloudSQLInstance == nil && vm.MountPath == "":
-			return cerrors.Newf(cerrors.InvalidArgument, "%s.mountPath: is required.", field)
-		case strings.Contains(vm.MountPath, ":"):
-			return cerrors.Newf(cerrors.InvalidArgument, "%s.mountPath: %q must not contain ':'.", field, vm.MountPath)
-		case v.Secret != nil && vm.SubPath != "":
+		if err := validateMountPath(field+".mountPath", vm.MountPath, v.CloudSQLInstance != nil); err != nil {
+			return err
+		}
+
+		if v.Secret != nil && vm.SubPath != "" {
 			return cerrors.Newf(cerrors.InvalidArgument, "%s.subPath: is not supported for the secret volume %q.", field, vm.Name)
 		}
+	}
+
+	return nil
+}
+
+func validateMountPath(at, path string, cloudSQL bool) error {
+	switch {
+	case cloudSQL && path != "" && path != cloudSQLMountPath:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"%s: a Cloud SQL volume must be mounted at %s, got %q.", at, cloudSQLMountPath, path)
+	case !cloudSQL && path == "":
+		return cerrors.Newf(cerrors.InvalidArgument, "%s: is required.", at)
+	case strings.Contains(path, ":"):
+		return cerrors.Newf(cerrors.InvalidArgument, "%s: %q must not contain ':'.", at, path)
 	}
 
 	return nil
@@ -199,7 +229,7 @@ func validateProbes(at string, c *driver.Container) error {
 		limit int // of initialDelaySeconds and periodSeconds
 	}{
 		{"startupProbe", c.StartupProbe, maxStartupSeconds},
-		{"livenessProbe", c.LivenessProbe, maxProbeSeconds},
+		{fieldLivenessProbe, c.LivenessProbe, maxProbeSeconds},
 		{"readinessProbe", c.ReadinessProbe, maxProbeSeconds},
 	} {
 		if probe.p == nil {
@@ -353,11 +383,11 @@ func settingMergers() map[string]maskMerger {
 		}),
 		"iapEnabled": mergeSettings(func(dst, src *driver.ServiceSettings) { dst.IAPEnabled = src.IAPEnabled }),
 		"sshEnabled": mergeSettings(func(dst, src *driver.ServiceSettings) { dst.SSHEnabled = src.SSHEnabled }),
-		"binaryAuthorization": mergeSettings(func(dst, src *driver.ServiceSettings) {
+		fieldBinaryAuthorization: mergeSettings(func(dst, src *driver.ServiceSettings) {
 			dst.BinaryAuthorization = src.BinaryAuthorization
 		}),
-		"buildConfig": mergeSettings(func(dst, src *driver.ServiceSettings) { dst.BuildConfig = src.BuildConfig }),
-		"multiRegionSettings": mergeSettings(func(dst, src *driver.ServiceSettings) {
+		fieldBuildConfig: mergeSettings(func(dst, src *driver.ServiceSettings) { dst.BuildConfig = src.BuildConfig }),
+		fieldMultiRegionSettings: mergeSettings(func(dst, src *driver.ServiceSettings) {
 			dst.MultiRegionSettings = src.MultiRegionSettings
 		}),
 		"binaryAuthorization.useDefault": mergeBinaryAuthorization(func(dst, src *driver.BinaryAuthorization) {
@@ -395,9 +425,9 @@ func templateMergers() map[string]maskMerger {
 	mesh := mergeTemplate(func(dst, src *driver.RevisionSettings) { dst.ServiceMesh = src.ServiceMesh })
 
 	return map[string]maskMerger{
-		"template.nodeSelector":             selector,
+		fieldTemplateNodeSelector:           selector,
 		"template.nodeSelector.accelerator": selector,
-		"template.serviceMesh":              mesh,
+		fieldTemplateServiceMesh:            mesh,
 		"template.serviceMesh.mesh":         mesh,
 
 		"template.volumes":       mergeTemplate(func(dst, src *driver.RevisionSettings) { dst.Volumes = src.Volumes }),

@@ -807,8 +807,13 @@ func cloneScaling(in *driver.ServiceScaling) *driver.ServiceScaling {
 }
 
 const (
-	fieldTemplateScaling   = "template.scaling"
-	fieldTemplateVPCAccess = "template.vpcAccess"
+	fieldTemplateScaling      = "template.scaling"
+	fieldTemplateVPCAccess    = "template.vpcAccess"
+	fieldBinaryAuthorization  = "binaryAuthorization"
+	fieldBuildConfig          = "buildConfig"
+	fieldMultiRegionSettings  = "multiRegionSettings"
+	fieldTemplateNodeSelector = "template.nodeSelector"
+	fieldTemplateServiceMesh  = "template.serviceMesh"
 )
 
 // maskMerger copies one masked field of an update onto the service.
@@ -911,20 +916,20 @@ func serviceMessages() map[string]string {
 			"scaling invokerIamDisabled defaultUriDisabled urls iapEnabled multiRegionSettings customAudiences " +
 			"observedGeneration terminalCondition conditions latestReadyRevision latestCreatedRevision " +
 			"trafficStatuses uri satisfiesPzs threatDetectionEnabled sshEnabled buildConfig reconciling etag",
-		"binaryAuthorization": "useDefault policy breakglassJustification",
-		"buildConfig": "name sourceLocation functionTarget imageUri baseImage enableAutomaticUpdates workerPool " +
+		fieldBinaryAuthorization: "useDefault policy breakglassJustification",
+		fieldBuildConfig: "name sourceLocation functionTarget imageUri baseImage enableAutomaticUpdates workerPool " +
 			"environmentVariables serviceAccount",
-		"multiRegionSettings": "regions multiRegionId",
-		"scaling":             "minInstanceCount scalingMode maxInstanceCount manualInstanceCount",
-		"terminalCondition":   condition,
+		fieldMultiRegionSettings: "regions multiRegionId",
+		"scaling":                "minInstanceCount scalingMode maxInstanceCount manualInstanceCount",
+		"terminalCondition":      condition,
 		"template": "revision labels annotations scaling vpcAccess timeout serviceAccount containers volumes " +
 			"executionEnvironment encryptionKey maxInstanceRequestConcurrency serviceMesh " +
 			"encryptionKeyRevocationAction encryptionKeyShutdownDuration sessionAffinity healthCheckDisabled " +
 			"nodeSelector gpuZonalRedundancyDisabled client clientVersion",
-		"template.nodeSelector": "accelerator",
-		fieldTemplateScaling:    "minInstanceCount maxInstanceCount cpuUtilization concurrencyUtilization",
-		"template.serviceMesh":  "mesh",
-		fieldTemplateVPCAccess:  "connector egress networkInterfaces",
+		fieldTemplateNodeSelector: "accelerator",
+		fieldTemplateScaling:      "minInstanceCount maxInstanceCount cpuUtilization concurrencyUtilization",
+		fieldTemplateServiceMesh:  "mesh",
+		fieldTemplateVPCAccess:    "connector egress networkInterfaces",
 	}
 }
 

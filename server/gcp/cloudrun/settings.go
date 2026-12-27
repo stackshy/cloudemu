@@ -242,8 +242,8 @@ func revisionSettingsFromV1(ann map[string]string, spec *knPodSpec, cs []driver.
 
 	switch action := takeAnnotation(ann, annRevocation); action {
 	case "":
-	case "shut-down":
-		out.EncryptionKeyRevocationAction = "SHUTDOWN"
+	case v1RevocationShutdown:
+		out.EncryptionKeyRevocationAction = revocationShutdown
 	default:
 		out.EncryptionKeyRevocationAction = strings.ToUpper(strings.ReplaceAll(action, "-", "_"))
 	}
@@ -266,10 +266,10 @@ func revisionSettingsToV1(ann map[string]string, s *driver.RevisionSettings, cs 
 	setFlag(ann, annHealthCheck, s.HealthCheckDisabled)
 
 	switch s.EncryptionKeyRevocationAction {
-	case "PREVENT_NEW":
+	case revocationPreventNew:
 		ann[annRevocation] = "prevent-new"
-	case "SHUTDOWN":
-		ann[annRevocation] = "shut-down"
+	case revocationShutdown:
+		ann[annRevocation] = v1RevocationShutdown
 	}
 
 	if s.EncryptionKeyShutdownDuration != "" {
@@ -301,6 +301,7 @@ func taskSettingsFromV1(
 		out.Volumes = append(out.Volumes, driver.Volume{
 			Name: cloudSQLVolume, CloudSQLInstance: &driver.CloudSQLInstance{Instances: strings.Split(instances, ",")},
 		})
+
 		cs[0].VolumeMounts = append(cs[0].VolumeMounts, driver.VolumeMount{Name: cloudSQLVolume, MountPath: cloudSQLPath})
 	}
 

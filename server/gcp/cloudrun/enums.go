@@ -125,8 +125,15 @@ func scalingModeNames() []string {
 	return []string{"SCALING_MODE_UNSPECIFIED", "AUTOMATIC", "MANUAL"}
 }
 
+// Values of encryptionKeyRevocationAction, and what v1 calls the second one.
+const (
+	revocationPreventNew = "PREVENT_NEW"
+	revocationShutdown   = "SHUTDOWN"
+	v1RevocationShutdown = "shut-down"
+)
+
 func revocationActionNames() []string {
-	return []string{"ENCRYPTION_KEY_REVOCATION_ACTION_UNSPECIFIED", "PREVENT_NEW", "SHUTDOWN"}
+	return []string{"ENCRYPTION_KEY_REVOCATION_ACTION_UNSPECIFIED", revocationPreventNew, revocationShutdown}
 }
 
 func mediumNames() []string {
