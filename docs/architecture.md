@@ -606,6 +606,7 @@ A pull request may not remove a test to get green. A test function or a CI row t
 | `providers/azure/virtualmachines:TestSetInstanceVPC` | 26: SetInstanceVPC is gone, only tests called it; an instance gets its network from its network interface; TestNetworkFollowsNIC (WS4-16) |
 | `providers/gcp/compute:TestSetInstanceVPC` | 26: SetInstanceVPC is gone, only tests called it; an instance gets its network from its network interface; TestNetworkDefault (WS4-16) |
 | `server/gcp/resourcemanager:TestUnknownProjectStaysActive` | 1, 26: a project nobody created is refused with 403, as on GCP; TestUnknownProjectIsRefused (WS3-37) |
+| `server/oci/notifications:TestCreateSubscriptionRefusesDefinedTags` | 26: OCI keeps defined tags on topics and subscriptions, refusing them was the bug; TestDefinedTagsRoundTrip (DR-create-input-dropped-aws) |
 
 ## Planned guards
 
