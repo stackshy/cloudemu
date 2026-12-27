@@ -45,14 +45,15 @@ import (
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
+	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	kustodriver "github.com/stackshy/cloudemu/v2/services/kusto/driver"
 )
 
 const (
-	testSub       = "11111111-1111-1111-1111-111111111111"
-	workspaceHost = "adb-1234567890123456.7.azuredatabricks.net"
-	clusterHost   = "testcluster.eastus.kusto.windows.net"
-	testToken     = "test-token"
-	testTimeout   = 30 * time.Second
+	testSub     = "11111111-1111-1111-1111-111111111111"
+	clusterHost = "testcluster.eastus.kusto.windows.net"
+	testToken   = "test-token"
+	testTimeout = 30 * time.Second
 )
 
 func testContext(t *testing.T) context.Context {
@@ -327,6 +328,8 @@ func testK8sVersion(t *testing.T) {
 // workspace and cluster hosts, and records the Host header and TLS server
 // name of every request.
 type hostRecorder struct {
+	workspaceHost string // of the one Databricks workspace
+
 	mu    sync.Mutex
 	hosts map[string]string // Host header -> TLS server name
 }
@@ -343,8 +346,27 @@ func (h *hostRecorder) seen(host string) (string, bool) {
 func newAzureHostServer(t *testing.T) (*httptest.Server, []byte, *hostRecorder) {
 	t.Helper()
 
-	rec := &hostRecorder{hosts: map[string]string{}}
-	azure := azureserver.NewFromProvider(cloudemu.NewAzure())
+	ctx := testContext(t)
+	cloud := cloudemu.NewAzure()
+
+	ws, err := cloud.Databricks.CreateWorkspace(ctx, dbxdriver.WorkspaceConfig{
+		Name: "ws", ResourceGroup: "rg", Location: "eastus", ManagedResourceGroupID: "/subscriptions/s/resourceGroups/m",
+	})
+	if err != nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+
+	cluster := kustodriver.ClusterRef{Subscription: "s", ResourceGroup: "rg", Name: "testcluster"}
+	if _, _, err := cloud.Kusto.CreateOrUpdateCluster(ctx, cluster, kustodriver.ClusterInput{Location: "eastus"}); err != nil {
+		t.Fatalf("create cluster: %v", err)
+	}
+
+	if _, _, err := cloud.Kusto.CreateOrUpdateDatabase(ctx, cluster, "telemetry", kustodriver.DatabaseInput{}); err != nil {
+		t.Fatalf("create database: %v", err)
+	}
+
+	rec := &hostRecorder{workspaceHost: ws.WorkspaceURL, hosts: map[string]string{}}
+	azure := azureserver.NewFromProvider(cloud)
 
 	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec.mu.Lock()
@@ -354,7 +376,7 @@ func newAzureHostServer(t *testing.T) (*httptest.Server, []byte, *hostRecorder) 
 		azure.ServeHTTP(w, r)
 	}))
 
-	cert, caPEM := selfSignedCert(t, "127.0.0.1", "*.7.azuredatabricks.net", "*.eastus.kusto.windows.net")
+	cert, caPEM := selfSignedCert(t, "127.0.0.1", ws.WorkspaceURL, "*.eastus.kusto.windows.net")
 	ts.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 	ts.StartTLS()
 	t.Cleanup(ts.Close)
@@ -366,7 +388,7 @@ func testDatabricksHost(t *testing.T) {
 	ctx := testContext(t)
 	ts, caPEM, rec := newAzureHostServer(t)
 
-	w, err := databricks.NewWorkspaceClient(sdkconfig.Databricks(ts.Listener.Addr().String(), workspaceHost, testToken, caPEM))
+	w, err := databricks.NewWorkspaceClient(sdkconfig.Databricks(ts.Listener.Addr().String(), rec.workspaceHost, testToken, caPEM))
 	if err != nil {
 		t.Fatalf("NewWorkspaceClient: %v", err)
 	}
@@ -375,8 +397,8 @@ func testDatabricksHost(t *testing.T) {
 		t.Fatalf("list clusters: %v", err)
 	}
 
-	if sni, ok := rec.seen(workspaceHost); !ok || sni != workspaceHost {
-		t.Fatalf("request for %s: seen=%v server name=%q", workspaceHost, ok, sni)
+	if sni, ok := rec.seen(rec.workspaceHost); !ok || sni != rec.workspaceHost {
+		t.Fatalf("request for %s: seen=%v server name=%q", rec.workspaceHost, ok, sni)
 	}
 }
 
