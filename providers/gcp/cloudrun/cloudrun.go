@@ -272,6 +272,25 @@ func (*Mock) ListPageSize(requested int) (int, error) {
 	return requested, nil
 }
 
+// OperationFilter reads the filter of an operations list call. The API supports
+// only done:true and done:false.
+func (*Mock) OperationFilter(filter string) (*bool, error) {
+	var done bool
+
+	switch strings.TrimSpace(filter) {
+	case "":
+		return nil, nil //nolint:nilnil // no filter is a valid result, not a failure.
+	case "done:true":
+		done = true
+	case "done:false":
+	default:
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"filter: %q is not supported; use \"done:true\" or \"done:false\".", filter)
+	}
+
+	return &done, nil
+}
+
 // ListJobs returns every stored job.
 func (m *Mock) ListJobs(_ context.Context) ([]driver.Job, error) {
 	m.mu.Lock()

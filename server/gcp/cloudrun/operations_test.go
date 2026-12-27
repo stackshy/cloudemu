@@ -77,3 +77,36 @@ func TestOperationPollReplaysOrIs404(t *testing.T) {
 		})
 	}
 }
+
+// TestOperationsListFilter pins GCP-149: operations.list honors the documented
+// filters done:true and done:false, and rejects any other.
+func TestOperationsListFilter(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	ops := svc.Projects.Locations.Operations
+
+	for _, id := range []string{"one", "two"} {
+		if _, err := svc.Projects.Locations.Services.Create(parent, sdkService()).ServiceId(id).Context(ctx).Do(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Every operation completes at once, so none is ongoing.
+	for filter, want := range map[string]int{"": 2, "done:true": 2, "done:false": 0} {
+		list, err := ops.List(parent).Filter(filter).Context(ctx).Do()
+		if err != nil || len(list.Operations) != want {
+			t.Errorf("filter %q = %+v err=%v, want %d operations", filter, list, err, want)
+		}
+	}
+
+	page, err := ops.List(parent).Filter("done:true").PageSize(1).Context(ctx).Do()
+	if err != nil || len(page.Operations) != 1 || page.NextPageToken == "" {
+		t.Errorf("first filtered page = %+v err=%v, want 1 operation and a token", page, err)
+	}
+
+	for _, filter := range []string{"done:maybe", "name:one"} {
+		if _, err := ops.List(parent).Filter(filter).Context(ctx).Do(); !isAPIError(err, http.StatusBadRequest, filter) {
+			t.Errorf("filter %q: err = %v, want 400 naming it", filter, err)
+		}
+	}
+}

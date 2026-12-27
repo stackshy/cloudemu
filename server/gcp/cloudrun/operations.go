@@ -2,6 +2,7 @@ package cloudrun
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
@@ -30,6 +31,12 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, p *crPa
 }
 
 func (h *Handler) listOperations(w http.ResponseWriter, r *http.Request, parent string) {
+	done, err := h.cr.OperationFilter(r.URL.Query().Get("filter"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	ops := h.ops.List(parent, func(response any) bool {
 		m, ok := response.(map[string]any)
 		if !ok {
@@ -40,6 +47,10 @@ func (h *Handler) listOperations(w http.ResponseWriter, r *http.Request, parent 
 
 		return strings.HasPrefix(typeURL, runTypePrefix)
 	})
+
+	if done != nil {
+		ops = slices.DeleteFunc(ops, func(o map[string]any) bool { return o["done"] != *done })
+	}
 
 	items, next, err := pageConvert(h, r, ops, func(o *map[string]any) map[string]any { return *o })
 	if err != nil {

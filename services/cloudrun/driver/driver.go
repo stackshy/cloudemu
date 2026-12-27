@@ -107,6 +107,10 @@ type CloudRun interface {
 	// items per page answers with: 0 means the default.
 	ListPageSize(requested int) (int, error)
 
+	// OperationFilter reads the filter of an operations list call: the done
+	// state the listed operations must have, or nil for any.
+	OperationFilter(filter string) (done *bool, err error)
+
 	// CreateService stores a service spec and materializes its first Revision,
 	// returning the reconciled service serving traffic at a stable URL.
 	CreateService(ctx context.Context, cfg ServiceConfig) (*Service, error)
