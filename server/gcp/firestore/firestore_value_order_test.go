@@ -57,6 +57,10 @@ func restQueryIDs(t *testing.T, ts *httptest.Server, coll, clauses string) []str
 	return ids
 }
 
+func fieldFilterClause(op, value string) string {
+	return `"where":{"fieldFilter":{"field":{"fieldPath":"v"},"op":"` + op + `","value":` + value + `}}`
+}
+
 func seedTypedValues(t *testing.T, ts *httptest.Server) []string {
 	t.Helper()
 
@@ -93,5 +97,79 @@ func TestOrderByMixedTypes(t *testing.T) {
 
 	if got := restQueryIDs(t, ts, "types", orderBy("DESCENDING")); !slices.Equal(got, want) {
 		t.Errorf("descending = %v, want %v", got, want)
+	}
+}
+
+// TestFiltersMatchEveryValueType asserts that each filter operator compares
+// values of every type, and that a range only matches values of its own type.
+func TestFiltersMatchEveryValueType(t *testing.T) {
+	ts := newParityServer(t)
+	ids := seedTypedValues(t, ts)
+
+	for i, tv := range typedValues[1:] { // null has its own rules
+		id := ids[i+1]
+		list := `{"arrayValue":{"values":[` + tv.value + `]}}`
+		others := slices.DeleteFunc(slices.Clone(ids[1:]), func(s string) bool { return s == id })
+
+		for op, want := range map[string][]string{
+			"EQUAL": {id}, "NOT_EQUAL": others,
+			"LESS_THAN": nil, "LESS_THAN_OR_EQUAL": {id}, "GREATER_THAN": nil, "GREATER_THAN_OR_EQUAL": {id},
+		} {
+			if got := restQueryIDs(t, ts, "types", fieldFilterClause(op, tv.value)); !slices.Equal(got, want) {
+				t.Errorf("%s %s = %v, want %v", op, tv.value, got, want)
+			}
+		}
+
+		if id == "arr" { // an array cannot hold an array
+			continue
+		}
+
+		if got := restQueryIDs(t, ts, "types", fieldFilterClause("IN", list)); !slices.Equal(got, []string{id}) {
+			t.Errorf("IN %s = %v, want [%s]", list, got, id)
+		}
+
+		if got := restQueryIDs(t, ts, "types", fieldFilterClause("NOT_IN", list)); !slices.Equal(got, others) {
+			t.Errorf("NOT_IN %s = %v, want %v", list, got, others)
+		}
+
+		seedValue(t, ts, "lists", id, list)
+
+		for op, value := range map[string]string{"ARRAY_CONTAINS": tv.value, "ARRAY_CONTAINS_ANY": list} {
+			if got := restQueryIDs(t, ts, "lists", fieldFilterClause(op, value)); !slices.Equal(got, []string{id}) {
+				t.Errorf("%s %s = %v, want [%s]", op, value, got, id)
+			}
+		}
+	}
+
+	later := fieldFilterClause("LESS_THAN", `{"timestampValue":"2026-06-01T02:00:00.5+01:00"}`)
+	if got := restQueryIDs(t, ts, "types", later); !slices.Equal(got, []string{"time"}) {
+		t.Errorf("LESS_THAN a later timestamp = %v, want [time]", got)
+	}
+}
+
+// TestFiltersCompareExactIntegers asserts that integers a double cannot tell
+// apart stay different, and that an integer still equals the same double.
+func TestFiltersCompareExactIntegers(t *testing.T) {
+	const big, bigger = `{"integerValue":"9007199254740992"}`, `{"integerValue":"9007199254740993"}`
+
+	ts := newParityServer(t)
+	seedValue(t, ts, "big", "z", big)
+	seedValue(t, ts, "big", "a", bigger)
+
+	for _, tc := range []struct {
+		clause string
+		want   []string
+	}{
+		{fieldFilterClause("EQUAL", big), []string{"z"}},
+		{fieldFilterClause("EQUAL", `{"doubleValue":9007199254740992}`), []string{"z"}},
+		{fieldFilterClause("NOT_EQUAL", big), []string{"a"}},
+		{fieldFilterClause("LESS_THAN", bigger), []string{"z"}},
+		{fieldFilterClause("GREATER_THAN", big), []string{"a"}},
+		{fieldFilterClause("IN", `{"arrayValue":{"values":[`+bigger+`]}}`), []string{"a"}},
+		{`"orderBy":[{"field":{"fieldPath":"v"}}]`, []string{"z", "a"}},
+	} {
+		if got := restQueryIDs(t, ts, "big", tc.clause); !slices.Equal(got, tc.want) {
+			t.Errorf("%s = %v, want %v", tc.clause, got, tc.want)
+		}
 	}
 }
