@@ -6,6 +6,7 @@ cmd/cloudemu:TestCLI/CL4/vnet-show-unavailable
 cmd/cloudemu:TestCLIAdminCommandsUnderEnforceAuth
 cmd/cloudemu:TestCLIRestart/CLP2
 cmd/cloudemu:TestCLIRestart/az-activity-log
+cmd/cloudemu:TestCLIRestart/az-cosmos-container
 cmd/cloudemu:TestCLIRestart/az-kusto-cluster
 cmd/cloudemu:TestCLISnapshot/CL6-azure
 cmd/cloudemu:TestCLISnapshot/CL6-azure-all-interfaces
@@ -81,6 +82,8 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/communication/service
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/containerapps/environment+app+secret+revision
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/containerinstances/group+volume
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/cosmosdb/account+db+container+document
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/cosmosdb/etag
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/cosmosdb/ttl
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/cosmospostgresql/cluster+firewall-rule+role
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/databricks/current-user
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/databricks/dbfs/dir+file
@@ -166,6 +169,8 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/azure/communication/service
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/containerapps/environment+app+secret+revision
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/containerinstances/group+volume
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/cosmosdb/account+db+container+document
+cmd/cloudemu:TestServeStateRoundTrip/crash/azure/cosmosdb/etag
+cmd/cloudemu:TestServeStateRoundTrip/crash/azure/cosmosdb/ttl
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/cosmospostgresql/cluster+firewall-rule+role
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/databricks/current-user
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/databricks/dbfs/dir+file
@@ -251,6 +256,8 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/communication/s
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/containerapps/environment+app+secret+revision
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/containerinstances/group+volume
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/cosmosdb/account+db+container+document
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/cosmosdb/etag
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/cosmosdb/ttl
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/cosmospostgresql/cluster+firewall-rule+role
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/databricks/current-user
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/databricks/dbfs/dir+file
@@ -336,6 +343,8 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/communication/service
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/containerapps/environment+app+secret+revision
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/containerinstances/group+volume
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/cosmosdb/account+db+container+document
+cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/cosmosdb/etag
+cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/cosmosdb/ttl
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/cosmospostgresql/cluster+firewall-rule+role
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/databricks/current-user
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/databricks/dbfs/dir+file
@@ -421,6 +430,8 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/communication/service
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/containerapps/environment+app+secret+revision
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/containerinstances/group+volume
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/cosmosdb/account+db+container+document
+cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/cosmosdb/etag
+cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/cosmosdb/ttl
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/cosmospostgresql/cluster+firewall-rule+role
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/databricks/current-user
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/databricks/dbfs/dir+file

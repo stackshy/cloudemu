@@ -8,6 +8,7 @@ cmd/cloudemu:TestCLIAdminCommandsUnderEnforceAuth
 cmd/cloudemu:TestCLIRestart/gcloud-access-token
 cmd/cloudemu:TestCLIRestart/gcloud-billing-project
 cmd/cloudemu:TestCLIRestart/gcloud-pubsub-pull
+cmd/cloudemu:TestCLIRestart/gcloud-pubsub-seek
 cmd/cloudemu:TestCheckPortFree
 cmd/cloudemu:TestDefaultPortChecks
 cmd/cloudemu:TestDialURL
@@ -89,6 +90,7 @@ cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/operation/spanner
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/privateca/pool+authority+certificate
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/pubsub/ack-id-after-restore
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/pubsub/schema
+cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/pubsub/seek
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/resourceiam/project-policy
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/scheduler/job
@@ -149,6 +151,7 @@ cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/operation/spanner
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/privateca/pool+authority+certificate
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/pubsub/ack-id-after-restore
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/pubsub/schema
+cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/pubsub/seek
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/resourceiam/project-policy
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/scheduler/job
@@ -209,6 +212,7 @@ cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/operation/spanner
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/privateca/pool+authority+certificate
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/pubsub/ack-id-after-restore
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/pubsub/schema
+cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/pubsub/seek
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/resourceiam/project-policy
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/scheduler/job
@@ -282,6 +286,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/operation/spanner
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/privateca/pool+authority+certificate
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/pubsub/ack-id-after-restore
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/pubsub/schema
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/pubsub/seek
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/resourceiam/project-policy
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/scheduler/job
@@ -342,6 +347,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/operation/spanner
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/privateca/pool+authority+certificate
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/pubsub/ack-id-after-restore
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/pubsub/schema
+cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/pubsub/seek
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/resourceiam/project-policy
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/scheduler/job
@@ -402,6 +408,7 @@ cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/operation/spanner
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/privateca/pool+authority+certificate
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/pubsub/ack-id-after-restore
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/pubsub/schema
+cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/pubsub/seek
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/resourceiam/project-policy
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/scheduler/job

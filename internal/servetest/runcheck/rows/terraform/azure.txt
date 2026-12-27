@@ -28,6 +28,16 @@ contrib/terraform:TestTerraformLifecycle/azure-core/serve/plan
 contrib/terraform:TestTerraformLifecycle/azure-core/serve/plan-after-update
 contrib/terraform:TestTerraformLifecycle/azure-core/serve/snapshot-restore
 contrib/terraform:TestTerraformLifecycle/azure-core/serve/update
+contrib/terraform:TestTerraformLifecycle/azure-cosmosdb/serve/apply
+contrib/terraform:TestTerraformLifecycle/azure-cosmosdb/serve/destroy
+contrib/terraform:TestTerraformLifecycle/azure-cosmosdb/serve/import
+contrib/terraform:TestTerraformLifecycle/azure-cosmosdb/serve/import-missing
+contrib/terraform:TestTerraformLifecycle/azure-cosmosdb/serve/init
+contrib/terraform:TestTerraformLifecycle/azure-cosmosdb/serve/persist-restart
+contrib/terraform:TestTerraformLifecycle/azure-cosmosdb/serve/plan
+contrib/terraform:TestTerraformLifecycle/azure-cosmosdb/serve/plan-after-update
+contrib/terraform:TestTerraformLifecycle/azure-cosmosdb/serve/snapshot-restore
+contrib/terraform:TestTerraformLifecycle/azure-cosmosdb/serve/update
 contrib/terraform:TestTerraformLifecycle/azure-eventhub/serve/apply
 contrib/terraform:TestTerraformLifecycle/azure-eventhub/serve/destroy
 contrib/terraform:TestTerraformLifecycle/azure-eventhub/serve/import
