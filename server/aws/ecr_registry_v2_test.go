@@ -105,7 +105,7 @@ func pushMinimalImage(t *testing.T, base, host, repo, tag string) string {
 // served by the region its <account>.dkr.ecr.<region>.amazonaws.com Host names,
 // while a path-only (localhost) request reaches the default region.
 func TestRegistryV2RoutesByRegistryHost(t *testing.T) {
-	ts := newMuxServer(t)
+	ts := newRegionServer(t)
 	ctx := context.Background()
 
 	west := awsecr.NewFromConfig(regionCfg(t, ts.URL, regionWest))
@@ -365,9 +365,9 @@ func TestRegistryV2LeavesLambdaFunctionURLsAlone(t *testing.T) {
 // TestRegistryV2BlobRedirectMultiRegion checks that a blob pushed to us-west-2
 // via the registry Host 307-redirects to a us-west-2 starport presigned URL,
 // and following that Location without the registry Host or Authorization reaches
-// the us-west-2 regional backend via RegionMux.
+// the us-west-2 regional backend.
 func TestRegistryV2BlobRedirectMultiRegion(t *testing.T) {
-	ts := newMuxServer(t)
+	ts := newRegionServer(t)
 	ctx := context.Background()
 
 	west := awsecr.NewFromConfig(regionCfg(t, ts.URL, regionWest))

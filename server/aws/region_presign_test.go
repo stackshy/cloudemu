@@ -18,7 +18,6 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -136,7 +135,7 @@ func TestWirePresignedS3ReachesItsRegion(t *testing.T) {
 	for _, region := range []string{regionEast, regionWest} {
 		for style, pathStyle := range map[string]bool{"path": true, "virtual host": false} {
 			t.Run(region+" "+style, func(t *testing.T) {
-				ts := newMuxServer(t)
+				ts := newRegionServer(t)
 				presignRoundTrip(t, ts.URL, regionCfg(t, ts.URL, region), pathStyle)
 			})
 		}
@@ -147,22 +146,9 @@ func TestWirePresignedS3ReachesItsRegion(t *testing.T) {
 // that a URL whose region was edited is refused.
 func TestWirePresignedS3EnforceAuth(t *testing.T) {
 	ctx := context.Background()
-	base := cloudemu.NewAWS()
+	base := cloudemu.NewAWS(config.WithEnforceAuth())
 
-	build := func(p *awsprovider.Provider) http.Handler {
-		d := awsserver.DriversFrom(p)
-		d.EnforceAuth = true
-
-		return awsserver.New(d)
-	}
-
-	ts := httptest.NewServer(awsserver.NewRegionMux(base.Region,
-		awsserver.RegionEntry{Server: build(base), Provider: base},
-		func(region string) awsserver.RegionEntry {
-			p := awsprovider.NewRegional(base.Globals(), config.WithRegion(region))
-
-			return awsserver.RegionEntry{Server: build(p), Provider: p}
-		}))
+	ts := httptest.NewServer(awsserver.NewFromProvider(base))
 	t.Cleanup(ts.Close)
 
 	if _, err := base.IAM.CreateUser(ctx, iamdriver.UserConfig{Name: "carol"}); err != nil {
@@ -208,7 +194,7 @@ func TestWirePresignedS3EnforceAuth(t *testing.T) {
 // TestWirePresignedSNSReachesItsRegion proves the region of a presigned URL
 // holds for a service other than S3.
 func TestWirePresignedSNSReachesItsRegion(t *testing.T) {
-	ts := newMuxServer(t)
+	ts := newRegionServer(t)
 	ctx := context.Background()
 
 	topic, err := awssns.NewFromConfig(regionCfg(t, ts.URL, regionWest)).CreateTopic(ctx, &awssns.CreateTopicInput{Name: aws.String("jobs")})
@@ -238,13 +224,10 @@ func TestWirePresignedSNSReachesItsRegion(t *testing.T) {
 	}
 }
 
-// TestMuxPresignedRouting covers which region a query string selects: only a
+// TestPresignedRequestRegion covers which region a query string selects: only a
 // complete SigV4 presigned URL names one, and an Authorization scope wins.
-func TestMuxPresignedRouting(t *testing.T) {
-	mux := awsserver.NewRegionMux(regionEast,
-		awsserver.RegionEntry{Server: regionHandler(regionEast)},
-		func(region string) awsserver.RegionEntry { return awsserver.RegionEntry{Server: regionHandler(region)} },
-	)
+func TestPresignedRequestRegion(t *testing.T) {
+	set := awsserver.NewRegionSet(cloudemu.NewAWS(), awsserver.DriversFrom)
 
 	presigned := func(credential string) string {
 		return url.Values{
@@ -279,11 +262,8 @@ func TestMuxPresignedRouting(t *testing.T) {
 			req.Header.Set("Authorization", tc.auth)
 		}
 
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-
-		if rec.Body.String() != tc.want {
-			t.Errorf("%s: routed to %q, want %q", tc.name, rec.Body.String(), tc.want)
+		if got := servedRegion(t, set, req); got != tc.want {
+			t.Errorf("%s: served by %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }

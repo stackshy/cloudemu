@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -36,7 +35,7 @@ const (
 // defaults to "Warn", as in AWS.
 //
 //nolint:gocritic // hugeParam: value mirrors the create request.
-func (m *Mock) CreateCodeSigningConfig(ctx context.Context, cfg driver.CodeSigningConfig) (*driver.CodeSigningConfig, error) {
+func (m *Mock) CreateCodeSigningConfig(_ context.Context, cfg driver.CodeSigningConfig) (*driver.CodeSigningConfig, error) {
 	if cfg.UntrustedArtifactOnDeployment == "" {
 		cfg.UntrustedArtifactOnDeployment = codeSigningPolicyWarn
 	}
@@ -53,7 +52,7 @@ func (m *Mock) CreateCodeSigningConfig(ctx context.Context, cfg driver.CodeSigni
 
 	out := driver.CodeSigningConfig{
 		ID: id,
-		ARN: idgen.AWSARN("lambda", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID,
+		ARN: idgen.AWSARN("lambda", m.opts.Region, m.opts.AccountID,
 			"code-signing-config:"+id),
 		Description:                   cfg.Description,
 		SigningProfileVersionARNs:     append([]string(nil), cfg.SigningProfileVersionARNs...),
@@ -156,13 +155,13 @@ func (m *Mock) DeleteCodeSigningConfig(_ context.Context, arn string) error {
 
 // PutFunctionCodeSigningConfig attaches a code signing config to a function,
 // replacing any config already attached.
-func (m *Mock) PutFunctionCodeSigningConfig(ctx context.Context, name, arn string) error {
+func (m *Mock) PutFunctionCodeSigningConfig(_ context.Context, name, arn string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return m.errFunctionNotFound(ctx, name, "")
+		return m.errFunctionNotFound(name, "")
 	}
 
 	if _, ok := m.cscs.Get(arn); !ok {
@@ -177,10 +176,10 @@ func (m *Mock) PutFunctionCodeSigningConfig(ctx context.Context, name, arn strin
 
 // GetFunctionCodeSigningConfig returns the ARN of the code signing config
 // attached to a function, or "" when none is.
-func (m *Mock) GetFunctionCodeSigningConfig(ctx context.Context, name string) (string, error) {
+func (m *Mock) GetFunctionCodeSigningConfig(_ context.Context, name string) (string, error) {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return "", m.errFunctionNotFound(ctx, name, "")
+		return "", m.errFunctionNotFound(name, "")
 	}
 
 	return fd.codeSigningConfigARN, nil
@@ -188,13 +187,13 @@ func (m *Mock) GetFunctionCodeSigningConfig(ctx context.Context, name string) (s
 
 // DeleteFunctionCodeSigningConfig detaches a function's code signing config. A
 // function with none attached is left unchanged.
-func (m *Mock) DeleteFunctionCodeSigningConfig(ctx context.Context, name string) error {
+func (m *Mock) DeleteFunctionCodeSigningConfig(_ context.Context, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return m.errFunctionNotFound(ctx, name, "")
+		return m.errFunctionNotFound(name, "")
 	}
 
 	fd.codeSigningConfigARN = ""

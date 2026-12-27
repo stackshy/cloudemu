@@ -28,6 +28,7 @@ func RPCv2(errs wire.Table[Entry]) Codec {
 		sigv4.ReasonExpiredToken:   {http.StatusForbidden, "ExpiredTokenException"},
 		sigv4.ReasonRequestExpired: badSignature,
 		sigv4.ReasonTimeSkewed:     badSignature,
+		sigv4.ReasonInvalidRegion:  badSignature,
 		sigv4.ReasonAccessDenied:   {http.StatusForbidden, accessDenied},
 	}}.With(errs)}
 }

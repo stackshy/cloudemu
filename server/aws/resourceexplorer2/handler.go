@@ -76,7 +76,7 @@ const (
 // ResourceLister is the query surface the handler needs from its inventory. A
 // single-region *resourcediscovery.Engine satisfies it, and so does a
 // cross-region aggregator that fans List out over every live region's engine.
-// That lets the multi-region mux serve an account-wide (aggregator-index)
+// That lets the RegionSet serve an account-wide (aggregator-index)
 // Resource Explorer without this handler knowing how many regions exist.
 type ResourceLister interface {
 	List(ctx context.Context, q resourcediscovery.Query) ([]resourcediscovery.Resource, error)

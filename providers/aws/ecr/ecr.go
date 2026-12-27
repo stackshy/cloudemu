@@ -15,7 +15,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/awsevents"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -134,7 +133,7 @@ func New(opts *config.Options) *Mock {
 }
 
 // CreateRepository creates a new ECR repository.
-func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig) (*driver.Repository, error) {
+func (m *Mock) CreateRepository(_ context.Context, cfg driver.RepositoryConfig) (*driver.Repository, error) {
 	if err := validateRepositoryName(cfg.Name); err != nil {
 		return nil, err
 	}
@@ -142,7 +141,7 @@ func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	repo, _, err := m.createRepositoryLocked(ctx, cfg)
+	repo, _, err := m.createRepositoryLocked(cfg)
 
 	return repo, err
 }
@@ -150,7 +149,7 @@ func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig
 // createRepositoryLocked validates cfg and stores the new repository. m.mu must
 // be held, so callers can finish configuring the repository before any reader
 // sees it.
-func (m *Mock) createRepositoryLocked(ctx context.Context, cfg driver.RepositoryConfig) (*driver.Repository, *repoData, error) {
+func (m *Mock) createRepositoryLocked(cfg driver.RepositoryConfig) (*driver.Repository, *repoData, error) {
 	if m.repos.Has(cfg.Name) {
 		return nil, nil, errors.Newf(errors.AlreadyExists, "repository %q already exists", cfg.Name)
 	}
@@ -167,7 +166,7 @@ func (m *Mock) createRepositoryLocked(ctx context.Context, cfg driver.Repository
 	}
 
 	tags := copyTags(cfg.Tags)
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 	uri := fmt.Sprintf("%s.dkr.ecr.%s.amazonaws.com/%s", m.opts.AccountID, region, cfg.Name)
 	arn := fmt.Sprintf("arn:aws:ecr:%s:%s:repository/%s", region, m.opts.AccountID, cfg.Name)
 

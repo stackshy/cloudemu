@@ -19,7 +19,6 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -27,14 +26,7 @@ import (
 func newRegionalServer(t *testing.T, clock config.Clock) string {
 	t.Helper()
 
-	base := cloudemu.NewAWS(config.WithClock(clock))
-	entry := func(p *awsprovider.Provider) awsserver.RegionEntry {
-		return awsserver.RegionEntry{Server: awsserver.New(awsserver.DriversFrom(p)), Provider: p}
-	}
-
-	ts := httptest.NewServer(awsserver.NewRegionMux(base.Region, entry(base), func(region string) awsserver.RegionEntry {
-		return entry(awsprovider.NewRegional(base.Globals(), config.WithRegion(region), config.WithClock(clock)))
-	}))
+	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS(config.WithClock(clock))))
 	t.Cleanup(ts.Close)
 
 	return ts.URL

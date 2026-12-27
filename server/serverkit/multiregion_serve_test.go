@@ -25,7 +25,7 @@ const (
 )
 
 // newMultiRegionApp builds an admin-enabled AWS App and returns it with an
-// httptest server fronting its AWS backend (admin control + region mux).
+// httptest server fronting its AWS backend (admin control + every region).
 func newMultiRegionApp(t *testing.T) (*App, *httptest.Server) {
 	t.Helper()
 

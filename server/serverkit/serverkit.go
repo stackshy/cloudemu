@@ -61,7 +61,6 @@ import (
 	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
-	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
 // errEnginesInBaseOptions is returned when Config.BaseOptions carries an
@@ -275,10 +274,10 @@ type providerSet struct {
 	// order, then the Kubernetes data plane when it is on.
 	running     []*Backend
 	snapTargets map[string]persist.Services // NON-AWS providers; AWS is expanded per region from awsMux
-	// awsMux is the AWS region-dispatch mux. AWS state is per region, so
+	// awsMux holds the AWS regions behind the AWS port. AWS state is per region, so
 	// snapshot and restore enumerate live regions through it rather than through
 	// snapTargets. Nil when AWS is not selected.
-	awsMux *awsserver.RegionMux
+	awsMux *awsserver.RegionSet
 	// engineSet is the set's view of the engines, closed with the set.
 	engineSet *engineSet
 	// gcpBigtable is the GCP bigtable Admin store. The gRPC BigtableAdmin servers
@@ -647,12 +646,12 @@ func (a *App) buildProvider(
 
 		return builtProvider{
 			backend: Backend{
-				Handler:  a.k8sOnCloudPort(mux, k8s, k8sVerifiers),
+				Handler:  a.k8sOnCloudPort(mux.Server(), k8s, k8sVerifiers),
 				Topology: topology.New(base.EC2, base.VPC, base.Route53),
 				// Read per call, so a region built later is priced and ticked too.
 				Inventory: mux.LiveEngines,
 				Ticks:     a.serviceTicks(func() []config.Tickable { return regionTickables(mux) }),
-				// Closing the mux cascades to every live region provider.
+				// Closing the region set cascades to every live region provider.
 				Closer: mux,
 				Seed: &seed.Target{
 					Storage: base.S3.Mock, Database: base.DynamoDB.Mock, Secrets: base.SecretsManager.Mock, Compute: base.EC2.Mock,
@@ -778,65 +777,13 @@ func (a *App) newAzure(k8s *kubernetes.APIServer, opts []config.Option) (*azurep
 	return cloud, d
 }
 
-// buildAWSMux constructs the AWS region-dispatch mux: a base (default-region)
-// provider owning the shared global services, plus a factory that builds a fresh
-// regional provider (sharing those globals) for any other region on first
-// touch. Every region's wire server is wired to the SAME shared Kubernetes data
-// plane, STS session store, and cross-region cost/Resource-Explorer aggregator,
-// so global state and account-wide inventory are consistent across regions.
-func (a *App) buildAWSMux(k8s *kubernetes.APIServer, k8sVerifiers *kubeserver.Verifiers, opts []config.Option) *awsserver.RegionMux {
-	var mux *awsserver.RegionMux
-
-	b := newAWSBuild(k8s, opts, func() *awsserver.RegionMux { return mux })
-	globals := b.base.Globals()
-
-	// EKS clusters take `aws eks get-token` tokens signed by an IAM key or an STS
-	// session. Registered here, not when a region is first built, so a restored
-	// cluster takes them before any AWS call.
-	if a.cfg.EnforceAuth {
-		k8sVerifiers.Register(kubernetes.DistributionEKS,
-			awsserver.EKSTokenVerifier(b.base.IAM, b.base.STS, b.base.AccountID, b.base.Clock))
-	}
-
-	newRegional := func(region string) awsserver.RegionEntry {
-		prov := awsprovider.NewRegional(globals, append(slices.Clone(opts), config.WithRegion(region))...)
-		// The control-plane EKS mock needs the data-plane reference separately from
-		// the server's path routing, or it advertises the sentinel endpoint.
-		prov.EKS.SetK8sAPI(k8s)
-
-		return awsserver.RegionEntry{Server: b.server(prov), Provider: prov}
-	}
-
-	b.base.EKS.SetK8sAPI(k8s)
-	mux = awsserver.NewRegionMux(b.base.Region, awsserver.RegionEntry{Server: b.server(b.base), Provider: b.base}, newRegional)
-
-	return mux
-}
-
-// awsBuild is what every region of the AWS port is built from: the
-// default-region provider and the function that wires one region's wire server.
-type awsBuild struct {
-	base   *awsprovider.Provider
-	server func(*awsprovider.Provider) http.Handler
-}
-
-// newAWSBuild builds the default-region provider from opts and the shared
-// pieces every region's wire server uses. mux returns the region mux once it exists; until
-// then the cost and Resource Explorer aggregator reads the base engine only.
-func newAWSBuild(k8s *kubernetes.APIServer, opts []config.Option, mux func() *awsserver.RegionMux) awsBuild {
+// buildAWSMux builds the AWS regions: a default-region provider owning the
+// shared global services, the one server in front of every region, and the
+// wiring any other region gets on first use. Every region serves the SAME
+// Kubernetes data plane, OCM, STS sessions and caller identities, so
+// global state is consistent across regions.
+func (a *App) buildAWSMux(k8s *kubernetes.APIServer, k8sVerifiers *kubeserver.Verifiers, opts []config.Option) *awsserver.RegionSet {
 	base := cloudemu.NewAWS(opts...)
-
-	// The aggregator fans cost / Resource-Explorer queries out over every live
-	// region's engine, resolved at call time so newly-created regions are
-	// included. Before the mux is assigned it falls back to the base engine.
-	aggregator := awsserver.NewAggregatingInventory(func() []*resourcediscovery.Engine {
-		m := mux()
-		if m == nil {
-			return []*resourcediscovery.Engine{base.ResourceDiscovery}
-		}
-
-		return m.LiveEngines()
-	})
 
 	// ROSA/OCM is a Red Hat cluster-manager REST surface hosted on the AWS
 	// endpoint (rosa is AWS-only). OCM is one of the AWS global services, so
@@ -845,22 +792,29 @@ func newAWSBuild(k8s *kubernetes.APIServer, opts []config.Option, mux func() *aw
 	base.OCM.SetK8sAPI(k8s)
 	ocmHandler := ocmserver.New(base.OCM)
 
-	return awsBuild{
-		base: base,
-		server: func(prov *awsprovider.Provider) http.Handler {
-			d := awsserver.DriversFrom(prov)
-			d.K8sAPI = k8s
-			d.OCM = ocmHandler
-			// Identity lookups and the auth gate read the raw IAM mock: they are
-			// not caller requests, so interceptors never record, fail or
-			// throttle them.
-			d.Authorizer = prov.IAM.Mock
-			d.CostExplorer = aggregator
-			d.ResourceExplorerLister = aggregator
-
-			return awsserver.New(d)
-		},
+	// EKS clusters take `aws eks get-token` tokens signed by an IAM key or an STS
+	// session. Registered here, not when a region is first built, so a restored
+	// cluster takes them before any AWS call.
+	if a.cfg.EnforceAuth {
+		k8sVerifiers.Register(kubernetes.DistributionEKS,
+			awsserver.EKSTokenVerifier(base.IAM, base.STS, base.AccountID, base.Clock))
 	}
+
+	return awsserver.NewRegionSet(base, func(prov *awsprovider.Provider) awsserver.Drivers {
+		// The control-plane EKS mock needs the data-plane reference separately from
+		// the server's path routing, or it advertises the sentinel endpoint.
+		prov.EKS.SetK8sAPI(k8s)
+
+		d := awsserver.DriversFrom(prov)
+		d.K8sAPI = k8s
+		d.OCM = ocmHandler
+		// Identity lookups and the auth gate read the raw IAM mock: they are
+		// not caller requests, so interceptors never record, fail or
+		// throttle them.
+		d.Authorizer = prov.IAM.Mock
+
+		return d
+	})
 }
 
 // persistTargets returns the persist targets for every provider and for the
@@ -889,13 +843,30 @@ func (s *providerSet) persistTargets() (map[string]persist.Services, error) {
 			return nil, err
 		}
 
-		out["aws@"+region] = regional
+		out[awsRegionPrefix+region] = regional
 		// The global services are the same instances in every region, so capture
 		// them once under "aws".
 		out[providerAWS] = global
 	}
 
 	return out, nil
+}
+
+// errUnknownRegion refuses a snapshot section of a region AWS does not have. No
+// request can reach such a region, so its state would be lost without a word.
+var errUnknownRegion = errors.New("not an AWS region")
+
+// awsRegionPrefix starts the snapshot provider key of one AWS region.
+const awsRegionPrefix = "aws@"
+
+// awsRegionOf returns the region of an "aws@<region>" snapshot key.
+func awsRegionOf(regions *awsserver.RegionSet, key string) (string, error) {
+	region := strings.TrimPrefix(key, awsRegionPrefix)
+	if !regions.Known(region) {
+		return "", fmt.Errorf("snapshot section %s: %w", key, errUnknownRegion)
+	}
+
+	return region, nil
 }
 
 // awsRegionEnsure returns a factory that materializes the regional target for a
@@ -910,9 +881,13 @@ func (s *providerSet) awsRegionEnsure() persist.Ensure {
 	mux := s.awsMux
 
 	return func(key string) (persist.Services, bool, error) {
-		region, ok := strings.CutPrefix(key, "aws@")
-		if !ok {
+		if !strings.HasPrefix(key, awsRegionPrefix) {
 			return nil, false, nil
+		}
+
+		region, err := awsRegionOf(mux, key)
+		if err != nil {
+			return nil, false, err
 		}
 
 		_, regional, err := snapshot.Discover(mux.GetOrCreate(region))

@@ -4,7 +4,6 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -112,7 +111,7 @@ func (m *Mock) RestoreDBInstanceToPointInTime(
 	release := m.engineOps.HoldKeys(ctx, instanceOp(input.TargetInstanceID))
 	defer release()
 
-	inst, cfg, err := m.planInstanceToPointInTime(ctx, &input)
+	inst, cfg, err := m.planInstanceToPointInTime(&input)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +122,7 @@ func (m *Mock) RestoreDBInstanceToPointInTime(
 
 	release()
 	m.emitInstanceMetrics(inst.ID, inst.Engine, cpuMetricRunning, connectionsRunning)
-	m.recordEvent(ctx, evRestoredFromInstance, inst.ID, inst.ARN, input.SourceInstanceID, inst.ID)
+	m.recordEvent(evRestoredFromInstance, inst.ID, inst.ARN, input.SourceInstanceID, inst.ID)
 
 	return inst, nil
 }
@@ -132,7 +131,7 @@ func (m *Mock) RestoreDBInstanceToPointInTime(
 // and the engine request that backs it, which inherits the source's master
 // login so it authenticates.
 func (m *Mock) planInstanceToPointInTime(
-	ctx context.Context, input *rdsdriver.RestoreInstanceToPointInTimeInput,
+	input *rdsdriver.RestoreInstanceToPointInTimeInput,
 ) (*rdsdriver.Instance, *rdsdriver.InstanceConfig, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -151,7 +150,7 @@ func (m *Mock) planInstanceToPointInTime(
 		instanceClass = src.InstanceClass
 	}
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 	inst := src
 	inst.ID = input.TargetInstanceID
 	inst.ARN = instanceARN(region, m.opts.AccountID, input.TargetInstanceID)
@@ -191,7 +190,7 @@ func (m *Mock) RestoreDBClusterToPointInTime(
 	release := m.engineOps.HoldKeys(ctx, clusterOp(input.TargetClusterID))
 	defer release()
 
-	cluster, creds, err := m.planClusterToPointInTime(ctx, &input)
+	cluster, creds, err := m.planClusterToPointInTime(&input)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +201,7 @@ func (m *Mock) RestoreDBClusterToPointInTime(
 // planClusterToPointInTime builds the cluster a point-in-time restore creates,
 // with the master credentials of the source.
 func (m *Mock) planClusterToPointInTime(
-	ctx context.Context, input *rdsdriver.RestoreClusterToPointInTimeInput,
+	input *rdsdriver.RestoreClusterToPointInTimeInput,
 ) (*rdsdriver.Cluster, clusterCred, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -216,7 +215,7 @@ func (m *Mock) planClusterToPointInTime(
 		return nil, clusterCred{}, cerrors.Newf(cerrors.AlreadyExists, "DB cluster %q already exists", input.TargetClusterID)
 	}
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 	cluster := src
 	cluster.ID = input.TargetClusterID
 	cluster.ARN = clusterARN(region, m.opts.AccountID, input.TargetClusterID)

@@ -55,10 +55,10 @@ internal/vtl.Map.vals	building-block	-	template language map value, built per re
 server/admin.Backend.h	process	-	admin endpoint of the serve process
 server/admin.Backend.mu	process	-	admin endpoint of the serve process
 server/admin.Control.tokenSum	process	-	admin endpoint of the serve process
-server/aws.RegionMux.built	process	-	cache of per-region servers, rebuilt from the providers
-server/aws.RegionMux.holders	process	-	cache of per-region servers, rebuilt from the providers
-server/aws.RegionMux.mu	process	-	cache of per-region servers, rebuilt from the providers
-server/aws.regionHolder.once	process	-	cache of per-region servers, rebuilt from the providers
+server/aws.RegionSet.built	process	-	cache of per-region handlers, rebuilt from the providers
+server/aws.RegionSet.holders	process	-	cache of per-region handlers, rebuilt from the providers
+server/aws.RegionSet.mu	process	-	cache of per-region handlers, rebuilt from the providers
+server/aws.regionHolder.once	process	-	cache of per-region handlers, rebuilt from the providers
 server/aws/aoss.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/apprunner.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/codeartifact.Handler.paths	static	-	route table built once when the handler is assembled

@@ -8,7 +8,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sfn/asl"
 	"github.com/stackshy/cloudemu/v2/services/sfn/driver"
 )
@@ -59,7 +58,7 @@ func (m *Mock) editSM(arn string, fn func(*driver.StateMachine) error) error {
 //
 //nolint:gocritic // in is a value to satisfy the driver.SFN interface signature.
 func (m *Mock) CreateStateMachine(
-	ctx context.Context, in driver.CreateStateMachineInput,
+	_ context.Context, in driver.CreateStateMachineInput,
 ) (arn, versionArn string, created time.Time, err error) {
 	if in.Name == "" {
 		return "", "", time.Time{}, invalidName("state machine name is required")
@@ -84,7 +83,7 @@ func (m *Mock) CreateStateMachine(
 		smType = driver.TypeStandard
 	}
 
-	arn = m.smARN(regionctx.RegionOr(ctx, m.opts.Region), in.Name)
+	arn = m.smARN(m.opts.Region, in.Name)
 	now := m.now()
 	sm := driver.StateMachine{
 		ARN: arn, Name: in.Name, Definition: in.Definition, RoleArn: in.RoleArn,

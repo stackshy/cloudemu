@@ -22,11 +22,13 @@ type Codec struct {
 // https://docs.aws.amazon.com/AmazonS3/latest/API/ErrorResponses.html
 func S3(errs wire.Table[Entry]) Codec {
 	denied := Entry{http.StatusForbidden, sigv4.ReasonAccessDenied}
+	malformed := Entry{http.StatusBadRequest, "AuthorizationHeaderMalformed"}
 
 	return Codec{s3: true, errs: commonAuthAnswers().With(wire.Table[Entry]{Reasons: map[string]Entry{
 		sigv4.ReasonMissingToken:   denied,
 		sigv4.ReasonUnknownKey:     {http.StatusForbidden, unknownKey},
-		sigv4.ReasonIncomplete:     {http.StatusBadRequest, "AuthorizationHeaderMalformed"},
+		sigv4.ReasonIncomplete:     malformed,
+		sigv4.ReasonInvalidRegion:  malformed,
 		sigv4.ReasonExpiredToken:   {http.StatusBadRequest, sigv4.ReasonExpiredToken},
 		sigv4.ReasonRequestExpired: denied,
 	}}).With(errs)}
@@ -44,6 +46,7 @@ func commonAuthAnswers() wire.Table[Entry] {
 	reasons := map[string]Entry{
 		sigv4.ReasonBadQueryParams:   {http.StatusBadRequest, sigv4.ReasonBadQueryParams},
 		sigv4.ReasonBodyHashMismatch: {http.StatusBadRequest, sigv4.ReasonBodyHashMismatch},
+		sigv4.ReasonInvalidRegion:    {http.StatusForbidden, sigv4.ReasonBadSignature},
 	}
 
 	for _, reason := range []string{

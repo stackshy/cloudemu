@@ -41,6 +41,7 @@ func authAnswers(denied string) wire.Table[Entry] {
 		sigv4.ReasonAccessDenied:     {http.StatusForbidden, denied},
 		sigv4.ReasonBadQueryParams:   {http.StatusBadRequest, sigv4.ReasonBadQueryParams},
 		sigv4.ReasonBodyHashMismatch: {http.StatusBadRequest, sigv4.ReasonBodyHashMismatch},
+		sigv4.ReasonInvalidRegion:    {http.StatusForbidden, sigv4.ReasonBadSignature},
 	}
 
 	for _, reason := range []string{

@@ -26,7 +26,8 @@ const (
 // driver call does not know it, such as a new virtual network, is in the
 // region of the request.
 func (m *Mock) putOperation(ctx context.Context, location, target string) opdriver.Start {
-	loc := cmp.Or(location, scope.RegionOr(ctx, operationLocation))
+	req, _ := scope.FromContext(ctx)
+	loc := cmp.Or(location, req.Region, operationLocation)
 
 	return opdriver.ARMStart(m.operationPath(ctx, strings.ToLower(strings.ReplaceAll(loc, " ", ""))),
 		providerNamespace, "createOrUpdate", target)

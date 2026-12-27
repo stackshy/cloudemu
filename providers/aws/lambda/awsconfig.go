@@ -16,13 +16,13 @@ import (
 // surface.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) SetFunctionAWSConfig(ctx context.Context, name string, cfg driver.AWSFunctionConfig, create bool) error {
+func (m *Mock) SetFunctionAWSConfig(_ context.Context, name string, cfg driver.AWSFunctionConfig, create bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return m.errFunctionNotFound(ctx, name, "")
+		return m.errFunctionNotFound(name, "")
 	}
 
 	if create {
@@ -74,10 +74,10 @@ func overlayAWSConfig(dst *driver.AWSFunctionConfig, cfg driver.AWSFunctionConfi
 
 // GetFunctionAWSConfig returns a copy of the stored AWS-only settings for a
 // function.
-func (m *Mock) GetFunctionAWSConfig(ctx context.Context, name string) (driver.AWSFunctionConfig, error) {
+func (m *Mock) GetFunctionAWSConfig(_ context.Context, name string) (driver.AWSFunctionConfig, error) {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return driver.AWSFunctionConfig{}, m.errFunctionNotFound(ctx, name, "")
+		return driver.AWSFunctionConfig{}, m.errFunctionNotFound(name, "")
 	}
 
 	return cloneAWSConfig(&fd.awsConfig), nil

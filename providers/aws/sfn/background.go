@@ -8,7 +8,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sfn/asl"
@@ -130,7 +129,7 @@ func (h *runHandle) callerContext(ctx context.Context) context.Context {
 func (h *runHandle) finish() { h.once.Do(func() { close(h.done) }) }
 
 // newRun registers a run under the current group. The run context carries the
-// caller's recursion depth and region but not its cancellation.
+// caller's recursion depth but not its cancellation.
 func (m *Mock) newRun(ctx context.Context) *runHandle {
 	r := m.runs
 
@@ -141,8 +140,7 @@ func (m *Mock) newRun(ctx context.Context) *runHandle {
 
 	r.lastGen++
 
-	base := regionctx.WithRegion(r.group.ctx, regionctx.RegionOr(ctx, m.opts.Region))
-	base = recursionguard.WithDepth(base, recursionguard.Depth(ctx))
+	base := recursionguard.WithDepth(r.group.ctx, recursionguard.Depth(ctx))
 	rc, cancel := context.WithCancelCause(base)
 
 	h := &runHandle{group: r.group, gen: r.lastGen, ctx: rc, cancel: cancel, done: make(chan struct{})}

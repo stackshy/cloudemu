@@ -2,7 +2,6 @@
 package kms
 
 import (
-	"context"
 	"crypto"
 	"crypto/rsa"
 	"fmt"
@@ -14,7 +13,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
@@ -122,12 +120,12 @@ func newKeyID(multiRegion bool) string {
 	return id
 }
 
-func (m *Mock) keyARN(ctx context.Context, keyID string) string {
-	return idgen.AWSARN("kms", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "key/"+keyID)
+func (m *Mock) keyARN(keyID string) string {
+	return idgen.AWSARN("kms", m.opts.Region, m.opts.AccountID, "key/"+keyID)
 }
 
-func (m *Mock) aliasARN(ctx context.Context, name string) string {
-	return idgen.AWSARN("kms", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, name)
+func (m *Mock) aliasARN(name string) string {
+	return idgen.AWSARN("kms", m.opts.Region, m.opts.AccountID, name)
 }
 
 // arnRegion returns the region field of a KMS ARN

@@ -18,7 +18,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
@@ -539,7 +538,8 @@ func itemKey(cfg driver.TableConfig, item map[string]any) string {
 	return pk
 }
 
-func (m *Mock) CreateTable(ctx context.Context, cfg driver.TableConfig) error {
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
+func (m *Mock) CreateTable(_ context.Context, cfg driver.TableConfig) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -547,7 +547,7 @@ func (m *Mock) CreateTable(ctx context.Context, cfg driver.TableConfig) error {
 		return cerrors.Newf(cerrors.AlreadyExists, "table %s already exists", cfg.Name)
 	}
 
-	cfg.TableArn = idgen.AWSARN("dynamodb", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "table/"+cfg.Name)
+	cfg.TableArn = idgen.AWSARN("dynamodb", m.opts.Region, m.opts.AccountID, "table/"+cfg.Name)
 	cfg.CreatedAtUnix = float64(m.opts.Clock.Now().Unix())
 	cfg.TableID = uuidV4()
 

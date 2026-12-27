@@ -15,7 +15,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	cacheengine "github.com/stackshy/cloudemu/v2/services/cache/cacheengine"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -315,7 +314,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		return nil, err
 	}
 
-	info, err := m.reserveCache(ctx, &cfg)
+	info, err := m.reserveCache(&cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -369,7 +368,7 @@ func (m *Mock) cacheIDTaken(name string) bool {
 
 // reserveCache validates a create under mu, builds the cluster record, and
 // reserves its id in the creating state.
-func (m *Mock) reserveCache(ctx context.Context, cfg *driver.CacheConfig) (driver.CacheInfo, error) {
+func (m *Mock) reserveCache(cfg *driver.CacheConfig) (driver.CacheInfo, error) {
 	if cfg.Name == "" {
 		return driver.CacheInfo{}, errors.New(errors.InvalidArgument, "cache name is required")
 	}
@@ -381,7 +380,7 @@ func (m *Mock) reserveCache(ctx context.Context, cfg *driver.CacheConfig) (drive
 		return driver.CacheInfo{}, cacheAlreadyExists(cfg.Name)
 	}
 
-	info, err := m.buildCacheInfo(ctx, cfg)
+	info, err := m.buildCacheInfo(cfg)
 	if err != nil {
 		return driver.CacheInfo{}, err
 	}
@@ -418,7 +417,7 @@ func (m *Mock) commitCache(info *driver.CacheInfo) *driver.CacheInfo {
 
 // buildCacheInfo applies the restore seed and defaults to a create request and
 // validates it against its parents. The caller holds mu.
-func (m *Mock) buildCacheInfo(ctx context.Context, cfg *driver.CacheConfig) (driver.CacheInfo, error) {
+func (m *Mock) buildCacheInfo(cfg *driver.CacheConfig) (driver.CacheInfo, error) {
 	// A restore (SnapshotName set) seeds the unset config fields from the
 	// snapshot before defaults are applied, so the new cluster reproduces the
 	// source's engine/version/node-type/count/port.
@@ -463,7 +462,7 @@ func (m *Mock) buildCacheInfo(ctx context.Context, cfg *driver.CacheConfig) (dri
 		engineVersion = defaultEngineVersion(engine)
 	}
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 
 	return driver.CacheInfo{
 		Name:                    cfg.Name,

@@ -7,7 +7,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -465,25 +464,6 @@ func TestRestoreReplacesRuntimeState(t *testing.T) {
 
 	events, _ := m.DescribeEvents(ctx, &driver.EventFilter{Window: 24 * time.Hour})
 	assert.Empty(t, events)
-}
-
-func TestUserARNsUseRequestRegion(t *testing.T) {
-	m, _ := newTestMock()
-	ctx := regionctx.WithRegion(context.Background(), "eu-west-1")
-
-	u, err := m.CreateUser(ctx, &driver.UserConfig{
-		ID: "u", Name: "u", Engine: "redis", AccessString: "on ~* +@all", NoPasswordNeeded: true,
-	})
-	require.NoError(t, err)
-	assert.Contains(t, u.ARN, ":eu-west-1:")
-
-	g, err := m.CreateUserGroup(ctx, driver.UserGroupConfig{ID: "g", Engine: "redis", UserIDs: []string{"default"}})
-	require.NoError(t, err)
-	assert.Contains(t, g.ARN, ":eu-west-1:")
-
-	got, err := m.DescribeUsers(context.Background(), "u", "")
-	require.NoError(t, err)
-	assert.Contains(t, got[0].ARN, ":eu-west-1:", "describe keeps the creation region")
 }
 
 func TestDecreaseMultiAZMinimumClusterMode(t *testing.T) {

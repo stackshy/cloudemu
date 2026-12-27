@@ -10,7 +10,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -32,11 +31,11 @@ func newLocationKey() []byte {
 	return key
 }
 
-// layerLocation returns a new link to the zip of lv. It names the region of the
-// call, so following it reaches this provider again.
-func (m *Mock) layerLocation(ctx context.Context, lv *driver.LayerVersion) driver.LayerLocation {
+// layerLocation returns a new link to the zip of lv. It names the region of
+// this provider, so following it reaches this provider again.
+func (m *Mock) layerLocation(lv *driver.LayerVersion) driver.LayerLocation {
 	loc := driver.LayerLocation{
-		AccountID: m.opts.AccountID, Region: regionctx.RegionOr(ctx, m.opts.Region), Name: lv.Name, Version: lv.Version,
+		AccountID: m.opts.AccountID, Region: m.opts.Region, Name: lv.Name, Version: lv.Version,
 		SignedAt: m.opts.Clock.Now().UTC().Truncate(time.Second), Expires: layerLocationTTL,
 	}
 	loc.Signature = m.signLocation(&loc)

@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
 
@@ -74,7 +73,7 @@ func (m *Mock) builtinCapacityProvider(region, name string) driver.CapacityProvi
 //
 //nolint:gocritic // in is passed by value to satisfy the driver.ECS interface; the copy is cheap for a mock.
 func (m *Mock) CreateCapacityProvider(
-	ctx context.Context, in driver.CreateCapacityProviderInput,
+	_ context.Context, in driver.CreateCapacityProviderInput,
 ) (*driver.CapacityProvider, error) {
 	if err := validateCapacityProviderName(in.Name); err != nil {
 		return nil, err
@@ -84,7 +83,7 @@ func (m *Mock) CreateCapacityProvider(
 		return nil, err
 	}
 
-	cp, err := m.newCapacityProvider(ctx, &in)
+	cp, err := m.newCapacityProvider(&in)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +133,7 @@ func validateCapacityProviderName(name string) error {
 
 // newCapacityProvider validates the provider block and builds the stored record.
 func (m *Mock) newCapacityProvider(
-	ctx context.Context, in *driver.CreateCapacityProviderInput,
+	in *driver.CreateCapacityProviderInput,
 ) (*driver.CapacityProvider, error) {
 	hasASG := in.AutoScalingGroupProvider != nil
 	hasMI := len(in.ManagedInstancesProvider) > 0
@@ -145,7 +144,7 @@ func (m *Mock) newCapacityProvider(
 	}
 
 	cp := &driver.CapacityProvider{
-		ARN:    m.arnIn(regionctx.RegionOr(ctx, m.opts.Region), "capacity-provider/"+in.Name),
+		ARN:    m.arn("capacity-provider/" + in.Name),
 		Name:   in.Name,
 		Status: statusActive,
 		Tags:   copyTags(in.Tags),
@@ -281,10 +280,10 @@ func validateManagedScaling(ms *driver.ManagedScaling) error {
 // FARGATE_SPOT. A cluster narrows the result to the providers associated with
 // that cluster (through PutClusterCapacityProviders or, for a cluster-scoped
 // provider, its own cluster).
-func (m *Mock) DescribeCapacityProviders(ctx context.Context, cluster string, ids []string) (
+func (m *Mock) DescribeCapacityProviders(_ context.Context, cluster string, ids []string) (
 	[]driver.CapacityProvider, []driver.Failure, error,
 ) {
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 
 	inCluster := func(string, string) bool { return true }
 

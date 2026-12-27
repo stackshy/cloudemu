@@ -10,7 +10,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/itemindex"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
@@ -116,7 +115,7 @@ func (m *Mock) DeleteBackup(_ context.Context, backupArn string) (driver.BackupI
 
 // RestoreTableFromBackup creates targetTable from the backup's schema and item
 // snapshot.
-func (m *Mock) RestoreTableFromBackup(ctx context.Context, backupArn, targetTable string) error {
+func (m *Mock) RestoreTableFromBackup(_ context.Context, backupArn, targetTable string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -129,7 +128,7 @@ func (m *Mock) RestoreTableFromBackup(ctx context.Context, backupArn, targetTabl
 		return cerrors.Newf(cerrors.AlreadyExists, "Table already exists: %s", targetTable)
 	}
 
-	m.restoreInto(ctx, targetTable, &b.info.SourceTable, b.items)
+	m.restoreInto(targetTable, &b.info.SourceTable, b.items)
 
 	return nil
 }
@@ -139,7 +138,7 @@ func (m *Mock) RestoreTableFromBackup(ctx context.Context, backupArn, targetTabl
 // restorable point; useLatest is accepted for wire fidelity but does not change
 // the restored data. It requires PITR (continuous backups) enabled on the
 // source, matching real DynamoDB.
-func (m *Mock) RestoreTableToPointInTime(ctx context.Context, sourceTable, targetTable string, _ bool) error {
+func (m *Mock) RestoreTableToPointInTime(_ context.Context, sourceTable, targetTable string, _ bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -162,7 +161,7 @@ func (m *Mock) RestoreTableToPointInTime(ctx context.Context, sourceTable, targe
 		items = append(items, it)
 	}
 
-	m.restoreInto(ctx, targetTable, &src.config, items)
+	m.restoreInto(targetTable, &src.config, items)
 
 	return nil
 }
@@ -196,10 +195,10 @@ func (m *Mock) PITRWindow(_ context.Context, table string) (earliest, latest flo
 // its own ARN, id and creation time, and starts with streams disabled (a
 // restore does not carry continuous backups or streams forward). Caller holds
 // m.mu.
-func (m *Mock) restoreInto(ctx context.Context, targetTable string, srcCfg *driver.TableConfig, items []map[string]any) {
+func (m *Mock) restoreInto(targetTable string, srcCfg *driver.TableConfig, items []map[string]any) {
 	cfg := deepCopyTableConfig(srcCfg)
 	cfg.Name = targetTable
-	cfg.TableArn = idgen.AWSARN("dynamodb", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "table/"+targetTable)
+	cfg.TableArn = idgen.AWSARN("dynamodb", m.opts.Region, m.opts.AccountID, "table/"+targetTable)
 	cfg.CreatedAtUnix = float64(m.opts.Clock.Now().Unix())
 	cfg.TableID = uuidV4()
 	cfg.StreamEnabled = false

@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
 
@@ -102,7 +101,7 @@ func (m *Mock) CreateService(ctx context.Context, in driver.CreateServiceInput) 
 		return nil, err
 	}
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 	arnIn := func(resource string) string { return m.arnIn(region, resource) }
 	svc := serviceFromInput(&in, arnIn, cluster, m.now(), m.rootPrincipalARN())
 
@@ -1037,7 +1036,7 @@ func (m *Mock) ListServices(_ context.Context, cluster string) ([]driver.Service
 }
 
 // DescribeServices resolves services by name or ARN; unresolved ids become failures.
-func (m *Mock) DescribeServices(ctx context.Context, cluster string, ids []string) ([]driver.Service, []driver.Failure, error) {
+func (m *Mock) DescribeServices(_ context.Context, cluster string, ids []string) ([]driver.Service, []driver.Failure, error) {
 	want := resolveClusterName(cluster)
 	if !m.clusterExists(want) {
 		return nil, nil, apiErrf(errors.NotFound, excClusterNotFound, "cluster %q not found", want)
@@ -1057,7 +1056,7 @@ func (m *Mock) DescribeServices(ctx context.Context, cluster string, ids []strin
 		}
 
 		failures = append(failures, driver.Failure{
-			ARN:    m.arnIn(regionctx.RegionOr(ctx, m.opts.Region), "service/"+want+"/"+serviceNameOf(id)),
+			ARN:    m.arn("service/" + want + "/" + serviceNameOf(id)),
 			Reason: "MISSING",
 		})
 	}

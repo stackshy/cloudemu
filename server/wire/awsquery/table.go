@@ -27,6 +27,14 @@ const (
 	codeIncorrectState  = "IncorrectState"
 )
 
+// Reasons of a query request that names no action the server can look up.
+const (
+	// ReasonInvalidRequest is a form that does not parse.
+	ReasonInvalidRequest = "InvalidRequest"
+	// ReasonMissingAction is a form without an Action.
+	ReasonMissingAction = "MissingAction"
+)
+
 // QueryErrors holds the answers every awsQuery service shares. A service
 // replaces the codes its own API reference documents.
 // https://docs.aws.amazon.com/IAM/latest/APIReference/CommonErrors.html
@@ -44,7 +52,7 @@ func QueryErrors() wire.Table[Entry] {
 		cerrors.Unavailable:        {http.StatusServiceUnavailable, "ServiceUnavailable"},
 		cerrors.Unauthenticated:    {http.StatusForbidden, "InvalidClientTokenId"},
 		cerrors.Aborted:            {http.StatusConflict, "ConcurrentModification"},
-	}}
+	}, Reasons: Reasons(map[int][]string{http.StatusBadRequest: {ReasonInvalidRequest, ReasonMissingAction}})}
 }
 
 // EC2Errors holds the EC2 answers. The caller replaces the codes that name a

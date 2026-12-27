@@ -25,8 +25,6 @@ import (
 	awssqs "github.com/aws/aws-sdk-go-v2/service/sqs"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/config"
-	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -35,36 +33,18 @@ const (
 	regionEast = "us-east-1"
 )
 
-// newMuxServer builds a multi-region mux as the assembly layer does: a
-// default-region base provider owning the shared global services, and a factory
-// that builds a fresh regional provider sharing them on first touch, and fronts
-// it with an httptest server.
-func newMuxServer(t *testing.T) *httptest.Server {
+// newRegionServer serves a provider and the regions a request adds to it.
+func newRegionServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	base := cloudemu.NewAWS()
-	globals := base.Globals()
-
-	buildServer := func(p *awsprovider.Provider) http.Handler {
-		return awsserver.New(awsserver.DriversFrom(p))
-	}
-	newRegional := func(region string) awsserver.RegionEntry {
-		p := awsprovider.NewRegional(globals, config.WithRegion(region))
-
-		return awsserver.RegionEntry{Server: buildServer(p), Provider: p}
-	}
-
-	mux := awsserver.NewRegionMux(base.Region,
-		awsserver.RegionEntry{Server: buildServer(base), Provider: base}, newRegional)
-
-	ts := httptest.NewServer(mux)
+	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
 	t.Cleanup(ts.Close)
 
 	return ts
 }
 
 // regionCfg returns an aws.Config signed for region and pointed at url. The SDK
-// stamps region into the SigV4 credential scope, which the mux reads to route.
+// stamps region into the SigV4 credential scope, which the server reads.
 func regionCfg(t *testing.T, url, region string) aws.Config {
 	t.Helper()
 
@@ -82,7 +62,7 @@ func regionCfg(t *testing.T, url, region string) aws.Config {
 }
 
 func TestWireRegionIsolationDynamoDB(t *testing.T) {
-	ts := newMuxServer(t)
+	ts := newRegionServer(t)
 	ctx := context.Background()
 
 	west := awsdynamodb.NewFromConfig(regionCfg(t, ts.URL, regionWest))
@@ -119,7 +99,7 @@ func TestWireRegionIsolationDynamoDB(t *testing.T) {
 }
 
 func TestWireRegionIsolationSQS(t *testing.T) {
-	ts := newMuxServer(t)
+	ts := newRegionServer(t)
 	ctx := context.Background()
 
 	west := awssqs.NewFromConfig(regionCfg(t, ts.URL, regionWest))
@@ -139,7 +119,7 @@ func TestWireRegionIsolationSQS(t *testing.T) {
 }
 
 func TestWireRegionIsolationEC2(t *testing.T) {
-	ts := newMuxServer(t)
+	ts := newRegionServer(t)
 	ctx := context.Background()
 
 	west := awsec2.NewFromConfig(regionCfg(t, ts.URL, regionWest))
@@ -178,7 +158,7 @@ func countInstances(out *awsec2.DescribeInstancesOutput) int {
 }
 
 func TestWireRegionIsolationLambda(t *testing.T) {
-	ts := newMuxServer(t)
+	ts := newRegionServer(t)
 	ctx := context.Background()
 
 	west := awslambda.NewFromConfig(regionCfg(t, ts.URL, regionWest))
@@ -214,7 +194,7 @@ func TestWireRegionIsolationLambda(t *testing.T) {
 // TestWireGlobalSharedIAM proves IAM is global: a user created via one region is
 // visible via another.
 func TestWireGlobalSharedIAM(t *testing.T) {
-	ts := newMuxServer(t)
+	ts := newRegionServer(t)
 	ctx := context.Background()
 
 	east := awsiam.NewFromConfig(regionCfg(t, ts.URL, regionEast))
@@ -232,7 +212,7 @@ func TestWireGlobalSharedIAM(t *testing.T) {
 // TestWireS3GlobalNameUniqueness proves a bucket name taken in one region cannot
 // be created in another (S3's global namespace).
 func TestWireS3GlobalNameUniqueness(t *testing.T) {
-	ts := newMuxServer(t)
+	ts := newRegionServer(t)
 	ctx := context.Background()
 
 	s3opt := func(o *awss3.Options) { o.UsePathStyle = true }
@@ -278,7 +258,7 @@ func getWithHost(t *testing.T, url, host string) (status int, body string) {
 // request reaches a quick-created HTTP API, and its Lambda, outside the default
 // region, with and without the region in the Host.
 func TestWireUnsignedHTTPAPIInvokeReachesItsRegion(t *testing.T) {
-	ts := newMuxServer(t)
+	ts := newRegionServer(t)
 	ctx := context.Background()
 	cfg := regionCfg(t, ts.URL, regionWest)
 
@@ -316,7 +296,7 @@ func TestWireUnsignedHTTPAPIInvokeReachesItsRegion(t *testing.T) {
 // TestWireUnsignedRESTAPIInvokeReachesItsRegion proves the same for a REST API:
 // the default region would answer 404 or 403 for an API it does not have.
 func TestWireUnsignedRESTAPIInvokeReachesItsRegion(t *testing.T) {
-	ts := newMuxServer(t)
+	ts := newRegionServer(t)
 	ctx := context.Background()
 	client := awsapigw.NewFromConfig(regionCfg(t, ts.URL, regionWest))
 

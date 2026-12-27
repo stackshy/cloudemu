@@ -152,7 +152,7 @@ func (m *Mock) requireActive(sd *streamData) error {
 // CreateStream creates a new stream with the requested shard count (or on-demand
 // default). It reports CREATING for a short window when AsyncSettle is on and
 // ACTIVE immediately otherwise.
-func (m *Mock) CreateStream(ctx context.Context, in driver.CreateStreamInput) error {
+func (m *Mock) CreateStream(_ context.Context, in driver.CreateStreamInput) error {
 	if in.StreamName == "" {
 		return invalidArg("StreamName is required")
 	}
@@ -178,7 +178,7 @@ func (m *Mock) CreateStream(ctx context.Context, in driver.CreateStreamInput) er
 		return invalidArg("ShardCount must be at least 1 for provisioned streams")
 	}
 
-	arn := m.streamARN(ctx, in.StreamName)
+	arn := m.streamARN(in.StreamName)
 	now := m.now()
 
 	sd := &streamData{

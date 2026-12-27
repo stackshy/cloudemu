@@ -7,8 +7,8 @@ import (
 )
 
 // TagQueue adds or overwrites tags on a queue (SQS TagQueue).
-func (m *Mock) TagQueue(ctx context.Context, queueURL string, tags map[string]string) error {
-	return m.editQueue(ctx, queueURL, func(qd *queueData) error {
+func (m *Mock) TagQueue(_ context.Context, queueURL string, tags map[string]string) error {
+	return m.editQueue(queueURL, func(qd *queueData) error {
 		if qd.info.Tags == nil {
 			qd.info.Tags = make(map[string]string, len(tags))
 		}
@@ -22,8 +22,8 @@ func (m *Mock) TagQueue(ctx context.Context, queueURL string, tags map[string]st
 }
 
 // UntagQueue removes tags by key from a queue (SQS UntagQueue).
-func (m *Mock) UntagQueue(ctx context.Context, queueURL string, keys []string) error {
-	return m.editQueue(ctx, queueURL, func(qd *queueData) error {
+func (m *Mock) UntagQueue(_ context.Context, queueURL string, keys []string) error {
+	return m.editQueue(queueURL, func(qd *queueData) error {
 		for _, k := range keys {
 			delete(qd.info.Tags, k)
 		}
@@ -33,8 +33,8 @@ func (m *Mock) UntagQueue(ctx context.Context, queueURL string, keys []string) e
 }
 
 // ListQueueTags returns a queue's tags (SQS ListQueueTags).
-func (m *Mock) ListQueueTags(ctx context.Context, queueURL string) (map[string]string, error) {
-	qd, ok := m.accessQueue(ctx, queueURL)
+func (m *Mock) ListQueueTags(_ context.Context, queueURL string) (map[string]string, error) {
+	qd, ok := m.accessQueue(queueURL)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "queue %q not found", queueURL)
 	}

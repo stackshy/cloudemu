@@ -11,7 +11,7 @@ import (
 
 // RegisterStreamConsumer registers an enhanced fan-out consumer on a stream.
 func (m *Mock) RegisterStreamConsumer(
-	ctx context.Context, streamARN, consumerName string, tags map[string]string,
+	_ context.Context, streamARN, consumerName string, tags map[string]string,
 ) (*driver.Consumer, error) {
 	if consumerName == "" {
 		return nil, invalidArg("ConsumerName is required")
@@ -36,7 +36,7 @@ func (m *Mock) RegisterStreamConsumer(
 		createdAt := m.nextConsumerCreation()
 		c := &driver.Consumer{
 			ConsumerName:              consumerName,
-			ConsumerARN:               m.consumerARN(ctx, cur.desc.StreamName, consumerName, createdAt),
+			ConsumerARN:               m.consumerARN(cur.desc.StreamName, consumerName, createdAt),
 			ConsumerStatus:            driver.ConsumerActive,
 			ConsumerCreationTimestamp: createdAt,
 			StreamARN:                 cur.desc.StreamARN,

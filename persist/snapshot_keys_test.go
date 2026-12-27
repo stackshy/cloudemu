@@ -71,7 +71,7 @@ func TestGuardSnapshotKeys(t *testing.T) {
 
 // snapshotKeys derives the keys the way serve writes them, from the snapshot
 // tags on the provider structs: the AWS global services (OCM among them) under
-// "aws" and the regional ones under "aws@<region>", as the region mux splits
+// "aws" and the regional ones under "aws@<region>", as serve splits
 // them, the Azure, GCP and OCI services, the Kubernetes data plane and its CA, and the
 // top-level members of a bundle other than the header, the provider map and the
 // end marker.

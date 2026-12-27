@@ -172,7 +172,7 @@ func TestHandlerIAMServicesMatchTable(t *testing.T) {
 		}
 	}
 
-	g := &gateConfig{}
+	g := &Entry{}
 
 	for prefix, svc := range targetServices() {
 		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("{}"))

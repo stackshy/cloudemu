@@ -233,8 +233,8 @@ func (qd *queueData) touch(now time.Time) {
 
 // accessQueue looks up the queue at url for an API action and records the
 // access, which keeps the queue active for its CloudWatch gauges.
-func (m *Mock) accessQueue(ctx context.Context, url string) (*queueData, bool) {
-	qd, ok := m.queues.Get(m.storedURL(ctx, url))
+func (m *Mock) accessQueue(url string) (*queueData, bool) {
+	qd, ok := m.queues.Get(m.storedURL(url))
 	if ok {
 		qd.touch(m.opts.Clock.Now())
 		m.markActive(qd.info.URL)
@@ -245,12 +245,12 @@ func (m *Mock) accessQueue(ctx context.Context, url string) (*queueData, bool) {
 
 // editQueue records an access to the queue at url and applies edit to a copy
 // of it.
-func (m *Mock) editQueue(ctx context.Context, url string, edit func(*queueData) error) error {
-	if _, ok := m.accessQueue(ctx, url); !ok {
+func (m *Mock) editQueue(url string, edit func(*queueData) error) error {
+	if _, ok := m.accessQueue(url); !ok {
 		return errors.Newf(errors.NotFound, "queue %q not found", url)
 	}
 
-	found, err := m.queues.Mutate(m.storedURL(ctx, url), func(p **queueData) error {
+	found, err := m.queues.Mutate(m.storedURL(url), func(p **queueData) error {
 		return edit(*p)
 	})
 	if !found {

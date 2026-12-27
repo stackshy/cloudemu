@@ -46,7 +46,7 @@ type TickSource struct {
 type builtProvider struct {
 	backend Backend
 	snap    persist.Services     // nil for aws, whose targets are discovered per region
-	mux     *awsserver.RegionMux // non-nil only for aws
+	mux     *awsserver.RegionSet // non-nil only for aws
 }
 
 // backend returns the running Backend called name, or nil.
@@ -122,7 +122,7 @@ func oneInventory(e *resourcediscovery.Engine) func() []*resourcediscovery.Engin
 
 // regionTickables returns the Tickables of every live AWS region, each once:
 // the regions share the global services.
-func regionTickables(mux *awsserver.RegionMux) []config.Tickable {
+func regionTickables(mux *awsserver.RegionSet) []config.Tickable {
 	live := mux.LiveProviders()
 	lists := make([][]config.Tickable, 0, len(live))
 

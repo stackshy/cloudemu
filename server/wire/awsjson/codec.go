@@ -50,6 +50,7 @@ func authAnswers(status int) wire.Table[Entry] {
 		sigv4.ReasonExpiredToken:   {Status: status, Type: "ExpiredTokenException"},
 		sigv4.ReasonRequestExpired: badSignature,
 		sigv4.ReasonTimeSkewed:     badSignature,
+		sigv4.ReasonInvalidRegion:  badSignature,
 		sigv4.ReasonAccessDenied:   {Status: status, Type: typeAccessDenied},
 	}}
 }

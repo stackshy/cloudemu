@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/container/containerengine"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
@@ -33,8 +32,8 @@ func (m *Mock) RunTask(ctx context.Context, in driver.RunTaskInput) ([]driver.Ta
 	// cluster's region, the region the cluster was created in, not the region
 	// this RunTask request happens to be signed for. Derive it from the stored
 	// cluster's ARN; only the implicit (never-created) default cluster has no
-	// stored ARN, so it falls back to the request region.
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	// stored ARN, so it falls back to the provider's region.
+	region := m.opts.Region
 	if c, ok := m.clusters.Get(cluster); ok {
 		region = arnRegion(c.ARN, region)
 	}

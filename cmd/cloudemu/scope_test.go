@@ -62,12 +62,10 @@ func TestServeScope(t *testing.T) {
 		{
 			Name: "aws/scope/forged-region-unsigned",
 			Opts: []servetest.Option{servetest.WithEnforceAuth("")},
-			Gap:  &servetest.Gap{Issues: []string{"D1"}, Symptom: `aws@zz-fake`},
 			Run:  awsForgedRegionUnsigned,
 		},
 		{
 			Name: "aws/scope/forged-region-auth-off",
-			Gap:  &servetest.Gap{Issues: []string{"D1"}, Symptom: `status 200`},
 			Run:  awsForgedRegionAuthOff,
 		},
 		{

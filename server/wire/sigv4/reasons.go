@@ -15,6 +15,8 @@ const (
 	ReasonTimeSkewed       = "RequestTimeTooSkewed"
 	ReasonBodyHashMismatch = "XAmzContentSHA256Mismatch"
 	ReasonBadQueryParams   = "AuthorizationQueryParametersError"
+	// ReasonInvalidRegion is a credential scoped to a region AWS does not have.
+	ReasonInvalidRegion = "InvalidRegion"
 	// ReasonAccessDenied is an IAM denial: the caller is known and no policy
 	// allows the action. It tells the denial apart from the exception a service
 	// itself uses for PermissionDenied.
@@ -30,6 +32,12 @@ func ErrMissingToken() error {
 // does not know.
 func ErrUnknownKey() error {
 	return cerrors.NewReason(cerrors.Unauthenticated, ReasonUnknownKey, "The security token included in the request is invalid.")
+}
+
+// ErrInvalidRegion is the refusal of a credential scoped to a region AWS does
+// not have.
+func ErrInvalidRegion() error {
+	return cerrors.NewReason(cerrors.Unauthenticated, ReasonInvalidRegion, "Credential should be scoped to a valid region.")
 }
 
 // ErrExpiredToken is the refusal of a session token past its expiration.

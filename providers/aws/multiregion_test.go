@@ -23,7 +23,7 @@ const (
 
 // twoRegions builds a default (us-east-1) provider plus a us-west-2 regional
 // provider that shares the default's global services, the arrangement the
-// region mux creates.
+// RegionSet of the AWS server creates.
 func twoRegions(t *testing.T) (east, west *awsprovider.Provider) {
 	t.Helper()
 

@@ -49,7 +49,6 @@ func persistRestoreRows() []persistRow {
 		{label: "P14-empty-sections", leg: servetest.LegOther, run: restoreEmptySectionsOfStoppedProviders},
 		{
 			label: "aws-unknown-region-key", leg: servetest.LegAWS,
-			gap: &servetest.Gap{Issues: []string{"D1"}, Symptom: `status 200`},
 			run: restoreUnknownAWSRegion,
 		},
 	}

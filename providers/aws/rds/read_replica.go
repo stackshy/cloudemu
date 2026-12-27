@@ -4,7 +4,6 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	dbengine "github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -79,7 +78,7 @@ func (m *Mock) CreateDBInstanceReadReplica(ctx context.Context, cfg rdsdriver.Re
 	// client reading from the replica reaches the real database. Provisioning a
 	// separate empty database would leave the replica seeing none of the source's
 	// data. A synthetic source keeps the synthetic replica endpoint.
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 
 	endpoint := endpointFor(cfg.ID, region, "abcd1234")
 	if m.sourceEngineBacked(src.Engine) {

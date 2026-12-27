@@ -4,27 +4,29 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server"
-	cloudtraildriver "github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
 )
 
 // eventLog records a CloudTrail management event for every served request, so
-// LookupEvents reflects real API activity. A nil recorder (no CloudTrail
-// backend) records nothing.
-type eventLog struct {
-	rec cloudtraildriver.EventRecorder
-}
+// LookupEvents reflects real API activity. The event goes to the CloudTrail of
+// the region that served the request; a region without one records nothing.
+type eventLog struct{ regions *RegionSet }
 
-func newEventLog(rec cloudtraildriver.EventRecorder) eventLog { return eventLog{rec: rec} }
+func newEventLog(regions *RegionSet) eventLog { return eventLog{regions: regions} }
 
 // Records implements server.AuditSink.
-func (l eventLog) Records(s server.Stage) bool { return l.rec != nil && s == server.StageHandler }
+func (eventLog) Records(s server.Stage) bool { return s == server.StageHandler }
 
 // Begin implements server.AuditSink. The event is named once the handler has
 // run, because it reads the form the handler parsed.
 func (l eventLog) Begin(r *http.Request, c *server.Call) func(server.Result) {
+	rec := l.regions.entryOf(r.Context()).events
+	if rec == nil {
+		return func(server.Result) {}
+	}
+
 	return func(server.Result) {
 		if ev, ok := managementEvent(c.Handler, r); ok {
-			l.rec.RecordEvent(ev)
+			rec.RecordEvent(ev)
 		}
 	}
 }

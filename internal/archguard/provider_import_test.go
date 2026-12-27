@@ -21,7 +21,7 @@ func providerImportScope() []string {
 // one of its types. A handler calls a services/*/driver interface, so the
 // interceptors see every call. The cloud's root package may import its own
 // provider package (providers/<cloud>) to read the driver set (DriversFrom, the
-// AWS region mux). Ratchet
+// AWS RegionSet). Ratchet
 // testdata/provider_import.txt, keyed "path:import <pkg>" for an import and
 // path:Func for a type assertion or a type switch.
 func TestGuardServerImportsNoProvider(t *testing.T) {

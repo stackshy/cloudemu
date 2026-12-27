@@ -14,7 +14,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
-	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
@@ -23,8 +22,7 @@ var updateRoutingGolden = flag.Bool("update", false, "rewrite testdata/routing_g
 // TestRoutingGolden pins which handler answers each request on the AWS port,
 // built the way serve builds it (OCM and the Kubernetes data plane mounted),
 // and what the Kubernetes listener answers. The [aws] rows record the handler
-// type the dispatcher picks; the region mux in front only picks which
-// region's copy of that dispatcher runs. The Kubernetes listener has no
+// type the dispatcher picks; every region has handlers of the same types. The Kubernetes listener has no
 // dispatcher, so its [k8s] rows record what it answers: status and kind, or
 // the document type. {api} in an [aws] host is an HTTP API that exists and
 // {uid} in a [k8s] target a registered cluster. server/aws checks that a row
@@ -33,13 +31,7 @@ func TestRoutingGolden(t *testing.T) {
 	k8s := kubernetes.NewAPIServer()
 	uid, _ := k8s.RegisterCluster()
 
-	b := newAWSBuild(k8s, nil, func() *awsserver.RegionMux { return nil })
-
-	awsPort, ok := b.server(b.base).(*server.Server)
-	if !ok {
-		t.Fatalf("the AWS port's region server is %T, not *server.Server", b.server(b.base))
-	}
-
+	awsPort := (&App{}).buildAWSMux(k8s, nil, nil).Server()
 	apiID := seedHTTPAPI(t, awsPort)
 
 	servetest.CheckRoutingGolden(t, "testdata/routing_golden.txt", *updateRoutingGolden, func(row servetest.RoutingRow) string {

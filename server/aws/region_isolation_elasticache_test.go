@@ -112,7 +112,7 @@ func ecCreateShared(t *testing.T, url, region string, c *awselasticache.Client) 
 // TestWireRegionIsolationElastiCache creates the same ids in two regions and
 // checks every ElastiCache resource type stays in the region that made it.
 func TestWireRegionIsolationElastiCache(t *testing.T) {
-	ts := newMuxServer(t)
+	ts := newRegionServer(t)
 	ctx := context.Background()
 
 	east := awselasticache.NewFromConfig(regionCfg(t, ts.URL, regionEast))

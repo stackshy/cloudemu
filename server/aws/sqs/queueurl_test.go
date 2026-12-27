@@ -21,7 +21,7 @@ import (
 func regionClients(t *testing.T) (base string, client func(region, endpoint string) *awssqs.Client) {
 	t.Helper()
 
-	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{SQS: cloudemu.NewAWS().SQS}))
+	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
 	t.Cleanup(ts.Close)
 
 	return ts.URL, func(region, endpoint string) *awssqs.Client {

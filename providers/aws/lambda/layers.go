@@ -14,7 +14,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -28,7 +27,7 @@ const maxLayerFileBytes = 64 << 20 // 64 MiB
 // from where the counter left off.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) PublishLayerVersion(ctx context.Context, cfg driver.LayerConfig) (*driver.LayerVersion, error) {
+func (m *Mock) PublishLayerVersion(_ context.Context, cfg driver.LayerConfig) (*driver.LayerVersion, error) {
 	// Of two concurrent first publishes one creates the layer and both go on
 	// with it.
 	m.layers.SetIfAbsent(cfg.Name, &layerData{nextVer: initialVersion})
@@ -44,7 +43,7 @@ func (m *Mock) PublishLayerVersion(ctx context.Context, cfg driver.LayerConfig) 
 		LicenseInfo:             cfg.LicenseInfo,
 		CreatedAt:               m.opts.Clock.Now().UTC().Format(time.RFC3339),
 	}
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 
 	if found, _ := m.layers.Mutate(cfg.Name, func(p **layerData) error {
 		(*p).publish(lv, content, region, m.opts.AccountID)
@@ -55,7 +54,7 @@ func (m *Mock) PublishLayerVersion(ctx context.Context, cfg driver.LayerConfig) 
 	}
 
 	result := *lv
-	result.Location = m.layerLocation(ctx, &result)
+	result.Location = m.layerLocation(&result)
 
 	return &result, nil
 }
@@ -93,7 +92,7 @@ func (m *Mock) GetLayerVersion(ctx context.Context, name string, version int) (*
 		return nil, err
 	}
 
-	lv.Location = m.layerLocation(ctx, lv)
+	lv.Location = m.layerLocation(lv)
 
 	return lv, nil
 }

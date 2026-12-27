@@ -490,7 +490,7 @@ generated cert's SANs with `--tls-host <name>` and trust that cert in your clien
 | `--account-id` | `000000000000` | AWS account ID (also used for GCP/OCI) |
 | `--azure-subscription` | `00000000-0000-0000-0000-000000000000` | Azure subscription id that exists (a GUID), repeatable. A request in any other subscription answers 404 `SubscriptionNotFound`; the seed key `azureSubscriptions` adds more on a running server. The first is the emulator's own: resource ids and Resource Graph scoping use it; discovery is subscription-transparent, so a query scoped to any subscription returns the estate rendered under it |
 | `--oci-tenancy` | `ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy` | OCI tenancy OCID. It is also the root compartment, and the Object Storage namespace is derived from it |
-| `--region` | `us-east-1` | default region |
+| `--region` | `us-east-1` | default region; must be an AWS region when AWS is served |
 | `--project-id` | `cloudemu-local` | GCP project ID |
 | `--latency` | `0` | delay added once to every request, HTTP and gRPC (e.g. `20ms`). `/_cloudemu` is not delayed. In Go, use `config.WithLatency` |
 | `--tls-cert` / `--tls-key` | (none) | supply your own Azure cert (else self-signed) |

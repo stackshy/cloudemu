@@ -578,7 +578,7 @@ func applyPendingInstanceInMemory(inst *rdsdriver.Instance) {
 	inst.PendingModifiedValues = nil
 }
 
-func (m *Mock) applyPendingInstanceLocked(ctx context.Context, inst *rdsdriver.Instance) bool {
+func (m *Mock) applyPendingInstanceLocked(inst *rdsdriver.Instance) bool {
 	if inst.PendingModifiedValues == nil {
 		m.clearPendingModScheduleLocked(inst.ARN)
 		return false
@@ -591,7 +591,7 @@ func (m *Mock) applyPendingInstanceLocked(ctx context.Context, inst *rdsdriver.I
 	m.clearPendingModScheduleLocked(inst.ARN)
 
 	eventIn := rdsdriver.ModifyInstanceInput{ApplyImmediately: true}
-	m.recordModifyEvents(ctx, &before, inst, &eventIn)
+	m.recordModifyEvents(&before, inst, &eventIn)
 
 	return true
 }
@@ -649,7 +649,7 @@ func (m *Mock) applyDueMaintenance(now time.Time) bool {
 		return false
 	}
 
-	applied := m.applyDueModScheduleLocked(ctx, now)
+	applied := m.applyDueModScheduleLocked(now)
 	if m.applyDueMaintActionsLocked(ctx, now) {
 		applied = true
 	}
@@ -663,7 +663,7 @@ func (m *Mock) applyDueMaintenance(now time.Time) bool {
 	return applied
 }
 
-func (m *Mock) applyDueModScheduleLocked(ctx context.Context, now time.Time) bool {
+func (m *Mock) applyDueModScheduleLocked(now time.Time) bool {
 	arns := make([]string, 0, len(m.pendingModSchedule))
 	for arn := range m.pendingModSchedule {
 		arns = append(arns, arn)
@@ -679,7 +679,7 @@ func (m *Mock) applyDueModScheduleLocked(ctx context.Context, now time.Time) boo
 			continue
 		}
 
-		if m.applyOneDueModLocked(ctx, entry) {
+		if m.applyOneDueModLocked(entry) {
 			applied = true
 		}
 	}
@@ -711,7 +711,7 @@ func (m *Mock) applyDueMaintActionsLocked(ctx context.Context, now time.Time) bo
 	return applied
 }
 
-func (m *Mock) applyOneDueModLocked(ctx context.Context, entry *pendingModEntry) bool {
+func (m *Mock) applyOneDueModLocked(entry *pendingModEntry) bool {
 	switch entry.Kind {
 	case maintKindInstance:
 		inst, ok := m.instances.Get(entry.ResourceID)
@@ -724,7 +724,7 @@ func (m *Mock) applyOneDueModLocked(ctx context.Context, entry *pendingModEntry)
 			return false
 		}
 
-		return m.applyPendingInstanceLocked(ctx, &inst)
+		return m.applyPendingInstanceLocked(&inst)
 	case maintKindCluster:
 		cl, ok := m.clusters.Get(entry.ResourceID)
 		if !ok {

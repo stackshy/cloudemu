@@ -33,7 +33,8 @@ func (f *putFake) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	f.region = scope.RegionOr(r.Context(), "")
+	req, _ := scope.FromContext(r.Context())
+	f.region = req.Region
 
 	for k, v := range f.putHeaders {
 		w.Header().Set(k, v)

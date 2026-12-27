@@ -149,7 +149,7 @@ func (m *Mock) DeleteFunction(ctx context.Context, name string) error {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
 		m.mu.Unlock()
-		return m.errFunctionNotFound(ctx, name, "")
+		return m.errFunctionNotFound(name, "")
 	}
 
 	m.funcs.Delete(name)
@@ -187,7 +187,7 @@ func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.Funct
 		return nil, err
 	}
 
-	plan, info, err := m.startUpdate(ctx, name, cfg, layers)
+	plan, info, err := m.startUpdate(name, cfg, layers)
 	if err != nil || plan == nil {
 		return info, err
 	}
@@ -201,7 +201,7 @@ func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.Funct
 		Environment: plan.info.Environment, Timeout: plan.info.Timeout,
 	}, plan.pkg)
 
-	info, stale, err := m.finalizeCodeUpdate(ctx, name, cfg, plan, backed, err)
+	info, stale, err := m.finalizeCodeUpdate(name, cfg, plan, backed, err)
 
 	m.drainDeployments(ctx, stale)
 
@@ -214,18 +214,18 @@ func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.Funct
 //
 //nolint:gocritic // hugeParam: cfg is the by-value driver config.
 func (m *Mock) startUpdate(
-	ctx context.Context, name string, cfg driver.FunctionConfig, layers *layerImports,
+	name string, cfg driver.FunctionConfig, layers *layerImports,
 ) (*codeUpdatePlan, *driver.FunctionInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return nil, nil, m.errFunctionNotFound(ctx, name, "")
+		return nil, nil, m.errFunctionNotFound(name, "")
 	}
 
 	if len(cfg.Code) == 0 && (layers == nil || !fd.engineBacked || fd.pkg.code.Len() == 0) {
-		info, err := m.commitUpdate(ctx, name, cfg, layers, nil)
+		info, err := m.commitUpdate(name, cfg, layers, nil)
 
 		return nil, info, err
 	}
@@ -266,7 +266,7 @@ func (m *Mock) deployPackage(ctx context.Context, fn *driver.FunctionConfig, pkg
 //
 //nolint:gocritic // hugeParam: cfg is the by-value driver config.
 func (m *Mock) finalizeCodeUpdate(
-	ctx context.Context, name string, cfg driver.FunctionConfig, plan *codeUpdatePlan, backed bool, deployErr error,
+	name string, cfg driver.FunctionConfig, plan *codeUpdatePlan, backed bool, deployErr error,
 ) (*driver.FunctionInfo, []string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -280,7 +280,7 @@ func (m *Mock) finalizeCodeUpdate(
 			stale = append(slices.Clone(stale), plan.key)
 		}
 
-		return nil, m.beginDrain(name, stale), m.errFunctionNotFound(ctx, name, "")
+		return nil, m.beginDrain(name, stale), m.errFunctionNotFound(name, "")
 	}
 
 	if deployErr != nil {
@@ -295,7 +295,7 @@ func (m *Mock) finalizeCodeUpdate(
 			"deploy function %s: %s", name, cerrors.Message(deployErr))
 	}
 
-	info, err := m.commitUpdate(ctx, name, cfg, plan.layers, &codeDeploy{backed: backed, key: plan.key})
+	info, err := m.commitUpdate(name, cfg, plan.layers, &codeDeploy{backed: backed, key: plan.key})
 	if err != nil {
 		return nil, nil, err
 	}

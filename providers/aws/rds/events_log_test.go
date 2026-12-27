@@ -286,11 +286,10 @@ func TestDescribeEventsValidationAndPaging(t *testing.T) {
 }
 
 func TestEventLogCapDropsOldest(t *testing.T) {
-	ctx := context.Background()
 	m, _ := newClockMock()
 
 	for i := 0; i < maxEventLog+5; i++ {
-		m.recordEvent(ctx, evInstanceCreated, "db"+itoa(i), "arn")
+		m.recordEvent(evInstanceCreated, "db"+itoa(i), "arn")
 	}
 
 	m.events.mu.Lock()

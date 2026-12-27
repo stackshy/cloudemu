@@ -11,7 +11,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	cacheengine "github.com/stackshy/cloudemu/v2/services/cache/cacheengine"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -32,7 +31,7 @@ func (m *Mock) CreateReplicationGroup(
 		return nil, err
 	}
 
-	rg, err := m.reserveReplicationGroup(ctx, &cfg)
+	rg, err := m.reserveReplicationGroup(&cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +56,7 @@ func (m *Mock) CreateReplicationGroup(
 // reserveReplicationGroup validates a create under mu, builds the group, and
 // reserves its id in the creating state.
 func (m *Mock) reserveReplicationGroup(
-	ctx context.Context, cfg *cachedriver.ReplicationGroupConfig,
+	cfg *cachedriver.ReplicationGroupConfig,
 ) (cachedriver.ReplicationGroup, error) {
 	if cfg.ID == "" {
 		return cachedriver.ReplicationGroup{}, cerrors.New(cerrors.InvalidArgument, "ReplicationGroupId is required")
@@ -70,7 +69,7 @@ func (m *Mock) reserveReplicationGroup(
 		return cachedriver.ReplicationGroup{}, rgAlreadyExists(cfg.ID)
 	}
 
-	rg, err := m.buildReplicationGroup(ctx, cfg)
+	rg, err := m.buildReplicationGroup(cfg)
 	if err != nil {
 		return cachedriver.ReplicationGroup{}, err
 	}
@@ -115,7 +114,7 @@ func (m *Mock) commitReplicationGroup(
 // buildReplicationGroup applies the restore seed and defaults to a create
 // request and validates it against its parents. The caller holds mu.
 func (m *Mock) buildReplicationGroup(
-	ctx context.Context, cfg *cachedriver.ReplicationGroupConfig,
+	cfg *cachedriver.ReplicationGroupConfig,
 ) (cachedriver.ReplicationGroup, error) {
 	// A restore (SnapshotName set) seeds the unset config fields from the
 	// snapshot before defaults are applied.
@@ -146,7 +145,7 @@ func (m *Mock) buildReplicationGroup(
 		return cachedriver.ReplicationGroup{}, ferr
 	}
 
-	rg := m.assembleReplicationGroup(regionctx.RegionOr(ctx, m.opts.Region), cfg, engine, mode, plans)
+	rg := m.assembleReplicationGroup(m.opts.Region, cfg, engine, mode, plans)
 
 	if len(rg.MemberClusters) > maxClusterNodes {
 		return cachedriver.ReplicationGroup{}, newFault(cerrors.InvalidArgument, FaultNodeQuotaForClusterExceeded,
@@ -588,7 +587,7 @@ func (m *Mock) deleteReplicationGroup(
 	}
 
 	if opts.FinalSnapshotIdentifier != "" {
-		if _, err := m.createSnapshotLocked(ctx, cachedriver.SnapshotConfig{
+		if _, err := m.createSnapshotLocked(cachedriver.SnapshotConfig{
 			SnapshotName:       opts.FinalSnapshotIdentifier,
 			ReplicationGroupID: id,
 		}); err != nil {

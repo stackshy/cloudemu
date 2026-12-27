@@ -18,17 +18,13 @@ import (
 
 // authorizer checks a verified caller against its IAM policies.
 type authorizer struct {
-	iam   iamdriver.IAM
-	scope awsauthz.Scope
-	clock config.Clock
-	// authnOnly holds the handlers IAM does not govern (the Kubernetes data
-	// plane, which has its own RBAC). Signed requests to them are only
-	// authenticated.
-	authnOnly map[server.Handler]bool
+	iam     iamdriver.IAM
+	clock   config.Clock
+	regions *RegionSet
 }
 
-func newAuthorizer(d *Drivers, iam iamdriver.IAM, authnOnly map[server.Handler]bool) *authorizer {
-	return &authorizer{iam: iam, scope: serverScope(d), clock: d.Clock, authnOnly: authnOnly}
+func newAuthorizer(d *Drivers, iam iamdriver.IAM, regions *RegionSet) *authorizer {
+	return &authorizer{iam: iam, clock: d.Clock, regions: regions}
 }
 
 // Authorize implements server.Authorizer. The plan is bound to the handler
@@ -53,7 +49,8 @@ func (a *authorizer) Authorize(r *http.Request, c *server.Call) (context.Context
 		return ctx, nil
 	}
 
-	plan := a.resolvePlan(probe(r), c.Route, c.Handler, !unreadable(ctx))
+	region := a.regions.entryOf(ctx)
+	plan := region.resolvePlan(probe(r), c.Route, c.Handler, !unreadable(ctx))
 
 	switch plan.kind { //nolint:exhaustive // the other plans need the policies.
 	case planAuthnOnly:
@@ -67,7 +64,7 @@ func (a *authorizer) Authorize(r *http.Request, c *server.Call) (context.Context
 		return nil, errAccessDenied("User: " + principalARN(&p) + " is not authorized to perform: " + action)
 	}
 
-	ev := awsauthz.Evaluation{Principal: p, CondCtx: awsauthz.ConditionContext(r, &p, a.scope, a.clock.Now())}
+	ev := awsauthz.Evaluation{Principal: p, CondCtx: awsauthz.ConditionContext(r, &p, region.scope, a.clock.Now())}
 	awsauthz.MergeContext(ev.CondCtx, plan.cond, iamService(c.Handler))
 
 	strict := kind == iamdriver.SessionRole

@@ -11,12 +11,10 @@ import (
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // TestAggregatingInventoryListsQueuesInEveryRegion: a caller in one region sees
-// the queues of every live region, not only its own. Each region's SQS lists the
-// queues of the request's region, so the aggregator asks each engine in its own.
+// the queues of every live region, not only its own.
 func TestAggregatingInventoryListsQueuesInEveryRegion(t *testing.T) {
 	ctx := context.Background()
 	base := cloudemu.NewAWS()
@@ -34,14 +32,12 @@ func TestAggregatingInventoryListsQueuesInEveryRegion(t *testing.T) {
 		return []*resourcediscovery.Engine{base.ResourceDiscovery, other.ResourceDiscovery}
 	})
 
-	caller := scope.WithRegion(ctx, base.ResourceDiscovery.Region())
-
-	all, err := inv.ListAll(caller)
+	all, err := inv.ListAll(ctx)
 	if err != nil {
 		t.Fatalf("ListAll: %v", err)
 	}
 
-	listed, err := inv.List(caller, resourcediscovery.Query{})
+	listed, err := inv.List(ctx, resourcediscovery.Query{})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}

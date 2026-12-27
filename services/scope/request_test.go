@@ -26,8 +26,8 @@ func TestWithProjectKeepsRegion(t *testing.T) {
 		t.Errorf("ProjectOr after WithRegion = %q, want p-b", got)
 	}
 
-	if got := RegionOr(ctx, "us-east-1"); got != "us-east-2" {
-		t.Errorf("RegionOr = %q, want us-east-2", got)
+	if got, _ := FromContext(ctx); got.Region != "us-east-2" {
+		t.Errorf("Region = %q, want us-east-2", got.Region)
 	}
 }
 
@@ -78,10 +78,6 @@ func TestEmptyValuesNotStored(t *testing.T) {
 		if _, ok := FromContext(stamped); ok {
 			t.Errorf("empty %s stored a Request", name)
 		}
-	}
-
-	if got := RegionOr(ctx, "us-east-1"); got != "us-east-1" {
-		t.Errorf("RegionOr = %q, want the fallback", got)
 	}
 }
 

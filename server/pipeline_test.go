@@ -60,7 +60,7 @@ func (g *recorder) Admit(*http.Request, *Call) error { return g.step("admit") }
 func (g *recorder) Resolve(r *http.Request, c *Call) (context.Context, scope.Request, error) {
 	c.Resource = r.URL.Path
 
-	return r.Context(), scope.Request{Region: "here"}, g.step("scope")
+	return scope.WithRegion(r.Context(), "here"), scope.Request{Region: "here"}, g.step("scope")
 }
 
 func (g *recorder) Authorize(r *http.Request, c *Call) (context.Context, error) {
@@ -247,6 +247,41 @@ func TestChooseAuthenticatesAnotherRoute(t *testing.T) {
 
 	if w := do(MustNew(g.gates(), h), t.Context(), http.MethodGet, "/group"); w.Code != http.StatusForbidden {
 		t.Errorf("status = %d, want 403", w.Code)
+	}
+}
+
+// TestRouterFollowsScope: a cloud with a set of handlers per region routes
+// again with the handlers of the region the scope names, before it authorizes.
+func TestRouterFollowsScope(t *testing.T) {
+	g := &recorder{}
+	served := ""
+	home := &routed{
+		routes: []Route{{Service: "a", Owns: onPath("/thing")}},
+		serve:  func(http.ResponseWriter, *http.Request) { served = "home" },
+	}
+	here := &routed{
+		routes: []Route{{Service: "a", Owns: onPath("/thing")}},
+		serve:  func(http.ResponseWriter, *http.Request) { served = "here" },
+	}
+
+	rt, err := NewRouter([]Handler{here})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gates := g.gates()
+	gates.Router = func(r *http.Request) *Router {
+		if req, _ := scope.FromContext(r.Context()); req.Region == "here" {
+			return rt
+		}
+
+		return nil
+	}
+
+	do(MustNew(gates, home), t.Context(), http.MethodGet, "/thing")
+
+	if served != "here" || len(g.calls) != 1 || g.calls[0].Handler != Handler(here) {
+		t.Errorf("served by %q, authorized %+v, want the handler of the scope", served, g.calls)
 	}
 }
 

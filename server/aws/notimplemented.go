@@ -39,7 +39,8 @@ const codeUnknownOperation = "UnknownOperationException"
 func writeUnknownOperation(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case QueryFormError(r) != nil:
-		awsquery.WriteRequestEntry(w, r, awsquery.Entry{Status: http.StatusBadRequest, Code: "InvalidRequest"}, QueryFormError(r).Error())
+		awsquery.WriteRequestCErr(w, r,
+			cerrors.NewReason(cerrors.InvalidArgument, awsquery.ReasonInvalidRequest, QueryFormError(r).Error()))
 	case r.Header.Get("X-Amz-Target") != "":
 		awsjson.WriteError(w, http.StatusBadRequest, codeUnknownOperation,
 			"cloudemu does not implement operation "+r.Header.Get("X-Amz-Target")+".")
@@ -49,8 +50,8 @@ func writeUnknownOperation(w http.ResponseWriter, r *http.Request) {
 		awsquery.WriteRequestCErr(w, r,
 			cerrors.New(cerrors.Unimplemented, "The action "+r.FormValue("Action")+" is not valid for this web service."))
 	case r.URL.Path == "/" && awsquery.IsFormPost(r):
-		awsquery.WriteRequestEntry(w, r, awsquery.Entry{Status: http.StatusBadRequest, Code: "MissingAction"},
-			"The request must contain the parameter Action.")
+		awsquery.WriteRequestCErr(w, r, cerrors.NewReason(cerrors.InvalidArgument, awsquery.ReasonMissingAction,
+			"The request must contain the parameter Action."))
 	case wantsJSON(r):
 		awsjson.WriteError(w, http.StatusNotFound, codeUnknownOperation,
 			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")

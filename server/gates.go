@@ -25,6 +25,12 @@ type Gates struct {
 	// Codec writes the errors of requests whose route has no codec, and the
 	// answer to requests no route claims.
 	Codec Codec
+	// Router returns the router of the handlers that serve r, for a cloud with
+	// a set of them per region. It is asked before the caller authenticates and
+	// again once the scope is known, and both times it must answer for the
+	// scope on the context of r. Nil, or a nil router, means the handlers the
+	// server was built with.
+	Router func(r *http.Request) *Router
 	// Normalizers run in order on every request before it is routed.
 	Normalizers []Normalizer
 	// EnforceAuth turns the Authenticate step on.

@@ -7,8 +7,8 @@
 // drift between the two mains. The engine selectors are a single shared list
 // (EngineFlags) both sides range over.
 //
-// The package imports only flag, os, strconv, strings, time, the core config
-// package, and serverkit; it NEVER imports an engine constructor or a contrib package (guarded
+// The package imports only the standard library, the core config package,
+// the list of AWS regions, and serverkit; it NEVER imports an engine constructor or a contrib package (guarded
 // by a dep test), so the lean binary stays free of the heavy engine dependencies.
 package serveflags
 
@@ -17,12 +17,14 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/vcr"
+	"github.com/stackshy/cloudemu/v2/internal/awsregions"
 	"github.com/stackshy/cloudemu/v2/server/serverkit"
 )
 
@@ -42,6 +44,9 @@ var (
 	ErrTLSPairRequired = errors.New("--tls-cert and --tls-key must be given together")
 	// ErrStateFileRequired is returned when --persist is set without --state-file.
 	ErrStateFileRequired = errors.New("--persist requires --state-file")
+	// ErrUnknownRegion is returned when --region names no AWS region while the
+	// AWS provider runs.
+	ErrUnknownRegion = errors.New("--region is not an AWS region")
 	// ErrNoProviders is returned when --providers resolves to an empty set.
 	ErrNoProviders = errors.New("no providers selected")
 	// ErrUnknownProvider is returned for a --providers value outside aws/azure/gcp/oci.
@@ -346,6 +351,10 @@ func (c *CommonConfig) Validate() error {
 		return ErrNegativeTickInterval
 	}
 
+	if err := c.checkRegion(); err != nil {
+		return err
+	}
+
 	if c.VCRMode != "" {
 		if _, err := vcr.ParseMode(c.VCRMode); err != nil {
 			return err
@@ -413,6 +422,17 @@ func (c *CommonConfig) ToServerkitConfig(providers []string) serverkit.Config {
 		},
 		Out: os.Stdout,
 	}
+}
+
+// checkRegion checks --region when the AWS provider runs. The other clouds have
+// region names of their own.
+func (c *CommonConfig) checkRegion() error {
+	sel, err := ParseProviders(c.Providers)
+	if err != nil || !slices.Contains(sel, "aws") || awsregions.Known(c.Region) {
+		return nil //nolint:nilerr // the entrypoints report a bad --providers themselves.
+	}
+
+	return fmt.Errorf("%w: %q", ErrUnknownRegion, c.Region)
 }
 
 var errUnexpectedArg = errors.New("unexpected argument")

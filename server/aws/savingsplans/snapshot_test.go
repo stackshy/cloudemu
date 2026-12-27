@@ -93,7 +93,7 @@ func TestPlanSurvivesProviderRestore(t *testing.T) {
 }
 
 // TestSavingsPlansCrossRegion reads a plan through a provider of another region
-// that shares the account's global services, as the region mux builds it.
+// that shares the account's global services, as the RegionSet builds it.
 func TestSavingsPlansCrossRegion(t *testing.T) {
 	ctx := context.Background()
 	home := cloudemu.NewAWS()

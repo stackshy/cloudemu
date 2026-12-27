@@ -21,7 +21,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -437,7 +436,7 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 		return nil, err
 	}
 
-	arn := idgen.AWSARN("lambda", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "function:"+cfg.Name)
+	arn := idgen.AWSARN("lambda", m.opts.Region, m.opts.AccountID, "function:"+cfg.Name)
 	info := driver.FunctionInfo{
 		Name: cfg.Name, ARN: arn, Runtime: cfg.Runtime, Handler: cfg.Handler,
 		Role: cfg.Role, Description: cfg.Description,
@@ -482,10 +481,10 @@ func validateFunctionLimits(memory, timeout int) error {
 	return nil
 }
 
-func (m *Mock) GetFunction(ctx context.Context, name string) (*driver.FunctionInfo, error) {
+func (m *Mock) GetFunction(_ context.Context, name string) (*driver.FunctionInfo, error) {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return nil, m.errFunctionNotFound(ctx, name, "")
+		return nil, m.errFunctionNotFound(name, "")
 	}
 
 	info := fd.info
@@ -524,11 +523,11 @@ type codeDeploy struct {
 //
 //nolint:gocritic // hugeParam: cfg is the by-value driver config.
 func (m *Mock) commitUpdate(
-	ctx context.Context, name string, cfg driver.FunctionConfig, layers *layerImports, deployed *codeDeploy,
+	name string, cfg driver.FunctionConfig, layers *layerImports, deployed *codeDeploy,
 ) (*driver.FunctionInfo, error) {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return nil, m.errFunctionNotFound(ctx, name, "")
+		return nil, m.errFunctionNotFound(name, "")
 	}
 
 	// A configuration update is refused while the function is still Pending
@@ -608,7 +607,7 @@ func (m *Mock) mergeUpdate(cur driver.FunctionInfo, cfg driver.FunctionConfig) (
 func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.InvokeOutput, error) {
 	fd, ok := m.funcs.Get(input.FunctionName)
 	if !ok {
-		return nil, m.errFunctionNotFound(ctx, input.FunctionName, "")
+		return nil, m.errFunctionNotFound(input.FunctionName, "")
 	}
 
 	// A function still Pending creation cannot be invoked
@@ -617,7 +616,7 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 		return nil, err
 	}
 
-	executedVersion, err := m.resolveQualifier(ctx, &fd, input.Qualifier, input.Payload)
+	executedVersion, err := m.resolveQualifier(&fd, input.Qualifier, input.Payload)
 	if err != nil {
 		return nil, err
 	}
@@ -753,7 +752,7 @@ func (m *Mock) resolveHandler(name string) driver.HandlerFunc {
 // routingKey (the invoke payload) selects one deterministically (see
 // selectAliasVersion). An unknown qualifier is a ResourceNotFoundException,
 // the same error AWS returns for an alias or version that doesn't exist.
-func (m *Mock) resolveQualifier(ctx context.Context, fd *funcData, qualifier string, routingKey []byte) (string, error) {
+func (m *Mock) resolveQualifier(fd *funcData, qualifier string, routingKey []byte) (string, error) {
 	if qualifier == "" || qualifier == latestVersion {
 		return latestVersion, nil
 	}
@@ -766,7 +765,7 @@ func (m *Mock) resolveQualifier(ctx context.Context, fd *funcData, qualifier str
 		return qualifier, nil
 	}
 
-	return "", m.errFunctionNotFound(ctx, fd.info.Name, qualifier)
+	return "", m.errFunctionNotFound(fd.info.Name, qualifier)
 }
 
 // selectAliasVersion picks the concrete version a weighted alias routes an
@@ -902,7 +901,7 @@ func (m *Mock) invokeEngine(
 	ctx context.Context, input driver.InvokeInput, fd *funcData, dims map[string]string,
 	executedVersion string, start time.Time,
 ) (*driver.InvokeOutput, error) {
-	engineKey, err := m.pinDeployment(ctx, fd, executedVersion)
+	engineKey, err := m.pinDeployment(fd, executedVersion)
 	if err != nil {
 		return nil, err
 	}

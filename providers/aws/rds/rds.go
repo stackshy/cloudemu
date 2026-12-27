@@ -24,7 +24,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	dbengine "github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
@@ -414,7 +413,7 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 	release := m.engineOps.HoldKeys(ctx, keys...)
 	defer release()
 
-	inst, plan, err := m.reserveInstance(ctx, cfg)
+	inst, plan, err := m.reserveInstance(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -436,11 +435,11 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 	release()
 	m.emitInstanceMetrics(cfg.ID, cfg.Engine, cpuMetricRunning, connectionsRunning)
 
-	m.recordEvent(ctx, evInstanceCreated, out.ID, out.ARN)
+	m.recordEvent(evInstanceCreated, out.ID, out.ARN)
 
 	if out.BackupRetentionPeriod > 0 {
-		m.recordEvent(ctx, evBackupStarted, out.ID, out.ARN)
-		m.recordEvent(ctx, evBackupFinished, out.ID, out.ARN)
+		m.recordEvent(evBackupStarted, out.ID, out.ARN)
+		m.recordEvent(evBackupFinished, out.ID, out.ARN)
 	}
 
 	m.mu.RLock()
@@ -455,7 +454,7 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 // the provisioning plan snapshotted while the lock is held.
 //
 //nolint:gocritic // cfg matches the driver interface signature.
-func (m *Mock) reserveInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (rdsdriver.Instance, createPlan, error) {
+func (m *Mock) reserveInstance(cfg rdsdriver.InstanceConfig) (rdsdriver.Instance, createPlan, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -478,7 +477,7 @@ func (m *Mock) reserveInstance(ctx context.Context, cfg rdsdriver.InstanceConfig
 		}
 	}
 
-	inst := m.newInstance(ctx, cfg)
+	inst := m.newInstance(cfg)
 
 	if err := checkGroupFamily(cfg.DBParameterGroupName, inst.Engine, inst.EngineVersion,
 		groupTargetInstance, m.instanceGroupFamily); err != nil {
@@ -503,7 +502,7 @@ func (m *Mock) reserveInstance(ctx context.Context, cfg rdsdriver.InstanceConfig
 // endpoint. The caller holds the lock.
 //
 //nolint:gocritic // cfg matches the driver interface signature.
-func (m *Mock) newInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) rdsdriver.Instance {
+func (m *Mock) newInstance(cfg rdsdriver.InstanceConfig) rdsdriver.Instance {
 	port := cfg.Port
 	if port == 0 {
 		port = defaultPortFor(cfg.Engine)
@@ -544,7 +543,7 @@ func (m *Mock) newInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) rd
 	// library caller who wants the default must set it explicitly.
 	backupWindow, maintenanceWindow := m.resolveInstanceCreateWindowsLocked(cfg)
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 
 	return rdsdriver.Instance{
 		ID:                         cfg.ID,
@@ -930,7 +929,7 @@ func (m *Mock) ModifyInstance(
 		}
 
 		m.syncInstancePendingMaintLocked(renamed, input.PreferredMaintenanceWindow != "")
-		m.recordModifyEvents(ctx, &before, renamed, &input)
+		m.recordModifyEvents(&before, renamed, &input)
 		out := renamed.Clone()
 
 		return &out, nil
@@ -938,7 +937,7 @@ func (m *Mock) ModifyInstance(
 
 	m.instances.Set(id, inst)
 	m.syncInstancePendingMaintLocked(&inst, input.PreferredMaintenanceWindow != "")
-	m.recordModifyEvents(ctx, &before, &inst, &input)
+	m.recordModifyEvents(&before, &inst, &input)
 
 	out := inst.Clone()
 
@@ -1312,7 +1311,7 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 	delete(m.engineDBNames, id)
 	m.clearPendingResourceLocked(inst.ARN)
 	m.instSettle.Clear(id)
-	m.recordEvent(ctx, evInstanceDeleted, id, inst.ARN)
+	m.recordEvent(evInstanceDeleted, id, inst.ARN)
 	m.mu.Unlock()
 
 	// Tear down the real database backing the instance, if any. A cluster member
@@ -1362,7 +1361,7 @@ func (m *Mock) RebootInstance(ctx context.Context, id string) error {
 		m.opts.SettleDuration(settle.DefaultDBRebootSettle))
 
 	m.emitInstanceMetrics(id, inst.Engine, cpuMetricRunning, connectionsRunning)
-	m.recordEvent(ctx, evInstanceRestarted, id, inst.ARN)
+	m.recordEvent(evInstanceRestarted, id, inst.ARN)
 
 	return nil
 }
@@ -1394,7 +1393,7 @@ func (m *Mock) transitionInstance(ctx context.Context, id, from, to string, cpu,
 	m.instSettle.Clear(id)
 
 	m.emitInstanceMetrics(id, inst.Engine, cpu, conns)
-	m.recordEvent(ctx, eventID, id, inst.ARN)
+	m.recordEvent(eventID, id, inst.ARN)
 
 	return nil
 }
@@ -1428,7 +1427,7 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB cluster %q already exists", cfg.ID)
 	}
 
-	cluster := m.buildCluster(ctx, cfg)
+	cluster := m.buildCluster(cfg)
 
 	if err := checkGroupFamily(cluster.DBClusterParameterGroupName, cluster.Engine, cluster.EngineVersion,
 		groupTargetCluster, m.clusterGroupFamily); err != nil {
@@ -1437,7 +1436,7 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (
 
 	m.clusters.Set(cfg.ID, cluster)
 	m.clusterCreds[cfg.ID] = clusterCred{user: cfg.MasterUsername, pass: cfg.MasterUserPassword}
-	m.recordEvent(ctx, evClusterCreated, cfg.ID, cluster.ARN)
+	m.recordEvent(evClusterCreated, cfg.ID, cluster.ARN)
 
 	out := cluster
 
@@ -1445,7 +1444,7 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (
 }
 
 //nolint:gocritic // cfg matches the driver interface signature.
-func (m *Mock) buildCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) rdsdriver.Cluster {
+func (m *Mock) buildCluster(cfg rdsdriver.ClusterConfig) rdsdriver.Cluster {
 	port := cmp.Or(cfg.Port, defaultPortFor(cfg.Engine))
 	engineMode := cmp.Or(cfg.EngineMode, defaultEngineMode)
 	allocatedStorage := cmp.Or(cfg.AllocatedStorage, auroraAllocatedStorage)
@@ -1463,7 +1462,7 @@ func (m *Mock) buildCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) rd
 		clusterGroup = defaultParameterGroupName(cfg.Engine, engineVersion)
 	}
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 
 	return rdsdriver.Cluster{
 		ID:                               cfg.ID,
@@ -1834,8 +1833,8 @@ func (m *Mock) CreateSnapshot(ctx context.Context, cfg rdsdriver.SnapshotConfig)
 	// matching real RDS; its logical state stays available.
 	m.instSettle.Begin(cfg.InstanceID, rdsdriver.StateBackingUp, now,
 		m.opts.SettleDuration(settle.DefaultDBSnapshotSettle))
-	m.recordEvent(ctx, evSnapshotCreating, cfg.ID, snap.ARN)
-	m.recordEvent(ctx, evSnapshotCreated, cfg.ID, snap.ARN)
+	m.recordEvent(evSnapshotCreating, cfg.ID, snap.ARN)
+	m.recordEvent(evSnapshotCreated, cfg.ID, snap.ARN)
 
 	out := snap
 	out.State = m.settleSnapshotState(cfg.ID, out.State)
@@ -1889,7 +1888,7 @@ func (m *Mock) DeleteSnapshot(ctx context.Context, id string) error {
 
 	m.snapshots.Delete(id)
 	m.snapSettle.Clear(id)
-	m.recordEvent(ctx, evSnapshotDeleted, id, snap.ARN)
+	m.recordEvent(evSnapshotDeleted, id, snap.ARN)
 
 	return nil
 }
@@ -1911,7 +1910,7 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 	release := m.engineOps.HoldKeys(ctx, instanceOp(input.NewInstanceID))
 	defer release()
 
-	inst, cfg, err := m.planInstanceRestore(ctx, &input)
+	inst, cfg, err := m.planInstanceRestore(&input)
 	if err != nil {
 		return nil, err
 	}
@@ -1922,7 +1921,7 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 
 	release()
 	m.emitInstanceMetrics(inst.ID, inst.Engine, cpuMetricRunning, connectionsRunning)
-	m.recordEvent(ctx, evRestoredFromSnapshot, inst.ID, inst.ARN, input.SnapshotID)
+	m.recordEvent(evRestoredFromSnapshot, inst.ID, inst.ARN, input.SnapshotID)
 
 	return inst, nil
 }
@@ -1948,7 +1947,7 @@ func (m *Mock) createRestored(ctx context.Context, inst *rdsdriver.Instance, cfg
 // planInstanceRestore builds the instance a snapshot restore creates and the
 // engine request that backs it.
 func (m *Mock) planInstanceRestore(
-	ctx context.Context, input *rdsdriver.RestoreInstanceInput,
+	input *rdsdriver.RestoreInstanceInput,
 ) (*rdsdriver.Instance, *rdsdriver.InstanceConfig, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -1966,7 +1965,7 @@ func (m *Mock) planInstanceRestore(
 
 	password := m.rootPasswords[snap.InstanceID]
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 	inst := &rdsdriver.Instance{
 		ID:                         input.NewInstanceID,
 		ARN:                        instanceARN(region, m.opts.AccountID, input.NewInstanceID),
@@ -2158,8 +2157,8 @@ func (m *Mock) CreateClusterSnapshot(
 	}
 
 	m.clusterSnapshots.Set(cfg.ID, snap)
-	m.recordEvent(ctx, evClusterSnapshotCreate, cfg.ID, snap.ARN)
-	m.recordEvent(ctx, evClusterSnapshotCreated, cfg.ID, snap.ARN)
+	m.recordEvent(evClusterSnapshotCreate, cfg.ID, snap.ARN)
+	m.recordEvent(evClusterSnapshotCreated, cfg.ID, snap.ARN)
 
 	out := snap
 
@@ -2222,7 +2221,7 @@ func (m *Mock) RestoreClusterFromSnapshot(
 	release := m.engineOps.HoldKeys(ctx, clusterOp(input.NewClusterID))
 	defer release()
 
-	cluster, creds, err := m.planClusterRestore(ctx, input)
+	cluster, creds, err := m.planClusterRestore(input)
 	if err != nil {
 		return nil, err
 	}
@@ -2266,7 +2265,7 @@ func (m *Mock) createRestoredCluster(ctx context.Context, cluster *rdsdriver.Clu
 
 // planClusterRestore builds the cluster a snapshot restore creates, with the
 // master credentials of the source.
-func (m *Mock) planClusterRestore(ctx context.Context, input rdsdriver.RestoreClusterInput) (*rdsdriver.Cluster, clusterCred, error) {
+func (m *Mock) planClusterRestore(input rdsdriver.RestoreClusterInput) (*rdsdriver.Cluster, clusterCred, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -2296,7 +2295,7 @@ func (m *Mock) planClusterRestore(ctx context.Context, input rdsdriver.RestoreCl
 		engineMode = defaultEngineMode
 	}
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 
 	return &rdsdriver.Cluster{
 		ID:                  input.NewClusterID,

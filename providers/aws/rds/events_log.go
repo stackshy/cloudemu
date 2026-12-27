@@ -11,7 +11,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -176,7 +175,7 @@ func (m *Mock) SetSNSPublisher(p SNSPublisher) {
 // queues a notification for every matching enabled subscription. It never
 // publishes: callers publish with flushEvents after releasing m.mu. args fill the
 // message template.
-func (m *Mock) recordEvent(ctx context.Context, id, sourceID, sourceARN string, args ...any) {
+func (m *Mock) recordEvent(id, sourceID, sourceARN string, args ...any) {
 	def, ok := eventDefs[id]
 	if !ok {
 		return
@@ -195,7 +194,7 @@ func (m *Mock) recordEvent(ctx context.Context, id, sourceID, sourceARN string, 
 	}
 
 	subs := m.eventSubs.SortedValues()
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 
 	m.events.mu.Lock()
 	defer m.events.mu.Unlock()
@@ -445,48 +444,48 @@ func decodeEventMarker(marker string) (int, error) {
 // a ModifyDBInstance actually applied now (deferred changes stay pending and
 // emit nothing until they apply).
 func (m *Mock) recordModifyEvents(
-	ctx context.Context, before, after *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput,
+	before, after *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput,
 ) {
 	id, arn := after.ID, after.ARN
 
 	if before.InstanceClass != after.InstanceClass {
-		m.recordEvent(ctx, evClassModifying, id, arn)
-		m.recordEvent(ctx, evClassModified, id, arn)
+		m.recordEvent(evClassModifying, id, arn)
+		m.recordEvent(evClassModified, id, arn)
 	}
 
 	if before.AllocatedStorage != after.AllocatedStorage {
-		m.recordEvent(ctx, evStorageModifying, id, arn)
-		m.recordEvent(ctx, evStorageModified, id, arn)
+		m.recordEvent(evStorageModifying, id, arn)
+		m.recordEvent(evStorageModified, id, arn)
 	}
 
 	if before.MultiAZ != after.MultiAZ {
 		if after.MultiAZ {
-			m.recordEvent(ctx, evMultiAZModifying, id, arn)
-			m.recordEvent(ctx, evMultiAZModified, id, arn)
+			m.recordEvent(evMultiAZModifying, id, arn)
+			m.recordEvent(evMultiAZModified, id, arn)
 		} else {
-			m.recordEvent(ctx, evSingleAZModifying, id, arn)
-			m.recordEvent(ctx, evSingleAZModified, id, arn)
+			m.recordEvent(evSingleAZModifying, id, arn)
+			m.recordEvent(evSingleAZModified, id, arn)
 		}
 	}
 
 	if before.DBParameterGroupName != after.DBParameterGroupName {
-		m.recordEvent(ctx, evParamGroupApplied, id, arn, after.DBParameterGroupName)
+		m.recordEvent(evParamGroupApplied, id, arn, after.DBParameterGroupName)
 	}
 
-	m.recordBackupAndCredentialEvents(ctx, before, after, input)
+	m.recordBackupAndCredentialEvents(before, after, input)
 }
 
 func (m *Mock) recordBackupAndCredentialEvents(
-	ctx context.Context, before, after *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput,
+	before, after *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput,
 ) {
 	switch {
 	case before.BackupRetentionPeriod > 0 && after.BackupRetentionPeriod == 0:
-		m.recordEvent(ctx, evBackupsDisabled, after.ID, after.ARN)
+		m.recordEvent(evBackupsDisabled, after.ID, after.ARN)
 	case before.BackupRetentionPeriod == 0 && after.BackupRetentionPeriod > 0:
-		m.recordEvent(ctx, evBackupsEnabled, after.ID, after.ARN)
+		m.recordEvent(evBackupsEnabled, after.ID, after.ARN)
 	}
 
 	if input.MasterUserPassword != "" {
-		m.recordEvent(ctx, evMasterReset, after.ID, after.ARN)
+		m.recordEvent(evMasterReset, after.ID, after.ARN)
 	}
 }

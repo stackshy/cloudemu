@@ -10,8 +10,8 @@ import (
 // AddPermission adds an Allow statement (Sid=label) granting the given accounts
 // the given SQS actions on the queue, mutating the stored access policy. It is
 // AWS-specific and used directly by the SQS wire handler.
-func (m *Mock) AddPermission(ctx context.Context, queueURL, label string, accountIDs, actions []string) error {
-	return m.editQueue(ctx, queueURL, func(qd *queueData) error {
+func (m *Mock) AddPermission(_ context.Context, queueURL, label string, accountIDs, actions []string) error {
+	return m.editQueue(queueURL, func(qd *queueData) error {
 		return m.addPermission(qd, label, accountIDs, actions)
 	})
 }
@@ -48,8 +48,8 @@ func (m *Mock) addPermission(qd *queueData, label string, accountIDs, actions []
 
 // RemovePermission removes the statement whose Sid equals label. It is
 // AWS-specific and used directly by the SQS wire handler.
-func (m *Mock) RemovePermission(ctx context.Context, queueURL, label string) error {
-	return m.editQueue(ctx, queueURL, func(qd *queueData) error {
+func (m *Mock) RemovePermission(_ context.Context, queueURL, label string) error {
+	return m.editQueue(queueURL, func(qd *queueData) error {
 		return m.removePermission(qd, label)
 	})
 }

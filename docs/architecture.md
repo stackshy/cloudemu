@@ -66,7 +66,7 @@ Every request of every cloud, and of the Kubernetes listener under `--enforce-au
 | route | runs the normalizers and finds the route and handler |
 | authenticate | checks the credentials, only under `--enforce-auth`. A public route and a sub-request skip it |
 | admit | what the cloud refuses before it looks at the resource, such as an ARM call without an api-version |
-| scope | puts region, subscription or project where the providers read them |
+| scope | puts region, subscription or project where the providers read them. On AWS it refuses a region AWS does not have |
 | choose | picks the member of a route group again, now that the scope is known. Another member authenticates again |
 | authorize | IAM policies on AWS |
 | containers | on Azure, the resource provider is registered and the resource group exists |
@@ -745,6 +745,12 @@ Behaviour this PR changes on purpose, for the release notes. The commit that mak
 - CloudWatch: the `AWS/IPAM` metrics come from the provider, so `GetMetricData` and alarms see them, and so does the Go library through `cloud.CloudWatch`. Their datapoint is stamped with the current time, not 1970, and a range that ended more than a period ago has none. Go library: `SetMetricSource` of the CloudWatch mock takes a source; `SetIPAMMetrics` of `server/aws/cloudwatch` is gone (DEF-cloudwatch-ipam).
 - CloudWatch: once it holds 100,000 series, new series of the metrics the emulator sends itself are dropped, with one log line. Series put through the API are always kept (WS4-28).
 - Snapshots: the `metrics` of the CloudWatch section hold one entry per series with its aggregated datapoints and the time it last had data put; `lastReceived` is gone (WS4-28).
+- Wire: a request signed for a region AWS does not have gets the SigV4 error of its protocol (`InvalidSignatureException`, `SignatureDoesNotMatch`, on S3 `AuthorizationHeaderMalformed`) with `Credential should be scoped to a valid region.`. It used to create that region. The region the server was started with always works (WS3-25r, D1).
+- Wire: under `--enforce-auth` a request that does not authenticate creates no region (WS3-25r, D1).
+- Persistence: a state file or bundle with a section `aws@<region>` for a region AWS does not have is refused with an error that names the section, and the running state stays (WS3-25r).
+- CLI: `serve --region` with a region AWS does not have stops with an error when AWS is among the `--providers` (WS3-25r).
+- Go library: `server/aws.NewFromProvider` keeps a separate state per region, as `serve` does. A client for another region used to share the state of the provider passed in; now that provider holds its own region only, and closing it closes the others. `server/aws.New` with hand-made `Drivers` still serves every region from those drivers, and ARNs now carry the region of the provider (WS3-25r, D1).
+- Go library: `server/aws.RegionSet` replaces `RegionMux`, `RegionEntry` and `NewRegionMux`; `scope.RegionOr` is gone (WS3-25r).
 - Azure Monitor keeps metric data as Azure does: at one minute for 93 days. It used to keep every datapoint forever. A read or an alert with a period under a minute uses one minute, and a query start is rounded down to the minute (WS4-29).
 - Wire: `Microsoft.Insights/metrics` and metric alerts of a storage account see the metrics of its blob containers; both used to be empty (WS4-29).
 - Go library: `PutMetricData` of the Azure Monitor mock is a custom metric write with the Azure limits: more than 10 dimension keys, a name or dimension over 256 characters or a value that is not a number gets `InvalidArgument`, and a new series past 50,000 active ones (a value in the last 12 hours) gets `Throttled`. Metrics the emulator sends itself have no limits, but new ones are dropped once Azure Monitor holds 100,000 series (WS4-29).

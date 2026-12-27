@@ -22,8 +22,8 @@ const latestVersionPublished = "$LATEST.PUBLISHED"
 // Like real Lambda it fails with ResourceConflictException while the function is
 // still Pending creation or an update is InProgress (only observable under
 // config.Options.AsyncSettle).
-func (m *Mock) PublishVersion(ctx context.Context, functionName, description string) (*driver.FunctionVersion, error) {
-	return m.publishVersion(ctx, functionName, description, true)
+func (m *Mock) PublishVersion(_ context.Context, functionName, description string) (*driver.FunctionVersion, error) {
+	return m.publishVersion(functionName, description, true)
 }
 
 // PublishVersionOnWrite publishes a version as part of the write that just
@@ -32,19 +32,19 @@ func (m *Mock) PublishVersion(ctx context.Context, functionName, description str
 // standalone PublishVersion it is not rejected by the Pending/InProgress window
 // the write itself opened. It is an AWS-only capability the Lambda server
 // handler type-asserts for.
-func (m *Mock) PublishVersionOnWrite(ctx context.Context, functionName, description string) (*driver.FunctionVersion, error) {
-	return m.publishVersion(ctx, functionName, description, false)
+func (m *Mock) PublishVersionOnWrite(_ context.Context, functionName, description string) (*driver.FunctionVersion, error) {
+	return m.publishVersion(functionName, description, false)
 }
 
 func (m *Mock) publishVersion(
-	ctx context.Context, functionName, description string, gate bool,
+	functionName, description string, gate bool,
 ) (*driver.FunctionVersion, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return nil, m.errFunctionNotFound(ctx, functionName, "")
+		return nil, m.errFunctionNotFound(functionName, "")
 	}
 
 	// A standalone PublishVersion is refused while the function is Pending or an
@@ -171,10 +171,10 @@ func (m *Mock) observeVersion(functionName string, v *versionData, out *driver.F
 }
 
 // ListVersions returns all published versions for a function.
-func (m *Mock) ListVersions(ctx context.Context, functionName string) ([]driver.FunctionVersion, error) {
+func (m *Mock) ListVersions(_ context.Context, functionName string) ([]driver.FunctionVersion, error) {
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return nil, m.errFunctionNotFound(ctx, functionName, "")
+		return nil, m.errFunctionNotFound(functionName, "")
 	}
 
 	result := make([]driver.FunctionVersion, 0, len(fd.versions)+1)
@@ -207,10 +207,10 @@ func (m *Mock) ListVersions(ctx context.Context, functionName string) ([]driver.
 // published version froze when it was cut. It is an AWS-only capability the
 // Lambda server handler type-asserts for, so a published version reports its own
 // configuration rather than whatever $LATEST was changed to afterwards.
-func (m *Mock) GetVersionAWSConfig(ctx context.Context, name, version string) (driver.AWSFunctionConfig, error) {
+func (m *Mock) GetVersionAWSConfig(_ context.Context, name, version string) (driver.AWSFunctionConfig, error) {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return driver.AWSFunctionConfig{}, m.errFunctionNotFound(ctx, name, "")
+		return driver.AWSFunctionConfig{}, m.errFunctionNotFound(name, "")
 	}
 
 	if version == "" || version == latestVersion {
@@ -223,7 +223,7 @@ func (m *Mock) GetVersionAWSConfig(ctx context.Context, name, version string) (d
 		}
 	}
 
-	return driver.AWSFunctionConfig{}, m.errFunctionNotFound(ctx, name, version)
+	return driver.AWSFunctionConfig{}, m.errFunctionNotFound(name, version)
 }
 
 // DeleteVersion deletes a single published version of a function, matching the
@@ -237,13 +237,13 @@ func (m *Mock) GetVersionAWSConfig(ctx context.Context, name, version string) (d
 // aliases) via DeleteFunction. It has no Azure Functions / GCP Cloud Functions
 // equivalent, so it is an AWS-only capability asserted by the handler rather
 // than part of the portable Serverless driver.
-func (m *Mock) DeleteVersion(ctx context.Context, name, qualifier string) error {
+func (m *Mock) DeleteVersion(_ context.Context, name, qualifier string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return m.errFunctionNotFound(ctx, name, "")
+		return m.errFunctionNotFound(name, "")
 	}
 
 	if qualifier == latestVersion || qualifier == latestVersionPublished {
@@ -269,7 +269,7 @@ func (m *Mock) DeleteVersion(ctx context.Context, name, qualifier string) error 
 			return nil
 		}
 
-		return m.errFunctionNotFound(ctx, name, qualifier)
+		return m.errFunctionNotFound(name, qualifier)
 	}
 
 	if alias := aliasReferencing(&fd, qualifier); alias != "" {

@@ -16,7 +16,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -148,21 +147,21 @@ func (m *Mock) deliverToLambda(callerCtx context.Context, streamARN string, recs
 	}
 
 	ctx := recursionguard.WithDepth(context.Background(), recursionguard.Depth(callerCtx))
-	region := regionctx.RegionOr(callerCtx, m.opts.Region)
+	region := m.opts.Region
 	payload := driver.BuildLambdaKinesisEvent(streamARN, region, recs)
 	_, _ = m.esmInvoker.DeliverEventSourceBatch(ctx, streamARN, payload)
 }
 
-func (m *Mock) streamARN(ctx context.Context, name string) string {
-	return idgen.AWSARN("kinesis", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "stream/"+name)
+func (m *Mock) streamARN(name string) string {
+	return idgen.AWSARN("kinesis", m.opts.Region, m.opts.AccountID, "stream/"+name)
 }
 
 // consumerARN builds an enhanced-fan-out consumer ARN. Real Kinesis appends the
 // consumer's creation timestamp (Unix seconds) to the ARN, the documented
 // Consumer.ConsumerARN pattern ends in ":[0-9]+", so that recreating a consumer
 // with the same name yields a distinct ARN.
-func (m *Mock) consumerARN(ctx context.Context, streamName, consumerName string, createdAt time.Time) string {
-	return idgen.AWSARN("kinesis", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID,
+func (m *Mock) consumerARN(streamName, consumerName string, createdAt time.Time) string {
+	return idgen.AWSARN("kinesis", m.opts.Region, m.opts.AccountID,
 		fmt.Sprintf("stream/%s/consumer/%s:%d", streamName, consumerName, createdAt.Unix()))
 }
 

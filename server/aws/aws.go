@@ -476,7 +476,7 @@ type Drivers struct {
 	// raw IAM mock, so a gate check is never a recorded, injected or throttled IAM call. Nil uses IAM.
 	Authorizer iamdriver.IAM
 	// ResourceExplorerLister overrides the inventory the Resource Explorer 2
-	// handler queries. The region mux sets it to a cross-region aggregator so
+	// handler queries. The RegionSet sets it to a cross-region aggregator so
 	// Search fans out over every live region (the aggregator-index behavior);
 	// leave nil to use the per-region ResourceDiscovery engine (the default).
 	ResourceExplorerLister resourceexplorer2.ResourceLister
@@ -575,9 +575,14 @@ func DriversFrom(p *awsprovider.Provider) Drivers {
 }
 
 // NewFromProvider returns a server serving every service on p, using the
-// wiring built by DriversFrom.
+// wiring built by DriversFrom. p is the default region; a request for another
+// one gets a provider of its own, with the options and the global services of
+// p (see NewRegionSet). Closing p stops the background work of all of them.
 func NewFromProvider(p *awsprovider.Provider) *server.Server {
-	return New(DriversFrom(p))
+	regions := NewRegionSet(p, DriversFrom)
+	p.CloseWith(regions)
+
+	return regions.Server()
 }
 
 // New returns a server that speaks the AWS SDK wire protocols for every
@@ -595,33 +600,31 @@ func NewFromProvider(p *awsprovider.Provider) *server.Server {
 //     the same query-protocol endpoint for all of them.
 //   - S3 is the catch-all: a path-style URL can start with any bucket name.
 //
-// Taking d by value keeps the call simple: awsserver.New(Drivers{...}).
+// Taking d by value keeps the call simple: awsserver.New(Drivers{...}). The
+// drivers serve every region; NewFromProvider and NewRegionSet serve each
+// region from its own provider.
 //
 //nolint:gocritic // by-value Drivers for ergonomics.
 func New(d Drivers) *server.Server {
 	return assemble(d)
 }
 
-// assemble builds the AWS server for d. A nil d.Clock (hand-built Drivers)
-// becomes the default clock here, the only default; the gate and every
-// handler take d.Clock.
+// assemble builds the AWS server for d.
 //
 //nolint:gocritic // by-value Drivers for ergonomics.
 func assemble(d Drivers) *server.Server {
-	if d.Clock == nil {
-		d.Clock = config.NewOptions().Clock
-	}
+	d.assemble()
 
 	hs, authnOnly := handlers(d)
 
 	return newServer(d, hs, authnOnly)
 }
 
-// newServer builds the AWS server over hs, in that order.
+// newServer builds the AWS server over hs, in that order, for one region.
 //
 //nolint:gocritic // by-value Drivers for ergonomics.
 func newServer(d Drivers, hs []server.Handler, authnOnly map[server.Handler]bool) *server.Server {
-	return server.MustNew(newGates(&d, authnOnly), hs...)
+	return newRegionSet(&d, newEntry(nil, &d, authnOnly), hs).server
 }
 
 // authorizer is the IAM backend identity lookups and the gates read.
@@ -1026,7 +1029,7 @@ func handlers(d Drivers) (hs []server.Handler, authnOnly map[server.Handler]bool
 	// Resource Explorer 2 uses REST-JSON with fixed top-level paths (/CreateView,
 	// /Search, etc.) plus the shared /tags/{ResourceArn} path for its own ARNs.
 	if d.ResourceDiscovery != nil && d.ResourceExplorer != nil {
-		// Prefer the cross-region aggregator when the mux injected one (so Search
+		// Prefer the cross-region aggregator when the RegionSet injected one (so Search
 		// spans every live region); otherwise query the per-region engine.
 		var rxLister resourceexplorer2.ResourceLister = d.ResourceDiscovery
 		if d.ResourceExplorerLister != nil {

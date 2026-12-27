@@ -1,6 +1,7 @@
 package serveflags
 
 import (
+	"errors"
 	"flag"
 	"reflect"
 	"slices"
@@ -287,6 +288,15 @@ func TestValidate(t *testing.T) {
 	ok := &CommonConfig{TLSCert: "/c.pem", TLSKey: "/k.pem", Persist: true, StateFile: "/s.json"}
 	if err := ok.Validate(); err != nil {
 		t.Fatalf("valid config rejected: %v", err)
+	}
+
+	for region, reject := range map[string]bool{"us-west-2": false, "zz-fake-1": true, "": true} {
+		for providers, runsAWS := range map[string]bool{"aws,gcp": true, "gcp": false} {
+			err := (&CommonConfig{Providers: providers, Region: region}).Validate()
+			if got := errors.Is(err, ErrUnknownRegion); got != (reject && runsAWS) {
+				t.Errorf("--providers %s --region %q: err = %v", providers, region, err)
+			}
+		}
 	}
 
 	okVCR := &CommonConfig{VCRMode: "replay", VCRCassette: "/c.json"}

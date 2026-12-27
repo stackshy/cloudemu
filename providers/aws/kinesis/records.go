@@ -220,7 +220,7 @@ func (m *Mock) PutRecord(ctx context.Context, in driver.PutRecordInput) (*driver
 		ShardID: res.ShardID, SequenceNumber: res.SequenceNumber, PartitionKey: in.PartitionKey,
 		Data: in.Data, ArrivalTime: m.now(),
 	}
-	streamARN := m.streamARN(ctx, streamName)
+	streamARN := m.streamARN(streamName)
 
 	m.emitPutRecordMetrics(ctx, streamName, len(in.Data), start)
 	m.deliverToLambda(ctx, streamARN, []driver.LambdaEventRecord{esm})
@@ -274,7 +274,7 @@ func (m *Mock) PutRecords(
 		}
 	}
 
-	streamARN := m.streamARN(ctx, streamName)
+	streamARN := m.streamARN(streamName)
 
 	m.emitPutRecordsMetrics(ctx, streamName, putRecordsOutcome{
 		total: len(entries), failed: int(failed), bytes: succBytes,

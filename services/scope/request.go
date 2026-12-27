@@ -11,8 +11,8 @@ type Request struct {
 	Scope Scope
 	// Account is the account the call acts in.
 	Account string
-	// Region is the AWS region from the SigV4 credential scope, or the GCP
-	// location from the request path.
+	// Region is the AWS region that serves the call, the location of an ARM
+	// write, or the GCP location from the request path.
 	Region string
 	// Project is the GCP project from the request path.
 	Project string
@@ -108,8 +108,7 @@ func WithCompartment(ctx context.Context, compartment string) context.Context {
 }
 
 // WithRegion returns a copy of ctx whose Request carries region and keeps every
-// other field. An empty region is not stored, so RegionOr falls back to the
-// caller's default.
+// other field. An empty region is not stored.
 func WithRegion(ctx context.Context, region string) context.Context {
 	if region == "" {
 		return ctx
@@ -153,22 +152,15 @@ func SubscriptionOr(ctx context.Context, fallback string) string {
 	return fallback
 }
 
-// RegionOr returns the region on ctx, or fallback when none was stamped. AWS
-// providers pass their configured default region, so an unsigned request and
-// the typed Go API act on it.
-func RegionOr(ctx context.Context, fallback string) string {
-	if req, ok := FromContext(ctx); ok && req.Region != "" {
-		return req.Region
-	}
-
-	return fallback
-}
-
 // LocationOr returns the GCP location the call addressed,
 // "projects/{p}/locations/{l}", with project and location for what was not
 // stamped. An operation is polled in that location.
 func LocationOr(ctx context.Context, project, location string) string {
-	return "projects/" + ProjectOr(ctx, project) + "/locations/" + RegionOr(ctx, location)
+	if req, ok := FromContext(ctx); ok && req.Region != "" {
+		location = req.Region
+	}
+
+	return "projects/" + ProjectOr(ctx, project) + "/locations/" + location
 }
 
 // AllProjects returns a copy of ctx that asks list and scan operations to cover
