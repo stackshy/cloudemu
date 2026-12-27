@@ -120,7 +120,7 @@ server/gcp/cloudasset	debt	G1	G1-def-server-rules	4
 server/gcp/cloudbilling	debt	G1	G1-def-server-rules
 server/gcp/clouddeploy	debt	G1	G1-def-server-rules	3
 server/gcp/clouddns	debt	G1	G1-def-server-rules	21
-server/gcp/cloudfunctions	debt	G1	G1-def-server-rules	25
+server/gcp/cloudfunctions	debt	G1	G1-def-server-rules	24
 server/gcp/cloudids	debt	G1	G1-def-server-rules	2
 server/gcp/cloudlogging	debt	G1	G1-def-server-rules	3
 server/gcp/cloudrun	debt	G1	G1-def-server-rules	7

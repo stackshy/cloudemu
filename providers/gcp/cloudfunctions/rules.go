@@ -313,7 +313,7 @@ const maxGen1TimeoutSeconds = 540
 
 // gen1MemoryTiers are the memory sizes, in MB, a 1st gen function can have.
 func gen1MemoryTiers() []int {
-	return []int{128, 256, 512, 1024, 2048, 4096, 8192} //nolint:mnd // the published sizes
+	return []int{128, 256, 512, 1024, 2048, 4096, 8192}
 }
 
 // CheckGen1Limits rejects v1 deployment limits outside the published ranges. A

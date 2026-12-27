@@ -583,12 +583,12 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	if err := h.validateGen1Create(&body); err != nil {
+	if err = h.validateGen1Create(&body); err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if err := h.checkGen1Source(&body); err != nil {
+	if err = h.checkGen1Source(&body); err != nil {
 		writeErr(w, err)
 		return
 	}

@@ -22,6 +22,9 @@ const (
 	msgTestIamPermissions  = "TestIamPermissionsRequest"
 )
 
+// functionField is the request field the body of a create or patch fills.
+const functionField = "function"
+
 // bodyReader applies the protobuf JSON rules a Go decoder does not have to a
 // decoded body, collecting one message per wrong field.
 type bodyReader struct {
@@ -48,9 +51,9 @@ func normalizeBody(raw []byte, msg string) ([]byte, error) {
 
 	switch msg {
 	case msgGen1Function:
-		at, reader.enums = "function", gen1FunctionEnums
+		at, reader.enums = functionField, gen1FunctionEnums
 	case msgGen2Function:
-		at, reader.enums = "function", gen2BodyEnums()
+		at, reader.enums = functionField, gen2BodyEnums()
 	}
 
 	reader.read(at, "", msg, root)
@@ -233,7 +236,7 @@ func messageFields(msg string) map[string]string {
 // "field:M" holds message M or a list of it, or a Duration. The lists follow the discovery
 // documents of the v1 and v2 APIs.
 func bodyMessages(msg string) string {
-	return map[string]string{
+	return map[string]string{ //nolint:gosec // G101: field names of the API, not credentials.
 		msgGen1Function: "name description sourceArchiveUrl sourceRepository:SourceRepository sourceUploadUrl " +
 			"httpsTrigger:HttpsTrigger eventTrigger:EventTrigger status entryPoint runtime timeout:" + typeDuration + " availableMemoryMb " +
 			"serviceAccountEmail updateTime versionId labels environmentVariables buildEnvironmentVariables network " +

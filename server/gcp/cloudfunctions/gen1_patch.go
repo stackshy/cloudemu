@@ -103,7 +103,7 @@ func gen1Sources(body *cloudFunction) []string {
 }
 
 func (h *Handler) checkGen1Source(body *cloudFunction) error {
-	return h.functionRules().CheckFunctionSource("function", "source_code",
+	return h.functionRules().CheckFunctionSource(functionField, "source_code",
 		[]string{fieldSourceArchive, fieldSourceRepository, fieldSourceUpload}, gen1Sources(body))
 }
 
