@@ -46,16 +46,6 @@ var (
 	errServeExited = errors.New("serve exited during start")
 )
 
-// Provider names, as the endpoints file keys them and the --<name>-port flags
-// spell them.
-const (
-	provAWS        = "aws"
-	provAzure      = "azure"
-	provGCP        = "gcp"
-	provOCI        = "oci"
-	provKubernetes = "kubernetes"
-)
-
 // endpointOrder is the canonical provider order for probing and printing.
 func endpointOrder() []string { return []string{provAWS, provAzure, provGCP, provOCI, provKubernetes} }
 
