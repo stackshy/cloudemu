@@ -415,3 +415,55 @@ func TestDistributionBucketLimits(t *testing.T) {
 		}
 	}
 }
+
+// TestReducedDeltaKeepsItsInterval checks that a cross-series reduction keeps
+// the alignment window of DELTA points, also after a secondary aggregation, and
+// leaves GAUGE points at a single instant.
+func TestReducedDeltaKeepsItsInterval(t *testing.T) {
+	svc := newScopedClient(t)
+	end := time.Now().Truncate(time.Second)
+
+	for i := range 4 {
+		for _, label := range []string{"x", "y"} {
+			s := intSeries(end.Add(time.Duration(i-3)*time.Minute), int64(10*(i+1)), label)
+			s.MetricKind = "CUMULATIVE"
+			s.Points[0].Interval.StartTime = rfc(end.Add(-time.Hour))
+
+			if err := write(svc, s); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	list := func(aligner string) *monitoring.ProjectsTimeSeriesListCall {
+		return svc.Projects.TimeSeries.List(parent).Filter(`metric.type="` + custom + `"`).
+			IntervalStartTime(rfc(end.Add(-2 * time.Minute))).IntervalEndTime(rfc(end)).
+			AggregationAlignmentPeriod("60s").AggregationPerSeriesAligner(aligner).AggregationCrossSeriesReducer("REDUCE_SUM")
+	}
+	secondary := list("ALIGN_DELTA").SecondaryAggregationAlignmentPeriod("60s").
+		SecondaryAggregationPerSeriesAligner("ALIGN_SUM").SecondaryAggregationCrossSeriesReducer("REDUCE_MAX")
+
+	tests := []struct {
+		name, kind string
+		call       *monitoring.ProjectsTimeSeriesListCall
+		width      time.Duration
+	}{
+		{"delta", "DELTA", list("ALIGN_DELTA"), time.Minute},
+		{"secondary", "DELTA", secondary, time.Minute},
+		{"gauge", "GAUGE", list("ALIGN_RATE"), 0},
+	}
+
+	for _, tc := range tests {
+		out, err := tc.call.Do()
+		if err != nil || len(out.TimeSeries) != 1 || out.TimeSeries[0].MetricKind != tc.kind || len(out.TimeSeries[0].Points) != 3 {
+			t.Fatalf("%s: series = %+v, %v", tc.name, out, err)
+		}
+
+		for i, p := range out.TimeSeries[0].Points {
+			wantEnd := end.Add(-time.Duration(i) * time.Minute)
+			if p.Interval.EndTime != rfc(wantEnd) || p.Interval.StartTime != rfc(wantEnd.Add(-tc.width)) {
+				t.Errorf("%s point %d: interval %+v, want %v ending at %v", tc.name, i, p.Interval, tc.width, wantEnd)
+			}
+		}
+	}
+}
