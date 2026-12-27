@@ -42,18 +42,26 @@ func matchesLocationsList(r *http.Request) bool {
 }
 
 // v2LocationMetadata is the google.cloud.functions.v2.LocationMetadata of a
-// location: every one the emulator lists supports both generations.
-func v2LocationMetadata() map[string]any {
+// location with the generations it supports.
+func (h *Handler) v2LocationMetadata(location string) map[string]any {
+	var environments []string
+
+	for _, env := range []string{environmentGen1, environmentGen2} {
+		if h.functionRules().CheckFunctionLocation(location, env) == nil {
+			environments = append(environments, env)
+		}
+	}
+
 	return map[string]any{
 		anyTypeKey:     "type.googleapis.com/google.cloud.functions.v2.LocationMetadata",
-		"environments": []string{environmentGen1, environmentGen2},
+		"environments": environments,
 	}
 }
 
 // listLocations serves GET /{version}/projects/{p}/locations. gcloud calls the
-// v1 one before a 1st gen list. metadata is what each location carries, nil for
-// none.
-func (h *Handler) listLocations(w http.ResponseWriter, r *http.Request, project string, metadata map[string]any) {
+// v1 one before a 1st gen list. The v1 API, for environment GEN_1, lists the
+// locations of 1st gen functions; the v2 one lists all with their metadata.
+func (h *Handler) listLocations(w http.ResponseWriter, r *http.Request, project, environment string) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		return
@@ -74,7 +82,15 @@ func (h *Handler) listLocations(w http.ResponseWriter, r *http.Request, project 
 	all := make([]locationResource, 0, len(ids))
 
 	for _, id := range ids {
-		loc := locationResource{Name: "projects/" + project + "/locations/" + id, LocationID: id, Metadata: metadata}
+		if h.functionRules().CheckFunctionLocation(id, environment) != nil {
+			continue
+		}
+
+		loc := locationResource{Name: "projects/" + project + "/locations/" + id, LocationID: id}
+		if environment == environmentGen2 {
+			loc.Metadata = h.v2LocationMetadata(id)
+		}
+
 		if filter.Match(loc) {
 			all = append(all, loc)
 		}

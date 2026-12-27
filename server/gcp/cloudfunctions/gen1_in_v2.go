@@ -88,7 +88,7 @@ func gen1InV2(cf *cloudFunction) gen2Function {
 		},
 		ServiceConfig: &gen2ServiceConfig{
 			ServiceAccountEmail:        cf.ServiceAccountEmail,
-			TimeoutSeconds:             int32Field(parseTimeoutSeconds(cf.Timeout)),
+			TimeoutSeconds:             int32Field(timeoutSeconds(cf.Timeout)),
 			IngressSettings:            cf.IngressSettings,
 			EnvironmentVariables:       cf.EnvVariables,
 			Revision:                   cf.VersionID,

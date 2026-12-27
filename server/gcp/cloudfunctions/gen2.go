@@ -308,7 +308,7 @@ func (h *Handler) serveV2(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if p.isLocations {
-		h.listLocations(w, r, p.project, v2LocationMetadata())
+		h.listLocations(w, r, p.project, environmentGen2)
 		return
 	}
 
@@ -387,13 +387,9 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	name := lastSegment(body.Name)
-	if name == "" {
-		name = r.URL.Query().Get("functionId")
-	}
-
-	if name == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "functionId is required")
+	name, err := h.newFunctionID(r, p.project, p.location, body.Name, environmentGen2)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -401,6 +397,11 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	key := p.fullName()
 
 	if err := h.validateGen2(&body); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if err := h.checkGen2Source(&body); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -526,7 +527,7 @@ func (h *Handler) patchV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 
 	// Keep the driver-backed function in sync so a later :call / event delivery
 	// runs the patched runtime, env and (if the patch carried new source) code.
-	if err := h.syncGen2Driver(r.Context(), p.fullName(), updated, source); err != nil {
+	if err := h.syncGen2Driver(r.Context(), p.fullName(), updated, &source); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -561,6 +562,11 @@ func (h *Handler) redeployGen2(
 		return nil, sourcePatch{}, err
 	}
 
+	source := newSourcePatch(cur, fn, body, mask)
+	if err := h.readPatchedSource(ctx, fn, &source); err != nil {
+		return nil, sourcePatch{}, err
+	}
+
 	computeGen2Outputs(fn, p, false)
 
 	if err := h.deployRunService(ctx, p, fn); err != nil {
@@ -569,7 +575,7 @@ func (h *Handler) redeployGen2(
 
 	h.saveGen2(key, fn)
 
-	return fn, newSourcePatch(cur, fn, body, mask), nil
+	return fn, source, nil
 }
 
 // validateGen2 applies the v2 deploy rules to a function.

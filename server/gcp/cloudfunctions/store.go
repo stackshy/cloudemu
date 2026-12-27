@@ -90,6 +90,7 @@ func (h *Handler) loadGen1(fullName string) *gen1Meta {
 		minInstances:               cf.MinInstances,
 		vpcConnector:               cf.VPCConnector,
 		vpcConnectorEgressSettings: cf.VPCConnectorEgressSettings,
+		timeout:                    cf.Timeout,
 	}
 }
 
@@ -110,6 +111,7 @@ func (h *Handler) saveGen1(fullName string, m *gen1Meta) {
 		MinInstances:               m.minInstances,
 		VPCConnector:               m.vpcConnector,
 		VPCConnectorEgressSettings: m.vpcConnectorEgressSettings,
+		Timeout:                    m.timeout,
 	})
 }
 

@@ -144,7 +144,7 @@ func objectAt(root map[string]any, path string, create bool) map[string]any {
 func clearOneofSiblings(dst map[string]any, path string) {
 	unions := map[string][]string{
 		"buildConfig":        {"automaticUpdatePolicy", "onDeployUpdatePolicy"},
-		"buildConfig.source": {"storageSource", "repoSource", "gitUri"},
+		"buildConfig.source": {fieldStorageSource, fieldRepoSource, fieldGitURI},
 	}
 
 	for parent, members := range unions {

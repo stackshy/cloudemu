@@ -2,6 +2,7 @@ package cloudfunctions_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -153,7 +154,6 @@ func TestGenerateDownloadURLServesSource(t *testing.T) {
 	for name, source := range map[string]string{
 		"uploaded": `{"storageSource":` + string(upload.StorageSource) + `}`,
 		"bucket":   `{"storageSource":{"bucket":"src","object":"fn.zip"}}`,
-		"missing":  `{"storageSource":{"bucket":"src","object":"none.zip"}}`,
 		"repo":     `{"repoSource":{"repoName":"r","branchName":"m"}}`,
 	} {
 		if code, body := send(t, http.MethodPost, ts.URL+v2Functions+"?functionId="+name,
@@ -172,10 +172,8 @@ func TestGenerateDownloadURLServesSource(t *testing.T) {
 		}
 	}
 
-	for _, name := range []string{"missing", "repo"} {
-		if code, body := download(t, ts, name); code != http.StatusNotFound {
-			t.Errorf("download %s = %d %q, want 404", name, code, body)
-		}
+	if code, body := download(t, ts, "repo"); code != http.StatusNotFound {
+		t.Errorf("download repo = %d %q, want 404", code, body)
 	}
 
 	if code, _ := send(t, http.MethodPost, ts.URL+v2Functions+"/nope:generateDownloadUrl", "{}"); code != http.StatusNotFound {
@@ -241,7 +239,6 @@ func TestDownloadURLServesDeployedSource(t *testing.T) {
 	for name, source := range map[string]string{
 		"latest": `{"bucket":"src","object":"fn.zip"}`,
 		"pinned": `{"bucket":"src","object":"fn.zip","generation":"` + first + `"}`,
-		"nogen":  `{"bucket":"src","object":"fn.zip","generation":"999999"}`,
 	} {
 		if code, body := send(t, http.MethodPost, ts.URL+v2Functions+"?functionId="+name,
 			`{"buildConfig":{"runtime":"nodejs22","entryPoint":"h","source":{"storageSource":`+source+`}}}`); code != http.StatusOK {
@@ -253,7 +250,6 @@ func TestDownloadURLServesDeployedSource(t *testing.T) {
 
 	wantDownload(t, ts, "latest", http.StatusOK, "v2")
 	wantDownload(t, ts, "pinned", http.StatusOK, "v1")
-	wantDownload(t, ts, "nogen", http.StatusNotFound, "")
 
 	if err := cloud.GCS.DeleteObject(context.Background(), "src", "fn.zip"); err != nil {
 		t.Fatalf("DeleteObject: %v", err)
@@ -268,7 +264,8 @@ func TestDownloadURLServesDeployedSource(t *testing.T) {
 
 // TestPatchedSourceDownload checks which archive a function has after a patch:
 // only a patch that names the source reads it again, and a new source without an
-// archive leaves none.
+// archive leaves none. A patch to no source or to one that does not exist is
+// refused and changes nothing.
 func TestPatchedSourceDownload(t *testing.T) {
 	const (
 		bucketSource  = `{"storageSource":{"bucket":"src","object":"fn.zip"}}`
@@ -281,6 +278,7 @@ func TestPatchedSourceDownload(t *testing.T) {
 	for _, tc := range []struct {
 		name, mask, body string
 		deleted          bool
+		patchCode        int // 0 for 200
 		wantCode         int
 		want             string
 	}{
@@ -294,9 +292,10 @@ func TestPatchedSourceDownload(t *testing.T) {
 		{name: "same source, object gone", mask: "buildConfig", body: build(bucketSource), deleted: true,
 			wantCode: http.StatusOK, want: "v2"},
 		{name: "missing object", mask: "buildConfig.source.storageSource.object", body: build(missingSource),
-			wantCode: http.StatusNotFound},
+			patchCode: http.StatusNotFound, wantCode: http.StatusOK, want: "v2"},
 		{name: "repository", mask: "buildConfig.source", body: build(repoSource), wantCode: http.StatusNotFound},
-		{name: "cleared", mask: "buildConfig.source", body: `{}`, wantCode: http.StatusNotFound},
+		{name: "cleared", mask: "buildConfig.source", body: `{}`,
+			patchCode: http.StatusBadRequest, wantCode: http.StatusOK, want: "v2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ts, _, cloud, first := newVersionedSource(t)
@@ -314,8 +313,15 @@ func TestPatchedSourceDownload(t *testing.T) {
 			}
 
 			url := ts.URL + v2Functions + "/fn"
-			if code, body := send(t, http.MethodPatch, url+"?updateMask="+tc.mask, tc.body); code != http.StatusOK {
+			_, before := send(t, http.MethodGet, url, "")
+
+			code, body := send(t, http.MethodPatch, url+"?updateMask="+tc.mask, tc.body)
+			if code != cmp.Or(tc.patchCode, http.StatusOK) {
 				t.Fatalf("patch = %d %s", code, body)
+			}
+
+			if _, after := send(t, http.MethodGet, url, ""); tc.patchCode != 0 && after != before {
+				t.Errorf("a refused patch changed the function: %s", after)
 			}
 
 			wantDownload(t, ts, "fn", tc.wantCode, tc.want)

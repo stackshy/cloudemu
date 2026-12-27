@@ -21,7 +21,7 @@ func TestSDKGen2PatchInstanceCount(t *testing.T) {
 	name := parent + "/functions/scale"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
-		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello"},
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello", Source: gen2Source()},
 		ServiceConfig: &cloudfunctions2.ServiceConfig{
 			MaxInstanceCount: 7,
 			MinInstanceCount: 1,
@@ -71,7 +71,7 @@ func TestSDKGen2PatchPartialBuildConfig(t *testing.T) {
 	name := parent + "/functions/build"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
-		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello"},
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello", Source: gen2Source()},
 	}).FunctionId("build").Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -113,8 +113,9 @@ func TestSDKGen1EventTriggerRoundTrip(t *testing.T) {
 	name := parent + "/functions/onpublish"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
-		Name:    name,
-		Runtime: "python312",
+		SourceRepository: gen1Source(),
+		Name:             name,
+		Runtime:          "python312",
 		EventTrigger: &cloudfunctions.EventTrigger{
 			EventType: "google.pubsub.topic.publish",
 			Resource:  "projects/demo/topics/events",
@@ -156,12 +157,13 @@ func TestSDKGen1FieldRoundTrip(t *testing.T) {
 	name := parent + "/functions/rich"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
-		Name:         name,
-		Runtime:      "python312",
-		Description:  "handles orders",
-		VpcConnector: "projects/demo/locations/us-central1/connectors/vpc",
-		MaxInstances: 5,
-		HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		SourceRepository: gen1Source(),
+		Name:             name,
+		Runtime:          "python312",
+		Description:      "handles orders",
+		VpcConnector:     "projects/demo/locations/us-central1/connectors/vpc",
+		MaxInstances:     5,
+		HttpsTrigger:     &cloudfunctions.HttpsTrigger{},
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -195,11 +197,12 @@ func TestSDKGen1UpdateMaskClears(t *testing.T) {
 	name := parent + "/functions/clearable"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
-		Name:         name,
-		Runtime:      "python312",
-		Description:  "keep me",
-		VpcConnector: "projects/demo/locations/us-central1/connectors/vpc",
-		HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		SourceRepository: gen1Source(),
+		Name:             name,
+		Runtime:          "python312",
+		Description:      "keep me",
+		VpcConnector:     "projects/demo/locations/us-central1/connectors/vpc",
+		HttpsTrigger:     &cloudfunctions.HttpsTrigger{},
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}

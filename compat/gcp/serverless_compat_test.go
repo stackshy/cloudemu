@@ -52,6 +52,7 @@ func TestCloudFunctionsCompat(t *testing.T) {
 			EntryPoint:        "Hello",
 			AvailableMemoryMb: memoryA,
 			Timeout:           "60s",
+			SourceRepository:  &cf.SourceRepository{Url: "https://source.developers.google.com/projects/p/repos/r"},
 		}).Context(ctx).Do()
 		if err != nil {
 			return err

@@ -24,7 +24,8 @@ const (
 
 func httpFunction(name string) *cloudfunctions.CloudFunction {
 	return &cloudfunctions.CloudFunction{
-		Name: name, Runtime: "nodejs22", EntryPoint: "h", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		SourceRepository: gen1Source(),
+		Name:             name, Runtime: "nodejs22", EntryPoint: "h", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 	}
 }
 
@@ -212,7 +213,8 @@ func TestEventsReachTheFunctionOfTheirTrigger(t *testing.T) {
 		name := parent + "/functions/fn"
 
 		if _, err := fns.Create(parent, &cloudfunctions.CloudFunction{
-			Name: name, Runtime: "nodejs22", EntryPoint: "h",
+			SourceRepository: gen1Source(),
+			Name:             name, Runtime: "nodejs22", EntryPoint: "h",
 			EventTrigger: &cloudfunctions.EventTrigger{
 				EventType: "google.pubsub.topic.publish", Resource: "projects/demo/topics/" + topic,
 			},

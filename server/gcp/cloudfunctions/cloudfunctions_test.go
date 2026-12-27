@@ -76,6 +76,7 @@ func TestCreateGetDeleteRoundTrip(t *testing.T) {
         "runtime":"python312",
         "httpsTrigger":{},
         "entryPoint":"Hello",
+        "sourceRepository":{"url":"https://source.developers.google.com/projects/p/repos/r"},
         "availableMemoryMb":256,
         "timeout":"60s",
         "labels":{"env":"test"}
@@ -171,7 +172,8 @@ func TestList(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	for _, n := range []string{"a", "b"} {
-		body := `{"name":"projects/demo-project/locations/us-central1/functions/` + n + `","runtime":"python312","httpsTrigger":{}}`
+		body := `{"name":"projects/demo-project/locations/us-central1/functions/` + n + `","runtime":"python312","httpsTrigger":{},` +
+			`"sourceRepository":{"url":"https://source.developers.google.com/projects/p/repos/r"}}`
 
 		resp, err := http.Post(srv.URL+functionsURL(), "application/json", strings.NewReader(body))
 		if err != nil {
@@ -206,7 +208,8 @@ func TestCallInvokesHandler(t *testing.T) {
 	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions}))
 	t.Cleanup(srv.Close)
 
-	body := `{"name":"projects/demo-project/locations/us-central1/functions/echo","runtime":"python312","httpsTrigger":{}}`
+	body := `{"name":"projects/demo-project/locations/us-central1/functions/echo","runtime":"python312","httpsTrigger":{},` +
+		`"sourceRepository":{"url":"https://source.developers.google.com/projects/p/repos/r"}}`
 	if r, _ := http.Post(srv.URL+functionsURL(), "application/json", strings.NewReader(body)); r != nil {
 		_ = r.Body.Close()
 	}
@@ -259,7 +262,8 @@ func TestOperationPoll(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	createResp, err := http.Post(srv.URL+functionsURL(), "application/json",
-		strings.NewReader(`{"name":"projects/demo-project/locations/us-central1/functions/polled","runtime":"python312","httpsTrigger":{}}`))
+		strings.NewReader(`{"name":"projects/demo-project/locations/us-central1/functions/polled","runtime":"python312","httpsTrigger":{},`+
+			`"sourceRepository":{"url":"https://source.developers.google.com/projects/p/repos/r"}}`))
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}

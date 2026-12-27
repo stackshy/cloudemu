@@ -19,6 +19,13 @@ import (
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
+func gapicBuild() *v2pb.BuildConfig {
+	return &v2pb.BuildConfig{
+		Runtime: "python312", EntryPoint: "Hello",
+		Source: &v2pb.Source{Source: &v2pb.Source_RepoSource{RepoSource: &v2pb.RepoSource{RepoName: "r"}}},
+	}
+}
+
 // TestGapicGen2OperationResume pins GCF-04: a functions/apiv2 client that
 // resumes CreateFunction by operation name polls the stored operation and gets
 // the Function back, while resuming a name that was never minted fails with
@@ -37,7 +44,7 @@ func TestGapicGen2OperationResume(t *testing.T) {
 		Parent:     gapicParent,
 		FunctionId: "resumed",
 		Function: &v2pb.Function{
-			BuildConfig: &v2pb.BuildConfig{Runtime: "python312", EntryPoint: "Hello"},
+			BuildConfig: gapicBuild(),
 		},
 	})
 	if err != nil {
@@ -141,7 +148,7 @@ func TestGapicGen2OperationsList(t *testing.T) {
 
 	op, err := c.CreateFunction(ctx, &v2pb.CreateFunctionRequest{
 		Parent: gapicParent, FunctionId: "listed",
-		Function: &v2pb.Function{BuildConfig: &v2pb.BuildConfig{Runtime: "python312", EntryPoint: "Hello"}},
+		Function: &v2pb.Function{BuildConfig: gapicBuild()},
 	})
 	if err != nil {
 		t.Fatalf("CreateFunction: %v", err)

@@ -108,6 +108,11 @@ func (b *bodyReader) readFields(at, enumPath, msg string, obj map[string]any) {
 
 		fieldAt, fieldPath := joinPath(at, snakeCase(name)), joinPath(enumPath, name)
 
+		if nested == typeDuration {
+			b.checkDuration(fieldAt, value)
+			continue
+		}
+
 		if nested != "" {
 			b.read(fieldAt, fieldPath, nested, value)
 			continue
@@ -136,10 +141,26 @@ func (b *bodyReader) checkEnum(at, path string, value any) {
 	b.wrong = append(b.wrong, invalidValue(at, enum.Type, name))
 }
 
+// checkDuration reports a value that is not a google.protobuf.Duration. A null
+// is an unset field.
+func (b *bodyReader) checkDuration(at string, value any) {
+	text, isString := value.(string)
+	if value == nil || (isString && isDuration(text)) {
+		return
+	}
+
+	b.wrong = append(b.wrong, invalidValue(at, typeDuration, value))
+}
+
 // invalidValue is the message Google's API frontend answers for a value that
 // does not parse as the proto type of its field.
-func invalidValue(at, typ, value string) string {
-	return "Invalid value at '" + at + "' (type.googleapis.com/" + typ + "), " + strconv.Quote(value)
+func invalidValue(at, typ string, value any) string {
+	text := fmt.Sprint(value)
+	if s, isString := value.(string); isString {
+		text = strconv.Quote(s)
+	}
+
+	return "Invalid value at '" + at + "' (type.googleapis.com/" + typ + "), " + text
 }
 
 // unknownField is the message Google's API frontend answers for an unknown
@@ -194,8 +215,8 @@ func gen2BodyEnums() gcpenum.Fields {
 	return enums
 }
 
-// messageFields returns the fields of message msg: the message each holds, or ""
-// for a scalar, an enum or a map.
+// messageFields returns the fields of message msg: the message each holds,
+// typeDuration for a Duration, or "" for a scalar, an enum or a map.
 func messageFields(msg string) map[string]string {
 	out := map[string]string{}
 
@@ -209,12 +230,12 @@ func messageFields(msg string) map[string]string {
 
 // bodyMessages lists the fields of a message a request body can hold, including
 // output-only ones and those the emulator does not store: sending one is valid.
-// "field:M" holds message M or a list of it. The lists follow the discovery
+// "field:M" holds message M or a list of it, or a Duration. The lists follow the discovery
 // documents of the v1 and v2 APIs.
 func bodyMessages(msg string) string {
 	return map[string]string{
 		msgGen1Function: "name description sourceArchiveUrl sourceRepository:SourceRepository sourceUploadUrl " +
-			"httpsTrigger:HttpsTrigger eventTrigger:EventTrigger status entryPoint runtime timeout availableMemoryMb " +
+			"httpsTrigger:HttpsTrigger eventTrigger:EventTrigger status entryPoint runtime timeout:" + typeDuration + " availableMemoryMb " +
 			"serviceAccountEmail updateTime versionId labels environmentVariables buildEnvironmentVariables network " +
 			"maxInstances minInstances vpcConnector vpcConnectorEgressSettings ingressSettings kmsKeyName " +
 			"buildWorkerPool buildId buildName secretEnvironmentVariables:SecretEnvVar secretVolumes:SecretVolume " +

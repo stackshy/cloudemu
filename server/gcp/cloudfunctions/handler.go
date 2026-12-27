@@ -267,7 +267,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if rest := strings.Split(strings.TrimPrefix(r.URL.Path, pathPrefix), "/"); isLocationsList(rest) {
-		h.listLocations(w, r, rest[0], nil)
+		h.listLocations(w, r, rest[0], environmentGen1)
 		return
 	}
 
@@ -577,17 +577,18 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	name := lastSegment(body.Name)
-	if name == "" {
-		name = r.URL.Query().Get("functionId")
-	}
-
-	if name == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "function name required")
+	name, err := h.newFunctionID(r, p.project, p.location, body.Name, environmentGen1)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
 	if err := h.validateGen1Create(&body); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if err := h.checkGen1Source(&body); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -604,7 +605,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		Memory:      int(body.AvailableMemory),
 		Tags:        body.Labels,
 		Environment: body.EnvVariables,
-		Timeout:     parseTimeoutSeconds(body.Timeout),
+		Timeout:     timeoutSeconds(body.Timeout),
 	}
 
 	// A source deploy carries the code out-of-band. gen1 functions run under the
@@ -632,6 +633,18 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 	resource := h.toCloudFunction(info, p)
 
 	h.writeGen1Op(w, resourceAsResponse(resource, "CloudFunction"))
+}
+
+// newFunctionID returns the id of the function a create is for, with name the
+// one in its body.
+func (h *Handler) newFunctionID(r *http.Request, project, location, name, environment string) (string, error) {
+	if err := h.functionRules().CheckFunctionLocation(location, environment); err != nil {
+		return "", err
+	}
+
+	parent := "projects/" + project + "/locations/" + location
+
+	return h.functionRules().FunctionID(parent, name, r.URL.Query().Get("functionId"))
 }
 
 // functionRules keeps the GCP rules in force when a wrapper exposes only
@@ -670,11 +683,20 @@ func (h *Handler) validateGen1Create(body *cloudFunction) error {
 		trigger.Event = &cfprov.EventTrigger{EventType: et.EventType, Resource: et.Resource}
 	}
 
-	return cfprov.ValidateGen1Trigger(trigger)
+	if err := cfprov.ValidateGen1Trigger(trigger); err != nil {
+		return err
+	}
+
+	return h.functionRules().CheckGen1Limits(sdrv.Gen1Limits{
+		MemoryMB:       int(body.AvailableMemory),
+		TimeoutSeconds: timeoutSeconds(body.Timeout),
+		MinInstances:   int(body.MinInstances),
+		MaxInstances:   int(body.MaxInstances),
+	})
 }
 
-// validateGen1Update checks any runtime or masked eventTrigger supplied on a
-// v1 PATCH. Partial eventTrigger masks (such as eventTrigger.failurePolicy)
+// validateGen1Update checks any runtime, limit or masked eventTrigger supplied
+// on a v1 PATCH. Partial eventTrigger masks (such as eventTrigger.failurePolicy)
 // are merged with the stored trigger so omitted fields are not rejected.
 func (h *Handler) validateGen1Update(p functionPath, body *cloudFunction, mask updateMask) error {
 	if body.Runtime != "" || mask.names(fieldRuntime) {
@@ -683,11 +705,15 @@ func (h *Handler) validateGen1Update(p functionPath, body *cloudFunction, mask u
 		}
 	}
 
+	meta := h.gen1MetaFor(p.fullName(), p.project)
+
+	if err := h.functionRules().CheckGen1Limits(patchedGen1Limits(&meta, body, mask)); err != nil {
+		return err
+	}
+
 	if !shouldValidateGen1Trigger(body.EventTrigger, mask) {
 		return nil
 	}
-
-	meta := h.gen1MetaFor(p.fullName(), p.project)
 
 	merged := mergeGen1EventTrigger(meta.eventTrigger, body.EventTrigger, mask)
 	if merged == nil {
@@ -703,7 +729,7 @@ func (h *Handler) validateGen1Update(p functionPath, body *cloudFunction, mask u
 // patch to the settings the provider uses.
 func (h *Handler) applyGen1Defaults(body *cloudFunction, p functionPath) {
 	settings := sdrv.Gen1Settings{
-		EntryPoint: body.EntryPoint, MemoryMB: int(body.AvailableMemory), TimeoutSeconds: parseTimeoutSeconds(body.Timeout),
+		EntryPoint: body.EntryPoint, MemoryMB: int(body.AvailableMemory), TimeoutSeconds: timeoutSeconds(body.Timeout),
 		ServiceAccountEmail: body.ServiceAccountEmail, IngressSettings: body.IngressSettings, DockerRegistry: body.DockerRegistry,
 	}
 
@@ -711,7 +737,11 @@ func (h *Handler) applyGen1Defaults(body *cloudFunction, p functionPath) {
 
 	body.EntryPoint = settings.EntryPoint
 	body.AvailableMemory = int32Field(settings.MemoryMB)
-	body.Timeout = strconv.Itoa(settings.TimeoutSeconds) + "s"
+
+	if timeoutSeconds(body.Timeout) == 0 {
+		body.Timeout = strconv.Itoa(settings.TimeoutSeconds) + "s"
+	}
+
 	body.ServiceAccountEmail = settings.ServiceAccountEmail
 	body.IngressSettings = settings.IngressSettings
 	body.DockerRegistry = settings.DockerRegistry
@@ -843,6 +873,14 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
+	// A patch may leave the source as it is, but not set two.
+	if len(gen1Sources(&body)) > 0 {
+		if err := h.checkGen1Source(&body); err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
+
 	mask := parseUpdateMask(r.URL.Query())
 	h.maskGen1Patch(&body, mask, p)
 
@@ -858,7 +896,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 		Memory:      int(body.AvailableMemory),
 		Tags:        body.Labels,
 		Environment: body.EnvVariables,
-		Timeout:     parseTimeoutSeconds(body.Timeout),
+		Timeout:     timeoutSeconds(body.Timeout),
 	}
 
 	// A PATCH that carries a new source must redeploy the real code to the engine;
@@ -1037,17 +1075,6 @@ func lastSegment(name string) string {
 	return name
 }
 
-func parseTimeoutSeconds(t string) int {
-	t = strings.TrimSuffix(t, "s")
-
-	n, err := strconv.Atoi(t)
-	if err != nil {
-		return 0
-	}
-
-	return n
-}
-
 func (h *Handler) toCloudFunction(info *sdrv.FunctionInfo, p functionPath) cloudFunction {
 	scope := p
 	scope.name = info.Name
@@ -1091,6 +1118,11 @@ func (h *Handler) toCloudFunction(info *sdrv.FunctionInfo, p functionPath) cloud
 
 	if info.Timeout > 0 {
 		cf.Timeout = strconv.Itoa(info.Timeout) + "s"
+
+		// The backend has whole seconds, the metadata the fraction as well.
+		if timeoutSeconds(meta.timeout) == info.Timeout {
+			cf.Timeout = meta.timeout
+		}
 	}
 
 	return cf

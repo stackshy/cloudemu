@@ -88,9 +88,7 @@ func TestGAPICGen2NumericEnumsLifecycle(t *testing.T) {
 				Runtime:        "python312",
 				EntryPoint:     "Hello",
 				DockerRegistry: v2pb.BuildConfig_ARTIFACT_REGISTRY,
-				Source: &v2pb.Source{Source: &v2pb.Source_StorageSource{
-					StorageSource: &v2pb.StorageSource{Bucket: "b", Object: "o.zip"},
-				}},
+				Source:         gapicBuild().Source,
 			},
 			ServiceConfig: &v2pb.ServiceConfig{
 				IngressSettings:            v2pb.ServiceConfig_ALLOW_INTERNAL_ONLY,
@@ -213,6 +211,9 @@ func TestGAPICGen1NumericEnumsLifecycle(t *testing.T) {
 			IngressSettings:   v1pb.CloudFunction_ALLOW_INTERNAL_ONLY,
 			DockerRegistry:    v1pb.CloudFunction_ARTIFACT_REGISTRY,
 			AvailableMemoryMb: 256,
+			SourceCode: &v1pb.CloudFunction_SourceRepository{
+				SourceRepository: &v1pb.SourceRepository{Url: gen1Source().Url},
+			},
 		},
 	})
 	if err != nil {

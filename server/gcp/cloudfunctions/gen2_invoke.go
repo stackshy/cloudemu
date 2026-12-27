@@ -70,11 +70,15 @@ func mergeGen2Env(build, service map[string]string) map[string]string {
 // uses its error as the authority before touching the gen2 map.
 func (h *Handler) registerGen2Driver(ctx context.Context, name string, fn *gen2Function) error {
 	cfg := gen2DriverConfig(name, fn)
-	if err := h.loadGen2Source(ctx, fn, &cfg); err != nil {
+
+	archive, err := h.gen2Archive(ctx, fn)
+	if err != nil {
 		return err
 	}
 
-	_, err := h.fn.CreateFunction(ctx, cfg)
+	setArchive(&cfg, archive)
+
+	_, err = h.fn.CreateFunction(ctx, cfg)
 
 	return err
 }
@@ -90,20 +94,15 @@ func (h *Handler) registerGen2Driver(ctx context.Context, name string, fn *gen2F
 // a 404. Resurrecting the driver entry here would leave a zombie with no gen2
 // document, permanently poisoning the name (future create ALREADY_EXISTS;
 // :call/GET 404). So the NotFound is propagated unchanged for patchV2 to surface.
-func (h *Handler) syncGen2Driver(ctx context.Context, name string, fn *gen2Function, source sourcePatch) error {
+func (h *Handler) syncGen2Driver(ctx context.Context, name string, fn *gen2Function, source *sourcePatch) error {
 	cfg := gen2DriverConfig(name, fn)
-
-	if source.named {
-		if err := h.loadGen2Source(ctx, fn, &cfg); err != nil {
-			return err
-		}
-	}
+	setArchive(&cfg, source.archive)
 
 	if _, err := h.fn.UpdateFunction(ctx, name, cfg); err != nil {
 		return err
 	}
 
-	if source.changed && len(cfg.Code) == 0 {
+	if source.changed && len(source.archive) == 0 {
 		h.dropSource(name)
 	}
 

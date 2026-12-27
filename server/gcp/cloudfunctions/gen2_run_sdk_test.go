@@ -48,7 +48,7 @@ func newFunctionsAndRun(t *testing.T) (*cloudfunctions2.Service, *run.Service, *
 
 func gen2Body() *cloudfunctions2.Function {
 	return &cloudfunctions2.Function{
-		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "nodejs22", EntryPoint: "hello"},
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "nodejs22", EntryPoint: "hello", Source: gen2Source()},
 	}
 }
 
@@ -168,9 +168,9 @@ func TestSDKDeployValidation(t *testing.T) {
 
 	for name, body := range map[string]*cloudfunctions2.Function{
 		"no-build":   {},
-		"no-runtime": {BuildConfig: &cloudfunctions2.BuildConfig{EntryPoint: "x"}},
+		"no-runtime": {BuildConfig: &cloudfunctions2.BuildConfig{EntryPoint: "x", Source: gen2Source()}},
 		"no-event-type": {
-			BuildConfig:  &cloudfunctions2.BuildConfig{Runtime: "go126"},
+			BuildConfig:  &cloudfunctions2.BuildConfig{Runtime: "go126", Source: gen2Source()},
 			EventTrigger: &cloudfunctions2.EventTrigger{PubsubTopic: "projects/demo/topics/t"},
 		},
 	} {
@@ -188,6 +188,8 @@ func TestSDKDeployValidation(t *testing.T) {
 		{Name: runParent + "/functions/b", Runtime: "python312"},
 		{Name: runParent + "/functions/c", Runtime: "python312", EventTrigger: &cloudfunctions.EventTrigger{}},
 	} {
+		body.SourceRepository = gen1Source()
+
 		_, err := v1.Projects.Locations.Functions.Create(runParent, body).Context(ctx).Do()
 		wantAPIError(t, err, http.StatusBadRequest)
 	}
@@ -211,7 +213,8 @@ func TestSDKEventTriggerValidation(t *testing.T) {
 	for name, et := range v1Bad {
 		t.Run("v1/reject/"+name, func(t *testing.T) {
 			_, err := v1.Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
-				Name: runParent + "/functions/v1bad-" + name, Runtime: "nodejs22", EventTrigger: et,
+				SourceRepository: gen1Source(),
+				Name:             runParent + "/functions/v1bad-" + name, Runtime: "nodejs22", EventTrigger: et,
 			}).Context(ctx).Do()
 			wantAPIError(t, err, http.StatusBadRequest)
 		})
@@ -231,7 +234,8 @@ func TestSDKEventTriggerValidation(t *testing.T) {
 	for name, et := range v1Good {
 		t.Run("v1/accept/"+name, func(t *testing.T) {
 			if _, err := v1.Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
-				Name: runParent + "/functions/v1ok-" + name, Runtime: "nodejs22", EventTrigger: et,
+				SourceRepository: gen1Source(),
+				Name:             runParent + "/functions/v1ok-" + name, Runtime: "nodejs22", EventTrigger: et,
 			}).Context(ctx).Do(); err != nil {
 				t.Fatalf("Create %s: %v", name, err)
 			}
@@ -264,7 +268,8 @@ func TestSDKEventTriggerValidation(t *testing.T) {
 	t.Run("v1/patch/https-function-keeps-trigger", func(t *testing.T) {
 		name := runParent + "/functions/v1ok-https"
 		if _, err := v1.Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
-			Name: name, Runtime: "nodejs22", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+			SourceRepository: gen1Source(),
+			Name:             name, Runtime: "nodejs22", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 		}).Context(ctx).Do(); err != nil {
 			t.Fatalf("Create HTTPS function: %v", err)
 		}
@@ -356,7 +361,7 @@ func TestSDKEventTriggerValidation(t *testing.T) {
 	for name, et := range v2Bad {
 		t.Run("v2/reject/"+name, func(t *testing.T) {
 			_, err := fns.Projects.Locations.Functions.Create(runParent, &cloudfunctions2.Function{
-				BuildConfig:  &cloudfunctions2.BuildConfig{Runtime: "nodejs22", EntryPoint: "h"},
+				BuildConfig:  &cloudfunctions2.BuildConfig{Runtime: "nodejs22", EntryPoint: "h", Source: gen2Source()},
 				EventTrigger: et,
 			}).FunctionId("v2bad-" + name).Context(ctx).Do()
 			wantAPIError(t, err, http.StatusBadRequest)
@@ -378,7 +383,7 @@ func TestSDKEventTriggerValidation(t *testing.T) {
 	for name, et := range v2Good {
 		t.Run("v2/accept/"+name, func(t *testing.T) {
 			if _, err := fns.Projects.Locations.Functions.Create(runParent, &cloudfunctions2.Function{
-				BuildConfig:  &cloudfunctions2.BuildConfig{Runtime: "nodejs22", EntryPoint: "h"},
+				BuildConfig:  &cloudfunctions2.BuildConfig{Runtime: "nodejs22", EntryPoint: "h", Source: gen2Source()},
 				EventTrigger: et,
 			}).FunctionId("v2ok-" + name).Context(ctx).Do(); err != nil {
 				t.Fatalf("Create %s: %v", name, err)
@@ -395,7 +400,8 @@ func TestSDKRuntimeValidation(t *testing.T) {
 	for _, rt := range []string{"cobol99", "nodejs10", "nodejs24"} {
 		t.Run("v1/create/reject/"+rt, func(t *testing.T) {
 			_, err := v1.Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
-				Name: runParent + "/functions/bad-" + rt, Runtime: rt, HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+				SourceRepository: gen1Source(),
+				Name:             runParent + "/functions/bad-" + rt, Runtime: rt, HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 			}).Context(ctx).Do()
 			wantAPIError(t, err, http.StatusBadRequest)
 		})
@@ -403,7 +409,8 @@ func TestSDKRuntimeValidation(t *testing.T) {
 
 	v1Name := runParent + "/functions/ok-v1"
 	if _, err := v1.Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
-		Name: v1Name, Runtime: "nodejs22", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		SourceRepository: gen1Source(),
+		Name:             v1Name, Runtime: "nodejs22", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Create v1 nodejs22: %v", err)
 	}
@@ -420,14 +427,14 @@ func TestSDKRuntimeValidation(t *testing.T) {
 	for _, rt := range []string{"cobol99", "nodejs10"} {
 		t.Run("v2/create/reject/"+rt, func(t *testing.T) {
 			_, err := fns.Projects.Locations.Functions.Create(runParent, &cloudfunctions2.Function{
-				BuildConfig: &cloudfunctions2.BuildConfig{Runtime: rt, EntryPoint: "h"},
+				BuildConfig: &cloudfunctions2.BuildConfig{Runtime: rt, EntryPoint: "h", Source: gen2Source()},
 			}).FunctionId("bad-v2-" + rt).Context(ctx).Do()
 			wantAPIError(t, err, http.StatusBadRequest)
 		})
 	}
 
 	if _, err := fns.Projects.Locations.Functions.Create(runParent, &cloudfunctions2.Function{
-		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "nodejs24", EntryPoint: "h"},
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "nodejs24", EntryPoint: "h", Source: gen2Source()},
 	}).FunctionId("ok-v2-nodejs24").Context(ctx).Do(); err != nil {
 		t.Fatalf("Create v2 nodejs24: %v", err)
 	}
@@ -486,7 +493,8 @@ func TestSDKPaginationValidation(t *testing.T) {
 
 	for _, id := range []string{"p1", "p2", "p3"} {
 		if _, err := v1.Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
-			Name: runParent + "/functions/" + id, Runtime: "python312", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+			SourceRepository: gen1Source(),
+			Name:             runParent + "/functions/" + id, Runtime: "python312", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 		}).Context(ctx).Do(); err != nil {
 			t.Fatalf("Create v1 %s: %v", id, err)
 		}

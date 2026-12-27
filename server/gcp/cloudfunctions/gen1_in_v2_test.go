@@ -45,10 +45,24 @@ func newBothGenerationsOf(t *testing.T, fn sdrv.Serverless) (*cloudfunctions.Ser
 	return v1, v2
 }
 
+// gen1Source and gen2Source are a source for functions whose code does not
+// matter: the emulator does not read a repository.
+func gen1Source() *cloudfunctions.SourceRepository {
+	return &cloudfunctions.SourceRepository{Url: "https://source.developers.google.com/projects/demo/repos/r"}
+}
+
+func gen2Source() *cloudfunctions2.Source {
+	return &cloudfunctions2.Source{RepoSource: &cloudfunctions2.RepoSource{RepoName: "r", BranchName: "main"}}
+}
+
 func createGen1(t *testing.T, v1 *cloudfunctions.Service, id string, fn *cloudfunctions.CloudFunction) {
 	t.Helper()
 
 	fn.Name, fn.Runtime, fn.EntryPoint = runParent+"/functions/"+id, "nodejs22", "h"
+
+	if fn.SourceArchiveUrl == "" && fn.SourceUploadUrl == "" && fn.SourceRepository == nil {
+		fn.SourceRepository = gen1Source()
+	}
 
 	if _, err := v1.Projects.Locations.Functions.Create(runParent, fn).Do(); err != nil {
 		t.Fatalf("create %s: %v", id, err)

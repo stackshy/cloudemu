@@ -40,6 +40,7 @@ func TestSDKCloudFunctionsCreateGetListDelete(t *testing.T) {
 	parent := "projects/demo/locations/us-central1"
 
 	op, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
+		SourceRepository:  gen1Source(),
 		Name:              parent + "/functions/hello",
 		Runtime:           "python312",
 		EntryPoint:        "Hello",
@@ -127,10 +128,11 @@ func TestSDKCloudFunctionsCreateDefaults(t *testing.T) {
 	parent := "projects/demo/locations/us-central1"
 
 	op, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
-		Name:         parent + "/functions/defaults",
-		Runtime:      "python312",
-		EntryPoint:   "Hello",
-		HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		SourceRepository: gen1Source(),
+		Name:             parent + "/functions/defaults",
+		Runtime:          "python312",
+		EntryPoint:       "Hello",
+		HttpsTrigger:     &cloudfunctions.HttpsTrigger{},
 	}).Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -176,9 +178,10 @@ func TestSDKCloudFunctionsCall(t *testing.T) {
 	parent := "projects/demo/locations/us-central1"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
-		Name:         parent + "/functions/echo",
-		Runtime:      "python312",
-		HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		SourceRepository: gen1Source(),
+		Name:             parent + "/functions/echo",
+		Runtime:          "python312",
+		HttpsTrigger:     &cloudfunctions.HttpsTrigger{},
 	}).Context(context.Background()).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}

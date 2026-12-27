@@ -76,7 +76,8 @@ func TestIntegersAcceptNumbersAndStrings(t *testing.T) {
 	}
 
 	fn := `{"name":"projects/demo/locations/us-central1/functions/v1fn","runtime":"nodejs22","entryPoint":"h","httpsTrigger":{},`
-	if code, body := send(t, http.MethodPost, ts.URL+v1Functions, fn+`"availableMemoryMb":"512","maxInstances":"4"}`); code != http.StatusOK {
+	if code, body := send(t, http.MethodPost, ts.URL+v1Functions, fn+`"availableMemoryMb":"512","maxInstances":"4",`+
+		`"sourceRepository":{"url":"https://source.developers.google.com/projects/p/repos/r"}}`); code != http.StatusOK {
 		t.Fatalf("v1 create = %d %s", code, body)
 	}
 

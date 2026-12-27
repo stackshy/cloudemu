@@ -32,6 +32,8 @@ type gen1Meta struct {
 	minInstances               int32Field
 	vpcConnector               string
 	vpcConnectorEgressSettings string
+	// timeout is the timeout as a Duration: the backend keeps whole seconds only.
+	timeout string
 }
 
 // newGen1Meta builds metadata from a v1 function with defaults applied.
@@ -51,6 +53,7 @@ func newGen1Meta(body *cloudFunction) *gen1Meta {
 		minInstances:               body.MinInstances,
 		vpcConnector:               body.VPCConnector,
 		vpcConnectorEgressSettings: body.VPCConnectorEgressSettings,
+		timeout:                    canonicalDuration(body.Timeout),
 	}
 }
 
@@ -98,6 +101,10 @@ func (h *Handler) bumpGen1Meta(name string, body *cloudFunction, project string,
 		m.dockerRegistry = body.DockerRegistry
 	}
 
+	if timeoutSeconds(body.Timeout) != 0 {
+		m.timeout = canonicalDuration(body.Timeout)
+	}
+
 	applyGen1PatchFields(m, body, mask)
 
 	m.versionID++
@@ -112,8 +119,8 @@ func applyGen1PatchFields(m *gen1Meta, body *cloudFunction, mask updateMask) {
 	applyMaskedStr(mask, "description", &m.description, body.Description)
 	applyMaskedStr(mask, "vpcConnector", &m.vpcConnector, body.VPCConnector)
 	applyMaskedStr(mask, "vpcConnectorEgressSettings", &m.vpcConnectorEgressSettings, body.VPCConnectorEgressSettings)
-	applyMaskedInt(mask, "maxInstances", &m.maxInstances, body.MaxInstances)
-	applyMaskedInt(mask, "minInstances", &m.minInstances, body.MinInstances)
+	applyMaskedInt(mask, fieldMaxInstances, &m.maxInstances, body.MaxInstances)
+	applyMaskedInt(mask, fieldMinInstances, &m.minInstances, body.MinInstances)
 
 	m.eventTrigger = mergeGen1EventTrigger(m.eventTrigger, body.EventTrigger, mask)
 

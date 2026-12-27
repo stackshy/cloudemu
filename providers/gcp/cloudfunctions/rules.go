@@ -57,14 +57,10 @@ func ValidateFunctionName(name string) error {
 
 const defaultRegion = "us-central1"
 
-// Locations are the regions Cloud Functions is offered in that the emulator
-// lists, always including the mock's own.
+// Locations are the regions Cloud Functions is offered in, always including the
+// mock's own.
 func (m *Mock) Locations() []string {
-	regions := []string{
-		"asia-east1", "asia-northeast1", "asia-south1", "asia-southeast1", "australia-southeast1",
-		"europe-north1", "europe-west1", "europe-west2", "europe-west3", "northamerica-northeast1",
-		"southamerica-east1", defaultRegion, "us-east1", "us-east4", "us-west1",
-	}
+	regions := publishedRegions()
 
 	if own := m.DefaultLocation(); !slices.Contains(regions, own) {
 		regions = append(regions, own)
@@ -310,4 +306,125 @@ func (Rules) ApplyGen1Defaults(project, functionID string, settings *driver.Gen1
 	settings.ServiceAccountEmail = cmp.Or(settings.ServiceAccountEmail, project+"@appspot.gserviceaccount.com")
 	settings.IngressSettings = cmp.Or(settings.IngressSettings, "ALLOW_ALL")
 	settings.DockerRegistry = cmp.Or(settings.DockerRegistry, "ARTIFACT_REGISTRY")
+}
+
+// Limits of a 1st gen function, from https://cloud.google.com/functions/quotas.
+const maxGen1TimeoutSeconds = 540
+
+// gen1MemoryTiers are the memory sizes, in MB, a 1st gen function can have.
+func gen1MemoryTiers() []int {
+	return []int{128, 256, 512, 1024, 2048, 4096, 8192} //nolint:mnd // the published sizes
+}
+
+// CheckGen1Limits rejects v1 deployment limits outside the published ranges. A
+// zero value is unset: it takes the default, or for the instances no limit.
+func (Rules) CheckGen1Limits(limits driver.Gen1Limits) error {
+	switch tiers := gen1MemoryTiers(); {
+	case limits.MemoryMB != 0 && !slices.Contains(tiers, limits.MemoryMB):
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"function.available_memory_mb: invalid value %d, must be one of %v.", limits.MemoryMB, tiers)
+	case limits.TimeoutSeconds < 0 || limits.TimeoutSeconds > maxGen1TimeoutSeconds:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"function.timeout: invalid value %ds, must be positive and at most %ds.", limits.TimeoutSeconds, maxGen1TimeoutSeconds)
+	case limits.MinInstances < 0:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"function.min_instances: invalid value %d, must not be negative.", limits.MinInstances)
+	case limits.MaxInstances < 0:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"function.max_instances: invalid value %d, must not be negative.", limits.MaxInstances)
+	case limits.MaxInstances != 0 && limits.MinInstances > limits.MaxInstances:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"function.min_instances: %d must not be greater than max_instances %d.", limits.MinInstances, limits.MaxInstances)
+	}
+
+	return nil
+}
+
+// CheckFunctionSource applies the source oneof of a deploy: exactly one of its
+// members is set. message is the proto path of the message with the oneof, and
+// set lists the members the request sets.
+func (Rules) CheckFunctionSource(message, oneof string, members, set []string) error {
+	switch len(set) {
+	case 0:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"%s: a source is required to deploy a function, set one of %s.", message, strings.Join(members, ", "))
+	case 1:
+		return nil
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid value at '%s' (oneof), oneof field '%s' is already set. Cannot set '%s'", message, oneof, set[1])
+	}
+}
+
+// gen1Regions are the regions of 1st gen functions, from
+// https://docs.cloud.google.com/functions/1stgendocs/locations.
+func gen1Regions() []string {
+	return []string{
+		"asia-east1", "asia-east2", "asia-northeast1", "asia-northeast2", "asia-northeast3", "asia-south1",
+		"asia-southeast1", "asia-southeast2", "australia-southeast1", "europe-central2", "europe-west1",
+		"europe-west2", "europe-west3", "europe-west6", "northamerica-northeast1", "southamerica-east1",
+		defaultRegion, "us-east1", "us-east4", "us-west1", "us-west2", "us-west3", "us-west4",
+	}
+}
+
+// gen2OnlyRegions are the other regions of 2nd gen functions, which run
+// everywhere Cloud Run does: https://docs.cloud.google.com/functions/docs/locations.
+func gen2OnlyRegions() []string {
+	return []string{
+		"africa-south1", "asia-south2", "asia-southeast3", "australia-southeast2", "europe-north1", "europe-north2",
+		"europe-southwest1", "europe-west10", "europe-west12", "europe-west4", "europe-west8", "europe-west9",
+		"me-central1", "me-central2", "me-west1", "northamerica-northeast2", "northamerica-south1",
+		"southamerica-west1", "us-east5", "us-south1",
+	}
+}
+
+func publishedRegions() []string {
+	regions := append(gen1Regions(), gen2OnlyRegions()...)
+	slices.Sort(regions)
+
+	return regions
+}
+
+// CheckFunctionLocation rejects a deploy to a location Cloud Functions does not
+// offer to the environment, GEN_1 or GEN_2.
+func (Rules) CheckFunctionLocation(location, environment string) error {
+	if environment == EnvironmentGen1 && slices.Contains(gen2OnlyRegions(), location) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"location: %q does not support %s functions; use %s or another location.", location, EnvironmentGen1, EnvironmentGen2)
+	}
+
+	if !slices.Contains(publishedRegions(), location) {
+		return cerrors.Newf(cerrors.InvalidArgument, "location: %q is not a Cloud Functions location.", location)
+	}
+
+	return nil
+}
+
+// CheckFunctionLocation also accepts the backend's own region when it is one
+// Google does not list.
+func (m *Mock) CheckFunctionLocation(location, environment string) error {
+	if location == m.DefaultLocation() && !slices.Contains(publishedRegions(), location) {
+		return nil
+	}
+
+	return m.Rules.CheckFunctionLocation(location, environment)
+}
+
+// FunctionID returns the id a create gives a function under parent, from the
+// resource name in its body or, without one, the functionId parameter. A name
+// under another project or location does not belong to parent.
+func (Rules) FunctionID(parent, name, functionID string) (string, error) {
+	collection := parent + "/functions/"
+
+	id, qualified := strings.CutPrefix(name, collection)
+	if !qualified && strings.Contains(name, "/") {
+		return "", cerrors.Newf(cerrors.InvalidArgument, "function.name: %q must match %s{function}.", name, collection)
+	}
+
+	id = cmp.Or(id, functionID)
+	if id == "" {
+		return "", cerrors.New(cerrors.InvalidArgument, "function.name: a function name is required.")
+	}
+
+	return id, ValidateFunctionName(id)
 }

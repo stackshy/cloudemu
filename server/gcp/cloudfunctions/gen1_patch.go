@@ -1,6 +1,10 @@
 package cloudfunctions
 
+import sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
+
 const (
+	fieldMinInstances     = "minInstances"
+	fieldMaxInstances     = "maxInstances"
 	fieldRuntime          = "runtime"
 	fieldIngressSettings  = "ingressSettings"
 	fieldDockerRegistry   = "dockerRegistry"
@@ -50,6 +54,22 @@ func (h *Handler) maskGen1Patch(body *cloudFunction, mask updateMask, p function
 	}
 }
 
+// patchedGen1Limits returns the limits a masked PATCH body writes. The instance
+// counts limit each other, so a patch of either is checked with the stored other.
+func patchedGen1Limits(meta *gen1Meta, body *cloudFunction, mask updateMask) sdrv.Gen1Limits {
+	limits := sdrv.Gen1Limits{MemoryMB: int(body.AvailableMemory), TimeoutSeconds: timeoutSeconds(body.Timeout)}
+
+	minInstances, maxInstances := meta.minInstances, meta.maxInstances
+	applyMaskedInt(mask, fieldMinInstances, &minInstances, body.MinInstances)
+	applyMaskedInt(mask, fieldMaxInstances, &maxInstances, body.MaxInstances)
+
+	if minInstances != meta.minInstances || maxInstances != meta.maxInstances {
+		limits.MinInstances, limits.MaxInstances = int(minInstances), int(maxInstances)
+	}
+
+	return limits
+}
+
 // maskedMap returns nil for a field outside the mask, which the backend leaves
 // alone, and an empty map for one to clear.
 func maskedMap(mask updateMask, field string, value map[string]string) map[string]string {
@@ -61,6 +81,30 @@ func maskedMap(mask updateMask, field string, value map[string]string) map[strin
 	default:
 		return value
 	}
+}
+
+// gen1Sources lists the members of the v1 source oneof a request sets.
+func gen1Sources(body *cloudFunction) []string {
+	var set []string
+
+	if body.SourceArchiveURL != "" {
+		set = append(set, fieldSourceArchive)
+	}
+
+	if orEmpty(body.SourceRepository).URL != "" {
+		set = append(set, fieldSourceRepository)
+	}
+
+	if body.SourceUploadURL != "" {
+		set = append(set, fieldSourceUpload)
+	}
+
+	return set
+}
+
+func (h *Handler) checkGen1Source(body *cloudFunction) error {
+	return h.functionRules().CheckFunctionSource("function", "source_code",
+		[]string{fieldSourceArchive, fieldSourceRepository, fieldSourceUpload}, gen1Sources(body))
 }
 
 // applyGen1Source records the deploy source of a masked PATCH body. A function

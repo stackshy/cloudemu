@@ -11,7 +11,12 @@ import (
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-const fieldBuildSource = "buildConfig.source"
+const (
+	fieldBuildSource   = "buildConfig.source"
+	fieldStorageSource = "storageSource"
+	fieldRepoSource    = "repoSource"
+	fieldGitURI        = "gitUri"
+)
 
 // generationStore is an ObjectStore that can read one generation of an object.
 type generationStore interface {
@@ -22,6 +27,7 @@ type generationStore interface {
 type sourcePatch struct {
 	named   bool // the patch writes the source, so the deploy reads it again
 	changed bool // the source is another one than before
+	archive []byte
 }
 
 func newSourcePatch(cur, updated, patch *gen2Function, mask updateMask) sourcePatch {
@@ -73,37 +79,84 @@ func (h *Handler) storeUpload(ctx context.Context, project string, target *gen2S
 	return true, store.PutObject(ctx, target.Bucket, target.Object, data, contentTypeZip, nil)
 }
 
-// loadGen2Source sets the code of cfg to the source archive of fn: the staged
-// upload or the bucket object its storageSource names. The function keeps these
-// bytes, so a later change of the object does not reach it. A source without an
-// archive here (a repository, a missing object) is not an error: the function
-// then runs the echo stub.
-func (h *Handler) loadGen2Source(ctx context.Context, fn *gen2Function, cfg *sdrv.FunctionConfig) error {
-	source := orEmpty(fn.BuildConfig).Source
-	if source == nil || source.StorageSource == nil {
+// gen2Sources lists the members of the source oneof fn sets.
+func gen2Sources(fn *gen2Function) []string {
+	var set []string
+
+	source := orEmpty(orEmpty(fn.BuildConfig).Source)
+	if source.StorageSource != nil {
+		set = append(set, fieldStorageSource)
+	}
+
+	if source.RepoSource != nil {
+		set = append(set, fieldRepoSource)
+	}
+
+	if source.GitURI != "" {
+		set = append(set, fieldGitURI)
+	}
+
+	return set
+}
+
+func (h *Handler) checkGen2Source(fn *gen2Function) error {
+	return h.functionRules().CheckFunctionSource("function.build_config.source", "source",
+		[]string{fieldStorageSource, fieldRepoSource, fieldGitURI}, gen2Sources(fn))
+}
+
+// readPatchedSource reads the archive of a patch that writes the source. A new
+// source follows the rules of a create. The one the function already has may be
+// gone from its bucket: the function then keeps the archive it was deployed with.
+func (h *Handler) readPatchedSource(ctx context.Context, fn *gen2Function, source *sourcePatch) error {
+	if !source.named {
 		return nil
 	}
 
-	// The slot of an upload that went to the bucket is empty.
-	code, _ := h.uploads.take(source.StorageSource.uploadKey())
-	if len(code) == 0 {
-		var err error
-
-		code, err = h.bucketSource(ctx, source.StorageSource)
-		if err != nil && !cerrors.IsNotFound(err) {
+	if source.changed {
+		if err := h.checkGen2Source(fn); err != nil {
 			return err
 		}
 	}
 
-	if len(code) > 0 {
-		cfg.Code = code
-		cfg.Framework = frameworkHTTP
+	archive, err := h.gen2Archive(ctx, fn)
+	if err != nil && (source.changed || !cerrors.IsNotFound(err)) {
+		return err
 	}
+
+	source.archive = archive
 
 	return nil
 }
 
-// bucketSource reads the object src names, of its generation when it has one.
+// gen2Archive returns the source archive of fn: the staged upload or the bucket
+// object its storageSource names, which must exist. The function keeps these
+// bytes, so a later change of the object does not reach it. It is empty for a
+// repository, which the emulator does not read: the function then runs the echo
+// stub.
+func (h *Handler) gen2Archive(ctx context.Context, fn *gen2Function) ([]byte, error) {
+	source := orEmpty(fn.BuildConfig).Source
+	if source == nil || source.StorageSource == nil {
+		return nil, nil
+	}
+
+	// The slot of an upload that went to the bucket is empty.
+	if archive, _ := h.uploads.take(source.StorageSource.uploadKey()); len(archive) > 0 {
+		return archive, nil
+	}
+
+	return h.bucketSource(ctx, source.StorageSource)
+}
+
+// setArchive makes archive the code a function deploys, if there is one.
+func setArchive(cfg *sdrv.FunctionConfig, archive []byte) {
+	if len(archive) > 0 {
+		cfg.Code = archive
+		cfg.Framework = frameworkHTTP
+	}
+}
+
+// bucketSource reads the object src names, of its generation when it has one. It
+// is empty on a server without a GCS backend.
 func (h *Handler) bucketSource(ctx context.Context, src *gen2StorageSource) ([]byte, error) {
 	if h.objects == nil {
 		return nil, nil

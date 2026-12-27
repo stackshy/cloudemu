@@ -53,7 +53,7 @@ func checkSDKMessage(t *testing.T, name string, typ reflect.Type) {
 		nested, ok := fields[tag]
 		isMessage := ft.Kind() == reflect.Struct && ft.Name() != "ServerResponse"
 
-		if !ok || isMessage != (nested != "") {
+		if !ok || isMessage != (nested != "" && nested != typeDuration) {
 			t.Errorf("%s.%s: known %v as %q, holds a message: %v", name, tag, ok, nested, isMessage)
 			continue
 		}
@@ -78,7 +78,7 @@ func checkProtoMessage(t *testing.T, name string, desc protoreflect.MessageDescr
 			continue
 		}
 
-		if nested != "" {
+		if nested != "" && nested != typeDuration {
 			checkProtoMessage(t, nested, f.Message())
 		}
 	}

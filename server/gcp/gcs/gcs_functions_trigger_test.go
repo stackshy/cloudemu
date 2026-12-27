@@ -103,7 +103,8 @@ func (e *fnTriggerEnv) createStorageTriggerFunction(t *testing.T, name, bucket, 
 	t.Helper()
 
 	_, err := e.cf.Projects.Locations.Functions.Create(fnTriggerParent(), &cloudfunctions2.Function{
-		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Handle"},
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Handle",
+			Source: &cloudfunctions2.Source{RepoSource: &cloudfunctions2.RepoSource{RepoName: "r"}}},
 		EventTrigger: &cloudfunctions2.EventTrigger{
 			EventType:    eventType,
 			EventFilters: []*cloudfunctions2.EventFilter{{Attribute: "bucket", Value: bucket}},
@@ -470,6 +471,7 @@ func (e *fnTriggerEnv) createGen1StorageFunction(t *testing.T, name, bucket, eve
 	t.Helper()
 
 	body := `{"name":"` + fnTriggerParent() + `/functions/` + name + `","runtime":"python312",` +
+		`"sourceRepository":{"url":"https://source.developers.google.com/projects/p/repos/r"},` +
 		`"entryPoint":"h","eventTrigger":{"eventType":"` + eventType + `","resource":"projects/_/buckets/` + bucket + `"}}`
 
 	resp, err := e.ts.Client().Post(e.ts.URL+"/v1/"+fnTriggerParent()+"/functions", "application/json", strings.NewReader(body))

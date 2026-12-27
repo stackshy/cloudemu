@@ -8,12 +8,26 @@ type CloudFunctionRules interface {
 	// CheckFunctionExists returns NotFound when a requested function does not exist.
 	CheckFunctionExists(functionID string, exists bool) error
 
+	// CheckFunctionLocation returns InvalidArgument for a location that does not offer functions of the environment,
+	// GEN_1 or GEN_2.
+	CheckFunctionLocation(location, environment string) error
+
 	// CheckFunctionRevision returns NotFound when a v2 get names a version a GEN_1 function does not have.
 	// The current version is the only one kept, and other environments ignore the requested one.
 	CheckFunctionRevision(functionID, environment, requested, current string) error
 
+	// CheckFunctionSource returns InvalidArgument unless a deploy sets exactly one of the members of its source oneof.
+	CheckFunctionSource(message, oneof string, members, set []string) error
+
+	// CheckGen1Limits returns InvalidArgument for v1 deployment limits outside the published ranges.
+	CheckGen1Limits(limits Gen1Limits) error
+
 	// CheckRunServiceName returns AlreadyExists when another owner has the Cloud Run service name of a v2 deploy.
 	CheckRunServiceName(service string, taken bool) error
+
+	// FunctionID returns the id of a function to create under parent from its resource name or the functionId parameter.
+	// It returns InvalidArgument when neither is set, the id is malformed or the name has another parent.
+	FunctionID(parent, name, functionID string) (string, error)
 
 	// FunctionOrderDescending validates one v2 orderBy term and returns its direction.
 	// The scalar flag reports whether field resolves to a scalar in the v2 Function resource.
@@ -29,4 +43,12 @@ type Gen1Settings struct {
 	ServiceAccountEmail string
 	IngressSettings     string
 	DockerRegistry      string
+}
+
+// Gen1Limits contains the v1 deployment limits. A zero value is unset.
+type Gen1Limits struct {
+	MemoryMB       int
+	TimeoutSeconds int
+	MinInstances   int
+	MaxInstances   int
 }
