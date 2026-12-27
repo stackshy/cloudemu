@@ -607,6 +607,10 @@ A pull request may not remove a test to get green. A test function or a CI row t
 | `providers/gcp/compute:TestSetInstanceVPC` | 26: SetInstanceVPC is gone, only tests called it; an instance gets its network from its network interface; TestNetworkDefault (WS4-16) |
 | `server/gcp/resourcemanager:TestUnknownProjectStaysActive` | 1, 26: a project nobody created is refused with 403, as on GCP; TestUnknownProjectIsRefused (WS3-37) |
 | `server/oci/notifications:TestCreateSubscriptionRefusesDefinedTags` | 26: OCI keeps defined tags on topics and subscriptions, refusing them was the bug; TestDefinedTagsRoundTrip (DR-create-input-dropped-aws) |
+| `server/oci/compute:TestCreatesAndMovesRequireAnExistingCompartment` | 26: the check runs in the containers stage of the OCI server, handlers have no checker any more; TestCompartmentMustExist in server/oci (WS3-38) |
+| `server/oci/vault:TestCreatesAndMovesRequireAnExistingCompartment` | 26: the check runs in the containers stage of the OCI server, handlers have no checker any more; TestCompartmentMustExist in server/oci (WS3-38) |
+| `server/oci/nosql:TestCompartmentMustExist` | 26: the check runs in the containers stage of the OCI server, handlers have no checker any more; TestCompartmentMustExist in server/oci (WS3-38) |
+| `server/oci/objectstorage:TestCompartmentCheckerGatesCreateAndMove` | 26: the check runs in the containers stage of the OCI server, handlers have no checker any more; TestCompartmentMustExist in server/oci (WS3-38) |
 
 ## Planned guards
 
