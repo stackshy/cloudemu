@@ -14,7 +14,9 @@ const (
 	defaultProbePeriod    = 10
 	defaultProbeFailures  = 3
 	defaultProbePath      = "/"
+	fieldStartupProbe     = "startupProbe"
 	fieldLivenessProbe    = "livenessProbe"
+	fieldReadinessProbe   = "readinessProbe"
 	maxProbeSeconds       = 3600
 	maxStartupSeconds     = 240
 	maxFileMode           = 0o777
@@ -27,7 +29,7 @@ const (
 // probePtrs returns where c keeps each of its probes, by API field name.
 func probePtrs(c *driver.Container) map[string]**driver.Probe {
 	return map[string]**driver.Probe{
-		"startupProbe": &c.StartupProbe, fieldLivenessProbe: &c.LivenessProbe, "readinessProbe": &c.ReadinessProbe,
+		fieldStartupProbe: &c.StartupProbe, fieldLivenessProbe: &c.LivenessProbe, fieldReadinessProbe: &c.ReadinessProbe,
 	}
 }
 
@@ -228,9 +230,9 @@ func validateProbes(at string, c *driver.Container) error {
 		p     *driver.Probe
 		limit int // of initialDelaySeconds and periodSeconds
 	}{
-		{"startupProbe", c.StartupProbe, maxStartupSeconds},
+		{fieldStartupProbe, c.StartupProbe, maxStartupSeconds},
 		{fieldLivenessProbe, c.LivenessProbe, maxProbeSeconds},
-		{"readinessProbe", c.ReadinessProbe, maxProbeSeconds},
+		{fieldReadinessProbe, c.ReadinessProbe, maxProbeSeconds},
 	} {
 		if probe.p == nil {
 			continue
