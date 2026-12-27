@@ -31,6 +31,11 @@ const (
 	// minBrokerDiskGib is brokerCapacityConfig.diskSizeGib's documented minimum.
 	minBrokerDiskGib = 100
 
+	// minBrokers and maxVcpuPerBroker size a cluster: it has
+	// max(minBrokers, ceil(vCPUs / maxVcpuPerBroker)) brokers.
+	minBrokers       = 3
+	maxVcpuPerBroker = 15
+
 	// maxLabels is Google Cloud's limit of labels on one resource.
 	maxLabels = 64
 
@@ -82,6 +87,27 @@ var (
 	labelKeyPattern   = regexp.MustCompile(`^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`)
 	labelValuePattern = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
 )
+
+// topicConfigNames are the topic-level properties of Apache Kafka 3.7 and 4.3,
+// the versions a cluster can run.
+//
+//nolint:gochecknoglobals // immutable lookup set
+var topicConfigNames = map[string]bool{
+	"cleanup.policy": true, "compression.gzip.level": true, "compression.lz4.level": true,
+	"compression.type": true, "compression.zstd.level": true, "delete.retention.ms": true,
+	"file.delete.delay.ms": true, "flush.messages": true, "flush.ms": true,
+	"follower.replication.throttled.replicas": true, "index.interval.bytes": true,
+	"leader.replication.throttled.replicas": true, "local.retention.bytes": true, "local.retention.ms": true,
+	"max.compaction.lag.ms": true, "max.decompressed.message.bytes": true, "max.message.bytes": true,
+	"message.downconversion.enable": true, "message.format.version": true,
+	"message.timestamp.after.max.ms": true, "message.timestamp.before.max.ms": true,
+	"message.timestamp.difference.max.ms": true, "message.timestamp.type": true,
+	"min.cleanable.dirty.ratio": true, "min.compaction.lag.ms": true, "min.insync.replicas": true,
+	"preallocate": true, "remote.log.copy.disable": true, "remote.log.delete.on.disable": true,
+	"remote.storage.enable": true, "retention.bytes": true, "retention.ms": true,
+	"segment.bytes": true, "segment.index.bytes": true, "segment.jitter.ms": true, "segment.ms": true,
+	"unclean.leader.election.enable": true,
+}
 
 // applyClusterDefaults fills the fields the real API defaults when a create (or
 // a masked update) leaves them unset: kafkaVersion 3.7.x. rebalanceConfig is
@@ -297,7 +323,34 @@ func validSubnet(s string) bool {
 		parts[subnetSubnetworksIdx] == "subnetworks"
 }
 
-// validateTopic requires positive partition and replication counts.
+// brokersFor returns how many brokers the service provisions for vcpu vCPUs.
+func brokersFor(vcpu int64) int64 {
+	n := vcpu / maxVcpuPerBroker
+	if vcpu%maxVcpuPerBroker != 0 {
+		n++
+	}
+
+	return max(minBrokers, n)
+}
+
+// brokerCount returns c's brokers: those its vCPUs need, or the ones it already
+// has when that is more, since a downscale deletes no broker.
+func brokerCount(c *mkdriver.Cluster) int64 {
+	return max(c.BrokerCount, brokersFor(c.VcpuCount))
+}
+
+// validateReplication requires a broker for every replica of a partition.
+func validateReplication(factor int32, brokers int64) error {
+	if int64(factor) > brokers {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"replication_factor %d exceeds the number of brokers in the cluster (%d)", factor, brokers)
+	}
+
+	return nil
+}
+
+// validateTopic requires positive partition and replication counts, and configs
+// that name Kafka topic properties.
 func validateTopic(t *mkdriver.Topic) error {
 	if t.PartitionCount <= 0 {
 		return cerrors.Newf(cerrors.InvalidArgument, "partition_count must be greater than 0, got %d", t.PartitionCount)
@@ -305,6 +358,12 @@ func validateTopic(t *mkdriver.Topic) error {
 
 	if t.ReplicationFactor <= 0 {
 		return cerrors.Newf(cerrors.InvalidArgument, "replication_factor must be greater than 0, got %d", t.ReplicationFactor)
+	}
+
+	for name := range t.Configs {
+		if !topicConfigNames[name] {
+			return cerrors.Newf(cerrors.InvalidArgument, "configs: unknown topic config name %q", name)
+		}
 	}
 
 	return nil

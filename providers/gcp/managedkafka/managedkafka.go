@@ -185,6 +185,7 @@ func (m *Mock) CreateCluster(_ context.Context, c *mkdriver.Cluster) (*mkdriver.
 
 	now := m.opts.Clock.Now().UTC()
 	stored.State = stateActive
+	stored.BrokerCount = brokersFor(stored.VcpuCount)
 	stored.CreateTime = now
 	stored.UpdateTime = now
 	m.clusters.Set(key, stored)
@@ -259,6 +260,7 @@ func (m *Mock) UpdateCluster(_ context.Context, c *mkdriver.Cluster, mask []stri
 		return nil, nil, err
 	}
 
+	next.BrokerCount = brokerCount(&next)
 	next.UpdateTime = m.opts.Clock.Now().UTC()
 	m.clusters.Set(key, next)
 

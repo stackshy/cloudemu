@@ -165,7 +165,7 @@ func TestTopicsAndCascade(t *testing.T) {
 	topic := func(id string, parts int32) *mkdriver.Topic {
 		return &mkdriver.Topic{
 			Project: proj, Location: region, ClusterID: "c1", ID: id,
-			PartitionCount: parts, ReplicationFactor: 3, Configs: map[string]string{"k": "v"},
+			PartitionCount: parts, ReplicationFactor: 3, Configs: map[string]string{"cleanup.policy": "compact"},
 		}
 	}
 
@@ -341,6 +341,92 @@ func TestClusterKeyVersionLabelRules(t *testing.T) {
 
 	for _, path := range []string{"kafkaVersion", "labels", "labels.BAD_KEY"} {
 		if _, _, err := m.UpdateCluster(ctx, bad, []string{path}); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("update %s: want INVALID_ARGUMENT, got %v", path, err)
+		}
+	}
+}
+
+// TestTopicReplicationWithinBrokers: replicationFactor cannot exceed the
+// cluster's brokers, max(3, ceil(vCPUs / 15)), and a downscale removes none.
+func TestTopicReplicationWithinBrokers(t *testing.T) {
+	m, _ := newMock(t)
+	ctx := context.Background()
+
+	mustCreate(t, m, "small")
+
+	big := cluster("big")
+	big.VcpuCount, big.MemoryBytes = 46, 46*gib
+
+	if _, _, err := m.CreateCluster(ctx, big); err != nil {
+		t.Fatalf("create big: %v", err)
+	}
+
+	big.VcpuCount, big.MemoryBytes = 3, 3*gib
+
+	if _, _, err := m.UpdateCluster(ctx, big, []string{"capacityConfig"}); err != nil {
+		t.Fatalf("downscale big: %v", err)
+	}
+
+	create := func(clusterID, id string, factor int32) error {
+		_, err := m.CreateTopic(ctx, &mkdriver.Topic{
+			Project: proj, Location: region, ClusterID: clusterID, ID: id, PartitionCount: 1, ReplicationFactor: factor,
+		})
+
+		return err
+	}
+
+	for _, tc := range []struct {
+		cluster string
+		brokers int32
+	}{{"small", 3}, {"big", 4}} {
+		if err := create(tc.cluster, "fits", tc.brokers); err != nil {
+			t.Fatalf("%s: factor %d: %v", tc.cluster, tc.brokers, err)
+		}
+
+		if err := create(tc.cluster, "over", tc.brokers+1); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("%s: factor %d: want INVALID_ARGUMENT, got %v", tc.cluster, tc.brokers+1, err)
+		}
+	}
+
+	// An upscale adds brokers.
+	big.VcpuCount, big.MemoryBytes = 75, 75*gib
+
+	if _, _, err := m.UpdateCluster(ctx, big, []string{"capacityConfig"}); err != nil {
+		t.Fatalf("upscale big: %v", err)
+	}
+
+	if err := create("big", "after-upscale", 5); err != nil {
+		t.Fatalf("factor 5 on 5 brokers: %v", err)
+	}
+}
+
+// TestTopicConfigNames: only Kafka topic properties are accepted, on create
+// and on update.
+func TestTopicConfigNames(t *testing.T) {
+	m, _ := newMock(t)
+	ctx := context.Background()
+
+	mustCreate(t, m, "c1")
+
+	topic := func(configs map[string]string) *mkdriver.Topic {
+		return &mkdriver.Topic{
+			Project: proj, Location: region, ClusterID: "c1", ID: "t1",
+			PartitionCount: 1, ReplicationFactor: 1, Configs: configs,
+		}
+	}
+
+	bogus := topic(map[string]string{"bogus.config": "xyz"})
+
+	if _, err := m.CreateTopic(ctx, bogus); !cerrors.IsInvalidArgument(err) || !strings.Contains(err.Error(), "bogus.config") {
+		t.Fatalf("create: want INVALID_ARGUMENT naming bogus.config, got %v", err)
+	}
+
+	if _, err := m.CreateTopic(ctx, topic(map[string]string{"min.insync.replicas": "1", "flush.ms": "10"})); err != nil {
+		t.Fatalf("valid configs: %v", err)
+	}
+
+	for _, path := range []string{"configs", "configs.bogus.config", "*"} {
+		if _, err := m.UpdateTopic(ctx, bogus, []string{path}); !cerrors.IsInvalidArgument(err) {
 			t.Fatalf("update %s: want INVALID_ARGUMENT, got %v", path, err)
 		}
 	}

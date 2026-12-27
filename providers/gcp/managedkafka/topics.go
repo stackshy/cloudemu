@@ -22,8 +22,13 @@ func (m *Mock) CreateTopic(_ context.Context, t *mkdriver.Topic) (*mkdriver.Topi
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.clusters.Has(clusterName(t.Project, t.Location, t.ClusterID)) {
+	parent, ok := m.clusters.Get(clusterName(t.Project, t.Location, t.ClusterID))
+	if !ok {
 		return nil, clusterNotFound(t.Project, t.Location, t.ClusterID)
+	}
+
+	if err := validateReplication(t.ReplicationFactor, brokerCount(&parent)); err != nil {
+		return nil, err
 	}
 
 	key := topicName(t.Project, t.Location, t.ClusterID, t.ID)
