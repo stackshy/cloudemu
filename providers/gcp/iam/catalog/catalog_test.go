@@ -114,6 +114,7 @@ func TestValidScope(t *testing.T) {
 		"cloud-platform":                                          false,
 		"https://www.googleapis.com/auth/":                        false,
 		"https://www.googleapis.com/auth/not-a-real-scope":        false,
+		"https://www.googleapis.com/auth/somescope":               false,
 		"http://www.googleapis.com/auth/cloud-platform":           false,
 		"https://www.googleapis.com/auth/cloud-platform,openid":   false,
 		"https://www.googleapis.com/auth/CLOUD-PLATFORM":          false,

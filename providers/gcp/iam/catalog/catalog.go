@@ -260,7 +260,7 @@ pubsub realtime-bidding redis.read-only redis.read-write replicapool replicapool
 saasservicemgmt.read-write saasservicemgmt.readonly sasportal script.deployments script.deployments.readonly
 script.metrics script.processes script.projects script.projects.readonly sdm.service securesourcemanager.read-write
 securitycenter service.management service.management.readonly servicecontrol servicehealth servicehealth.readonly
-siteverification siteverification.verify_only somescope source.full_control source.read_only source.read_write
+siteverification siteverification.verify_only source.full_control source.read_only source.read_write
 spanner.admin spanner.data spreadsheets spreadsheets.readonly sqlservice sqlservice.admin sqlservice.login
 streetviewpublish subscribewithgoogle.publications.entitlements.manage
 subscribewithgoogle.publications.entitlements.readonly surveys surveys.readonly tables tagmanager.delete.containers
