@@ -34,11 +34,11 @@ func buildFilterNode(f *queryFilter) (expr.Node, error) {
 //
 //nolint:gochecknoglobals // static lookup table
 var compareOps = map[fieldOp]func(c int) bool{
-	"EQUAL":                 func(c int) bool { return c == 0 },
-	"LESS_THAN":             func(c int) bool { return c < 0 },
-	"LESS_THAN_OR_EQUAL":    func(c int) bool { return c <= 0 },
-	"GREATER_THAN":          func(c int) bool { return c > 0 },
-	"GREATER_THAN_OR_EQUAL": func(c int) bool { return c >= 0 },
+	opEqual:              func(c int) bool { return c == 0 },
+	opLessThan:           func(c int) bool { return c < 0 },
+	opLessThanOrEqual:    func(c int) bool { return c <= 0 },
+	opGreaterThan:        func(c int) bool { return c > 0 },
+	opGreaterThanOrEqual: func(c int) bool { return c >= 0 },
 }
 
 func fieldFilterNode(ff *fieldFilter) (expr.Node, error) {
@@ -58,7 +58,7 @@ func fieldFilterNode(ff *fieldFilter) (expr.Node, error) {
 		return compareNode(path, want, keep), nil
 	}
 
-	if ff.Op == "ARRAY_CONTAINS" {
+	if ff.Op == opArrayContains {
 		return arrayContainsAnyNode(path, []any{want}), nil
 	}
 

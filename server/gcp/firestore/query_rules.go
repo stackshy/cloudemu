@@ -12,12 +12,18 @@ const (
 	maxNotInValues       = 10
 )
 
-// Filter operators that carry limits or ordering rules.
+// Field filter operators.
 const (
-	opIn               fieldOp = "IN"
-	opNotIn            fieldOp = "NOT_IN"
-	opNotEqual         fieldOp = "NOT_EQUAL"
-	opArrayContainsAny fieldOp = "ARRAY_CONTAINS_ANY"
+	opEqual              fieldOp = "EQUAL"
+	opLessThan           fieldOp = "LESS_THAN"
+	opLessThanOrEqual    fieldOp = "LESS_THAN_OR_EQUAL"
+	opGreaterThan        fieldOp = "GREATER_THAN"
+	opGreaterThanOrEqual fieldOp = "GREATER_THAN_OR_EQUAL"
+	opArrayContains      fieldOp = "ARRAY_CONTAINS"
+	opIn                 fieldOp = "IN"
+	opNotIn              fieldOp = "NOT_IN"
+	opNotEqual           fieldOp = "NOT_EQUAL"
+	opArrayContainsAny   fieldOp = "ARRAY_CONTAINS_ANY"
 )
 
 // filterSummary is what validation and ordering need to know about a where

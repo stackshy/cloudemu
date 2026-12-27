@@ -46,22 +46,19 @@ func SameType(a, b any) bool { return rankOf(a) == rankOf(b) }
 // Firestore does not have compares as its text, which is how it is returned to
 // clients.
 func Compare(a, b any) int {
-	ra, rb := rankOf(a), rankOf(b)
-	if ra != rb {
-		return cmp.Compare(ra, rb)
+	if c := cmp.Compare(rankOf(a), rankOf(b)); c != 0 {
+		return c
 	}
 
-	switch ra {
-	case rankNull:
+	switch a := a.(type) {
+	case nil:
 		return 0
-	case rankArray:
+	case []any:
 		return compareArrays(a, b)
-	case rankVector:
-		return compareVectors(a, b)
-	case rankMap:
+	case map[string]any:
 		return compareMaps(a, b)
 	default:
-		return compareScalars(ra, a, b)
+		return compareScalars(a, b)
 	}
 }
 
@@ -101,29 +98,28 @@ func scalarRank(v any) typeRank {
 	}
 }
 
-// compareScalars compares two scalar values that both have the given rank.
-func compareScalars(rank typeRank, a, b any) int {
-	switch rank {
-	case rankBool:
-		return compareBools(a == true, b == true)
-	case rankNumber:
+// compareScalars compares two scalar values of the same rank.
+func compareScalars(a, b any) int {
+	switch a := a.(type) {
+	case bool:
+		bv, _ := b.(bool)
+
+		return compareBools(a, bv)
+	case int, int32, int64, float64:
 		return compareNumbers(a, b)
-	case rankTimestamp:
-		at, _ := a.(time.Time)
-		bt, _ := b.(time.Time)
+	case time.Time:
+		bv, _ := b.(time.Time)
 
-		return at.Compare(bt)
-	case rankBytes:
-		ab, _ := a.([]byte)
-		bb, _ := b.([]byte)
+		return a.Compare(bv)
+	case []byte:
+		bv, _ := b.([]byte)
 
-		return bytes.Compare(ab, bb)
-	case rankReference:
-		ar, _ := a.(Reference)
-		br, _ := b.(Reference)
+		return bytes.Compare(a, bv)
+	case Reference:
+		bv, _ := b.(Reference)
 
-		return ComparePaths(string(ar), string(br))
-	case rankGeoPoint:
+		return ComparePaths(string(a), string(bv))
+	case GeoPoint, *GeoPoint:
 		return compareGeoPoints(geoPoint(a), geoPoint(b))
 	default:
 		return strings.Compare(fmt.Sprint(a), fmt.Sprint(b))
@@ -214,36 +210,40 @@ func ComparePaths(a, b string) int {
 }
 
 // compareArrays compares element by element; a prefix sorts first.
-func compareArrays(a, b any) int {
-	aa, _ := a.([]any)
-	ba, _ := b.([]any)
+func compareArrays(a []any, b any) int {
+	bv, _ := b.([]any)
 
-	return slices.CompareFunc(aa, ba, Compare)
+	return slices.CompareFunc(a, bv, Compare)
 }
 
-// compareVectors compares by dimension, then element by element.
-func compareVectors(a, b any) int {
-	am, _ := a.(map[string]any)
+// compareMaps compares two maps or two vectors. Maps compare their fields in key
+// order, each by key and then by value; a map whose fields are a prefix of the
+// other's sorts first.
+func compareMaps(a map[string]any, b any) int {
 	bm, _ := b.(map[string]any)
-	av, _ := am[vectorElementsKey].([]any)
-	bv, _ := bm[vectorElementsKey].([]any)
+	if rankOf(a) == rankVector {
+		return compareVectors(a, bm)
+	}
 
-	return cmp.Or(cmp.Compare(len(av), len(bv)), compareArrays(av, bv))
-}
-
-// compareMaps compares the fields in key order, each by key and then by value;
-// a map whose fields are a prefix of the other's sorts first.
-func compareMaps(a, b any) int {
-	am, _ := a.(map[string]any)
-	bm, _ := b.(map[string]any)
-
-	ak, bk := slices.Sorted(maps.Keys(am)), slices.Sorted(maps.Keys(bm))
+	ak, bk := slices.Sorted(maps.Keys(a)), slices.Sorted(maps.Keys(bm))
 
 	for i := range min(len(ak), len(bk)) {
-		if c := cmp.Or(strings.Compare(ak[i], bk[i]), Compare(am[ak[i]], bm[bk[i]])); c != 0 {
+		if c := strings.Compare(ak[i], bk[i]); c != 0 {
+			return c
+		}
+
+		if c := Compare(a[ak[i]], bm[bk[i]]); c != 0 {
 			return c
 		}
 	}
 
 	return cmp.Compare(len(ak), len(bk))
+}
+
+// compareVectors compares by dimension, then element by element.
+func compareVectors(a, b map[string]any) int {
+	av, _ := a[vectorElementsKey].([]any)
+	bv, _ := b[vectorElementsKey].([]any)
+
+	return cmp.Or(cmp.Compare(len(av), len(bv)), compareArrays(av, bv))
 }

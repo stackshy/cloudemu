@@ -785,16 +785,16 @@ type fieldOp string
 
 //nolint:gochecknoglobals // static lookup table
 var fieldOpNames = map[int]fieldOp{
-	1:  "LESS_THAN",
-	2:  "LESS_THAN_OR_EQUAL",
-	3:  "GREATER_THAN",
-	4:  "GREATER_THAN_OR_EQUAL",
-	5:  "EQUAL",
-	6:  "NOT_EQUAL",
-	7:  "ARRAY_CONTAINS",
-	8:  "IN",
-	9:  "ARRAY_CONTAINS_ANY",
-	10: "NOT_IN",
+	1:  opLessThan,
+	2:  opLessThanOrEqual,
+	3:  opGreaterThan,
+	4:  opGreaterThanOrEqual,
+	5:  opEqual,
+	6:  opNotEqual,
+	7:  opArrayContains,
+	8:  opIn,
+	9:  opArrayContainsAny,
+	10: opNotIn,
 }
 
 func (o *fieldOp) UnmarshalJSON(b []byte) error {
