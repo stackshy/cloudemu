@@ -114,13 +114,14 @@ func TestRangeFrom(t *testing.T) {
 	}
 }
 
-func TestRangeBefore(t *testing.T) {
+func TestRangeViewBefore(t *testing.T) {
 	s := lettered("c", "a", "e", "b", "d")
+	s.AddView("keys", func(k, _ string) (string, bool) { return k, true })
 
 	collect := func(before string, chunk int) []string {
 		var out []string
 
-		s.RangeBefore(before, chunk, func(k, v string) bool {
+		s.RangeViewBefore("keys", before, chunk, func(k, v string) bool {
 			assert.Equal(t, "v-"+k, v)
 
 			out = append(out, k)

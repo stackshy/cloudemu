@@ -11,10 +11,9 @@ func TestWithProjectKeepsRegion(t *testing.T) {
 	ctx := WithRegion(context.Background(), "eu-west-1")
 	ctx = WithProject(ctx, "p-a")
 	ctx = WithAccount(ctx, "acct")
-	ctx = WithCluster(ctx, "c1")
 	ctx = WithCompartment(ctx, "ocid1.compartment.oc1..a")
 
-	want := Request{Account: "acct", Region: "eu-west-1", Project: "p-a", Cluster: "c1"}
+	want := Request{Account: "acct", Region: "eu-west-1", Project: "p-a"}
 	want.Scope.Compartment = "ocid1.compartment.oc1..a"
 
 	if got, ok := FromContext(ctx); !ok || got != want {
@@ -72,7 +71,6 @@ func TestEmptyValuesNotStored(t *testing.T) {
 	for name, stamped := range map[string]context.Context{
 		"region":       WithRegion(ctx, ""),
 		"account":      WithAccount(ctx, ""),
-		"cluster":      WithCluster(ctx, ""),
 		"subscription": WithSubscription(ctx, ""),
 	} {
 		if _, ok := FromContext(stamped); ok {

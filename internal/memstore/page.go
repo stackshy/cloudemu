@@ -54,25 +54,11 @@ func (s *Store[V]) Page(after string, limit int, keep func(key string, v V) bool
 // set or deleted during the range is seen if its key is after the chunk
 // being delivered. The values are shared and read-only.
 func (s *Store[V]) RangeFrom(after string, chunk int, fn func(key string, v V) bool) {
-	s.rangeKeys(after, chunk, fn, (*btree).ascend)
-}
-
-// RangeBefore is RangeFrom in reverse key order: it starts before the key
-// before (at the last key when before is "") and walks down.
-func (s *Store[V]) RangeBefore(before string, chunk int, fn func(key string, v V) bool) {
-	s.rangeKeys(before, chunk, fn, (*btree).descend)
-}
-
-// treeWalk is a walk of an index in a range's direction.
-type treeWalk func(t *btree, from string, strict bool, fn func(key string) bool)
-
-// rangeKeys runs RangeFrom or RangeBefore.
-func (s *Store[V]) rangeKeys(from string, chunk int, fn func(key string, v V) bool, walk treeWalk) {
-	rangeChunks(from, chunk, fn, func(from string, strict bool, add func(key string, v V) bool) {
+	rangeChunks(after, chunk, fn, func(from string, strict bool, add func(key string, v V) bool) {
 		s.rlockIndexed()
 		defer s.mu.RUnlock()
 
-		walk(s.idx.keys, from, strict, func(k string) bool { return add(k, s.items[k]) })
+		s.idx.keys.ascend(from, strict, func(k string) bool { return add(k, s.items[k]) })
 	})
 }
 

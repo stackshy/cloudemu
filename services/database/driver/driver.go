@@ -239,10 +239,6 @@ type QueryInput struct {
 	// attribute). With no projection an index query defaults to
 	// ALL_PROJECTED_ATTRIBUTES, so the driver still trims to the projected set.
 	ProjectionRequested bool
-
-	// Deprecated: never implemented; use SortDescending. Retained so
-	// existing constructors keep compiling.
-	ScanForward bool
 }
 
 // ScanInput configures a scan operation.

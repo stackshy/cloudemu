@@ -20,6 +20,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -114,12 +115,19 @@ func TestFullServerRealOperationsStillResolveAfterFix(t *testing.T) {
 	}
 }
 
-// TestAlloyDBServerOperationOwnership covers the fourth handler (AlloyDB),
-// which can't be enabled alongside GKE in fullServer (identical REST paths),
-// so it gets its own minimal server via DriversFromWithAlloyDB.
+// alloyDBDrivers leaves GKE out, so every clusters path is AlloyDB's.
+func alloyDBDrivers(p *gcpprovider.Provider) gcpserver.Drivers {
+	d := gcpserver.DriversFrom(p)
+	d.GKE = nil
+
+	return d
+}
+
+// TestAlloyDBServerOperationOwnership covers the fourth handler (AlloyDB) on a
+// server of its own without GKE, whose REST paths are the same.
 func TestAlloyDBServerOperationOwnership(t *testing.T) {
 	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
-	srv := gcpserver.New(gcpserver.DriversFromWithAlloyDB(cloud))
+	srv := gcpserver.New(alloyDBDrivers(cloud))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -249,7 +257,7 @@ func TestFullServerManagedKafkaSharesClustersWithGKE(t *testing.T) {
 // AlloyDB's list survives a Kafka create, and neither service can take an id
 // the other already uses.
 func TestFullServerManagedKafkaSharesClustersWithAlloyDB(t *testing.T) {
-	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFromWithAlloyDB(cloudemu.NewGCP(config.WithGCPProjects("demo")))))
+	ts := httptest.NewServer(gcpserver.New(alloyDBDrivers(cloudemu.NewGCP(config.WithGCPProjects("demo")))))
 	t.Cleanup(ts.Close)
 
 	const base = "/v1/projects/demo/locations/us-central1/clusters"

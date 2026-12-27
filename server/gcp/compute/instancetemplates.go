@@ -276,16 +276,6 @@ func templateSelfLink(host, project, region, name string) string {
 	return strings.TrimSuffix(link, "/")
 }
 
-// templateOpScope is the operation scope of a template request: global or
-// regions/{r}.
-func templateOpScope(rp *gcprest.ResourcePath) string {
-	if rp.Scope == gcprest.ScopeRegions {
-		return gcprest.ScopeRegions
-	}
-
-	return gcprest.ScopeGlobal
-}
-
 // findTemplate resolves a template by name or by numeric id, as GCP accepts
 // either in the path.
 func findTemplate(backend templateBackend, project, region, nameOrID string) (gcecompute.InstanceTemplate, bool) {
