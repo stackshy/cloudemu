@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"time"
 
-	ssmnative "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
 // Run Command page sizes.
@@ -164,10 +164,10 @@ type listCommandsRequest struct {
 	Details    bool                `json:"Details"`
 }
 
-func (q *listCommandsRequest) query() ssmnative.CommandQuery {
-	out := ssmnative.CommandQuery{CommandID: q.CommandID, InstanceID: q.InstanceID}
+func (q *listCommandsRequest) query() ssmdriver.CommandQuery {
+	out := ssmdriver.CommandQuery{CommandID: q.CommandID, InstanceID: q.InstanceID}
 	for _, f := range q.Filters {
-		out.Filters = append(out.Filters, ssmnative.CommandFilter{Key: f.Key, Value: f.Value})
+		out.Filters = append(out.Filters, ssmdriver.CommandFilter{Key: f.Key, Value: f.Value})
 	}
 
 	return out
@@ -175,8 +175,8 @@ func (q *listCommandsRequest) query() ssmnative.CommandQuery {
 
 // runCommand reports whether the configured driver supports Run Command,
 // writing the error response when it does not.
-func (h *Handler) runCommand(w http.ResponseWriter) (ssmnative.RunCommand, bool) {
-	rc, ok := h.store.(ssmnative.RunCommand)
+func (h *Handler) runCommand(w http.ResponseWriter) (ssmdriver.RunCommand, bool) {
+	rc, ok := h.store.(ssmdriver.RunCommand)
 	if !ok {
 		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnsupportedOperationException", "this driver does not support Run Command")
@@ -196,7 +196,7 @@ func (h *Handler) sendCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cfg := ssmnative.CommandConfig{
+	cfg := ssmdriver.CommandConfig{
 		InstanceIDs: req.InstanceIDs, Targets: toDriverTargets(req.Targets), DocumentName: req.DocumentName,
 		DocumentVersion: req.DocumentVersion, Comment: req.Comment, Parameters: req.Parameters,
 		TimeoutSeconds: req.TimeoutSeconds, MaxConcurrency: req.MaxConcurrency, MaxErrors: req.MaxErrors,
@@ -205,13 +205,13 @@ func (h *Handler) sendCommand(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if n := req.NotificationConfig; n != nil {
-		cfg.Notification = &ssmnative.NotificationConfig{
+		cfg.Notification = &ssmdriver.NotificationConfig{
 			NotificationArn: n.NotificationArn, NotificationEvents: n.NotificationEvents, NotificationType: n.NotificationType,
 		}
 	}
 
 	if c := req.CloudWatchOutputConfig; c != nil {
-		cfg.CloudWatchOutput = &ssmnative.CloudWatchOutputConfig{
+		cfg.CloudWatchOutput = &ssmdriver.CloudWatchOutputConfig{
 			LogGroupName: c.CloudWatchLogGroupName, OutputEnabled: c.CloudWatchOutputEnabled,
 		}
 	}
@@ -228,7 +228,7 @@ func (h *Handler) sendCommand(w http.ResponseWriter, r *http.Request) {
 	wire.WriteJSON(w, map[string]any{"Command": toCommandJSON(cmd)})
 }
 
-func toCommandJSON(c *ssmnative.Command) commandJSON {
+func toCommandJSON(c *ssmdriver.Command) commandJSON {
 	out := commandJSON{
 		CommandID: c.CommandID, DocumentName: c.DocumentName, DocumentVersion: c.DocumentVersion, Comment: c.Comment,
 		ExpiresAfter: epoch(c.ExpiresAfter), Parameters: c.Parameters, InstanceIDs: nonNil(c.InstanceIDs),
@@ -248,7 +248,7 @@ func toCommandJSON(c *ssmnative.Command) commandJSON {
 	return out
 }
 
-func toNotificationJSON(n *ssmnative.NotificationConfig) notificationConfigJSON {
+func toNotificationJSON(n *ssmdriver.NotificationConfig) notificationConfigJSON {
 	if n == nil {
 		return notificationConfigJSON{NotificationArn: "", NotificationEvents: []string{}}
 	}
@@ -258,7 +258,7 @@ func toNotificationJSON(n *ssmnative.NotificationConfig) notificationConfigJSON 
 	}
 }
 
-func toCloudWatchJSON(c *ssmnative.CloudWatchOutputConfig) cloudWatchOutputJSON {
+func toCloudWatchJSON(c *ssmdriver.CloudWatchOutputConfig) cloudWatchOutputJSON {
 	if c == nil {
 		return cloudWatchOutputJSON{}
 	}
@@ -267,20 +267,20 @@ func toCloudWatchJSON(c *ssmnative.CloudWatchOutputConfig) cloudWatchOutputJSON 
 }
 
 // toDriverTargets converts wire Targets to the driver's CommandTarget shape.
-func toDriverTargets(in []ssmTarget) []ssmnative.CommandTarget {
+func toDriverTargets(in []ssmTarget) []ssmdriver.CommandTarget {
 	if len(in) == 0 {
 		return nil
 	}
 
-	out := make([]ssmnative.CommandTarget, 0, len(in))
+	out := make([]ssmdriver.CommandTarget, 0, len(in))
 	for _, t := range in {
-		out = append(out, ssmnative.CommandTarget{Key: t.Key, Values: t.Values})
+		out = append(out, ssmdriver.CommandTarget{Key: t.Key, Values: t.Values})
 	}
 
 	return out
 }
 
-func toWireTargets(in []ssmnative.CommandTarget) []ssmTarget {
+func toWireTargets(in []ssmdriver.CommandTarget) []ssmTarget {
 	out := make([]ssmTarget, 0, len(in))
 	for _, t := range in {
 		out = append(out, ssmTarget{Key: t.Key, Values: t.Values})
@@ -426,7 +426,7 @@ func (h *Handler) listCommandInvocations(w http.ResponseWriter, r *http.Request)
 	wire.WriteJSON(w, map[string]any{"CommandInvocations": out, "NextToken": omitEmpty(next)})
 }
 
-func toInvocationJSON(inv *ssmnative.CommandInvocation) commandInvocationJSON {
+func toInvocationJSON(inv *ssmdriver.CommandInvocation) commandInvocationJSON {
 	out := commandInvocationJSON{
 		CommandID: inv.CommandID, InstanceID: inv.InstanceID, InstanceName: inv.InstanceName, Comment: inv.Comment,
 		DocumentName: inv.DocumentName, DocumentVersion: inv.DocumentVersion, RequestedDateTime: epoch(inv.RequestedDateTime),
@@ -500,7 +500,7 @@ type instanceInformationJSON struct {
 }
 
 func (h *Handler) describeInstanceInformation(w http.ResponseWriter, r *http.Request) {
-	nodes, ok := h.store.(ssmnative.ManagedNodes)
+	nodes, ok := h.store.(ssmdriver.ManagedNodes)
 	if !ok {
 		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnsupportedOperationException", "this driver does not support managed nodes")
@@ -562,7 +562,7 @@ func (h *Handler) describeInstanceInformation(w http.ResponseWriter, r *http.Req
 // filter lists, returning a validation message for a request real SSM rejects.
 func nodeFilters(legacy []instanceInfoFilterJSON, current []instanceStringFilterJSON,
 	maxResults int32,
-) (filters []ssmnative.InstanceInformationFilter, msg string) {
+) (filters []ssmdriver.InstanceInformationFilter, msg string) {
 	if len(legacy) > 0 && len(current) > 0 {
 		return nil, "You can use either InstanceInformationFilterList or Filters, but not both."
 	}
@@ -572,13 +572,13 @@ func nodeFilters(legacy []instanceInfoFilterJSON, current []instanceStringFilter
 			"' at 'maxResults' failed to satisfy constraint: Member must have value greater than or equal to 5"
 	}
 
-	filters = make([]ssmnative.InstanceInformationFilter, 0, len(current)+len(legacy))
+	filters = make([]ssmdriver.InstanceInformationFilter, 0, len(current)+len(legacy))
 	for _, f := range current {
-		filters = append(filters, ssmnative.InstanceInformationFilter{Key: f.Key, Values: f.Values})
+		filters = append(filters, ssmdriver.InstanceInformationFilter{Key: f.Key, Values: f.Values})
 	}
 
 	for _, f := range legacy {
-		filters = append(filters, ssmnative.InstanceInformationFilter{Key: f.Key, Values: f.ValueSet})
+		filters = append(filters, ssmdriver.InstanceInformationFilter{Key: f.Key, Values: f.ValueSet})
 	}
 
 	return filters, ""

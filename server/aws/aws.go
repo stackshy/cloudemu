@@ -9,8 +9,6 @@ package aws
 import (
 	"github.com/stackshy/cloudemu/v2/config"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
-	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/aws/acm"
 	aosssrv "github.com/stackshy/cloudemu/v2/server/aws/aoss"
@@ -119,6 +117,7 @@ import (
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	ecsdriver "github.com/stackshy/cloudemu/v2/services/ecs/driver"
 	efsdriver "github.com/stackshy/cloudemu/v2/services/efs/driver"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 	emrdriver "github.com/stackshy/cloudemu/v2/services/emr/driver"
 	schedulerdriver "github.com/stackshy/cloudemu/v2/services/eventbridgescheduler/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -135,6 +134,7 @@ import (
 	kinesisdriver "github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 	kinesisvideodriver "github.com/stackshy/cloudemu/v2/services/kinesisvideo/driver"
 	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	locationdriver "github.com/stackshy/cloudemu/v2/services/location/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
@@ -637,7 +637,7 @@ func kubernetesMount(d *Drivers) []server.Handler {
 	access := kubeserver.Access{EnforceAuth: d.EnforceAuth, Verifiers: &kubeserver.Verifiers{}}
 
 	if d.EnforceAuth {
-		access.Verifiers.Register(kubernetes.DistributionEKS, EKSTokenVerifier(d.authorizer(), d.STS, d.AccountID, d.Clock))
+		access.Verifiers.Register(k8sdriver.DistributionEKS, EKSTokenVerifier(d.authorizer(), d.STS, d.AccountID, d.Clock))
 	}
 
 	return kubeserver.Mounted(d.K8sServer, d.K8sAPI, access)

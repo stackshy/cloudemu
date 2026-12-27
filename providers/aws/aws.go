@@ -42,7 +42,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/ecs"
 	"github.com/stackshy/cloudemu/v2/providers/aws/efs"
 	"github.com/stackshy/cloudemu/v2/providers/aws/eks"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
 	"github.com/stackshy/cloudemu/v2/providers/aws/elbv2"
 	"github.com/stackshy/cloudemu/v2/providers/aws/emr"
@@ -91,6 +90,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/vpclattice"
 	"github.com/stackshy/cloudemu/v2/providers/aws/wafv2"
 	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )

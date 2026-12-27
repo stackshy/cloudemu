@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 // TestConcurrentAccessPolicyRaceFree associates access policies on one access

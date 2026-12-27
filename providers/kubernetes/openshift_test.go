@@ -7,6 +7,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // answerField reads a nested string of an engine answer.
@@ -30,7 +31,7 @@ func answerField(t *testing.T, res *Result, path ...string) string {
 func TestOpenShiftVirtualResources(t *testing.T) {
 	ctx := context.Background()
 	api := NewAPIServer()
-	uid, _ := api.RegisterClusterWithFlavor(FlavorOpenShift)
+	uid, _ := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 	plain, _ := api.RegisterCluster()
 
 	token := api.MintOAuthToken(uid, "alice")

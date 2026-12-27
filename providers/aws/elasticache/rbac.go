@@ -182,11 +182,11 @@ func (m *Mock) CreateUser(_ context.Context, cfg *cachedriver.UserConfig) (*cach
 	defer m.mu.Unlock()
 
 	if m.users.Has(id) {
-		return nil, newFault(cerrors.AlreadyExists, FaultUserAlreadyExists, "user %q already exists", id)
+		return nil, newFault(cerrors.AlreadyExists, cachedriver.FaultUserAlreadyExists, "user %q already exists", id)
 	}
 
 	if m.users.Len() >= maxUsers {
-		return nil, newFault(cerrors.ResourceExhausted, FaultUserQuotaExceeded, "the user quota (%d) is exceeded", maxUsers)
+		return nil, newFault(cerrors.ResourceExhausted, cachedriver.FaultUserQuotaExceeded, "the user quota (%d) is exceeded", maxUsers)
 	}
 
 	u := cachedriver.User{
@@ -251,11 +251,11 @@ func (m *Mock) DescribeUsers(_ context.Context, id, engine string) ([]cachedrive
 }
 
 func userNotFound(id string) *Fault {
-	return newFault(cerrors.NotFound, FaultUserNotFound, "user %q not found", id)
+	return newFault(cerrors.NotFound, cachedriver.FaultUserNotFound, "user %q not found", id)
 }
 
 func userGroupNotFound(id string) *Fault {
-	return newFault(cerrors.NotFound, FaultUserGroupNotFound, "user group %q not found", id)
+	return newFault(cerrors.NotFound, cachedriver.FaultUserGroupNotFound, "user group %q not found", id)
 }
 
 // ModifyUser changes a user's access string or credentials.
@@ -377,7 +377,7 @@ func (m *Mock) DeleteUser(_ context.Context, id string) (*cachedriver.User, erro
 
 	for i := range groups {
 		if slices.Contains(groups[i].UserIDs, id) && u.Name == defaultUserName {
-			return nil, newFault(cerrors.FailedPrecondition, FaultDefaultUserAssociated,
+			return nil, newFault(cerrors.FailedPrecondition, cachedriver.FaultDefaultUserAssociated,
 				"user %q is the default user of user group %q", id, groups[i].ID)
 		}
 	}
@@ -416,7 +416,8 @@ func (m *Mock) checkGroupUsers(engine string, ids []string) error {
 		}
 
 		if names[u.Name] {
-			return newFault(cerrors.InvalidArgument, FaultDuplicateUserName, "user group members must have unique names; %q repeats", u.Name)
+			return newFault(cerrors.InvalidArgument, cachedriver.FaultDuplicateUserName,
+				"user group members must have unique names; %q repeats", u.Name)
 		}
 
 		names[u.Name] = true
@@ -427,7 +428,7 @@ func (m *Mock) checkGroupUsers(engine string, ids []string) error {
 	}
 
 	if defaults == 0 {
-		return newFault(cerrors.InvalidArgument, FaultDefaultUserRequired,
+		return newFault(cerrors.InvalidArgument, cachedriver.FaultDefaultUserRequired,
 			"a user group requires a user named %q", defaultUserName)
 	}
 
@@ -462,11 +463,12 @@ func (m *Mock) CreateUserGroup(_ context.Context, cfg cachedriver.UserGroupConfi
 	defer m.mu.Unlock()
 
 	if m.userGroups.Has(id) {
-		return nil, newFault(cerrors.AlreadyExists, FaultUserGroupAlreadyExists, "user group %q already exists", id)
+		return nil, newFault(cerrors.AlreadyExists, cachedriver.FaultUserGroupAlreadyExists, "user group %q already exists", id)
 	}
 
 	if m.userGroups.Len() >= maxUserGroups {
-		return nil, newFault(cerrors.ResourceExhausted, FaultUserGroupQuotaExceeded, "the user group quota (%d) is exceeded", maxUserGroups)
+		return nil, newFault(cerrors.ResourceExhausted, cachedriver.FaultUserGroupQuotaExceeded,
+			"the user group quota (%d) is exceeded", maxUserGroups)
 	}
 
 	if cerr := m.checkGroupUsers(engine, ids); cerr != nil {
@@ -579,7 +581,7 @@ func (m *Mock) DeleteUserGroup(_ context.Context, id string) (*cachedriver.UserG
 
 	view := m.groupView(&g)
 	if len(view.ReplicationGroups) > 0 || len(view.ServerlessCaches) > 0 {
-		return nil, newFault(cerrors.FailedPrecondition, FaultInvalidUserGroupState,
+		return nil, newFault(cerrors.FailedPrecondition, cachedriver.FaultInvalidUserGroupState,
 			"user group %q is associated with a replication group or serverless cache", id)
 	}
 

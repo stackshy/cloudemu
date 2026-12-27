@@ -58,24 +58,24 @@ func TestCreateClusterModeValidation(t *testing.T) {
 		cfg  driver.ReplicationGroupConfig
 		code string
 	}{
-		{"failover required", driver.ReplicationGroupConfig{ID: "a", NumNodeGroups: 2}, FaultInvalidParameterCombination},
+		{"failover required", driver.ReplicationGroupConfig{ID: "a", NumNodeGroups: 2}, driver.FaultInvalidParameterCombination},
 		{"nodes with shards", driver.ReplicationGroupConfig{ID: "a", NumNodeGroups: 2, NumCacheNodes: 2, AutomaticFailoverEnabled: true},
-			FaultInvalidParameterCombination},
+			driver.FaultInvalidParameterCombination},
 		{"too many shards", driver.ReplicationGroupConfig{ID: "a", NumNodeGroups: 91, AutomaticFailoverEnabled: true},
-			FaultNodeGroupsQuotaExceeded},
+			driver.FaultNodeGroupsQuotaExceeded},
 		{"too many replicas", driver.ReplicationGroupConfig{ID: "a", NumNodeGroups: 2, ReplicasPerNodeGroup: intp(6), AutomaticFailoverEnabled: true},
-			FaultInvalidParameterValue},
+			driver.FaultInvalidParameterValue},
 		{"failover single node", driver.ReplicationGroupConfig{ID: "a", NumCacheNodes: 1, AutomaticFailoverEnabled: true},
-			FaultInvalidParameterCombination},
+			driver.FaultInvalidParameterCombination},
 		{"multi-az without failover", driver.ReplicationGroupConfig{ID: "a", NumCacheNodes: 2, MultiAZEnabled: true},
-			FaultInvalidParameterCombination},
+			driver.FaultInvalidParameterCombination},
 		{"bad slots", driver.ReplicationGroupConfig{ID: "a", AutomaticFailoverEnabled: true, ClusterMode: "enabled", NodeGroups: []driver.NodeGroupConfig{
 			{Slots: "0-100"}, {Slots: "200-16383"},
-		}}, FaultInvalidParameterValue},
-		{"bad cluster mode", driver.ReplicationGroupConfig{ID: "a", ClusterMode: "maybe"}, FaultInvalidParameterValue},
+		}}, driver.FaultInvalidParameterValue},
+		{"bad cluster mode", driver.ReplicationGroupConfig{ID: "a", ClusterMode: "maybe"}, driver.FaultInvalidParameterValue},
 		{"unknown user group", driver.ReplicationGroupConfig{ID: "a", UserGroupIDs: []string{"nope"}, TransitEncryptionEnabled: true},
-			FaultUserGroupNotFound},
-		{"user group needs tls", driver.ReplicationGroupConfig{ID: "a", UserGroupIDs: []string{"nope"}}, FaultInvalidParameterCombination},
+			driver.FaultUserGroupNotFound},
+		{"user group needs tls", driver.ReplicationGroupConfig{ID: "a", UserGroupIDs: []string{"nope"}}, driver.FaultInvalidParameterCombination},
 	}
 
 	for _, tt := range tests {
@@ -134,17 +134,17 @@ func TestShardConfiguration(t *testing.T) {
 
 	t.Run("rebalance of balanced keyspace fails", func(t *testing.T) {
 		_, err := m.ModifyReplicationGroupShardConfiguration(ctx, "sh", &driver.ShardConfigChange{NodeGroupCount: 3})
-		assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+		assert.Equal(t, driver.FaultInvalidParameterValue, faultCode(err))
 	})
 
 	t.Run("scale in needs remove or retain", func(t *testing.T) {
 		_, err := m.ModifyReplicationGroupShardConfiguration(ctx, "sh", &driver.ShardConfigChange{NodeGroupCount: 2})
-		assert.Equal(t, FaultInvalidParameterCombination, faultCode(err))
+		assert.Equal(t, driver.FaultInvalidParameterCombination, faultCode(err))
 	})
 
 	t.Run("remove unknown shard", func(t *testing.T) {
 		_, err := m.ModifyReplicationGroupShardConfiguration(ctx, "sh", &driver.ShardConfigChange{NodeGroupCount: 2, ToRemove: []string{"0009"}})
-		assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+		assert.Equal(t, driver.FaultInvalidParameterValue, faultCode(err))
 	})
 
 	t.Run("remove shard keeps others and reslots", func(t *testing.T) {
@@ -163,7 +163,7 @@ func TestShardConfiguration(t *testing.T) {
 
 	t.Run("cannot remove last shard", func(t *testing.T) {
 		_, err := m.ModifyReplicationGroupShardConfiguration(ctx, "sh", &driver.ShardConfigChange{NodeGroupCount: 0})
-		assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+		assert.Equal(t, driver.FaultInvalidParameterValue, faultCode(err))
 	})
 
 	t.Run("retain", func(t *testing.T) {
@@ -182,21 +182,21 @@ func TestShardConfigurationErrors(t *testing.T) {
 	m, _ := newTestMock()
 
 	_, err := m.ModifyReplicationGroupShardConfiguration(ctx, "missing", &driver.ShardConfigChange{NodeGroupCount: 2})
-	assert.Equal(t, FaultReplicationGroupNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultReplicationGroupNotFound, faultCode(err))
 
 	_, err = m.CreateReplicationGroup(ctx, driver.ReplicationGroupConfig{ID: "plain", NumCacheNodes: 2})
 	require.NoError(t, err)
 
 	_, err = m.ModifyReplicationGroupShardConfiguration(ctx, "plain", &driver.ShardConfigChange{NodeGroupCount: 2})
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterCombination, faultCode(err))
 
 	createClustered(t, m, "cm", 2, 0)
 
 	_, err = m.ModifyReplicationGroupShardConfiguration(ctx, "cm", &driver.ShardConfigChange{NodeGroupCount: 91})
-	assert.Equal(t, FaultNodeGroupsQuotaExceeded, faultCode(err))
+	assert.Equal(t, driver.FaultNodeGroupsQuotaExceeded, faultCode(err))
 
 	_, err = m.ModifyReplicationGroupShardConfiguration(ctx, "cm", &driver.ShardConfigChange{NodeGroupCount: 3, ToRemove: []string{"0001"}})
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterCombination, faultCode(err))
 }
 
 func TestRebalanceUnbalancedKeyspace(t *testing.T) {
@@ -231,23 +231,23 @@ func TestReplicaCount(t *testing.T) {
 
 	_, err = m.SetReplicaCount(ctx, "rc", &driver.ReplicaCountChange{Increase: true,
 		PerShard: []driver.ShardReplicaCount{{NodeGroupID: "0002", NewReplicaCount: 2}}})
-	assert.Equal(t, FaultNoOperation, faultCode(err))
+	assert.Equal(t, driver.FaultNoOperation, faultCode(err))
 
 	_, err = m.SetReplicaCount(ctx, "rc", &driver.ReplicaCountChange{Increase: true, NewReplicaCount: intp(1)})
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, faultCode(err))
 
 	_, err = m.SetReplicaCount(ctx, "rc", &driver.ReplicaCountChange{Increase: true, NewReplicaCount: intp(6)})
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, faultCode(err))
 
 	_, err = m.SetReplicaCount(ctx, "rc", &driver.ReplicaCountChange{NewReplicaCount: intp(5)})
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, faultCode(err))
 
 	_, err = m.SetReplicaCount(ctx, "rc", &driver.ReplicaCountChange{})
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterCombination, faultCode(err))
 
 	_, err = m.SetReplicaCount(ctx, "rc", &driver.ReplicaCountChange{Increase: true,
 		PerShard: []driver.ShardReplicaCount{{NodeGroupID: "0042", NewReplicaCount: 3}}})
-	assert.Equal(t, FaultNodeGroupNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultNodeGroupNotFound, faultCode(err))
 
 	rg, err = m.SetReplicaCount(ctx, "rc", &driver.ReplicaCountChange{NewReplicaCount: intp(0)})
 	require.NoError(t, err)
@@ -262,7 +262,7 @@ func TestReplicaCount(t *testing.T) {
 	assert.Equal(t, []string{"x-0001-001", "x-0001-003"}, rg.MemberClusters)
 
 	_, err = m2.SetReplicaCount(ctx, "x", &driver.ReplicaCountChange{ReplicasToRemove: []string{"x-0001-001"}})
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, faultCode(err))
 }
 
 func TestDecreaseBelowMultiAZMinimum(t *testing.T) {
@@ -274,7 +274,7 @@ func TestDecreaseBelowMultiAZMinimum(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = m.SetReplicaCount(ctx, "maz", &driver.ReplicaCountChange{NewReplicaCount: intp(0)})
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, faultCode(err))
 }
 
 func TestTestFailover(t *testing.T) {
@@ -301,20 +301,20 @@ func TestTestFailover(t *testing.T) {
 	assert.Contains(t, msgs, "Failover from primary node f-001 to replica node f-002 completed")
 
 	_, err = m.TestFailover(ctx, "f", "0002")
-	assert.Equal(t, FaultNodeGroupNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultNodeGroupNotFound, faultCode(err))
 
 	_, err = m.TestFailover(ctx, "f", "abc")
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, faultCode(err))
 
 	_, err = m.TestFailover(ctx, "nope", "0001")
-	assert.Equal(t, FaultReplicationGroupNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultReplicationGroupNotFound, faultCode(err))
 
 	// No replica / no failover.
 	_, err = m.CreateReplicationGroup(ctx, driver.ReplicationGroupConfig{ID: "solo"})
 	require.NoError(t, err)
 
 	_, err = m.TestFailover(ctx, "solo", "0001")
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterCombination, faultCode(err))
 
 	// Rate limit: 15 per rolling 24h.
 	for i := 0; i < failoverLimit-1; i++ {
@@ -323,7 +323,7 @@ func TestTestFailover(t *testing.T) {
 	}
 
 	_, err = m.TestFailover(ctx, "f", "0001")
-	assert.Equal(t, FaultAPICallRateExceeded, faultCode(err))
+	assert.Equal(t, driver.FaultAPICallRateExceeded, faultCode(err))
 	assert.True(t, cerrors.IsThrottled(err))
 
 	fc.Advance(25 * time.Hour)
@@ -338,7 +338,7 @@ func TestClusterModeRetainPrimaryRejected(t *testing.T) {
 	createClustered(t, m, "cm", 2, 0)
 
 	err := m.DeleteReplicationGroup(ctx, "cm", driver.DeleteReplicationGroupOptions{RetainPrimaryCluster: true})
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterCombination, faultCode(err))
 	assert.NoError(t, m.DeleteReplicationGroup(ctx, "cm", driver.DeleteReplicationGroupOptions{}))
 }
 
@@ -359,7 +359,7 @@ func TestModifyRGResizesNodeGroup(t *testing.T) {
 
 	createClustered(t, m, "cm", 2, 0)
 	_, err = m.ModifyReplicationGroup(ctx, "cm", 3)
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterCombination, faultCode(err))
 }
 
 func TestPersistRoundTripNodeGroups(t *testing.T) {
@@ -478,17 +478,17 @@ func TestDecreaseMultiAZMinimumClusterMode(t *testing.T) {
 
 	// All shards, one shard and removal of named replicas must each keep one replica.
 	_, err = m.SetReplicaCount(ctx, "maz", &driver.ReplicaCountChange{NewReplicaCount: intp(0)})
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, faultCode(err))
 
 	_, err = m.SetReplicaCount(ctx, "maz", &driver.ReplicaCountChange{
 		PerShard: []driver.ShardReplicaCount{{NodeGroupID: "0001", NewReplicaCount: 0}},
 	})
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, faultCode(err))
 
 	_, err = m.SetReplicaCount(ctx, "maz", &driver.ReplicaCountChange{
 		ReplicasToRemove: []string{"maz-0001-002", "maz-0001-003"},
 	})
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, faultCode(err))
 
 	rg, err := m.SetReplicaCount(ctx, "maz", &driver.ReplicaCountChange{NewReplicaCount: intp(1)})
 	require.NoError(t, err)

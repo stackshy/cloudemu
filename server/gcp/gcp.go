@@ -11,7 +11,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	gcpmon "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
-	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/gcp/accesscontextmanager"
 	alloydbsrv "github.com/stackshy/cloudemu/v2/server/gcp/alloydb"
@@ -106,6 +105,7 @@ import (
 	gkehubdriver "github.com/stackshy/cloudemu/v2/services/gkehub/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
@@ -450,7 +450,7 @@ func assemble(d Drivers) *server.Server {
 	}
 
 	if d.EnforceAuth {
-		d.K8sVerifiers.Register(kubernetes.DistributionGKE, gkeTokenVerifier(auth))
+		d.K8sVerifiers.Register(k8sdriver.DistributionGKE, gkeTokenVerifier(auth))
 	}
 
 	hs = append(hs, kubeserver.Mounted(d.K8sServer, d.K8sAPI, kubeserver.Access{

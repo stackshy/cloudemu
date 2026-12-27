@@ -8,6 +8,7 @@ import (
 
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // TestFrontErrorBytes pins the Status bodies the front writes for a path that
@@ -39,7 +40,7 @@ func TestFrontErrorBytes(t *testing.T) {
 // cluster's absolute URL, built from the request the front received.
 func TestFrontOAuthIssuer(t *testing.T) {
 	api := k8s.NewAPIServer()
-	uid, _ := api.RegisterClusterWithFlavor(k8s.FlavorOpenShift)
+	uid, _ := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 	plain, _ := api.RegisterCluster()
 	h := k8sserver.New(api)
 

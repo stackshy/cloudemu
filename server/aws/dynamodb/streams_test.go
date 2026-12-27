@@ -20,8 +20,8 @@ import (
 	"github.com/aws/smithy-go"
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	ddbprovider "github.com/stackshy/cloudemu/v2/providers/aws/dynamodb"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -486,7 +486,7 @@ func TestStreamsShardIDMeetsRealAWSShapeMinLength(t *testing.T) {
 	assert.GreaterOrEqual(t, len(shardID), minAWSShardIDLength,
 		"ShardId %q is shorter than AWS's real minimum length; the AWS SDK/CLI's "+
 			"own client-side validation would reject GetShardIterator before it is ever sent", shardID)
-	assert.Equal(t, ddbprovider.StreamShardID, shardID)
+	assert.Equal(t, driver.StreamShardID, shardID)
 }
 
 // assertS asserts a stream AttributeValue is a string with the expected value.

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	ssmdriver "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
 func TestSendCommandAcceptsAWSOwnedNames(t *testing.T) {

@@ -1,10 +1,3 @@
-// Package driver defines the AWS-native Systems Manager families that have no
-// portable counterpart: Run Command, managed nodes and Documents. Parameter
-// Store stays in services/parameterstore/driver because Azure App
-// Configuration and GCP Secret Manager share its shape.
-//
-// Each family is an optional capability the SSM wire handler discovers by type
-// assertion on the configured Parameter Store driver.
 package driver
 
 import (

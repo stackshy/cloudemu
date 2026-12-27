@@ -148,7 +148,7 @@ func (m *Mock) buildReplicationGroup(
 	rg := m.assembleReplicationGroup(m.opts.Region, cfg, engine, mode, plans)
 
 	if len(rg.MemberClusters) > maxClusterNodes {
-		return cachedriver.ReplicationGroup{}, newFault(cerrors.InvalidArgument, FaultNodeQuotaForClusterExceeded,
+		return cachedriver.ReplicationGroup{}, newFault(cerrors.InvalidArgument, cachedriver.FaultNodeQuotaForClusterExceeded,
 			"the requested node count (%d) exceeds the limit of %d nodes per cluster", len(rg.MemberClusters), maxClusterNodes)
 	}
 

@@ -21,6 +21,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/services/aro/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -215,7 +216,7 @@ func (m *Mock) syncDataPlaneLocked(key, location, version string) {
 		return
 	}
 
-	uid, _ := m.k8sAPI.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
+	uid, _ := m.k8sAPI.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 	m.k8sUIDs[key] = uid
 
 	m.k8sAPI.SetInfrastructurePlatform(uid, "Azure", location)

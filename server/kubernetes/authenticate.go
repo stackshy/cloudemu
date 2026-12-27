@@ -22,30 +22,31 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // Verifier is a cloud's adapter: it reports whether token is a credential the
 // cloud issued for cluster, such as the presigned STS URL `aws eks get-token`
 // prints for an EKS cluster.
-type Verifier func(r *http.Request, cluster k8s.ClusterCredentials, token string) bool
+type Verifier func(r *http.Request, cluster k8sdriver.ClusterCredentials, token string) bool
 
 // Verifiers holds each cloud's adapter by the distribution of the clusters the
 // cloud creates. Every adapter is registered while the servers are built,
 // before the gate serves; the gate only reads it.
 type Verifiers struct {
-	m map[k8s.Distribution]Verifier
+	m map[k8sdriver.Distribution]Verifier
 }
 
 // Register sets the adapter for clusters of distribution d.
-func (v *Verifiers) Register(d k8s.Distribution, fn Verifier) {
+func (v *Verifiers) Register(d k8sdriver.Distribution, fn Verifier) {
 	if v.m == nil {
-		v.m = map[k8s.Distribution]Verifier{}
+		v.m = map[k8sdriver.Distribution]Verifier{}
 	}
 
 	v.m[d] = fn
 }
 
-func (v *Verifiers) get(d k8s.Distribution) Verifier {
+func (v *Verifiers) get(d k8sdriver.Distribution) Verifier {
 	if v == nil {
 		return nil
 	}
@@ -126,13 +127,13 @@ func (a *authenticator) isAdmin(token string) bool {
 // no static token: it takes only what its cloud's adapter verifies. The others
 // take the token of the kubeconfig their control plane issued and one their
 // OpenShift OAuth server minted.
-func (a *authenticator) accepts(r *http.Request, uid string, cluster k8s.ClusterCredentials, token string) bool {
+func (a *authenticator) accepts(r *http.Request, uid string, cluster k8sdriver.ClusterCredentials, token string) bool {
 	switch cluster.Distribution {
-	case k8s.DistributionEKS, k8s.DistributionGKE:
+	case k8sdriver.DistributionEKS, k8sdriver.DistributionGKE:
 		verify := a.verifiers.get(cluster.Distribution)
 
 		return verify != nil && verify(r, cluster, token)
-	case k8s.DistributionUpstream, k8s.DistributionAKS:
+	case k8sdriver.DistributionUpstream, k8sdriver.DistributionAKS:
 	}
 
 	return a.api.VerifyToken(uid, token)
@@ -144,8 +145,8 @@ const eksAnonymousMinor = 32
 
 // anonymous answers a request without credentials for a path that is not
 // public: nil when the request may go on.
-func anonymous(r *http.Request, rest string, cluster k8s.ClusterCredentials) error {
-	if cluster.Distribution == k8s.DistributionEKS && cluster.Minor >= eksAnonymousMinor {
+func anonymous(r *http.Request, rest string, cluster k8sdriver.ClusterCredentials) error {
+	if cluster.Distribution == k8sdriver.DistributionEKS && cluster.Minor >= eksAnonymousMinor {
 		return errUnauthorized()
 	}
 
@@ -236,12 +237,12 @@ func resourceVerb(r *http.Request, name string) string {
 
 // publicPath reports whether a cluster serves rest to anyone: the health
 // endpoints, and on OpenShift the OAuth server a client signs in at.
-func publicPath(method, rest string, cluster k8s.ClusterCredentials) bool {
+func publicPath(method, rest string, cluster k8sdriver.ClusterCredentials) bool {
 	if isRead(method) && isHealthPath(rest) {
 		return true
 	}
 
-	return cluster.Flavor == k8s.FlavorOpenShift && isOAuthPath(rest)
+	return cluster.Flavor == k8sdriver.FlavorOpenShift && isOAuthPath(rest)
 }
 
 // bearerToken returns the token of an "Authorization: Bearer <token>" header.

@@ -225,7 +225,7 @@ type Mock struct {
 	caches            *memstore.Store[*cacheData]
 	subnetGroups      *memstore.Store[driver.SubnetGroup]
 	replicationGroups *memstore.Store[driver.ReplicationGroup]
-	parameterGroups   *memstore.Store[ParameterGroup]
+	parameterGroups   *memstore.Store[driver.ElastiCacheParameterGroup]
 	snapshots         *memstore.Store[driver.Snapshot]
 	subnetResolver    SubnetResolver
 	sgResolver        SecurityGroupResolver
@@ -253,27 +253,13 @@ type Mock struct {
 	serverlessSettle *settle.Set
 }
 
-// ParameterGroup is an ElastiCache cache parameter group, a named, engine-family
-// set of engine parameters. The emulator stores its identity plus any user
-// overrides (name→value) applied via ModifyCacheParameterGroup, so IaC that
-// creates a group, sets `parameter { … }` blocks, and reads them back on refresh
-// converges. The engine-family defaults themselves are synthesized on demand
-// (see defaultCacheParameters); Overrides holds only the parameters the user has
-// changed from their default.
-type ParameterGroup struct {
-	Name        string
-	Family      string
-	Description string
-	Overrides   map[string]string
-}
-
 // New creates a new ElastiCache mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
 		caches:            memstore.New[*cacheData](),
 		subnetGroups:      memstore.New[driver.SubnetGroup](),
 		replicationGroups: memstore.New[driver.ReplicationGroup](),
-		parameterGroups:   memstore.New[ParameterGroup](),
+		parameterGroups:   memstore.New[driver.ElastiCacheParameterGroup](),
 		snapshots:         memstore.New[driver.Snapshot](),
 		cacheSettle:       settle.NewSet(),
 		rgSettle:          settle.NewSet(),

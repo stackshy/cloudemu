@@ -53,6 +53,14 @@ EventLog is an OPTIONAL AWS-only capability serving DescribeEvents.
 | --- | --- |
 | `DescribeEvents` |  |
 
+### ReplicationGroupSettingsChecker
+
+ReplicationGroupSettingsChecker checks a settings change of a replication
+
+| Operation | Description |
+| --- | --- |
+| `CheckReplicationGroupSettings` |  |
+
 ### ReplicationGroups
 
 ReplicationGroups is an OPTIONAL capability, discovered by type assertion.

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 func dataPlaneVersion(t *testing.T, api *kubernetes.APIServer, uid string) (gitVersion, minor string) {

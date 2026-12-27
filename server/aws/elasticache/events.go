@@ -8,7 +8,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ecprovider "github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
@@ -111,7 +110,7 @@ func parseEventFilter(form url.Values) (cachedriver.EventFilter, error) {
 
 	if d := form.Get("Duration"); d != "" {
 		if form.Has("StartTime") || form.Has("EndTime") {
-			return f, ecprovider.NewFault(cerrors.InvalidArgument, ecprovider.FaultInvalidParameterCombination,
+			return f, cerrors.NewReason(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterCombination,
 				"Duration cannot be combined with StartTime or EndTime")
 		}
 

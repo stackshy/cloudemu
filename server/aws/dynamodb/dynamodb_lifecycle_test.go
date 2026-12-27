@@ -29,7 +29,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
-	ddbprovider "github.com/stackshy/cloudemu/v2/providers/aws/dynamodb"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stretchr/testify/assert"
@@ -1084,7 +1083,7 @@ func TestDDBStreams(t *testing.T) {
 
 	it, err := provider.DynamoDB.GetStreamRecords(ctx, "events", 100, "")
 	require.NoError(t, err)
-	assert.Equal(t, ddbprovider.StreamShardID, it.ShardID)
+	assert.Equal(t, dbdriver.StreamShardID, it.ShardID)
 	require.Len(t, it.Records, 4)
 
 	types := make([]string, 0, len(it.Records))

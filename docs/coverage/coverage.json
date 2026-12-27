@@ -4472,6 +4472,15 @@
         ]
       },
       {
+        "name": "ReplicationGroupSettingsChecker",
+        "doc": "ReplicationGroupSettingsChecker checks a settings change of a replication",
+        "operations": [
+          {
+            "name": "CheckReplicationGroupSettings"
+          }
+        ]
+      },
+      {
         "name": "ReplicationGroups",
         "doc": "ReplicationGroups is an OPTIONAL capability, discovered by type assertion.",
         "operations": [
@@ -9781,25 +9790,30 @@
   },
   {
     "service": "eks",
-    "interface": "provider-native",
+    "interface": "EKS",
     "operations": [
       {
         "name": "AssociateAccessPolicy"
       },
       {
-        "name": "CreateAccessEntry"
+        "name": "CreateAccessEntry",
+        "doc": "Access entries"
       },
       {
-        "name": "CreateAddon"
+        "name": "CreateAddon",
+        "doc": "Add-ons"
       },
       {
-        "name": "CreateCluster"
+        "name": "CreateCluster",
+        "doc": "Clusters"
       },
       {
-        "name": "CreateFargateProfile"
+        "name": "CreateFargateProfile",
+        "doc": "Fargate profiles"
       },
       {
-        "name": "CreateNodegroup"
+        "name": "CreateNodegroup",
+        "doc": "Node groups"
       },
       {
         "name": "DeleteAccessEntry"
@@ -9826,7 +9840,8 @@
         "name": "DescribeAddonConfiguration"
       },
       {
-        "name": "DescribeAddonVersions"
+        "name": "DescribeAddonVersions",
+        "doc": "Add-on catalog"
       },
       {
         "name": "DescribeCluster"
@@ -9838,22 +9853,18 @@
         "name": "DescribeNodegroup"
       },
       {
-        "name": "DescribeUpdate"
+        "name": "DescribeUpdate",
+        "doc": "Updates"
       },
       {
         "name": "DisassociateAccessPolicy"
       },
       {
-        "name": "EKSException"
-      },
-      {
-        "name": "Error"
-      },
-      {
         "name": "ListAccessEntries"
       },
       {
-        "name": "ListAccessPolicies"
+        "name": "ListAccessPolicies",
+        "doc": "Access policies"
       },
       {
         "name": "ListAddons"
@@ -9871,19 +9882,7 @@
         "name": "ListNodegroups"
       },
       {
-        "name": "ListResourceTags"
-      },
-      {
         "name": "ListUpdates"
-      },
-      {
-        "name": "TagResource"
-      },
-      {
-        "name": "UntagResource"
-      },
-      {
-        "name": "Unwrap"
       },
       {
         "name": "UpdateAccessEntry"

@@ -35,14 +35,7 @@ github.com/stackshy/cloudemu/v2/providers/aws/ecr.*repoData
 github.com/stackshy/cloudemu/v2/providers/aws/ecr.*uploadSession
 github.com/stackshy/cloudemu/v2/providers/aws/ecs.tagList
 github.com/stackshy/cloudemu/v2/providers/aws/efs.*fsData
-github.com/stackshy/cloudemu/v2/providers/aws/eks/driver.AccessEntry
-github.com/stackshy/cloudemu/v2/providers/aws/eks/driver.Addon
-github.com/stackshy/cloudemu/v2/providers/aws/eks/driver.Cluster
-github.com/stackshy/cloudemu/v2/providers/aws/eks/driver.ClusterUpdate
-github.com/stackshy/cloudemu/v2/providers/aws/eks/driver.FargateProfile
-github.com/stackshy/cloudemu/v2/providers/aws/eks/driver.Nodegroup
 github.com/stackshy/cloudemu/v2/providers/aws/elasticache.*cacheData
-github.com/stackshy/cloudemu/v2/providers/aws/elasticache.ParameterGroup
 github.com/stackshy/cloudemu/v2/providers/aws/eventbridge.*archiveData
 github.com/stackshy/cloudemu/v2/providers/aws/eventbridge.*busData
 github.com/stackshy/cloudemu/v2/providers/aws/eventbridge.*ruleData
@@ -82,7 +75,6 @@ github.com/stackshy/cloudemu/v2/providers/aws/lambda.*aliasData
 github.com/stackshy/cloudemu/v2/providers/aws/lambda.*layerData
 github.com/stackshy/cloudemu/v2/providers/aws/lambda.funcData
 github.com/stackshy/cloudemu/v2/providers/aws/opensearch.*domainData
-github.com/stackshy/cloudemu/v2/providers/aws/redshift.ParameterGroup
 github.com/stackshy/cloudemu/v2/providers/aws/route53resolver.domainSet
 github.com/stackshy/cloudemu/v2/providers/aws/route53resolver.tagList
 github.com/stackshy/cloudemu/v2/providers/aws/s3.*bucketMeta
@@ -260,6 +252,7 @@ github.com/stackshy/cloudemu/v2/services/bigquery/driver.Field
 github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver.*Attestor
 github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver.*IAMPolicy
 github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver.*Policy
+github.com/stackshy/cloudemu/v2/services/cache/driver.ElastiCacheParameterGroup
 github.com/stackshy/cloudemu/v2/services/cache/driver.ReplicationGroup
 github.com/stackshy/cloudemu/v2/services/certificatemanager/driver.Resource
 github.com/stackshy/cloudemu/v2/services/cloudasset/driver.Feed
@@ -335,6 +328,12 @@ github.com/stackshy/cloudemu/v2/services/ecs/driver.*TaskDefinition
 github.com/stackshy/cloudemu/v2/services/ecs/driver.*TaskSet
 github.com/stackshy/cloudemu/v2/services/efs/driver.*AccessPoint
 github.com/stackshy/cloudemu/v2/services/efs/driver.*MountTarget
+github.com/stackshy/cloudemu/v2/services/eks/driver.AccessEntry
+github.com/stackshy/cloudemu/v2/services/eks/driver.Addon
+github.com/stackshy/cloudemu/v2/services/eks/driver.Cluster
+github.com/stackshy/cloudemu/v2/services/eks/driver.ClusterUpdate
+github.com/stackshy/cloudemu/v2/services/eks/driver.FargateProfile
+github.com/stackshy/cloudemu/v2/services/eks/driver.Nodegroup
 github.com/stackshy/cloudemu/v2/services/eventbus/driver.APIDestination
 github.com/stackshy/cloudemu/v2/services/eventbus/driver.Endpoint
 github.com/stackshy/cloudemu/v2/services/eventbus/driver.EventGridDomain
@@ -441,6 +440,7 @@ github.com/stackshy/cloudemu/v2/services/privatedns/driver.RecordSet
 github.com/stackshy/cloudemu/v2/services/privatedns/driver.VirtualNetworkLink
 github.com/stackshy/cloudemu/v2/services/relationaldb/driver.Cluster
 github.com/stackshy/cloudemu/v2/services/relationaldb/driver.Instance
+github.com/stackshy/cloudemu/v2/services/relationaldb/driver.RedshiftParameterGroup
 github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver.Index
 github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver.View
 github.com/stackshy/cloudemu/v2/services/route53resolver/driver.*FirewallConfig

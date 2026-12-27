@@ -356,7 +356,7 @@ func (a *API) GetBucketMetricsConfiguration(ctx context.Context, bucket string, 
 		})
 }
 
-func (a *API) GetBucketNotification(ctx context.Context, bucket string) ([]BucketNotification, error) {
+func (a *API) GetBucketNotification(ctx context.Context, bucket string) ([]driver.BucketNotification, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -366,7 +366,7 @@ func (a *API) GetBucketNotification(ctx context.Context, bucket string) ([]Bucke
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetBucketNotification", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket} },
-		func(ctx context.Context) ([]BucketNotification, error) {
+		func(ctx context.Context) ([]driver.BucketNotification, error) {
 			return a.Mock.GetBucketNotification(ctx, bucket)
 		})
 }
@@ -690,7 +690,7 @@ func (a *API) PutBucketMetricsConfiguration(ctx context.Context, bucket string, 
 		func(ctx context.Context) error { return a.Mock.PutBucketMetricsConfiguration(ctx, bucket, id, cfg) })
 }
 
-func (a *API) PutBucketNotification(ctx context.Context, bucket string, configs []BucketNotification) error {
+func (a *API) PutBucketNotification(ctx context.Context, bucket string, configs []driver.BucketNotification) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 

@@ -6,16 +6,16 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	s3provider "github.com/stackshy/cloudemu/v2/providers/aws/s3"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // bucketNotifier is the AWS-specific bucket-notification surface. It's not part
 // of the portable Bucket driver (Azure Blob / GCS notify differently), so the
 // handler type-asserts for it.
 type bucketNotifier interface {
-	PutBucketNotification(ctx context.Context, bucket string, configs []s3provider.BucketNotification) error
-	GetBucketNotification(ctx context.Context, bucket string) ([]s3provider.BucketNotification, error)
+	PutBucketNotification(ctx context.Context, bucket string, configs []driver.BucketNotification) error
+	GetBucketNotification(ctx context.Context, bucket string) ([]driver.BucketNotification, error)
 }
 
 // filterRuleXML is one S3Key name-filter rule (<Name>prefix|suffix</Name>).
@@ -75,24 +75,24 @@ func (*Handler) putBucketNotification(w http.ResponseWriter, r *http.Request, bu
 		return
 	}
 
-	configs := make([]s3provider.BucketNotification, 0,
+	configs := make([]driver.BucketNotification, 0,
 		len(body.QueueConfigurations)+len(body.TopicConfigurations)+len(body.LambdaConfigurations))
 
 	for _, qc := range body.QueueConfigurations {
-		configs = append(configs, s3provider.BucketNotification{
-			ID: qc.ID, Target: s3provider.NotifyQueue, ARN: qc.Queue, Events: qc.Events, Filters: filtersFromXML(qc.Filter),
+		configs = append(configs, driver.BucketNotification{
+			ID: qc.ID, Target: driver.NotifyQueue, ARN: qc.Queue, Events: qc.Events, Filters: filtersFromXML(qc.Filter),
 		})
 	}
 
 	for _, tc := range body.TopicConfigurations {
-		configs = append(configs, s3provider.BucketNotification{
-			ID: tc.ID, Target: s3provider.NotifyTopic, ARN: tc.Topic, Events: tc.Events, Filters: filtersFromXML(tc.Filter),
+		configs = append(configs, driver.BucketNotification{
+			ID: tc.ID, Target: driver.NotifyTopic, ARN: tc.Topic, Events: tc.Events, Filters: filtersFromXML(tc.Filter),
 		})
 	}
 
 	for _, lc := range body.LambdaConfigurations {
-		configs = append(configs, s3provider.BucketNotification{
-			ID: lc.ID, Target: s3provider.NotifyLambda, ARN: lc.CloudFunction, Events: lc.Events, Filters: filtersFromXML(lc.Filter),
+		configs = append(configs, driver.BucketNotification{
+			ID: lc.ID, Target: driver.NotifyLambda, ARN: lc.CloudFunction, Events: lc.Events, Filters: filtersFromXML(lc.Filter),
 		})
 	}
 
@@ -117,11 +117,11 @@ func (*Handler) getBucketNotification(w http.ResponseWriter, r *http.Request, bu
 		c := &configs[i]
 
 		switch c.Target {
-		case s3provider.NotifyTopic:
+		case driver.NotifyTopic:
 			resp.TopicConfigurations = append(resp.TopicConfigurations, topicConfigurationXML{
 				ID: c.ID, Topic: c.ARN, Events: c.Events, Filter: filtersToXML(c.Filters),
 			})
-		case s3provider.NotifyLambda:
+		case driver.NotifyLambda:
 			resp.LambdaConfigurations = append(resp.LambdaConfigurations, lambdaConfigurationXML{
 				ID: c.ID, CloudFunction: c.ARN, Events: c.Events, Filter: filtersToXML(c.Filters),
 			})
@@ -137,14 +137,14 @@ func (*Handler) getBucketNotification(w http.ResponseWriter, r *http.Request, bu
 
 // filtersFromXML flattens an optional <Filter><S3Key> element into the provider
 // filter-rule list.
-func filtersFromXML(f *notificationFilterXML) []s3provider.NotificationFilterRule {
+func filtersFromXML(f *notificationFilterXML) []driver.NotificationFilterRule {
 	if f == nil || len(f.S3Key.FilterRules) == 0 {
 		return nil
 	}
 
-	rules := make([]s3provider.NotificationFilterRule, 0, len(f.S3Key.FilterRules))
+	rules := make([]driver.NotificationFilterRule, 0, len(f.S3Key.FilterRules))
 	for _, r := range f.S3Key.FilterRules {
-		rules = append(rules, s3provider.NotificationFilterRule{Name: r.Name, Value: r.Value})
+		rules = append(rules, driver.NotificationFilterRule{Name: r.Name, Value: r.Value})
 	}
 
 	return rules
@@ -152,7 +152,7 @@ func filtersFromXML(f *notificationFilterXML) []s3provider.NotificationFilterRul
 
 // filtersToXML rebuilds the <Filter><S3Key> element from provider filter rules,
 // returning nil (so the element is omitted) when there are none.
-func filtersToXML(rules []s3provider.NotificationFilterRule) *notificationFilterXML {
+func filtersToXML(rules []driver.NotificationFilterRule) *notificationFilterXML {
 	if len(rules) == 0 {
 		return nil
 	}

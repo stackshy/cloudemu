@@ -26,6 +26,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
@@ -655,7 +656,7 @@ func (m *Mock) registerK8sLocked(key, name, masterVersion string) {
 	uid, state := m.k8sAPI.RegisterCluster()
 	// GKE clusters take the Google OAuth tokens kubectl gets from
 	// gke-gcloud-auth-plugin.
-	m.k8sAPI.SetClusterOwner(uid, kubernetes.DistributionGKE, name)
+	m.k8sAPI.SetClusterOwner(uid, k8sdriver.DistributionGKE, name)
 	// A GKE cluster runs only the workers of its node pools.
 	state.UseManagedNodes()
 
@@ -1090,7 +1091,7 @@ func (m *Mock) syncK8sVersionLocked(key, masterVersion string) {
 		masterVersion = StubMasterVer
 	}
 
-	m.k8sAPI.SetClusterVersion(uid, kubernetes.DistributionGKE, masterVersion)
+	m.k8sAPI.SetClusterVersion(uid, k8sdriver.DistributionGKE, masterVersion)
 }
 
 // sortedKeys returns the store's keys in order, so node addresses are assigned

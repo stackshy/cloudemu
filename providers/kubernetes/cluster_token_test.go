@@ -18,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 func TestClusterTokenMintedAtRegister(t *testing.T) {
@@ -43,22 +44,22 @@ func TestSetClusterOwner(t *testing.T) {
 
 	creds, ok := api.Credentials(uid)
 	require.True(t, ok)
-	assert.Equal(t, kubernetes.ClusterCredentials{
-		Distribution: kubernetes.DistributionUpstream, Name: uid, Minor: 31, Flavor: kubernetes.FlavorKubernetes,
+	assert.Equal(t, k8sdriver.ClusterCredentials{
+		Distribution: k8sdriver.DistributionUpstream, Name: uid, Minor: 31, Flavor: k8sdriver.FlavorKubernetes,
 	}, creds, "a cluster no cloud created")
 
-	require.True(t, api.SetClusterOwner(uid, kubernetes.DistributionEKS, "prod"))
+	require.True(t, api.SetClusterOwner(uid, k8sdriver.DistributionEKS, "prod"))
 
 	creds, _ = api.Credentials(uid)
-	assert.Equal(t, kubernetes.DistributionEKS, creds.Distribution)
+	assert.Equal(t, k8sdriver.DistributionEKS, creds.Distribution)
 	assert.Equal(t, "prod", creds.Name)
 
-	require.True(t, api.SetClusterVersion(uid, kubernetes.DistributionEKS, "1.33.2"))
+	require.True(t, api.SetClusterVersion(uid, k8sdriver.DistributionEKS, "1.33.2"))
 
 	creds, _ = api.Credentials(uid)
 	assert.Equal(t, 33, creds.Minor)
 
-	assert.False(t, api.SetClusterOwner("missing", kubernetes.DistributionEKS, "x"))
+	assert.False(t, api.SetClusterOwner("missing", k8sdriver.DistributionEKS, "x"))
 
 	_, ok = api.Credentials("missing")
 	assert.False(t, ok)
@@ -67,7 +68,7 @@ func TestSetClusterOwner(t *testing.T) {
 func TestClusterTokenSurvivesSnapshot(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	require.True(t, api.SetClusterOwner(uid, kubernetes.DistributionGKE, "gke-1"))
+	require.True(t, api.SetClusterOwner(uid, k8sdriver.DistributionGKE, "gke-1"))
 
 	token := api.ClusterToken(uid)
 
@@ -82,7 +83,7 @@ func TestClusterTokenSurvivesSnapshot(t *testing.T) {
 
 	creds, ok := restored.Credentials(uid)
 	require.True(t, ok)
-	assert.Equal(t, kubernetes.DistributionGKE, creds.Distribution)
+	assert.Equal(t, k8sdriver.DistributionGKE, creds.Distribution)
 	assert.Equal(t, "gke-1", creds.Name)
 }
 
@@ -116,7 +117,7 @@ func TestRestoreNeedsClusterOwner(t *testing.T) {
 
 func TestOpenShiftOAuthTokenVerifies(t *testing.T) {
 	api := kubernetes.NewAPIServer()
-	uid, _ := api.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
+	uid, _ := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 
 	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
@@ -143,7 +144,7 @@ func TestOpenShiftOAuthTokenVerifies(t *testing.T) {
 	require.NotEmpty(t, token)
 	assert.True(t, api.VerifyToken(uid, token), "a token the cluster's OAuth server minted")
 
-	other, _ := api.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
+	other, _ := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 	assert.False(t, api.VerifyToken(other, token), "the token belongs to one cluster")
 }
 
@@ -221,7 +222,7 @@ func TestClusterCredentialsConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for range 4 {
-		wg.Go(func() { api.SetClusterOwner(uid, kubernetes.DistributionAKS, "aks-1") })
+		wg.Go(func() { api.SetClusterOwner(uid, k8sdriver.DistributionAKS, "aks-1") })
 		wg.Go(func() { _, _ = api.Credentials(uid) })
 		wg.Go(func() { assert.True(t, api.VerifyToken(uid, token)) })
 		wg.Go(func() {

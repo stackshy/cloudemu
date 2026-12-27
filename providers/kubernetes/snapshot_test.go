@@ -15,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // clusterStatePersistedFields lists the ClusterState fields whose state a
@@ -176,7 +177,7 @@ func TestSnapshotRoundTripOpenShiftFlavor(t *testing.T) {
 	src := NewAPIServer()
 	src.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
 
-	uid, _ := src.RegisterClusterWithFlavor(FlavorOpenShift)
+	uid, _ := src.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 
 	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
@@ -195,7 +196,7 @@ func TestSnapshotRoundTripOpenShiftFlavor(t *testing.T) {
 		t.Fatalf("restored cluster not found under original UID %s", uid)
 	}
 
-	if cs.flavor != FlavorOpenShift {
+	if cs.flavor != k8sdriver.FlavorOpenShift {
 		t.Fatalf("restored flavor = %v, want FlavorOpenShift", cs.flavor)
 	}
 
@@ -416,7 +417,7 @@ func TestSnapshotRoundTripOAuthTokens(t *testing.T) {
 	src := NewAPIServer()
 	src.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
 
-	uid, _ := src.RegisterClusterWithFlavor(FlavorOpenShift)
+	uid, _ := src.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 	token := src.MintOAuthToken(uid, "alice")
 
 	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{IncludeBodies: true})
@@ -441,7 +442,7 @@ func TestSnapshotRoundTripOAuthTokens(t *testing.T) {
 // other create, so a client that lists and then watches users does not miss it.
 func TestMintOAuthTokenPublishesUser(t *testing.T) {
 	api := NewAPIServer()
-	uid, cs := api.RegisterClusterWithFlavor(FlavorOpenShift)
+	uid, cs := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 
 	users := cs.reg.getStore(apiGroupOSUser, "v1", "users")
 	sub := users.watch.subscribe("")

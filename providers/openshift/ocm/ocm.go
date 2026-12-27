@@ -22,6 +22,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 	"github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
 
@@ -143,7 +144,7 @@ func (m *Mock) CreateCluster(_ context.Context, input driver.ClusterInput) (*dri
 	apiURL := "https://api." + input.Name + ".cloudemu.openshiftapps.com:6443"
 
 	if m.k8sAPI != nil {
-		uid, _ := m.k8sAPI.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
+		uid, _ := m.k8sAPI.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 		m.k8sUIDs[id] = uid
 
 		if cloud == cloudAWS {
