@@ -1,13 +1,14 @@
 package gcplist
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpfilter"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
-// listQuery parses the filter, maxResults and pageToken parameters every
+// listQuery parses the filter, maxResults, pageToken and orderBy parameters every
 // Compute Engine list accepts. On a bad value it writes 400 and returns false.
 func listQuery(w http.ResponseWriter, r *http.Request) (*gcpfilter.Filter, Params, bool) {
 	q := r.URL.Query()
@@ -30,7 +31,8 @@ func listQuery(w http.ResponseWriter, r *http.Request) (*gcpfilter.Filter, Param
 }
 
 // FilterPage applies the request's filter to items and returns the requested
-// page ordered by name, plus the next page token.
+// page in the requested order, plus the next page token. name returns the unique
+// key the list is ordered by when the request sets no orderBy.
 func FilterPage[T any](
 	w http.ResponseWriter, r *http.Request, items []T, name func(T) string,
 ) (page []T, next string, ok bool) {
@@ -63,8 +65,14 @@ type Scoped[T any] struct {
 	Item  T
 }
 
+// MarshalJSON encodes the item alone, so that orderBy reads its fields.
+func (s Scoped[T]) MarshalJSON() ([]byte, error) {
+	return json.Marshal(s.Item)
+}
+
 // AggregatedPage filters and pages an aggregated list across all scopes, in
-// scope then name order, and regroups the page by scope.
+// the requested order or else in scope then name order, and regroups the page by
+// scope.
 func AggregatedPage[T any](
 	w http.ResponseWriter, r *http.Request, items []Scoped[T], name func(T) string,
 ) (grouped map[string][]T, next string, ok bool) {
