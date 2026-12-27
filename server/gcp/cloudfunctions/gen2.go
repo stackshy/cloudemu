@@ -185,8 +185,8 @@ type gen2UploadURLResponse struct {
 	StorageSource *gen2StorageSource `json:"storageSource,omitempty"`
 }
 
-// gen2DownloadURLResponse is the body of v2 functions:generateDownloadUrl.
-type gen2DownloadURLResponse struct {
+// downloadURLResponse is the body of the v1 and v2 functions:generateDownloadUrl.
+type downloadURLResponse struct {
 	DownloadURL string `json:"downloadUrl"`
 }
 

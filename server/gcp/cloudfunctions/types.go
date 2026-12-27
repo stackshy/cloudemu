@@ -102,6 +102,12 @@ type opError struct {
 	Message string `json:"message"`
 }
 
+// generateDownloadURLRequest is the body of the v1
+// functions/{name}:generateDownloadUrl. A zero versionId is the current version.
+type generateDownloadURLRequest struct {
+	VersionID int64Field `json:"versionId"`
+}
+
 // callRequest is the body of POST functions/{name}:call.
 type callRequest struct {
 	Data string `json:"data"`

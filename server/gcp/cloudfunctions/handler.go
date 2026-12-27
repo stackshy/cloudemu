@@ -10,6 +10,7 @@
 //	GET    /v1/projects/{p}/locations/{l}/functions             : List
 //	DELETE /v1/projects/{p}/locations/{l}/functions/{name}      : Delete (LRO)
 //	POST   /v1/projects/{p}/locations/{l}/functions/{name}:call : Synchronous invoke
+//	POST   /v1/projects/{p}/locations/{l}/functions/{name}:generateDownloadUrl : Source download URL
 //	GET    /v1/operations/{op}                                  : Poll an LRO
 //
 // All mutating endpoints return Operation envelopes with done=true so SDK
@@ -69,8 +70,7 @@ const (
 	actionCall = "call"
 	// actionGenerateUploadURL mints an upload URL for a source deploy.
 	actionGenerateUploadURL = "generateUploadUrl"
-	// actionGenerateDownloadURL mints a URL to download a function's source
-	// (gen2 functions.generateDownloadUrl).
+	// actionGenerateDownloadURL mints a URL to download a function's source.
 	actionGenerateDownloadURL = "generateDownloadUrl"
 	// actionDownloadSource is the action a generated download URL points back at.
 	actionDownloadSource = "downloadSource"
@@ -292,8 +292,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveAction dispatches the ":action" verbs (call, generateUploadUrl,
-// uploadSource, downloadSource, get/setIamPolicy). It returns true when it handled the request;
-// false lets ServeHTTP fall through to the plain resource/collection routes.
+// uploadSource, generateDownloadUrl, downloadSource, get/setIamPolicy). It returns true when it
+// handled the request; false lets ServeHTTP fall through to the plain resource/collection routes.
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, p functionPath) bool {
 	switch p.action {
 	case actionCall:
@@ -318,6 +318,8 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, p function
 		h.generateUploadURL(w, r, p)
 	case actionUploadSource:
 		h.uploadSource(w, r, p.project)
+	case actionGenerateDownloadURL:
+		h.generateDownloadURL(w, r, p)
 	case actionDownloadSource:
 		h.downloadSource(w, r, v2Path{project: p.project, location: p.location, name: p.name})
 	default:
@@ -1121,14 +1123,30 @@ func resourceAsResponse(cf cloudFunction, kind string) map[string]any {
 // enums, as the gapic REST clients send them, are rewritten to their value
 // names first; a nil table decodes the body as it is.
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any, enums gcpenum.Fields) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	raw, ok := readBody(w, r)
 
-	raw, err := io.ReadAll(r.Body)
+	return ok && decodeBody(w, raw, v, enums)
+}
+
+// decodeOptionalJSON is decodeJSON for a method whose body may be empty, which
+// leaves v as it is.
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, v any, enums gcpenum.Fields) bool {
+	raw, ok := readBody(w, r)
+
+	return ok && (len(raw) == 0 || decodeBody(w, raw, v, enums))
+}
+
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
-		return false
+		return nil, false
 	}
 
+	return raw, true
+}
+
+func decodeBody(w http.ResponseWriter, raw []byte, v any, enums gcpenum.Fields) bool {
 	body, err := gcpenum.Normalize(raw, enums)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())

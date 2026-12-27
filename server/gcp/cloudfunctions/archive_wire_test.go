@@ -7,7 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
+
+	cloudfunctions "google.golang.org/api/cloudfunctions/v1"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
@@ -325,5 +328,53 @@ func TestPatchedSourceDownload(t *testing.T) {
 
 			wantDownload(t, ts, "fn", http.StatusOK, "v1")
 		})
+	}
+}
+
+// TestSDKGen1GenerateDownloadURL checks the v1 method, which serves 1st gen
+// functions only and whose versionId names the current version or none.
+func TestSDKGen1GenerateDownloadURL(t *testing.T) {
+	ts, _, cloud := newArchiveServer(t)
+	ctx := context.Background()
+
+	if err := cloud.GCS.CreateBucket(ctx, "src"); err != nil {
+		t.Fatalf("CreateBucket: %v", err)
+	}
+
+	putSource(t, cloud, "gen1-zip")
+
+	if code := createFromArchive(t, ts, "gen1", "h", "gs://src/fn.zip"); code != http.StatusOK {
+		t.Fatalf("create gen1 = %d", code)
+	}
+
+	parent := strings.TrimPrefix(functionsPath, "/v1/")
+
+	if code, reply := send(t, http.MethodPost, ts.URL+"/v2/"+parent+"?functionId=gen2",
+		`{"buildConfig":{"runtime":"nodejs22","entryPoint":"h","source":{"storageSource":{"bucket":"src","object":"fn.zip"}}}}`); code !=
+		http.StatusOK {
+		t.Fatalf("create gen2 = %d %s", code, reply)
+	}
+
+	fns := v1Client(t, ts.URL).Projects.Locations.Functions
+
+	for _, version := range []uint64{0, 1} {
+		out, err := fns.GenerateDownloadUrl(functionName("gen1"), &cloudfunctions.GenerateDownloadUrlRequest{VersionId: version}).Do()
+		if err != nil {
+			t.Fatalf("GenerateDownloadUrl version %d: %v", version, err)
+		}
+
+		if code, body := send(t, http.MethodGet, out.DownloadUrl, ""); code != http.StatusOK || body != "gen1-zip" {
+			t.Errorf("GET downloadUrl = %d %q, want 200 gen1-zip", code, body)
+		}
+	}
+
+	// A proto client leaves the body out when it sets no field.
+	if code, reply := send(t, http.MethodPost, ts.URL+functionsPath+"/gen1:generateDownloadUrl", ""); code != http.StatusOK {
+		t.Errorf("without a body = %d %s", code, reply)
+	}
+
+	for id, version := range map[string]uint64{"gen1": 7, "gen2": 0, "missing": 0} {
+		_, err := fns.GenerateDownloadUrl(functionName(id), &cloudfunctions.GenerateDownloadUrlRequest{VersionId: version}).Do()
+		wantAPIError(t, err, http.StatusNotFound)
 	}
 }
