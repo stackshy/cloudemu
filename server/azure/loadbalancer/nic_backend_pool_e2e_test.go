@@ -9,6 +9,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // backendPoolARMID builds the ARM resource id of a load balancer's backend
@@ -31,7 +33,7 @@ func ipConfigARMID(nicName, configName string) string {
 func newInterfacesClient(t *testing.T, srv lbServer) *armnetwork.InterfacesClient {
 	t.Helper()
 
-	client, err := armnetwork.NewInterfacesClient(testSub, fakeCred{}, srv.Opts)
+	client, err := armnetwork.NewInterfacesClient(testSub, sdkconfig.AzureCredential(), srv.Opts)
 	if err != nil {
 		t.Fatalf("NewInterfacesClient: %v", err)
 	}
@@ -145,12 +147,12 @@ func TestSDKNICBackendPoolMembershipReflectsBothSides(t *testing.T) {
 	srv := newLBServer(t)
 	ctx := context.Background()
 
-	lb, err := armnetwork.NewLoadBalancersClient(testSub, fakeCred{}, srv.Opts)
+	lb, err := armnetwork.NewLoadBalancersClient(testSub, sdkconfig.AzureCredential(), srv.Opts)
 	if err != nil {
 		t.Fatalf("NewLoadBalancersClient: %v", err)
 	}
 
-	pools, err := armnetwork.NewLoadBalancerBackendAddressPoolsClient(testSub, fakeCred{}, srv.Opts)
+	pools, err := armnetwork.NewLoadBalancerBackendAddressPoolsClient(testSub, sdkconfig.AzureCredential(), srv.Opts)
 	if err != nil {
 		t.Fatalf("NewLoadBalancerBackendAddressPoolsClient: %v", err)
 	}
@@ -225,12 +227,12 @@ func TestSDKNICBackendPoolMembershipClearedBothSides(t *testing.T) {
 	srv := newLBServer(t)
 	ctx := context.Background()
 
-	lb, err := armnetwork.NewLoadBalancersClient(testSub, fakeCred{}, srv.Opts)
+	lb, err := armnetwork.NewLoadBalancersClient(testSub, sdkconfig.AzureCredential(), srv.Opts)
 	if err != nil {
 		t.Fatalf("NewLoadBalancersClient: %v", err)
 	}
 
-	pools, err := armnetwork.NewLoadBalancerBackendAddressPoolsClient(testSub, fakeCred{}, srv.Opts)
+	pools, err := armnetwork.NewLoadBalancerBackendAddressPoolsClient(testSub, sdkconfig.AzureCredential(), srv.Opts)
 	if err != nil {
 		t.Fatalf("NewLoadBalancerBackendAddressPoolsClient: %v", err)
 	}
@@ -301,7 +303,7 @@ func TestSDKNICInboundNatRuleReference(t *testing.T) {
 	ctx := context.Background()
 	nics := newInterfacesClient(t, srv)
 
-	lb, err := armnetwork.NewLoadBalancersClient(testSub, fakeCred{}, srv.Opts)
+	lb, err := armnetwork.NewLoadBalancersClient(testSub, sdkconfig.AzureCredential(), srv.Opts)
 	if err != nil {
 		t.Fatal(err)
 	}

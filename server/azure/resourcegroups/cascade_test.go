@@ -27,6 +27,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -64,13 +65,13 @@ func TestResourceGroupDeleteCascades(t *testing.T) {
 
 	opts := armOpts(ts)
 
-	rgClient, err := armresources.NewResourceGroupsClient(subID, fakeCred{}, opts)
+	rgClient, err := armresources.NewResourceGroupsClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
-	storageClient, err := armstorage.NewAccountsClient(subID, fakeCred{}, opts)
+	storageClient, err := armstorage.NewAccountsClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
-	vnetClient, err := armnetwork.NewVirtualNetworksClient(subID, fakeCred{}, opts)
+	vnetClient, err := armnetwork.NewVirtualNetworksClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	const rg = "rg-cascade"

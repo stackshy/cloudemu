@@ -10,11 +10,11 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	agentruntime "github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime"
 	agentruntimetypes "github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime/types"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	providerbar "github.com/stackshy/cloudemu/v2/providers/aws/bedrockagentruntime"
 	serverbar "github.com/stackshy/cloudemu/v2/server/aws/bedrockagentruntime"
 )
@@ -30,7 +30,7 @@ func newClient(t *testing.T) *agentruntime.Client {
 
 	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
 		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
+		awsconfig.WithCredentialsProvider(sdkconfig.AWS("", "", "test", "test", "").Credentials),
 		awsconfig.WithHTTPClient(&http.Client{Transport: readOnlyBodyTransport{http.DefaultTransport}}),
 	)
 	if err != nil {

@@ -8,11 +8,11 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awssns "github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	snsprovider "github.com/stackshy/cloudemu/v2/providers/aws/sns"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -29,7 +29,7 @@ func TestSDKSNSCreateTopicStandardNameRejectsFifoSuffix(t *testing.T) {
 
 	client := awssns.New(awssns.Options{
 		BaseEndpoint: aws.String(httpServer.URL),
-		Credentials:  credentials.NewStaticCredentialsProvider("test", "test", ""),
+		Credentials:  sdkconfig.AWS("", "", "test", "test", "").Credentials,
 		Region:       region,
 	})
 	_, err := client.CreateTopic(context.Background(), &awssns.CreateTopicInput{

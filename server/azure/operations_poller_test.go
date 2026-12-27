@@ -20,6 +20,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -62,7 +63,7 @@ func TestAzureSDKPollers(t *testing.T) {
 	opts := pollerOptions(t)
 	ctx := t.Context()
 
-	groups, err := armresources.NewResourceGroupsClient(pollerSub, fakeCred{}, opts)
+	groups, err := armresources.NewResourceGroupsClient(pollerSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func TestAzureSDKPollers(t *testing.T) {
 
 	createNIC(t, opts)
 
-	vms, err := armcompute.NewVirtualMachinesClient(pollerSub, fakeCred{}, opts)
+	vms, err := armcompute.NewVirtualMachinesClient(pollerSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +127,7 @@ func TestAzureSDKPollers(t *testing.T) {
 func TestGroupDeleteLeavesOneOperation(t *testing.T) {
 	opts, p := pollerOptionsWithProvider(t)
 
-	groups, err := armresources.NewResourceGroupsClient(pollerSub, fakeCred{}, opts)
+	groups, err := armresources.NewResourceGroupsClient(pollerSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,12 +162,12 @@ const pollerNIC = "/subscriptions/" + pollerSub + "/resourceGroups/rg/providers/
 func createNIC(t *testing.T, opts *arm.ClientOptions) {
 	t.Helper()
 
-	networks, err := armnetwork.NewVirtualNetworksClient(pollerSub, fakeCred{}, opts)
+	networks, err := armnetwork.NewVirtualNetworksClient(pollerSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	nics, err := armnetwork.NewInterfacesClient(pollerSub, fakeCred{}, opts)
+	nics, err := armnetwork.NewInterfacesClient(pollerSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

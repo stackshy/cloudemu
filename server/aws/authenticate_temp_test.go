@@ -13,14 +13,13 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awssts "github.com/aws/aws-sdk-go-v2/service/sts"
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
@@ -170,15 +169,7 @@ func TestAuthGateVerifiesAssumedRoleCredential(t *testing.T) {
 	defer ts.Close()
 
 	// Assume a role with the long-term key; the SDK signs the AssumeRole call.
-	cfg, err := awsconfig.LoadDefaultConfig(ctx,
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider(ak.AccessKeyID, ak.SecretAccessKey, ""),
-		),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", ak.AccessKeyID, ak.SecretAccessKey, "")
 
 	stsc := awssts.NewFromConfig(cfg, func(o *awssts.Options) { o.BaseEndpoint = aws.String(ts.URL) })
 
@@ -246,7 +237,7 @@ func TestSTSCredentialsGatedByEnforceAuth(t *testing.T) {
 
 		return awssts.New(awssts.Options{
 			Region: "us-east-1", BaseEndpoint: aws.String(ts.URL),
-			Credentials: credentials.NewStaticCredentialsProvider(id, secret, token),
+			Credentials: sdkconfig.AWS("", "", id, secret, token).Credentials,
 		})
 	}
 

@@ -14,6 +14,8 @@ import (
 	"github.com/Azure/azure-kusto-go/kusto/kql"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/kusto/armkusto"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // hostRewriter sends every request to the test server and keeps the host the
@@ -58,7 +60,7 @@ func armDatabase(t *testing.T, ts *httptest.Server, rg, cluster, location string
 	ctx := context.Background()
 	ensureRG(t, ts, subID, rg)
 
-	f, err := armkusto.NewClientFactory(subID, fakeCred{}, clientOpts(ts))
+	f, err := armkusto.NewClientFactory(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +136,7 @@ func TestKustoTwoClusters(t *testing.T) {
 	nobody := clusterClient(t, ts, "nobody.eastus")
 	assertKustoError(t, "unknown cluster", mgmt(nobody, dataDB, ".show tables"), http.StatusNotFound, "EntityNotFound")
 
-	f, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	f, err := armkusto.NewClustersClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

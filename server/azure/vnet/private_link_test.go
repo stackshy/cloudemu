@@ -7,6 +7,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // TestSDKPrivateLinkRoundTrip drives the real armnetwork PrivateEndpointsClient
@@ -23,7 +25,7 @@ func TestSDKPrivateLinkRoundTrip(t *testing.T) {
 
 	const rg = "rg-pl"
 
-	plsClient, err := armnetwork.NewPrivateLinkServicesClient("sub-1", fakeCred{}, opts)
+	plsClient, err := armnetwork.NewPrivateLinkServicesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +84,7 @@ func TestSDKPrivateLinkRoundTrip(t *testing.T) {
 	plsID := *pls.ID
 
 	// Private endpoint (the consumer side) referencing the service above.
-	peClient, err := armnetwork.NewPrivateEndpointsClient("sub-1", fakeCred{}, opts)
+	peClient, err := armnetwork.NewPrivateEndpointsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,8 +225,8 @@ func TestSDKPrivateEndpointUpdateMovesRecord(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
 	opts := clientOpts(ts)
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	pes, _ := armnetwork.NewPrivateEndpointsClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	pes, _ := armnetwork.NewPrivateEndpointsClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	createTestVNet(t, ctx, vnets, "rg-1", "vn", "10.0.0.0/16")
 

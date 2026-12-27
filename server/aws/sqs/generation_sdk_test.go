@@ -5,10 +5,10 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awssqs "github.com/aws/aws-sdk-go-v2/service/sqs"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -23,7 +23,7 @@ func TestGenerationMovesOnWireWrite(t *testing.T) {
 
 	client := awssqs.New(awssqs.Options{
 		Region: "us-east-1", BaseEndpoint: aws.String(ts.URL),
-		Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""),
+		Credentials: sdkconfig.AWS("", "", "test", "test", "").Credentials,
 	})
 
 	var url *string

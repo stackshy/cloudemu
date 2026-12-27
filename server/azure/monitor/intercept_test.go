@@ -13,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/chaos"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -27,7 +28,7 @@ func TestInsightsObserveChaos(t *testing.T) {
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, "sub-1", "rg-1")
 
-	groups, err := armmonitor.NewActionGroupsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	groups, err := armmonitor.NewActionGroupsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	require.NoError(t, err)
 
 	put := func(shortName string) error {
@@ -66,7 +67,7 @@ func TestInsightsObserveChaos(t *testing.T) {
 	require.ErrorContains(t, err, "boom", "a read under a certain insights fault")
 	rule.Stop()
 
-	logs, err := armmonitor.NewActivityLogsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	logs, err := armmonitor.NewActivityLogsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	require.NoError(t, err)
 
 	list := func() error {

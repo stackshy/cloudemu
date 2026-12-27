@@ -11,10 +11,10 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsredshift "github.com/aws/aws-sdk-go-v2/service/redshift"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	"github.com/stackshy/cloudemu/v2/server/aws/redshift"
@@ -55,7 +55,7 @@ func TestSDKDescribeEventsAnsweredByRedshift(t *testing.T) {
 
 	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
 		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
+		awsconfig.WithCredentialsProvider(sdkconfig.AWS("", "", "test", "test", "").Credentials),
 		awsconfig.WithHTTPClient(&http.Client{Transport: rec}),
 	)
 	if err != nil {

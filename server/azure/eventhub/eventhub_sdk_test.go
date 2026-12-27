@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -16,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventhub/armeventhub"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -25,13 +25,6 @@ const (
 	nsName = "test-eh-ns"
 	ehName = "orders"
 )
-
-// fakeCred is a static-token credential for tests.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func clientOpts(ts *httptest.Server) *arm.ClientOptions {
 	myCloud := cloud.Configuration{
@@ -95,7 +88,7 @@ func TestSDKEventHubLifecycle(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	nsClient, err := armeventhub.NewNamespacesClient(subID, fakeCred{}, clientOpts(ts))
+	nsClient, err := armeventhub.NewNamespacesClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewNamespacesClient: %v", err)
 	}
@@ -103,7 +96,7 @@ func TestSDKEventHubLifecycle(t *testing.T) {
 	createNamespace(t, ctx, nsClient)
 	assertNamespaceListed(t, ctx, nsClient)
 
-	ehClient, err := armeventhub.NewEventHubsClient(subID, fakeCred{}, clientOpts(ts))
+	ehClient, err := armeventhub.NewEventHubsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewEventHubsClient: %v", err)
 	}
@@ -111,7 +104,7 @@ func TestSDKEventHubLifecycle(t *testing.T) {
 	createEventHub(t, ctx, ehClient)
 	assertEventHubListed(t, ctx, ehClient)
 
-	cgClient, err := armeventhub.NewConsumerGroupsClient(subID, fakeCred{}, clientOpts(ts))
+	cgClient, err := armeventhub.NewConsumerGroupsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewConsumerGroupsClient: %v", err)
 	}

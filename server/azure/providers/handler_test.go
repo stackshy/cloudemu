@@ -9,7 +9,6 @@ import (
 	"context"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -20,16 +19,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
 const subID = "00000000-0000-0000-0000-000000000000"
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func newClient(t *testing.T) *armresources.ProvidersClient {
 	t.Helper()
@@ -47,7 +41,7 @@ func newClient(t *testing.T) *armresources.ProvidersClient {
 		Retry:     policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	c, err := armresources.NewProvidersClient(subID, fakeCred{}, opts)
+	c, err := armresources.NewProvidersClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	return c

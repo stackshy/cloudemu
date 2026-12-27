@@ -9,6 +9,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -119,7 +120,7 @@ func TestScaleSetResourceNameCaseInsensitive(t *testing.T) {
 
 	ensureRG(t, ts, "sub-1", "rg-1")
 
-	client, err := armcompute.NewVirtualMachineScaleSetsClient("sub-1", fakeCred{}, sdkClientOptions(ts))
+	client, err := armcompute.NewVirtualMachineScaleSetsClient("sub-1", sdkconfig.AzureCredential(), sdkClientOptions(ts))
 	if err != nil {
 		t.Fatalf("NewVirtualMachineScaleSetsClient: %v", err)
 	}

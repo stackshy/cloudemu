@@ -7,6 +7,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/databricks/armdatabricks"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 const vnetPeeringResourceType = "Microsoft.Databricks/workspaces/virtualNetworkPeerings"
@@ -16,7 +18,7 @@ const vnetPeeringResourceType = "Microsoft.Databricks/workspaces/virtualNetworkP
 func newVNetPeeringClient(t *testing.T, opts *arm.ClientOptions, sub string) *armdatabricks.VNetPeeringClient {
 	t.Helper()
 
-	client, err := armdatabricks.NewVNetPeeringClient(sub, fakeCred{}, opts)
+	client, err := armdatabricks.NewVNetPeeringClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new vnet peering client: %v", err)
 	}

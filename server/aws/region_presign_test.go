@@ -12,12 +12,12 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	awssns "github.com/aws/aws-sdk-go-v2/service/sns"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -173,7 +173,7 @@ func TestWirePresignedS3EnforceAuth(t *testing.T) {
 	}
 
 	cfg := regionCfg(t, ts.URL, regionWest)
-	cfg.Credentials = credentials.NewStaticCredentialsProvider(ak.AccessKeyID, ak.SecretAccessKey, "")
+	cfg.Credentials = sdkconfig.AWS("", "", ak.AccessKeyID, ak.SecretAccessKey, "").Credentials
 
 	presignRoundTrip(t, ts.URL, cfg, true)
 

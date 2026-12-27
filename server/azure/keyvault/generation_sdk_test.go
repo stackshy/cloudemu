@@ -10,6 +10,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -22,7 +23,7 @@ func TestGenerationMovesOnWireWrite(t *testing.T) {
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{KeyVault: cloud.KeyVault}))
 	t.Cleanup(ts.Close)
 
-	client, err := azsecrets.NewClient(ts.URL+"/default", fakeCred{}, &azsecrets.ClientOptions{
+	client, err := azsecrets.NewClient(ts.URL+"/default", sdkconfig.AzureCredential(), &azsecrets.ClientOptions{
 		ClientOptions:                        azcore.ClientOptions{Transport: ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1}},
 		DisableChallengeResourceVerification: true,
 	})

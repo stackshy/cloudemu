@@ -10,14 +10,13 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/seed"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -49,12 +48,7 @@ func TestSeedAWSReadViaSDK(t *testing.T) {
 	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{S3: cloud.S3, DynamoDB: cloud.DynamoDB}))
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(ctx,
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("t", "t", "")))
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "t", "t", "")
 
 	// Object storage: the seeded object comes back through the real S3 client.
 	s3c := s3.NewFromConfig(cfg, func(o *s3.Options) {

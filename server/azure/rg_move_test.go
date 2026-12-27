@@ -19,6 +19,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -490,7 +491,7 @@ func TestMoveResourcesSDK(t *testing.T) {
 		Retry:     policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	groups, err := armresources.NewResourceGroupsClient(casSub, moveCred{}, opts)
+	groups, err := armresources.NewResourceGroupsClient(casSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,7 +506,7 @@ func TestMoveResourcesSDK(t *testing.T) {
 	acct := acctPath("sdksrc", "sdkacct1")
 	c.mustPut(acct, mvAcctBody)
 
-	client, err := armresources.NewClient(casSub, moveCred{}, opts)
+	client, err := armresources.NewClient(casSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -544,10 +545,4 @@ func TestMoveResourcesSDK(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "ResourceNotFound") {
 		t.Errorf("move of a missing resource: err = %v, want ResourceNotFound", err)
 	}
-}
-
-type moveCred struct{}
-
-func (moveCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
 }

@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -16,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/synapse/armsynapse"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -24,13 +24,6 @@ const (
 	rgName = "rg-synapse"
 	wsName = "test-workspace"
 )
-
-// fakeCred is a static-token credential for tests.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func clientOpts(ts *httptest.Server) *arm.ClientOptions {
 	myCloud := cloud.Configuration{
@@ -125,7 +118,7 @@ func TestSDKSynapseLifecycle(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	wsClient, err := armsynapse.NewWorkspacesClient(subID, fakeCred{}, clientOpts(ts))
+	wsClient, err := armsynapse.NewWorkspacesClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewWorkspacesClient: %v", err)
 	}
@@ -235,7 +228,7 @@ func sqlLifecycle(t *testing.T, ctx context.Context, ts *httptest.Server) {
 
 	const poolName = "dwpool"
 
-	c, err := armsynapse.NewSQLPoolsClient(subID, fakeCred{}, clientOpts(ts))
+	c, err := armsynapse.NewSQLPoolsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewSQLPoolsClient: %v", err)
 	}
@@ -289,14 +282,14 @@ func TestSDKSQLPoolPartialUpdate(t *testing.T) {
 
 	const poolName = "dwpool"
 
-	wsClient, err := armsynapse.NewWorkspacesClient(subID, fakeCred{}, clientOpts(ts))
+	wsClient, err := armsynapse.NewWorkspacesClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewWorkspacesClient: %v", err)
 	}
 
 	createWorkspace(t, ctx, wsClient)
 
-	c, err := armsynapse.NewSQLPoolsClient(subID, fakeCred{}, clientOpts(ts))
+	c, err := armsynapse.NewSQLPoolsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewSQLPoolsClient: %v", err)
 	}
@@ -421,7 +414,7 @@ func bigDataLifecycle(t *testing.T, ctx context.Context, ts *httptest.Server) {
 
 	const poolName = "sparkpool"
 
-	c, err := armsynapse.NewBigDataPoolsClient(subID, fakeCred{}, clientOpts(ts))
+	c, err := armsynapse.NewBigDataPoolsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewBigDataPoolsClient: %v", err)
 	}
@@ -483,7 +476,7 @@ func intRuntimeLifecycle(t *testing.T, ctx context.Context, ts *httptest.Server)
 
 	const irName = "autoResolveIntegrationRuntime"
 
-	c, err := armsynapse.NewIntegrationRuntimesClient(subID, fakeCred{}, clientOpts(ts))
+	c, err := armsynapse.NewIntegrationRuntimesClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewIntegrationRuntimesClient: %v", err)
 	}
