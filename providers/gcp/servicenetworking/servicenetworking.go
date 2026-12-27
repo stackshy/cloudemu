@@ -102,16 +102,16 @@ func (m *Mock) Connect(service, network string, ranges []string) (Connection, er
 // when updateMask covers them; an empty mask covers every field. Removing a
 // range takes force.
 func (m *Mock) Update(service, peering, network string, ranges, updateMask []string, force bool) (Connection, error) {
+	if err := validateNetwork(network); err != nil {
+		return Connection{}, err
+	}
+
+	if err := validateRanges(ranges); err != nil {
+		return Connection{}, err
+	}
+
 	setRanges, err := maskCoversRanges(updateMask)
 	if err != nil {
-		return Connection{}, err
-	}
-
-	if err = validateNetwork(network); err != nil {
-		return Connection{}, err
-	}
-
-	if err = validateRanges(ranges); err != nil {
 		return Connection{}, err
 	}
 
