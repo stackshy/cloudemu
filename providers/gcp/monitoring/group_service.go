@@ -177,8 +177,14 @@ func prepareObjective(doc map[string]any) error {
 		return invalidField(field+".goal", "must be greater than 0 and at most 0.9999.")
 	}
 
-	if countSet(obj(doc, "serviceLevelIndicator"), "basicSli", "requestBased", "windowsBased") != 1 {
+	indicator := obj(doc, "serviceLevelIndicator")
+	if countSet(indicator, "basicSli", "requestBased", "windowsBased") != 1 {
 		return invalidField(field+".service_level_indicator", "exactly one indicator type must be set.")
+	}
+
+	if err := checkDuration(field+".service_level_indicator.windows_based.window_period",
+		str(obj(indicator, "windowsBased"), "windowPeriod")); err != nil {
+		return err
 	}
 
 	return checkPeriod(field, str(doc, "rollingPeriod"), str(doc, "calendarPeriod"))
@@ -197,8 +203,12 @@ func checkPeriod(field, rolling, calendar string) error {
 		return nil
 	}
 
-	d, err := parseDuration(rolling)
-	if err != nil || d < day || d > maxRollingPeriod || d%day != 0 {
+	d, err := parseDuration(field+".rolling_period", rolling)
+	if err != nil {
+		return err
+	}
+
+	if d < day || d > maxRollingPeriod || d%day != 0 {
 		return invalidField(field+".rolling_period", "must be a whole number of days, at most 30.")
 	}
 

@@ -2,6 +2,7 @@ package driver
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -80,6 +81,19 @@ type GCPTimeSeriesQuery struct {
 	EndTime     time.Time
 	Aggregation *GCPAggregation
 	Secondary   *GCPAggregation
+}
+
+// ParseGCPDuration reads a google.protobuf.Duration in its JSON form: decimal
+// seconds with the suffix "s", such as "60s" or "1.5s".
+func ParseGCPDuration(s string) (time.Duration, bool) {
+	seconds, ok := strings.CutSuffix(s, "s")
+	if !ok || strings.Trim(seconds, "-.0123456789") != "" {
+		return 0, false
+	}
+
+	d, err := time.ParseDuration(s)
+
+	return d, err == nil
 }
 
 // GCPMonitoring is the optional Cloud Monitoring surface of a monitoring

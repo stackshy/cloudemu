@@ -73,7 +73,29 @@ func (m *Mock) prepareAlertPolicyLocked(parent string, doc map[string]any) error
 		return invalidField("alert_policy.documentation.content", "at most %d characters are allowed.", maxDocumentation)
 	}
 
+	if err := checkAlertStrategy(obj(doc, "alertStrategy")); err != nil {
+		return err
+	}
+
 	return m.checkPolicyChannelsLocked(parent, strList(doc, fieldChannels))
+}
+
+// checkAlertStrategy validates the durations of a policy's alert strategy.
+func checkAlertStrategy(s map[string]any) error {
+	const field = "alert_policy.alert_strategy"
+
+	if err := checkDuration(field+".auto_close", str(s, "autoClose")); err != nil {
+		return err
+	}
+
+	for _, c := range list(s, "notificationChannelStrategy") {
+		strategy, _ := c.(map[string]any)
+		if err := checkDuration(field+".notification_channel_strategy.renotify_interval", str(strategy, "renotifyInterval")); err != nil {
+			return err
+		}
+	}
+
+	return checkDuration(field+".notification_rate_limit.period", str(obj(s, "notificationRateLimit"), "period"))
 }
 
 // checkConditions validates a policy's conditions and reports whether it is a
@@ -160,8 +182,26 @@ func checkCondition(field string, cond map[string]any) (string, error) {
 	case condLog:
 		return kind, requireString(field+".condition_matched_log.filter", str(body, fieldFilter))
 	default:
-		return kind, requireString(field+".query", str(body, "query"))
+		return kind, checkQuery(field, body)
 	}
+}
+
+// checkQuery validates a condition written in a query language.
+func checkQuery(field string, c map[string]any) error {
+	if err := requireString(field+".query", str(c, "query")); err != nil {
+		return err
+	}
+
+	d, err := parseDuration(field+".duration", str(c, "duration"))
+	if err != nil {
+		return err
+	}
+
+	if d < 0 {
+		return invalidField(field+".duration", "must not be negative.")
+	}
+
+	return checkDuration(field+".evaluation_interval", str(c, "evaluationInterval"))
 }
 
 func requireString(field, v string) error {
@@ -181,12 +221,16 @@ func checkThreshold(field string, c map[string]any) error {
 		return invalidField(field+".comparison", "only COMPARISON_GT and COMPARISON_LT are supported.")
 	}
 
-	d, err := parseDuration(str(c, "duration"))
-	if str(c, "duration") == "" || err != nil || d%time.Minute != 0 {
-		return invalidField(field+".duration", "is required and must be a multiple of 60 seconds.")
+	d, err := parseDuration(field+".duration", str(c, "duration"))
+	if err != nil {
+		return err
 	}
 
-	return nil
+	if str(c, "duration") == "" || d < 0 || d%time.Minute != 0 {
+		return invalidField(field+".duration", "is required and must be zero or a positive multiple of 60 seconds.")
+	}
+
+	return checkDuration(field+".forecast_options.forecast_horizon", str(obj(c, "forecastOptions"), "forecastHorizon"))
 }
 
 func checkAbsence(field string, c map[string]any) error {
@@ -194,8 +238,12 @@ func checkAbsence(field string, c map[string]any) error {
 		return err
 	}
 
-	d, err := parseDuration(str(c, "duration"))
-	if err != nil || d < minAbsence || d%time.Minute != 0 {
+	d, err := parseDuration(field+".duration", str(c, "duration"))
+	if err != nil {
+		return err
+	}
+
+	if d < minAbsence || d%time.Minute != 0 {
 		return invalidField(field+".duration", "must be at least 120 seconds and a multiple of 60 seconds.")
 	}
 
@@ -216,28 +264,55 @@ func checkMetricCondition(field string, c map[string]any) error {
 		}
 	}
 
-	for _, a := range list(c, "aggregations") {
+	if err := checkAlignments(field+".aggregations", list(c, "aggregations")); err != nil {
+		return err
+	}
+
+	return checkAlignments(field+".denominator_aggregations", list(c, "denominatorAggregations"))
+}
+
+// checkAlignments validates the alignment periods of a condition's
+// aggregations. The range only matters to an aggregation that aligns.
+func checkAlignments(field string, aggs []any) error {
+	for _, a := range aggs {
 		agg, _ := a.(map[string]any)
+
+		d, err := parseDuration(field+".alignment_period", str(agg, "alignmentPeriod"))
+		if err != nil {
+			return err
+		}
+
 		if al := str(agg, "perSeriesAligner"); al == "" || al == alignNone {
 			continue
 		}
 
-		d, err := parseDuration(str(agg, "alignmentPeriod"))
-		if err != nil || d < minAlignment || d > maxAlignment {
-			return invalidField(field+".aggregations.alignment_period", "must be between 60s and 90000s.")
+		if d < minAlignment || d > maxAlignment {
+			return invalidField(field+".alignment_period", "must be between 60s and 90000s.")
 		}
 	}
 
 	return nil
 }
 
-// parseDuration reads a proto3 JSON duration. An empty value is zero.
-func parseDuration(s string) (time.Duration, error) {
+// parseDuration reads the proto3 JSON duration in field. An empty value is zero.
+func parseDuration(field, s string) (time.Duration, error) {
 	if s == "" {
 		return 0, nil
 	}
 
-	return time.ParseDuration(s)
+	d, ok := driver.ParseGCPDuration(s)
+	if !ok {
+		return 0, invalidField(field, "%q is not a duration in seconds with the suffix \"s\", such as \"60s\".", s)
+	}
+
+	return d, nil
+}
+
+// checkDuration validates the form of an optional duration.
+func checkDuration(field, s string) error {
+	_, err := parseDuration(field, s)
+
+	return err
 }
 
 // nameConditions gives every unnamed condition its resource name.

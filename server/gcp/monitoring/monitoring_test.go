@@ -8,6 +8,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	monitoring "google.golang.org/api/monitoring/v3"
 
 	"github.com/stackshy/cloudemu/v2"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
@@ -303,6 +306,110 @@ func assertMonitoringErrorHasNoCodePrefix(t *testing.T, body io.Reader) {
 	for _, prefix := range []string{"NotFound:", "AlreadyExists:", "InvalidArgument:", "FailedPrecondition:", "Internal:"} {
 		if strings.Contains(out.Error.Message, prefix) {
 			t.Errorf("wire error message %q leaks internal code prefix %q", out.Error.Message, prefix)
+		}
+	}
+}
+
+// TestDurationsAreProtoJSON checks that Duration fields take decimal seconds
+// with an "s" suffix only, and that alert conditions refuse a negative one.
+func TestDurationsAreProtoJSON(t *testing.T) {
+	svc := newScopedClient(t)
+
+	policy := func(edit func(*monitoring.AlertPolicy)) func() error {
+		return func() error {
+			p := &monitoring.AlertPolicy{
+				DisplayName: "p", Combiner: "OR", Conditions: []*monitoring.Condition{testCondition()},
+				AlertStrategy: &monitoring.AlertStrategy{},
+			}
+			edit(p)
+			_, err := svc.Projects.AlertPolicies.Create(parent, p).Do()
+
+			return err
+		}
+	}
+	threshold := func(d string) func() error {
+		return policy(func(p *monitoring.AlertPolicy) { p.Conditions[0].ConditionThreshold.Duration = d })
+	}
+	alignment := func(d string) func() error {
+		return policy(func(p *monitoring.AlertPolicy) {
+			p.Conditions[0].ConditionThreshold.Aggregations = []*monitoring.Aggregation{{AlignmentPeriod: d}}
+		})
+	}
+	promQL := func(d, interval string) func() error {
+		return policy(func(p *monitoring.AlertPolicy) {
+			p.Conditions = []*monitoring.Condition{{
+				DisplayName: "c",
+				ConditionPrometheusQueryLanguage: &monitoring.PrometheusQueryLanguageCondition{
+					Query: "up == 0", Duration: d, EvaluationInterval: interval,
+				},
+			}}
+		})
+	}
+	autoClose := func(d string) func() error {
+		return policy(func(p *monitoring.AlertPolicy) { p.AlertStrategy.AutoClose = d })
+	}
+	uptime := func(d string) func() error {
+		return func() error {
+			_, err := svc.Projects.UptimeCheckConfigs.Create(parent, &monitoring.UptimeCheckConfig{
+				DisplayName: "u", Timeout: d, HttpCheck: &monitoring.HttpCheck{},
+				MonitoredResource: &monitoring.MonitoredResource{Type: "uptime_url"},
+			}).Do()
+
+			return err
+		}
+	}
+	align := func(d string) func() error {
+		return func() error {
+			_, err := svc.Projects.TimeSeries.List(parent).Filter(`metric.type="` + custom + `"`).
+				IntervalEndTime(rfc(time.Now())).AggregationAlignmentPeriod(d).AggregationPerSeriesAligner("ALIGN_MEAN").Do()
+
+			return err
+		}
+	}
+
+	if _, err := svc.Services.Create(parent, &monitoring.MService{Custom: &monitoring.Custom{}}).ServiceId("s").Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	rolling := func(d string) func() error {
+		return func() error {
+			_, err := svc.Services.ServiceLevelObjectives.Create(parent+"/services/s", &monitoring.ServiceLevelObjective{
+				Goal: 0.9, RollingPeriod: d,
+				ServiceLevelIndicator: &monitoring.ServiceLevelIndicator{BasicSli: &monitoring.BasicSli{}},
+			}).Do()
+
+			return err
+		}
+	}
+
+	refused := []struct {
+		name, contains string
+		call           func() error
+	}{
+		{"threshold 1m", `duration had an invalid value: "1m"`, threshold("1m")},
+		{"threshold without suffix", `duration had an invalid value: "60"`, threshold("60")},
+		{"threshold negative", "duration", threshold("-60s")},
+		{"alert alignment 1m", `alignment_period had an invalid value: "1m"`, alignment("1m")},
+		{"promql 1m", `duration had an invalid value: "1m"`, promQL("1m", "")},
+		{"promql negative", "duration", promQL("-60s", "")},
+		{"promql interval 1m", `evaluation_interval had an invalid value: "1m"`, promQL("60s", "1m")},
+		{"auto close 1h", `auto_close had an invalid value: "1h"`, autoClose("1h")},
+		{"uptime 1m", `timeout had an invalid value: "1m"`, uptime("1m")},
+		{"rolling 24h", `rolling_period had an invalid value: "24h"`, rolling("24h")},
+		{"list alignment 1m", `"1m"`, align("1m")},
+	}
+
+	for _, tc := range refused {
+		t.Run(tc.name, func(t *testing.T) { wantCode(t, tc.call(), http.StatusBadRequest, tc.contains) })
+	}
+
+	for name, call := range map[string]func() error{
+		"threshold 0s": threshold("0s"), "threshold 120s": threshold("120s"), "alert alignment": alignment("60s"),
+		"promql": promQL("60s", "30s"), "promql defaults": promQL("", ""), "auto close": autoClose("1800s"),
+		"uptime": uptime("10.500s"), "rolling": rolling("86400s"), "list alignment": align("60s"),
+	} {
+		if err := call(); err != nil {
+			t.Errorf("%s refused: %v", name, err)
 		}
 	}
 }

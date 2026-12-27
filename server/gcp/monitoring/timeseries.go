@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -179,8 +178,8 @@ func aggregationParam(q url.Values, prefix string) (*mondriver.GCPAggregation, e
 	}
 
 	if period != "" {
-		d, err := time.ParseDuration(period)
-		if err != nil {
+		d, ok := mondriver.ParseGCPDuration(period)
+		if !ok {
 			return nil, fieldError(prefix+"alignmentPeriod", period)
 		}
 
