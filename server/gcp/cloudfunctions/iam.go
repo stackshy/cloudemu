@@ -69,7 +69,7 @@ func (h *Handler) serveTestIamPermissions(w http.ResponseWriter, r *http.Request
 	}
 
 	var body testIamPermissionsRequest
-	if !decodeJSON(w, r, &body, nil) {
+	if !decodeJSON(w, r, &body, msgTestIamPermissions) {
 		return
 	}
 
@@ -129,7 +129,7 @@ func (h *Handler) serveV2TestIamPermissions(w http.ResponseWriter, r *http.Reque
 	}
 
 	var body testIamPermissionsRequest
-	if !decodeJSON(w, r, &body, nil) {
+	if !decodeJSON(w, r, &body, msgTestIamPermissions) {
 		return
 	}
 

@@ -383,7 +383,7 @@ func (h *Handler) serveV2Collection(w http.ResponseWriter, r *http.Request, p v2
 
 func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	var body gen2Function
-	if !decodeJSON(w, r, &body, gen2FunctionEnums) {
+	if !decodeJSON(w, r, &body, msgGen2Function) {
 		return
 	}
 
@@ -514,7 +514,7 @@ func inListScope(name string, p v2Path) bool {
 
 func (h *Handler) patchV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	var body gen2Function
-	if !decodeJSON(w, r, &body, gen2FunctionEnums) {
+	if !decodeJSON(w, r, &body, msgGen2Function) {
 		return
 	}
 

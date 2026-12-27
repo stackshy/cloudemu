@@ -41,7 +41,7 @@ func (h *Handler) generateDownloadURL(w http.ResponseWriter, r *http.Request, p 
 	}
 
 	var req generateDownloadURLRequest
-	if !decodeOptionalJSON(w, r, &req, nil) {
+	if !decodeOptionalJSON(w, r, &req, msgGenerateDownloadURL) {
 		return
 	}
 

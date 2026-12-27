@@ -18,7 +18,6 @@
 package cloudfunctions
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -38,7 +37,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -575,7 +573,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 	// Real Cloud Functions accepts the function name in either the body or as a
 	// "?functionId=" query parameter. SDKs use the body.
 	var body cloudFunction
-	if !decodeJSON(w, r, &body, gen1FunctionEnums) {
+	if !decodeJSON(w, r, &body, msgGen1Function) {
 		return
 	}
 
@@ -841,7 +839,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 	}
 
 	var body cloudFunction
-	if !decodeJSON(w, r, &body, gen1FunctionEnums) {
+	if !decodeJSON(w, r, &body, msgGen1Function) {
 		return
 	}
 
@@ -928,7 +926,7 @@ func (h *Handler) serveCall(w http.ResponseWriter, r *http.Request, p functionPa
 	}
 
 	var req callRequest
-	if !decodeJSON(w, r, &req, nil) {
+	if !decodeJSON(w, r, &req, msgCall) {
 		return
 	}
 
@@ -1119,21 +1117,19 @@ func resourceAsResponse(cf cloudFunction, kind string) map[string]any {
 	return out
 }
 
-// decodeJSON decodes the request body into v. Numeric enums at the paths in
-// enums, as the gapic REST clients send them, are rewritten to their value
-// names first; a nil table decodes the body as it is.
-func decodeJSON(w http.ResponseWriter, r *http.Request, v any, enums gcpenum.Fields) bool {
+// decodeJSON decodes the request body, a message msg of bodyMessages, into v.
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any, msg string) bool {
 	raw, ok := readBody(w, r)
 
-	return ok && decodeBody(w, raw, v, enums)
+	return ok && decodeBody(w, raw, v, msg)
 }
 
 // decodeOptionalJSON is decodeJSON for a method whose body may be empty, which
 // leaves v as it is.
-func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, v any, enums gcpenum.Fields) bool {
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, v any, msg string) bool {
 	raw, ok := readBody(w, r)
 
-	return ok && (len(raw) == 0 || decodeBody(w, raw, v, enums))
+	return ok && (len(raw) == 0 || decodeBody(w, raw, v, msg))
 }
 
 func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
@@ -1146,14 +1142,14 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	return raw, true
 }
 
-func decodeBody(w http.ResponseWriter, raw []byte, v any, enums gcpenum.Fields) bool {
-	body, err := gcpenum.Normalize(raw, enums)
+func decodeBody(w http.ResponseWriter, raw []byte, v any, msg string) bool {
+	body, err := normalizeBody(raw, msg)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
 		return false
 	}
 
-	if err := json.NewDecoder(bytes.NewReader(body)).Decode(v); err != nil {
+	if err := json.Unmarshal(body, v); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
 		return false
 	}

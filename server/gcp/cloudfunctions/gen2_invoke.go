@@ -139,7 +139,7 @@ func (h *Handler) serveV2Call(w http.ResponseWriter, r *http.Request, p v2Path) 
 	}
 
 	var req callRequest
-	if !decodeJSON(w, r, &req, nil) {
+	if !decodeJSON(w, r, &req, msgCall) {
 		return
 	}
 
