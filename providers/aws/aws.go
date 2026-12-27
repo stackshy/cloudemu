@@ -661,7 +661,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 
 	p.ResourceDiscovery = resourcediscovery.New(
 		resourcediscovery.ProviderAWS, o.AccountID, o.Region, awsDrivers(p),
-	)
+	).Intercepted(chain, "resourcegroupstaggingapi")
 
 	return p
 }

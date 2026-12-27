@@ -19,7 +19,7 @@ const (
 
 // auditor writes Cloud Audit Log Admin Activity entries for served requests.
 type auditor struct {
-	logs           logdriver.GCPLogging
+	logs           logdriver.GCPAuditSink
 	defaultProject string
 	// buckets resolves the project of a Cloud Storage bucket; nil when the
 	// storage backend cannot.
@@ -34,7 +34,7 @@ type bucketProjects interface {
 // records nothing when d has none.
 func newAuditor(d *Drivers) *auditor {
 	a := &auditor{defaultProject: d.ProjectID}
-	a.logs, _ = d.CloudLogging.(logdriver.GCPLogging)
+	a.logs, _ = d.CloudLogging.(logdriver.GCPAuditSink)
 	a.buckets, _ = d.Storage.(bucketProjects)
 
 	return a
@@ -78,13 +78,11 @@ func (a *auditor) record(call *auditCall, res *server.Result) {
 
 	call.labels[labelProject] = project
 
-	_ = a.logs.WriteEntries(context.Background(), &logdriver.WriteEntriesRequest{
-		Entries: []logdriver.GCPLogEntry{{
-			LogName:      auditLogName(project),
-			Severity:     severity,
-			Resource:     &logdriver.MonitoredResource{Type: call.resourceType, Labels: call.labels},
-			ProtoPayload: payload,
-		}},
+	_ = a.logs.RecordAuditEntry(context.Background(), &logdriver.GCPLogEntry{
+		LogName:      auditLogName(project),
+		Severity:     severity,
+		Resource:     &logdriver.MonitoredResource{Type: call.resourceType, Labels: call.labels},
+		ProtoPayload: payload,
 	})
 }
 

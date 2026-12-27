@@ -82,6 +82,14 @@ GCPExtras is an optional capability for GCP-only IAM operations.
 | `UserByUniqueID` |  |
 | `UserDisabled` |  |
 
+### GCPSigningKeys
+
+GCPSigningKeys is the lookup the auth gate makes before a request runs: the
+
+| Operation | Description |
+| --- | --- |
+| `SigningKeys` | SigningKeys returns the keys of a service account, disabled ones |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

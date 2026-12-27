@@ -10,6 +10,28 @@ import (
 // which PatchServiceAccount bumps and the service account etag derives from.
 const GCPRevisionTag = "cloudemu.rev"
 
+// GCPSigningKeys is the lookup the auth gate makes before a request runs: the
+// keys that may have signed a service account's JWT. It is no call of the
+// user, so it is not intercepted.
+type GCPSigningKeys interface {
+	// SigningKeys returns the keys of a service account, disabled ones
+	// included, or false when the account does not exist.
+	SigningKeys(ctx context.Context, account string) (SigningKeys, bool)
+}
+
+// SigningKeys are the keys of one service account at one moment.
+type SigningKeys struct {
+	AccountID string // the unique id: an account made again has another
+	Disabled  bool   // the account is disabled
+	Keys      []SigningKey
+}
+
+// SigningKey is one service account key with its private half in PEM.
+type SigningKey struct {
+	ID, PrivateKey string
+	Disabled       bool
+}
+
 // GCPExtras is an optional capability for GCP-only IAM operations.
 // It covers in-place update, disable, undelete and the soft-deleted state,
 // which the portable interface has no place for. providers/gcp/iam implements

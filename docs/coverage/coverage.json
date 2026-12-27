@@ -12764,6 +12764,16 @@
         ]
       },
       {
+        "name": "GCPSigningKeys",
+        "doc": "GCPSigningKeys is the lookup the auth gate makes before a request runs: the",
+        "operations": [
+          {
+            "name": "SigningKeys",
+            "doc": "SigningKeys returns the keys of a service account, disabled ones"
+          }
+        ]
+      },
+      {
         "name": "OCIAPIKeys",
         "doc": "OCIAPIKeys is an optional capability: the API signing keys of OCI users.",
         "operations": [
@@ -15206,6 +15216,15 @@
           {
             "name": "PutWorkspaceChild",
             "doc": "PutWorkspaceChild creates or replaces a child of a workspace."
+          }
+        ]
+      },
+      {
+        "name": "GCPAuditSink",
+        "doc": "GCPAuditSink is the Cloud Logging backend as the server reports requests to",
+        "operations": [
+          {
+            "name": "RecordAuditEntry"
           }
         ]
       },

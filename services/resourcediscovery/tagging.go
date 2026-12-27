@@ -55,30 +55,8 @@ const (
 // AWS ARN: arn:partition:service:region:account:resource.
 const arnParts = 6
 
-// TagResourceByARN merges tags into the resource identified by arn. The arn
-// is parsed to determine the underlying service and resource type, then
-// dispatched to the matching driver's tag-mutation method. Tagging is
-// additive: existing tags are preserved and overlapping keys are overwritten.
-//
-// Supported AWS resources:
-//   - S3 bucket:            arn:aws:s3:::name
-//   - DynamoDB table:       arn:aws:dynamodb:region:account:table/name
-//   - EC2 compute:          arn:aws:ec2:region:account:{instance,volume,snapshot,image}/id
-//   - EC2 networking:       arn:aws:ec2:region:account:{vpc,subnet,security-group}/id
-//   - Lambda function:      arn:aws:lambda:region:account:function:name
-//   - Secrets Manager:      arn:aws:secretsmanager:region:account:secret:name
-//   - SNS topic:            arn:aws:sns:region:account:name
-//   - SQS queue:            arn:aws:sqs:region:account:name
-//   - ElastiCache:          arn:aws:elasticache:region:account:cluster:name
-//   - ECR repository:       arn:aws:ecr:region:account:repository/name
-//   - CloudWatch Logs:      arn:aws:logs:region:account:log-group:name
-//   - RDS:                  arn:aws:rds:region:account:db:name
-//   - IAM role/user:        arn:aws:iam::account:{role,user}/name
-//
-// Returns InvalidArgument for services/resource types without a tag store
-// (e.g. CloudWatch alarms, Route 53 zones, IAM policies/groups) or for
-// unparseable ARNs.
-func (e *Engine) TagResourceByARN(ctx context.Context, arn string, tags map[string]string) error {
+// tagByARN is TagResourceByARN below the chain.
+func (e *Engine) tagByARN(ctx context.Context, arn string, tags map[string]string) error {
 	res, err := parseSupportedARN(arn)
 	if err == nil {
 		return e.dispatchTag(ctx, res, tags, true /* set */, nil)
@@ -94,9 +72,8 @@ func (e *Engine) TagResourceByARN(ctx context.Context, arn string, tags map[stri
 	return err
 }
 
-// UntagResourceByARN removes the given tag keys from the resource identified
-// by arn. ARN parsing rules match TagResourceByARN.
-func (e *Engine) UntagResourceByARN(ctx context.Context, arn string, keys []string) error {
+// untagByARN is UntagResourceByARN below the chain.
+func (e *Engine) untagByARN(ctx context.Context, arn string, keys []string) error {
 	res, err := parseSupportedARN(arn)
 	if err == nil {
 		return e.dispatchTag(ctx, res, nil, false /* set */, keys)

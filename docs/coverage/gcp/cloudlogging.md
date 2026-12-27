@@ -29,6 +29,14 @@ GCP's `logging` service · portable interface `driver.Logging` · [GCP index](./
 
 Discovered by type assertion; only some providers implement these.
 
+### GCPAuditSink
+
+GCPAuditSink is the Cloud Logging backend as the server reports requests to
+
+| Operation | Description |
+| --- | --- |
+| `RecordAuditEntry` |  |
+
 ### GCPLogging
 
 GCPLogging is an optional interface implemented by the GCP logging backend for

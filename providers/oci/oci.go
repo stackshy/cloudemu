@@ -135,7 +135,7 @@ func New(opts ...config.Option) *Provider {
 			Storage:    objectStorageMock,
 			Database:   nosqlMock,
 		},
-	)
+	).Intercepted(chain, "resourcesearch")
 
 	return p
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
@@ -187,7 +188,14 @@ func (h *Handler) tagResources(w http.ResponseWriter, r *http.Request) {
 	failed := map[string]map[string]string{}
 
 	for _, arn := range req.ResourceARNList {
-		if err := h.engine.TagResourceByARN(r.Context(), arn, req.Tags); err != nil {
+		err := h.engine.TagResourceByARN(r.Context(), arn, req.Tags)
+		if cerrors.IsThrottled(err) { // AWS throttles the request, not one resource
+			writeErr(w, err)
+
+			return
+		}
+
+		if err != nil {
 			failed[arn] = failedResource(arn, err)
 		}
 	}
@@ -214,7 +222,14 @@ func (h *Handler) untagResources(w http.ResponseWriter, r *http.Request) {
 	failed := map[string]map[string]string{}
 
 	for _, arn := range req.ResourceARNList {
-		if err := h.engine.UntagResourceByARN(r.Context(), arn, req.TagKeys); err != nil {
+		err := h.engine.UntagResourceByARN(r.Context(), arn, req.TagKeys)
+		if cerrors.IsThrottled(err) { // AWS throttles the request, not one resource
+			writeErr(w, err)
+
+			return
+		}
+
+		if err != nil {
 			failed[arn] = failedResource(arn, err)
 		}
 	}

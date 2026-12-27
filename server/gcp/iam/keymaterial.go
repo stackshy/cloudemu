@@ -51,41 +51,28 @@ var _ oauth.Directory = (*Handler)(nil)
 // VerificationKeys implements oauth.Directory over the IAM driver, so the
 // answer always reflects the persisted keys and the current disabled bits.
 func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*rsa.PublicKey, error) {
-	before, err := h.iam.GetUser(ctx, email)
-	if err != nil {
+	d, ok := h.iam.(iamdriver.GCPSigningKeys)
+	if !ok {
 		return nil, oauth.ErrAccountNotFound
 	}
 
-	keys, err := h.iam.ListAccessKeys(ctx, email)
-	if err != nil {
+	account, ok := d.SigningKeys(ctx, email)
+	if !ok {
 		return nil, oauth.ErrAccountNotFound
 	}
 
-	out, err := h.enabledKeys(email, kid, keys)
-
-	// Checked last: if the account was deleted or created since, the keys may be
-	// those of the deleted account and its disabled bits are gone.
-	if after, lookupErr := h.iam.GetUser(ctx, email); lookupErr != nil || after.ID != before.ID {
-		return nil, oauth.ErrAccountNotFound
-	}
-
-	return out, err
-}
-
-// enabledKeys returns the public keys among keys that may sign for the account.
-func (h *Handler) enabledKeys(email, kid string, keys []iamdriver.AccessKeyInfo) ([]*rsa.PublicKey, error) {
-	if h.isDisabled(email) {
+	if account.Disabled {
 		return nil, oauth.ErrAccountDisabled
 	}
 
 	var out []*rsa.PublicKey
 
-	for i := range keys {
-		if kid != "" && keys[i].AccessKeyID != kid {
+	for _, k := range account.Keys {
+		if kid != "" && k.ID != kid {
 			continue
 		}
 
-		if h.isKeyDisabled(keys[i].AccessKeyID) {
+		if k.Disabled {
 			if kid != "" {
 				return nil, oauth.ErrKeyDisabled
 			}
@@ -93,13 +80,19 @@ func (h *Handler) enabledKeys(email, kid string, keys []iamdriver.AccessKeyInfo)
 			continue
 		}
 
-		if priv := privateKeyFromPEM(keys[i].SecretAccessKey); priv != nil {
+		if priv := privateKeyFromPEM(k.PrivateKey); priv != nil {
 			out = append(out, &priv.PublicKey)
 		}
 	}
 
 	if len(out) == 0 {
 		return nil, oauth.ErrKeyNotFound
+	}
+
+	// Checked last: if the account was deleted or created since, the keys are
+	// those of the deleted account.
+	if after, ok := d.SigningKeys(ctx, email); !ok || after.AccountID != account.AccountID {
+		return nil, oauth.ErrAccountNotFound
 	}
 
 	return out, nil

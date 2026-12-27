@@ -815,10 +815,6 @@ func newAWSBuild(k8s kubeFront, ocmHandler *ocmserver.Handler) func(*awsprovider
 		d := awsserver.DriversFrom(prov)
 		d.K8sServer = k8s.server
 		d.OCM = ocmHandler
-		// Identity lookups and the auth gate read the raw IAM mock: they are
-		// not caller requests, so interceptors never record, fail or
-		// throttle them.
-		d.Authorizer = prov.IAM.Mock
 
 		return d
 	}

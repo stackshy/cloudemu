@@ -258,6 +258,12 @@ type EntryFailures struct {
 	Entries map[int]error
 }
 
+// GCPAuditSink is the Cloud Logging backend as the server reports requests to
+// it. An audit entry is no call of the user, so it is not intercepted.
+type GCPAuditSink interface {
+	RecordAuditEntry(ctx context.Context, e *GCPLogEntry) error
+}
+
 // GCPLogging is an optional interface implemented by the GCP logging backend for
 // Cloud Logging surfaces (entries, sinks, exclusions, log-based metrics,
 // buckets, views) that have no portable, cross-provider equivalent. The Cloud

@@ -973,6 +973,8 @@ func (m *Mock) permissionsBoundaryDoc(entityType, name string) (string, bool) {
 // (attached, inline, or group-inherited) or a permissions boundary in effect.
 // The authorization gate uses it to leave a principal with no policies defined
 // unrestricted, enforcing CheckPermission only once policies exist.
+//
+//cloudemu:nointercept the auth gate's check before the intercepted call; no IAM operation
 func (m *Mock) PrincipalHasPolicies(_ context.Context, name string) bool {
 	entityType := m.principalEntityType(name)
 
@@ -1375,6 +1377,8 @@ func (m *Mock) ListAccessKeys(
 // the wire layer's SigV4 authentication gate can verify a request signature. It
 // reports ok=false when no such key exists. The secret is returned only to the
 // in-process verifier and never surfaces on any wire response.
+//
+//cloudemu:nointercept the auth gate's lookup before the intercepted call; no IAM operation
 func (m *Mock) AccessKeyByID(_ context.Context, id string) (driver.AccessKeyAuth, bool) {
 	ak, ok := m.accessKeys.Get(id)
 	if !ok {
