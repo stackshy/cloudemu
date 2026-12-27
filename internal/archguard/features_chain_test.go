@@ -18,12 +18,20 @@ func chainFeatures() []string { return []string{"chaos", "inject", "metrics", "r
 // /_cloudemu.
 func chainFeatureUsers() []string { return []string{"features/", "server/serverkit/", "server/admin/"} }
 
+// chainPackage runs the interceptor chain and delays requests.
+const chainPackage = "features/intercept"
+
+// chainRequestFile starts one chain per request with intercept.WithRequest,
+// the only name of chainPackage it uses.
+const chainRequestFile = "server/server.go"
+
 // TestGuardFeaturesOnlyThroughChain keeps the chain features interceptors
 // (config.WithInterceptors) and nothing else. Outside features/, only
 // server/serverkit and server/admin import one, so no handler, gate or
 // provider applies it a second time or runs its own fault check; and no chain
 // feature imports a services/ or providers/ package, so none wraps a driver by
-// hand and covers only the methods someone listed.
+// hand and covers only the methods someone listed. In server/, only serverkit
+// imports the chain itself, and server/server.go for intercept.WithRequest.
 func TestGuardFeaturesOnlyThroughChain(t *testing.T) {
 	s := repo(t)
 
@@ -61,7 +69,8 @@ func featureChainSites(fset *token.FileSet, rel string, f *ast.File) []site {
 		}
 
 		wraps := inFeature && hasAnyPrefix(pkg, []string{"services/", "providers/"})
-		if !wraps && (user || !isChainFeature(pkg)) {
+		runsChain := pkg == chainPackage && strings.HasPrefix(rel, "server/") && !user && !onlyWithRequest(rel, f)
+		if !wraps && !runsChain && (user || !isChainFeature(pkg)) {
 			continue
 		}
 
@@ -70,6 +79,30 @@ func featureChainSites(fset *token.FileSet, rel string, f *ast.File) []site {
 	}
 
 	return out
+}
+
+// onlyWithRequest reports whether f is chainRequestFile, imports chainPackage
+// under its own name and uses nothing of it but WithRequest.
+func onlyWithRequest(rel string, f *ast.File) bool {
+	if rel != chainRequestFile {
+		return false
+	}
+
+	only := !slices.ContainsFunc(f.Imports, func(imp *ast.ImportSpec) bool {
+		return imp.Path.Value == strconv.Quote(modulePath+"/"+chainPackage) && imp.Name != nil
+	})
+
+	ast.Inspect(f, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok {
+			if x, ok := sel.X.(*ast.Ident); ok && x.Name == "intercept" && sel.Sel.Name != "WithRequest" {
+				only = false
+			}
+		}
+
+		return true
+	})
+
+	return only
 }
 
 // isChainFeature reports whether pkg is a chain feature or a package under it.
