@@ -206,3 +206,42 @@ func TestPlainBackendMissingBucket(t *testing.T) {
 		assert.Equal(t, status, w.Code, w.Body.String())
 	}
 }
+
+// vanishingBucket is a GCS backend whose buckets are deleted right after they
+// are listed, as by a second client.
+type vanishingBucket struct {
+	storagedriver.Bucket
+	storagedriver.GCSExtensions
+}
+
+func (b vanishingBucket) ListBuckets(ctx context.Context) ([]storagedriver.BucketInfo, error) {
+	buckets, err := b.Bucket.ListBuckets(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, bucket := range buckets {
+		if err := b.DeleteBucket(ctx, bucket.Name); err != nil {
+			return nil, err
+		}
+	}
+
+	return buckets, nil
+}
+
+// TestGetIAMPolicyBucketDeletedDuringRequest covers a bucket that is deleted
+// between the lookup of the bucket and the read of its policy.
+func TestGetIAMPolicyBucketDeletedDuringRequest(t *testing.T) {
+	backend := cloudemu.NewGCP().GCS
+	require.NoError(t, backend.CreateBucket(context.Background(), "gone"))
+
+	h := gcs.New(vanishingBucket{Bucket: backend, GCSExtensions: backend})
+
+	w := serveWrapped(h, http.MethodGet, "/storage/v1/b/gone/iam", "", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.JSONEq(t, `{"kind":"storage#policy","resourceId":"projects/_/buckets/gone","version":1,"bindings":[],"etag":"CAE="}`,
+		w.Body.String())
+
+	w = serveWrapped(h, http.MethodGet, "/storage/v1/b/gone/iam", "", "")
+	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+}

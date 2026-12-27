@@ -1079,14 +1079,17 @@ func (h *Handler) getBucketIAM(w http.ResponseWriter, r *http.Request, name stri
 
 	if h.ext != nil {
 		raw, pErr := h.ext.BucketIAMPolicyAtVersionGCS(r.Context(), name, requested)
-		if pErr != nil {
-			writeErr(w, pErr)
+		if pErr == nil {
+			writeRawJSON(w, raw)
 			return
 		}
 
-		writeRawJSON(w, raw)
-
-		return
+		// The bucket was there a moment ago, so NotFound means it was deleted
+		// during this request, which still gets the default policy.
+		if !cerrors.IsNotFound(pErr) {
+			writeErr(w, pErr)
+			return
+		}
 	}
 
 	writeJSON(w, http.StatusOK, defaultIAMPolicy(name))
