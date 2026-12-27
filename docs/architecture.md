@@ -618,6 +618,8 @@ A pull request may not remove a test to get green. A test function or a CI row t
 | `server/oci/vault:TestCreatesAndMovesRequireAnExistingCompartment` | 26: the check runs in the containers stage of the OCI server, handlers have no checker any more; TestCompartmentMustExist in server/oci (WS3-38) |
 | `server/oci/nosql:TestCompartmentMustExist` | 26: the check runs in the containers stage of the OCI server, handlers have no checker any more; TestCompartmentMustExist in server/oci (WS3-38) |
 | `server/oci/objectstorage:TestCompartmentCheckerGatesCreateAndMove` | 26: the check runs in the containers stage of the OCI server, handlers have no checker any more; TestCompartmentMustExist in server/oci (WS3-38) |
+| `services/emr/driver:TestValidationErrorString` | 26: the driver's own error type is gone, EMR answers a shared error with a reason; TestValidationReason in providers/aws/emr (WS3-11) |
+| `services/emr/driver:TestValidationErrorUnwrapsToInvalidArgument` | 26: the driver's own error type is gone, EMR answers a shared error with a reason; TestValidationReason in providers/aws/emr (WS3-11) |
 
 ## Planned guards
 
