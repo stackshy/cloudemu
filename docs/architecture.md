@@ -91,7 +91,7 @@ Other changes start here:
 
 ## Request pipeline
 
-Every request goes through the same stages in the same order. The first one that fails answers the request, in the error format of the service that was called.
+Every HTTP request goes through the same stages in the same order. (Calls to the gRPC port of Bigtable do not yet.) The first one that fails answers the request, in the error format of the service that was called.
 
 | Stage | What it does |
 |---|---|
@@ -102,7 +102,7 @@ Every request goes through the same stages in the same order. The first one that
 | scope | finds the region, subscription or project |
 | choose | picks the handler again when it depends on the scope |
 | authorize | checks IAM policies, on AWS and only with `--enforce-auth` |
-| containers | on Azure, checks that the resource provider is registered and the resource group exists |
+| containers | checks that the place of a resource exists: the subscription, the resource group and the registered provider on Azure, the project on GCP |
 | locks | checks Azure management locks |
 | handler | serves the request |
 
