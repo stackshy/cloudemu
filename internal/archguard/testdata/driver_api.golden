@@ -2648,6 +2648,7 @@ services/messagequeue/driver.GCPExtras embeds GCPSnapshots
 services/messagequeue/driver.GCPRules.CheckDelivery(GCPSubscription) error
 services/messagequeue/driver.GCPRules.CheckLabels(map[string]string) error
 services/messagequeue/driver.GCPRules.CheckPull(string, *GCPSubscription) error
+services/messagequeue/driver.GCPRules.CheckSubscriptionUpdate([]string, *GCPSubscription, *GCPSubscription) error
 services/messagequeue/driver.GCPRules.ParseUpdateMask(string, string) ([]string, error)
 services/messagequeue/driver.GCPRules.ResolveSeekTime(*GCPSeek) (*GCPSeekTarget, error)
 services/messagequeue/driver.GCPSchemas.CheckSchemaSettings(context.Context, GCPSchemaSettings) error

@@ -30,3 +30,24 @@ func (Rules) CheckPull(name string, sub *driver.GCPSubscription) error {
 
 	return nil
 }
+
+// CheckSubscriptionUpdate refuses to change a fixed field. Naming one with the
+// value it has is fine (https://google.aip.dev/203#immutable). Detached changes
+// only through subscriptions.detach.
+func (Rules) CheckSubscriptionUpdate(fields []string, current, requested *driver.GCPSubscription) error {
+	changed := map[string]bool{
+		fieldName:            requested.Name != current.Name,
+		fieldTopic:           requested.Topic != current.Topic,
+		fieldFilter:          requested.Filter != current.Filter,
+		fieldMessageOrdering: requested.EnableMessageOrdering != current.EnableMessageOrdering,
+		fieldDetached:        requested.Detached != current.Detached,
+	}
+
+	for _, f := range fields {
+		if changed[f] {
+			return cerrors.Newf(cerrors.InvalidArgument, "field %q is immutable and cannot be updated", f)
+		}
+	}
+
+	return nil
+}

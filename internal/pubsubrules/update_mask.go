@@ -12,6 +12,9 @@ import (
 const (
 	fieldName              = "name"
 	fieldTopic             = "topic"
+	fieldFilter            = "filter"
+	fieldMessageOrdering   = "enableMessageOrdering"
+	fieldDetached          = "detached"
 	fieldLabels            = "labels"
 	fieldExpireTime        = "expireTime"
 	fieldState             = "state"
@@ -60,7 +63,7 @@ func resourceFields(resource string) []string {
 		}
 	case "Subscription":
 		return []string{
-			fieldName, fieldTopic, "filter", "enableMessageOrdering", "detached", fieldState, fieldTags,
+			fieldName, fieldTopic, fieldFilter, fieldMessageOrdering, fieldDetached, fieldState, fieldTags,
 			fieldMessageTransforms, "topicMessageRetentionDuration", "analyticsHubSubscriptionInfo",
 			"ackDeadlineSeconds", "retryPolicy", "deadLetterPolicy", "pushConfig", "bigqueryConfig",
 			"cloudStorageConfig", "bigtableConfig", fieldLabels, fieldMessageRetention, "expirationPolicy",

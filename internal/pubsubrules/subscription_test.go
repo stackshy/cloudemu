@@ -29,3 +29,24 @@ func TestCheckPull(t *testing.T) {
 	assert.True(t, cerrors.IsFailedPrecondition(detached), "got %v", detached)
 	assert.Equal(t, "subscription s is detached", cerrors.Message(detached))
 }
+
+func TestCheckSubscriptionUpdate(t *testing.T) {
+	current := driver.GCPSubscription{
+		Name: "projects/p/subscriptions/s", Topic: "projects/p/topics/t", Filter: "attributes:a",
+		EnableMessageOrdering: true,
+	}
+	fixed := []string{"name", "topic", "filter", "enableMessageOrdering", "detached"}
+
+	same := current
+	require.NoError(t, Rules{}.CheckSubscriptionUpdate(append(fixed, "labels"), &current, &same))
+
+	// Every fixed field differs, but none is in the mask.
+	other := driver.GCPSubscription{Detached: true}
+	require.NoError(t, Rules{}.CheckSubscriptionUpdate([]string{"ackDeadlineSeconds"}, &current, &other))
+
+	for _, f := range fixed {
+		err := Rules{}.CheckSubscriptionUpdate([]string{"labels", f}, &current, &other)
+		assert.True(t, cerrors.IsInvalidArgument(err), "%s: got %v", f, err)
+		assert.Equal(t, `field "`+f+`" is immutable and cannot be updated`, cerrors.Message(err))
+	}
+}

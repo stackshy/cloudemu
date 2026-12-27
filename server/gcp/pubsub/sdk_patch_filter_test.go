@@ -140,6 +140,51 @@ func TestSDKPubSubSubscriptionPatchFixedFields(t *testing.T) {
 	}
 }
 
+// TestSDKPubSubSubscriptionPatchUnchangedFixedFields guards that a mask may name
+// a fixed field whose value stays the same (AIP-203), as a client that sends the
+// whole resource does. The other masked fields still change.
+func TestSDKPubSubSubscriptionPatchUnchangedFixedFields(t *testing.T) {
+	for name, svc := range map[string]*pubsubv1.Service{"provider": newSDKService(t), "plain": newPlainService(t)} {
+		t.Run(name, func(t *testing.T) {
+			mustTopic(t, svc, retTopic)
+			mustSub(t, svc, retSub, &pubsubv1.Subscription{
+				Topic: retTopic, AckDeadlineSeconds: 20, EnableMessageOrdering: true, Filter: `attributes.a = "1"`,
+			})
+
+			sub, err := svc.Projects.Subscriptions.Get(retSub).Do()
+			if err != nil {
+				t.Fatalf("get: %v", err)
+			}
+
+			patch := func(mask string) error {
+				_, err := svc.Projects.Subscriptions.Patch(retSub,
+					&pubsubv1.UpdateSubscriptionRequest{Subscription: sub, UpdateMask: mask}).Do()
+
+				return err
+			}
+
+			sub.AckDeadlineSeconds = 30
+			if err := patch("ackDeadlineSeconds,enableMessageOrdering"); err != nil {
+				t.Errorf("unchanged enableMessageOrdering: %v", err)
+			}
+
+			sub.AckDeadlineSeconds = 40
+			if err := patch("name,topic,filter,detached,enable_message_ordering,ackDeadlineSeconds"); err != nil {
+				t.Errorf("every fixed field unchanged: %v", err)
+			}
+
+			sub.AckDeadlineSeconds, sub.EnableMessageOrdering = 50, false
+			requireRefusal(t, patch("ackDeadlineSeconds,enableMessageOrdering"), http.StatusBadRequest,
+				`field "enableMessageOrdering" is immutable and cannot be updated`)
+
+			got, err := svc.Projects.Subscriptions.Get(retSub).Do()
+			if err != nil || got.AckDeadlineSeconds != 40 || !got.EnableMessageOrdering {
+				t.Errorf("subscription = %+v, %v; want ack deadline 40 with ordering", got, err)
+			}
+		})
+	}
+}
+
 // TestSDKPubSubTopicPatch guards topics.patch: labels update is reflected on Get.
 func TestSDKPubSubTopicPatch(t *testing.T) {
 	svc := newSDKService(t)

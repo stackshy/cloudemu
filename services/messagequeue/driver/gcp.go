@@ -12,7 +12,11 @@ const GCPDeletedSchema = "_deleted-schema_"
 
 // GCPSubscription is what the rules of a Pub/Sub subscription look at.
 type GCPSubscription struct {
-	Detached bool
+	Name                  string // full resource name, as is Topic
+	Topic                 string
+	Filter                string
+	EnableMessageOrdering bool
+	Detached              bool
 	// DeliveryConfigs counts the delivery configs that are set: push,
 	// BigQuery, Cloud Storage and Bigtable.
 	DeliveryConfigs int
@@ -27,6 +31,10 @@ type GCPRules interface {
 	// CheckPull refuses a pull from the subscription called name. sub is nil
 	// when there is no such subscription.
 	CheckPull(name string, sub *GCPSubscription) error
+	// CheckSubscriptionUpdate refuses to change a field that is fixed once the
+	// subscription exists. fields are the paths of the update mask. One that
+	// names a fixed field with its current value changes nothing and is fine.
+	CheckSubscriptionUpdate(fields []string, current, requested *GCPSubscription) error
 	// CheckLabels refuses labels that break the count, key or value limits.
 	CheckLabels(labels map[string]string) error
 	// ParseUpdateMask splits a comma-separated field mask into lowerCamelCase

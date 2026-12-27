@@ -238,9 +238,14 @@ func (h *Handler) subViewLocked(s *subState) subscription {
 	return cfg
 }
 
-// mergeSubscription merges the masked fields of src into dst and checks the
-// delivery configs of the result.
+// mergeSubscription merges the masked fields of src into dst, unless one is
+// fixed and would change, and checks the delivery configs of the result.
 func (h *Handler) mergeSubscription(dst, src *subscription, masks []string) error {
+	current, requested := gcpSubscription(dst), gcpSubscription(src)
+	if err := h.rules().CheckSubscriptionUpdate(masks, &current, &requested); err != nil {
+		return err
+	}
+
 	if err := applySubMask(dst, src, masks); err != nil {
 		return err
 	}
@@ -286,24 +291,24 @@ func (h *Handler) checkPull(name string, sub *subState) error {
 }
 
 func gcpSubscription(cfg *subscription) mqdriver.GCPSubscription {
-	return mqdriver.GCPSubscription{Detached: cfg.Detached, DeliveryConfigs: deliveryConfigCount(cfg)}
+	return mqdriver.GCPSubscription{
+		Name:                  cfg.Name,
+		Topic:                 cfg.Topic,
+		Filter:                cfg.Filter,
+		EnableMessageOrdering: cfg.EnableMessageOrdering,
+		Detached:              cfg.Detached,
+		DeliveryConfigs:       deliveryConfigCount(cfg),
+	}
 }
 
-// applySubMask merges the masked fields of src into dst. Naming a field that is
-// fixed after creation is rejected (detached changes only through
-// subscriptions.detach); subscription fields the emulator does not model are
-// ignored.
+// applySubMask merges the masked fields of src into dst. Fixed fields, and
+// subscription fields the emulator does not model, are ignored.
 func applySubMask(dst, src *subscription, masks []string) error {
 	setters := subMaskSetters()
 
 	for _, m := range masks {
-		switch m {
-		case maskFilter, maskTopic, maskName, maskMessageOrdering, maskDetached:
-			return cerrors.Newf(cerrors.InvalidArgument, "field %q is immutable and cannot be updated", m)
-		case "ackDeadlineSeconds":
-			if !validAckDeadline(src.AckDeadlineSeconds) {
-				return cerrors.New(cerrors.InvalidArgument, ackDeadlineRangeMsg)
-			}
+		if m == "ackDeadlineSeconds" && !validAckDeadline(src.AckDeadlineSeconds) {
+			return cerrors.New(cerrors.InvalidArgument, ackDeadlineRangeMsg)
 		}
 
 		if set, ok := setters[m]; ok {

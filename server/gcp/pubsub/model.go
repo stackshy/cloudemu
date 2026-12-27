@@ -33,11 +33,6 @@ const (
 	// after the topic it was attached to is deleted.
 	deletedTopicName = "_deleted-topic_"
 
-	maskName             = "name"
-	maskTopic            = "topic"
-	maskFilter           = "filter"
-	maskMessageOrdering  = "enableMessageOrdering"
-	maskDetached         = "detached"
 	maskLabels           = "labels"
 	maskMessageRetention = "messageRetentionDuration"
 	maskSchemaSettings   = "schemaSettings"
