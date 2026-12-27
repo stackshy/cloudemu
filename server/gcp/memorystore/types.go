@@ -183,9 +183,9 @@ func toInstanceJSON(project, location, instanceID string, info *cachedriver.Cach
 		LocationID:         zone,
 		AlternativeZone:    standby,
 		CurrentLocationID:  currentZone(zone, standby, info),
-		ReservedIPRng:      info.Tags[reservedIPTag],
-		AuthorizedNetwork:  authorizedNetworkOrDefault(project, info.Tags[authorizedNetworkTag]),
-		ConnectMode:        connectModeOrDefault(info.Tags[connectModeTag]),
+		ReservedIPRng:      spec.ReservedIPRange,
+		AuthorizedNetwork:  authorizedNetworkOrDefault(project, spec.AuthorizedNetwork),
+		ConnectMode:        connectModeOrDefault(spec.ConnectMode),
 		PersistenceIAMID:   persistenceIAMIdentity(project),
 		RedisConfigs:       spec.RedisConfigs,
 		AuthEnabled:        info.AuthTokenEnabled,
@@ -293,9 +293,6 @@ func readReplicaHost(host string) string {
 // they round-trip through the cache's tags.
 const (
 	displayNameTag        = "cloudemu:gcpDisplayName"
-	reservedIPTag         = "cloudemu:gcpReservedIpRange"
-	authorizedNetworkTag  = "cloudemu:gcpAuthorizedNetwork"
-	connectModeTag        = "cloudemu:gcpConnectMode"
 	locationIDTag         = "cloudemu:gcpLocationId"
 	alternativeZoneTag    = "cloudemu:gcpAlternativeLocationId"
 	maintenanceVersionTag = "cloudemu:gcpMaintenanceVersion"
@@ -472,9 +469,6 @@ func applyStringTags(out map[string]string, body *instanceJSON, mask fieldMask, 
 func stringTagFields(body *instanceJSON) []stringTagField {
 	return []stringTagField{
 		{fieldDisplayName, displayNameTag, body.DisplayName},
-		{"reservedIpRange", reservedIPTag, body.ReservedIPRng},
-		{"authorizedNetwork", authorizedNetworkTag, body.AuthorizedNetwork},
-		{"connectMode", connectModeTag, body.ConnectMode},
 		{"locationId", locationIDTag, body.LocationID},
 		{"alternativeLocationId", alternativeZoneTag, body.AlternativeZone},
 		{fieldMaintenanceVersion, maintenanceVersionTag, body.MaintenanceVersion},

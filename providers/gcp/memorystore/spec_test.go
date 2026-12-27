@@ -3,11 +3,15 @@ package memorystore
 import (
 	"context"
 	"encoding/json"
+	"net/netip"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -118,14 +122,15 @@ func TestSecondaryIPRangeRules(t *testing.T) {
 		MemorySizeGB: 5, ReplicaCount: 1, ReadReplicasMode: readReplicasEnabled, SecondaryIPRange: "auto",
 	}})
 	require.NoError(t, err)
-	assert.Equal(t, privateBlock("ha")+".16/28", info.Redis.SecondaryIPRange)
+	allocated := info.Redis.SecondaryIPRange
+	assert.Regexp(t, `^10\.\d+\.\d+\.16/28$`, allocated)
 
 	// "auto" again keeps the allocated range; a CIDR smaller than /28 is refused.
 	info, err = m.UpdateCache(ctx, driver.CacheConfig{Name: "ha", Redis: &driver.RedisSpec{
 		MemorySizeGB: 6, ReplicaCount: 1, ReadReplicasMode: readReplicasEnabled, SecondaryIPRange: "auto",
 	}})
 	require.NoError(t, err)
-	assert.Equal(t, privateBlock("ha")+".16/28", info.Redis.SecondaryIPRange)
+	assert.Equal(t, allocated, info.Redis.SecondaryIPRange)
 
 	for _, bad := range []string{"10.0.0.0/29", "10.0.0.0/99"} {
 		assert.Error(t, checkSecondaryRange(bad), bad)
@@ -190,4 +195,52 @@ func TestRestoreLegacyInstances(t *testing.T) {
 
 	_, err = m.UpdateCache(ctx, driver.CacheConfig{Name: "ha2", Tags: map[string]string{"env": "dev"}})
 	require.NoError(t, err)
+}
+
+// TestFreeBlock checks that a taken block is skipped and the search wraps
+// around to the last one that is free.
+func TestFreeBlock(t *testing.T) {
+	first, err := freeBlock("c", primaryOffset, instancePrefix, nil)
+	require.NoError(t, err)
+
+	next, err := freeBlock("c", primaryOffset, instancePrefix, []netip.Prefix{first})
+	require.NoError(t, err)
+	assert.False(t, next.Overlaps(first))
+
+	used := []netip.Prefix{netip.MustParsePrefix("10.128.0.0/9"), netip.MustParsePrefix("10.0.0.0/9")}
+	_, err = freeBlock("c", primaryOffset, instancePrefix, used)
+	assert.Equal(t, errors.ResourceExhausted, errors.GetCode(err))
+}
+
+// TestConcurrentCreatesGetOwnRanges checks that creates in flight do not hand
+// out the same addresses.
+func TestConcurrentCreatesGetOwnRanges(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := context.Background()
+
+	const creates = 200
+
+	var wg sync.WaitGroup
+	for i := range creates {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			_, err := m.CreateCache(ctx, driver.CacheConfig{Name: "c" + strconv.Itoa(i)})
+			assert.NoError(t, err)
+		}()
+	}
+
+	wg.Wait()
+
+	infos, err := m.ListCaches(ctx, scope.Scope{})
+	require.NoError(t, err)
+
+	seen := map[string]bool{}
+	for i := range infos {
+		seen[infos[i].Redis.ReservedIPRange] = true
+	}
+
+	assert.Len(t, seen, creates)
 }

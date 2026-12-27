@@ -101,7 +101,10 @@ func TestRestoreSettingsTags(t *testing.T) {
 	snap, err := json.Marshal(map[string]any{"caches": map[string]any{"c": map[string]any{"info": driver.CacheInfo{
 		Name: "x", NodeType: tierBasic, Engine: engineRedis, Status: stateReady, Endpoint: "10.0.0.3:6379",
 		Redis: &driver.RedisSpec{MemorySizeGB: 1},
-		Tags:  map[string]string{legacyTransitEncryptionTag: transitServerAuthentication, "env": "dev"},
+		Tags: map[string]string{
+			legacyTransitEncryptionTag: transitServerAuthentication, legacyReservedRangeTag: "10.0.0.0/29",
+			legacyNetworkTag: "my-vpc", legacyConnectModeTag: "DIRECT_PEERING", "env": "dev",
+		},
 	}}}})
 	require.NoError(t, err)
 	require.NoError(t, m.Restore(ctx, snap))
@@ -109,6 +112,9 @@ func TestRestoreSettingsTags(t *testing.T) {
 	info, err := m.GetCache(ctx, "c")
 	require.NoError(t, err)
 	assert.Equal(t, transitServerAuthentication, info.Redis.TransitEncryptionMode)
+	assert.Equal(t, "10.0.0.0/29", info.Redis.ReservedIPRange)
+	assert.Equal(t, "my-vpc", info.Redis.AuthorizedNetwork)
+	assert.Equal(t, "DIRECT_PEERING", info.Redis.ConnectMode)
 	assert.Equal(t, "10.0.0.3:6378", info.Endpoint)
 	assert.Len(t, info.ServerCACerts, 1)
 	assert.Equal(t, map[string]string{"env": "dev"}, info.Tags)

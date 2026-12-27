@@ -4,8 +4,8 @@ package memorystore
 import (
 	"context"
 	"fmt"
-	"hash/fnv"
 	"maps"
+	"net/netip"
 	"path"
 	"slices"
 	"strconv"
@@ -33,29 +33,6 @@ const (
 	stateReady    = "READY"
 	stateUpdating = "UPDATING"
 )
-
-// privateHostIP derives a deterministic private IPv4 in the 10/8 block for a
-// Memorystore instance's exposed Redis endpoint. Real Memorystore hands clients
-// a private IP from the reserved /29 range (never a public hostname); the octets
-// are derived from the instance name so Get/List report a stable address. Host
-// is placed at the .3 offset of a /29 block, mirroring GCP's allocation.
-func privateHostIP(name string) string {
-	return privateBlock(name) + ".3"
-}
-
-// privateBlock is the 10.x.y prefix derived from an instance name.
-func privateBlock(name string) string {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(name))
-	sum := h.Sum32()
-
-	const octetMask = 0xFF
-
-	second := (sum >> 16) & octetMask
-	third := (sum >> 8) & octetMask
-
-	return fmt.Sprintf("10.%d.%d", second, third)
-}
 
 // Compile-time check that Mock implements driver.Cache.
 var _ driver.Cache = (*Mock)(nil)
@@ -88,8 +65,9 @@ type Mock struct {
 	// inactive window → historical synchronous behavior). The Set has its own lock.
 	instSettle *settle.Set
 
-	// creating holds the names of creates in flight. Guarded by mu.
-	creating map[string]struct{}
+	// creating holds the names of creates in flight and the addresses each one
+	// claimed. Guarded by mu.
+	creating map[string][]netip.Prefix
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
@@ -124,7 +102,7 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		caches:     memstore.New[*cacheData](),
 		instSettle: settle.NewSet(),
-		creating:   map[string]struct{}{},
+		creating:   map[string][]netip.Prefix{},
 		opts:       opts,
 	}
 }
@@ -222,7 +200,7 @@ func (m *Mock) reserve(name string) error {
 		return errors.Newf(errors.AlreadyExists, "cache %q already exists", name)
 	}
 
-	m.creating[name] = struct{}{}
+	m.creating[name] = nil
 
 	return nil
 }
@@ -278,8 +256,11 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		if spec, err = resolveSpec(cfg.Redis, nil, tier, version, m.opts.Clock.Now()); err != nil {
 			return nil, err
 		}
+	}
 
-		allocateSecondaryRange(spec, cfg.Name)
+	host, err := m.assignAddresses(cfg.Name, spec)
+	if err != nil {
+		return nil, err
 	}
 
 	selfLink := cfg.Name
@@ -287,7 +268,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		selfLink = idgen.GCPID(m.opts.ProjectID, "instances", cfg.Name)
 	}
 
-	endpoint := fmt.Sprintf("%s:%d", privateHostIP(cfg.Name), redisPort(spec))
+	endpoint := fmt.Sprintf("%s:%d", host, redisPort(spec))
 
 	serverCAs, err := serverCACerts(spec, m.opts.Clock.Now())
 	if err != nil {
@@ -433,7 +414,9 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 			return nil, err
 		}
 
-		allocateSecondaryRange(spec, key)
+		if err := assignSecondaryRange(key, spec, m.usedRanges(key)); err != nil {
+			return nil, err
+		}
 	}
 
 	if cfg.MaintenancePolicy != nil {

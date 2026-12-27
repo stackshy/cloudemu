@@ -3,6 +3,7 @@ package memorystore_test
 import (
 	"context"
 	"net/http"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -235,4 +236,59 @@ func TestSDKMemorystorePersistenceSubfieldMask(t *testing.T) {
 	_, err = instances.Patch(instanceName("ps"), &redis.Instance{}).
 		UpdateMask("persistenceConfig.bogus").Context(ctx).Do()
 	assertHTTPCode(t, err, http.StatusBadRequest)
+}
+
+// TestSDKMemorystoreReservedIPRange guards that every instance reports the range
+// reserved for it and has its host inside that range.
+func TestSDKMemorystoreReservedIPRange(t *testing.T) {
+	svc := newRedisService(t)
+	ctx := context.Background()
+	instances := svc.Projects.Locations.Instances
+
+	cases := []struct {
+		id, want string
+		bits     int
+		inst     *redis.Instance
+	}{
+		{"default", "", 29, &redis.Instance{Tier: "BASIC", MemorySizeGb: 1}},
+		{"replicas", "", 28, &redis.Instance{Tier: "STANDARD_HA", MemorySizeGb: 5, ReadReplicasMode: "READ_REPLICAS_ENABLED"}},
+		{"requested", "192.168.7.0/29", 29, &redis.Instance{Tier: "BASIC", MemorySizeGb: 1, ReservedIpRange: "192.168.7.0/29"}},
+		{"large", "192.168.8.0/26", 26, &redis.Instance{Tier: "STANDARD_HA", MemorySizeGb: 5,
+			ReadReplicasMode: "READ_REPLICAS_ENABLED", ReservedIpRange: "192.168.8.0/26"}},
+	}
+
+	for _, tc := range cases {
+		if _, err := instances.Create(parent(), tc.inst).InstanceId(tc.id).Context(ctx).Do(); err != nil {
+			t.Fatalf("Create %s: %v", tc.id, err)
+		}
+
+		got, err := instances.Get(instanceName(tc.id)).Context(ctx).Do()
+		if err != nil {
+			t.Fatalf("Get %s: %v", tc.id, err)
+		}
+
+		prefix, err := netip.ParsePrefix(got.ReservedIpRange)
+		if err != nil {
+			t.Fatalf("%s: reservedIpRange %q: %v", tc.id, got.ReservedIpRange, err)
+		}
+
+		if prefix.Bits() != tc.bits || (tc.want != "" && got.ReservedIpRange != tc.want) {
+			t.Errorf("%s: reservedIpRange = %s, want %s/%d", tc.id, got.ReservedIpRange, tc.want, tc.bits)
+		}
+
+		if host, err := netip.ParseAddr(got.Host); err != nil || !prefix.Contains(host) {
+			t.Errorf("%s: host %s is outside %s", tc.id, got.Host, prefix)
+		}
+	}
+
+	// With private service access the range is the name of an allocated one.
+	if _, err := instances.Create(parent(), &redis.Instance{Tier: "BASIC", MemorySizeGb: 1,
+		ConnectMode: "PRIVATE_SERVICE_ACCESS", ReservedIpRange: "my-range"}).InstanceId("psa").Context(ctx).Do(); err != nil {
+		t.Fatalf("Create psa: %v", err)
+	}
+
+	got, err := instances.Get(instanceName("psa")).Context(ctx).Do()
+	if err != nil || got.ReservedIpRange != "my-range" || got.Host == "" {
+		t.Errorf("psa = %+v, %v", got, err)
+	}
 }

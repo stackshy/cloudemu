@@ -1,7 +1,9 @@
 package memorystore
 
 import (
+	"hash/fnv"
 	"maps"
+	"math"
 	"net/netip"
 	"slices"
 	"strings"
@@ -22,8 +24,19 @@ const (
 	readReplicasEnabled  = "READ_REPLICAS_ENABLED"
 	readReplicasDisabled = "READ_REPLICAS_DISABLED"
 
-	autoRange          = "auto"
-	maxSecondaryPrefix = 28
+	autoRange = "auto"
+
+	// instancePrefix is the smallest range an instance fits in, replicaPrefix the
+	// smallest with read replicas and for a secondary range.
+	instancePrefix = 29
+	replicaPrefix  = 28
+
+	// Blocks cloudemu picks are 10.x.y.0 for the primary and 10.x.y.16 for the
+	// secondary range; the instance answers on the third address of its range.
+	privateFirstOctet = 10
+	primaryOffset     = 0
+	secondaryOffset   = 16
+	hostOffset        = 3
 
 	persistenceDisabled  = "DISABLED"
 	persistenceRDB       = "RDB"
@@ -86,6 +99,9 @@ func requestedSpec(req, old *driver.RedisSpec) *driver.RedisSpec {
 	}
 
 	if old != nil {
+		spec.ReservedIPRange = old.ReservedIPRange
+		spec.AuthorizedNetwork = old.AuthorizedNetwork
+		spec.ConnectMode = old.ConnectMode
 		spec.TransitEncryptionMode = old.TransitEncryptionMode
 	}
 
@@ -179,18 +195,162 @@ func checkSecondaryRange(r string) error {
 	}
 
 	prefix, err := netip.ParsePrefix(r)
-	if err != nil || prefix.Bits() > maxSecondaryPrefix {
+	if err != nil || prefix.Bits() > replicaPrefix {
 		return errors.Newf(errors.InvalidArgument, "secondaryIpRange %q must be a /28 or larger CIDR range", r)
 	}
 
 	return nil
 }
 
-// allocateSecondaryRange picks a /28 for an "auto" secondaryIpRange.
-func allocateSecondaryRange(spec *driver.RedisSpec, name string) {
-	if spec != nil && spec.SecondaryIPRange == autoRange {
-		spec.SecondaryIPRange = privateBlock(name) + ".16/28"
+// assignAddresses fills in the ranges of an instance being created and returns
+// its host address, which lies inside its reserved range. The addresses stay
+// claimed until the create ends. spec is nil for an engine other than Redis.
+func (m *Mock) assignAddresses(name string, spec *driver.RedisSpec) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	used := m.usedRanges(name)
+
+	if spec == nil {
+		spec = &driver.RedisSpec{}
 	}
+
+	// A range that is not a CIDR is the name of an allocated one, whose addresses
+	// cloudemu does not know: the host then comes from a free block.
+	block, err := netip.ParsePrefix(spec.ReservedIPRange)
+	if err != nil {
+		if block, err = freeBlock(name, primaryOffset, reservedBits(spec), used); err != nil {
+			return "", err
+		}
+	}
+
+	if spec.ReservedIPRange == "" {
+		spec.ReservedIPRange = block.String()
+	}
+
+	if err := assignSecondaryRange(name, spec, append(used, block)); err != nil {
+		return "", err
+	}
+
+	host := hostIn(block)
+	m.creating[name] = instanceRanges(spec, host)
+
+	return host.String(), nil
+}
+
+// reservedBits is the prefix length of the smallest range an instance fits in.
+func reservedBits(spec *driver.RedisSpec) int {
+	if spec.ReadReplicasMode == readReplicasEnabled {
+		return replicaPrefix
+	}
+
+	return instancePrefix
+}
+
+// assignSecondaryRange picks a /28 for an "auto" secondaryIpRange.
+func assignSecondaryRange(name string, spec *driver.RedisSpec, used []netip.Prefix) error {
+	if spec == nil || spec.SecondaryIPRange != autoRange {
+		return nil
+	}
+
+	block, err := freeBlock(name, secondaryOffset, replicaPrefix, used)
+	if err != nil {
+		return err
+	}
+
+	spec.SecondaryIPRange = block.String()
+
+	return nil
+}
+
+// usedRanges lists the addresses every instance but the named one holds,
+// creates in flight included. The caller holds mu.
+func (m *Mock) usedRanges(except string) []netip.Prefix {
+	var used []netip.Prefix
+
+	for key, claimed := range m.creating {
+		if key != except {
+			used = append(used, claimed...)
+		}
+	}
+
+	for key, cd := range m.caches.All() {
+		if key != except {
+			used = append(used, cachedRanges(&cd.info)...)
+		}
+	}
+
+	return used
+}
+
+// cachedRanges is instanceRanges for a stored cache.
+func cachedRanges(info *driver.CacheInfo) []netip.Prefix {
+	var host netip.Addr
+	if endpoint, err := netip.ParseAddrPort(info.Endpoint); err == nil {
+		host = endpoint.Addr()
+	}
+
+	spec := info.Redis
+	if spec == nil {
+		spec = &driver.RedisSpec{}
+	}
+
+	return instanceRanges(spec, host)
+}
+
+// instanceRanges lists the addresses an instance holds: its CIDR ranges and the
+// block around its host, which matters when no CIDR range is recorded for it.
+func instanceRanges(spec *driver.RedisSpec, host netip.Addr) []netip.Prefix {
+	var ranges []netip.Prefix
+
+	for _, r := range []string{spec.ReservedIPRange, spec.SecondaryIPRange} {
+		if p, err := netip.ParsePrefix(r); err == nil {
+			ranges = append(ranges, p)
+		}
+	}
+
+	if p, err := host.Prefix(instancePrefix); err == nil && p.IsValid() {
+		ranges = append(ranges, p)
+	}
+
+	return ranges
+}
+
+// freeBlock picks a block of 10.0.0.0/8 that overlaps no used range. The search
+// starts at a place derived from the instance name, so a name keeps its address.
+func freeBlock(name string, offset byte, bits int, used []netip.Prefix) (netip.Prefix, error) {
+	const thirdOctetBits = 8
+
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(name))
+	start := h.Sum32()
+
+	for i := range uint32(math.MaxUint16 + 1) {
+		n := uint16(start + i) //nolint:gosec // wraps around the 65536 blocks on purpose
+
+		//nolint:gosec // takes the high and the low byte of n
+		addr := netip.AddrFrom4([4]byte{privateFirstOctet, byte(n >> thirdOctetBits), byte(n), offset})
+
+		if block := netip.PrefixFrom(addr, bits); !overlapsAny(block, used) {
+			return block, nil
+		}
+	}
+
+	return netip.Prefix{}, errors.New(errors.ResourceExhausted, "no unused IP range is left for the instance")
+}
+
+func overlapsAny(p netip.Prefix, used []netip.Prefix) bool {
+	return slices.ContainsFunc(used, p.Overlaps)
+}
+
+// hostIn is the address an instance gets inside its range.
+func hostIn(block netip.Prefix) netip.Addr {
+	host := block.Masked().Addr()
+	for range hostOffset {
+		host = host.Next()
+	}
+
+	return host
 }
 
 // replicaRange is the default and valid replicaCount range for an instance.

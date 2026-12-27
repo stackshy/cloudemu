@@ -107,6 +107,9 @@ func createSpec(body *instanceJSON) *cachedriver.RedisSpec {
 		SecondaryIPRange: body.SecondaryIPRange,
 		Persistence:      fromPersistenceJSON(body.PersistenceConfig),
 
+		ReservedIPRange:       body.ReservedIPRng,
+		AuthorizedNetwork:     body.AuthorizedNetwork,
+		ConnectMode:           body.ConnectMode,
 		TransitEncryptionMode: body.TransitEncryption,
 	}
 }

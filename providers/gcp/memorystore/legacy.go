@@ -20,6 +20,9 @@ const (
 	legacyConfigsTag      = "cloudemu:gcpRedisConfigs"
 	legacyAuthTag         = "cloudemu:gcpAuthEnabled"
 
+	legacyReservedRangeTag     = "cloudemu:gcpReservedIpRange"
+	legacyNetworkTag           = "cloudemu:gcpAuthorizedNetwork"
+	legacyConnectModeTag       = "cloudemu:gcpConnectMode"
 	legacyTransitEncryptionTag = "cloudemu:gcpTransitEncryptionMode"
 )
 
@@ -92,6 +95,9 @@ func migrateSettings(info *driver.CacheInfo, now time.Time) error {
 		}
 	}
 
+	move(legacyReservedRangeTag, &info.Redis.ReservedIPRange)
+	move(legacyNetworkTag, &info.Redis.AuthorizedNetwork)
+	move(legacyConnectModeTag, &info.Redis.ConnectMode)
 	move(legacyTransitEncryptionTag, &info.Redis.TransitEncryptionMode)
 
 	if !servesTLS(info.Redis) || len(info.ServerCACerts) > 0 {

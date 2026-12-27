@@ -24,6 +24,19 @@ type RedisSpec struct {
 	// Persistence is the RDB snapshot setting; nil means disabled.
 	Persistence *RedisPersistence
 
+	// ReservedIPRange is the range the instance's addresses come from: a CIDR, or
+	// with PRIVATE_SERVICE_ACCESS the name of an allocated range. The backend
+	// picks a free block when it is empty. Fixed at create.
+	ReservedIPRange string
+
+	// AuthorizedNetwork is the VPC network the instance is attached to, as a name
+	// or a resource path; empty means "default". Fixed at create.
+	AuthorizedNetwork string
+
+	// ConnectMode is DIRECT_PEERING or PRIVATE_SERVICE_ACCESS; empty means
+	// DIRECT_PEERING. Fixed at create.
+	ConnectMode string
+
 	// TransitEncryptionMode is SERVER_AUTHENTICATION for an instance that serves
 	// TLS; DISABLED or empty means it does not. Fixed at create.
 	TransitEncryptionMode string

@@ -237,8 +237,10 @@ func TestRedisSpecRules(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, &driver.RedisSpec{
 		MemorySizeGB: 1, ReadReplicasMode: readReplicasDisabled,
-		Persistence: &driver.RedisPersistence{Mode: persistenceDisabled},
+		Persistence:     &driver.RedisPersistence{Mode: persistenceDisabled},
+		ReservedIPRange: info.Redis.ReservedIPRange,
 	}, info.Redis)
+	assert.Regexp(t, `^10\.\d+\.\d+\.0/29$`, info.Redis.ReservedIPRange)
 
 	_, err = m.UpdateCache(ctx, driver.CacheConfig{Name: "lib", NodeType: tierStandardHA})
 	assert.True(t, errors.IsInvalidArgument(err), "tier change: %v", err)
