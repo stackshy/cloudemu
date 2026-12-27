@@ -1710,7 +1710,8 @@ type AdvancedRestore interface {
 // onto an existing instance, discovered by type assertion. Cloud SQL's
 // restoreBackup overwrites the target instance's data from a backup run rather
 // than provisioning a new instance (unlike RestoreInstanceFromSnapshot), so the
-// target must already exist.
+// target must already exist. backupRunID names a backup run of the project ctx
+// addresses, or is qualified as "project/id" for one of another project.
 type BackupRestorer interface {
 	RestoreBackup(ctx context.Context, targetInstanceID, backupRunID string) (*Instance, error)
 }

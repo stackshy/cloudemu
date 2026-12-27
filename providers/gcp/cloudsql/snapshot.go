@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
@@ -12,10 +14,13 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // cloudsqlSnapshot is the full serialized state of the GCP Cloud SQL mock. Every
 // stored value type is fully exported, so the stores round-trip through the
-// generic memstore helper keyed by resource id; the mu-guarded backup sequence
+// generic memstore helper keyed by project and resource id; the mu-guarded backup sequence
 // and per-instance root passwords are captured alongside. The wired
 // *config.Options and monitoring backend are intentionally not serialized.
 type cloudsqlSnapshot struct {
+	// ProjectScoped marks keys that carry the owning project. It is absent from
+	// snapshots taken before project scoping.
+	ProjectScoped bool              `json:"projectScoped,omitempty"`
 	Instances     json.RawMessage   `json:"instances,omitempty"`
 	Snapshots     json.RawMessage   `json:"snapshots,omitempty"`
 	Databases     json.RawMessage   `json:"databases,omitempty"`
@@ -28,7 +33,7 @@ type cloudsqlSnapshot struct {
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused:
 // Cloud SQL holds no bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
-	var snap cloudsqlSnapshot
+	snap := cloudsqlSnapshot{ProjectScoped: true}
 
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
@@ -75,19 +80,58 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return fmt.Errorf("cloudsql: parse snapshot: %w", err)
 	}
 
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if err := m.restoreStores(&snap); err != nil {
 		return err
 	}
 
-	m.mu.Lock()
 	m.backupSeq = snap.BackupSeq
 
 	if snap.RootPasswords != nil {
 		m.rootPasswords = snap.RootPasswords
 	}
-	m.mu.Unlock()
+
+	if !snap.ProjectScoped {
+		m.adoptLegacyRecordsLocked()
+	}
 
 	return nil
+}
+
+// adoptLegacyRecordsLocked places every record restored from a snapshot taken
+// before project scoping in the default project. The caller holds the lock.
+func (m *Mock) adoptLegacyRecordsLocked() {
+	n := adoptLegacy(m.instances, m.opts.ProjectID)
+	n += adoptLegacy(m.snapshots, m.opts.ProjectID)
+	n += adoptLegacy(m.databases, m.opts.ProjectID)
+	n += adoptLegacy(m.users, m.opts.ProjectID)
+	n += adoptLegacy(m.sslCerts, m.opts.ProjectID)
+
+	passwords := make(map[string]string, len(m.rootPasswords))
+	for id, password := range m.rootPasswords {
+		passwords[projectctx.Key(m.opts.ProjectID, id)] = password
+	}
+
+	m.rootPasswords = passwords
+
+	projectctx.WarnAdopted("cloudsql", n, m.opts.ProjectID)
+}
+
+// adoptLegacy prefixes every key of store with project and returns how many
+// records it moved.
+func adoptLegacy[T any](store *memstore.Store[T], project string) int {
+	all := store.All()
+	for key := range all {
+		store.Delete(key)
+	}
+
+	for key, v := range all {
+		store.Set(projectctx.Key(project, key), v)
+	}
+
+	return len(all)
 }
 
 func (m *Mock) restoreStores(snap *cloudsqlSnapshot) error {
