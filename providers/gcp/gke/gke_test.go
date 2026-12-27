@@ -156,7 +156,7 @@ func TestClusterSetters(t *testing.T) {
 		t.Fatalf("SetMaintenancePolicy: %v", err)
 	}
 
-	if _, err := m.SetResourceLabels(ctx, loc, name, map[string]string{"team": "core"}, ""); err != nil {
+	if _, err := m.SetResourceLabels(ctx, loc, name, map[string]string{"team": "core"}, labelFingerprint(nil)); err != nil {
 		t.Fatalf("SetResourceLabels: %v", err)
 	}
 
@@ -401,11 +401,14 @@ func TestSetResourceLabelsFingerprintEnforcement(t *testing.T) {
 	_, err = m.SetResourceLabels(ctx, loc, cName, map[string]string{"env": "dev"}, "stale")
 	assertError(t, err, true)
 
-	// Empty fingerprint skips the check.
+	// So is a missing one.
 	_, err = m.SetResourceLabels(ctx, loc, cName, map[string]string{"env": "dev"}, "")
-	requireNoError(t, err)
+	assertError(t, err, true)
 
 	// Current fingerprint is accepted and the fingerprint changes with labels.
+	_, err = m.SetResourceLabels(ctx, loc, cName, map[string]string{"env": "dev"}, got.LabelFingerprint)
+	requireNoError(t, err)
+
 	cur, err := m.GetCluster(ctx, loc, cName)
 	requireNoError(t, err)
 

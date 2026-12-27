@@ -1159,10 +1159,9 @@ func (m *Mock) SetLegacyAbac(_ context.Context, location, name string, enabled b
 	})
 }
 
-// SetResourceLabels implements :setResourceLabels. When fingerprint is
-// non-empty it must match the cluster's current label fingerprint (optimistic
-// concurrency, as real GKE enforces); a stale value fails with
-// FAILED_PRECONDITION. An empty fingerprint skips the check.
+// SetResourceLabels implements :setResourceLabels. fingerprint must match the
+// cluster's current label fingerprint (optimistic concurrency, as real GKE
+// enforces); a missing or stale value fails with FAILED_PRECONDITION.
 func (m *Mock) SetResourceLabels(
 	_ context.Context, location, name string, labels map[string]string, fingerprint string,
 ) (*Operation, error) {
@@ -1176,7 +1175,12 @@ func (m *Mock) SetResourceLabels(
 		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", name, location)
 	}
 
-	if fingerprint != "" && fingerprint != labelFingerprint(c.ResourceLabels) {
+	if fingerprint == "" {
+		return nil, cerrors.New(cerrors.FailedPrecondition,
+			"labelFingerprint is required: get the cluster to read its current fingerprint.")
+	}
+
+	if fingerprint != labelFingerprint(c.ResourceLabels) {
 		return nil, cerrors.Newf(cerrors.FailedPrecondition,
 			"labelFingerprint %q does not match current labels", fingerprint)
 	}

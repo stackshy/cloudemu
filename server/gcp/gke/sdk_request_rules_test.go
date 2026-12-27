@@ -262,3 +262,31 @@ func TestSDKGKECreateRejectsDuplicateNodePoolNames(t *testing.T) {
 		t.Fatalf("got %d node pools, want 2", len(pools))
 	}
 }
+
+// TestSDKGKESetResourceLabelsRequiresFingerprint proves a label change without
+// the current labelFingerprint is refused and leaves the labels as they were.
+func TestSDKGKESetResourceLabelsRequiresFingerprint(t *testing.T) {
+	e := newBatchEnv(t)
+	loc := "us-central1"
+	e.create(t, loc, &container.Cluster{Name: "c1", ResourceLabels: map[string]string{"env": "dev"}})
+
+	set := func(fingerprint string) error {
+		_, err := e.svc.Projects.Locations.Clusters.SetResourceLabels(clusterName(batchProject, loc, "c1"),
+			&container.SetLabelsRequest{ResourceLabels: map[string]string{"env": "prod"}, LabelFingerprint: fingerprint}).
+			Context(e.ctx).Do()
+
+		return err
+	}
+
+	wantRefusal(t, "missing fingerprint", set(""), "FAILED_PRECONDITION", "labelFingerprint")
+	wantRefusal(t, "stale fingerprint", set("stale"), "FAILED_PRECONDITION", `"stale"`)
+
+	got := e.get(t, loc, "c1")
+	if got.ResourceLabels["env"] != "dev" {
+		t.Fatalf("labels = %v after refused changes, want env=dev", got.ResourceLabels)
+	}
+
+	if err := set(got.LabelFingerprint); err != nil {
+		t.Fatalf("current fingerprint: %v", err)
+	}
+}
