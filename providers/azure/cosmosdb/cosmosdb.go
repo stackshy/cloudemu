@@ -157,6 +157,22 @@ func (m *Mock) AccountTables() []string {
 	return names
 }
 
+// AccountNameExists returns NotFound when no account of any subscription and
+// resource group has the name. Account names are DNS labels, so case does not
+// matter.
+func (m *Mock) AccountNameExists(_ context.Context, name string) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	for taken := range m.accountAttrs {
+		if strings.EqualFold(taken, name) {
+			return nil
+		}
+	}
+
+	return cerrors.Newf(cerrors.NotFound, "database account %s not found", name)
+}
+
 // TableAttributes implements the database TableAttributes optional capability,
 // returning the seeded attributes or the common defaults (GlobalDocumentDB /
 // Standard offer) so a cost discoverer always sees a valid account shape.

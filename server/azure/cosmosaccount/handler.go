@@ -21,6 +21,7 @@
 //	POST   .../databaseAccounts/{name}/readonlykeys         : read-only keys
 //	POST   .../databaseAccounts/{name}/listConnectionStrings : connection strings
 //	POST   .../databaseAccounts/{name}/regenerateKey        : rotate a key
+//	HEAD   /providers/Microsoft.DocumentDB/databaseAccountNames/{name} : check name exists
 //	*      .../databaseAccounts/{name}/sqlRoleDefinitions[/{id}] : SQL RBAC role definitions
 //	*      .../databaseAccounts/{name}/sqlRoleAssignments[/{id}] : SQL RBAC role assignments
 //
@@ -44,6 +45,7 @@ import (
 const (
 	providerName    = "Microsoft.DocumentDB"
 	resourceType    = "databaseAccounts"
+	typeNames       = "databaseAccountNames"
 	defaultLocation = "eastus"
 
 	// Real Azure always returns a consistencyPolicy with these staleness bounds,
@@ -64,6 +66,7 @@ type attrBackend interface {
 	// returns only accounts and never the data-plane SQL containers that share
 	// this driver.
 	AccountTables() []string
+	AccountNameExists(ctx context.Context, name string) error
 	// UpdateTableAttributes atomically applies fn to a table's stored
 	// attributes, backing PATCH (partial update: only the submitted fields
 	// change) without a racy read-then-write pair.
@@ -110,11 +113,15 @@ func New(db Store, purger AccountPurger) *Handler {
 	return h
 }
 
-// claims accepts only the ARM management path for database accounts. It never
-// claims the cosmos data-plane path (/dbs/... URLs), so data-plane routing is
-// undisturbed. It is disjoint from managedcassandra (cassandraClusters) and
+// claims accepts only the ARM management path for database accounts and the
+// name check. It never claims the cosmos data-plane path (/dbs/... URLs), so
+// data-plane routing is undisturbed. It is disjoint from managedcassandra (cassandraClusters) and
 // cosmospostgresql (Microsoft.DBforPostgreSQL) too.
 func (*Handler) claims(r *http.Request) bool {
+	if _, ok := checkedName(r.URL.Path); ok {
+		return true
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -126,11 +133,16 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, resourceType)
+	return server.ARMRoutes(providerName, h.claims, resourceType, typeNames)
 }
 
 // ServeHTTP routes the request based on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if name, ok := checkedName(r.URL.Path); ok {
+		h.checkNameExists(w, r, name)
+		return
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
@@ -164,8 +176,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.deleteAccount(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		methodNotAllowed(w)
 	}
+}
+
+func methodNotAllowed(w http.ResponseWriter) {
+	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 }
 
 // serveAction dispatches the POST action sub-resources hung off an account.
@@ -175,7 +191,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 	// readonlykeys is the one action real Azure serves on GET as well
 	// (GetReadOnlyKeys); every other action is POST only.
 	if r.Method != http.MethodPost && (r.Method != http.MethodGet || action != actionReadOnlyKeys) {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		methodNotAllowed(w)
 		return
 	}
 
@@ -390,7 +406,7 @@ func applyAccountUpdate(cur *dbdriver.AccountAttributes, body *armAccountUpdate)
 // GET .../resourceGroups/{rg}/.../databaseAccounts (resource group).
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		methodNotAllowed(w)
 		return
 	}
 

@@ -23,6 +23,7 @@ GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/pro
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Compute/sshPublicKeys/n1?api-version=2023-01-01 -> *sshpublickeys.Handler
 GET - /offers -> *cosmosdb.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DocumentDB/databaseAccounts/n1?api-version=2023-01-01 -> *cosmosaccount.Handler
+HEAD - /providers/Microsoft.DocumentDB/databaseAccountNames/n1?api-version=2023-01-01 -> *cosmosaccount.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DocumentDB/cassandraClusters/n1?api-version=2023-01-01 -> *managedcassandra.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DBforPostgreSQL/serverGroupsv2/n1?api-version=2023-01-01 -> *cosmospostgresql.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Network/virtualNetworkGateways/n1?api-version=2023-01-01 -> *vnet.Handler

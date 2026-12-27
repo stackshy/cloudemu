@@ -137,7 +137,7 @@ server/azure/containerapps/env_children.go	debt	F1	WS3-07m	2
 server/azure/containerapps/handler.go	debt	F1	WS3-07m	15
 server/azure/containerapps/jobs.go	debt	F1	WS3-07m	2
 server/azure/containerinstances/handler.go	debt	F1	WS3-07m	2
-server/azure/cosmosaccount/handler.go	debt	F1	WS3-07m	8
+server/azure/cosmosaccount/handler.go	debt	F1	WS3-07m	6
 server/azure/cosmosaccount/keys.go	debt	F1	WS3-07m
 server/azure/cosmosaccount/rbac.go	debt	F1	WS3-07m	2
 server/azure/cosmosdb/armcommon.go	debt	F1	WS3-07m	20
