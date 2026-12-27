@@ -7,8 +7,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +20,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
@@ -39,10 +43,251 @@ func TestServeMetrics(t *testing.T) {
 	runServeRows(t, []serveRow{
 		{Name: "serve/cloudwatch-putmetricdata-quota", Leg: servetest.LegAWS, Run: cloudWatchPutQuota},
 		{Name: "serve/cloudwatch-alarm-action", Leg: servetest.LegAWS, Run: cloudWatchAlarmAction},
+		{
+			Name: "serve/s3-request-metrics", Leg: servetest.LegAWS, Run: s3RequestMetrics,
+			Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: "GetRequests present"},
+		},
+		{
+			Name: "serve/s3-no-copyrequests", Leg: servetest.LegAWS, Run: s3NoCopyRequests,
+			Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: "CopyRequests present"},
+		},
+		{
+			Name: "serve/s3-metrics-configuration", Leg: servetest.LegAWS, Run: s3MetricsConfiguration,
+			Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: "NotImplemented"},
+		},
 		{Name: "serve/azure-metric-alert-fires", Leg: servetest.LegAzure, Run: azureMetricAlertFires},
 		{Name: "serve/gcp-alert-policy-fires", Leg: servetest.LegGCP, Run: gcpAlertPolicyFires},
 		{Name: "serve/gcp-createtimeseries-rate", Leg: servetest.LegGCP, Run: gcpTimeSeriesRate},
 	})
+}
+
+// s3MetricBucket is the bucket of the S3 rows, s3MetricKey its object and
+// s3MetricBody the object's content.
+const (
+	s3MetricBucket = "metric-rows"
+	s3MetricKey    = "logs/a.txt"
+	s3MetricBody   = "0123456789"
+)
+
+// s3RequestMetrics reads an object of a bucket without a metrics
+// configuration, which publishes nothing, and of one with a configuration,
+// whose requests are published under its FilterId. A missing key counts as a
+// 4xx error.
+func s3RequestMetrics(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	c := awsS3(inst)
+
+	if err := s3MetricRequests(ctx, c); err != nil {
+		return err
+	}
+
+	if err := noS3Metric(ctx, inst, "GetRequests"); err != nil {
+		return err
+	}
+
+	if err := putS3MetricsConfig(ctx, c, s3MetricBucket, "logs", &s3types.MetricsFilterMemberPrefix{Value: "logs/"}); err != nil {
+		return err
+	}
+
+	if err := s3MetricRequests(ctx, c); err != nil {
+		return err
+	}
+
+	if _, err := c.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s3MetricBucket), Key: aws.String("logs/none")}); err == nil {
+		return fmt.Errorf("%w: GetObject of a missing key succeeded", errUnexpected)
+	}
+
+	if _, err := c.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(s3MetricBucket), Key: aws.String("other/b.txt")}); err != nil {
+		return fmt.Errorf("PutObject outside the filter: %w", err)
+	}
+
+	for name, want := range map[string]float64{
+		"AllRequests": 3, "GetRequests": 2, "PutRequests": 1, "4xxErrors": 1, "5xxErrors": 0, "BytesUploaded": float64(len(s3MetricBody)),
+	} {
+		got, err := s3MetricSum(ctx, inst, name, "logs")
+		if err != nil {
+			return err
+		}
+
+		if got != want {
+			return fmt.Errorf("%w: %s = %v, want %v", errUnexpected, name, got, want)
+		}
+	}
+
+	return noS3Metric(ctx, inst, "ListRequests")
+}
+
+// s3NoCopyRequests copies an object: S3 has no CopyRequests metric and counts
+// the copy as a PutRequests.
+func s3NoCopyRequests(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	c := awsS3(inst)
+
+	if err := s3MetricRequests(ctx, c); err != nil {
+		return err
+	}
+
+	copyObject := func() error {
+		_, err := c.CopyObject(ctx, &s3.CopyObjectInput{
+			Bucket: aws.String(s3MetricBucket), Key: aws.String("copy"), CopySource: aws.String(s3MetricBucket + "/" + s3MetricKey),
+		})
+		if err != nil {
+			return fmt.Errorf("CopyObject: %w", err)
+		}
+
+		return noS3Metric(ctx, inst, "CopyRequests")
+	}
+
+	if err := copyObject(); err != nil {
+		return err
+	}
+
+	if err := putS3MetricsConfig(ctx, c, s3MetricBucket, "all", nil); err != nil {
+		return err
+	}
+
+	if err := copyObject(); err != nil {
+		return err
+	}
+
+	got, err := s3MetricSum(ctx, inst, "PutRequests", "all")
+	if err != nil {
+		return err
+	}
+
+	if got != 1 {
+		return fmt.Errorf("%w: PutRequests = %v after one copy, want 1", errUnexpected, got)
+	}
+
+	return nil
+}
+
+// s3MetricsConfiguration puts, reads, lists and deletes a metrics
+// configuration.
+func s3MetricsConfiguration(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	c := awsS3(inst)
+	b, id := aws.String(s3MetricBucket), aws.String("docs")
+
+	if _, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: b}); err != nil {
+		return fmt.Errorf("CreateBucket: %w", err)
+	}
+
+	filter := &s3types.MetricsFilterMemberAnd{Value: s3types.MetricsAndOperator{
+		Prefix: aws.String("docs/"), Tags: []s3types.Tag{{Key: aws.String("class"), Value: aws.String("blue")}},
+	}}
+	if err := putS3MetricsConfig(ctx, c, s3MetricBucket, *id, filter); err != nil {
+		return err
+	}
+
+	got, err := c.GetBucketMetricsConfiguration(ctx, &s3.GetBucketMetricsConfigurationInput{Bucket: b, Id: id})
+	if err != nil {
+		return fmt.Errorf("GetBucketMetricsConfiguration: %w", err)
+	}
+
+	if !reflect.DeepEqual(got.MetricsConfiguration.Filter, s3types.MetricsFilter(filter)) {
+		return fmt.Errorf("%w: the filter reads back as %+v", errUnexpected, got.MetricsConfiguration.Filter)
+	}
+
+	list, err := c.ListBucketMetricsConfigurations(ctx, &s3.ListBucketMetricsConfigurationsInput{Bucket: b})
+	if err != nil || len(list.MetricsConfigurationList) != 1 {
+		return fmt.Errorf("%w: ListBucketMetricsConfigurations: %v %+v", errUnexpected, err, list)
+	}
+
+	if _, err := c.DeleteBucketMetricsConfiguration(ctx, &s3.DeleteBucketMetricsConfigurationInput{Bucket: b, Id: id}); err != nil {
+		return fmt.Errorf("DeleteBucketMetricsConfiguration: %w", err)
+	}
+
+	_, err = c.GetBucketMetricsConfiguration(ctx, &s3.GetBucketMetricsConfigurationInput{Bucket: b, Id: id})
+
+	var api smithy.APIError
+	if !errors.As(err, &api) || api.ErrorCode() != "NoSuchConfiguration" || httpStatusOf(err) != http.StatusNotFound {
+		return fmt.Errorf("%w: a deleted configuration answers %v, want NoSuchConfiguration 404", errUnexpected, err)
+	}
+
+	return nil
+}
+
+// s3MetricRequests creates the bucket when it is missing, and writes and reads
+// its object once.
+func s3MetricRequests(ctx context.Context, c *s3.Client) error {
+	b, k := aws.String(s3MetricBucket), aws.String(s3MetricKey)
+
+	if _, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: b}); err != nil {
+		return fmt.Errorf("CreateBucket: %w", err)
+	}
+
+	if _, err := c.PutObject(ctx, &s3.PutObjectInput{Bucket: b, Key: k, Body: strings.NewReader(s3MetricBody)}); err != nil {
+		return fmt.Errorf("PutObject: %w", err)
+	}
+
+	out, err := c.GetObject(ctx, &s3.GetObjectInput{Bucket: b, Key: k})
+	if err != nil {
+		return fmt.Errorf("GetObject: %w", err)
+	}
+
+	defer func() { _ = out.Body.Close() }()
+
+	if _, err := io.Copy(io.Discard, out.Body); err != nil {
+		return fmt.Errorf("read the object: %w", err)
+	}
+
+	return nil
+}
+
+func putS3MetricsConfig(ctx context.Context, c *s3.Client, bucket, id string, f s3types.MetricsFilter) error {
+	if _, err := c.PutBucketMetricsConfiguration(ctx, &s3.PutBucketMetricsConfigurationInput{
+		Bucket: aws.String(bucket), Id: aws.String(id),
+		MetricsConfiguration: &s3types.MetricsConfiguration{Id: aws.String(id), Filter: f},
+	}); err != nil {
+		return fmt.Errorf("PutBucketMetricsConfiguration: %w", err)
+	}
+
+	return nil
+}
+
+// noS3Metric fails when CloudWatch knows the S3 metric name.
+func noS3Metric(ctx context.Context, inst *servetest.Instance, name string) error {
+	list, err := awsCloudWatch(inst).ListMetrics(ctx, &cloudwatch.ListMetricsInput{
+		Namespace: aws.String("AWS/S3"), MetricName: aws.String(name),
+	})
+	if err != nil {
+		return fmt.Errorf("ListMetrics: %w", err)
+	}
+
+	if len(list.Metrics) != 0 {
+		return fmt.Errorf("%w: %s present", errUnexpected, name)
+	}
+
+	return nil
+}
+
+// s3MetricSum returns the sum of a request metric of one configuration.
+func s3MetricSum(ctx context.Context, inst *servetest.Instance, name, filter string) (float64, error) {
+	cw := awsCloudWatch(inst)
+	now := time.Now()
+
+	out, err := cw.GetMetricStatistics(ctx, &cloudwatch.GetMetricStatisticsInput{
+		Namespace: aws.String("AWS/S3"), MetricName: aws.String(name), Period: aws.Int32(3600),
+		StartTime: aws.Time(now.Add(-time.Hour)), EndTime: aws.Time(now.Add(time.Hour)), Statistics: []cwtypes.Statistic{cwtypes.StatisticSum},
+		Dimensions: []cwtypes.Dimension{
+			{Name: aws.String("BucketName"), Value: aws.String(s3MetricBucket)}, {Name: aws.String("FilterId"), Value: aws.String(filter)},
+		},
+	})
+	if err != nil {
+		return 0, fmt.Errorf("GetMetricStatistics: %w", err)
+	}
+
+	if len(out.Datapoints) == 0 {
+		return 0, fmt.Errorf("%w: no datapoint of %s", errUnexpected, name)
+	}
+
+	sum := 0.0
+	for i := range out.Datapoints {
+		sum += aws.ToFloat64(out.Datapoints[i].Sum)
+	}
+
+	return sum, nil
 }
 
 // cloudWatchPutQuota sends one entry more than PutMetricData takes. AWS
