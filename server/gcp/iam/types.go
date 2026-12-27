@@ -120,6 +120,34 @@ type gcpErrorBody struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 	Status  string `json:"status,omitempty"`
+	Details []any  `json:"details,omitempty"`
+}
+
+// The google.rpc.ErrorInfo of an IAM error. https://google.aip.dev/193
+const (
+	errorInfoType   = "type.googleapis.com/google.rpc.ErrorInfo"
+	errorInfoDomain = "iam.googleapis.com"
+
+	reasonPermissionDenied = "IAM_PERMISSION_DENIED"
+	reasonAlreadyExists    = "ALREADY_EXISTS"
+)
+
+type errorInfo struct {
+	Type     string            `json:"@type"`
+	Reason   string            `json:"reason"`
+	Domain   string            `json:"domain"`
+	Metadata map[string]string `json:"metadata,omitempty"`
+}
+
+func newErrorInfo(reason string, metadata map[string]string) errorInfo {
+	return errorInfo{Type: errorInfoType, Reason: reason, Domain: errorInfoDomain, Metadata: metadata}
+}
+
+// permissionDenied returns the message and the detail of the 403 for a missing
+// permission.
+func permissionDenied(permission string) (msg string, info errorInfo) {
+	return "Permission '" + permission + "' denied on resource (or it may not exist).",
+		newErrorInfo(reasonPermissionDenied, map[string]string{"permission": permission})
 }
 
 // writeJSON writes v as a 200 OK JSON response. The IAM handler always
@@ -130,11 +158,12 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func writeError(w http.ResponseWriter, status int, statusStr, msg string) {
+// writeError writes the error envelope. details are google.rpc detail messages.
+func writeError(w http.ResponseWriter, status int, statusStr, msg string, details ...any) {
 	gcprest.NoteError(w, statusStr, msg)
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(gcpError{
-		Error: gcpErrorBody{Code: status, Message: msg, Status: statusStr},
+		Error: gcpErrorBody{Code: status, Message: msg, Status: statusStr, Details: details},
 	})
 }

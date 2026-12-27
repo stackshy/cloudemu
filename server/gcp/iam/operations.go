@@ -99,7 +99,7 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 		},
 	})
 	if err != nil {
-		writeCErr(w, err)
+		writeCErr(w, err, accountName(project, email))
 
 		return
 	}
@@ -302,7 +302,7 @@ func (h *Handler) createRole(w http.ResponseWriter, r *http.Request, project str
 		Path:                project,
 		AssumeRolePolicyDoc: string(propsJSON),
 	}); err != nil {
-		writeCErr(w, err)
+		writeCErr(w, err, customRoleName(project, in.RoleID))
 		return
 	}
 
@@ -874,12 +874,20 @@ func saFromUser(u *iamdriver.UserInfo) serviceAccount {
 	return out
 }
 
+func accountName(project, account string) string {
+	return "projects/" + project + "/serviceAccounts/" + account
+}
+
+func customRoleName(scope, roleID string) string {
+	return roleParent(scope) + "/roles/" + roleID
+}
+
 // toServiceAccountJSON fills the wire envelope with derived fields the
 // driver doesn't carry. The "name" field is always the resource path; email
 // is the same as the URL segment.
 func toServiceAccountJSON(project, email string, sa *serviceAccount) serviceAccount {
 	out := *sa
-	out.Name = "projects/" + project + "/serviceAccounts/" + email
+	out.Name = accountName(project, email)
 	out.ProjectID = project
 	out.Email = email
 
@@ -971,7 +979,7 @@ func toRoleJSON(project, roleID string, props *roleProps) role {
 	}
 
 	return role{
-		Name:                roleParent(project) + "/roles/" + roleID,
+		Name:                customRoleName(project, roleID),
 		Title:               props.Title,
 		Description:         props.Description,
 		IncludedPermissions: props.IncludedPermissions,
@@ -1205,14 +1213,16 @@ func decodePageToken(tok string) (key string, offset int, ok bool) {
 }
 
 // writeCErr maps canonical cloudemu errors to GCP JSON error envelopes.
-func writeCErr(w http.ResponseWriter, err error) {
+// resource is the name of the resource a create or undelete call asks for,
+// which the detail of an ALREADY_EXISTS error reports.
+func writeCErr(w http.ResponseWriter, err error, resource ...string) {
 	msg := cerrors.Message(err)
 
 	switch {
 	case cerrors.IsNotFound(err):
 		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
 	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
+		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg, newErrorInfo(reasonAlreadyExists, resourceMetadata(resource)))
 	case cerrors.IsInvalidArgument(err):
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
 	case cerrors.IsFailedPrecondition(err):
@@ -1222,4 +1232,14 @@ func writeCErr(w http.ResponseWriter, err error) {
 	default:
 		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
 	}
+}
+
+// resourceMetadata returns the ErrorInfo metadata that names resource, or nil
+// when the call does not name one.
+func resourceMetadata(resource []string) map[string]string {
+	if len(resource) == 0 {
+		return nil
+	}
+
+	return map[string]string{"resource": resource[0]}
 }

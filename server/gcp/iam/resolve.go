@@ -41,8 +41,8 @@ func (h *Handler) resolveAccountProject(w http.ResponseWriter, r *http.Request, 
 	user, err := h.iam.GetUser(r.Context(), rt.name)
 	if err != nil {
 		if rt.project == wildcardProject {
-			writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
-				"Permission '"+accountPermission(r.Method, rt)+"' denied on resource (or it may not exist).")
+			msg, info := permissionDenied(accountPermission(r.Method, rt))
+			writeError(w, http.StatusForbidden, "PERMISSION_DENIED", msg, info)
 
 			return nil
 		}

@@ -195,7 +195,7 @@ func (h *Handler) undeleteServiceAccount(w http.ResponseWriter, r *http.Request,
 
 	user, err := s.UndeleteUser(r.Context(), name)
 	if err != nil {
-		writeCErr(w, err)
+		writeCErr(w, err, accountName(project, name))
 		return
 	}
 
@@ -244,8 +244,8 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 	defer h.replaceMu.Unlock()
 
 	if _, err := h.iam.GetUser(r.Context(), email); err != nil {
-		writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
-			"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).")
+		msg, info := permissionDenied(accountPermissions + "getAccessToken")
+		writeError(w, http.StatusForbidden, "PERMISSION_DENIED", msg, info)
 
 		return
 	}
