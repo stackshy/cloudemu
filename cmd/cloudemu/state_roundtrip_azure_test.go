@@ -94,6 +94,10 @@ func azureRows() []servetest.Case {
 		{
 			Name: "azure/monitor/activity-log", Create: azActivityCreate, Read: azActivityRead, Want: azActivityWant(),
 		},
+		{
+			Name: "azure/activitylog/failed-event", Create: azFailedEventCreate, Read: azFailedEventRead, Want: azFailedEventWant(),
+			Gap: auditGap("no errorCode"),
+		},
 		{Name: "azure/monitor/notification-ids", Create: azNotifyCreate, Read: azNotifyRead, Check: azNotifyCheck, Want: azNotifyWant()},
 		{
 			Name:   "azure/eventhub/namespace+hub+consumer-group+rules",
@@ -2672,6 +2676,59 @@ func azActivityRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (ser
 		"events": strconv.Itoa(len(events)), "operation": deref(ev.OperationName.Value), "resource": deref(ev.ResourceID),
 		"status": deref(ev.Status.Value), "id": deref(ev.EventDataID), "caller": deref(ev.Caller),
 		"time": ev.EventTimestamp.UTC().Format(time.RFC3339Nano),
+	}, nil
+}
+
+const failedEventGroup = "rt-rg-failed-event"
+
+// azFailedEventCreate leaves a refused write in the Activity Log.
+func azFailedEventCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, failedEventGroup, nil); err != nil {
+		return nil, err
+	}
+
+	c, err := armnetwork.NewVirtualNetworksClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = c.BeginCreateOrUpdate(ctx, failedEventGroup, "rt-refused", armnetwork.VirtualNetwork{
+		Location: to.Ptr(azLocation),
+		Properties: &armnetwork.VirtualNetworkPropertiesFormat{
+			AddressSpace: &armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("not-a-prefix")}},
+		},
+	}, nil)
+	if httpStatusOf(err) != http.StatusBadRequest {
+		return nil, fmt.Errorf("%w: a vnet with a bad prefix: %v, want 400", errUnexpected, err)
+	}
+
+	return servetest.Ref{}, nil
+}
+
+// azFailedEventWant is what azFailedEventCreate left, as azFailedEventRead
+// reports it.
+func azFailedEventWant() servetest.Observed {
+	return servetest.Observed{"operation": vnetWrite, "status": "Failed", "level": "Error"}
+}
+
+func azFailedEventRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	events, err := activityEvents(ctx, e.Inst, sdkCred(), failedEventGroup)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(events) == 0 {
+		return nil, fmt.Errorf("activity log of %s: %w", failedEventGroup, servetest.ErrNotFound)
+	}
+
+	ev := events[len(events)-1]
+	if deref(ev.Status.Value) != "Failed" {
+		return nil, fmt.Errorf("%w: no errorCode: the refused write is %s", errUnexpected, deref(ev.Status.Value))
+	}
+
+	return servetest.Observed{
+		"operation": operationOf(ev), "status": deref(ev.Status.Value), "level": deref((*string)(ev.Level)),
+		"correlation": deref(ev.CorrelationID), "id": deref(ev.EventDataID),
 	}, nil
 }
 

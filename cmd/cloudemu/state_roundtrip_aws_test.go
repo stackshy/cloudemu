@@ -68,6 +68,10 @@ func awsRows() []servetest.Case {
 			Want: activeQueuesWant(), Flags: []string{"--tick-interval", "200ms"},
 		},
 		{Name: "aws/cloudwatch/metrics", Create: metricsCreate, Read: metricsRead, Check: metricsCheck, Want: metricsWant()},
+		{
+			Name: "aws/cloudtrail/failed-event", Create: failedEventCreate, Read: failedEventRead, Want: failedEventWant(),
+			Gap: auditGap("no errorCode"),
+		},
 		{Name: "aws/ocm/cluster", Create: ocmClusterCreate, Read: ocmClusterRead, Want: ocmClusterWant()},
 		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead, Want: riWant()},
 		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Want: spWant()},
@@ -1881,4 +1885,37 @@ func kmsImportCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) erro
 	_, err = c.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(r["key"]), Plaintext: []byte("imported")})
 
 	return err
+}
+
+const failedEventTable = "rt-failed-event"
+
+// failedEventCreate leaves a failed call in the CloudTrail event history.
+func failedEventCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	_, err := awsDynamoDB(e.Inst).DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(failedEventTable)})
+
+	return servetest.Ref{}, wantAPIError("DeleteTable", err, http.StatusBadRequest, "ResourceNotFoundException")
+}
+
+// failedEventWant is the event of failedEventCreate, as failedEventRead reports it.
+func failedEventWant() servetest.Observed {
+	return servetest.Observed{"code": "ResourceNotFoundException"}
+}
+
+func failedEventRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	events, err := trailEvents(ctx, e.Inst, "DeleteTable")
+	if err != nil {
+		return nil, err
+	}
+
+	for _, ev := range events {
+		if strings.Contains(ev.ErrorMessage, failedEventTable) {
+			return servetest.Observed{"code": ev.ErrorCode, "message": ev.ErrorMessage}, nil
+		}
+	}
+
+	if len(events) > 0 {
+		return nil, fmt.Errorf("%w: no errorCode on the failed DeleteTable", errUnexpected)
+	}
+
+	return nil, fmt.Errorf("event of the failed DeleteTable: %w", servetest.ErrNotFound)
 }

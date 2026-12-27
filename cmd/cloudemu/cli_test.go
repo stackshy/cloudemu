@@ -37,12 +37,14 @@ func TestCLI(t *testing.T) {
 		{Name: "CL1/s3-head-missing", Leg: servetest.LegAWS, Run: cliS3HeadMissing},
 		{Name: "CL1/lambda-missing-function", Leg: servetest.LegAWS,
 			Run: cliAWSError("ResourceNotFoundException", "lambda", "get-function", "--function-name", "nope")},
+		{Name: "CL1/cloudtrail-lookup-failed", Leg: servetest.LegAWS, Run: cliCloudTrailFailed, Gap: auditGap("no errorCode")},
 		{Name: "CL2", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: cliKubectl},
 		{Name: "CL2/get-missing-configmap", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)},
 			Run: cliKubectlMissingConfigMap},
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
 		{Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable},
 		{Name: "CL4/keyvault-secret-missing", Leg: servetest.LegAzure, Run: cliAzKeyVaultSecretMissing},
+		{Name: "CL4/activity-log-failed", Leg: servetest.LegAzure, Run: cliAzActivityFailed, Gap: auditGap("Succeeded")},
 		{Name: "CL5", Leg: servetest.LegGCP, Run: cliGcloud},
 		{Name: "CL5/storage-ls-missing", Leg: servetest.LegGCP, Run: cliGcloudMissingBucket},
 		{Name: "CL5/disk-delete-attached", Leg: servetest.LegGCP, Run: cliGcloudDeleteAttachedDisk},
@@ -879,6 +881,26 @@ func cliS3HeadMissing(t *testing.T, inst *servetest.Instance) error {
 	return nil
 }
 
+// cliCloudTrailFailed: cloudtrail lookup-events shows a failed call with its
+// error code.
+func cliCloudTrailFailed(t *testing.T, inst *servetest.Instance) error {
+	if err := cliAWSError("ResourceNotFoundException", "dynamodb", "delete-table", "--table-name", "nope")(t, inst); err != nil {
+		return err
+	}
+
+	out, err := awsCLI(t, inst).ok(t.Context(), "cloudtrail", "lookup-events",
+		"--lookup-attributes", "AttributeKey=EventName,AttributeValue=DeleteTable", "--query", "Events[0].CloudTrailEvent", "--output", "text")
+	if err != nil {
+		return err
+	}
+
+	if !strings.Contains(out, `"errorCode":"ResourceNotFoundException"`) {
+		return fmt.Errorf("%w: no errorCode on the failed DeleteTable: %s", errUnexpected, out)
+	}
+
+	return nil
+}
+
 // cliAWSError is an aws CLI call that fails with the service error code.
 func cliAWSError(code string, args ...string) func(t *testing.T, inst *servetest.Instance) error {
 	return func(t *testing.T, inst *servetest.Instance) error {
@@ -1365,6 +1387,43 @@ func cliAzKeyVaultSecretMissing(t *testing.T, inst *servetest.Instance) error {
 
 	if !strings.Contains(r.errOut, "SecretNotFound") {
 		return fmt.Errorf("%w: az keyvault secret show of a missing secret: %s", errUnexpected, r.errOut)
+	}
+
+	return nil
+}
+
+// cliAzActivityFailed: monitor activity-log list shows a refused write as
+// Failed.
+func cliAzActivityFailed(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
+		return err
+	}
+
+	az, err := azCLI(ctx, t, inst)
+	if err != nil {
+		return err
+	}
+
+	if _, err := az.ok(ctx, "group", "create", "-n", "cl4-failed-rg", "-l", "eastus"); err != nil {
+		return err
+	}
+
+	if _, err := az.fails(ctx, "rest", "--method", "put", "--url", "/subscriptions/"+azureSub+
+		"/resourceGroups/cl4-failed-rg/providers/Microsoft.Network/virtualNetworks/cl4-failed?api-version=2024-05-01",
+		"--body", `{"location":"eastus","properties":{"addressSpace":{"addressPrefixes":["not-a-prefix"]}}}`); err != nil {
+		return err
+	}
+
+	out, err := az.ok(ctx, "monitor", "activity-log", "list", "-g", "cl4-failed-rg", "--offset", "1h",
+		"--query", "[?ends_with(resourceId, 'cl4-failed')].status.value", "-o", "tsv")
+	if err != nil {
+		return err
+	}
+
+	// az lists the newest event first.
+	if got := strings.Fields(out); !slices.Equal(got, []string{"Failed", "Started"}) {
+		return fmt.Errorf("%w: the refused write has the statuses %v, want Failed and Started", errUnexpected, got)
 	}
 
 	return nil
