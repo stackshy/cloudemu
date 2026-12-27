@@ -488,3 +488,23 @@ func TestSDKOperationsList(t *testing.T) {
 		t.Fatalf("list after operation delete = %+v, %v", left, err)
 	}
 }
+
+// TestSDKCreateMissingConfigIsInvalid: on Managed Kafka's own path a create
+// without the required config is 400, whatever else the body holds, and does
+// not claim that the unused id is taken.
+func TestSDKCreateMissingConfigIsInvalid(t *testing.T) {
+	svc, _ := newSDKClientAt(t, "/managedkafka.googleapis.com/")
+	clusters := svc.Projects.Locations.Clusters
+
+	_, err := clusters.Create(parent, &mk.Cluster{Labels: map[string]string{"a": "b"}}).ClusterId("fresh").Do()
+	wantCode(t, err, http.StatusBadRequest, "create with labels only")
+
+	if !strings.Contains(err.Error(), "capacity_config is required") {
+		t.Fatalf("error does not name the missing field: %v", err)
+	}
+
+	createCluster(t, svc, "fresh")
+
+	_, err = clusters.Create(parent, validCluster()).ClusterId("fresh").Do()
+	wantCode(t, err, http.StatusConflict, "duplicate create")
+}

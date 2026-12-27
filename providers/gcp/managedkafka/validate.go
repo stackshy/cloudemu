@@ -261,8 +261,12 @@ func validateTLS(tls *mkdriver.TLSConfig) error {
 }
 
 // validateCapacity enforces vcpuCount >= 3 and 1 GiB..8 GiB of memory per vCPU
-// (inclusive).
+// (inclusive). Both unset means the required capacityConfig is missing.
 func validateCapacity(vcpu, memory int64) error {
+	if vcpu == 0 && memory == 0 {
+		return cerrors.New(cerrors.InvalidArgument, "capacity_config is required")
+	}
+
 	if vcpu < minVcpuCount {
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"capacity_config.vcpu_count must be at least %d, got %d", minVcpuCount, vcpu)

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
 )
@@ -26,14 +27,15 @@ const (
 // an assembled server an id already used on the shared clusters path by the
 // other service is 409 ALREADY_EXISTS, in either direction: a Kafka create
 // naming a GKE/AlloyDB cluster's id, or a GKE/AlloyDB create (claimed only for
-// this) naming a Kafka cluster's id.
+// this) naming a Kafka cluster's id. A create on Managed Kafka's own host or
+// path alias is never another service's, whatever its body holds.
 func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, rt *route) {
 	id := r.URL.Query().Get(clusterIDParam)
 
 	if h.poller == nil {
 		// An empty body names no other service's cluster; it falls through to
 		// the driver's validation (400), as on real Managed Kafka.
-		if probe := probeBody(r); len(probe) > 0 && !isKafkaBody(probe) {
+		if probe := probeBody(r); !sharedpath.Is(r, sharedpath.ManagedKafka) && len(probe) > 0 && !isKafkaBody(probe) {
 			writeIDTaken(w, rt, foreignCreateID(r, probe), "a Managed Kafka")
 			return
 		}
