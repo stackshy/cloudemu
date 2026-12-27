@@ -37,6 +37,7 @@ cmd/cloudemu:TestHostPortOf
 cmd/cloudemu:TestKillChildReaps
 cmd/cloudemu:TestLeanBinaryHasNoEngineDeps
 cmd/cloudemu:TestLeanBinaryHasNoServicePB
+cmd/cloudemu:TestMetadataOnlyKeepsSavedBodies
 cmd/cloudemu:TestMetadataOnlyRestoreIsConsistent
 cmd/cloudemu:TestParseSnapshotFlags
 cmd/cloudemu:TestPersistRestartPolicy/P04
@@ -110,6 +111,7 @@ cmd/cloudemu:TestServeScale/J01
 cmd/cloudemu:TestServeScale/J03
 cmd/cloudemu:TestServeScale/J05
 cmd/cloudemu:TestServeScale/J06
+cmd/cloudemu:TestServeScale/J07
 cmd/cloudemu:TestServeScope/aws/route53/cross-region-batch
 cmd/cloudemu:TestServeScope/aws/savingsplans/cross-region
 cmd/cloudemu:TestServeScope/aws/scope/iam-global

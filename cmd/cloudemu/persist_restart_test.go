@@ -25,6 +25,9 @@ import (
 	btadminpb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/persist"
@@ -204,6 +207,10 @@ func persistRestartRows() []persistRow {
 		{label: "P06", leg: servetest.LegOther, run: persistRefusesBadServices},
 		{label: "P08a", leg: servetest.LegOther, run: persistFailedSaveIsLoud},
 		{label: "P08b", leg: servetest.LegAWS, run: persistSkippedSavesAreReported},
+		{
+			label: "P11", leg: servetest.LegOther, run: persistKeepsStoppedProviders,
+			gap: &servetest.Gap{Issues: []string{"B1"}, Symptom: "missing"},
+		},
 		{label: "P13", leg: servetest.LegOther, run: startRefusesCorruptFile},
 		{label: "P15", leg: servetest.LegAWS, run: persistMetadataOnly},
 		{label: "P16", leg: servetest.LegAWS, run: persistManualSavesOnlyOnRequest},
@@ -458,6 +465,69 @@ func persistFailedSaveIsLoud(t *testing.T, on servetest.Option) error {
 
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+const p11Cluster = "p11"
+
+// persistKeepsStoppedProviders is P11: a run with fewer providers keeps the
+// saved state of the others, GCP and the Kubernetes data plane here.
+func persistKeepsStoppedProviders(t *testing.T, on servetest.Option) error {
+	state, ctx := sharedState(t), t.Context()
+	all := []servetest.Cloud{servetest.AWS, servetest.GCP, servetest.K8s}
+
+	inst := servetest.Start(t, persistOn(on, state, all))
+	if err := createCarriedBucket(ctx, inst); err != nil {
+		return err
+	}
+
+	cfg, err := eksCluster(ctx, inst, p11Cluster)
+	if err != nil {
+		return err
+	}
+
+	cs, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+
+	if _, err := cs.CoreV1().ConfigMaps(metav1.NamespaceDefault).Create(ctx, &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: p11Cluster},
+	}, metav1.CreateOptions{}); err != nil {
+		return err
+	}
+
+	inst.Stop(servetest.StopGraceful)
+
+	some := servetest.Start(t, persistOn(on, state, []servetest.Cloud{servetest.AWS}))
+	if err := putS3Object(ctx, some, p04Bucket, p04Key, p04Body); err != nil {
+		return err
+	}
+
+	some.Stop(servetest.StopGraceful)
+
+	inst = servetest.Start(t, persistOn(on, state, all))
+	if err := carriedBucketExists(ctx, inst); err != nil {
+		return err
+	}
+
+	cluster, err := eksDescribe(ctx, inst, p11Cluster)
+	if err != nil {
+		return fmt.Errorf("cluster %w: %w", errNoSavedState, err)
+	}
+
+	if cfg, err = eksConfig(cluster); err != nil {
+		return err
+	}
+
+	if cs, err = kubernetes.NewForConfig(cfg); err != nil {
+		return err
+	}
+
+	if _, err := cs.CoreV1().ConfigMaps(metav1.NamespaceDefault).Get(ctx, p11Cluster, metav1.GetOptions{}); err != nil {
+		return fmt.Errorf("ConfigMap %w: %w", errNoSavedState, err)
+	}
+
+	return nil
 }
 
 // startRefusesCorruptFile is P13: `cloudemu start --persist` on a run dir

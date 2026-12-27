@@ -2,6 +2,7 @@ cmd/cloudemu:TestAdminEndpointOnEveryListener/azure_only,_no_certificate
 cmd/cloudemu:TestAdminEndpointOnEveryListener/azure_only,_with_its_certificate
 cmd/cloudemu:TestAdminEndpointOnEveryListener/kubernetes_only
 cmd/cloudemu:TestAdminEndpointOnEveryListener/oci_only
+cmd/cloudemu:TestBundleAsStateFileFailsWithInstructions
 cmd/cloudemu:TestCLI/CL2/apply-deploy-yaml
 cmd/cloudemu:TestCLI/CL2/explain-crd
 cmd/cloudemu:TestCLI/CL2/explain-deployment
@@ -59,12 +60,14 @@ cmd/cloudemu:TestLeanBinaryHasNoEngineDeps
 cmd/cloudemu:TestLeanBinaryHasNoServicePB
 cmd/cloudemu:TestLongRequestsDoNotBlockSnapshot
 cmd/cloudemu:TestParseSnapshotFlags
+cmd/cloudemu:TestPersistConsistency/P09
 cmd/cloudemu:TestPersistConsistency/P10
 cmd/cloudemu:TestPersistRestartPolicy/P01
 cmd/cloudemu:TestPersistRestartPolicy/P02
 cmd/cloudemu:TestPersistRestartPolicy/P03
 cmd/cloudemu:TestPersistRestartPolicy/P06
 cmd/cloudemu:TestPersistRestartPolicy/P08a
+cmd/cloudemu:TestPersistRestartPolicy/P11
 cmd/cloudemu:TestPersistRestartPolicy/P13
 cmd/cloudemu:TestPersistRestorePolicy/P06
 cmd/cloudemu:TestPersistRestorePolicy/P14
@@ -75,12 +78,14 @@ cmd/cloudemu:TestProcessAliveIgnoresZombies
 cmd/cloudemu:TestReadEndpointsDialsLoopback
 cmd/cloudemu:TestReadEndpointsPrunesEmpty
 cmd/cloudemu:TestReadStateMissing
+cmd/cloudemu:TestResetLeavesCarriedStateAlone
 cmd/cloudemu:TestRestoreEmptyDataPlaneSection
 cmd/cloudemu:TestRunDir
 cmd/cloudemu:TestRunLifecycleUnknown
 cmd/cloudemu:TestRunStartAlreadyRunning
 cmd/cloudemu:TestRunStopStaleState
 cmd/cloudemu:TestSameBodyStoredOnce
+cmd/cloudemu:TestSecondServerRefusesStateInUse
 cmd/cloudemu:TestServeAccountIDValueIsNotAnEngineFlag
 cmd/cloudemu:TestServeEnforceAuth/admin/auth
 cmd/cloudemu:TestServeEnforceAuth/k8s/auth/anonymous
@@ -115,6 +120,7 @@ cmd/cloudemu:TestServeEnginesImage/persist/P03
 cmd/cloudemu:TestServeEnginesImage/persist/P06
 cmd/cloudemu:TestServeEnginesImage/persist/P06#01
 cmd/cloudemu:TestServeEnginesImage/persist/P08a
+cmd/cloudemu:TestServeEnginesImage/persist/P11
 cmd/cloudemu:TestServeEnginesImage/persist/P13
 cmd/cloudemu:TestServeEnginesImage/persist/P14
 cmd/cloudemu:TestServeEnginesImage/persist/P14-empty-sections
@@ -236,6 +242,7 @@ cmd/cloudemu:TestServeWireErrors/x17/oci/reached
 cmd/cloudemu:TestServeWireErrors/x17/oci/shape
 cmd/cloudemu:TestServeWorkers/serve/k8s-ticks-independent
 cmd/cloudemu:TestServeWorkers/serve/oci-alarm-ticks
+cmd/cloudemu:TestSingleFileBindMountRefused
 cmd/cloudemu:TestSnapshotListReadsHeaderOnly
 cmd/cloudemu:TestSnapshotNeverHoldsChildWithoutParent/with_persist
 cmd/cloudemu:TestSnapshotNeverHoldsChildWithoutParent/without_persist
@@ -244,8 +251,10 @@ cmd/cloudemu:TestSnapshotSaveListLoadDelete
 cmd/cloudemu:TestSnapshotSaveRejectsBundleWithoutEnd
 cmd/cloudemu:TestSnapshotStreamsBothWays
 cmd/cloudemu:TestSplitHomeFlag
+cmd/cloudemu:TestStateFileChangedOnDiskIsNotOverwritten
 cmd/cloudemu:TestStateRoundTrip
 cmd/cloudemu:TestStripFlag
+cmd/cloudemu:TestUnchangedBodiesNeverRewritten
 cmd/cloudemu:TestValidSnapshotName
 cmd/cloudemu:TestWaitExit
 cmd/cloudemu:TestWaitForEndpointsNoticesExit

@@ -12,6 +12,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/persist"
 )
 
 const (
@@ -84,6 +86,13 @@ func TestServeScale(t *testing.T) {
 		{Name: "J04-blob", Leg: servetest.LegAzure, Run: scaleBlobMetricState},
 		{Name: "J04-gcs", Leg: servetest.LegGCP, Run: scaleGCSMetricState},
 		{Name: "J06", Leg: servetest.LegAWS, Run: scaleListPage},
+		{
+			Name: "J07", Leg: servetest.LegAWS, Run: scaleSaveSize,
+			Gap: &servetest.Gap{Issues: []string{"B4"}, Symptom: "over budget"},
+			Opts: []servetest.Option{
+				servetest.WithProviders(servetest.AWS), servetest.WithPersist("scheduled"), servetest.WithFlags("--persist-interval", "1s"),
+			},
+		},
 		{
 			Name: "J08", Leg: servetest.LegOther, Run: scaleSaveMemory,
 			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS), servetest.WithPersist("on-request")},
@@ -585,6 +594,111 @@ func scaleSaveMemory(t *testing.T, inst *servetest.Instance) error {
 	inst.WaitSaved(since)
 
 	return memoryWithinBudget(t, "a save", idle, peakRSS(t, inst), size)
+}
+
+const (
+	j07Objects  = 2_000
+	j07Workers  = 8
+	j07Body     = 2 << 10
+	j07Saves    = 5
+	j07MaxRatio = 2
+)
+
+// scaleSaveSize is J07: with 2,000 objects, each with 2 KiB of its own, a save
+// after one small write writes less than twice the segment that changed.
+func scaleSaveSize(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	since := time.Now()
+
+	if err := putManyObjects(ctx, inst); err != nil {
+		return err
+	}
+
+	inst.WaitSaved(since)
+
+	segment, err := s3Segment(ctx, inst)
+	if err != nil {
+		return err
+	}
+
+	budget := int64(j07MaxRatio * segment)
+
+	for i := range j07Saves {
+		before, err := savedFiles(inst.StateFile)
+		if err != nil {
+			return err
+		}
+
+		since = time.Now()
+		if err := putScaleObject(ctx, inst, "small", []byte{byte(i)}); err != nil {
+			return err
+		}
+
+		inst.WaitSaved(since)
+
+		after, err := savedFiles(inst.StateFile)
+		if err != nil {
+			return err
+		}
+
+		n := writtenBytes(before, after)
+		t.Logf("a save after one small write: %d bytes, the S3 segment has %d", n, segment)
+
+		if n > budget {
+			return fmt.Errorf("%w: over budget: a save after one small write wrote %d bytes, want at most %d", errUnexpected, n, budget)
+		}
+	}
+
+	return nil
+}
+
+func putManyObjects(ctx context.Context, inst *servetest.Instance) error {
+	if _, err := awsS3(inst).CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(scaleBucket)}); err != nil {
+		return err
+	}
+
+	var wg sync.WaitGroup
+
+	errs := make([]error, j07Workers)
+
+	for w := range j07Workers {
+		wg.Go(func() {
+			body := make([]byte, j07Body)
+
+			for i := w; i < j07Objects && errs[w] == nil; i += j07Workers {
+				if _, errs[w] = rand.Read(body); errs[w] == nil {
+					errs[w] = putScaleObject(ctx, inst, randomObjectKey(i), body)
+				}
+			}
+		})
+	}
+
+	wg.Wait()
+
+	return errors.Join(errs...)
+}
+
+func putScaleObject(ctx context.Context, inst *servetest.Instance, key string, body []byte) error {
+	_, err := awsS3(inst).PutObject(ctx, &s3.PutObjectInput{
+		Bucket: aws.String(scaleBucket), Key: aws.String(key), Body: bytes.NewReader(body),
+	})
+
+	return err
+}
+
+// s3Segment returns the size of the S3 state in a snapshot.
+func s3Segment(ctx context.Context, inst *servetest.Instance) (int, error) {
+	bundle, err := inst.Admin().Export(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	state, err := persist.ReadBundle(bytes.NewReader(bundle))
+	if err != nil {
+		return 0, err
+	}
+
+	return len(state.Providers[awsUSEast1]["s3"]), nil
 }
 
 // scaleRestoreMemory is J10: so does the start from the saved state.
