@@ -72,6 +72,12 @@ type cloneRequest struct {
 	} `json:"cloneContext"`
 }
 
+type failoverRequest struct {
+	FailoverContext struct {
+		SettingsVersion int64String `json:"settingsVersion"`
+	} `json:"failoverContext"`
+}
+
 // ---- capability accessors ----
 
 func (h *Handler) databasesCap() (rdsdriver.Databases, bool) {
@@ -469,12 +475,27 @@ func (h *Handler) failoverInstance(w http.ResponseWriter, r *http.Request, p *sq
 		return
 	}
 
-	if err := f.FailoverInstance(r.Context(), p.name); err != nil {
+	var body failoverRequest
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+
+	if err := failoverAtVersion(r, f, p.name, int64(body.FailoverContext.SettingsVersion)); err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	h.completeOp(w, p.project, "failover", "FAILOVER", "instances", p.name)
+}
+
+// failoverAtVersion passes failoverContext.settingsVersion to a driver that
+// checks it.
+func failoverAtVersion(r *http.Request, f rdsdriver.Failover, id string, version int64) error {
+	if versioned, ok := f.(rdsdriver.VersionedFailover); ok {
+		return versioned.FailoverInstanceAtVersion(r.Context(), id, version)
+	}
+
+	return f.FailoverInstance(r.Context(), id)
 }
 
 func (h *Handler) promoteReplica(w http.ResponseWriter, r *http.Request, p *sqlPath) {

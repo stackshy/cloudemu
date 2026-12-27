@@ -17,14 +17,15 @@ import (
 // These are optional relationaldb driver capabilities discovered by the REST
 // handler via type assertion.
 var (
-	_ rdsdriver.Databases        = (*Mock)(nil)
-	_ rdsdriver.DatabaseUpdater  = (*Mock)(nil)
-	_ rdsdriver.Users            = (*Mock)(nil)
-	_ rdsdriver.HostUsers        = (*Mock)(nil)
-	_ rdsdriver.SslCerts         = (*Mock)(nil)
-	_ rdsdriver.Failover         = (*Mock)(nil)
-	_ rdsdriver.Clonable         = (*Mock)(nil)
-	_ rdsdriver.ReplicaPromotion = (*Mock)(nil)
+	_ rdsdriver.Databases         = (*Mock)(nil)
+	_ rdsdriver.DatabaseUpdater   = (*Mock)(nil)
+	_ rdsdriver.Users             = (*Mock)(nil)
+	_ rdsdriver.HostUsers         = (*Mock)(nil)
+	_ rdsdriver.SslCerts          = (*Mock)(nil)
+	_ rdsdriver.Failover          = (*Mock)(nil)
+	_ rdsdriver.VersionedFailover = (*Mock)(nil)
+	_ rdsdriver.Clonable          = (*Mock)(nil)
+	_ rdsdriver.ReplicaPromotion  = (*Mock)(nil)
 )
 
 const (
@@ -412,24 +413,57 @@ func (m *Mock) DeleteSslCert(ctx context.Context, instance, sha1FP string) error
 // ---- Instance actions ----
 
 // FailoverInstance promotes the standby of a regional (HA) instance. Failover
-// is a primary-instance operation; real Cloud SQL rejects it on a read replica.
+// is a primary-instance operation; real Cloud SQL rejects it on a read replica
+// and on a zonal instance, which has no standby.
 func (m *Mock) FailoverInstance(ctx context.Context, id string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	inst, ok := m.instances.Get(m.key(ctx, id))
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
-	}
-
-	if inst.ReadReplicaSource != "" {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"Cloud SQL instance %q is a read replica; failover applies to the primary", id)
+	if _, err := m.failoverCandidate(ctx, id); err != nil {
+		return err
 	}
 
 	m.emitInstanceMetrics(ctx, id, cpuMetricRunning, connRunning)
 
 	return nil
+}
+
+// FailoverInstanceAtVersion is FailoverInstance for a caller that names the
+// settingsVersion it last read; any other version than the current one is
+// refused.
+func (m *Mock) FailoverInstanceAtVersion(ctx context.Context, id string, settingsVersion int64) error {
+	inst, err := m.failoverCandidate(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if settingsVersion != max(inst.GCPSettingsVersion, initialSettingsVersion) {
+		return settingsVersionErr()
+	}
+
+	m.emitInstanceMetrics(ctx, id, cpuMetricRunning, connRunning)
+
+	return nil
+}
+
+// failoverCandidate returns the instance if it can fail over.
+func (m *Mock) failoverCandidate(ctx context.Context, id string) (*rdsdriver.Instance, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	inst, ok := m.instances.Get(m.key(ctx, id))
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
+	}
+
+	if inst.ReadReplicaSource != "" {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+			"Cloud SQL instance %q is a read replica; failover applies to the primary", id)
+	}
+
+	if !inst.MultiAZ {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+			"Cloud SQL instance %q is not highly available; failover requires settings.availabilityType REGIONAL", id)
+	}
+
+	return &inst, nil
 }
 
 // PromoteReplica detaches a read replica from its primary, making it a

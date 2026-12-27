@@ -163,11 +163,6 @@ func TestSDKCloudSQLInstanceActions(t *testing.T) {
 		t.Fatalf("Get clone: %v", err)
 	}
 
-	// Failover is valid on the primary.
-	if _, err := svc.Instances.Failover(project, "pg", &sqladmin.InstancesFailoverRequest{}).Context(ctx).Do(); err != nil {
-		t.Fatalf("Instances.Failover: %v", err)
-	}
-
 	// A read replica is created via a normal insert with masterInstanceName.
 	if _, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{
 		Name:               "pg-replica",
@@ -369,5 +364,44 @@ func TestSDKCloudSQLPostgresUsersIgnoreHost(t *testing.T) {
 
 	if _, err := svc.Users.Delete(project, "pg").Name("bob").Host("10.0.0.1").Context(ctx).Do(); err != nil {
 		t.Fatalf("Users.Delete: %v", err)
+	}
+}
+
+// TestSDKCloudSQLFailoverRules pins that only a REGIONAL instance fails over,
+// and only for a request that carries its current settingsVersion.
+func TestSDKCloudSQLFailoverRules(t *testing.T) {
+	svc, project := newSDKClient(t)
+	ctx := context.Background()
+
+	for name, availability := range map[string]string{"zonal": "ZONAL", "ha": "REGIONAL"} {
+		if _, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{
+			Name: name, DatabaseVersion: "POSTGRES_16", Region: "us-central1",
+			Settings: &sqladmin.Settings{AvailabilityType: availability},
+		}).Context(ctx).Do(); err != nil {
+			t.Fatalf("Insert %s: %v", name, err)
+		}
+	}
+
+	failover := func(name string, version int64) error {
+		_, err := svc.Instances.Failover(project, name, &sqladmin.InstancesFailoverRequest{
+			FailoverContext: &sqladmin.FailoverContext{SettingsVersion: version},
+		}).Context(ctx).Do()
+
+		return err
+	}
+
+	ha, err := svc.Instances.Get(project, "ha").Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	current := ha.Settings.SettingsVersion
+
+	requireAPIError(t, failover("zonal", current), http.StatusBadRequest, "REGIONAL")
+	wantAPIError(t, "stale settingsVersion", failover("ha", current+998), http.StatusPreconditionFailed, "staleData")
+	wantAPIError(t, "missing settingsVersion", failover("ha", 0), http.StatusPreconditionFailed, "staleData")
+
+	if err := failover("ha", current); err != nil {
+		t.Fatalf("failover of a REGIONAL instance: %v", err)
 	}
 }

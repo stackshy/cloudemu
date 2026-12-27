@@ -3433,6 +3433,7 @@ services/relationaldb/driver.VNetRules.CreateVNetRule(context.Context, VNetRuleC
 services/relationaldb/driver.VNetRules.DeleteVNetRule(context.Context, string, string) error
 services/relationaldb/driver.VNetRules.GetVNetRule(context.Context, string, string) (*VNetRule, error)
 services/relationaldb/driver.VNetRules.ListVNetRules(context.Context, string) ([]VNetRule, error)
+services/relationaldb/driver.VersionedFailover.FailoverInstanceAtVersion(context.Context, string, int64) error
 services/route53resolver/driver.DnssecConfigs.GetResolverDnssecConfig(context.Context, string) (*ResolverDnssecConfig, error)
 services/route53resolver/driver.DnssecConfigs.ListResolverDnssecConfigs(context.Context, ListOptions) ([]ResolverDnssecConfig, string, error)
 services/route53resolver/driver.DnssecConfigs.UpdateResolverDnssecConfig(context.Context, string, string) (*ResolverDnssecConfig, error)

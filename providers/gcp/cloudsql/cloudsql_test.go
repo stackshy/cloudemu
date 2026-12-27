@@ -409,11 +409,11 @@ func TestCloudSQLReplicaAndFailoverActions(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "i", Engine: "POSTGRES_15"}); err != nil {
+	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "i", Engine: "POSTGRES_15", MultiAZ: true}); err != nil {
 		t.Fatalf("CreateInstance: %v", err)
 	}
 
-	// Failover is valid on a primary, not on a replica.
+	// Failover is valid on a highly available primary, not on a replica.
 	if err := m.FailoverInstance(ctx, "i"); err != nil {
 		t.Errorf("FailoverInstance: %v", err)
 	}
