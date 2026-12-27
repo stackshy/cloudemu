@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -132,12 +134,74 @@ func TestSecondaryIPRangeRules(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, allocated, info.Redis.SecondaryIPRange)
 
-	for _, bad := range []string{"10.0.0.0/29", "10.0.0.0/99"} {
-		assert.Error(t, checkSecondaryRange(bad), bad)
+	for _, tc := range []struct {
+		value, mode string
+		ok          bool
+	}{
+		{"10.0.0.0/28", "", true},
+		{"10.0.0.0/29", "", false},
+		{"10.0.0.0/99", "", false},
+		{"my-allocated-range", "", false},
+		{"my-allocated-range", privateServiceAccess, true},
+		{"10.0.0.0/29", privateServiceAccess, false},
+	} {
+		err := checkRange("secondaryIpRange", tc.value, tc.mode, replicaPrefix)
+		assert.Equal(t, tc.ok, err == nil, "%+v: %v", tc, err)
+	}
+}
+
+// TestRangesAvoidSubnets checks requested and picked ranges against the subnets
+// of the authorized network.
+func TestRangesAvoidSubnets(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := context.Background()
+	net := vpc.New(m.opts)
+	m.SetNetworking(net)
+
+	network, err := net.CreateVPC(ctx, netdriver.VPCConfig{
+		CIDRBlock: "10.0.0.0/8", Tags: map[string]string{netdriver.GCPNetworkNameTag: "my-vpc"},
+	})
+	require.NoError(t, err)
+
+	// Leaves 10.128.0.0/9 to the instances.
+	_, err = net.CreateSubnet(ctx, netdriver.SubnetConfig{VPCID: network.ID, CIDRBlock: "10.0.0.0/9"})
+	require.NoError(t, err)
+
+	create := func(name, authorizedNetwork, reserved, secondary string) (*driver.CacheInfo, error) {
+		return m.CreateCache(ctx, driver.CacheConfig{Name: name, NodeType: tierStandardHA, Redis: &driver.RedisSpec{
+			MemorySizeGB: 5, ReservedIPRange: reserved, SecondaryIPRange: secondary, AuthorizedNetwork: authorizedNetwork,
+		}})
 	}
 
-	assert.NoError(t, checkSecondaryRange("10.0.0.0/28"))
-	assert.NoError(t, checkSecondaryRange("my-allocated-range"))
+	const path = "projects/test-project/global/networks/my-vpc"
+
+	for _, ref := range []string{"my-vpc", path, "https://www.googleapis.com/compute/v1/" + path} {
+		_, err = create("bad", ref, "10.1.0.0/28", "")
+		assert.True(t, errors.IsInvalidArgument(err), "reserved range on %s: %v", ref, err)
+		assert.ErrorContains(t, err, `reservedIpRange "10.1.0.0/28" overlaps 10.0.0.0/9`)
+	}
+
+	_, err = create("bad", "my-vpc", "", "10.1.0.0/28")
+	assert.True(t, errors.IsInvalidArgument(err), "secondary range: %v", err)
+
+	_, err = create("other", "other-vpc", "10.1.0.0/28", "")
+	require.NoError(t, err, "a subnet of another network does not count")
+
+	subnet := netip.MustParsePrefix("10.0.0.0/9")
+
+	for i := range 20 {
+		name := "c" + strconv.Itoa(i)
+
+		info, err := create(name, "my-vpc", "", "auto")
+		require.NoError(t, err)
+		assert.False(t, subnet.Overlaps(netip.MustParsePrefix(info.Redis.ReservedIPRange)), info.Redis.ReservedIPRange)
+		assert.False(t, subnet.Overlaps(netip.MustParsePrefix(info.Redis.SecondaryIPRange)), info.Redis.SecondaryIPRange)
+	}
+
+	_, err = m.UpdateCache(ctx, driver.CacheConfig{Name: "c0", Redis: &driver.RedisSpec{
+		MemorySizeGB: 5, ReplicaCount: 1, ReadReplicasMode: readReplicasEnabled, SecondaryIPRange: "10.1.0.0/28",
+	}})
+	assert.True(t, errors.IsInvalidArgument(err), "secondary range on update: %v", err)
 }
 
 func TestRestoreLegacyInstances(t *testing.T) {

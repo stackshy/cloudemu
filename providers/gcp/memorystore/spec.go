@@ -1,16 +1,20 @@
 package memorystore
 
 import (
+	"context"
 	"hash/fnv"
 	"maps"
 	"math"
 	"net/netip"
+	"path"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 const (
@@ -23,6 +27,9 @@ const (
 
 	readReplicasEnabled  = "READ_REPLICAS_ENABLED"
 	readReplicasDisabled = "READ_REPLICAS_DISABLED"
+
+	privateServiceAccess = "PRIVATE_SERVICE_ACCESS"
+	defaultNetwork       = "default"
 
 	autoRange = "auto"
 
@@ -59,6 +66,10 @@ func resolveSpec(req, old *driver.RedisSpec, tier, version string, now time.Time
 		if err := checkMemory(spec.MemorySizeGB); err != nil {
 			return nil, err
 		}
+	}
+
+	if err := checkRanges(spec, old); err != nil {
+		return nil, err
 	}
 
 	if err := checkReadReplicas(spec, old, c, tier, version); err != nil {
@@ -184,19 +195,144 @@ func checkReplicaMode(spec, old *driver.RedisSpec, c changes, enabling bool) err
 			"secondaryIpRange is required when enabling read replicas on an existing instance")
 	}
 
-	return checkSecondaryRange(spec.SecondaryIPRange)
+	return nil
 }
 
-// checkSecondaryRange takes "auto", an allocated range name, or a CIDR of /28
-// or larger.
-func checkSecondaryRange(r string) error {
-	if !strings.Contains(r, "/") {
+// checkRanges checks the form of the ranges a request sets.
+func checkRanges(spec, old *driver.RedisSpec) error {
+	if old == nil {
+		if err := checkRange("reservedIpRange", spec.ReservedIPRange, spec.ConnectMode, reservedBits(spec)); err != nil {
+			return err
+		}
+	} else if spec.SecondaryIPRange == old.SecondaryIPRange {
+		return nil
+	}
+
+	if spec.SecondaryIPRange == autoRange {
+		return nil
+	}
+
+	return checkRange("secondaryIpRange", spec.SecondaryIPRange, spec.ConnectMode, replicaPrefix)
+}
+
+// checkRange takes an IPv4 CIDR with a prefix of at most maxBits or, with
+// private service access, the name of an allocated range.
+func checkRange(field, r, connectMode string, maxBits int) error {
+	if r == "" || (connectMode == privateServiceAccess && !strings.Contains(r, "/")) {
 		return nil
 	}
 
 	prefix, err := netip.ParsePrefix(r)
-	if err != nil || prefix.Bits() > replicaPrefix {
-		return errors.Newf(errors.InvalidArgument, "secondaryIpRange %q must be a /28 or larger CIDR range", r)
+	if err != nil || !prefix.Addr().Is4() || prefix.Bits() > maxBits {
+		return errors.Newf(errors.InvalidArgument, "%s %q must be an IPv4 CIDR range of /%d or larger", field, r, maxBits)
+	}
+
+	return nil
+}
+
+// networkRef names the VPC network an instance is attached to.
+type networkRef struct {
+	project, name string
+}
+
+// instanceNetwork resolves the authorized network of an instance. A bare name
+// is a network of the instance's own project.
+func (m *Mock) instanceNetwork(key, scopeProject string, spec *driver.RedisSpec) networkRef {
+	project, _, _, full := splitName(key)
+	if !full {
+		project = scopeProject
+	}
+
+	if project == "" {
+		project = m.opts.ProjectID
+	}
+
+	if spec == nil || spec.AuthorizedNetwork == "" {
+		return networkRef{project: project, name: defaultNetwork}
+	}
+
+	if _, rest, ok := strings.Cut(spec.AuthorizedNetwork, "projects/"); ok {
+		if owner, name, ok := strings.Cut(rest, "/global/networks/"); ok {
+			return networkRef{project: owner, name: name}
+		}
+	}
+
+	return networkRef{project: project, name: path.Base(spec.AuthorizedNetwork)}
+}
+
+// networkReader is the slice of the VPC service that range checks use.
+type networkReader interface {
+	DescribeVPCs(ctx context.Context, ids []string) ([]netdriver.VPCInfo, error)
+	DescribeSubnets(ctx context.Context, ids []string) ([]netdriver.SubnetInfo, error)
+}
+
+// SetNetworking wires the VPC service whose subnets an instance's ranges must
+// not overlap. Without it only the ranges of other instances count.
+func (m *Mock) SetNetworking(n networkReader) {
+	m.networking = n
+}
+
+// subnetRanges lists the subnet ranges of a network. It calls the VPC service,
+// so the caller must not hold mu.
+func (m *Mock) subnetRanges(ctx context.Context, network networkRef) ([]netip.Prefix, error) {
+	if m.networking == nil {
+		return nil, nil
+	}
+
+	ctx = projectctx.WithProject(ctx, network.project)
+
+	vpcs, err := m.networking.DescribeVPCs(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	subnets, err := m.networking.DescribeSubnets(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var ranges []netip.Prefix
+
+	for i := range vpcs {
+		if vpcs[i].Tags[netdriver.GCPNetworkNameTag] != network.name {
+			continue
+		}
+
+		for j := range subnets {
+			if p, err := netip.ParsePrefix(subnets[j].CIDRBlock); err == nil && subnets[j].VPCID == vpcs[i].ID {
+				ranges = append(ranges, p)
+			}
+		}
+	}
+
+	return ranges, nil
+}
+
+// addressClaim is the address space an instance holds in its network.
+type addressClaim struct {
+	network networkRef
+	ranges  []netip.Prefix
+}
+
+// usedAddresses is the address space an instance's ranges are checked against.
+type usedAddresses struct {
+	network networkRef
+	// inNetwork is what is taken in the instance's own network, which a requested
+	// range must not overlap. anywhere adds the instances of other networks, which
+	// a range picked by cloudemu avoids too.
+	inNetwork, anywhere []netip.Prefix
+}
+
+func (u *usedAddresses) add(ranges ...netip.Prefix) {
+	u.inNetwork = append(u.inNetwork, ranges...)
+	u.anywhere = append(u.anywhere, ranges...)
+}
+
+// checkUnused refuses a requested CIDR range that overlaps a used one.
+func (u *usedAddresses) checkUnused(field string, r netip.Prefix) error {
+	if i := slices.IndexFunc(u.inNetwork, r.Overlaps); i >= 0 {
+		return errors.Newf(errors.InvalidArgument, "%s %q overlaps %s, which is already in use in network %q",
+			field, r, u.inNetwork[i], u.network.name)
 	}
 
 	return nil
@@ -205,37 +341,75 @@ func checkSecondaryRange(r string) error {
 // assignAddresses fills in the ranges of an instance being created and returns
 // its host address, which lies inside its reserved range. The addresses stay
 // claimed until the create ends. spec is nil for an engine other than Redis.
-func (m *Mock) assignAddresses(name string, spec *driver.RedisSpec) (string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	used := m.usedRanges(name)
-
+func (m *Mock) assignAddresses(ctx context.Context, name, project string, spec *driver.RedisSpec) (string, error) {
 	if spec == nil {
 		spec = &driver.RedisSpec{}
 	}
 
-	// A range that is not a CIDR is the name of an allocated one, whose addresses
-	// cloudemu does not know: the host then comes from a free block.
-	block, err := netip.ParsePrefix(spec.ReservedIPRange)
+	network := m.instanceNetwork(name, project, spec)
+
+	subnets, err := m.subnetRanges(ctx, network)
 	if err != nil {
-		if block, err = freeBlock(name, primaryOffset, reservedBits(spec), used); err != nil {
-			return "", err
-		}
+		return "", err
 	}
 
-	if spec.ReservedIPRange == "" {
-		spec.ReservedIPRange = block.String()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	used := m.usedRanges(name, network)
+	used.add(subnets...)
+
+	block, err := assignReservedRange(name, spec, used)
+	if err != nil {
+		return "", err
 	}
 
-	if err := assignSecondaryRange(name, spec, append(used, block)); err != nil {
+	used.add(block)
+
+	if err := assignSecondaryRange(name, spec, used); err != nil {
 		return "", err
 	}
 
 	host := hostIn(block)
-	m.creating[name] = instanceRanges(spec, host)
+	m.creating[name] = addressClaim{network: network, ranges: instanceRanges(spec, host)}
 
 	return host.String(), nil
+}
+
+// assignReservedRange returns the block an instance's host comes from: the
+// requested CIDR range, or a free block when the request names none. A range
+// that is not a CIDR is the name of an allocated one, whose addresses cloudemu
+// does not know, so its host comes from a free block too.
+func assignReservedRange(name string, spec *driver.RedisSpec, used *usedAddresses) (netip.Prefix, error) {
+	if block, err := netip.ParsePrefix(spec.ReservedIPRange); err == nil {
+		return block, used.checkUnused("reservedIpRange", block)
+	}
+
+	block, err := freeBlock(name, primaryOffset, reservedBits(spec), used.anywhere)
+	if err == nil && spec.ReservedIPRange == "" {
+		spec.ReservedIPRange = block.String()
+	}
+
+	return block, err
+}
+
+// changeSecondaryRange assigns the secondary range an update sets. The caller
+// holds mu and passes the subnet ranges of the instance's network.
+func (m *Mock) changeSecondaryRange(key string, info *driver.CacheInfo, spec *driver.RedisSpec, subnets []netip.Prefix) error {
+	if info.Redis != nil && spec.SecondaryIPRange == info.Redis.SecondaryIPRange {
+		return nil
+	}
+
+	used := m.usedRanges(key, m.instanceNetwork(key, info.Scope.Project, spec))
+	used.add(subnets...)
+
+	// The instance's own ranges, less the secondary one being replaced.
+	own := *info
+	own.Redis = cloneSpec(spec)
+	own.Redis.SecondaryIPRange = ""
+	used.add(cachedRanges(&own)...)
+
+	return assignSecondaryRange(key, spec, used)
 }
 
 // reservedBits is the prefix length of the smallest range an instance fits in.
@@ -247,13 +421,18 @@ func reservedBits(spec *driver.RedisSpec) int {
 	return instancePrefix
 }
 
-// assignSecondaryRange picks a /28 for an "auto" secondaryIpRange.
-func assignSecondaryRange(name string, spec *driver.RedisSpec, used []netip.Prefix) error {
-	if spec == nil || spec.SecondaryIPRange != autoRange {
+// assignSecondaryRange checks a requested secondary CIDR range, or picks a /28
+// for "auto".
+func assignSecondaryRange(name string, spec *driver.RedisSpec, used *usedAddresses) error {
+	if spec.SecondaryIPRange != autoRange {
+		if r, err := netip.ParsePrefix(spec.SecondaryIPRange); err == nil {
+			return used.checkUnused("secondaryIpRange", r)
+		}
+
 		return nil
 	}
 
-	block, err := freeBlock(name, secondaryOffset, replicaPrefix, used)
+	block, err := freeBlock(name, secondaryOffset, replicaPrefix, used.anywhere)
 	if err != nil {
 		return err
 	}
@@ -263,21 +442,30 @@ func assignSecondaryRange(name string, spec *driver.RedisSpec, used []netip.Pref
 	return nil
 }
 
-// usedRanges lists the addresses every instance but the named one holds,
+// usedRanges collects the addresses every instance but the named one holds,
 // creates in flight included. The caller holds mu.
-func (m *Mock) usedRanges(except string) []netip.Prefix {
-	var used []netip.Prefix
+func (m *Mock) usedRanges(except string, network networkRef) *usedAddresses {
+	used := &usedAddresses{network: network}
 
-	for key, claimed := range m.creating {
-		if key != except {
-			used = append(used, claimed...)
+	hold := func(key string, claim addressClaim) {
+		switch {
+		case key == except:
+		case claim.network == network:
+			used.add(claim.ranges...)
+		default:
+			used.anywhere = append(used.anywhere, claim.ranges...)
 		}
 	}
 
+	for key, claim := range m.creating {
+		hold(key, claim)
+	}
+
 	for key, cd := range m.caches.All() {
-		if key != except {
-			used = append(used, cachedRanges(&cd.info)...)
-		}
+		hold(key, addressClaim{
+			network: m.instanceNetwork(key, cd.info.Scope.Project, cd.info.Redis),
+			ranges:  cachedRanges(&cd.info),
+		})
 	}
 
 	return used

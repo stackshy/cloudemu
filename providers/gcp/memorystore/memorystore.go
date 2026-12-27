@@ -67,11 +67,12 @@ type Mock struct {
 
 	// creating holds the names of creates in flight and the addresses each one
 	// claimed. Guarded by mu.
-	creating map[string][]netip.Prefix
+	creating map[string]addressClaim
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
 	storage    objectStore
+	networking networkReader
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -102,7 +103,7 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		caches:     memstore.New[*cacheData](),
 		instSettle: settle.NewSet(),
-		creating:   map[string][]netip.Prefix{},
+		creating:   map[string]addressClaim{},
 		opts:       opts,
 	}
 }
@@ -200,7 +201,7 @@ func (m *Mock) reserve(name string) error {
 		return errors.Newf(errors.AlreadyExists, "cache %q already exists", name)
 	}
 
-	m.creating[name] = nil
+	m.creating[name] = addressClaim{}
 
 	return nil
 }
@@ -269,7 +270,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		}
 	}
 
-	host, err := m.assignAddresses(cfg.Name, spec)
+	host, err := m.assignAddresses(ctx, cfg.Name, cfg.Scope.Project, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -400,10 +401,30 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 	return caches, nil
 }
 
+// updateSubnets lists the subnet ranges of the network of an instance whose
+// update names a secondary range, which has to stay clear of them.
+func (m *Mock) updateSubnets(ctx context.Context, cfg *driver.CacheConfig) ([]netip.Prefix, error) {
+	if cfg.Redis == nil || cfg.Redis.SecondaryIPRange == "" {
+		return nil, nil
+	}
+
+	info, err := m.GetCache(ctx, cfg.Name)
+	if err != nil {
+		return nil, err
+	}
+
+	return m.subnetRanges(ctx, m.instanceNetwork(cfg.Name, info.Scope.Project, info.Redis))
+}
+
 // UpdateCache replaces the mutable fields of an existing cache, using ARM
 // CreateOrUpdate-on-existing semantics (node type and tags come from the
 // request; identity, endpoint, and CreatedAt are preserved).
-func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+func (m *Mock) UpdateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+	subnets, err := m.updateSubnets(ctx, &cfg)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -425,7 +446,7 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 			return nil, err
 		}
 
-		if err := assignSecondaryRange(key, spec, m.usedRanges(key)); err != nil {
+		if err := m.changeSecondaryRange(key, &cd.info, spec, subnets); err != nil {
 			return nil, err
 		}
 	}

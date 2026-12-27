@@ -2,11 +2,13 @@ package memorystore_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/netip"
 	"strings"
 	"testing"
 
+	"google.golang.org/api/googleapi"
 	redis "google.golang.org/api/redis/v1"
 )
 
@@ -303,5 +305,73 @@ func TestSDKMemorystoreCreateNeedsTier(t *testing.T) {
 
 	if !strings.Contains(err.Error(), "tier is required") {
 		t.Errorf("error does not name the field: %v", err)
+	}
+}
+
+func TestSDKMemorystoreCreateRangeRules(t *testing.T) {
+	svc := newRedisService(t)
+	ctx := context.Background()
+	instances := svc.Projects.Locations.Instances
+
+	basic := func(r string) *redis.Instance {
+		return &redis.Instance{Tier: "BASIC", MemorySizeGb: 1, ReservedIpRange: r}
+	}
+	replicas := func(reserved, secondary string) *redis.Instance {
+		return &redis.Instance{Tier: "STANDARD_HA", MemorySizeGb: 5, ReadReplicasMode: "READ_REPLICAS_ENABLED",
+			ReservedIpRange: reserved, SecondaryIpRange: secondary}
+	}
+	onNetwork := func(network, r string) *redis.Instance {
+		return &redis.Instance{Tier: "BASIC", MemorySizeGb: 1, ReservedIpRange: r, AuthorizedNetwork: network}
+	}
+
+	// In order: each case sees the instances the accepted ones before it made.
+	cases := []struct {
+		id   string
+		inst *redis.Instance
+		code int
+	}{
+		{"first", basic("10.9.0.0/29"), http.StatusOK},
+		{"malformed", basic("999.1.1.0/99"), http.StatusBadRequest},
+		{"a-name", basic("my-range"), http.StatusBadRequest},
+		{"ipv6", basic("fd00::/29"), http.StatusBadRequest},
+		{"too-small", basic("10.9.2.0/30"), http.StatusBadRequest},
+		{"replicas-29", replicas("10.9.3.0/29", ""), http.StatusBadRequest},
+		{"replicas-28", replicas("10.9.3.0/28", ""), http.StatusOK},
+		{"same-range", basic("10.9.0.0/29"), http.StatusBadRequest},
+		{"containing", basic("10.9.0.0/24"), http.StatusBadRequest},
+		{"adjacent", basic("10.9.0.8/29"), http.StatusOK},
+		{"same-network", onNetwork("projects/demo/global/networks/default", "10.9.0.0/29"), http.StatusBadRequest},
+		{"other-network", onNetwork("projects/demo/global/networks/other", "10.9.0.0/29"), http.StatusOK},
+		{"secondary-33", replicas("", "10.0.0.0/33"), http.StatusBadRequest},
+		{"secondary-29", replicas("", "10.9.4.0/29"), http.StatusBadRequest},
+		{"secondary-used", replicas("", "10.9.3.0/28"), http.StatusBadRequest},
+		{"secondary-self", replicas("10.9.5.0/28", "10.9.5.0/28"), http.StatusBadRequest},
+		{"secondary-28", replicas("", "10.9.4.0/28"), http.StatusOK},
+		{"secondary-auto", replicas("", "auto"), http.StatusOK},
+	}
+
+	for _, tc := range cases {
+		_, err := instances.Create(parent(), tc.inst).InstanceId(tc.id).Context(ctx).Do()
+		if tc.code == http.StatusOK {
+			if err != nil {
+				t.Errorf("%s: %v", tc.id, err)
+			}
+
+			continue
+		}
+
+		var gerr *googleapi.Error
+		if !errors.As(err, &gerr) || gerr.Code != tc.code {
+			t.Errorf("%s: got %v, want HTTP %d", tc.id, err, tc.code)
+		}
+	}
+
+	// A deleted instance frees its range.
+	if _, err := instances.Delete(instanceName("first")).Context(ctx).Do(); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+
+	if _, err := instances.Create(parent(), basic("10.9.0.0/29")).InstanceId("reuse").Context(ctx).Do(); err != nil {
+		t.Errorf("range of a deleted instance: %v", err)
 	}
 }
