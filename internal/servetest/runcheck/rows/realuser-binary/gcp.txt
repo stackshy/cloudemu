@@ -3,6 +3,7 @@ cmd/cloudemu:TestAdminEndpointOnEveryListener/azure_only,_with_its_certificate
 cmd/cloudemu:TestAdminEndpointOnEveryListener/kubernetes_only
 cmd/cloudemu:TestAdminEndpointOnEveryListener/oci_only
 cmd/cloudemu:TestCLI/CL5
+cmd/cloudemu:TestCLI/CL5/disk-delete-attached
 cmd/cloudemu:TestCLIAdminCommandsUnderEnforceAuth
 cmd/cloudemu:TestCLIRestart/gcloud-access-token
 cmd/cloudemu:TestCLIRestart/gcloud-billing-project
@@ -352,7 +353,9 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/vertexai/dataset+model+endpoint
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/vpc/peering+range
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/vpcaccess/connector
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/workflows/workflow
+cmd/cloudemu:TestServeWireErrors/gcp/error/bigquery-stale-etag
 cmd/cloudemu:TestServeWireErrors/gcp/error/bigtable-grpc-not-found
+cmd/cloudemu:TestServeWireErrors/gcp/error/disk-in-use
 cmd/cloudemu:TestServeWireErrors/gcp/error/injected-throttled
 cmd/cloudemu:TestServeWireErrors/gcp/error/pubsub-already-exists
 cmd/cloudemu:TestServeWireErrors/gcp/error/pubsub-not-found
