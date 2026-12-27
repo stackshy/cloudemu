@@ -218,9 +218,9 @@ GET /v1/projects/deleted-project/databases
   403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"firestore.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
 
 *firestore.Handler
-GET /v1/projects/never-created/locations/us-central1/supportedDatabaseFlags
+GET /v1/projects/never-created/databases/(default)/documents/c
   403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"firestore.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
-GET /v1/projects/deleted-project/locations/us-central1/supportedDatabaseFlags
+GET /v1/projects/deleted-project/databases/(default)/documents/c
   403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"firestore.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
 
 *firestore.OperationsHandler
@@ -368,10 +368,10 @@ GET /v1/projects/deleted-project/locations/us-central1/workflows
   403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"workflows.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
 
 <nil>
-GET /v1beta1/projects/never-created/locations/us-central1/operations
-  501 {"error":{"code":501,"message":"cloudemu does not implement GET /v1beta1/projects/never-created/locations/us-central1/operations.","errors":[{"message":"cloudemu does not implement GET /v1beta1/projects/never-created/locations/us-central1/operations.","reason":"notImplemented"}],"status":"UNIMPLEMENTED"}}
-GET /v1beta1/projects/deleted-project/locations/us-central1/operations
-  501 {"error":{"code":501,"message":"cloudemu does not implement GET /v1beta1/projects/deleted-project/locations/us-central1/operations.","errors":[{"message":"cloudemu does not implement GET /v1beta1/projects/deleted-project/locations/us-central1/operations.","reason":"notImplemented"}],"status":"UNIMPLEMENTED"}}
+GET /v1/projects/never-created/locations/us-central1/supportedDatabaseFlags
+  501 {"error":{"code":501,"message":"cloudemu does not implement GET /v1/projects/never-created/locations/us-central1/supportedDatabaseFlags.","errors":[{"message":"cloudemu does not implement GET /v1/projects/never-created/locations/us-central1/supportedDatabaseFlags.","reason":"notImplemented"}],"status":"UNIMPLEMENTED"}}
+GET /v1/projects/deleted-project/locations/us-central1/supportedDatabaseFlags
+  501 {"error":{"code":501,"message":"cloudemu does not implement GET /v1/projects/deleted-project/locations/us-central1/supportedDatabaseFlags.","errors":[{"message":"cloudemu does not implement GET /v1/projects/deleted-project/locations/us-central1/supportedDatabaseFlags.","reason":"notImplemented"}],"status":"UNIMPLEMENTED"}}
 
 buckets
 GET /storage/v1/b?project=never-created

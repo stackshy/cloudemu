@@ -277,7 +277,7 @@ server/azure/tags/handler.go	debt	F1	WS3-07m	2
 server/azure/virtualmachines/availabilitysets.go	debt	F1	WS3-07m	3
 server/azure/virtualmachines/capacityreservations.go	debt	F1	WS3-07m	3
 server/azure/virtualmachines/catalog_images.go	debt	F1	WS3-07m
-server/azure/virtualmachines/childresources.go	debt	F1	WS3-07m	3
+server/azure/virtualmachines/childresources.go	debt	F1	WS3-07m	2
 server/azure/virtualmachines/diskencryptionsets.go	debt	F1	WS3-07m	2
 server/azure/virtualmachines/galleries.go	debt	F1	WS3-07m
 server/azure/virtualmachines/galleryimages.go	debt	F1	WS3-07m
@@ -457,15 +457,14 @@ server/gcp/spanner/paging.go	debt	F1	WS3-08m	2
 server/gcp/vpc/address_rules.go	debt	F1	WS3-08m
 server/gcp/vpc/addresses.go	debt	F1	WS3-08m	11
 server/gcp/vpc/firewall_policies.go	debt	F1	WS3-08m	3
-server/gcp/vpc/handler.go	debt	F1	WS3-08m	22
+server/gcp/vpc/handler.go	debt	F1	WS3-08m	19
 server/gcp/vpc/netresources.go	debt	F1	WS3-08m	3
-server/gcp/vpc/network_actions.go	debt	F1	WS3-08m
 server/gcp/vpc/peerings.go	debt	F1	WS3-08m	4
 server/gcp/vpc/router_status.go	debt	F1	WS3-08m	3
 server/gcp/vpc/routers.go	debt	F1	WS3-08m	10
 server/gcp/vpc/routes.go	debt	F1	WS3-08m	11
 server/gcp/vpc/system_routes.go	debt	F1	WS3-08m
-server/gcp/vpc/validate.go	debt	F1	WS3-08m	3
+server/gcp/vpc/validate.go	debt	F1	WS3-08m	2
 server/gcp/vpcaccess/handler.go	debt	F1	WS3-08m	2
 server/gcp/vpcaccess/operations.go	debt	F1	WS3-08m	3
 server/gcp/vpcaccess/wire.go	debt	F1	WS3-08m	4
