@@ -600,7 +600,6 @@ func TestPersistConsistency(t *testing.T) {
 	runServeRows(t, []serveRow{
 		{
 			Name: "P09", Leg: servetest.LegOther, Run: readsDoNotSave,
-			Gap: &servetest.Gap{Issues: []string{"B4"}, Symptom: "mtime changed"},
 			Opts: []servetest.Option{
 				servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.OCI, servetest.K8s),
 				servetest.WithPersist("scheduled"), servetest.WithFlags("--persist-interval", "1s"),

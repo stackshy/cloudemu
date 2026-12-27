@@ -143,9 +143,7 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 	snap, _ = memstore.CloneTree(snap).(lambdaSnapshot)
 	bodies := &snapshot.Bodies{Options: o}
 
-	if o.IncludeBodies {
-		m.snapshotZips(&snap, contents, bodies)
-	}
+	m.snapshotZips(&snap, contents, bodies)
 
 	return bodies.Frozen(snap), nil
 }
@@ -219,19 +217,28 @@ func snapshotLayerContent(content map[int]memstore.Body, bodies *snapshot.Bodies
 
 	out := make(map[string]*snapshot.BodyRef, len(content))
 	for ver, b := range content {
-		out[strconv.Itoa(ver)] = bodies.Ref(b)
+		if ref := bodies.Kept(b); ref != nil {
+			out[strconv.Itoa(ver)] = ref
+		}
 	}
 
 	return out
 }
 
+// snapshotPackage captures the zips of a function. It keeps the layers all or
+// not at all: their order counts.
 func snapshotPackage(p deploymentPackage, bodies *snapshot.Bodies) (code *snapshot.BodyRef, layers []*snapshot.BodyRef) {
 	if p.code.Len() > 0 {
-		code = bodies.Ref(p.code)
+		code = bodies.Kept(p.code)
 	}
 
 	for _, l := range p.layers {
-		layers = append(layers, bodies.Ref(l))
+		ref := bodies.Kept(l)
+		if ref == nil {
+			return code, nil
+		}
+
+		layers = append(layers, ref)
 	}
 
 	return code, layers

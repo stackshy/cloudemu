@@ -499,8 +499,8 @@ generated cert's SANs with `--tls-host <name>` and trust that cert in your clien
 | `--admin` | `true` | mount the `/_cloudemu` control plane (reset, seed, snapshot, health) |
 | `--init-dir` | (none) | apply every `*.json` seed fixture in this directory on startup |
 | `--persist` | `false` | save state in the background + on shutdown, restore on startup, including object bodies (requires `--state-file`) |
-| `--state-file` | (none) | path to the JSON state snapshot (`start` manages this for you) |
-| `--persist-metadata-only` | `false` | persist resource structure but omit object bodies (smaller snapshot) |
+| `--state-file` | (none) | path to the state file. The state itself goes to the directory `<state-file>.d` next to it ([layout](persistence.md#state-directory)); `start` manages this for you |
+| `--persist-metadata-only` | `false` | persist resource structure but write no new object bodies (smaller state) |
 | `--persist-strategy` | `scheduled` | when to save with `--persist`: `scheduled` / `on-request` / `on-shutdown` / `manual` (env `CLOUDEMU_PERSIST_STRATEGY`) |
 | `--persist-interval` | `15s` | save cadence for `--persist-strategy=scheduled` (env `CLOUDEMU_PERSIST_INTERVAL`) |
 | `--async-settle` | `false` | resources report a transient state (pending/creating/…) for a short window before their final state (env `CLOUDEMU_ASYNC_SETTLE`) |

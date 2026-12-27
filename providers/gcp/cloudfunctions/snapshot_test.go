@@ -80,3 +80,19 @@ func TestSnapshotRoundTripCloudFunctions(t *testing.T) {
 		t.Fatalf("restored layer version = %+v, err %v", lv, err)
 	}
 }
+
+// TestSnapshotKeepsSavedCode: a snapshot without bodies keeps the code that is
+// saved already.
+func TestSnapshotKeepsSavedCode(t *testing.T) {
+	m := newEngineMock(newFakeEngine())
+
+	if _, err := m.CreateFunction(t.Context(), driver.FunctionConfig{
+		Name: "kept", Runtime: "python312", Handler: "h", Code: []byte("zip"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := snapshottest.KeepsSaved(t.Context(), m); err != nil {
+		t.Error(err)
+	}
+}

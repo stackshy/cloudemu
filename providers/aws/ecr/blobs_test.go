@@ -232,6 +232,8 @@ func TestSnapshotBlobsWithAssets(t *testing.T) {
 	_, err := src.PutBlob(ctx, "app", layerDigest(data), data)
 	require.NoError(t, err)
 
+	require.NoError(t, snapshottest.KeepsSaved(ctx, src))
+
 	id, err := src.StartLayerUpload(ctx, "app")
 	require.NoError(t, err)
 	_, err = src.UploadLayerPart(ctx, "app", id, 0, []byte("half "))

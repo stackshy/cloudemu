@@ -276,7 +276,7 @@ func TestRestoreInstallDuringTrafficRace(t *testing.T) {
 	stop()
 	wg.Wait()
 
-	if err := app.flusher.Stop(t.Context()); err != nil {
+	if err := errors.Join(app.flusher.Stop(t.Context()), app.state.Close()); err != nil {
 		t.Fatal(err)
 	}
 

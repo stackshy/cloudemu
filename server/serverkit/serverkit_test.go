@@ -6,12 +6,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/enginetest"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 )
 
 func newTestApp(t *testing.T, cfg Config) *App {
@@ -23,6 +23,7 @@ func newTestApp(t *testing.T, cfg Config) *App {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	t.Cleanup(func() { _ = app.state.Close() })
 	return app
 }
 
@@ -186,14 +187,14 @@ func TestSnapshotOnShutdownBeforeClose(t *testing.T) {
 		t.Fatalf("Serve: %v", err)
 	}
 
-	// The snapshot was written and holds the seeded bucket, so it ran while the
+	// The state was saved and holds the seeded bucket, so the save ran while the
 	// provider was still live.
-	data, err := os.ReadFile(stateFile)
+	saved, err := persisttest.ReadState(stateFile)
 	if err != nil {
-		t.Fatalf("read state file: %v", err)
+		t.Fatalf("read the saved state: %v", err)
 	}
-	if !strings.Contains(string(data), "keep-me") {
-		t.Fatalf("snapshot missing seeded bucket; state=%s", data)
+	if s3 := saved.Providers["aws@us-east-1"]["s3"]; !strings.Contains(string(s3), "keep-me") {
+		t.Fatalf("saved state misses the seeded bucket: %s", s3)
 	}
 	// And the engine was closed once, after the save.
 	if got := rec.Count("cache.Close"); got != 1 {

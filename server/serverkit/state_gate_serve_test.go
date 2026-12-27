@@ -90,6 +90,10 @@ func TestGetWriteIsSavedAndRestored(t *testing.T) {
 		t.Fatalf("save: %v", err)
 	}
 
+	if err := app.state.Close(); err != nil {
+		t.Fatal(err)
+	}
+
 	_, again := newGetWriteApp(t, stateFile)
 
 	c := ec2.NewFromConfig(aws.Config{

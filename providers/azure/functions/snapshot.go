@@ -91,11 +91,9 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 	snap, _ = memstore.CloneTree(snap).(functionsSnapshot)
 	bodies := &snapshot.Bodies{Options: o}
 
-	if o.IncludeBodies {
-		for name, b := range code {
-			if b.Len() > 0 {
-				snap.Funcs[name].Code = bodies.Ref(b)
-			}
+	for name, b := range code {
+		if b.Len() > 0 {
+			snap.Funcs[name].Code = bodies.Kept(b)
 		}
 	}
 

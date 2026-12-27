@@ -177,6 +177,10 @@ func TestBodyDigestComputedOnce(t *testing.T) {
 	data := pattern(PageChunkSize, 7)
 	c := NewBody(data).Chunks()[0]
 
+	if _, ok := c.Digested(); ok {
+		t.Error("a chunk nobody hashed has a digest")
+	}
+
 	var wg sync.WaitGroup
 
 	for range 8 {
@@ -188,6 +192,10 @@ func TestBodyDigestComputedOnce(t *testing.T) {
 	}
 
 	wg.Wait()
+
+	if got, ok := c.Digested(); !ok || got != digestOf(data) {
+		t.Errorf("Digested = %s, %v after Digest", got, ok)
+	}
 
 	if n := testing.AllocsPerRun(1, func() { c.Digest() }); n != 0 {
 		t.Errorf("%v allocations for a digest that is known", n)

@@ -105,11 +105,9 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 	bodies := &snapshot.Bodies{Options: o}
 	snap.Uploads = m.uploads.snapshot(bodies)
 
-	if o.IncludeBodies {
-		for name, fs := range snap.Funcs {
-			if fd, ok := m.funcs.Get(name); ok && fd.code.Len() > 0 {
-				fs.Code = bodies.Ref(fd.code)
-			}
+	for name, fs := range snap.Funcs {
+		if fd, ok := m.funcs.Get(name); ok && fd.code.Len() > 0 {
+			fs.Code = bodies.Kept(fd.code)
 		}
 	}
 

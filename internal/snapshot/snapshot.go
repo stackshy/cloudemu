@@ -21,6 +21,10 @@ type Options struct {
 	// IncludeBodies selects whether object bodies (S3 object bytes, image
 	// layers) are captured. Without them an object restores as an empty one.
 	IncludeBodies bool
+	// Saved, when not nil, reports whether the destination holds the body
+	// chunk with this digest already. A body whose chunks all do is kept also
+	// without IncludeBodies: that costs nothing.
+	Saved func(digest string) bool
 }
 
 // Snapshottable is implemented by every service that owns durable state.

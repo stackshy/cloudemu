@@ -6,7 +6,6 @@ import (
 	"io"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/atomicfile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
 )
@@ -27,7 +26,7 @@ const (
 // caller encodes it. When they do not come to rest, or a service does not
 // answer, the error is a *snapshot.BusyError or a *persist.StuckError and there
 // is no capture: one of a half-done write is never made.
-func (a *App) takeCapture(ctx context.Context, includeBodies bool) (*persist.Frozen, error) {
+func (a *App) takeCapture(ctx context.Context, o persist.Options) (*persist.Frozen, error) {
 	a.exportMu.RLock()
 	defer a.exportMu.RUnlock()
 
@@ -65,7 +64,7 @@ func (a *App) takeCapture(ctx context.Context, includeBodies bool) (*persist.Fro
 		return nil, err
 	}
 
-	frozen, err := persist.Freeze(ctx, targets, persist.Options{IncludeBodies: includeBodies}, a.clock, freezeLimit)
+	frozen, err := persist.Freeze(ctx, targets, o, a.clock, freezeLimit)
 
 	if stuck := persist.Stuck(err); stuck != nil {
 		a.stuck.Store(stuck)
@@ -79,29 +78,17 @@ func skipped(err error) bool {
 	return snapshot.IsBusy(err) || persist.Stuck(err) != nil
 }
 
-// saveState writes the state of every target to the state file.
-func (a *App) saveState(ctx context.Context, includeBodies bool) error {
-	frozen, err := a.takeCapture(ctx, includeBodies)
-	if err != nil {
-		return err
-	}
-
-	return atomicfile.Write(a.cfg.StateFile, func(w io.Writer) error { return frozen.WriteBundle(ctx, w) })
-}
-
 // snapshot takes a snapshot of current state for GET /_cloudemu/snapshot. It
 // acts on the whole emulator, like reset, so a call to any provider port covers
 // every provider. A name puts a meta section in the bundle.
 func (a *App) snapshot(ctx context.Context, name string) (write func(io.Writer) error, err error) {
-	frozen, err := a.takeCapture(ctx, true)
+	frozen, err := a.takeCapture(ctx, persist.Options{IncludeBodies: true})
 	if err != nil {
 		return nil, err
 	}
 
 	if name != "" {
-		frozen.Meta = &persist.Meta{
-			Name: name, CreatedAt: a.clock.Now().UTC().Format(time.RFC3339), CloudemuVersion: a.cfg.Version,
-		}
+		frozen.Meta = a.captureMeta(name)
 	}
 
 	return func(w io.Writer) error {
@@ -116,7 +103,7 @@ func (a *App) snapshot(ctx context.Context, name string) (write func(io.Writer) 
 
 // checkpoint takes a time-travel snapshot.
 func (a *App) checkpoint() (*persist.Capture, error) {
-	frozen, err := a.takeCapture(context.Background(), true)
+	frozen, err := a.takeCapture(context.Background(), persist.Options{IncludeBodies: true})
 	if err != nil {
 		return nil, err
 	}

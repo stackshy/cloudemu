@@ -2,54 +2,83 @@ package serverkit
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
+	"slices"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/persist"
 )
 
-// fillFromStateFile loads the state file into set, the first provider set. A
-// missing or empty file is not an error: the server just starts empty, exactly
-// as it does without --persist. Any other error stops the start and leaves the
-// file alone, because starting empty would save over the user's state at the
-// next save. Sections of providers that do not run are skipped.
-func (a *App) fillFromStateFile(ctx context.Context, set *providerSet) error {
-	path := a.cfg.StateFile
-
-	state, err := readStateFile(path)
+// openState opens the state directory of --state-file. It fails when another
+// server uses it and when it cannot be read: starting empty would save over the
+// state of the user.
+func (a *App) openState() (*persist.StateDir, error) {
+	state, err := persist.OpenStateDir(a.cfg.StateFile)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || emptyFile(path) {
-			return nil // first run, nothing to restore
-		}
-
-		return fmt.Errorf("restore persisted state: state file %s: %w; the file was not changed: move or delete it to start empty",
-			path, err)
+		return nil, a.stateError(err)
 	}
 
-	kept, _ := a.dropStopped(state)
+	for _, w := range state.Warnings() {
+		fmt.Fprintf(a.out, "warning: state file %s: %s\n", a.cfg.StateFile, w)
+	}
 
-	if err := set.restoreInto(ctx, kept); err != nil {
-		return fmt.Errorf("restore persisted state: state file %s: %w; the file was not changed: move or delete it to start empty",
-			path, err)
+	return state, nil
+}
+
+// fillFromStateDir loads the saved state into set, the first provider set.
+// Without any saved state the server starts empty, as it does without
+// --persist. What belongs to providers that do not run stays on disk.
+func (a *App) fillFromStateDir(ctx context.Context, set *providerSet) error {
+	targets, err := set.persistTargets()
+	if err != nil {
+		return err
+	}
+
+	off := func(key, service string) bool { return stopped(set.running, key, service) }
+
+	if err := a.state.Restore(ctx, targets, set.awsRegionEnsure(), off); err != nil {
+		return a.stateError(err)
 	}
 
 	return nil
 }
 
-func readStateFile(path string) (*persist.Capture, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-
-	return persist.ReadBundle(f)
+func (a *App) stateError(err error) error {
+	return fmt.Errorf("restore persisted state: state file %s: %w; nothing was changed: move or delete it and %[1]s.d to start empty",
+		a.cfg.StateFile, err)
 }
 
-// emptyFile reports whether path is a regular file of zero bytes.
-func emptyFile(path string) bool {
-	fi, err := os.Stat(path)
+// saveState writes what changed since the last save to the state directory.
+func (a *App) saveState(ctx context.Context, includeBodies bool) error {
+	frozen, err := a.takeCapture(ctx, persist.Options{IncludeBodies: includeBodies, Saved: a.state.Saved})
+	if err != nil {
+		return err
+	}
 
-	return err == nil && fi.Mode().IsRegular() && fi.Size() == 0
+	frozen.Meta = a.captureMeta("")
+
+	_, err = a.state.Save(ctx, frozen)
+
+	return err
+}
+
+func (a *App) captureMeta(name string) *persist.Meta {
+	return &persist.Meta{Name: name, CreatedAt: a.clock.Now().UTC().Format(time.RFC3339), CloudemuVersion: a.cfg.Version}
+}
+
+// stopped reports whether the snapshot section key belongs to a provider that
+// serve knows and that is not in running, the Kubernetes data plane included. A
+// key of no known provider is not stopped, so a restore fails on it. The
+// clusters advertise their CA also when the data plane is off.
+func stopped(running []*Backend, key, service string) bool {
+	p := sectionOf(key)
+	if !slices.Contains([]string{providerAWS, providerAzure, providerGCP, providerOCI, backendK8s}, p) {
+		return false
+	}
+
+	if p == backendK8s && service == clusterCAService {
+		return false
+	}
+
+	return !slices.ContainsFunc(running, func(b *Backend) bool { return b.Name == p })
 }

@@ -3,8 +3,6 @@ package serverkit
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -18,6 +16,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 )
 
 // persistConfig is an AWS-only config that restores from and saves to path.
@@ -38,7 +37,6 @@ func persistConfig(path string) *Config {
 // empty instead would save over the user's state at the next save.
 func TestStartRefusesUnreadableStateFile(t *testing.T) {
 	valid := bundled(t, &persist.Capture{Meta: persist.Meta{Name: "truncated"}})
-	noBodies, damagedBody := brokenBodyFiles(t)
 
 	cases := []struct {
 		name    string
@@ -46,8 +44,6 @@ func TestStartRefusesUnreadableStateFile(t *testing.T) {
 		mode    os.FileMode
 		dir     bool
 	}{
-		{name: "missing body chunk", content: noBodies, mode: 0o600},
-		{name: "damaged body chunk", content: damagedBody, mode: 0o600},
 		{name: "invalid JSON", content: []byte("{ not json"), mode: 0o600},
 		{name: "truncated", content: valid[:len(valid)/2], mode: 0o600},
 		{name: "schema 4", content: []byte(`{"schemaVersion": 4, "providers": {}}`), mode: 0o600},
@@ -74,7 +70,7 @@ func TestStartRefusesUnreadableStateFile(t *testing.T) {
 
 			if _, err := New(persistConfig(path)); err == nil ||
 				!strings.Contains(err.Error(), path) ||
-				!strings.Contains(err.Error(), "the file was not changed: move or delete it to start empty") {
+				!strings.Contains(err.Error(), "nothing was changed: move or delete it and "+path+".d to start empty") {
 				t.Fatalf("New error = %v, want one naming %s and saying it was not changed", err, path)
 			}
 
@@ -97,46 +93,53 @@ func TestStartRefusesUnreadableStateFile(t *testing.T) {
 	}
 }
 
-// brokenBodyFiles returns two state files of a server with one S3 object: one
-// without the bytes of the object, and one where they are other bytes.
-func brokenBodyFiles(t *testing.T) (missing, damaged []byte) {
+// TestStartRefusesDamagedBody: a saved state whose object lost its bytes, or
+// has other bytes, stops the start and stays as it is.
+func TestStartRefusesDamagedBody(t *testing.T) {
+	for name, damage := range map[string]func(body string) error{
+		"missing": os.Remove,
+		"damaged": func(body string) error { return os.WriteFile(body, []byte("other"), 0o600) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state.json")
+			body := saveOneObject(t, path)
+
+			if err := damage(body); err != nil {
+				t.Fatal(err)
+			}
+
+			before, _ := os.ReadFile(body)
+
+			if _, err := New(persistConfig(path)); !errors.Is(err, persist.ErrDamaged) || !strings.Contains(err.Error(), path) {
+				t.Fatalf("New = %v, want ErrDamaged naming %s", err, path)
+			}
+
+			if after, _ := os.ReadFile(body); !bytes.Equal(before, after) {
+				t.Fatalf("the refused start changed the body: %q", after)
+			}
+		})
+	}
+}
+
+// saveOneObject saves the state of a server with one S3 object to path and
+// returns the file with the object's bytes.
+func saveOneObject(t *testing.T, path string) (body string) {
 	t.Helper()
 
-	app := newTestApp(t, Config{Providers: []string{"aws"}, Host: "127.0.0.1", Ports: map[string]string{"aws": "0"}})
+	app, ctx := newTestApp(t, *persistConfig(path)), t.Context()
+	s3 := app.backend("aws").Seed.Storage
 
-	ctx := t.Context()
-	if err := app.backend("aws").Seed.Storage.CreateBucket(ctx, "b"); err != nil {
+	if err := errors.Join(s3.CreateBucket(ctx, "b"), s3.PutObject(ctx, "b", "k", []byte("bytes"), "text/plain", nil),
+		app.saveState(ctx, true), app.state.Close()); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := app.backend("aws").Seed.Storage.PutObject(ctx, "b", "k", []byte("bytes"), "text/plain", nil); err != nil {
-		t.Fatal(err)
+	files, err := filepath.Glob(filepath.Join(persist.StateDataDir(path), "bodies", "sha256", "*", "*"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("body files = %v (%v), want one", files, err)
 	}
 
-	export, err := bundleOf(app)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	encoded := []byte(base64.StdEncoding.EncodeToString([]byte("bytes")))
-	if !bytes.Contains(export, encoded) {
-		t.Fatal("the export does not hold the object's bytes")
-	}
-
-	damaged = bytes.Replace(export, encoded, []byte(base64.StdEncoding.EncodeToString([]byte("other"))), 1)
-
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(export, &doc); err != nil {
-		t.Fatal(err)
-	}
-
-	delete(doc, "bodies")
-
-	if missing, err = json.Marshal(doc); err != nil {
-		t.Fatal(err)
-	}
-
-	return missing, damaged
+	return files[0]
 }
 
 // writeMode writes content to path and sets mode, whatever the umask.
@@ -320,20 +323,24 @@ func TestSnapshotFileRoundTrip(t *testing.T) {
 		t.Fatalf("saveState: %v", err)
 	}
 
-	got, err := readStateFile(path)
+	got, err := persisttest.ReadState(path)
 	if err != nil {
-		t.Fatalf("readStateFile: %v", err)
+		t.Fatalf("ReadState: %v", err)
 	}
 
 	if s3 := got.Providers["aws@us-east-1"]["s3"]; !bytes.Contains(s3, []byte(`"b"`)) {
 		t.Fatalf("saved S3 state = %s, want the bucket", s3)
 	}
 
-	if err := os.WriteFile(path, []byte(`{"format":"cloudemu-snapshot","formatVersion":999}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"format":"cloudemu-state","formatVersion":999}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := readStateFile(path); !errors.Is(err, persist.ErrFormat) {
-		t.Fatalf("readStateFile(unknown format version) = %v, want ErrFormat", err)
+	if err := app.state.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := New(persistConfig(path)); !errors.Is(err, persist.ErrFormat) {
+		t.Fatalf("New on an unknown format version = %v, want ErrFormat", err)
 	}
 }

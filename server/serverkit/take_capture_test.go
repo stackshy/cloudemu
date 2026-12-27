@@ -20,6 +20,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	databasedriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -125,7 +126,7 @@ func TestBusyWriterSkipsSaveNeverWritesPartly(t *testing.T) {
 	release()
 	c.flusher.runSave()
 
-	if _, err := readStateFile(c.cfg.StateFile); err != nil {
+	if _, err := persisttest.ReadState(c.cfg.StateFile); err != nil {
 		t.Fatalf("the save after the request: %v", err)
 	}
 }
@@ -242,7 +243,7 @@ func TestLongSkipRunEscalatesTo503(t *testing.T) {
 		t.Fatalf("health stays 503 after the writer ended:\n%s", c.out.String())
 	}
 
-	if _, err := readStateFile(c.cfg.StateFile); err != nil {
+	if _, err := persisttest.ReadState(c.cfg.StateFile); err != nil {
 		t.Fatalf("health is 200 but the state is not saved: %v", err)
 	}
 }
@@ -442,7 +443,7 @@ func BenchmarkPauseDuration(b *testing.B) {
 	for range b.N {
 		start := time.Now()
 
-		if _, err := app.takeCapture(b.Context(), true); err != nil {
+		if _, err := app.takeCapture(b.Context(), persist.Options{IncludeBodies: true}); err != nil {
 			b.Fatal(err)
 		}
 

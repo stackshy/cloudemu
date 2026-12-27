@@ -462,7 +462,6 @@ func archguardRatchet(name string) shrinkFile {
 func ratchetsElsewhere() []shrinkFile {
 	return []shrinkFile{
 		{"persist/testdata/completeness.txt", ratchetDebts},
-		{"persist/testdata/encode_determinism.txt", ratchetDebts},
 		{"cmd/cloudemu/testdata/snapshot_keys_without_row.txt", fieldDebts(" ")},
 		{listenerAuthFile, fieldDebts("\t")},
 		{servetest.CatchAllFile, fieldDebts("\t")},

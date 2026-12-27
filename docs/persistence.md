@@ -3,7 +3,7 @@
 CloudEmu keeps all state in memory. By default, everything you create is lost
 when the process exits, and `/_cloudemu/reset` empties it. Persistence is opt-in:
 CloudEmu doesn't write to disk unless you ask it to. When you do, it saves the
-whole emulator as one JSON document and can restore it into a fresh instance.
+whole emulator and can restore it into a fresh instance.
 
 Two things to know about it:
 
@@ -15,9 +15,11 @@ Two things to know about it:
   same resources after a restore. A restored EC2 instance keeps its original `i-…`
   ID.
 
-The snapshot is one JSON file, a bundle, that covers every provider plus the shared
+A snapshot is one JSON file, a bundle, that covers every provider plus the shared
 Kubernetes data plane. [Bundle format](#bundle-format) has its layout. It is one
-long line; `jq . state.json` makes it readable, and such a copy still loads.
+long line; `jq . snapshot.json` makes it readable, and such a copy still loads.
+`--persist` keeps the same state in a [state directory](#state-directory) instead,
+so a save writes only what changed.
 
 ## Which surface should I use?
 
@@ -37,12 +39,12 @@ With `--persist`, the background server keeps your resources across a
 ```sh
 cloudemu start --persist          # save periodically + on stop, restore on start
 # create buckets / tables / instances / secrets …
-cloudemu stop                     # writes <run-dir>/snapshot.json
+cloudemu stop                     # writes <run-dir>/snapshot.json and snapshot.json.d/
 cloudemu start --persist          # your resources are back, same IDs
-cloudemu delete                   # also removes the snapshot
+cloudemu delete                   # also removes the saved state
 ```
 
-`start` manages the snapshot path for you. For the foreground server you must
+`start` manages the path for you. For the foreground server you must
 give the path:
 
 ```sh
@@ -59,11 +61,46 @@ docker run -p 4566:4566 -v cloudemu-data:/data ghcr.io/stackshy/cloudemu:latest 
   serve --host 0.0.0.0 --persist --state-file /data/state.json
 ```
 
-By default the snapshot includes object bodies (an S3 object comes back with
-its contents). `--persist-metadata-only` keeps only the resource structure for a
-smaller file; restored objects then come back empty until re-uploaded: size 0, with
+Mount the directory, not the file: a state file that is a mount of its own cannot
+be replaced, so serve refuses to start on it.
+
+By default the saved state includes object bodies (an S3 object comes back with
+its contents). `--persist-metadata-only` writes no new bodies, for a smaller
+state; the objects without one come back empty until re-uploaded: size 0, with
 the ETag and checksums of an empty object, in HEAD, GET and lists alike.
 Databricks DBFS files and workspace notebooks and files come back empty the same way.
+Bodies that an earlier run saved stay, as long as their objects are unchanged. The
+parts of unfinished uploads do not.
+
+### State directory
+
+`--state-file` names a small manifest. The state is next to it, in the directory
+`<state-file>.d`:
+
+```text
+state.json                                          the manifest: format cloudemu-state, version 6
+state.json.d/segments/aws@us-east-1/s3.<hash>.json  the state of one service
+state.json.d/bodies/sha256/ab/ab12...               the bytes of one object chunk
+state.json.d/LOCK                                   held by the server that uses the state
+```
+
+The two belong together: move, copy or delete both. A symbolic link as
+`--state-file` works; the directory is then next to the real file.
+
+- A save writes the services that changed and the bodies that are new, and then
+  replaces the manifest. Files no longer in use are removed after that. When
+  nothing changed, it writes nothing, so reads leave the disk alone.
+- One server uses a state at a time. A second one refuses to start. On a file
+  system without locks serve warns and starts.
+- When something else changes or removes the state file while serve runs, saves
+  fail and leave it alone. `/_cloudemu/health` answers 503 until the file is
+  back as it was.
+- A run with fewer providers (`--providers aws`, `--k8s-port ""`) keeps the
+  saved state of the others. It is there when they run again. A reset empties
+  only the providers that run.
+- The state file is no bundle. serve refuses to start on a bundle; load it with
+  `cloudemu snapshot load` or `POST /_cloudemu/snapshot`. For a single file with
+  the whole state use `cloudemu snapshot save` or `GET /_cloudemu/snapshot`.
 
 ### Save strategy (`--persist-strategy`, `--persist-interval`)
 
@@ -109,17 +146,17 @@ Details:
 - Every snapshot is one instant across all clouds and the Kubernetes data plane.
   To take one, serve lets the running writes finish (for up to 1 s), holds new
   ones back while it takes a view of the state, and lets them go on before it
-  encodes the view and writes the file. A snapshot never holds a child whose
+  encodes the view and writes the files. A snapshot never holds a child whose
   parent it lacks because of a write that was half done.
 - A save that cannot pause the writers within 1 s is skipped, so no half-done
-  write reaches the file. The next save tries again. `/_cloudemu/health`
+  write reaches the disk. The next save tries again. `/_cloudemu/health`
   counts these saves in `skippedSaves`. On shutdown, the final save tries again
   until `--shutdown-timeout`.
 - Every save (background, on-request and shutdown) includes object bodies by
   default, so an S3 object survives a crash with its contents instead of coming
   back as an empty key. LocalStack behaves the same way. Pass
-  `--persist-metadata-only` to leave bodies out of every save for a smaller, faster
-  snapshot; restored objects then come back empty until re-uploaded.
+  `--persist-metadata-only` to write no new bodies, for a smaller and faster save;
+  objects without a saved body come back empty until re-uploaded.
 
 ### Long-running operations
 
@@ -130,17 +167,18 @@ each parent of a GCP service, such as a project's location.
 
 ### A state file serve cannot read or write
 
-serve never replaces a state file it cannot read. If the file is not valid JSON,
-is cut short, has another format version, is a directory or cannot be opened,
+serve never replaces a state it cannot read. If the state file is not valid JSON,
+is cut short, has another format version, is a directory or cannot be opened, or if
+a file in the state directory is missing or has other bytes than were saved,
 `serve --persist` (and `cloudemu start --persist`) stops at start with an error
-that names the file and leaves the file as it is:
+that names the file and leaves everything as it is:
 
 ```text
-cloudemu: restore persisted state: state file ./state.json: incomplete snapshot: it has no end marker; the file was not changed: move or delete it to start empty
+cloudemu: restore persisted state: state file ./state.json: the state file is missing or empty, but /work/state.json.d holds saved data; nothing was changed: move or delete it and ./state.json.d to start empty
 ```
 
-Move or delete the file to start empty. A missing file or an empty one is a
-first run and starts empty.
+Move or delete both to start empty. Without a state directory, a missing state
+file or an empty one is a first run and starts empty.
 
 A save that fails (a read-only or full disk, a missing directory) logs
 `error: save state file <path>: <err>` every time it fails, and
@@ -159,13 +197,12 @@ logs the error once and health answers the same 503 until a save succeeds.
 
 ### Crash-safe writes
 
-Each save is atomic. The bundle streams into a temp file, which is `fsync`ed and
-`rename`d onto the target, and then the parent directory is `fsync`ed. An interrupted write or
-power loss leaves the previous snapshot (or none), never a truncated or empty state
-file. On macOS this is best-effort: Go's `File.Sync` issues `fsync(2)`, which
-doesn't flush the drive's own write cache. A full device flush needs
-`fcntl(F_FULLFSYNC)`, which isn't issued here, so there is no hard power-loss
-guarantee on darwin.
+Each save is atomic. Every file is written to a temp file, `fsync`ed and `rename`d
+into place. The manifest comes last, once the directories of the new files are
+`fsync`ed, and then its own directory is. A crash or power loss at any point leaves
+the state of the save before (or none), never half of one. What the crash left
+behind is removed at the next start. On macOS a
+save flushes the cache of the drive once, before the manifest is replaced.
 
 ### Kubernetes data-plane
 
@@ -433,7 +470,7 @@ it through the cloud's API, and save it again.
 - A build reads one format and never converts an older one. A state file written
   by an older build (schema 5 or earlier) stops `serve --persist` at start:
   `state file <path>: written by an older build (schema 5); this build reads
-  format 6; the file was not changed`. Keep the file for the build that wrote it,
+  format 6; nothing was changed: ...`. Keep the file for the build that wrote it,
   or move it away and start empty. A file of a newer format stops start the same
   way, and an admin restore or `cloudemu snapshot load` of another format answers
   with the same error.

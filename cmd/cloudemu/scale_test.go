@@ -88,7 +88,6 @@ func TestServeScale(t *testing.T) {
 		{Name: "J06", Leg: servetest.LegAWS, Run: scaleListPage},
 		{
 			Name: "J07", Leg: servetest.LegAWS, Run: scaleSaveSize,
-			Gap: &servetest.Gap{Issues: []string{"B4"}, Symptom: "over budget"},
 			Opts: []servetest.Option{
 				servetest.WithProviders(servetest.AWS), servetest.WithPersist("scheduled"), servetest.WithFlags("--persist-interval", "1s"),
 			},

@@ -87,6 +87,25 @@ func TestBodyOmitted(t *testing.T) {
 	}
 }
 
+// TestBodyKeptWhenSaved: without IncludeBodies a body is kept when the
+// destination has all of its chunks, and only then.
+func TestBodyKeptWhenSaved(t *testing.T) {
+	saved := memstore.NewBody([]byte("saved"))
+	digest := saved.Chunks()[0].Digest()
+	partly := memstore.BodyFromChunks([]*memstore.Chunk{saved.Chunks()[0], memstore.NewBody([]byte("new")).Chunks()[0]})
+	o := snapshot.Options{Saved: func(d string) bool { return d == digest }}
+
+	_, refs := encodeBodies(t, o, snapshot.BodyTable{}, saved, partly)
+	if refs.A.Chunks == nil || refs.B.Chunks != nil {
+		t.Errorf("refs %+v and %+v, want only the first kept", refs.A, refs.B)
+	}
+
+	bodies := snapshot.Bodies{Options: o}
+	if bodies.Kept(saved) == nil || bodies.Kept(partly) != nil {
+		t.Error("Kept does not return the ref of the saved body alone")
+	}
+}
+
 // TestBodyDamaged: a snapshot whose table lost a chunk, holds other bytes
 // under a digest or disagrees on the size fails the restore.
 func TestBodyDamaged(t *testing.T) {

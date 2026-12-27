@@ -89,15 +89,42 @@ type Bodies struct {
 }
 
 // Ref returns the ref of b. Without IncludeBodies it holds the size only and b
-// is not kept.
+// is not kept, unless the destination has all of b already.
 func (s *Bodies) Ref(b memstore.Body) *BodyRef {
 	ref := &BodyRef{Size: b.Len()}
-	if s.IncludeBodies {
+	if s.keeps(b) {
 		ref.body = b
 		s.held = append(s.held, b)
 	}
 
 	return ref
+}
+
+// Kept is Ref for a service that leaves a ref out of its state when the
+// snapshot does not hold the bytes: it returns nil then.
+func (s *Bodies) Kept(b memstore.Body) *BodyRef {
+	if !s.keeps(b) {
+		return nil
+	}
+
+	return s.Ref(b)
+}
+
+// keeps reports whether the snapshot holds b: it includes bodies, or the
+// destination has every chunk already. It hashes nothing: a chunk that has no
+// digest yet was never saved.
+func (s *Bodies) keeps(b memstore.Body) bool {
+	if s.IncludeBodies || s.Saved == nil {
+		return s.IncludeBodies
+	}
+
+	for _, c := range b.Chunks() {
+		if digest, ok := c.Digested(); !ok || !s.Saved(digest) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // Pieces returns a ref per piece of an upload in progress. Without

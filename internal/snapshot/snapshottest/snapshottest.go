@@ -25,7 +25,46 @@ func Take(ctx context.Context, s snapshot.Snapshottable, o snapshot.Options) (sn
 var (
 	errChanged   = errors.New("a write changed a state that was frozen before it")
 	errUnchanged = errors.New("write changed nothing in the state")
+	errNoBodies  = errors.New("the state holds no bodies")
+	errDropped   = errors.New("a snapshot without bodies dropped the ones that are saved")
+	errKept      = errors.New("a snapshot without bodies refers to one that is not saved")
 )
+
+// KeepsSaved fails unless a snapshot of s without bodies still refers to the
+// ones its destination holds already, and to no other. s must hold a body.
+func KeepsSaved(ctx context.Context, s snapshot.Snapshottable) error {
+	f, err := s.Snapshot(ctx, snapshot.Options{IncludeBodies: true})
+	if err != nil {
+		return err
+	}
+
+	table := snapshot.BodyTable{}
+
+	full, err := snapshot.Encode(ctx, f, table)
+	if err != nil {
+		return err
+	}
+
+	if len(table) == 0 {
+		return errNoBodies
+	}
+
+	kept, err := Take(ctx, s, snapshot.Options{Saved: func(digest string) bool { return table[digest] != nil }})
+	if err != nil {
+		return err
+	}
+
+	if !bytes.Equal(kept.State, full.State) {
+		return fmt.Errorf("%w:\n%s\nwant\n%s", errDropped, kept.State, full.State)
+	}
+
+	none, err := Take(ctx, s, snapshot.Options{Saved: func(string) bool { return false }})
+	if err == nil && len(none.Digests) != 0 {
+		return fmt.Errorf("%w: %s", errKept, none.State)
+	}
+
+	return err
+}
 
 // Isolated freezes the state of s, runs write while it encodes that, and fails
 // unless every encoding is the state from before write. write should edit what

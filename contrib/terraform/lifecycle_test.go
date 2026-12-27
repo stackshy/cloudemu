@@ -32,12 +32,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-exec/tfexec"
 	"github.com/stretchr/testify/require"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -664,6 +666,10 @@ func (w *workdir) run(t *testing.T, s step) error {
 	case stepPersistRestart:
 		w.tg.inst.Restart(servetest.StopGraceful)
 
+		if err := checkSavedState(w.tg.inst.StateFile); err != nil {
+			return err
+		}
+
 		return w.planNoChanges(ctx)
 	case stepDestroy:
 		return w.destroy(ctx)
@@ -672,6 +678,24 @@ func (w *workdir) run(t *testing.T, s step) error {
 	}
 
 	return fmt.Errorf("unknown step %q", s)
+}
+
+// savedStateTries is how often checkSavedState reads: a save that runs
+// meanwhile removes files the manifest it read first still names.
+const savedStateTries = 5
+
+// checkSavedState checks that the state directory of serve is whole and holds
+// no file the state does not use.
+func checkSavedState(file string) (err error) {
+	for range savedStateTries {
+		if _, err = persisttest.ReadState(file); err == nil {
+			return nil
+		}
+
+		time.Sleep(200 * time.Millisecond)
+	}
+
+	return fmt.Errorf("saved state: %w", err)
 }
 
 // init runs tofu init with internet access, to download the providers the

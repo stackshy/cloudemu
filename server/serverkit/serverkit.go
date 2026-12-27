@@ -137,7 +137,7 @@ type Config struct {
 	AdminTokenFile string
 
 	Persist             bool          // save/restore state around the process lifetime
-	StateFile           string        // path to the JSON state snapshot
+	StateFile           string        // the manifest of the saved state, which is in <StateFile>.d
 	PersistMetadataOnly bool          // omit object bodies from the snapshot
 	PersistStrategy     string        // when/how to save: scheduled|on-request|on-shutdown|manual (default scheduled)
 	PersistInterval     time.Duration // ticker cadence for the scheduled strategy (default 15s)
@@ -220,6 +220,9 @@ type App struct {
 	// dirty flag is flipped by the request-boundary seam and the mutating admin
 	// ops.
 	flusher *flusher
+	// state is what the flusher saves to (nil unless --persist). It is open, and
+	// closed to other servers, until the final save is done.
+	state *persist.StateDir
 
 	// timetravel holds named in-memory state snapshots for rewind/fork, layered
 	// on the same whole-emulator capture/restore the snapshot endpoint uses. It
@@ -356,10 +359,19 @@ func New(cfg *Config) (*App, error) {
 	// A rewind installs its state like the snapshot endpoint does.
 	a.timetravel = timetravel.New(a.clock, a.checkpoint, a.restoreState)
 
+	if cfg.Persist {
+		state, err := a.openState()
+		if err != nil {
+			return nil, err
+		}
+
+		a.state = state
+	}
+
 	// Build the providers before serving. A provider struct that
 	// snapshot.Discover refuses fails here, not at the first save.
 	if err := a.applyBootState(); err != nil {
-		return nil, err
+		return nil, errors.Join(err, a.state.Close())
 	}
 
 	a.ticker = a.newTicker()
@@ -491,7 +503,7 @@ func (a *App) newBackend(label string) (chain, current *admin.Backend) {
 func (a *App) applyBootState() error {
 	var fill func(context.Context, *providerSet) error
 	if a.cfg.Persist {
-		fill = a.fillFromStateFile
+		fill = a.fillFromStateDir
 	}
 
 	if _, err := a.install(fill); err != nil {
@@ -957,7 +969,7 @@ func (a *App) restore(bundle io.Reader) (warnings []string, err error) {
 // not load. A section of a provider that is not running is an error unless it is
 // empty.
 func (a *App) restoreState(state *persist.Capture) (warnings []string, err error) {
-	kept, dropped := a.dropStopped(state)
+	kept, dropped := dropStopped(a.currentBackends(), state)
 
 	warnings, err = a.install(func(ctx context.Context, set *providerSet) error {
 		failures := a.stoppedFailures(ctx, dropped)
@@ -1056,6 +1068,8 @@ func (a *App) handlerFor(b *admin.Backend, seedFn func(context.Context, []byte) 
 // down, writes the persistence snapshot (if enabled), then closes the live
 // providers.
 func (a *App) Serve(ctx context.Context) error {
+	defer a.state.Close() // for a return before shutdown
+
 	servers, eps, err := a.buildServers()
 	if err != nil {
 		return err
@@ -1283,7 +1297,7 @@ func (a *App) shutdown(servers []listenerServer) error {
 	// Stop the ticks first so none can change state after the final save.
 	a.ticker.stop()
 
-	if err := a.flusher.Stop(ctx); err != nil && shutErr == nil {
+	if err := errors.Join(a.flusher.Stop(ctx), a.state.Close()); err != nil && shutErr == nil {
 		shutErr = err
 	}
 

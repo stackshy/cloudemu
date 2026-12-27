@@ -120,11 +120,9 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 	snap, _ = memstore.CloneTree(snap).(ecrSnapshot)
 	bodies := &snapshot.Bodies{Options: o}
 
-	if o.IncludeBodies {
-		for name, rs := range snap.Repos {
-			if rd, ok := m.repos.Get(name); ok {
-				rs.Blobs = snapshotBlobs(rd, bodies)
-			}
+	for name, rs := range snap.Repos {
+		if rd, ok := m.repos.Get(name); ok {
+			rs.Blobs = snapshotBlobs(rd, bodies)
 		}
 	}
 
@@ -147,7 +145,9 @@ func (m *Mock) snapshotRepos() map[string]*repoSnapshot {
 func snapshotBlobs(rd *repoData, bodies *snapshot.Bodies) map[string]*snapshot.BodyRef {
 	out := make(map[string]*snapshot.BodyRef, rd.blobs.Len())
 	for digest, body := range rd.blobs.All() {
-		out[digest] = bodies.Ref(body)
+		if ref := bodies.Kept(body); ref != nil {
+			out[digest] = ref
+		}
 	}
 
 	return out

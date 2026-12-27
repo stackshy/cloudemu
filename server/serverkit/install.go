@@ -285,36 +285,30 @@ func sectionOf(key string) string {
 	return p
 }
 
-// dropStopped splits off the sections of state that belong to providers serve
-// knows but does not run, the Kubernetes data plane included. A key of no known
-// provider stays, so the restore fails on it. state is not changed: time travel
-// may restore it again.
-func (a *App) dropStopped(state *persist.Capture) (kept *persist.Capture, dropped map[string]persist.Segments) {
+// dropStopped splits off what state holds for providers that are not in
+// running. state is not changed: time travel may restore it again.
+func dropStopped(running []*Backend, state *persist.Capture) (kept *persist.Capture, dropped map[string]persist.Segments) {
 	rest := *state
-	rest.Providers = maps.Clone(state.Providers)
+	rest.Providers = make(map[string]persist.Segments, len(state.Providers))
 	dropped = map[string]persist.Segments{}
 
-	known := []string{providerAWS, providerAzure, providerGCP, providerOCI, backendK8s}
-
-	running := slices.Clone(a.sel)
-	if a.k8sBackend != nil {
-		running = append(running, backendK8s)
-	}
-
 	for key, services := range state.Providers {
-		if p := sectionOf(key); slices.Contains(known, p) && !slices.Contains(running, p) {
-			dropped[key] = services
-
-			delete(rest.Providers, key)
+		if len(services) == 0 && !stopped(running, key, "") {
+			rest.Providers[key] = services
 		}
-	}
 
-	// The clusters advertise the CA also when the data plane is off.
-	if ca, ok := dropped[backendK8s][clusterCAService]; ok {
-		dropped[backendK8s] = maps.Clone(dropped[backendK8s])
-		delete(dropped[backendK8s], clusterCAService)
+		for name, segment := range services {
+			into := rest.Providers
+			if stopped(running, key, name) {
+				into = dropped
+			}
 
-		rest.Providers[backendK8s] = persist.Segments{clusterCAService: ca}
+			if into[key] == nil {
+				into[key] = persist.Segments{}
+			}
+
+			into[key][name] = segment
+		}
 	}
 
 	return &rest, dropped

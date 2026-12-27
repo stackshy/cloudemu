@@ -13,6 +13,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -207,10 +208,7 @@ func persistRestartRows() []persistRow {
 		{label: "P06", leg: servetest.LegOther, run: persistRefusesBadServices},
 		{label: "P08a", leg: servetest.LegOther, run: persistFailedSaveIsLoud},
 		{label: "P08b", leg: servetest.LegAWS, run: persistSkippedSavesAreReported},
-		{
-			label: "P11", leg: servetest.LegOther, run: persistKeepsStoppedProviders,
-			gap: &servetest.Gap{Issues: []string{"B1"}, Symptom: "missing"},
-		},
+		{label: "P11", leg: servetest.LegOther, run: persistKeepsStoppedProviders},
 		{label: "P13", leg: servetest.LegOther, run: startRefusesCorruptFile},
 		{label: "P15", leg: servetest.LegAWS, run: persistMetadataOnly},
 		{label: "P16", leg: servetest.LegAWS, run: persistManualSavesOnlyOnRequest},
@@ -241,7 +239,12 @@ func persistRefusesOtherSchemas(t *testing.T, on servetest.Option) error {
 
 // persistRefusesTruncatedFile is P03: the first half of a valid state file.
 func persistRefusesTruncatedFile(t *testing.T, on servetest.Option) error {
-	valid, err := persisttest.Bundle(t.Context(), &persist.Capture{Meta: persist.Meta{Name: "p03"}})
+	state := sharedState(t)
+	if err := persisttest.WriteState(t.Context(), state, &persist.Capture{}); err != nil {
+		return err
+	}
+
+	valid, err := os.ReadFile(state)
 	if err != nil {
 		return err
 	}
@@ -259,6 +262,17 @@ func refuseStateFile(t *testing.T, on servetest.Option, content []byte) error {
 		return err
 	}
 
+	return refuseState(t, on, path)
+}
+
+// refuseState starts serve on the state file path: serve exits non-zero on its
+// own, its output names the file, and the saved state keeps its bytes.
+func refuseState(t *testing.T, on servetest.Option, path string) error {
+	before, err := savedBytes(path)
+	if err != nil {
+		return err
+	}
+
 	exit := servetest.StartExpectExit(t, on, servetest.WithProviders(servetest.AWS),
 		servetest.WithPersist("scheduled"), servetest.WithStateFile(path))
 
@@ -270,13 +284,13 @@ func refuseStateFile(t *testing.T, on servetest.Option, content []byte) error {
 		return fmt.Errorf("%w: serve's output does not name the state file %s:\n%s", errUnexpected, path, exit.Output)
 	}
 
-	got, err := os.ReadFile(path)
+	after, err := savedBytes(path)
 	if err != nil {
 		return err
 	}
 
-	if !bytes.Equal(got, content) {
-		return fmt.Errorf("%w: the unreadable state file changed: %q, want %q", errMismatch, got, content)
+	if !maps.Equal(before, after) {
+		return fmt.Errorf("%w: the unreadable state changed: %q, want %q", errMismatch, after, before)
 	}
 
 	return nil
@@ -290,7 +304,7 @@ func exitText(e servetest.Exit) string {
 	return fmt.Sprintf("exit %d", e.Code)
 }
 
-// persistRefusesBadServices is P06 at start: a state file with one corrupt
+// persistRefusesBadServices is P06 at start: a saved state with one corrupt
 // service, and one whose object bodies are gone.
 func persistRefusesBadServices(t *testing.T, on servetest.Option) error {
 	_, export, err := startWithLiveState(t, on)
@@ -298,22 +312,33 @@ func persistRefusesBadServices(t *testing.T, on servetest.Option) error {
 		return err
 	}
 
-	corrupt, err := editServices(t.Context(), export, awsUSEast1, func(s persist.Segments) { s["sqs"] = json.RawMessage(corruptState) })
+	state, err := persist.ReadBundle(bytes.NewReader(export))
 	if err != nil {
 		return err
 	}
 
-	if err := refuseStateFile(t, on, corrupt); err != nil {
-		return fmt.Errorf("corrupt sqs: %w", err)
-	}
-
-	bodiless, err := withoutBodies(t.Context(), export)
-	if err != nil {
+	bodiless := sharedState(t)
+	if err := persisttest.WriteState(t.Context(), bodiless, state); err != nil {
 		return err
 	}
 
-	if err := refuseStateFile(t, on, bodiless); err != nil {
+	if err := os.RemoveAll(filepath.Join(persist.StateDataDir(bodiless), "bodies")); err != nil {
+		return err
+	}
+
+	if err := refuseState(t, on, bodiless); err != nil {
 		return fmt.Errorf("no bodies: %w", err)
+	}
+
+	state.Providers[awsUSEast1]["sqs"] = json.RawMessage(corruptState)
+
+	corrupt := sharedState(t)
+	if err := persisttest.WriteState(t.Context(), corrupt, state); err != nil {
+		return err
+	}
+
+	if err := refuseState(t, on, corrupt); err != nil {
+		return fmt.Errorf("corrupt sqs: %w", err)
 	}
 
 	return nil

@@ -11,6 +11,11 @@ import (
 // TestGuardNoWholeSnapshotBuffering that read or build a whole document that is
 // not a snapshot, with what it is.
 var readsSmallFile = map[string]string{ //nolint:gochecknoglobals // read-only test table
+	"persist/body_files.go:readBody":                      "one body chunk",
+	"persist/manifest.go:fingerprintOf":                   "the manifest",
+	"persist/manifest.go:manifest.write":                  "the manifest",
+	"persist/manifest.go:readManifest":                    "the manifest",
+	"persist/segment.go:readSegment":                      "one service",
 	"server/serverkit/init.go:applyInitFile":              "an init fixture",
 	"server/serverkit/endpoints.go:endpointSet.writeFile": "the endpoints file",
 }

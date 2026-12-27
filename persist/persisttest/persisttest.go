@@ -17,7 +17,10 @@ import (
 // provider is the key Save and Load use for their one provider.
 const provider = "provider"
 
-var errReplayOnly = errors.New("persisttest: a replayed segment cannot be restored into")
+var (
+	errReplayOnly = errors.New("persisttest: a replayed segment cannot be restored into")
+	errState      = errors.New("persisttest: bad state directory")
+)
 
 // Capture freezes targets and encodes them.
 func Capture(ctx context.Context, targets map[string]persist.Services, o persist.Options) (*persist.Capture, error) {
@@ -58,6 +61,20 @@ func Load(ctx context.Context, services persist.Services, bundle []byte) error {
 
 // Bundle writes c as a bundle, for a test that edits a snapshot.
 func Bundle(ctx context.Context, c *persist.Capture) ([]byte, error) {
+	f, err := frozen(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+
+	if c.Meta.Name != "" || c.Meta.CreatedAt != "" {
+		f.Meta = &c.Meta
+	}
+
+	return write(ctx, f)
+}
+
+// frozen returns c as if it was just taken from the services of a server.
+func frozen(ctx context.Context, c *persist.Capture) (*persist.Frozen, error) {
 	idgen.AdvanceTo(c.IDCounter)
 
 	targets := make(map[string]persist.Services, len(c.Providers))
@@ -68,16 +85,7 @@ func Bundle(ctx context.Context, c *persist.Capture) ([]byte, error) {
 		}
 	}
 
-	f, err := persist.Freeze(ctx, targets, persist.Options{IncludeBodies: true}, nil, 0)
-	if err != nil {
-		return nil, err
-	}
-
-	if c.Meta.Name != "" || c.Meta.CreatedAt != "" {
-		f.Meta = &c.Meta
-	}
-
-	return write(ctx, f)
+	return persist.Freeze(ctx, targets, persist.Options{IncludeBodies: true}, nil, 0)
 }
 
 func write(ctx context.Context, f *persist.Frozen) ([]byte, error) {

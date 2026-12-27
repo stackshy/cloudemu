@@ -17,9 +17,25 @@ const dirPerm = 0o755
 // directory when needed. When fill or a step after it fails, path is as it was
 // and nothing else is left behind. Only the owner can read the new file.
 //
-// The data is on disk before the rename gives it its name. On macOS that is
-// best effort: fsync(2) there does not flush the cache of the drive.
+// The data is on disk before the rename gives it its name.
 func Write(path string, fill func(w io.Writer) error) error {
+	if err := write(path, fill, (*os.File).Sync); err != nil {
+		return err
+	}
+
+	return syncDir(filepath.Dir(path), (*os.File).Sync)
+}
+
+// WriteLater is Write for many files that nothing refers to yet. A crash may
+// lose a new file until SyncDir was called for its directory and Write for the
+// file that refers to it.
+func WriteLater(path string, fill func(w io.Writer) error) error { return write(path, fill, order) }
+
+// SyncDir makes sure that the files WriteLater put in dir are on disk once a
+// later Write returned.
+func SyncDir(dir string) error { return syncDir(dir, order) }
+
+func write(path string, fill func(w io.Writer) error, sync func(*os.File) error) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, dirPerm); err != nil {
 		return err
@@ -32,7 +48,7 @@ func Write(path string, fill func(w io.Writer) error) error {
 
 	err = fill(tmp)
 	if err == nil {
-		err = tmp.Sync()
+		err = sync(tmp)
 	}
 
 	err = errors.Join(err, tmp.Close())
@@ -42,16 +58,14 @@ func Write(path string, fill func(w io.Writer) error) error {
 
 	if err != nil {
 		_ = os.Remove(tmp.Name())
-
-		return err
 	}
 
-	return syncDir(dir)
+	return err
 }
 
-// syncDir makes a rename in dir durable. It is best effort: Windows has nothing
-// like it, and some file systems refuse it.
-func syncDir(dir string) error {
+// syncDir makes the renames in dir durable. It is best effort: Windows has
+// nothing like it, and some file systems refuse it.
+func syncDir(dir string, sync func(*os.File) error) error {
 	if runtime.GOOS == "windows" {
 		return nil
 	}
@@ -61,7 +75,7 @@ func syncDir(dir string) error {
 		return nil
 	}
 
-	err = errors.Join(d.Sync(), d.Close())
+	err = errors.Join(sync(d), d.Close())
 	if errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.ENOTSUP) {
 		return nil
 	}

@@ -13,16 +13,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/persist"
 )
 
-const (
-	// determinismRatchet lists the services whose encoding is not
-	// deterministic yet, one "<provider>/<key><TAB>debt<TAB><issue><TAB><owner
-	// commit>" line each. The commit that sorts the encoding removes its line.
-	determinismRatchet = "testdata/encode_determinism.txt"
-	// encodePasses is how often each service is encoded. A slice built from a
-	// map of two entries keeps its order in half of the passes, so two passes
-	// would often miss it.
-	encodePasses = 16
-)
+// encodePasses is how often each service is encoded. A slice built from a map of
+// two entries keeps its order in half of the passes, so two passes would often
+// miss it.
+const encodePasses = 16
 
 // TestGuardEncodeIsDeterministic encodes every service of the restored golden
 // state again and again without a write in between: the bytes are equal every
@@ -35,26 +29,12 @@ func TestGuardEncodeIsDeterministic(t *testing.T) {
 		t.Fatalf("restore the golden state: %v", err)
 	}
 
-	debt := readDebtRatchet(t, determinismRatchet)
-
 	for provider, services := range targets {
 		for key, svc := range services {
-			name := provider + "/" + key
-			_, listed := debt[name]
-
-			switch stable := encodesTheSame(t, name, svc); {
-			case !stable && !listed:
+			if name := provider + "/" + key; !encodesTheSame(t, name, svc) {
 				t.Errorf("%s encodes one state to different bytes: sort the slices it builds from maps", name)
-			case stable && listed:
-				t.Errorf("%s lists %s, which is deterministic now: remove the line", determinismRatchet, name)
 			}
-
-			delete(debt, name)
 		}
-	}
-
-	for _, name := range slices.Sorted(maps.Keys(debt)) {
-		t.Errorf("%s lists %s, which is no service: remove the line", determinismRatchet, name)
 	}
 }
 

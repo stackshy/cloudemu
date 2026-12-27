@@ -81,6 +81,27 @@ func savedFiles(path string) (map[string]savedFile, error) {
 	return out, nil
 }
 
+// savedBytes returns the content of the files of the state saved at path.
+func savedBytes(path string) (map[string]string, error) {
+	files, err := savedFiles(path)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make(map[string]string, len(files))
+
+	for name := range files {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+
+		out[name] = string(b)
+	}
+
+	return out, nil
+}
+
 // writtenBytes is the size of the files of after that are not in before.
 func writtenBytes(before, after map[string]savedFile) int64 {
 	var n int64
@@ -110,18 +131,17 @@ func persistOn(on servetest.Option, state string, clouds []servetest.Cloud, flag
 }
 
 // runPersistCase runs run as the one row of a test.
-func runPersistCase(t *testing.T, leg servetest.Leg, gap *servetest.Gap, run func(*testing.T, servetest.Option) error) {
+func runPersistCase(t *testing.T, leg servetest.Leg, run func(*testing.T, servetest.Option) error) {
 	t.Helper()
 
 	servetest.SkipInShort(t, "builds and execs a binary")
-	servetest.Expect(t, gap, t.Name(), func() error { return run(t, servetest.WithLeg(leg)) })
+	servetest.Expect(t, nil, t.Name(), func() error { return run(t, servetest.WithLeg(leg)) })
 }
 
 // TestUnchangedBodiesNeverRewritten: a save after a small write does not write
 // the 20 MB blob again that is saved already.
 func TestUnchangedBodiesNeverRewritten(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"B4"}, Symptom: "rewritten"}
-	runPersistCase(t, servetest.LegOther, gap, unchangedBodiesStay)
+	runPersistCase(t, servetest.LegOther, unchangedBodiesStay)
 }
 
 func unchangedBodiesStay(t *testing.T, on servetest.Option) error {
@@ -192,8 +212,7 @@ func putIncremental(ctx context.Context, inst *servetest.Instance, key string) e
 // state that was saved with bodies saves no new body and keeps the ones that
 // are there.
 func TestMetadataOnlyKeepsSavedBodies(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"B1"}, Symptom: "body missing"}
-	runPersistCase(t, servetest.LegAWS, gap, metadataOnlyKeepsBodies)
+	runPersistCase(t, servetest.LegAWS, metadataOnlyKeepsBodies)
 }
 
 func metadataOnlyKeepsBodies(t *testing.T, on servetest.Option) error {
@@ -225,8 +244,7 @@ func metadataOnlyKeepsBodies(t *testing.T, on servetest.Option) error {
 // TestSecondServerRefusesStateInUse: two servers on one state would save over
 // each other, so the second one does not start.
 func TestSecondServerRefusesStateInUse(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"B1"}, Symptom: "exit 0"}
-	runPersistCase(t, servetest.LegOther, gap, secondServerRefuses)
+	runPersistCase(t, servetest.LegOther, secondServerRefuses)
 }
 
 func secondServerRefuses(t *testing.T, on servetest.Option) error {
@@ -264,8 +282,7 @@ func refusedState(exit servetest.Exit, state, why string) error {
 // TestStateFileChangedOnDiskIsNotOverwritten: when something else wrote the
 // state file, saves fail loudly and leave it alone, also the one on stop.
 func TestStateFileChangedOnDiskIsNotOverwritten(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"B1"}, Symptom: "health 200|overwritten"}
-	runPersistCase(t, servetest.LegOther, gap, changedStateFileStays)
+	runPersistCase(t, servetest.LegOther, changedStateFileStays)
 }
 
 func changedStateFileStays(t *testing.T, on servetest.Option) error {
@@ -328,8 +345,7 @@ func healthTurnsBad(ctx context.Context, inst *servetest.Instance, state string)
 // TestBundleAsStateFileFailsWithInstructions: an export is no state file. A
 // start on one fails, says how to load it and leaves it alone.
 func TestBundleAsStateFileFailsWithInstructions(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"B1"}, Symptom: "exit 0"}
-	runPersistCase(t, servetest.LegOther, gap, bundleIsNoStateFile)
+	runPersistCase(t, servetest.LegOther, bundleIsNoStateFile)
 }
 
 func bundleIsNoStateFile(t *testing.T, on servetest.Option) error {
@@ -350,17 +366,12 @@ func bundleIsNoStateFile(t *testing.T, on servetest.Option) error {
 		return err
 	}
 
-	files, err := savedFiles(state)
+	files, err := savedBytes(state)
 	if err != nil {
 		return err
 	}
 
-	got, err := os.ReadFile(state)
-	if err != nil {
-		return err
-	}
-
-	if !bytes.Equal(got, bundle) || len(files) != 1 {
+	if len(files) != 1 || files[state] != string(bundle) {
 		return fmt.Errorf("%w: a refused start changed the state, which is %d files now", errMismatch, len(files))
 	}
 
@@ -371,8 +382,7 @@ func bundleIsNoStateFile(t *testing.T, on servetest.Option) error {
 // cannot be replaced, so every save would fail. The start says so instead.
 // Docker mode only.
 func TestSingleFileBindMountRefused(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"B1"}, Symptom: "exit 0"}
-	runPersistCase(t, servetest.LegOther, gap, singleFileMountRefused)
+	runPersistCase(t, servetest.LegOther, singleFileMountRefused)
 }
 
 func singleFileMountRefused(t *testing.T, _ servetest.Option) error {
@@ -406,8 +416,7 @@ func singleFileMountRefused(t *testing.T, _ servetest.Option) error {
 // TestResetLeavesCarriedStateAlone: a reset empties the providers that run. The
 // saved state of the others is still there when they run again.
 func TestResetLeavesCarriedStateAlone(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"B1"}, Symptom: "missing"}
-	runPersistCase(t, servetest.LegOther, gap, resetLeavesCarriedState)
+	runPersistCase(t, servetest.LegOther, resetLeavesCarriedState)
 }
 
 func resetLeavesCarriedState(t *testing.T, on servetest.Option) error {

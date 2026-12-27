@@ -278,7 +278,7 @@ func registerVCRFlags(fs *flag.FlagSet, c *CommonConfig) {
 // matter with --persist.
 func registerPersistFlags(fs *flag.FlagSet, c *CommonConfig, getenv func(string) string) {
 	fs.BoolVar(&c.Persist, "persist", false, "save state to --state-file on shutdown and restore it on startup (includes object bodies)")
-	fs.StringVar(&c.StateFile, "state-file", "", "path to the JSON state snapshot (required with --persist)")
+	fs.StringVar(&c.StateFile, "state-file", "", "path to the state file; the state is in <state-file>.d next to it (required with --persist)")
 	fs.BoolVar(&c.PersistMetadataOnly, "persist-metadata-only", false, "persist resource structure but omit object bodies (smaller snapshot)")
 	fs.StringVar(&c.PersistStrategy, "persist-strategy", envStrOr(getenv, "CLOUDEMU_PERSIST_STRATEGY", serverkit.DefaultPersistStrategy),
 		"when to save with --persist: scheduled|on-request|on-shutdown|manual (env CLOUDEMU_PERSIST_STRATEGY)")

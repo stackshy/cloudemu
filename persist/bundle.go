@@ -59,12 +59,6 @@ var (
 	errParse = errors.New("parse snapshot")
 )
 
-// segment is the state of one service in a bundle.
-type segment struct {
-	State  json.RawMessage `json:"state"`
-	Bodies []string        `json:"bodies,omitempty"`
-}
-
 // endMarker closes a bundle. SHA256 is over what tally adds up.
 type endMarker struct {
 	Segments int    `json:"segments"`

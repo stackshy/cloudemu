@@ -192,6 +192,8 @@ func TestLayerBytesSnapshot(t *testing.T) {
 		return dst, eng
 	}
 
+	requireNoError(t, snapshottest.KeepsSaved(ctx, src))
+
 	full, eng := restored(snapshot.Options{IncludeBodies: true})
 
 	got, err := full.GetLayerVersionContent(ctx, "one", lv.Version)
