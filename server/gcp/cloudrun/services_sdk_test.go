@@ -635,3 +635,34 @@ func TestSDKDeleteResponseTimes(t *testing.T) {
 		}
 	}
 }
+
+// TestSDKRevisionLogURIAndObservedGeneration pins GCP-146: a revision reports the
+// generation it serves and where its logs are.
+func TestSDKRevisionLogURIAndObservedGeneration(t *testing.T) {
+	svc := newRun(t, nil)
+	revisions := svc.Projects.Locations.Services.Revisions
+
+	createWebService(t, svc, sdkService())
+
+	list, err := revisions.List(parent + "/services/web").Do()
+	if err != nil || len(list.Revisions) != 1 {
+		t.Fatalf("revisions = %+v err=%v, want 1", list, err)
+	}
+
+	got, err := revisions.Get(list.Revisions[0].Name).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, rev := range []*run.GoogleCloudRunV2Revision{list.Revisions[0], got} {
+		if rev.ObservedGeneration != rev.Generation || rev.ObservedGeneration == 0 {
+			t.Errorf("observedGeneration = %d, want the generation %d", rev.ObservedGeneration, rev.Generation)
+		}
+
+		for _, want := range []string{"https://console.cloud.google.com/logs/", "project=" + project, "/service_name/web/", lastSeg(rev.Name)} {
+			if !strings.Contains(rev.LogUri, want) {
+				t.Errorf("logUri = %q, want it to contain %q", rev.LogUri, want)
+			}
+		}
+	}
+}

@@ -3,6 +3,7 @@ package cloudrun
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ const (
 	revSuffixBytes          = 2  // 4 hex chars, matching Cloud Run's revision id suffix
 	uriHashLen              = 10 // length of the uid-derived hash in the *.run.app URL
 	fullPercent             = 100
+	revisionLogResource     = "cloud_run_revision" // the Cloud Logging resource type of a revision
 )
 
 // CreateService stores a service spec, materializes its first revision, and
@@ -608,8 +610,25 @@ func buildRevision(svc *driver.Service, now time.Time) *driver.Revision {
 		Labels:      cloneMap(svc.TemplateLabels),
 		Annotations: cloneMap(svc.TemplateAnnotations),
 	}
+	observeRevision(rev)
 
 	return rev
+}
+
+// observeRevision sets the status fields that follow from what rev is.
+func observeRevision(rev *driver.Revision) {
+	rev.ObservedGeneration = rev.Generation
+	rev.LogURI = revisionLogURI(rev)
+}
+
+// revisionLogURI is the Logs Explorer page that shows only the logs of rev.
+func revisionLogURI(rev *driver.Revision) string {
+	filter := fmt.Sprintf("resource.type=%q\nresource.labels.service_name=%q\nresource.labels.revision_name=%q",
+		revisionLogResource, rev.Service, rev.Name)
+
+	return "https://console.cloud.google.com/logs/viewer?project=" + rev.Project +
+		"&resource=" + revisionLogResource + "/service_name/" + rev.Service + "/revision_name/" + rev.Name +
+		"&advancedFilter=" + url.QueryEscape(filter)
 }
 
 // reconcile rolls the newly materialized revision up onto svc: revision

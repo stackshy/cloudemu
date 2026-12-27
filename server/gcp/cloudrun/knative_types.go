@@ -126,6 +126,7 @@ type knRevisionStatus struct {
 	ObservedGeneration int64         `json:"observedGeneration,omitempty"`
 	Conditions         []knCondition `json:"conditions,omitempty"`
 	ImageDigest        string        `json:"imageDigest,omitempty"`
+	LogURL             string        `json:"logUrl,omitempty"`
 }
 
 type knRevision struct {

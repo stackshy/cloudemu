@@ -107,8 +107,10 @@ type revisionResource struct {
 	MaxInstanceRequestConcurrency int  `json:"maxInstanceRequestConcurrency,omitempty"`
 	SessionAffinity               bool `json:"sessionAffinity,omitempty"`
 
-	Conditions []condition `json:"conditions,omitempty"`
-	Etag       string      `json:"etag,omitempty"`
+	ObservedGeneration string      `json:"observedGeneration,omitempty"`
+	Conditions         []condition `json:"conditions,omitempty"`
+	LogURI             string      `json:"logUri,omitempty"`
+	Etag               string      `json:"etag,omitempty"`
 }
 
 type listServicesResponse struct {
@@ -510,8 +512,10 @@ func toRevisionResource(r *driver.Revision, p *crPath) revisionResource {
 		MaxInstanceRequestConcurrency: r.MaxInstanceRequestConcurrency,
 		SessionAffinity:               r.SessionAffinity,
 
-		Conditions: toConditions(r.Conditions),
-		Etag:       r.Etag,
+		ObservedGeneration: strconv.FormatInt(r.ObservedGeneration, 10),
+		Conditions:         toConditions(r.Conditions),
+		LogURI:             r.LogURI,
+		Etag:               r.Etag,
 	}
 }
 

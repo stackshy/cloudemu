@@ -25,6 +25,11 @@ func TestSnapshotRoundTripCloudRun(t *testing.T) {
 		t.Fatalf("create service: %v", err)
 	}
 
+	// A snapshot written before revisions stored these carries none.
+	for _, rev := range src.revisions.All() {
+		rev.LogURI, rev.ObservedGeneration = "", 0
+	}
+
 	raw, err := src.Snapshot(ctx, true)
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
@@ -49,5 +54,9 @@ func TestSnapshotRoundTripCloudRun(t *testing.T) {
 	revs, err := dst.ListRevisions(ctx, "web")
 	if err != nil || len(revs) != 1 || revs[0].Containers[0].Image != "gcr.io/proj/app:v1" {
 		t.Fatalf("restored revisions = %+v, err %v", revs, err)
+	}
+
+	if revs[0].LogURI == "" || revs[0].ObservedGeneration != revs[0].Generation {
+		t.Fatalf("restored revision status = %+v, want a log URI and observed generation %d", revs[0], revs[0].Generation)
 	}
 }

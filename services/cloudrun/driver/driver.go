@@ -535,6 +535,7 @@ type Revision struct {
 	Annotations                   map[string]string
 	UID                           string
 	Generation                    int64
+	ObservedGeneration            int64
 	Service                       string
 	Project                       string
 	Location                      string
@@ -550,6 +551,7 @@ type Revision struct {
 	VPCAccess                     *VpcAccess
 	Scaling                       *ServiceScaling
 	Conditions                    []Condition
+	LogURI                        string
 	Etag                          string
 	// DeleteTime and ExpireTime are set only on the value a delete returns.
 	DeleteTime time.Time

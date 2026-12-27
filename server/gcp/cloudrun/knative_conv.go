@@ -503,6 +503,7 @@ func revisionToV1(k *knRequest, r *driver.Revision, location string) knRevision 
 		},
 		Status: knRevisionStatus{
 			ObservedGeneration: 1,
+			LogURL:             r.LogURI,
 			Conditions: []knCondition{
 				trueCondition(condReadyType, at), trueCondition("Active", at),
 				trueCondition("ContainerHealthy", at), trueCondition("ResourcesAvailable", at),

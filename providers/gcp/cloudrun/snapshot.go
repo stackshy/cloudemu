@@ -107,6 +107,11 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		}
 	}
 
+	// Nor does one written before revisions stored these carry them.
+	for _, rev := range m.revisions.All() {
+		observeRevision(rev)
+	}
+
 	return nil
 }
 
