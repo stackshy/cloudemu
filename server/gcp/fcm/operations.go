@@ -13,6 +13,9 @@ import (
 type sendMessageRequest struct {
 	Message      *fcmMessage `json:"message"`
 	ValidateOnly bool        `json:"validateOnly,omitempty"`
+	// ValidateOnlyProto is ValidateOnly under its proto field name. ProtoJSON
+	// parsers accept both names, and the Firebase Admin SDKs send this one.
+	ValidateOnlyProto bool `json:"validate_only,omitempty"`
 }
 
 type fcmMessage struct {
@@ -54,7 +57,7 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	if body.ValidateOnly {
+	if body.ValidateOnly || body.ValidateOnlyProto {
 		// Dry run: validate the request only. Do not auto-create the topic,
 		// publish, or emit metrics. Real FCM returns a fabricated message name.
 		gcprest.WriteJSON(w, http.StatusOK, messageResponse{
