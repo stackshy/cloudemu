@@ -2,6 +2,7 @@ cmd/cloudemu:TestAdminEndpointOnEveryListener/azure_only,_no_certificate
 cmd/cloudemu:TestAdminEndpointOnEveryListener/azure_only,_with_its_certificate
 cmd/cloudemu:TestAdminEndpointOnEveryListener/kubernetes_only
 cmd/cloudemu:TestAdminEndpointOnEveryListener/oci_only
+cmd/cloudemu:TestCLI/CL1/cloudtrail-lookup-failed
 cmd/cloudemu:TestCLI/CL1/ec2-missing-vpc
 cmd/cloudemu:TestCLI/CL1/iam-missing-user
 cmd/cloudemu:TestCLI/CL1/lambda-missing-function
@@ -48,6 +49,7 @@ cmd/cloudemu:TestPersistRestartPolicy/P16
 cmd/cloudemu:TestPersistRestorePolicy/P05
 cmd/cloudemu:TestPersistRestorePolicy/P05-no-bodies
 cmd/cloudemu:TestPersistRestorePolicy/P12
+cmd/cloudemu:TestPersistRestorePolicy/aws-unknown-region-key
 cmd/cloudemu:TestPollTCP
 cmd/cloudemu:TestProcessAlive
 cmd/cloudemu:TestProcessAliveIgnoresZombies
@@ -62,9 +64,13 @@ cmd/cloudemu:TestServeAccountIDValueIsNotAnEngineFlag
 cmd/cloudemu:TestServeContainers/aws/container/dependency-errors
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/bad-signature
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/dynamodb-shape
+cmd/cloudemu:TestServeEnforceAuth/aws/auth/eks-shape
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/lambda-layer-download
+cmd/cloudemu:TestServeEnforceAuth/aws/auth/lambda-shape
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/query-forms
+cmd/cloudemu:TestServeEnforceAuth/aws/auth/s3-shape
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/seeded-key
+cmd/cloudemu:TestServeEnforceAuth/aws/auth/unknown-route-unauthenticated
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/unsigned
 cmd/cloudemu:TestServeEngineFlagSyntaxes
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/all-real
@@ -73,9 +79,13 @@ cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/env-only
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/storage-dir
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/bad-signature
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/dynamodb-shape
+cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/eks-shape
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/lambda-layer-download
+cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/lambda-shape
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/query-forms
+cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/s3-shape
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/seeded-key
+cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/unknown-route-unauthenticated
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/unsigned
 cmd/cloudemu:TestServeEnginesImage/persist/P04
 cmd/cloudemu:TestServeEnginesImage/persist/P05
@@ -84,6 +94,7 @@ cmd/cloudemu:TestServeEnginesImage/persist/P08b
 cmd/cloudemu:TestServeEnginesImage/persist/P12
 cmd/cloudemu:TestServeEnginesImage/persist/P15
 cmd/cloudemu:TestServeEnginesImage/persist/P16
+cmd/cloudemu:TestServeEnginesImage/persist/aws-unknown-region-key
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/acm/certificate
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/aoss/collection
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/apigateway/rest-api
@@ -100,6 +111,7 @@ cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/bedrockagent/agent
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/bedrockagentruntime/session
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/cloudformation/stack
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/cloudfront/distribution
+cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/cloudtrail/failed-event
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/cloudwatch/metrics
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/cloudwatchlogs/log-group
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/codeartifact/repository
@@ -146,6 +158,7 @@ cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/resourceexplorer2/vie
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/route53/zone
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/route53resolver/rule
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/s3/bucket
+cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/s3/metrics-configuration
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/s3/multipart-upload
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/sagemaker/endpoint
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/savingsplans/plan
@@ -180,6 +193,7 @@ cmd/cloudemu:TestServeEnginesImage/state/crash/aws/bedrockagent/agent
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/bedrockagentruntime/session
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/cloudformation/stack
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/cloudfront/distribution
+cmd/cloudemu:TestServeEnginesImage/state/crash/aws/cloudtrail/failed-event
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/cloudwatch/metrics
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/cloudwatchlogs/log-group
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/codeartifact/repository
@@ -226,6 +240,7 @@ cmd/cloudemu:TestServeEnginesImage/state/crash/aws/resourceexplorer2/view
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/route53/zone
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/route53resolver/rule
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/s3/bucket
+cmd/cloudemu:TestServeEnginesImage/state/crash/aws/s3/metrics-configuration
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/s3/multipart-upload
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/sagemaker/endpoint
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/savingsplans/plan
@@ -260,6 +275,7 @@ cmd/cloudemu:TestServeEnginesImage/state/volume/aws/bedrockagent/agent
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/bedrockagentruntime/session
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/cloudformation/stack
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/cloudfront/distribution
+cmd/cloudemu:TestServeEnginesImage/state/volume/aws/cloudtrail/failed-event
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/cloudwatch/metrics
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/cloudwatchlogs/log-group
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/codeartifact/repository
@@ -306,6 +322,7 @@ cmd/cloudemu:TestServeEnginesImage/state/volume/aws/resourceexplorer2/view
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/route53/zone
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/route53resolver/rule
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/s3/bucket
+cmd/cloudemu:TestServeEnginesImage/state/volume/aws/s3/metrics-configuration
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/s3/multipart-upload
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/sagemaker/endpoint
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/savingsplans/plan
@@ -336,8 +353,15 @@ cmd/cloudemu:TestServeLiveTail/serve/live-tail-ends-on-reset
 cmd/cloudemu:TestServeLiveTail/serve/live-tail-ends-on-shutdown
 cmd/cloudemu:TestServeLiveTail/serve/live-tail-quota
 cmd/cloudemu:TestServeLoad/serve/load-with-snapshots
+cmd/cloudemu:TestServeManagementEvents/aws/audit/failed-call
+cmd/cloudemu:TestServeManagementEvents/aws/audit/handler-validation
+cmd/cloudemu:TestServeManagementEvents/aws/audit/iam-denied
+cmd/cloudemu:TestServeManagementEvents/aws/audit/unsigned-no-event
 cmd/cloudemu:TestServeMetrics/serve/cloudwatch-alarm-action
 cmd/cloudemu:TestServeMetrics/serve/cloudwatch-putmetricdata-quota
+cmd/cloudemu:TestServeMetrics/serve/s3-metrics-configuration
+cmd/cloudemu:TestServeMetrics/serve/s3-no-copyrequests
+cmd/cloudemu:TestServeMetrics/serve/s3-request-metrics
 cmd/cloudemu:TestServeNoEngineFlagsNotTriggered
 cmd/cloudemu:TestServePersistFlagDefaults
 cmd/cloudemu:TestServeRegistersEveryCommonFlag
@@ -369,6 +393,8 @@ cmd/cloudemu:TestServeScale/J06
 cmd/cloudemu:TestServeScale/J07
 cmd/cloudemu:TestServeScope/aws/route53/cross-region-batch
 cmd/cloudemu:TestServeScope/aws/savingsplans/cross-region
+cmd/cloudemu:TestServeScope/aws/scope/forged-region-auth-off
+cmd/cloudemu:TestServeScope/aws/scope/forged-region-unsigned
 cmd/cloudemu:TestServeScope/aws/scope/iam-global
 cmd/cloudemu:TestServeScope/aws/scope/region
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/acm/certificate
@@ -387,6 +413,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/bedrockagent/agent
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/bedrockagentruntime/session
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/cloudformation/stack
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/cloudfront/distribution
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/cloudtrail/failed-event
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/cloudwatch/metrics
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/cloudwatchlogs/log-group
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/codeartifact/repository
@@ -433,6 +460,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/resourceexplorer2/view
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/route53/zone
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/route53resolver/rule
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/s3/bucket
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/s3/metrics-configuration
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/s3/multipart-upload
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/sagemaker/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/savingsplans/plan
@@ -467,6 +495,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/aws/bedrockagent/agent
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/bedrockagentruntime/session
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/cloudformation/stack
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/cloudfront/distribution
+cmd/cloudemu:TestServeStateRoundTrip/crash/aws/cloudtrail/failed-event
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/cloudwatch/metrics
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/cloudwatchlogs/log-group
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/codeartifact/repository
@@ -513,6 +542,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/aws/resourceexplorer2/view
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/route53/zone
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/route53resolver/rule
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/s3/bucket
+cmd/cloudemu:TestServeStateRoundTrip/crash/aws/s3/metrics-configuration
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/s3/multipart-upload
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/sagemaker/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/savingsplans/plan
@@ -547,6 +577,7 @@ cmd/cloudemu:TestServeStateRoundTrip/volume/aws/bedrockagent/agent
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/bedrockagentruntime/session
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/cloudformation/stack
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/cloudfront/distribution
+cmd/cloudemu:TestServeStateRoundTrip/volume/aws/cloudtrail/failed-event
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/cloudwatch/metrics
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/cloudwatchlogs/log-group
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/codeartifact/repository
@@ -593,6 +624,7 @@ cmd/cloudemu:TestServeStateRoundTrip/volume/aws/resourceexplorer2/view
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/route53/zone
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/route53resolver/rule
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/s3/bucket
+cmd/cloudemu:TestServeStateRoundTrip/volume/aws/s3/metrics-configuration
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/s3/multipart-upload
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/sagemaker/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/savingsplans/plan
@@ -643,8 +675,10 @@ cmd/cloudemu:TestServeWireErrors/x17/s3/shape
 cmd/cloudemu:TestServeWireErrors/x17/sns-query/reached
 cmd/cloudemu:TestServeWireErrors/x17/sns-query/shape
 cmd/cloudemu:TestServeWorkers/serve/shutdown-with-backlog
+cmd/cloudemu:TestSnapshotListReadsHeaderOnly
 cmd/cloudemu:TestSnapshotSaveDaemonDown
 cmd/cloudemu:TestSnapshotSaveListLoadDelete
+cmd/cloudemu:TestSnapshotSaveRejectsBundleWithoutEnd
 cmd/cloudemu:TestSplitHomeFlag
 cmd/cloudemu:TestStateRoundTrip
 cmd/cloudemu:TestStripFlag
@@ -661,9 +695,11 @@ internal/servetest:TestAzureCLIProxyConcurrent
 internal/servetest:TestCheckErrorsGoldenRoundTrip
 internal/servetest:TestCheckRoutesNeedAuth/open
 internal/servetest:TestCheckRoutesNeedAuth/open_but_missing
+internal/servetest:TestCheckRoutesNeedAuth/open_with_a_JSON_error
 internal/servetest:TestCheckRoutesNeedAuth/placeholder_signature_open
 internal/servetest:TestCheckRoutesNeedAuth/public
 internal/servetest:TestCheckRoutesNeedAuth/refused
+internal/servetest:TestCheckRoutesNeedAuth/refused_in_JSON
 internal/servetest:TestCheckRoutesNeedAuth/stale_public
 internal/servetest:TestCheckRoutesNeedAuth/unsigned_open
 internal/servetest:TestCheckRoutingCoverage

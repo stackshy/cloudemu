@@ -67,6 +67,16 @@ contrib/terraform:TestTerraformLifecycle/gcp-firestore/serve/plan
 contrib/terraform:TestTerraformLifecycle/gcp-firestore/serve/plan-after-update
 contrib/terraform:TestTerraformLifecycle/gcp-firestore/serve/snapshot-restore
 contrib/terraform:TestTerraformLifecycle/gcp-firestore/serve/update
+contrib/terraform:TestTerraformLifecycle/gcp-lro-provider-only/serve/apply
+contrib/terraform:TestTerraformLifecycle/gcp-lro-provider-only/serve/destroy
+contrib/terraform:TestTerraformLifecycle/gcp-lro-provider-only/serve/import
+contrib/terraform:TestTerraformLifecycle/gcp-lro-provider-only/serve/import-missing
+contrib/terraform:TestTerraformLifecycle/gcp-lro-provider-only/serve/init
+contrib/terraform:TestTerraformLifecycle/gcp-lro-provider-only/serve/persist-restart
+contrib/terraform:TestTerraformLifecycle/gcp-lro-provider-only/serve/plan
+contrib/terraform:TestTerraformLifecycle/gcp-lro-provider-only/serve/plan-after-update
+contrib/terraform:TestTerraformLifecycle/gcp-lro-provider-only/serve/snapshot-restore
+contrib/terraform:TestTerraformLifecycle/gcp-lro-provider-only/serve/update
 contrib/terraform:TestTerraformLifecycle/gcp-lro-providers/serve/apply
 contrib/terraform:TestTerraformLifecycle/gcp-lro-providers/serve/destroy
 contrib/terraform:TestTerraformLifecycle/gcp-lro-providers/serve/import
