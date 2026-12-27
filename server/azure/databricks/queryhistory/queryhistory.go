@@ -1,12 +1,8 @@
 // Package queryhistory implements the Databricks SQL query-history data-plane
 // REST API (the /api/2.0/sql/history/queries surface) as a server.Handler.
 //
-// The in-memory backend does not execute SQL, so there is no query activity to
-// record: the endpoint returns an empty result set. That is enough for the
-// real github.com/databricks/databricks-sdk-go WorkspaceClient's
-// w.QueryHistory.List to succeed (it previously failed with "no handler
-// registered for this request"), which unblocks tools that probe query history
-// for idle/orphaned-warehouse detection.
+// Tools read it with the real databricks-sdk-go WorkspaceClient
+// (w.QueryHistory.List) to find idle warehouses.
 //
 // Covered endpoint:
 //
@@ -19,7 +15,9 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -33,10 +31,12 @@ const (
 )
 
 // Handler serves the Databricks SQL query-history endpoint.
-type Handler struct{}
+type Handler struct {
+	dp driver.QueryHistory
+}
 
-// New returns a query-history handler.
-func New() *Handler { return &Handler{} }
+// New returns a query-history handler over dp.
+func New(dp driver.QueryHistory) *Handler { return &Handler{dp: dp} }
 
 // claims accepts exactly /api/{ver}/sql/history/queries. Requiring the exact
 // segment count keeps any future sub-resource (e.g. .../queries/{id}) from
@@ -60,23 +60,41 @@ func (h *Handler) Routes() []server.Route {
 
 // listResponse mirrors sql.ListQueriesResponse.
 type listResponse struct {
-	Res           []any  `json:"res"`
-	HasNextPage   bool   `json:"has_next_page"`
-	NextPageToken string `json:"next_page_token,omitempty"`
+	Res         []queryInfo `json:"res"`
+	HasNextPage bool        `json:"has_next_page"`
 }
 
-// ServeHTTP returns an empty query-history page. Real Databricks records
-// executed queries; the in-memory backend runs none, so the list is empty.
-func (*Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// queryInfo mirrors sql.QueryInfo.
+type queryInfo struct {
+	QueryID     string `json:"query_id"`
+	WarehouseID string `json:"warehouse_id"`
+	QueryText   string `json:"query_text"`
+	Status      string `json:"status"`
+}
+
+// ServeHTTP returns the query history of the workspace in one page.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeErr(w, http.StatusMethodNotAllowed, "INVALID_PARAMETER_VALUE", "method not allowed")
 
 		return
 	}
 
+	queries, err := h.dp.ListSQLQueries(r.Context(), scope.DataPlaneID(r.Context()))
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
+
+		return
+	}
+
+	res := make([]queryInfo, 0, len(queries))
+	for _, q := range queries {
+		res = append(res, queryInfo{QueryID: q.ID, WarehouseID: q.WarehouseID, QueryText: q.Text, Status: q.Status})
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(listResponse{Res: []any{}, HasNextPage: false})
+	_ = json.NewEncoder(w).Encode(listResponse{Res: res})
 }
 
 func splitPath(p string) []string {

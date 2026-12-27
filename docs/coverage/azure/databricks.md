@@ -193,6 +193,14 @@ Pipelines holds the Delta Live Tables pipelines of a workspace.
 | `StartPipelineUpdate` |  |
 | `StopPipeline` |  |
 
+### QueryHistory
+
+QueryHistory is the SQL statements that ran in a workspace.
+
+| Operation | Description |
+| --- | --- |
+| `ListSQLQueries` |  |
+
 ### Repos
 
 Repos is the Git folders of a workspace.

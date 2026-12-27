@@ -1761,6 +1761,7 @@ services/databricks/driver.Pipelines.GetPipeline(context.Context, string, string
 services/databricks/driver.Pipelines.ListPipelines(context.Context, string) ([]Pipeline, error)
 services/databricks/driver.Pipelines.StartPipelineUpdate(context.Context, string, string) (*PipelineUpdate, error)
 services/databricks/driver.Pipelines.StopPipeline(context.Context, string, string) error
+services/databricks/driver.QueryHistory.ListSQLQueries(context.Context, string) ([]SQLQuery, error)
 services/databricks/driver.Repos.CreateRepo(context.Context, string, RepoConfig) (*Repo, error)
 services/databricks/driver.Repos.DeleteRepo(context.Context, string, int64) error
 services/databricks/driver.Repos.GetRepo(context.Context, string, int64) (*Repo, error)

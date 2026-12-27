@@ -8529,6 +8529,15 @@
         ]
       },
       {
+        "name": "QueryHistory",
+        "doc": "QueryHistory is the SQL statements that ran in a workspace.",
+        "operations": [
+          {
+            "name": "ListSQLQueries"
+          }
+        ]
+      },
+      {
         "name": "Repos",
         "doc": "Repos is the Git folders of a workspace.",
         "operations": [
