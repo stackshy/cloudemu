@@ -2,6 +2,7 @@ package cloudfunctions
 
 import (
 	"cmp"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,6 +14,13 @@ import (
 // functionNamePattern is the name rule gcloud enforces: 1 to 63 characters,
 // starting with a letter and not ending with a hyphen or underscore.
 var functionNamePattern = regexp.MustCompile(`^[A-Za-z]([-_A-Za-z0-9]{0,61}[A-Za-z0-9])?$`)
+
+// Label keys and values, from https://docs.cloud.google.com/resource-manager/docs/labels-overview.
+// International letters are allowed, and a value may be empty.
+var (
+	labelKeyPattern   = regexp.MustCompile(`^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`)
+	labelValuePattern = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
+)
 
 var gcpRegionPattern = regexp.MustCompile(`^[a-z]+-[a-z]+\d$`)
 
@@ -335,6 +343,50 @@ func (Rules) CheckGen1Limits(limits driver.Gen1Limits) error {
 	case limits.MaxInstances != 0 && limits.MinInstances > limits.MaxInstances:
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"function.min_instances: %d must not be greater than max_instances %d.", limits.MinInstances, limits.MaxInstances)
+	}
+
+	return nil
+}
+
+// CheckFunctionLabels rejects label keys and values outside the label rules.
+func (Rules) CheckFunctionLabels(labels map[string]string) error {
+	const rule = "keys and values can contain only lowercase letters, numeric characters, underscores, and dashes, " +
+		"with at most 63 characters, and a key must start with a letter."
+
+	for _, key := range slices.Sorted(maps.Keys(labels)) {
+		if !labelKeyPattern.MatchString(key) {
+			return cerrors.Newf(cerrors.InvalidArgument, "function.labels: invalid label key %q: %s", key, rule)
+		}
+
+		if !labelValuePattern.MatchString(labels[key]) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"function.labels: invalid value %q of label %q: %s", labels[key], key, rule)
+		}
+	}
+
+	return nil
+}
+
+// CheckFunctionEnvironment rejects the keys a runtime environment variable
+// cannot have: https://docs.cloud.google.com/functions/docs/configuring/env-var.
+func (Rules) CheckFunctionEnvironment(field string, variables map[string]string) error {
+	const reservedPrefix = "X_GOOGLE_"
+
+	for _, key := range slices.Sorted(maps.Keys(variables)) {
+		var reason string
+
+		switch {
+		case key == "":
+			reason = "keys can't be an empty string."
+		case strings.Contains(key, "="):
+			reason = "keys can't contain the '=' character."
+		case strings.HasPrefix(key, reservedPrefix):
+			reason = "keys can't contain the prefix " + reservedPrefix + "."
+		default:
+			continue
+		}
+
+		return cerrors.Newf(cerrors.InvalidArgument, "%s: invalid key %q, %s", field, key, reason)
 	}
 
 	return nil

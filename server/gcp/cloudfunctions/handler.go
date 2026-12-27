@@ -671,10 +671,30 @@ func (h *Handler) validateRuntimeForEnv(field, runtime, env string) error {
 	return cfprov.ValidateRuntime(field, runtime)
 }
 
+// The proto paths of the runtime environment variables of a v1 and a v2 deploy.
+const (
+	gen1EnvironmentField = "function.environment_variables"
+	gen2EnvironmentField = "function.service_config.environment_variables"
+)
+
+// checkLabelsAndEnvironment applies the rules for the maps of a deploy.
+// environmentField is the proto path of the variables in the request.
+func (h *Handler) checkLabelsAndEnvironment(labels map[string]string, environmentField string, variables map[string]string) error {
+	if err := h.functionRules().CheckFunctionLabels(labels); err != nil {
+		return err
+	}
+
+	return h.functionRules().CheckFunctionEnvironment(environmentField, variables)
+}
+
 // validateGen1Create applies the v1 create rules before any source is staged
 // or fetched.
 func (h *Handler) validateGen1Create(body *cloudFunction) error {
 	if err := h.validateRuntimeForEnv("function.runtime", body.Runtime, cfprov.EnvironmentGen1); err != nil {
+		return err
+	}
+
+	if err := h.checkLabelsAndEnvironment(body.Labels, gen1EnvironmentField, body.EnvVariables); err != nil {
 		return err
 	}
 
@@ -695,7 +715,7 @@ func (h *Handler) validateGen1Create(body *cloudFunction) error {
 	})
 }
 
-// validateGen1Update checks any runtime, limit or masked eventTrigger supplied
+// validateGen1Update checks any runtime, label, environment variable, limit or masked eventTrigger supplied
 // on a v1 PATCH. Partial eventTrigger masks (such as eventTrigger.failurePolicy)
 // are merged with the stored trigger so omitted fields are not rejected.
 func (h *Handler) validateGen1Update(p functionPath, body *cloudFunction, mask updateMask) error {
@@ -703,6 +723,10 @@ func (h *Handler) validateGen1Update(p functionPath, body *cloudFunction, mask u
 		if err := h.validateRuntimeForEnv("function.runtime", body.Runtime, cfprov.EnvironmentGen1); err != nil {
 			return err
 		}
+	}
+
+	if err := h.checkLabelsAndEnvironment(body.Labels, gen1EnvironmentField, body.EnvVariables); err != nil {
+		return err
 	}
 
 	meta := h.gen1MetaFor(p.fullName(), p.project)

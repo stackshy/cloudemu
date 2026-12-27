@@ -111,3 +111,70 @@ func TestLocationsNameTheirGenerations(t *testing.T) {
 		}
 	}
 }
+
+// TestLabelsAndEnvironmentVariablesAreChecked checks the label and environment
+// variable rules of a create and a patch in both APIs. A refused patch changes
+// nothing.
+func TestLabelsAndEnvironmentVariablesAreChecked(t *testing.T) {
+	engine := chaos.New(config.NewFakeClock(time.Unix(0, 0)))
+	t.Cleanup(engine.Stop)
+
+	const labelRule = ": keys and values can contain only lowercase letters, numeric characters, underscores, and dashes, " +
+		"with at most 63 characters, and a key must start with a letter."
+
+	labels := func(v string) string { return `"labels":` + v }
+	env := func(version, v string) string {
+		if version == "v1" {
+			return `"environmentVariables":` + v
+		}
+
+		return `"serviceConfig":{"environmentVariables":` + v + `}`
+	}
+
+	for backend, drivers := range map[string]gcpserver.Drivers{
+		"plain":   {CloudFunctions: cloudemu.NewGCP().CloudFunctions},
+		"wrapped": {CloudFunctions: chaos.WrapServerless(cloudemu.NewGCP().CloudFunctions, engine)},
+	} {
+		ts := httptest.NewServer(gcpserver.New(drivers))
+		t.Cleanup(ts.Close)
+
+		for version, envField := range map[string]string{
+			"v1": "function.environment_variables", "v2": "function.service_config.environment_variables",
+		} {
+			url := ts.URL + map[string]string{"v1": v1Functions, "v2": v2Functions}[version]
+			long := strings.Repeat("a", 64)
+
+			if code, reply := send(t, http.MethodPost, url+"?functionId=kept"+version, deployBody(version,
+				","+labels(`{"team":"a-1_b","empty":"","ключ":"значение"}`)+","+env(version, `{"lower":"A=B","GOOGLE_X":"","_X_GOOGLE_":"1"}`),
+			)); code != http.StatusOK {
+				t.Fatalf("%s create with valid maps = %d %s", version, code, reply)
+			}
+
+			for _, tc := range []struct{ fields, want string }{
+				{labels(`{"BAD KEY":"v"}`), `function.labels: invalid label key "BAD KEY"` + labelRule},
+				{labels(`{"1st":"v"}`), `function.labels: invalid label key "1st"` + labelRule},
+				{labels(`{"":"v"}`), `function.labels: invalid label key ""` + labelRule},
+				{labels(`{"` + long + `":"v"}`), `function.labels: invalid label key "` + long + `"` + labelRule},
+				{labels(`{"team":"Va lue!"}`), `function.labels: invalid value "Va lue!" of label "team"` + labelRule},
+				{labels(`{"team":"` + long + `"}`), `function.labels: invalid value "` + long + `" of label "team"` + labelRule},
+				{env(version, `{"A=B":"c"}`), envField + `: invalid key "A=B", keys can't contain the '=' character.`},
+				{env(version, `{"X_GOOGLE_FOO":"1"}`), envField + `: invalid key "X_GOOGLE_FOO", keys can't contain the prefix X_GOOGLE_.`},
+				{env(version, `{"":"1"}`), envField + `: invalid key "", keys can't be an empty string.`},
+			} {
+				t.Run(backend+" "+version+" "+tc.fields, func(t *testing.T) {
+					code, reply := send(t, http.MethodPost, url+"?functionId=refused", deployBody(version, ","+tc.fields))
+					wantRefusal(t, code, reply, tc.want)
+
+					_, before := send(t, http.MethodGet, url+"/kept"+version, "")
+
+					code, reply = send(t, http.MethodPatch, url+"/kept"+version, "{"+tc.fields+"}")
+					wantRefusal(t, code, reply, tc.want)
+
+					if _, after := send(t, http.MethodGet, url+"/kept"+version, ""); after != before {
+						t.Errorf("a refused patch changed the function: %s", after)
+					}
+				})
+			}
+		}
+	}
+}

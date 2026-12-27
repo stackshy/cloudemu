@@ -5,8 +5,15 @@ type CloudFunctionRules interface {
 	// ApplyGen1Defaults fills unset v1 deployment settings on create or a masked patch.
 	ApplyGen1Defaults(project, functionID string, settings *Gen1Settings)
 
+	// CheckFunctionEnvironment returns InvalidArgument for a runtime environment variable with a key functions cannot
+	// have. The field is the proto path of the variables in the request.
+	CheckFunctionEnvironment(field string, variables map[string]string) error
+
 	// CheckFunctionExists returns NotFound when a requested function does not exist.
 	CheckFunctionExists(functionID string, exists bool) error
+
+	// CheckFunctionLabels returns InvalidArgument for a label key or value outside the Google Cloud label rules.
+	CheckFunctionLabels(labels map[string]string) error
 
 	// CheckFunctionLocation returns InvalidArgument for a location that does not offer functions of the environment,
 	// GEN_1 or GEN_2.

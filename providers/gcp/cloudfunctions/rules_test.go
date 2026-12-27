@@ -2,6 +2,7 @@ package cloudfunctions
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -210,4 +211,34 @@ func TestApplyGen1Defaults(t *testing.T) {
 	settings = custom
 	m.ApplyGen1Defaults("demo", "fn", &settings)
 	assert.Equal(t, custom, settings)
+}
+
+func TestCheckFunctionLabels(t *testing.T) {
+	m := New(config.NewOptions())
+	long := strings.Repeat("é", 63)
+
+	require.NoError(t, m.CheckFunctionLabels(map[string]string{"a": "", "team_1-x": "1_a-", long: long, "資料": "9"}))
+
+	for key, value := range map[string]string{
+		"": "v", "A": "v", "1a": "v", "-a": "v", "a.b": "v", long + "a": "v", "a": "V", "b": "a b", "c": long + "a",
+	} {
+		err := m.CheckFunctionLabels(map[string]string{key: value})
+		require.True(t, cerrors.IsInvalidArgument(err), "label %q=%q: %v", key, value, err)
+	}
+}
+
+func TestCheckFunctionEnvironment(t *testing.T) {
+	m := New(config.NewOptions())
+
+	require.NoError(t, m.CheckFunctionEnvironment("env", map[string]string{"A": "a=b", "x_google_a": "", "MY_X_GOOGLE_A": "1"}))
+
+	for key, want := range map[string]string{
+		"":          `env: invalid key "", keys can't be an empty string.`,
+		"A=B":       `env: invalid key "A=B", keys can't contain the '=' character.`,
+		"X_GOOGLE_": `env: invalid key "X_GOOGLE_", keys can't contain the prefix X_GOOGLE_.`,
+	} {
+		err := m.CheckFunctionEnvironment("env", map[string]string{"OK": "1", key: "v"})
+		require.True(t, cerrors.IsInvalidArgument(err))
+		assert.Equal(t, want, cerrors.Message(err))
+	}
 }

@@ -589,6 +589,11 @@ func (h *Handler) validateGen2(fn *gen2Function) error {
 		return err
 	}
 
+	err := h.checkLabelsAndEnvironment(fn.Labels, gen2EnvironmentField, orEmpty(fn.ServiceConfig).EnvironmentVariables)
+	if err != nil {
+		return err
+	}
+
 	if fn.EventTrigger != nil {
 		filters := make([]cfprov.EventFilter, len(fn.EventTrigger.EventFilters))
 		for i, f := range fn.EventTrigger.EventFilters {
