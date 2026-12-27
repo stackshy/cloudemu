@@ -136,11 +136,3 @@ func operationID(rt *route, resourceID string) string {
 
 	return strings.ToUpper(hex.EncodeToString(h.Sum(nil)))
 }
-
-func apiVersion(r *http.Request) string {
-	if v := r.URL.Query().Get(apiVersionParam); v != "" {
-		return v
-	}
-
-	return groupAPIVersion
-}

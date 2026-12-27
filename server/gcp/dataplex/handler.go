@@ -156,9 +156,6 @@ func parseRoute(urlPath string) (route, bool) {
 	return route{}, false
 }
 
-// itemTail is the length of a [collection, id] path tail.
-const itemTail = 2
-
 // parseHierarchy folds the segments after "lakes" into rt by consuming them left
 // to right: [lake] optionally followed by ("zones", zone) optionally followed by
 // ("assets", asset). name tracks the id at the deepest level and is cleared when

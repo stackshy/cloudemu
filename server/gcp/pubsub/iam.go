@@ -17,8 +17,6 @@ import (
 // Pub/Sub does: a request that carries an etag must match the resource's
 // current one or the write is rejected (409 ABORTED) instead of silently
 // clobbering a concurrent change; an empty etag is an unconditional write.
-// reasonAborted mirrors server/gcp/iam's service-account-level policy conflict.
-const reasonAborted = "ABORTED"
 
 func (h *Handler) serveIam(w http.ResponseWriter, r *http.Request, resType, name, action string) {
 	switch action {

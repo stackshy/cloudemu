@@ -851,11 +851,3 @@ func writeQueryResponse(w http.ResponseWriter, root string, result any) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(buf.String()))
 }
-
-func xmlEscape(s string) string {
-	var b strings.Builder
-
-	_ = xml.EscapeText(&b, []byte(s))
-
-	return b.String()
-}
