@@ -287,6 +287,11 @@ func (h *Handler) routeServiceAccountKeys(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if rt.verb != "" {
+		h.routeKeysCollectionVerb(w, r, rt)
+		return
+	}
+
 	switch rt.subName {
 	case "":
 		switch r.Method {

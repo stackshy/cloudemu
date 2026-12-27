@@ -39,6 +39,7 @@ const (
 	privateKeyTypeJSON = "TYPE_GOOGLE_CREDENTIALS_FILE"
 	keyAlgRSA2048      = "KEY_ALG_RSA_2048"
 	keyAlgRSA1024      = "KEY_ALG_RSA_1024"
+	keyAlgUnspecified  = "KEY_ALG_UNSPECIFIED"
 
 	defaultPageSize = 100
 	maxPageSize     = 1000
@@ -647,6 +648,38 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, ema
 	writeJSON(w, h.keyJSON(project, email, k, keyFile))
 }
 
+// uploadKey registers the public key the client sent as a key of the account.
+// The emulator never sees the private half, so the answer has none.
+func (h *Handler) uploadKey(w http.ResponseWriter, r *http.Request, project, email string) {
+	s, ok := h.store(w)
+	if !ok {
+		return
+	}
+
+	var in struct {
+		PublicKeyData string `json:"publicKeyData"`
+	}
+
+	if !decodeJSONBody(w, r, &in) {
+		return
+	}
+
+	cert, err := decodeProtoBytes(in.PublicKeyData)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
+			"Invalid value at 'public_key_data' (TYPE_BYTES), Base64 decoding failed: "+err.Error())
+		return
+	}
+
+	k, err := s.UploadAccessKey(r.Context(), email, cert)
+	if err != nil {
+		writeCErr(w, err)
+		return
+	}
+
+	writeJSON(w, h.keyJSON(project, email, k, ""))
+}
+
 // requestedKeyAlgorithm validates the requested key format and algorithm and
 // returns the keyAlgorithm to record. It writes the error and returns false for
 // a bad request. KEY_ALG_RSA_1024 is accepted and reported back, but the key
@@ -663,7 +696,7 @@ func requestedKeyAlgorithm(w http.ResponseWriter, in *createKeyRequest) (string,
 	}
 
 	switch in.KeyAlgorithm {
-	case "", "KEY_ALG_UNSPECIFIED", keyAlgRSA2048:
+	case "", keyAlgUnspecified, keyAlgRSA2048:
 		return keyAlgRSA2048, true
 	case keyAlgRSA1024:
 		return keyAlgRSA1024, true
@@ -673,12 +706,21 @@ func requestedKeyAlgorithm(w http.ResponseWriter, in *createKeyRequest) (string,
 	}
 }
 
-// keyJSON renders a stored key with its disabled state and algorithm.
+// keyJSON renders a stored key with its disabled state and algorithm. An
+// uploaded key is valid for as long as its certificate.
 func (h *Handler) keyJSON(project, email string, k *iamdriver.AccessKeyInfo, private string) serviceAccountKey {
 	out := toKeyJSON(project, email, k.AccessKeyID, private, k.CreatedAt, h.isKeyDisabled(k.AccessKeyID))
 
 	out.KeyType = keyTypeOf(k.SecretAccessKey)
 	out.KeyAlgorithm = keyAlgorithmOf(k.SecretAccessKey)
+
+	if cert := uploadedCertificate(k.SecretAccessKey); cert != nil {
+		out.PrivateKeyType = ""
+		out.KeyOrigin = keyOriginUserProvided
+		out.KeyAlgorithm = rsaKeyAlgorithm(cert)
+		out.ValidAfterTime = cert.NotBefore.UTC().Format(time.RFC3339)
+		out.ValidBeforeTime = cert.NotAfter.UTC().Format(time.RFC3339)
+	}
 
 	return out
 }

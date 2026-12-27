@@ -15,8 +15,12 @@ import (
 )
 
 const (
-	rsaKeyBits = 2048
-	keyIDBytes = 20 // 40 hex characters, like a Google key id
+	rsaKeyBits      = 2048
+	rsaSmallKeyBits = 1024
+	keyIDBytes      = 20 // 40 hex characters, like a Google key id
+
+	certificatePEMType    = "CERTIFICATE"
+	keyOriginUserProvided = "USER_PROVIDED"
 
 	keyTypeUserManaged   = "USER_MANAGED"
 	keyTypeSystemManaged = "SYSTEM_MANAGED"
@@ -101,8 +105,8 @@ func (h *Handler) enabledKeys(email, kid string, keys []iamdriver.AccessKeyInfo)
 			continue
 		}
 
-		if priv := privateKeyFromPEM(keys[i].SecretAccessKey); priv != nil {
-			out = append(out, &priv.PublicKey)
+		if pk, ok := h.toPublishedKey(&keys[i]); ok {
+			out = append(out, pk.pub)
 		}
 	}
 
@@ -138,6 +142,40 @@ func privateKeyFromPEM(secret string) *rsa.PrivateKey {
 	}
 
 	return priv
+}
+
+// uploadedCertificate parses the certificate stored for an uploaded key. It
+// returns nil for a key that Google, or the emulator, created.
+func uploadedCertificate(secret string) *x509.Certificate {
+	block, _ := pem.Decode([]byte(secret))
+	if block == nil || block.Type != certificatePEMType {
+		return nil
+	}
+
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil
+	}
+
+	return cert
+}
+
+// rsaKeyAlgorithm is the keyAlgorithm of an uploaded key. Google names only two
+// key sizes.
+func rsaKeyAlgorithm(cert *x509.Certificate) string {
+	pub, ok := cert.PublicKey.(*rsa.PublicKey)
+	if !ok {
+		return keyAlgUnspecified
+	}
+
+	switch pub.N.BitLen() {
+	case rsaKeyBits:
+		return keyAlgRSA2048
+	case rsaSmallKeyBits:
+		return keyAlgRSA1024
+	default:
+		return keyAlgUnspecified
+	}
 }
 
 // keyTypeOf returns the keyType of a stored key.

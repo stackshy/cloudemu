@@ -3,7 +3,7 @@ package driver
 import "context"
 
 // GCPExtras is an optional capability for GCP-only IAM operations.
-// It covers in-place update, disable, undelete and the soft-deleted state,
+// It covers in-place update, disable, undelete, key upload and the soft-deleted state,
 // which the portable interface has no place for. providers/gcp/iam implements
 // it and the GCP wire handler type-asserts for it.
 type GCPExtras interface {
@@ -13,6 +13,10 @@ type GCPExtras interface {
 	UserDisabled(name string) bool
 	UserByUniqueID(id string) (string, bool)
 
+	// UploadAccessKey registers the public key in a PEM X.509 certificate as a
+	// key of the service account. SecretAccessKey of the result, and of the key
+	// in ListAccessKeys, is that certificate.
+	UploadAccessKey(ctx context.Context, userName string, certificatePEM []byte) (*AccessKeyInfo, error)
 	SetAccessKeyDisabled(ctx context.Context, userName, accessKeyID string, disabled bool) error
 	AccessKeyDisabled(accessKeyID string) bool
 

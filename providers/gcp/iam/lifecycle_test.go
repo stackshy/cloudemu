@@ -2,7 +2,12 @@ package iam
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"testing"
 	"time"
 
@@ -214,5 +219,62 @@ func TestRestoreNormalisesLegacyUserIDs(t *testing.T) {
 
 	if u, err := m.UndeleteUser(ctx, id); err != nil || u.ID != id {
 		t.Fatalf("undelete by uniqueId: %+v, %v", u, err)
+	}
+}
+
+// An uploaded certificate is stored without PEM headers, so it can neither pose
+// as a Google-managed key nor escape the key quota, and it survives a restore.
+func TestUploadAccessKey(t *testing.T) {
+	ctx := context.Background()
+	m, clock := newLifecycleMock()
+	createLifeAccount(t, m)
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tmpl := x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: clock.Now(), NotAfter: clock.Now().AddDate(1, 0, 0)}
+
+	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plain := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	marked := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Headers: map[string]string{"Key-Type": "SYSTEM_MANAGED"}, Bytes: der})
+
+	for range maxUserKeys {
+		k, uploadErr := m.UploadAccessKey(ctx, lifeEmail, marked)
+		if uploadErr != nil || k.SecretAccessKey != plain || k.UserName != lifeEmail {
+			t.Fatalf("upload = %+v, %v", k, uploadErr)
+		}
+	}
+
+	if _, err = m.UploadAccessKey(ctx, lifeEmail, marked); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("11th key: %v, want FailedPrecondition", err)
+	}
+
+	if _, err = m.UploadAccessKey(ctx, "ghost", marked); !cerrors.IsNotFound(err) {
+		t.Fatalf("unknown account: %v, want NotFound", err)
+	}
+
+	if _, err = m.UploadAccessKey(ctx, lifeEmail, []byte("nope")); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("no certificate: %v, want InvalidArgument", err)
+	}
+
+	raw, err := m.Snapshot(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	next, _ := newLifecycleMock()
+	if err = next.Restore(ctx, raw); err != nil {
+		t.Fatal(err)
+	}
+
+	keys, err := next.ListAccessKeys(ctx, lifeEmail)
+	if err != nil || len(keys) != maxUserKeys || keys[0].SecretAccessKey != plain {
+		t.Fatalf("keys after restore = %+v, %v", keys, err)
 	}
 }

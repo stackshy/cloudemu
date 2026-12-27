@@ -2069,6 +2069,7 @@ services/iam/driver.GCPExtras.UndeleteRole(context.Context, string) (*RoleInfo, 
 services/iam/driver.GCPExtras.UndeleteUser(context.Context, string) (*UserInfo, error)
 services/iam/driver.GCPExtras.UpdateRole(context.Context, string, string) (*RoleInfo, error)
 services/iam/driver.GCPExtras.UpdateUser(context.Context, string, map[string]string) (*UserInfo, error)
+services/iam/driver.GCPExtras.UploadAccessKey(context.Context, string, []byte) (*AccessKeyInfo, error)
 services/iam/driver.GCPExtras.UserByUniqueID(string) (string, bool)
 services/iam/driver.GCPExtras.UserDisabled(string) bool
 services/iam/driver.IAM.AddRoleToInstanceProfile(context.Context, string, string) error
