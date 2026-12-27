@@ -158,3 +158,17 @@ func TestSendCondition(t *testing.T) {
 		wantInvalid(t, url, `{"message":{"condition":"`+cond+`"}}`, "message.condition")
 	}
 }
+
+// TestSendReservedDataKeys: data keys FCM uses itself are refused, in the
+// common payload and in the Android one that overrides it.
+func TestSendReservedDataKeys(t *testing.T) {
+	url, _ := newFCMServer(t)
+
+	for _, key := range []string{"from", "gcm", "message_type", "google.x", "gcm.notification.x"} {
+		wantInvalid(t, url, `{"message":{"topic":"a","data":{"`+key+`":"v"}}}`, `message.data`)
+		wantInvalid(t, url, `{"message":{"topic":"a","android":{"data":{"`+key+`":"v"}}}}`, `message.android.data`)
+	}
+
+	wantSent(t, url, `{"message":{"topic":"a","data":{"From":"v","from_user":"v","collapse_key":"v","googler":"v"}}}`)
+	wantSent(t, url, `{"message":{"topic":"a","android":{"data":{"severity":"high"}}}}`)
+}

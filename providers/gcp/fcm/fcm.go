@@ -244,6 +244,10 @@ func (m *Mock) ListSubscriptions(_ context.Context, topicID string) ([]driver.Su
 
 // Publish publishes a message to an FCM topic, or to the target input.FCM names.
 func (m *Mock) Publish(ctx context.Context, input driver.PublishInput) (*driver.PublishOutput, error) {
+	if err := checkDataKeys("message.data", input.Attributes); err != nil {
+		return nil, err
+	}
+
 	if input.FCM != nil {
 		if err := checkMessage(input.FCM); err != nil {
 			return nil, err

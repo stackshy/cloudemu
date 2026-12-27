@@ -197,6 +197,8 @@ type FCMMessage struct {
 	Token     string // registration token
 	Topic     string
 	Condition string // boolean expression over topics
+	// AndroidData is the payload that overrides Attributes on Android.
+	AndroidData map[string]string
 	// ValidateOnly checks the message without publishing it.
 	ValidateOnly bool
 }

@@ -2,6 +2,8 @@ package fcm
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -23,6 +25,10 @@ const (
 // checkMessage refuses a message FCM refuses.
 func checkMessage(msg *driver.FCMMessage) error {
 	if err := checkTarget(msg); err != nil {
+		return err
+	}
+
+	if err := checkDataKeys("message.android.data", msg.AndroidData); err != nil {
 		return err
 	}
 
@@ -59,6 +65,29 @@ func checkTarget(msg *driver.FCMMessage) error {
 	default:
 		return errors.Newf(errors.InvalidArgument,
 			"exactly one of fid, token, topic, condition may be set, got %s", strings.Join(set, ", "))
+	}
+}
+
+// checkDataKeys refuses a payload with a key FCM uses itself. field names the
+// payload in the error; of several such keys it names the first in order.
+func checkDataKeys(field string, data map[string]string) error {
+	for _, key := range slices.Sorted(maps.Keys(data)) {
+		if reservedDataKey(key) {
+			return errors.Newf(errors.InvalidArgument, "%s: invalid data key %q, it is reserved by FCM", field, key)
+		}
+	}
+
+	return nil
+}
+
+// reservedDataKey reports whether FCM uses key itself. Other words FCM knows,
+// such as collapse_key, are allowed in a payload.
+func reservedDataKey(key string) bool {
+	switch key {
+	case "from", "gcm", "message_type":
+		return true
+	default:
+		return strings.HasPrefix(key, "google.") || strings.HasPrefix(key, "gcm.notification.")
 	}
 }
 

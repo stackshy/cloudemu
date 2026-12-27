@@ -24,6 +24,11 @@ type fcmMessage struct {
 	Condition    string            `json:"condition,omitempty"`
 	Data         map[string]string `json:"data,omitempty"`
 	Notification *fcmNotification  `json:"notification,omitempty"`
+	Android      *fcmAndroid       `json:"android,omitempty"`
+}
+
+type fcmAndroid struct {
+	Data map[string]string `json:"data,omitempty"`
 }
 
 type fcmNotification struct {
@@ -79,6 +84,10 @@ func publishInput(body *sendMessageRequest) notifdriver.PublishInput {
 	if msg.Notification != nil {
 		in.Subject = msg.Notification.Title
 		in.Message = msg.Notification.Body
+	}
+
+	if msg.Android != nil {
+		in.FCM.AndroidData = msg.Android.Data
 	}
 
 	return in
