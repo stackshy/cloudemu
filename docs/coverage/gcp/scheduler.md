@@ -12,8 +12,8 @@ GCP's `scheduler` service · portable interface `driver.Scheduler` · [GCP index
 | `GetJob` | GetJob returns a job by its full resource name. |
 | `ListJobs` | ListJobs returns every job under the given parent |
 | `PatchJob` | PatchJob applies a field-mask update to an existing job and returns it. |
-| `PauseJob` | PauseJob transitions a job to PAUSED and returns it. |
-| `ResumeJob` | ResumeJob transitions a job to ENABLED and returns it. |
+| `PauseJob` | PauseJob transitions an ENABLED job to PAUSED and returns it. |
+| `ResumeJob` | ResumeJob transitions a PAUSED job to ENABLED and returns it. |
 | `RunJob` | RunJob force-runs a job now. Dispatch is out of scope, so this records the |
 
 ## Not in scope
