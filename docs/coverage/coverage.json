@@ -20377,12 +20377,28 @@
             "doc": "CheckFunctionExists returns NotFound when a requested function does not exist."
           },
           {
+            "name": "CheckFunctionLocation",
+            "doc": "CheckFunctionLocation returns InvalidArgument for a location that does not offer functions of the environment,"
+          },
+          {
             "name": "CheckFunctionRevision",
             "doc": "CheckFunctionRevision returns NotFound when a v2 get names a version a GEN_1 function does not have."
           },
           {
+            "name": "CheckFunctionSource",
+            "doc": "CheckFunctionSource returns InvalidArgument unless a deploy sets exactly one of the members of its source oneof."
+          },
+          {
+            "name": "CheckGen1Limits",
+            "doc": "CheckGen1Limits returns InvalidArgument for v1 deployment limits outside the published ranges."
+          },
+          {
             "name": "CheckRunServiceName",
             "doc": "CheckRunServiceName returns AlreadyExists when another owner has the Cloud Run service name of a v2 deploy."
+          },
+          {
+            "name": "FunctionID",
+            "doc": "FunctionID returns the id of a function to create under parent from its resource name or the functionId parameter."
           },
           {
             "name": "FunctionOrderDescending",

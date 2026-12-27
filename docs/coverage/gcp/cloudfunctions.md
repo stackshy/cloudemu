@@ -47,8 +47,12 @@ CloudFunctionRules is the optional GCP ruleset for Cloud Functions requests.
 | --- | --- |
 | `ApplyGen1Defaults` | ApplyGen1Defaults fills unset v1 deployment settings on create or a masked patch. |
 | `CheckFunctionExists` | CheckFunctionExists returns NotFound when a requested function does not exist. |
+| `CheckFunctionLocation` | CheckFunctionLocation returns InvalidArgument for a location that does not offer functions of the environment, |
 | `CheckFunctionRevision` | CheckFunctionRevision returns NotFound when a v2 get names a version a GEN_1 function does not have. |
+| `CheckFunctionSource` | CheckFunctionSource returns InvalidArgument unless a deploy sets exactly one of the members of its source oneof. |
+| `CheckGen1Limits` | CheckGen1Limits returns InvalidArgument for v1 deployment limits outside the published ranges. |
 | `CheckRunServiceName` | CheckRunServiceName returns AlreadyExists when another owner has the Cloud Run service name of a v2 deploy. |
+| `FunctionID` | FunctionID returns the id of a function to create under parent from its resource name or the functionId parameter. |
 | `FunctionOrderDescending` | FunctionOrderDescending validates one v2 orderBy term and returns its direction. |
 
 ## Not in scope
