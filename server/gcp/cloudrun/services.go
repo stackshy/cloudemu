@@ -433,6 +433,16 @@ func toWireTrafficStatuses(in []driver.TrafficTarget) []trafficTargetStatus {
 	return out
 }
 
+// serviceURLs lists the URLs that serve s: none for the service a validateOnly
+// create describes.
+func serviceURLs(s *driver.Service) []string {
+	if s.URI == "" {
+		return nil
+	}
+
+	return []string{s.URI}
+}
+
 func toServiceResource(s *driver.Service, p *crPath) serviceResource {
 	return serviceResource{
 		Name:                  p.serviceName(s.Name),
@@ -462,7 +472,7 @@ func toServiceResource(s *driver.Service, p *crPath) serviceResource {
 		Client:                s.Client,
 		ClientVersion:         s.ClientVersion,
 		Scaling:               wireServiceScaling(s.MinInstances),
-		URLs:                  []string{s.URI},
+		URLs:                  serviceURLs(s),
 		Template: revisionTemplate{
 			Revision:             s.Revision,
 			Labels:               s.TemplateLabels,
