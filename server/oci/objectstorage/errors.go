@@ -30,11 +30,6 @@ func writeDriverError(w http.ResponseWriter, r *http.Request, err error) {
 // opc-next-page when more remain. An absent limit takes Object Storage's own
 // page size of 1000, as ListObjects does.
 func writePage[T any](w http.ResponseWriter, r *http.Request, items []T) {
-	writePageAs(w, r, items, func(page []T) any { return page })
-}
-
-// writePageAs is writePage for a listing wrapped in an envelope.
-func writePageAs[T any](w http.ResponseWriter, r *http.Request, items []T, wrap func([]T) any) {
 	limit := listLimit(r)
 	if limit <= 0 {
 		limit = ocirest.MaxLimit
@@ -51,5 +46,5 @@ func writePageAs[T any](w http.ResponseWriter, r *http.Request, items []T, wrap 
 	}
 
 	ocirest.SetNextPage(w, page.NextPageToken)
-	ocirest.WriteJSON(w, r, http.StatusOK, wrap(page.Items))
+	ocirest.WriteJSON(w, r, http.StatusOK, page.Items)
 }

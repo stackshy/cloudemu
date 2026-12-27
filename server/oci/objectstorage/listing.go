@@ -2,7 +2,9 @@ package objectstorage
 
 import (
 	"net/http"
+	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -81,7 +83,15 @@ func (h *Handler) listObjectVersions(w http.ResponseWriter, r *http.Request, buc
 		return
 	}
 
-	result, err := h.versioned.ListObjectVersions(r.Context(), bucket, listOptions(r))
+	opts := listOptions(r)
+
+	var err error
+	if opts.KeyMarker, opts.VersionIDMarker, err = decodeVersionsPage(ocirest.Page(r)); err != nil {
+		writeDriverError(w, r, err)
+		return
+	}
+
+	result, err := h.versioned.ListObjectVersions(r.Context(), bucket, opts)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -104,7 +114,31 @@ func (h *Handler) listObjectVersions(w http.ResponseWriter, r *http.Request, buc
 		})
 	}
 
-	writePageAs(w, r, out.Items, func(page []objectVersionBody) any {
-		return listObjectVersionsBody{Items: page, Prefixes: out.Prefixes}
-	})
+	if result.IsTruncated {
+		ocirest.SetNextPage(w, encodeVersionsPage(result.NextKeyMarker, result.NextVersionIDMarker))
+	}
+
+	ocirest.WriteJSON(w, r, http.StatusOK, out)
+}
+
+// markerSeparator stands between the two markers in a page token. No object
+// name holds it.
+const markerSeparator = "\x00"
+
+// encodeVersionsPage is the opc-next-page of ListObjectVersions. A page can
+// end between two versions of one name, so unlike ListObjects the next page
+// has no name to start with and the body has no nextStartWith.
+func encodeVersionsPage(key, version string) string {
+	return pagination.EncodeKey(key + markerSeparator + version)
+}
+
+func decodeVersionsPage(token string) (key, version string, err error) {
+	raw, err := pagination.DecodeKey(token)
+	if err != nil {
+		return "", "", err
+	}
+
+	key, version, _ = strings.Cut(raw, markerSeparator)
+
+	return key, version, nil
 }

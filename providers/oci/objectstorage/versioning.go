@@ -4,8 +4,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"sort"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -473,69 +471,6 @@ func recomputeCurrentLocked(bkt *bucketData, name string) {
 	}
 
 	bkt.objects.Set(name, objectOfVersion(name, latest))
-}
-
-// ListObjectVersions returns every version and delete marker matching opts,
-// newest first within each name.
-func (m *Mock) ListObjectVersions(
-	_ context.Context, bucket string, opts driver.ListOptions,
-) (*driver.VersionListResult, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		return nil, err
-	}
-
-	result := &driver.VersionListResult{}
-	prefixSet := make(map[string]struct{})
-
-	for _, name := range versionedNamesLocked(bkt) {
-		if opts.Prefix != "" && !strings.HasPrefix(name, opts.Prefix) {
-			continue
-		}
-
-		if opts.Delimiter != "" {
-			rest := name[len(opts.Prefix):]
-			if idx := strings.Index(rest, opts.Delimiter); idx >= 0 {
-				prefixSet[opts.Prefix+rest[:idx+len(opts.Delimiter)]] = struct{}{}
-				continue
-			}
-		}
-
-		result.Versions = append(result.Versions, versionsOfLocked(bkt, name)...)
-	}
-
-	for p := range prefixSet {
-		result.CommonPrefixes = append(result.CommonPrefixes, p)
-	}
-
-	sort.Strings(result.CommonPrefixes)
-
-	return result, nil
-}
-
-// versionedNamesLocked is the union of names with history and names present
-// only as a current object. Callers hold mu.
-func versionedNamesLocked(bkt *bucketData) []string {
-	set := make(map[string]struct{}, bkt.versions.Len())
-	for _, n := range bkt.versions.Keys() {
-		set[n] = struct{}{}
-	}
-
-	for _, n := range bkt.objects.Keys() {
-		set[n] = struct{}{}
-	}
-
-	names := make([]string, 0, len(set))
-	for n := range set {
-		names = append(names, n)
-	}
-
-	sort.Strings(names)
-
-	return names
 }
 
 // versionsOfLocked projects one name's chain newest-first. A name with no
