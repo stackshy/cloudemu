@@ -1946,13 +1946,13 @@ func (m *Mock) TouchBucket(_ context.Context, bucket string) error {
 // bucket's current stored IAM policy etag and, only on a match (or an empty
 // expectedEtag, an unconditional write), replaces the policy. See
 // driver.GCSExtensions for why the check and the write must share one lock.
-func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedEtag string, policyJSON []byte) ([]byte, error) {
+func (m *Mock) CompareAndSetBucketIAMPolicy(ctx context.Context, bucket, expectedEtag string, policyJSON []byte) ([]byte, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	version, err := validateIAMPolicy(policyJSON)
+	policyJSON, err := m.PrepareBucketIAMPolicyGCS(ctx, policyJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -1970,7 +1970,7 @@ func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedE
 		return nil, err
 	}
 
-	stamped, err := withPolicyFields(policyJSON, map[string]any{"etag": nextIAMEtag(currentEtag), "version": version})
+	stamped, err := withIAMEtag(policyJSON, nextIAMEtag(currentEtag))
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid IAM policy document: %v", err)
 	}
@@ -2031,12 +2031,16 @@ func (*Mock) PrepareBucketIAMPolicyGCS(_ context.Context, policyJSON []byte) ([]
 		return nil, err
 	}
 
-	prepared, err := withPolicyFields(policyJSON, map[string]any{"version": version})
+	var doc map[string]any
+
+	err = json.Unmarshal(policyJSON, &doc)
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid IAM policy document: %v", err)
 	}
 
-	return prepared, nil
+	doc["version"] = version
+
+	return json.Marshal(doc)
 }
 
 // CreateNotificationConfig registers a Pub/Sub notification config on the

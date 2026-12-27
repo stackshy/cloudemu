@@ -3,7 +3,6 @@ package gcs
 import (
 	"encoding/base64"
 	"encoding/json"
-	"maps"
 )
 
 const (
@@ -40,15 +39,15 @@ func bucketIAMPolicyEtag(raw []byte) string {
 	return encodeIAMEtag(iamEtagInitialVersion)
 }
 
-// withPolicyFields returns raw with the given top-level fields overwritten,
+// withIAMEtag returns raw with its top-level "etag" field overwritten,
 // leaving every other field (bindings, their conditions included) untouched.
-func withPolicyFields(raw []byte, fields map[string]any) ([]byte, error) {
+func withIAMEtag(raw []byte, etag string) ([]byte, error) {
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, err
 	}
 
-	maps.Copy(doc, fields)
+	doc["etag"] = etag
 
 	return json.Marshal(doc)
 }
