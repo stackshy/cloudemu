@@ -398,9 +398,10 @@ func TestHTTPMethodEnumForms(t *testing.T) {
 		{`"GET"`, `"httpMethod":"GET"`},
 		{`0`, `"httpMethod":"POST"`},
 		{`"HTTP_METHOD_UNSPECIFIED"`, `"httpMethod":"POST"`},
-		{`2.5`, `Invalid value at 'job.httpTarget.httpMethod' (HttpMethod), 2.5`},
-		{`99`, `Invalid value at 'job.httpTarget.httpMethod' (HttpMethod), 99`},
-		{`-1`, `Invalid value at 'job.httpTarget.httpMethod' (HttpMethod), -1`},
+		{`2.5`, `invalid httpTarget.httpMethod \"2.5\"`},
+		{`"get"`, `invalid httpTarget.httpMethod \"get\"`},
+		{`99`, `invalid httpTarget.httpMethod \"99\"`},
+		{`-1`, `invalid httpTarget.httpMethod \"-1\"`},
 	} {
 		body := fmt.Sprintf(`{"name":"%s/jobs/m%d","schedule":"0 * * * *","httpTarget":{"uri":"https://e.example","httpMethod":%s}}`,
 			testParent, i, tc.value)
@@ -418,7 +419,7 @@ func TestHTTPMethodEnumForms(t *testing.T) {
 		}
 
 		wantStatus := http.StatusOK
-		if strings.HasPrefix(tc.want, "Invalid") {
+		if strings.HasPrefix(tc.want, "invalid") {
 			wantStatus = http.StatusBadRequest
 		}
 

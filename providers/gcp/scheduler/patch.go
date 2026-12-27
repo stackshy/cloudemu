@@ -191,11 +191,13 @@ func applyTokenField(dst, src *driver.HTTPTarget, path string) bool {
 	switch head {
 	case "oauthToken":
 		ok = applyMessage(&dst.OAuthToken, src.OAuthToken, sub, nested, applyOAuthField)
+
 		if src.OAuthToken != nil {
 			dst.OidcToken = nil
 		}
 	case "oidcToken":
 		ok = applyMessage(&dst.OidcToken, src.OidcToken, sub, nested, applyOidcField)
+
 		if src.OidcToken != nil {
 			dst.OAuthToken = nil
 		}

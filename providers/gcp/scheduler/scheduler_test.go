@@ -799,3 +799,33 @@ func TestSystemHeadersIgnoreCase(t *testing.T) {
 		t.Errorf("App Engine headers = %v, want %v", ae.AppEngineHTTPTarget.Headers, want)
 	}
 }
+
+// TestUnknownHTTPMethodRejected: create and patch refuse a method that is no
+// HttpMethod name, for both targets that have one, and an unset one is POST.
+func TestUnknownHTTPMethodRejected(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	cfg := httpCfg(parent + "/jobs/method")
+	cfg.HTTPTarget.HTTPMethod = ""
+
+	job, err := m.CreateJob(ctx, cfg)
+	if err != nil || job.HTTPTarget.HTTPMethod != "POST" {
+		t.Fatalf("CreateJob without a method = %+v, %v; want POST", job, err)
+	}
+
+	for _, bad := range []driver.JobConfig{
+		{HTTPTarget: &driver.HTTPTarget{URI: "https://e.example", HTTPMethod: "2.5"}},
+		{AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{HTTPMethod: "get"}},
+	} {
+		bad.Name = parent + "/jobs/bad"
+		if _, err := m.CreateJob(ctx, bad); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("CreateJob err = %v, want InvalidArgument", err)
+		}
+
+		bad.Name = cfg.Name
+		if _, err := m.PatchJob(ctx, bad, nil); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("PatchJob err = %v, want InvalidArgument", err)
+		}
+	}
+}

@@ -51,12 +51,13 @@ type Scheduler interface {
 	// DeleteJob removes a job by its full resource name.
 	DeleteJob(ctx context.Context, name string) error
 
-	// PauseJob transitions an ENABLED job to PAUSED and returns it. A job in any
-	// other state is a FailedPrecondition.
+	// PauseJob transitions an ENABLED job to PAUSED and returns it.
+	// A job in any other state is a FailedPrecondition.
 	PauseJob(ctx context.Context, name string) (*Job, error)
 
-	// ResumeJob transitions a PAUSED job to ENABLED and returns it. An ENABLED
-	// job is returned unchanged; any other state is a FailedPrecondition.
+	// ResumeJob transitions a PAUSED job to ENABLED and returns it.
+	// An ENABLED job is returned unchanged; any other state is a
+	// FailedPrecondition.
 	ResumeJob(ctx context.Context, name string) (*Job, error)
 
 	// RunJob force-runs a job now. Dispatch is out of scope, so this records the

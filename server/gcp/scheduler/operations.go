@@ -31,13 +31,7 @@ func decodeJob(w http.ResponseWriter, r *http.Request, job *jobJSON) bool {
 		return true // empty body ({} equivalent), leaves job zero-valued
 	}
 
-	body, err = normalizeEnumNumbers(body)
-	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
-		return false
-	}
-
-	if err := json.Unmarshal(body, job); err != nil {
+	if err := json.Unmarshal(normalizeEnumNumbers(body), job); err != nil {
 		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
 		return false
 	}
@@ -45,8 +39,8 @@ func decodeJob(w http.ResponseWriter, r *http.Request, job *jobJSON) bool {
 	return true
 }
 
-// validateJob enforces the target oneof (exactly one target) and a recognized
-// HTTP method. Returns false (and writes a 400) on a violation.
+// validateJob enforces the target oneof (exactly one target). Returns false (and
+// writes a 400) on a violation.
 func validateJob(w http.ResponseWriter, job *jobJSON) bool {
 	targets := boolToInt(job.HTTPTarget != nil) +
 		boolToInt(job.PubsubTarget != nil) +
@@ -58,22 +52,7 @@ func validateJob(w http.ResponseWriter, job *jobJSON) bool {
 		return false
 	}
 
-	if job.HTTPTarget != nil && !methodOK(job.HTTPTarget.HTTPMethod) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid httpTarget.httpMethod")
-		return false
-	}
-
-	if job.AppEngineHTTPTarget != nil && !methodOK(job.AppEngineHTTPTarget.HTTPMethod) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid appEngineHttpTarget.httpMethod")
-		return false
-	}
-
 	return true
-}
-
-// methodOK reports whether m is empty (defaults to POST) or a valid HttpMethod.
-func methodOK(m string) bool {
-	return m == "" || validMethods[m]
 }
 
 // boolToInt returns 1 for true, 0 for false, used to count the set targets in
@@ -155,17 +134,6 @@ func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request, rt route) {
 func (h *Handler) patchJob(w http.ResponseWriter, r *http.Request, rt route) {
 	var body jobJSON
 	if !decodeJob(w, r, &body) {
-		return
-	}
-
-	// Validate methods only when a target carrying one is being written.
-	if body.HTTPTarget != nil && !methodOK(body.HTTPTarget.HTTPMethod) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid httpTarget.httpMethod")
-		return
-	}
-
-	if body.AppEngineHTTPTarget != nil && !methodOK(body.AppEngineHTTPTarget.HTTPMethod) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid appEngineHttpTarget.httpMethod")
 		return
 	}
 

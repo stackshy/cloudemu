@@ -153,7 +153,7 @@ server/gcp/oauth	debt	G1	G1-def-server-rules	10
 server/gcp/privateca	debt	G1	G1-def-server-rules
 server/gcp/pubsub	debt	G1	G1-def-server-rules	98
 server/gcp/resourcemanager	debt	G1	G1-def-server-rules	12
-server/gcp/scheduler	debt	G1	G1-def-server-rules	7
+server/gcp/scheduler	debt	G1	G1-def-server-rules	2
 server/gcp/secretmanager	debt	G1	G1-def-server-rules	10
 server/gcp/securesourcemanager	debt	G1	G1-def-server-rules	5
 server/gcp/servicenetworking	debt	G1	G1-def-server-rules

@@ -69,6 +69,10 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		return nil, cerrors.New(cerrors.InvalidArgument, "job name is required")
 	}
 
+	if err := validateMethods(&cfg); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -127,6 +131,10 @@ func (m *Mock) ListJobs(_ context.Context, parent string) ([]driver.Job, error) 
 //
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the driver interface.
 func (m *Mock) PatchJob(_ context.Context, cfg driver.JobConfig, mask []string) (*driver.Job, error) {
+	if err := validateMethods(&cfg); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -239,6 +247,31 @@ func (m *Mock) view(j *driver.Job) *driver.Job {
 	cp.ScheduleTime = nextScheduleTime(cp, m.opts.Clock.Now())
 
 	return cp
+}
+
+// validateMethods checks the HTTP method of the targets in cfg. An empty method
+// is the unspecified one, which defaults to POST.
+func validateMethods(cfg *driver.JobConfig) error {
+	if t := cfg.HTTPTarget; t != nil && !validMethod(t.HTTPMethod) {
+		return cerrors.Newf(cerrors.InvalidArgument, "invalid httpTarget.httpMethod %q", t.HTTPMethod)
+	}
+
+	if t := cfg.AppEngineHTTPTarget; t != nil && !validMethod(t.HTTPMethod) {
+		return cerrors.Newf(cerrors.InvalidArgument, "invalid appEngineHttpTarget.httpMethod %q", t.HTTPMethod)
+	}
+
+	return nil
+}
+
+// validMethod reports whether method is empty or a name of
+// google.cloud.scheduler.v1.HttpMethod.
+func validMethod(method string) bool {
+	switch method {
+	case "", defaultHTTPMethod, "GET", "HEAD", "PUT", "DELETE", "PATCH", "OPTIONS":
+		return true
+	default:
+		return false
+	}
 }
 
 // applyDefaults fills the output defaults a real Cloud Scheduler server returns.

@@ -350,9 +350,7 @@ providers/gcp/pubsub/pubsub.go:Mock.ReceiveMessages	debt	A10	WS4-25
 providers/gcp/pubsub/pubsub.go:Mock.SendMessage	debt	A10	WS4-25	2
 providers/gcp/pubsub/pubsub.go:Mock.SetQueueAttributes	debt	A10	WS4-25
 providers/gcp/pubsub/pubsub.go:Mock.moveToDLQ	debt	A10	WS4-25
-providers/gcp/scheduler/scheduler.go:Mock.PatchJob	debt	A10	WS4-25
 providers/gcp/scheduler/scheduler.go:Mock.RunJob	debt	A10	WS4-25	2
-providers/gcp/scheduler/scheduler.go:Mock.setState	debt	A10	WS4-25
 providers/gcp/vpc/acl.go:Mock.AddNetworkACLRule	debt	A10	WS4-25
 providers/gcp/vpc/acl.go:Mock.RemoveNetworkACLRule	debt	A10	WS4-25
 providers/gcp/vpc/elastic_ip.go:Mock.AssociateAddress	debt	A10	WS4-25	2
