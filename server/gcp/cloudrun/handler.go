@@ -621,16 +621,15 @@ func (p *crPath) serviceName(id string) string {
 	return "projects/" + p.project + "/locations/" + p.location + "/services/" + id
 }
 
-// paginate resolves pageSize / pageToken query params into the indices of the
+// paginate resolves pageSize / pageToken query params into the bounds of the
 // requested page over a total-length slice, plus the next page token (empty on
 // the last page). Tokens are 1-based start offsets rendered as decimal strings.
-func paginate(total int, r *http.Request) (indices []int, next string) {
+func paginate(total int, r *http.Request) (start, end int, next string) {
 	size := defaultPageSize
 	if v, err := strconv.Atoi(r.URL.Query().Get("pageSize")); err == nil && v > 0 {
 		size = v
 	}
 
-	start := 0
 	if v, err := strconv.Atoi(r.URL.Query().Get("pageToken")); err == nil && v > 0 {
 		start = v
 	}
@@ -639,20 +638,14 @@ func paginate(total int, r *http.Request) (indices []int, next string) {
 		start = total
 	}
 
-	// The size is cut to what is left before it is added to the start, so a
-	// huge pageSize cannot overflow.
-	size = min(size, total-start)
-
-	indices = make([]int, size)
-	for i := range indices {
-		indices[i] = start + i
-	}
-
+	// Compared with what is left, so a huge pageSize cannot overflow.
 	if size < total-start {
-		next = strconv.Itoa(start + size)
+		end = start + size
+
+		return start, end, strconv.Itoa(end)
 	}
 
-	return indices, next
+	return start, total, ""
 }
 
 // listPaged serves a GET sub-collection endpoint (revisions, executions): it
@@ -684,10 +677,11 @@ func listPaged[D, W, R any](
 // pageConvert selects the requested page over items and maps each element to
 // its wire shape, returning the converted page and the next page token.
 func pageConvert[S, W any](r *http.Request, items []S, conv func(*S) W) (page []W, next string) {
-	idx, next := paginate(len(items), r)
+	start, end, next := paginate(len(items), r)
+	items = items[start:end]
 
-	page = make([]W, 0, len(idx))
-	for _, i := range idx {
+	page = make([]W, 0, len(items))
+	for i := range items {
 		page = append(page, conv(&items[i]))
 	}
 
