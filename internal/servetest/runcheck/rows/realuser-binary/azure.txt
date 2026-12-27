@@ -12,6 +12,7 @@ cmd/cloudemu:TestCLIRestart/az-cosmos-container
 cmd/cloudemu:TestCLIRestart/az-disk-wait
 cmd/cloudemu:TestCLIRestart/az-eventhubs-namespace
 cmd/cloudemu:TestCLIRestart/az-kusto-cluster
+cmd/cloudemu:TestCLIRestart/az-servicebus-namespace
 cmd/cloudemu:TestCLIRestart/az-synapse-workspace
 cmd/cloudemu:TestCLIRestart/az-table-entity
 cmd/cloudemu:TestCLIRestart/az-what-if

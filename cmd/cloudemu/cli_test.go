@@ -392,6 +392,18 @@ func TestCLIRestart(t *testing.T) {
 			}},
 			want: `^cli-syn-ws\s+sqladmin\s+data\s+Succeeded\s*$`,
 		},
+		{
+			name: "az-servicebus-namespace", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{
+				{"az", "group", "create", "-n", "cli-sb-rg", "-l", "eastus"},
+				{"az", "servicebus", "namespace", "create", "-g", "cli-sb-rg", "-n", "cli-sb-ns", "-l", "eastus", "--sku", "Standard"},
+			},
+			after: [][]string{{
+				"az", "servicebus", "namespace", "show", "-g", "cli-sb-rg", "-n", "cli-sb-ns",
+				"--query", "[name,sku.name,provisioningState]", "-o", "tsv",
+			}},
+			want: `^cli-sb-ns\s+Standard\s+Succeeded\s*$`,
+		},
 		cliWhatIfRow(t),
 	})
 }

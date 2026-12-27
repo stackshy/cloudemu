@@ -87,6 +87,16 @@ contrib/terraform:TestTerraformLifecycle/azure-kusto/serve/plan
 contrib/terraform:TestTerraformLifecycle/azure-kusto/serve/plan-after-update
 contrib/terraform:TestTerraformLifecycle/azure-kusto/serve/snapshot-restore
 contrib/terraform:TestTerraformLifecycle/azure-kusto/serve/update
+contrib/terraform:TestTerraformLifecycle/azure-servicebus/serve/apply
+contrib/terraform:TestTerraformLifecycle/azure-servicebus/serve/destroy
+contrib/terraform:TestTerraformLifecycle/azure-servicebus/serve/import
+contrib/terraform:TestTerraformLifecycle/azure-servicebus/serve/import-missing
+contrib/terraform:TestTerraformLifecycle/azure-servicebus/serve/init
+contrib/terraform:TestTerraformLifecycle/azure-servicebus/serve/persist-restart
+contrib/terraform:TestTerraformLifecycle/azure-servicebus/serve/plan
+contrib/terraform:TestTerraformLifecycle/azure-servicebus/serve/plan-after-update
+contrib/terraform:TestTerraformLifecycle/azure-servicebus/serve/snapshot-restore
+contrib/terraform:TestTerraformLifecycle/azure-servicebus/serve/update
 contrib/terraform:TestTerraformLifecycle/azure-synapse/serve/apply
 contrib/terraform:TestTerraformLifecycle/azure-synapse/serve/destroy
 contrib/terraform:TestTerraformLifecycle/azure-synapse/serve/import
