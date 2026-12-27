@@ -13,15 +13,14 @@ type GCPExtras interface {
 	UserDisabled(name string) bool
 	UserByUniqueID(id string) (string, bool)
 
-	// UploadAccessKey registers the public key in a PEM X.509 certificate as a
-	// key of the service account. SecretAccessKey of the result, and of the key
-	// in ListAccessKeys, is that certificate.
+	// UploadAccessKey adds the public key in a PEM certificate to the account.
+	// SecretAccessKey of the result, and of the key in ListAccessKeys, is that
+	// certificate.
 	UploadAccessKey(ctx context.Context, userName string, certificatePEM []byte) (*AccessKeyInfo, error)
 	SetAccessKeyDisabled(ctx context.Context, userName, accessKeyID string, disabled bool) error
 	AccessKeyDisabled(accessKeyID string) bool
 
-	// ValidateTokenScopes checks the space-separated OAuth scopes an access
-	// token is requested with.
+	// ValidateTokenScopes checks the space-separated scopes of a token request.
 	ValidateTokenScopes(scopes string) error
 
 	UpdateRole(ctx context.Context, name, doc string) (*RoleInfo, error)

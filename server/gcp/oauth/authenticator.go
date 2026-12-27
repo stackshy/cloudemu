@@ -126,7 +126,7 @@ func apiAudience(aud, host string) bool {
 	}
 
 	return strings.EqualFold(u.Host, host) ||
-		(u.Scheme == "https" && strings.HasSuffix(strings.ToLower(u.Hostname()), googleAPIsSuffix))
+		(u.Scheme == schemeHTTPS && strings.HasSuffix(strings.ToLower(u.Hostname()), googleAPIsSuffix))
 }
 
 // lifetimeValid applies the iat and exp rules: issued no later than now (give

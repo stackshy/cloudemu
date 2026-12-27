@@ -25,6 +25,7 @@ const (
 		"See https://developers.google.com/identity/sign-in/web/devconsole-project."
 	storageMissingCredentialMsg = "Login Required"
 	storageInvalidCredentialMsg = "Invalid Credentials"
+	storageErrorDomain          = "global"
 
 	bearerChallenge = `Bearer realm="https://accounts.google.com/"`
 
@@ -187,7 +188,7 @@ func isStorageJSONRequest(w http.ResponseWriter, r *http.Request) bool {
 
 func writeUnauthenticated(w http.ResponseWriter, msg string) {
 	writeUnauthorizedBody(w, map[string]any{
-		"code": http.StatusUnauthorized, "message": msg, "status": "UNAUTHENTICATED",
+		keyCode: http.StatusUnauthorized, keyMessage: msg, "status": "UNAUTHENTICATED",
 	})
 }
 
@@ -196,9 +197,9 @@ func writeUnauthenticated(w http.ResponseWriter, msg string) {
 // https://cloud.google.com/storage/docs/json_api/v1/status-codes#401-unauthorized
 func writeStorageUnauthenticated(w http.ResponseWriter, reason, msg string) {
 	writeUnauthorizedBody(w, map[string]any{
-		"code": http.StatusUnauthorized, "message": msg,
+		keyCode: http.StatusUnauthorized, keyMessage: msg,
 		"errors": []map[string]string{{
-			"domain": "global", "reason": reason, "message": msg,
+			"domain": storageErrorDomain, "reason": reason, keyMessage: msg,
 			"locationType": "header", "location": "Authorization",
 		}},
 	})

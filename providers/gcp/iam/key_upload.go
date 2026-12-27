@@ -34,8 +34,8 @@ func (m *Mock) UploadAccessKey(ctx context.Context, userName string, certificate
 	}
 
 	keyID := hex.EncodeToString(raw)
-	if err = m.ImportAccessKey(ctx, userName, keyID, stored); err != nil {
-		return nil, err
+	if importErr := m.ImportAccessKey(ctx, userName, keyID, stored); importErr != nil {
+		return nil, importErr
 	}
 
 	ak, ok := m.accessKeys.Get(keyID)

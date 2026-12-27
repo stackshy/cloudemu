@@ -21,6 +21,8 @@ const (
 	maxAssertionLifetime = time.Hour
 	clockSkew            = 5 * time.Minute
 
+	schemeHTTPS = "https"
+
 	googleTokenAudience   = "https://oauth2.googleapis.com/token"
 	googleV4TokenAudience = "https://www.googleapis.com/oauth2/v4/token"
 
@@ -52,7 +54,7 @@ func IsTokenPath(path string) bool {
 func TokenURI(r *http.Request) string {
 	scheme := "http"
 	if r.TLS != nil {
-		scheme = "https"
+		scheme = schemeHTTPS
 	}
 
 	return scheme + "://" + r.Host + "/token"
