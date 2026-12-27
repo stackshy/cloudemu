@@ -12,6 +12,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/synapse/armsynapse"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 const sqlControlSettingsPath = "/subscriptions/" + subID + "/resourceGroups/" + rgName +
@@ -25,7 +27,7 @@ func TestManagedIdentitySQLControlSettings(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	f, err := armsynapse.NewClientFactory(subID, fakeCred{}, clientOpts(ts))
+	f, err := armsynapse.NewClientFactory(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

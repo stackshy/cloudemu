@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -17,6 +16,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/notificationhubs/armnotificationhubs"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -52,12 +52,6 @@ const (
 	testSub = "sub-1"
 )
 
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
-
 func newClients(t *testing.T) (*armnotificationhubs.NamespacesClient, *armnotificationhubs.Client) {
 	t.Helper()
 
@@ -89,7 +83,7 @@ func newClients(t *testing.T) (*armnotificationhubs.NamespacesClient, *armnotifi
 		},
 	}
 
-	cf, err := armnotificationhubs.NewClientFactory(testSub, fakeCred{}, opts)
+	cf, err := armnotificationhubs.NewClientFactory(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("armnotificationhubs.NewClientFactory: %v", err)
 	}

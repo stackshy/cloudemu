@@ -14,6 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventgrid/armeventgrid/v2"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -54,7 +55,7 @@ func eventGridFactoryOn(t *testing.T, cloudP *azure.Provider) *armeventgrid.Clie
 		},
 	}
 
-	cf, err := armeventgrid.NewClientFactory(testSub, fakeCred{}, opts)
+	cf, err := armeventgrid.NewClientFactory(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("armeventgrid.NewClientFactory: %v", err)
 	}

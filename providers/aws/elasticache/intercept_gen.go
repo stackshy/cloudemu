@@ -41,17 +41,17 @@ func (a *API) AddTags(ctx context.Context, arn string, tags map[string]string) e
 		func(ctx context.Context) error { return a.Mock.AddTags(ctx, arn, tags) })
 }
 
-func (a *API) CheckSecurityGroups(ctx context.Context, ids []string) error {
+func (a *API) CheckReplicationGroupSettings(ctx context.Context, s cachedriver.ReplicationGroupSettings) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.CheckSecurityGroups(ctx, ids)
+		return a.Mock.CheckReplicationGroupSettings(ctx, s)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "CheckSecurityGroups", CanFail: true},
-		func() map[string]any { return map[string]any{"ids": ids} },
-		func(ctx context.Context) error { return a.Mock.CheckSecurityGroups(ctx, ids) })
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "CheckReplicationGroupSettings", CanFail: true},
+		func() map[string]any { return map[string]any{"s": s} },
+		func(ctx context.Context) error { return a.Mock.CheckReplicationGroupSettings(ctx, s) })
 }
 
 func (a *API) CopyServerlessCacheSnapshot(ctx context.Context, source string, target string, kmsKeyID string, tags map[string]string) (*cachedriver.ServerlessCacheSnapshot, error) {
@@ -97,7 +97,7 @@ func (a *API) CreateCache(ctx context.Context, cfg cachedriver.CacheConfig) (*ca
 		func(ctx context.Context) (*cachedriver.CacheInfo, error) { return a.Mock.CreateCache(ctx, cfg) })
 }
 
-func (a *API) CreateCacheParameterGroup(ctx context.Context, name string, family string, description string) (*ParameterGroup, error) {
+func (a *API) CreateCacheParameterGroup(ctx context.Context, name string, family string, description string) (*cachedriver.ElastiCacheParameterGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -109,7 +109,7 @@ func (a *API) CreateCacheParameterGroup(ctx context.Context, name string, family
 		func() map[string]any {
 			return map[string]any{"name": name, "family": family, "description": description}
 		},
-		func(ctx context.Context) (*ParameterGroup, error) {
+		func(ctx context.Context) (*cachedriver.ElastiCacheParameterGroup, error) {
 			return a.Mock.CreateCacheParameterGroup(ctx, name, family, description)
 		})
 }
@@ -375,7 +375,7 @@ func (a *API) DeleteUserGroup(ctx context.Context, id string) (*cachedriver.User
 		func(ctx context.Context) (*cachedriver.UserGroup, error) { return a.Mock.DeleteUserGroup(ctx, id) })
 }
 
-func (a *API) DescribeCacheParameterGroups(ctx context.Context, names []string) ([]ParameterGroup, error) {
+func (a *API) DescribeCacheParameterGroups(ctx context.Context, names []string) ([]cachedriver.ElastiCacheParameterGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -385,12 +385,12 @@ func (a *API) DescribeCacheParameterGroups(ctx context.Context, names []string) 
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "DescribeCacheParameterGroups", CanFail: true},
 		func() map[string]any { return map[string]any{"names": names} },
-		func(ctx context.Context) ([]ParameterGroup, error) {
+		func(ctx context.Context) ([]cachedriver.ElastiCacheParameterGroup, error) {
 			return a.Mock.DescribeCacheParameterGroups(ctx, names)
 		})
 }
 
-func (a *API) DescribeCacheParameters(ctx context.Context, name string, source string) ([]Parameter, error) {
+func (a *API) DescribeCacheParameters(ctx context.Context, name string, source string) ([]cachedriver.ElastiCacheParameter, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -400,7 +400,7 @@ func (a *API) DescribeCacheParameters(ctx context.Context, name string, source s
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "DescribeCacheParameters", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "source": source} },
-		func(ctx context.Context) ([]Parameter, error) {
+		func(ctx context.Context) ([]cachedriver.ElastiCacheParameter, error) {
 			return a.Mock.DescribeCacheParameters(ctx, name, source)
 		})
 }
@@ -679,7 +679,7 @@ func (a *API) ModifyCache(ctx context.Context, cfg cachedriver.ModifyCacheConfig
 		func(ctx context.Context) (*cachedriver.CacheInfo, error) { return a.Mock.ModifyCache(ctx, cfg) })
 }
 
-func (a *API) ModifyCacheParameterGroup(ctx context.Context, name string, updates []ParameterUpdate) error {
+func (a *API) ModifyCacheParameterGroup(ctx context.Context, name string, updates []cachedriver.ElastiCacheParameterUpdate) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 

@@ -6,12 +6,11 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/savingsplans"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
@@ -26,13 +25,7 @@ func clientFor(t *testing.T, p *awsprovider.Provider, region string) *savingspla
 	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(p)))
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion(region),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", region, "test", "test", "")
 
 	return savingsplans.NewFromConfig(cfg, func(o *savingsplans.Options) { o.BaseEndpoint = aws.String(ts.URL) })
 }

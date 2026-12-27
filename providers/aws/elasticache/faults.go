@@ -2,52 +2,7 @@ package elasticache
 
 import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-)
-
-// ElastiCache wire fault codes, as the AWS API (botocore error.code) spells
-// them. A caller matching the SDK's typed errors sees this code, so it travels
-// on the error as a typed field rather than inside the message text.
-const (
-	FaultCacheClusterNotFound             = "CacheClusterNotFound"
-	FaultCacheClusterAlreadyExists        = "CacheClusterAlreadyExists"
-	FaultInvalidCacheClusterState         = "InvalidCacheClusterState"
-	FaultReplicationGroupNotFound         = "ReplicationGroupNotFoundFault"
-	FaultReplicationGroupAlreadyExists    = "ReplicationGroupAlreadyExists"
-	FaultInvalidReplicationGroupState     = "InvalidReplicationGroupState"
-	FaultCacheSubnetGroupNotFound         = "CacheSubnetGroupNotFoundFault"
-	FaultCacheSubnetGroupAlreadyExists    = "CacheSubnetGroupAlreadyExists"
-	FaultCacheSubnetGroupInUse            = "CacheSubnetGroupInUse"
-	FaultInvalidSubnet                    = "InvalidSubnet"
-	FaultCacheParameterGroupNotFound      = "CacheParameterGroupNotFound"
-	FaultCacheParameterGroupAlreadyExists = "CacheParameterGroupAlreadyExists"
-	FaultInvalidCacheParameterGroupState  = "InvalidCacheParameterGroupState"
-	FaultSnapshotNotFound                 = "SnapshotNotFoundFault"
-	FaultInvalidParameterCombination      = "InvalidParameterCombination"
-	FaultSnapshotAlreadyExists            = "SnapshotAlreadyExistsFault"
-	FaultSnapshotFeatureNotSupported      = "SnapshotFeatureNotSupportedFault"
-	FaultInvalidParameterValue            = "InvalidParameterValue"
-	FaultNodeGroupsQuotaExceeded          = "NodeGroupsPerReplicationGroupQuotaExceeded"
-	FaultNodeQuotaForClusterExceeded      = "NodeQuotaForClusterExceeded"
-	FaultNodeGroupNotFound                = "NodeGroupNotFoundFault"
-	FaultNoOperation                      = "NoOperationFault"
-	FaultAPICallRateExceeded              = "APICallRateForCustomerExceeded"
-	FaultUserNotFound                     = "UserNotFound"
-	FaultUserAlreadyExists                = "UserAlreadyExists"
-	FaultUserQuotaExceeded                = "UserQuotaExceeded"
-	FaultInvalidUserState                 = "InvalidUserState"
-	FaultDuplicateUserName                = "DuplicateUserName"
-	FaultDefaultUserRequired              = "DefaultUserRequired"
-	FaultDefaultUserAssociated            = "DefaultUserAssociatedToUserGroup"
-	FaultUserGroupNotFound                = "UserGroupNotFound"
-	FaultUserGroupAlreadyExists           = "UserGroupAlreadyExists"
-	FaultUserGroupQuotaExceeded           = "UserGroupQuotaExceeded"
-	FaultInvalidUserGroupState            = "InvalidUserGroupState"
-	FaultServerlessCacheNotFound          = "ServerlessCacheNotFoundFault"
-	FaultServerlessCacheAlreadyExists     = "ServerlessCacheAlreadyExistsFault"
-	FaultInvalidServerlessCacheState      = "InvalidServerlessCacheStateFault"
-	FaultServerlessSnapshotNotFound       = "ServerlessCacheSnapshotNotFoundFault"
-	FaultServerlessSnapshotAlreadyExists  = "ServerlessCacheSnapshotAlreadyExistsFault"
-	FaultInvalidServerlessSnapshotState   = "InvalidServerlessCacheSnapshotStateFault"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
 // Fault is an ElastiCache error that carries its AWS wire fault code apart from
@@ -75,52 +30,46 @@ func newFault(kind cerrors.Code, code, format string, args ...any) *Fault {
 }
 
 func cacheNotFound(name string) *Fault {
-	return newFault(cerrors.NotFound, FaultCacheClusterNotFound, "cache cluster %q not found", name)
+	return newFault(cerrors.NotFound, cachedriver.FaultCacheClusterNotFound, "cache cluster %q not found", name)
 }
 
 func cacheAlreadyExists(name string) *Fault {
-	return newFault(cerrors.AlreadyExists, FaultCacheClusterAlreadyExists, "cache cluster %q already exists", name)
+	return newFault(cerrors.AlreadyExists, cachedriver.FaultCacheClusterAlreadyExists, "cache cluster %q already exists", name)
 }
 
 // cacheInvalidState reports a mutating call on a cache cluster whose status
 // does not allow it (it is still being created or is being deleted).
 func cacheInvalidState(name, status string) *Fault {
-	return newFault(cerrors.FailedPrecondition, FaultInvalidCacheClusterState,
+	return newFault(cerrors.FailedPrecondition, cachedriver.FaultInvalidCacheClusterState,
 		"cache cluster %q is not available (status %s)", name, status)
 }
 
 func rgNotFound(id string) *Fault {
-	return newFault(cerrors.NotFound, FaultReplicationGroupNotFound, "replication group %q not found", id)
+	return newFault(cerrors.NotFound, cachedriver.FaultReplicationGroupNotFound, "replication group %q not found", id)
 }
 
 func rgAlreadyExists(id string) *Fault {
-	return newFault(cerrors.AlreadyExists, FaultReplicationGroupAlreadyExists,
+	return newFault(cerrors.AlreadyExists, cachedriver.FaultReplicationGroupAlreadyExists,
 		"replication group %q already exists", id)
 }
 
 func rgInvalidState(id, status string) *Fault {
-	return newFault(cerrors.FailedPrecondition, FaultInvalidReplicationGroupState,
+	return newFault(cerrors.FailedPrecondition, cachedriver.FaultInvalidReplicationGroupState,
 		"replication group %q is not available (status %s)", id, status)
 }
 
 func subnetGroupNotFound(name string) *Fault {
-	return newFault(cerrors.NotFound, FaultCacheSubnetGroupNotFound, "cache subnet group %q not found", name)
+	return newFault(cerrors.NotFound, cachedriver.FaultCacheSubnetGroupNotFound, "cache subnet group %q not found", name)
 }
 
 func parameterGroupNotFound(name string) *Fault {
-	return newFault(cerrors.NotFound, FaultCacheParameterGroupNotFound, "cache parameter group %q not found", name)
+	return newFault(cerrors.NotFound, cachedriver.FaultCacheParameterGroupNotFound, "cache parameter group %q not found", name)
 }
 
 func snapshotNotFound(name string) *Fault {
-	return newFault(cerrors.NotFound, FaultSnapshotNotFound, "snapshot %q not found", name)
+	return newFault(cerrors.NotFound, cachedriver.FaultSnapshotNotFound, "snapshot %q not found", name)
 }
 
 func snapshotAlreadyExists(name string) *Fault {
-	return newFault(cerrors.AlreadyExists, FaultSnapshotAlreadyExists, "snapshot %q already exists", name)
-}
-
-// NewFault builds a typed ElastiCache fault for the wire layer, whose request
-// validation reports the same wire codes the provider does.
-func NewFault(kind cerrors.Code, code, format string, args ...any) *Fault {
-	return newFault(kind, code, format, args...)
+	return newFault(cerrors.AlreadyExists, cachedriver.FaultSnapshotAlreadyExists, "snapshot %q already exists", name)
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -20,8 +21,8 @@ import (
 // top-level resources and children alike; the SDK poller completes either way.
 func TestSDKCreateAnswers201UpdateAnswers200(t *testing.T) {
 	ts := newParityServer(t)
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, clientOpts(ts))
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, clientOpts(ts))
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	body := armnetwork.VirtualNetwork{
 		Location: to.Ptr("eastus"),
@@ -92,8 +93,8 @@ func TestEmptyNetworkListsAreArrays(t *testing.T) {
 func TestSDKSecurityRulePriorityCodes(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
-	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, clientOpts(ts))
-	rules, _ := armnetwork.NewSecurityRulesClient("sub-1", fakeCred{}, clientOpts(ts))
+	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
+	rules, _ := armnetwork.NewSecurityRulesClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	p, err := nsgs.BeginCreateOrUpdate(ctx, "rg-1", "nsg", armnetwork.SecurityGroup{Location: to.Ptr("eastus")}, nil)
 	if err != nil {
@@ -135,8 +136,8 @@ func TestSDKSecurityRulePriorityCodes(t *testing.T) {
 func TestSDKVNetSpaceMustContainSubnets(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, clientOpts(ts))
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, clientOpts(ts))
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	createTestVNet(t, ctx, vnets, "rg-1", "vn", "10.0.0.0/16")
 
@@ -175,8 +176,8 @@ func TestSDKVNetSpaceMustContainSubnets(t *testing.T) {
 func TestSDKPeeringOverlapRefused(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, clientOpts(ts))
-	peerings, _ := armnetwork.NewVirtualNetworkPeeringsClient("sub-1", fakeCred{}, clientOpts(ts))
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
+	peerings, _ := armnetwork.NewVirtualNetworkPeeringsClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	createTestVNet(t, ctx, vnets, "rg-1", "a", "10.0.0.0/16")
 	createTestVNet(t, ctx, vnets, "rg-1", "b", "10.0.128.0/17")
@@ -212,10 +213,10 @@ func TestSDKEffectiveRouteTable(t *testing.T) {
 
 	ctx := context.Background()
 	opts := clientOpts(ts)
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
-	rts, _ := armnetwork.NewRouteTablesClient("sub-1", fakeCred{}, opts)
-	nics, _ := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	rts, _ := armnetwork.NewRouteTablesClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nics, _ := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	createTestVNet(t, ctx, vnets, "rg-1", "vn", "10.0.0.0/16")
 
@@ -322,10 +323,10 @@ func TestSDKPrivateDNSZoneGroups(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
 	opts := clientOpts(ts)
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
-	pes, _ := armnetwork.NewPrivateEndpointsClient("sub-1", fakeCred{}, opts)
-	groups, _ := armnetwork.NewPrivateDNSZoneGroupsClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	pes, _ := armnetwork.NewPrivateEndpointsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	groups, _ := armnetwork.NewPrivateDNSZoneGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	createTestVNet(t, ctx, vnets, "rg-1", "vn", "10.0.0.0/16")
 
@@ -433,9 +434,9 @@ func TestEmptyChildListsAndDefaultRules(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
 	opts := clientOpts(ts)
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
-	defaults, _ := armnetwork.NewDefaultSecurityRulesClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	defaults, _ := armnetwork.NewDefaultSecurityRulesClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	createTestVNet(t, ctx, vnets, "rg-1", "vn", "10.0.0.0/16")
 

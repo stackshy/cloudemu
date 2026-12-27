@@ -3,7 +3,7 @@ package elasticache
 import (
 	"net/http"
 
-	ecprovider "github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
 // awsFaulter is an error that names its ElastiCache wire fault code. The
@@ -17,15 +17,15 @@ type awsFaulter interface {
 // is a 400 in the real API, unlike most not-found faults.
 func faultStatus(code string) int {
 	switch code {
-	case ecprovider.FaultCacheClusterNotFound,
-		ecprovider.FaultReplicationGroupNotFound,
-		ecprovider.FaultNodeGroupNotFound,
-		ecprovider.FaultUserNotFound,
-		ecprovider.FaultUserGroupNotFound,
-		ecprovider.FaultServerlessCacheNotFound,
-		ecprovider.FaultServerlessSnapshotNotFound,
-		ecprovider.FaultCacheParameterGroupNotFound,
-		ecprovider.FaultSnapshotNotFound:
+	case cachedriver.FaultCacheClusterNotFound,
+		cachedriver.FaultReplicationGroupNotFound,
+		cachedriver.FaultNodeGroupNotFound,
+		cachedriver.FaultUserNotFound,
+		cachedriver.FaultUserGroupNotFound,
+		cachedriver.FaultServerlessCacheNotFound,
+		cachedriver.FaultServerlessSnapshotNotFound,
+		cachedriver.FaultCacheParameterGroupNotFound,
+		cachedriver.FaultSnapshotNotFound:
 		return http.StatusNotFound
 	default:
 		return http.StatusBadRequest
@@ -34,7 +34,7 @@ func faultStatus(code string) int {
 
 // Fault codes of the errors that carry none, see errorTable.
 const (
-	codeClusterNotFound      = ecprovider.FaultCacheClusterNotFound
-	codeClusterAlreadyExists = ecprovider.FaultCacheClusterAlreadyExists
-	codeInvalidClusterState  = ecprovider.FaultInvalidCacheClusterState
+	codeClusterNotFound      = cachedriver.FaultCacheClusterNotFound
+	codeClusterAlreadyExists = cachedriver.FaultCacheClusterAlreadyExists
+	codeInvalidClusterState  = cachedriver.FaultInvalidCacheClusterState
 )

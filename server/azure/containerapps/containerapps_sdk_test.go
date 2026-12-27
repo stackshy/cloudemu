@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -30,13 +30,6 @@ const (
 	envName = "prod-env"
 	appName = "api"
 )
-
-// fakeCred is a static-token credential for tests.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func clientOpts(ts *httptest.Server) *arm.ClientOptions {
 	myCloud := cloud.Configuration{
@@ -97,7 +90,7 @@ func TestSDKContainerAppsLifecycle(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	envClient, err := armappcontainers.NewManagedEnvironmentsClient(subID, fakeCred{}, clientOpts(ts))
+	envClient, err := armappcontainers.NewManagedEnvironmentsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewManagedEnvironmentsClient: %v", err)
 	}
@@ -105,7 +98,7 @@ func TestSDKContainerAppsLifecycle(t *testing.T) {
 	envID := createEnvironment(t, ctx, envClient)
 	assertEnvironmentListed(t, ctx, envClient)
 
-	appClient, err := armappcontainers.NewContainerAppsClient(subID, fakeCred{}, clientOpts(ts))
+	appClient, err := armappcontainers.NewContainerAppsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewContainerAppsClient: %v", err)
 	}
@@ -299,7 +292,7 @@ func assertContainerAppListed(t *testing.T, ctx context.Context, c *armappcontai
 func assertDiscoverable(t *testing.T, ctx context.Context, ts *httptest.Server) {
 	t.Helper()
 
-	cf, err := armresourcegraph.NewClientFactory(fakeCred{}, clientOpts(ts))
+	cf, err := armresourcegraph.NewClientFactory(sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewClientFactory: %v", err)
 	}
@@ -374,12 +367,12 @@ func TestSDKContainerAppRevisions(t *testing.T) {
 
 	envID := seedRevisionEnv(t, ctx, ts)
 
-	appClient, err := armappcontainers.NewContainerAppsClient(subID, fakeCred{}, clientOpts(ts))
+	appClient, err := armappcontainers.NewContainerAppsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewContainerAppsClient: %v", err)
 	}
 
-	revClient, err := armappcontainers.NewContainerAppsRevisionsClient(subID, fakeCred{}, clientOpts(ts))
+	revClient, err := armappcontainers.NewContainerAppsRevisionsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewContainerAppsRevisionsClient: %v", err)
 	}
@@ -420,14 +413,14 @@ func TestSDKContainerAppDefaults(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	envClient, err := armappcontainers.NewManagedEnvironmentsClient(subID, fakeCred{}, clientOpts(ts))
+	envClient, err := armappcontainers.NewManagedEnvironmentsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewManagedEnvironmentsClient: %v", err)
 	}
 
 	envID := createEnvironment(t, ctx, envClient)
 
-	appClient, err := armappcontainers.NewContainerAppsClient(subID, fakeCred{}, clientOpts(ts))
+	appClient, err := armappcontainers.NewContainerAppsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewContainerAppsClient: %v", err)
 	}
@@ -490,14 +483,14 @@ func TestSDKContainerAppIdentity(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	envClient, err := armappcontainers.NewManagedEnvironmentsClient(subID, fakeCred{}, clientOpts(ts))
+	envClient, err := armappcontainers.NewManagedEnvironmentsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewManagedEnvironmentsClient: %v", err)
 	}
 
 	envID := createEnvironment(t, ctx, envClient)
 
-	appClient, err := armappcontainers.NewContainerAppsClient(subID, fakeCred{}, clientOpts(ts))
+	appClient, err := armappcontainers.NewContainerAppsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewContainerAppsClient: %v", err)
 	}
@@ -584,7 +577,7 @@ func assertUserIdentity(t *testing.T, app *armappcontainers.ContainerApp, uaID s
 func seedRevisionEnv(t *testing.T, ctx context.Context, ts *httptest.Server) string {
 	t.Helper()
 
-	envClient, err := armappcontainers.NewManagedEnvironmentsClient(subID, fakeCred{}, clientOpts(ts))
+	envClient, err := armappcontainers.NewManagedEnvironmentsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewManagedEnvironmentsClient: %v", err)
 	}

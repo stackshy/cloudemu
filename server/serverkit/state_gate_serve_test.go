@@ -15,7 +15,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway"
 	agtypes "github.com/aws/aws-sdk-go-v2/service/apigateway/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -98,7 +97,7 @@ func TestGetWriteIsSavedAndRestored(t *testing.T) {
 
 	c := ec2.NewFromConfig(aws.Config{
 		Region: "us-east-1", BaseEndpoint: aws.String(again.URL),
-		Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""),
+		Credentials: sdkconfig.AWS("", "", "test", "test", "").Credentials,
 	})
 
 	out, err := c.DescribeVpcs(ctx, &ec2.DescribeVpcsInput{})

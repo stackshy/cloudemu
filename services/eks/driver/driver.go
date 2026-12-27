@@ -481,6 +481,8 @@ type AddonConfiguration struct {
 
 // EKS is the interface implemented by the EKS provider mock. It mirrors the
 // AWS EKS API operations the SDK-compat handler needs to serve real clients.
+//
+//cloudemu:primary
 type EKS interface {
 	// Clusters
 	CreateCluster(ctx context.Context, cfg ClusterConfig) (*Cluster, error)

@@ -99,7 +99,7 @@ func (m *Mock) fillSnapshotSource(cfg cachedriver.SnapshotConfig, snap *cachedri
 		snap.Engine = rg.Engine
 		snap.EngineVersion = rg.EngineVersion
 		snap.NodeType = rg.NodeType
-		snap.ParameterGroupName = DefaultParameterGroupName(rg.Engine, rg.EngineVersion)
+		snap.ParameterGroupName = cachedriver.DefaultParameterGroupName(rg.Engine, rg.EngineVersion)
 
 		if rg.ParameterGroupName != "" {
 			snap.ParameterGroupName = rg.ParameterGroupName
@@ -119,12 +119,12 @@ func (m *Mock) fillSnapshotSource(cfg cachedriver.SnapshotConfig, snap *cachedri
 // running on a cache.t1.micro node with SnapshotFeatureNotSupportedFault.
 func checkSnapshotSupported(engine, nodeType string) error {
 	if engine == engineMemcached {
-		return newFault(cerrors.FailedPrecondition, FaultSnapshotFeatureNotSupported,
+		return newFault(cerrors.FailedPrecondition, cachedriver.FaultSnapshotFeatureNotSupported,
 			"snapshots are not supported for Memcached clusters")
 	}
 
 	if nodeType == "cache.t1.micro" {
-		return newFault(cerrors.FailedPrecondition, FaultSnapshotFeatureNotSupported,
+		return newFault(cerrors.FailedPrecondition, cachedriver.FaultSnapshotFeatureNotSupported,
 			"snapshots are not supported for cache.t1.micro nodes")
 	}
 
@@ -138,7 +138,7 @@ func clusterParameterGroup(info *cachedriver.CacheInfo) string {
 		return info.ParameterGroupName
 	}
 
-	return DefaultParameterGroupName(info.Engine, info.EngineVersion)
+	return cachedriver.DefaultParameterGroupName(info.Engine, info.EngineVersion)
 }
 
 // CopySnapshot deep-copies an existing snapshot to a new name. Real ElastiCache

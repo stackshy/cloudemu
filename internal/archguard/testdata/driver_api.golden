@@ -914,6 +914,7 @@ services/cache/driver.RedisInstanceOps.FailoverCache(context.Context, string, st
 services/cache/driver.RedisInstanceOps.ImportCache(context.Context, string, string) (*CacheInfo, error)
 services/cache/driver.RedisInstanceOps.RescheduleMaintenance(context.Context, string, string, string) (*CacheInfo, error)
 services/cache/driver.RedisInstanceOps.UpgradeRedisVersion(context.Context, string, string) (*CacheInfo, error)
+services/cache/driver.ReplicationGroupSettingsChecker.CheckReplicationGroupSettings(context.Context, ReplicationGroupSettings) error
 services/cache/driver.ReplicationGroups.CreateReplicationGroup(context.Context, ReplicationGroupConfig) (*ReplicationGroup, error)
 services/cache/driver.ReplicationGroups.DeleteReplicationGroup(context.Context, string, DeleteReplicationGroupOptions) error
 services/cache/driver.ReplicationGroups.DescribeReplicationGroups(context.Context, []string) ([]ReplicationGroup, error)
@@ -2040,6 +2041,40 @@ services/efs/driver.MountTargets.DeleteMountTarget(context.Context, string) erro
 services/efs/driver.MountTargets.DescribeMountTargetSecurityGroups(context.Context, string) ([]string, error)
 services/efs/driver.MountTargets.DescribeMountTargets(context.Context, string, string, string) ([]MountTarget, error)
 services/efs/driver.MountTargets.ModifyMountTargetSecurityGroups(context.Context, string, []string) error
+services/eks/driver.EKS.AssociateAccessPolicy(context.Context, string, string, string, AccessScope) (*AssociatedAccessPolicy, error)
+services/eks/driver.EKS.CreateAccessEntry(context.Context, AccessEntryConfig) (*AccessEntry, error)
+services/eks/driver.EKS.CreateAddon(context.Context, AddonConfig) (*Addon, error)
+services/eks/driver.EKS.CreateCluster(context.Context, ClusterConfig) (*Cluster, error)
+services/eks/driver.EKS.CreateFargateProfile(context.Context, FargateProfileConfig) (*FargateProfile, error)
+services/eks/driver.EKS.CreateNodegroup(context.Context, NodegroupConfig) (*Nodegroup, error)
+services/eks/driver.EKS.DeleteAccessEntry(context.Context, string, string) error
+services/eks/driver.EKS.DeleteAddon(context.Context, string, string) (*Addon, error)
+services/eks/driver.EKS.DeleteCluster(context.Context, string) (*Cluster, error)
+services/eks/driver.EKS.DeleteFargateProfile(context.Context, string, string) (*FargateProfile, error)
+services/eks/driver.EKS.DeleteNodegroup(context.Context, string, string) (*Nodegroup, error)
+services/eks/driver.EKS.DescribeAccessEntry(context.Context, string, string) (*AccessEntry, error)
+services/eks/driver.EKS.DescribeAddon(context.Context, string, string) (*Addon, error)
+services/eks/driver.EKS.DescribeAddonConfiguration(context.Context, string, string) (*AddonConfiguration, error)
+services/eks/driver.EKS.DescribeAddonVersions(context.Context, AddonVersionFilter) ([]AddonInfo, error)
+services/eks/driver.EKS.DescribeCluster(context.Context, string) (*Cluster, error)
+services/eks/driver.EKS.DescribeFargateProfile(context.Context, string, string) (*FargateProfile, error)
+services/eks/driver.EKS.DescribeNodegroup(context.Context, string, string) (*Nodegroup, error)
+services/eks/driver.EKS.DescribeUpdate(context.Context, string, string) (*ClusterUpdate, error)
+services/eks/driver.EKS.DisassociateAccessPolicy(context.Context, string, string, string) error
+services/eks/driver.EKS.ListAccessEntries(context.Context, string, string) ([]string, error)
+services/eks/driver.EKS.ListAccessPolicies(context.Context) ([]AccessPolicy, error)
+services/eks/driver.EKS.ListAddons(context.Context, string) ([]string, error)
+services/eks/driver.EKS.ListAssociatedAccessPolicies(context.Context, string, string) ([]AssociatedAccessPolicy, error)
+services/eks/driver.EKS.ListClusters(context.Context) ([]string, error)
+services/eks/driver.EKS.ListFargateProfiles(context.Context, string) ([]string, error)
+services/eks/driver.EKS.ListNodegroups(context.Context, string) ([]string, error)
+services/eks/driver.EKS.ListUpdates(context.Context, string, string, string) ([]string, error)
+services/eks/driver.EKS.UpdateAccessEntry(context.Context, AccessEntryUpdate) (*AccessEntry, error)
+services/eks/driver.EKS.UpdateAddon(context.Context, AddonConfig) (*ClusterUpdate, error)
+services/eks/driver.EKS.UpdateClusterConfig(context.Context, string, *VPCConfig, []ClusterLogging, *AccessConfigUpdate, map[string]string) (*ClusterUpdate, error)
+services/eks/driver.EKS.UpdateClusterVersion(context.Context, string, ClusterVersionUpdate) (*ClusterUpdate, error)
+services/eks/driver.EKS.UpdateNodegroupConfig(context.Context, string, string, NodegroupConfigUpdate) (*ClusterUpdate, error)
+services/eks/driver.EKS.UpdateNodegroupVersion(context.Context, string, string, NodegroupVersionUpdate) (*ClusterUpdate, error)
 services/elasticsan/driver.ElasticSans.CreateOrUpdate(context.Context, string, string, string, string, *Input) (ElasticSan, bool, error)
 services/elasticsan/driver.ElasticSans.Delete(context.Context, string, string, string) (bool, error)
 services/elasticsan/driver.ElasticSans.Get(context.Context, string, string, string) (ElasticSan, error)
@@ -3838,6 +3873,20 @@ services/operations/driver.Operations.ListOperations(context.Context, string, Fi
 services/operations/driver.Recorder.Record(Start) (Operation, error)
 services/operations/driver.Store embeds Operations
 services/operations/driver.Store embeds Recorder
+services/parameterstore/driver.Documents.CreateDocument(context.Context, *CreateDocumentInput) (*DocumentDescription, error)
+services/parameterstore/driver.Documents.DeleteDocument(context.Context, DocumentRef) error
+services/parameterstore/driver.Documents.DescribeDocument(context.Context, DocumentRef) (*DocumentDescription, error)
+services/parameterstore/driver.Documents.DescribeDocumentPermission(context.Context, string, string) ([]AccountSharingInfo, error)
+services/parameterstore/driver.Documents.GetDocument(context.Context, DocumentRef, string) (*DocumentContent, error)
+services/parameterstore/driver.Documents.ListDocumentTags(context.Context, string) (map[string]string, error)
+services/parameterstore/driver.Documents.ListDocumentVersions(context.Context, string) ([]DocumentVersionInfo, error)
+services/parameterstore/driver.Documents.ListDocuments(context.Context, []DocumentFilter) ([]DocumentDescription, error)
+services/parameterstore/driver.Documents.ModifyDocumentPermission(context.Context, *ModifyPermissionInput) error
+services/parameterstore/driver.Documents.TagDocument(context.Context, string, map[string]string) error
+services/parameterstore/driver.Documents.UntagDocument(context.Context, string, []string) error
+services/parameterstore/driver.Documents.UpdateDocument(context.Context, *UpdateDocumentInput) (*DocumentDescription, error)
+services/parameterstore/driver.Documents.UpdateDocumentDefaultVersion(context.Context, string, string) (*DefaultVersionResult, error)
+services/parameterstore/driver.ManagedNodes.DescribeInstanceInformation(context.Context, []InstanceInformationFilter) ([]InstanceInformation, error)
 services/parameterstore/driver.ParameterStore.DeleteParameter(context.Context, string) error
 services/parameterstore/driver.ParameterStore.DeleteParameters(context.Context, []string) ([]string, []string, error)
 services/parameterstore/driver.ParameterStore.DescribeParameters(context.Context) ([]ParameterMetadata, error)
@@ -3847,6 +3896,11 @@ services/parameterstore/driver.ParameterStore.GetParameters(context.Context, []s
 services/parameterstore/driver.ParameterStore.GetParametersByPath(context.Context, GetByPathInput) ([]Parameter, error)
 services/parameterstore/driver.ParameterStore.LabelParameterVersion(context.Context, string, int64, []string) (int64, []string, error)
 services/parameterstore/driver.ParameterStore.PutParameter(context.Context, PutConfig) (int64, string, error)
+services/parameterstore/driver.RunCommand.CancelCommand(context.Context, string, []string) error
+services/parameterstore/driver.RunCommand.GetCommandInvocation(context.Context, string, string, string) (*CommandInvocation, error)
+services/parameterstore/driver.RunCommand.ListCommandInvocations(context.Context, CommandQuery, bool) ([]CommandInvocation, error)
+services/parameterstore/driver.RunCommand.ListCommands(context.Context, CommandQuery) ([]Command, error)
+services/parameterstore/driver.RunCommand.SendCommand(context.Context, CommandConfig) (*Command, error)
 services/parameterstore/driver.ServiceSettings.GetServiceSetting(context.Context, string) (*ServiceSetting, error)
 services/parameterstore/driver.ServiceSettings.ResetServiceSetting(context.Context, string) (*ServiceSetting, error)
 services/parameterstore/driver.ServiceSettings.UpdateServiceSetting(context.Context, string, string) error

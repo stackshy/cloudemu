@@ -33,7 +33,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [ECR](./ecr.md) | `containerregistry` | 15 |
 | [ECS](./ecs.md) | `ecs` | 41 |
 | [EFS](./efs.md) | `efs` | 28 |
-| [EKS](./eks.md) | (provider-native) | 40 |
+| [EKS](./eks.md) | `eks` | 34 |
 | [ELB](./elb.md) | `loadbalancer` | 19 |
 | [EMR](./emr.md) | `emr` | 26 |
 | [ElastiCache](./elasticache.md) | `cache` | 17 |

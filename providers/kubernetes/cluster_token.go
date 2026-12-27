@@ -1,6 +1,10 @@
 package kubernetes
 
-import "crypto/subtle"
+import (
+	"crypto/subtle"
+
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
+)
 
 // clusterTokenPrefix starts every bearer token a cluster issues in its
 // kubeconfigs, so a token in a log reads as an emulator token.
@@ -13,21 +17,11 @@ func newClusterToken() string {
 	return clusterTokenPrefix + newUID() + newUID()
 }
 
-// ClusterCredentials is what the authenticate stage knows about a cluster: the
-// managed control plane that created it, the cluster's name there, the
-// Kubernetes minor version it runs and the API surface it serves.
-type ClusterCredentials struct {
-	Distribution Distribution
-	Name         string
-	Minor        int
-	Flavor       Flavor
-}
-
 // SetClusterOwner records the managed control plane that created cluster uid
 // and the cluster's name there. The authenticate stage uses it to pick how a
 // bearer token is verified and what an anonymous request gets. It reports
 // false when uid is unknown.
-func (s *APIServer) SetClusterOwner(uid string, d Distribution, name string) bool {
+func (s *APIServer) SetClusterOwner(uid string, d k8sdriver.Distribution, name string) bool {
 	state := s.Lookup(uid)
 	if state == nil {
 		return false
@@ -57,16 +51,16 @@ func (s *APIServer) ClusterToken(uid string) string {
 
 // Credentials returns what the authenticate stage needs to know about cluster
 // uid, or false when uid is unknown.
-func (s *APIServer) Credentials(uid string) (ClusterCredentials, bool) {
+func (s *APIServer) Credentials(uid string) (k8sdriver.ClusterCredentials, bool) {
 	state := s.Lookup(uid)
 	if state == nil {
-		return ClusterCredentials{}, false
+		return k8sdriver.ClusterCredentials{}, false
 	}
 
 	state.mu.RLock()
 	defer state.mu.RUnlock()
 
-	return ClusterCredentials{
+	return k8sdriver.ClusterCredentials{
 		Distribution: state.distribution, Name: state.name, Flavor: state.flavor, Minor: minorOf(state.serverVersionLocked()),
 	}, true
 }

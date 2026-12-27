@@ -34,7 +34,7 @@ type bucketSnapshot struct {
 	Policy        *driver.BucketPolicy          `json:"policy,omitempty"`
 	CORS          *driver.CORSConfig            `json:"cors,omitempty"`
 	Encryption    *driver.EncryptionConfig      `json:"encryption,omitempty"`
-	Notifications []BucketNotification          `json:"notifications,omitempty"`
+	Notifications []driver.BucketNotification   `json:"notifications,omitempty"`
 	RawConfigs    map[string][]byte             `json:"rawConfigs,omitempty"`
 	Objects       map[string]*objectSnapshot    `json:"objects,omitempty"`
 	Versions      map[string][]*versionSnapshot `json:"versions,omitempty"`

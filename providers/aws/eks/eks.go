@@ -26,8 +26,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -787,8 +788,8 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (
 		uid, _ := m.k8sAPI.RegisterCluster()
 		m.k8sUIDs[cfg.Name] = uid
 		// The EKS authenticate stage binds a token to this name.
-		m.k8sAPI.SetClusterOwner(uid, kubernetes.DistributionEKS, cfg.Name)
-		m.k8sAPI.SetClusterVersion(uid, kubernetes.DistributionEKS, serverPatchVersion(version))
+		m.k8sAPI.SetClusterOwner(uid, k8sdriver.DistributionEKS, cfg.Name)
+		m.k8sAPI.SetClusterVersion(uid, k8sdriver.DistributionEKS, serverPatchVersion(version))
 	}
 
 	m.clusters.Set(cfg.Name, cluster)
@@ -1081,7 +1082,7 @@ func (m *Mock) UpdateClusterVersion(
 	m.clusters.Set(name, c)
 
 	if uid, ok := m.k8sUIDs[name]; ok && m.k8sAPI != nil {
-		m.k8sAPI.SetClusterVersionAt(uid, kubernetes.DistributionEKS, serverPatchVersion(version), m.opts.Clock, now.Add(d))
+		m.k8sAPI.SetClusterVersionAt(uid, k8sdriver.DistributionEKS, serverPatchVersion(version), m.opts.Clock, now.Add(d))
 	}
 
 	m.clusterSettle.Begin(name, eksdriver.ClusterStatusUpdating, now, d)

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	ssmdriver "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
 // OutputStore is the slice of the S3 mock Run Command writes output through.

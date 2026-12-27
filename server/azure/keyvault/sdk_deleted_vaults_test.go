@@ -18,6 +18,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -53,7 +54,7 @@ func newDeletedVaultsEnv(t *testing.T) (*armkeyvault.VaultsClient, *httptest.Ser
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(cloudemu.NewAzure(config.WithAzureSubscriptions(delSub)))))
 	t.Cleanup(ts.Close)
 
-	rgs, err := armresources.NewResourceGroupsClient(delSub, fakeCred{}, delARMOptions(ts))
+	rgs, err := armresources.NewResourceGroupsClient(delSub, sdkconfig.AzureCredential(), delARMOptions(ts))
 	if err != nil {
 		t.Fatalf("resource groups client: %v", err)
 	}
@@ -63,7 +64,7 @@ func newDeletedVaultsEnv(t *testing.T) (*armkeyvault.VaultsClient, *httptest.Ser
 		t.Fatalf("create resource group: %v", err)
 	}
 
-	c, err := armkeyvault.NewVaultsClient(delSub, fakeCred{}, delARMOptions(ts))
+	c, err := armkeyvault.NewVaultsClient(delSub, sdkconfig.AzureCredential(), delARMOptions(ts))
 	if err != nil {
 		t.Fatalf("vaults client: %v", err)
 	}
@@ -293,7 +294,7 @@ func TestSDKDeletedManagedHSMs(t *testing.T) {
 	_, ts := newDeletedVaultsEnv(t)
 	ctx := context.Background()
 
-	hsms, err := armkeyvault.NewManagedHsmsClient(delSub, fakeCred{}, delARMOptions(ts))
+	hsms, err := armkeyvault.NewManagedHsmsClient(delSub, sdkconfig.AzureCredential(), delARMOptions(ts))
 	if err != nil {
 		t.Fatalf("managed HSMs client: %v", err)
 	}

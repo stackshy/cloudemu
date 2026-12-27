@@ -35,7 +35,7 @@ func newCSTLSServer(t *testing.T) *httptest.Server {
 func newCSDeploymentsClient(t *testing.T, ts *httptest.Server) *armcognitiveservices.DeploymentsClient {
 	t.Helper()
 
-	c, err := armcognitiveservices.NewDeploymentsClient(sub, fakeCred{}, armClientOptions(ts))
+	c, err := armcognitiveservices.NewDeploymentsClient(sub, sdkconfig.AzureCredential(), armClientOptions(ts))
 	require.NoError(t, err)
 
 	return c
@@ -45,7 +45,7 @@ func newCSDeploymentsClient(t *testing.T, ts *httptest.Server) *armcognitiveserv
 func newCSAccountsClientOn(t *testing.T, ts *httptest.Server) *armcognitiveservices.AccountsClient {
 	t.Helper()
 
-	c, err := armcognitiveservices.NewAccountsClient(sub, fakeCred{}, armClientOptions(ts))
+	c, err := armcognitiveservices.NewAccountsClient(sub, sdkconfig.AzureCredential(), armClientOptions(ts))
 	require.NoError(t, err)
 
 	return c

@@ -37,11 +37,11 @@ type shardPlan struct {
 }
 
 func invalidCombination(format string, args ...any) *Fault {
-	return newFault(cerrors.InvalidArgument, FaultInvalidParameterCombination, format, args...)
+	return newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterCombination, format, args...)
 }
 
 func invalidValue(format string, args ...any) *Fault {
-	return newFault(cerrors.InvalidArgument, FaultInvalidParameterValue, format, args...)
+	return newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterValue, format, args...)
 }
 
 // resolveClusterMode decides whether a create asks for a cluster-mode-enabled
@@ -78,7 +78,7 @@ func planShards(cfg *cachedriver.ReplicationGroupConfig, mode string) ([]shardPl
 	}
 
 	if count > maxNodeGroups {
-		return nil, newFault(cerrors.InvalidArgument, FaultNodeGroupsQuotaExceeded,
+		return nil, newFault(cerrors.InvalidArgument, cachedriver.FaultNodeGroupsQuotaExceeded,
 			"the requested number of node groups (%d) exceeds the limit of %d", count, maxNodeGroups)
 	}
 
@@ -142,7 +142,7 @@ func validateShardCombination(cfg *cachedriver.ReplicationGroupConfig) error {
 // validateShardCounts checks the numeric shard parameters against their limits.
 func validateShardCounts(cfg *cachedriver.ReplicationGroupConfig) error {
 	if cfg.NumNodeGroups < 0 || cfg.NumNodeGroups > maxNodeGroups {
-		return newFault(cerrors.InvalidArgument, FaultNodeGroupsQuotaExceeded,
+		return newFault(cerrors.InvalidArgument, cachedriver.FaultNodeGroupsQuotaExceeded,
 			"NumNodeGroups must be between 1 and %d", maxNodeGroups)
 	}
 

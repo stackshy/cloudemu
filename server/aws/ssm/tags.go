@@ -6,9 +6,9 @@ import (
 	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ssmnative "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
 // parameterTagger is the AWS-specific parameter-tagging surface. It's not part
@@ -40,7 +40,7 @@ func (p paramTags) list(ctx context.Context, id string) (map[string]string, erro
 	return p.t.ListParameterTags(ctx, id)
 }
 
-type documentTags struct{ d ssmnative.Documents }
+type documentTags struct{ d ssmdriver.Documents }
 
 func (p documentTags) tag(ctx context.Context, id string, tags map[string]string) error {
 	return p.d.TagDocument(ctx, id, tags)
@@ -86,7 +86,7 @@ func (h *Handler) taggerFor(w http.ResponseWriter, resourceType string) (resourc
 			return paramTags{t}, true
 		}
 	case "Document":
-		if d, ok := h.store.(ssmnative.Documents); ok {
+		if d, ok := h.store.(ssmdriver.Documents); ok {
 			return documentTags{d}, true
 		}
 	case "ManagedInstance", "MaintenanceWindow", "PatchBaseline", "OpsItem", "OpsMetadata",

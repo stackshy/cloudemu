@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awseb "github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	ebtypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -162,7 +162,7 @@ func TestSDKAPIDestinationStopsWhenProviderCloses(t *testing.T) {
 	t.Cleanup(ts.Close)
 
 	eb := awseb.NewFromConfig(aws.Config{
-		Region: "us-east-1", Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""), BaseEndpoint: aws.String(ts.URL),
+		Region: "us-east-1", Credentials: sdkconfig.AWS("", "", "test", "test", "").Credentials, BaseEndpoint: aws.String(ts.URL),
 	})
 	ctx := context.Background()
 

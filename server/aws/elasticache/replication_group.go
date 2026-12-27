@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ecprovider "github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
@@ -259,12 +258,8 @@ func (h *Handler) modifyReplicationGroup(w http.ResponseWriter, r *http.Request)
 	// The settings change is checked before anything is applied, so an invalid
 	// one rejects the whole call as on AWS.
 	change, changed, err := parseRGSettingsChange(r.Form)
-	if err == nil && changed {
-		err = ecprovider.ValidateReplicationGroupSettings(change)
-	}
-
-	if chk, can := h.cache.(rgSecurityGroupChecker); err == nil && can {
-		err = chk.CheckSecurityGroups(r.Context(), change.SecurityGroupIDs)
+	if chk, can := h.cache.(cachedriver.ReplicationGroupSettingsChecker); err == nil && can {
+		err = chk.CheckReplicationGroupSettings(r.Context(), change)
 	}
 
 	if err != nil {

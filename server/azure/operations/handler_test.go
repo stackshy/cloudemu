@@ -22,6 +22,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
@@ -31,12 +32,6 @@ import (
 )
 
 const sub = "00000000-0000-0000-0000-000000000000"
-
-type cred struct{}
-
-func (cred) GetToken(context.Context, policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 // restartable serves an Azure provider that restart replaces by a new one
 // holding the restored snapshot of the old, behind the same URL.
@@ -140,7 +135,7 @@ func TestPollersResumeAfterRestore(t *testing.T) {
 	s := newRestartable(t)
 	ctx := t.Context()
 
-	groups, err := armresources.NewResourceGroupsClient(sub, cred{}, s.opts)
+	groups, err := armresources.NewResourceGroupsClient(sub, sdkconfig.AzureCredential(), s.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,12 +146,12 @@ func TestPollersResumeAfterRestore(t *testing.T) {
 		}
 	}
 
-	disks, err := armcompute.NewDisksClient(sub, cred{}, s.opts)
+	disks, err := armcompute.NewDisksClient(sub, sdkconfig.AzureCredential(), s.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	clusters, err := armcosmos.NewCassandraClustersClient(sub, cred{}, s.opts)
+	clusters, err := armcosmos.NewCassandraClustersClient(sub, sdkconfig.AzureCredential(), s.opts)
 	if err != nil {
 		t.Fatal(err)
 	}

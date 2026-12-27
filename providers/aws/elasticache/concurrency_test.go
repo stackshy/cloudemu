@@ -127,7 +127,7 @@ func TestCreateCacheConcurrentDuplicate(t *testing.T) {
 		return err
 	})
 
-	assertOneWinner(t, successes, codes, FaultCacheClusterAlreadyExists)
+	assertOneWinner(t, successes, codes, driver.FaultCacheClusterAlreadyExists)
 }
 
 func TestCreateReplicationGroupConcurrentDuplicate(t *testing.T) {
@@ -138,7 +138,7 @@ func TestCreateReplicationGroupConcurrentDuplicate(t *testing.T) {
 		return err
 	})
 
-	assertOneWinner(t, successes, codes, FaultReplicationGroupAlreadyExists)
+	assertOneWinner(t, successes, codes, driver.FaultReplicationGroupAlreadyExists)
 }
 
 func TestCreateCacheSubnetGroupConcurrentDuplicate(t *testing.T) {
@@ -152,7 +152,7 @@ func TestCreateCacheSubnetGroupConcurrentDuplicate(t *testing.T) {
 		return err
 	})
 
-	assertOneWinner(t, successes, codes, FaultCacheSubnetGroupAlreadyExists)
+	assertOneWinner(t, successes, codes, driver.FaultCacheSubnetGroupAlreadyExists)
 }
 
 // TestDeleteSubnetGroupVsCreateCacheRace races cluster creates against deletes
@@ -215,8 +215,8 @@ func TestDeleteSubnetGroupWhileCacheCreating(t *testing.T) {
 
 	<-eng.provisionEntered
 
-	if code := faultCode(m.DeleteCacheSubnetGroup(ctx, "sg")); code != FaultCacheSubnetGroupInUse {
-		t.Fatalf("DeleteCacheSubnetGroup during create: code %q, want %q", code, FaultCacheSubnetGroupInUse)
+	if code := faultCode(m.DeleteCacheSubnetGroup(ctx, "sg")); code != driver.FaultCacheSubnetGroupInUse {
+		t.Fatalf("DeleteCacheSubnetGroup during create: code %q, want %q", code, driver.FaultCacheSubnetGroupInUse)
 	}
 
 	close(eng.provisionRelease)
@@ -245,8 +245,8 @@ func TestDeleteParameterGroupWhileCacheCreating(t *testing.T) {
 
 	<-eng.provisionEntered
 
-	if code := faultCode(m.DeleteCacheParameterGroup(ctx, "pg")); code != FaultInvalidCacheParameterGroupState {
-		t.Fatalf("DeleteCacheParameterGroup during create: code %q, want %q", code, FaultInvalidCacheParameterGroupState)
+	if code := faultCode(m.DeleteCacheParameterGroup(ctx, "pg")); code != driver.FaultInvalidCacheParameterGroupState {
+		t.Fatalf("DeleteCacheParameterGroup during create: code %q, want %q", code, driver.FaultInvalidCacheParameterGroupState)
 	}
 
 	close(eng.provisionRelease)
@@ -349,12 +349,12 @@ func TestModifyReservedCreatingIsInvalidState(t *testing.T) {
 	<-eng.provisionEntered
 
 	_, err := m.ModifyCache(ctx, driver.ModifyCacheConfig{Name: "c1", NodeType: "cache.m5.large"})
-	if code := faultCode(err); code != FaultInvalidCacheClusterState {
-		t.Fatalf("ModifyCache during create: code %q, want %q", code, FaultInvalidCacheClusterState)
+	if code := faultCode(err); code != driver.FaultInvalidCacheClusterState {
+		t.Fatalf("ModifyCache during create: code %q, want %q", code, driver.FaultInvalidCacheClusterState)
 	}
 
-	if code := faultCode(m.DeleteCache(ctx, "c1")); code != FaultInvalidCacheClusterState {
-		t.Fatalf("DeleteCache during create: code %q, want %q", code, FaultInvalidCacheClusterState)
+	if code := faultCode(m.DeleteCache(ctx, "c1")); code != driver.FaultInvalidCacheClusterState {
+		t.Fatalf("DeleteCache during create: code %q, want %q", code, driver.FaultInvalidCacheClusterState)
 	}
 
 	close(eng.provisionRelease)
@@ -374,8 +374,8 @@ func TestModifyReservedCreatingIsInvalidState(t *testing.T) {
 	<-eng.provisionEntered
 
 	_, err = m.ModifyReplicationGroup(ctx, "rg1", 2)
-	if code := faultCode(err); code != FaultInvalidReplicationGroupState {
-		t.Fatalf("ModifyReplicationGroup during create: code %q, want %q", code, FaultInvalidReplicationGroupState)
+	if code := faultCode(err); code != driver.FaultInvalidReplicationGroupState {
+		t.Fatalf("ModifyReplicationGroup during create: code %q, want %q", code, driver.FaultInvalidReplicationGroupState)
 	}
 
 	groups, err := m.DescribeReplicationGroups(ctx, []string{"rg1"})
@@ -417,12 +417,12 @@ func TestRecreateWhileDeprovisioning(t *testing.T) {
 	}
 
 	_, err = m.CreateCache(ctx, driver.CacheConfig{Name: "c1", Engine: "redis"})
-	if code := faultCode(err); code != FaultCacheClusterAlreadyExists {
-		t.Fatalf("CreateCache during delete: code %q, want %q", code, FaultCacheClusterAlreadyExists)
+	if code := faultCode(err); code != driver.FaultCacheClusterAlreadyExists {
+		t.Fatalf("CreateCache during delete: code %q, want %q", code, driver.FaultCacheClusterAlreadyExists)
 	}
 
-	if code := faultCode(m.DeleteCache(ctx, "c1")); code != FaultInvalidCacheClusterState {
-		t.Fatalf("DeleteCache during delete: code %q, want %q", code, FaultInvalidCacheClusterState)
+	if code := faultCode(m.DeleteCache(ctx, "c1")); code != driver.FaultInvalidCacheClusterState {
+		t.Fatalf("DeleteCache during delete: code %q, want %q", code, driver.FaultInvalidCacheClusterState)
 	}
 
 	close(eng.deprovisionRelease)
@@ -466,8 +466,8 @@ func TestDescribeDuringDeprovisionReturnsDeleting(t *testing.T) {
 	}
 
 	_, err = m.CreateReplicationGroup(ctx, driver.ReplicationGroupConfig{ID: "rg1"})
-	if code := faultCode(err); code != FaultReplicationGroupAlreadyExists {
-		t.Fatalf("CreateReplicationGroup during delete: code %q, want %q", code, FaultReplicationGroupAlreadyExists)
+	if code := faultCode(err); code != driver.FaultReplicationGroupAlreadyExists {
+		t.Fatalf("CreateReplicationGroup during delete: code %q, want %q", code, driver.FaultReplicationGroupAlreadyExists)
 	}
 
 	close(eng.deprovisionRelease)
@@ -476,7 +476,7 @@ func TestDescribeDuringDeprovisionReturnsDeleting(t *testing.T) {
 		t.Fatalf("DeleteReplicationGroup: %v", err)
 	}
 
-	if _, err := m.DescribeReplicationGroups(ctx, []string{"rg1"}); faultCode(err) != FaultReplicationGroupNotFound {
+	if _, err := m.DescribeReplicationGroups(ctx, []string{"rg1"}); faultCode(err) != driver.FaultReplicationGroupNotFound {
 		t.Fatalf("DescribeReplicationGroups after delete: %v, want ReplicationGroupNotFoundFault", err)
 	}
 }
@@ -541,7 +541,7 @@ func TestCreateCacheParameterGroupConcurrentDuplicate(t *testing.T) {
 		return err
 	})
 
-	assertOneWinner(t, successes, codes, FaultCacheParameterGroupAlreadyExists)
+	assertOneWinner(t, successes, codes, driver.FaultCacheParameterGroupAlreadyExists)
 }
 
 // TestConcurrentModifyVsResetParameterGroup interleaves modifies, resets and reads of
@@ -563,7 +563,7 @@ func TestConcurrentModifyVsResetParameterGroup(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			if err := m.ModifyCacheParameterGroup(ctx, "pg", []ParameterUpdate{
+			if err := m.ModifyCacheParameterGroup(ctx, "pg", []driver.ElastiCacheParameterUpdate{
 				{Name: "maxmemory-policy", Value: "allkeys-lru"}, {Name: "timeout", Value: strconv.Itoa(i + 20)},
 			}); err != nil {
 				t.Errorf("ModifyCacheParameterGroup: %v", err)
@@ -691,16 +691,16 @@ func checkSnapshotRaceOutcome(t *testing.T, m *Mock, rg string, res *snapshotRac
 	// Losing to the delete, the manual snapshot finds the final snapshot's name
 	// already taken (the name is checked first) or, failing that, no group.
 	if code := faultCode(res.manual); res.manual != nil &&
-		code != FaultSnapshotAlreadyExists && code != FaultReplicationGroupNotFound {
+		code != driver.FaultSnapshotAlreadyExists && code != driver.FaultReplicationGroupNotFound {
 		t.Fatalf("%s: manual snapshot error %v, want SnapshotAlreadyExistsFault or ReplicationGroupNotFoundFault", rg, res.manual)
 	}
 
-	if res.final != nil && faultCode(res.final) != FaultSnapshotAlreadyExists {
+	if res.final != nil && faultCode(res.final) != driver.FaultSnapshotAlreadyExists {
 		t.Fatalf("%s: delete error %v, want SnapshotAlreadyExistsFault", rg, res.final)
 	}
 
 	_, describeErr := m.DescribeReplicationGroups(ctx, []string{rg})
-	if (res.final == nil) != (faultCode(describeErr) == FaultReplicationGroupNotFound) {
+	if (res.final == nil) != (faultCode(describeErr) == driver.FaultReplicationGroupNotFound) {
 		t.Fatalf("%s: delete err %v but describe err %v", rg, res.final, describeErr)
 	}
 
@@ -708,11 +708,11 @@ func checkSnapshotRaceOutcome(t *testing.T, m *Mock, rg string, res *snapshotRac
 		t.Fatalf("%s: DeleteSnapshot of base: %v", rg, res.deleted)
 	}
 
-	if res.copied != nil && faultCode(res.copied) != FaultSnapshotNotFound {
+	if res.copied != nil && faultCode(res.copied) != driver.FaultSnapshotNotFound {
 		t.Fatalf("%s: CopySnapshot error %v, want nil or SnapshotNotFoundFault", rg, res.copied)
 	}
 
-	if _, err := m.DescribeSnapshots(ctx, driver.SnapshotFilter{SnapshotName: "base-" + rg}); faultCode(err) != FaultSnapshotNotFound {
+	if _, err := m.DescribeSnapshots(ctx, driver.SnapshotFilter{SnapshotName: "base-" + rg}); faultCode(err) != driver.FaultSnapshotNotFound {
 		t.Fatalf("%s: base snapshot survived its delete: %v", rg, err)
 	}
 }
@@ -735,8 +735,8 @@ func TestCreateCacheCollidingWithReservedGroupMember(t *testing.T) {
 	<-eng.provisionEntered
 
 	_, err := m.CreateCache(ctx, driver.CacheConfig{Name: "rg-002", Engine: "memcached"})
-	if code := faultCode(err); code != FaultCacheClusterAlreadyExists {
-		t.Fatalf("CreateCache(rg-002) during group create: code %q, want %q", code, FaultCacheClusterAlreadyExists)
+	if code := faultCode(err); code != driver.FaultCacheClusterAlreadyExists {
+		t.Fatalf("CreateCache(rg-002) during group create: code %q, want %q", code, driver.FaultCacheClusterAlreadyExists)
 	}
 
 	close(eng.provisionRelease)
@@ -752,7 +752,7 @@ func TestCreateCacheCollidingWithReservedGroupMember(t *testing.T) {
 	}
 
 	_, err = plain.CreateReplicationGroup(ctx, driver.ReplicationGroupConfig{ID: "g2"})
-	if code := faultCode(err); code != FaultCacheClusterAlreadyExists {
-		t.Fatalf("CreateReplicationGroup over a cluster's id: code %q, want %q", code, FaultCacheClusterAlreadyExists)
+	if code := faultCode(err); code != driver.FaultCacheClusterAlreadyExists {
+		t.Fatalf("CreateReplicationGroup over a cluster's id: code %q, want %q", code, driver.FaultCacheClusterAlreadyExists)
 	}
 }

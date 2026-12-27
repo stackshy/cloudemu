@@ -63,6 +63,7 @@ import (
 	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // errEnginesInBaseOptions is returned when Config.BaseOptions carries an
@@ -797,7 +798,7 @@ func (a *App) buildAWSMux(k8s kubeFront, opts []config.Option) *awsserver.Region
 	// session. Registered here, not when a region is first built, so a restored
 	// cluster takes them before any AWS call.
 	if a.cfg.EnforceAuth {
-		k8s.verifiers.Register(kubernetes.DistributionEKS,
+		k8s.verifiers.Register(k8sdriver.DistributionEKS,
 			awsserver.EKSTokenVerifier(base.IAM, base.STS, base.AccountID, base.Clock))
 	}
 

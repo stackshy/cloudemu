@@ -199,6 +199,9 @@ are the only packages next to a `driver/`: `cache/cacheengine`, `compute/compute
 
 The template engines of the deployment services hold no state and wrap no driver: `services/cloudformation` and `internal/armtemplate`.
 
+`services/kubernetescluster` has only its `driver/`, too: the types EKS, AKS, GKE and the
+server share about a cluster of the Kubernetes data plane.
+
 A new service must have `driver/`. `services/operations` has only its `driver/`:
 providers start operations and handlers read them, so there is no portable API to wrap.
 

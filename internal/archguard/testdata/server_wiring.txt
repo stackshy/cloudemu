@@ -1,5 +1,3 @@
-server/aws/elasticache/events.go:parseEventFilter:providers/aws/elasticache.NewFault	allow	-	builds a provider error value for request validation; it holds no state
-server/aws/elasticache/paging.go:paramValueError:providers/aws/elasticache.NewFault	allow	-	builds a provider error value for request validation; it holds no state
 server/azure/echo_properties.go:newPropertyOverlay:providers/azure.NewPropertyOverlay	debt	G1	G1-def-server-rules
 server/azure/resourcegroups/handler.go:NewWithStore:providers/azure/resourcegroups.NewDefault	debt	G1	G1-def-server-rules
 server/serverkit/serverkit.go:App.buildProvider:.Mock	allow	-	seed.Target takes the raw mocks, so seeding is never recorded, injected or throttled	17

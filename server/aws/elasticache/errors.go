@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
 const codeMissingParameter = "MissingParameter"
@@ -19,7 +20,9 @@ func errorTable() wire.Table[awsquery.Entry] {
 		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Code: codeClusterAlreadyExists},
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "InvalidParameterValue"},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: codeInvalidClusterState},
-	}, Reasons: awsquery.Reasons(map[int][]string{http.StatusBadRequest: {codeMissingParameter}})})
+	}, Reasons: awsquery.Reasons(map[int][]string{http.StatusBadRequest: {
+		codeMissingParameter, cachedriver.FaultInvalidParameterValue, cachedriver.FaultInvalidParameterCombination,
+	}})})
 }
 
 // writeErr writes err as ElastiCache answers it. A typed fault carries its wire

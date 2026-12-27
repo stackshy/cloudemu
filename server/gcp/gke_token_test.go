@@ -10,6 +10,7 @@ import (
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // TestGKEClusterTakesIssuedAccessToken signs in with a service-account key the
@@ -21,7 +22,7 @@ func TestGKEClusterTakesIssuedAccessToken(t *testing.T) {
 
 	api := k8s.NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	api.SetClusterOwner(uid, k8s.DistributionGKE, "gke-1")
+	api.SetClusterOwner(uid, k8sdriver.DistributionGKE, "gke-1")
 
 	d := gcpserver.DriversFrom(cloud)
 	d.AdminToken = adminBearer

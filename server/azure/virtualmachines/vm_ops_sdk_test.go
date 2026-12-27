@@ -12,6 +12,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -238,7 +239,7 @@ func TestSDKVMSizesAndSKUs(t *testing.T) {
 		t.Errorf("vmSizes on missing VM: %v", err)
 	}
 
-	sizes, err := armcompute.NewVirtualMachineSizesClient("sub-1", fakeCred{}, opts)
+	sizes, err := armcompute.NewVirtualMachineSizesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +264,7 @@ func TestSDKVMSizesAndSKUs(t *testing.T) {
 		t.Error("Standard_D2s_v3 missing from location vmSizes")
 	}
 
-	skus, err := armcompute.NewResourceSKUsClient("sub-1", fakeCred{}, opts)
+	skus, err := armcompute.NewResourceSKUsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +299,7 @@ func TestSDKVMImageCatalog(t *testing.T) {
 	ts := opsServer(t)
 	ctx := context.Background()
 
-	c, err := armcompute.NewVirtualMachineImagesClient("sub-1", fakeCred{}, sdkClientOptions(ts))
+	c, err := armcompute.NewVirtualMachineImagesClient("sub-1", sdkconfig.AzureCredential(), sdkClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +358,7 @@ func TestSDKVMImageCatalog(t *testing.T) {
 func TestSDKVMImageVersionsOrderAndTop(t *testing.T) {
 	ts := opsServer(t)
 
-	c, err := armcompute.NewVirtualMachineImagesClient("sub-1", fakeCred{}, sdkClientOptions(ts))
+	c, err := armcompute.NewVirtualMachineImagesClient("sub-1", sdkconfig.AzureCredential(), sdkClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

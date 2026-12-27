@@ -24,7 +24,7 @@ var snapshotWindowRE = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-
 // of a replication group create.
 func validateRGSettings(cfg *cachedriver.ReplicationGroupConfig) error {
 	if cfg.AuthTokenEnabled && !cfg.TransitEncryptionEnabled {
-		return newFault(cerrors.InvalidArgument, FaultInvalidParameterCombination,
+		return newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterCombination,
 			"The AUTH token is only supported when encryption-in-transit is enabled")
 	}
 
@@ -112,22 +112,19 @@ func slicesDeleteLogType(in []cachedriver.LogDeliveryConfiguration, logType stri
 	return out
 }
 
-// ValidateReplicationGroupSettings checks a settings change without applying
-// it, so the wire handler can reject a ModifyReplicationGroup before any of
-// its other changes are made.
-func ValidateReplicationGroupSettings(s cachedriver.ReplicationGroupSettings) error {
+// CheckReplicationGroupSettings checks a settings change without applying it,
+// so a ModifyReplicationGroup is refused before any of its changes are made.
+// It calls the networking mock, so the caller must hold no lock.
+func (m *Mock) CheckReplicationGroupSettings(ctx context.Context, s cachedriver.ReplicationGroupSettings) error {
 	if err := validateSnapshotSettings(s.SnapshotRetentionLimit, s.SnapshotWindow); err != nil {
 		return err
 	}
 
-	return validateLogDelivery(s.LogDelivery)
-}
+	if err := validateLogDelivery(s.LogDelivery); err != nil {
+		return err
+	}
 
-// CheckSecurityGroups reports whether every security group id exists, so the
-// wire handler can reject a ModifyReplicationGroup before it applies anything.
-// It calls the networking mock, so the caller must hold no lock.
-func (m *Mock) CheckSecurityGroups(ctx context.Context, ids []string) error {
-	return m.checkSecurityGroups(ctx, ids)
+	return m.checkSecurityGroups(ctx, s.SecurityGroupIDs)
 }
 
 // ModifyReplicationGroupSettings changes a replication group's snapshot
@@ -136,12 +133,8 @@ func (m *Mock) CheckSecurityGroups(ctx context.Context, ids []string) error {
 func (m *Mock) ModifyReplicationGroupSettings(
 	ctx context.Context, id string, s cachedriver.ReplicationGroupSettings,
 ) (*cachedriver.ReplicationGroup, error) {
-	if err := ValidateReplicationGroupSettings(s); err != nil {
-		return nil, err
-	}
-
-	// Resolved before taking mu: the networking mock has its own lock.
-	if err := m.checkSecurityGroups(ctx, s.SecurityGroupIDs); err != nil {
+	// Checked before taking mu: the networking mock has its own lock.
+	if err := m.CheckReplicationGroupSettings(ctx, s); err != nil {
 		return nil, err
 	}
 

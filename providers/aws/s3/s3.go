@@ -169,7 +169,7 @@ type bucketConfig struct {
 	corsConfig    *driver.CORSConfig       //clonegen:share
 	encryption    *driver.EncryptionConfig //clonegen:share
 	tags          map[string]string
-	notifications []BucketNotification
+	notifications []driver.BucketNotification
 	// metrics holds the request metrics configurations, sorted by ID.
 	metrics []driver.MetricsConfiguration //clonegen:share
 	// rawConfigs holds opaque configuration sub-resource documents (policy, cors,
@@ -210,31 +210,6 @@ func newBucket(name, region, createdAt string) *bucketMeta {
 		config:     memstore.NewCell(bucketConfig{}),
 		vers:       memstore.NewCell(versionState{keys: memstore.New[struct{}]()}),
 	}
-}
-
-// Notification target kinds for a bucket-notification configuration.
-const (
-	NotifyQueue  = "queue"
-	NotifyTopic  = "topic"
-	NotifyLambda = "lambda"
-)
-
-// NotificationFilterRule is one S3Key name-filter rule of a bucket notification:
-// Name is "prefix" or "suffix", Value the object-key fragment to match.
-type NotificationFilterRule struct {
-	Name  string
-	Value string
-}
-
-// BucketNotification is one S3 bucket-notification target: an SQS queue, SNS
-// topic, or Lambda function that receives events whose names match one of Events
-// and whose object key satisfies every S3Key filter rule.
-type BucketNotification struct {
-	ID      string
-	Target  string // NotifyQueue / NotifyTopic / NotifyLambda
-	ARN     string
-	Events  []string
-	Filters []NotificationFilterRule
 }
 
 // SQSDeliverer delivers an S3 event notification into an SQS queue by ARN. The

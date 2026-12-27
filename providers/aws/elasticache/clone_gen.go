@@ -43,10 +43,3 @@ func (x *cacheData) Clone() *cacheData {
 
 	return &c
 }
-
-// Clone returns a deep copy of x.
-func (x ParameterGroup) Clone() ParameterGroup {
-	x.Overrides = maps.Clone(x.Overrides)
-
-	return x
-}

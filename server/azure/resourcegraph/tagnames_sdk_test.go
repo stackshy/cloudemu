@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 )
@@ -63,7 +64,7 @@ func TestSDKTagsList(t *testing.T) {
 		Retry:     policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	client, err := armresources.NewTagsClient("123456789012", fakeCred{}, opts)
+	client, err := armresources.NewTagsClient("123456789012", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	counts := map[string]int32{}

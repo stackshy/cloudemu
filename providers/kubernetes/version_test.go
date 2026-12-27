@@ -12,6 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 func getServerVersion(t *testing.T, api *APIServer, uid string) version.Info {
@@ -71,19 +72,19 @@ func TestServerVersion_DefaultForUnparentedCluster(t *testing.T) {
 func TestServerVersion_PerDistribution(t *testing.T) {
 	tests := []struct {
 		name      string
-		dist      Distribution
+		dist      k8sdriver.Distribution
 		in        string
 		wantMinor string
 		wantGit   string // exact match when set
 		wantRE    string // regexp match when set
 	}{
-		{name: "eks minor only", dist: DistributionEKS, in: "1.31", wantMinor: "31+", wantRE: `^v1\.31\.0-eks-[0-9a-f]{7}$`},
-		{name: "aks full", dist: DistributionAKS, in: "1.30.2", wantMinor: "30", wantGit: "v1.30.2"},
-		{name: "aks minor only", dist: DistributionAKS, in: "1.31", wantMinor: "31", wantGit: "v1.31.0"},
-		{name: "gke full", dist: DistributionGKE, in: "1.31.4-gke.1256000", wantMinor: "31+", wantGit: "v1.31.4-gke.1256000"},
-		{name: "gke minor only", dist: DistributionGKE, in: "1.32", wantMinor: "32+", wantRE: `^v1\.32\.0-gke\.\d+$`},
-		{name: "upstream", dist: DistributionUpstream, in: "1.33.1", wantMinor: "33", wantGit: "v1.33.1"},
-		{name: "leading v accepted", dist: DistributionAKS, in: "v1.29.7", wantMinor: "29", wantGit: "v1.29.7"},
+		{name: "eks minor only", dist: k8sdriver.DistributionEKS, in: "1.31", wantMinor: "31+", wantRE: `^v1\.31\.0-eks-[0-9a-f]{7}$`},
+		{name: "aks full", dist: k8sdriver.DistributionAKS, in: "1.30.2", wantMinor: "30", wantGit: "v1.30.2"},
+		{name: "aks minor only", dist: k8sdriver.DistributionAKS, in: "1.31", wantMinor: "31", wantGit: "v1.31.0"},
+		{name: "gke full", dist: k8sdriver.DistributionGKE, in: "1.31.4-gke.1256000", wantMinor: "31+", wantGit: "v1.31.4-gke.1256000"},
+		{name: "gke minor only", dist: k8sdriver.DistributionGKE, in: "1.32", wantMinor: "32+", wantRE: `^v1\.32\.0-gke\.\d+$`},
+		{name: "upstream", dist: k8sdriver.DistributionUpstream, in: "1.33.1", wantMinor: "33", wantGit: "v1.33.1"},
+		{name: "leading v accepted", dist: k8sdriver.DistributionAKS, in: "v1.29.7", wantMinor: "29", wantGit: "v1.29.7"},
 	}
 
 	for _, tc := range tests {
@@ -116,7 +117,7 @@ func TestServerVersion_PerDistribution(t *testing.T) {
 func TestServerVersion_EKSHashMatchesGitCommit(t *testing.T) {
 	api := NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	api.SetClusterVersion(uid, DistributionEKS, "1.31")
+	api.SetClusterVersion(uid, k8sdriver.DistributionEKS, "1.31")
 
 	info := getServerVersion(t, api, uid)
 
@@ -129,10 +130,10 @@ func TestServerVersion_EKSHashMatchesGitCommit(t *testing.T) {
 func TestServerVersion_UnparseableKeepsCurrent(t *testing.T) {
 	api := NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	api.SetClusterVersion(uid, DistributionGKE, "1.31.4-gke.100")
+	api.SetClusterVersion(uid, k8sdriver.DistributionGKE, "1.31.4-gke.100")
 
 	for _, bad := range []string{"", "latest", "-", "1", "1.x", "2.31", "1.31.4-eks.1"} {
-		if api.SetClusterVersion(uid, DistributionGKE, bad) {
+		if api.SetClusterVersion(uid, k8sdriver.DistributionGKE, bad) {
 			t.Errorf("SetClusterVersion(%q) accepted, want rejected", bad)
 		}
 	}
@@ -141,7 +142,7 @@ func TestServerVersion_UnparseableKeepsCurrent(t *testing.T) {
 		t.Errorf("gitVersion changed to %q after rejected updates", got)
 	}
 
-	if api.SetClusterVersion("no-such-uid", DistributionGKE, "1.31") {
+	if api.SetClusterVersion("no-such-uid", k8sdriver.DistributionGKE, "1.31") {
 		t.Error("SetClusterVersion on unknown uid reported success")
 	}
 }
@@ -151,8 +152,8 @@ func TestServerVersion_ClustersAreIndependent(t *testing.T) {
 	a, _ := api.RegisterCluster()
 	b, _ := api.RegisterCluster()
 
-	api.SetClusterVersion(a, DistributionAKS, "1.30.2")
-	api.SetClusterVersion(b, DistributionAKS, "1.31.1")
+	api.SetClusterVersion(a, k8sdriver.DistributionAKS, "1.30.2")
+	api.SetClusterVersion(b, k8sdriver.DistributionAKS, "1.31.1")
 
 	if got := getServerVersion(t, api, a).GitVersion; got != "v1.30.2" {
 		t.Errorf("cluster a gitVersion = %q", got)
@@ -168,7 +169,7 @@ func TestServerVersion_SnapshotRoundTrip(t *testing.T) {
 
 	src := NewAPIServer()
 	uid, _ := src.RegisterCluster()
-	src.SetClusterVersion(uid, DistributionEKS, "1.32")
+	src.SetClusterVersion(uid, k8sdriver.DistributionEKS, "1.32")
 	want := getServerVersion(t, src, uid)
 
 	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
@@ -195,9 +196,9 @@ func TestServerVersion_ScheduledSwitch(t *testing.T) {
 
 	api := NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	api.SetClusterVersion(uid, DistributionEKS, "1.31.4")
+	api.SetClusterVersion(uid, k8sdriver.DistributionEKS, "1.31.4")
 
-	if !api.SetClusterVersionAt(uid, DistributionEKS, "1.32.1", fc, fc.Now().Add(time.Second)) {
+	if !api.SetClusterVersionAt(uid, k8sdriver.DistributionEKS, "1.32.1", fc, fc.Now().Add(time.Second)) {
 		t.Fatal("SetClusterVersionAt reported false for a known cluster")
 	}
 
@@ -226,8 +227,8 @@ func TestServerVersion_ScheduledSwitch(t *testing.T) {
 	}
 
 	// A later immediate set drops the pending switch.
-	api.SetClusterVersionAt(uid, DistributionEKS, "1.33.0", fc, fc.Now().Add(time.Second))
-	api.SetClusterVersion(uid, DistributionEKS, "1.32.1")
+	api.SetClusterVersionAt(uid, k8sdriver.DistributionEKS, "1.33.0", fc, fc.Now().Add(time.Second))
+	api.SetClusterVersion(uid, k8sdriver.DistributionEKS, "1.32.1")
 	fc.Advance(time.Second)
 
 	if got := getServerVersion(t, api, uid).Minor; got != "32+" {
@@ -240,8 +241,8 @@ func TestSetClusterVersionAt_UpdatesBootstrapKubelet(t *testing.T) {
 	api := NewAPIServer()
 
 	uid, _ := api.RegisterCluster()
-	if !api.SetClusterVersion(uid, DistributionAKS, "1.30") ||
-		!api.SetClusterVersionAt(uid, DistributionAKS, "1.31", fc, fc.Now().Add(time.Minute)) {
+	if !api.SetClusterVersion(uid, k8sdriver.DistributionAKS, "1.30") ||
+		!api.SetClusterVersionAt(uid, k8sdriver.DistributionAKS, "1.31", fc, fc.Now().Add(time.Minute)) {
 		t.Fatal("SetClusterVersion failed")
 	}
 

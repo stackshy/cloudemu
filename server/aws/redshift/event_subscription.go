@@ -9,18 +9,18 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	redshiftprovider "github.com/stackshy/cloudemu/v2/providers/aws/redshift"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 // eventSubscriber is the Redshift event subscription surface. It is not part
 // of the shared relationaldb driver, so the handler type-asserts for it.
 type eventSubscriber interface {
-	CreateEventSubscription(ctx context.Context, cfg redshiftprovider.EventSubscriptionConfig) (*redshiftprovider.EventSubscription, error)
-	DescribeEventSubscriptions(ctx context.Context, name string) ([]redshiftprovider.EventSubscription, error)
+	CreateEventSubscription(ctx context.Context, cfg rdbdriver.RedshiftEventSubscriptionConfig) (*rdbdriver.RedshiftEventSubscription, error)
+	DescribeEventSubscriptions(ctx context.Context, name string) ([]rdbdriver.RedshiftEventSubscription, error)
 	ModifyEventSubscription(
-		ctx context.Context, name string, in redshiftprovider.ModifyEventSubscriptionInput,
-	) (*redshiftprovider.EventSubscription, error)
+		ctx context.Context, name string, in rdbdriver.ModifyRedshiftEventSubscriptionInput,
+	) (*rdbdriver.RedshiftEventSubscription, error)
 	DeleteEventSubscription(ctx context.Context, name string) error
 }
 
@@ -107,7 +107,7 @@ func (h *Handler) createEventSubscription(w http.ResponseWriter, r *http.Request
 	}
 
 	form := r.Form
-	cfg := redshiftprovider.EventSubscriptionConfig{
+	cfg := rdbdriver.RedshiftEventSubscriptionConfig{
 		Name:        form.Get("SubscriptionName"),
 		SnsTopicARN: form.Get("SnsTopicArn"),
 		SourceType:  form.Get("SourceType"),
@@ -149,7 +149,7 @@ func (h *Handler) modifyEventSubscription(w http.ResponseWriter, r *http.Request
 	}
 
 	form := r.Form
-	in := redshiftprovider.ModifyEventSubscriptionInput{
+	in := rdbdriver.ModifyRedshiftEventSubscriptionInput{
 		SnsTopicARN:     optionalString(form, "SnsTopicArn"),
 		SourceType:      optionalString(form, "SourceType"),
 		SourceIDs:       listField(form, "SourceIds", "SourceId"),
@@ -257,7 +257,7 @@ func (*Handler) describeEventCategories(w http.ResponseWriter, r *http.Request) 
 }
 
 // toEventSubscriptionXML renders a subscription with its tags, sorted by key.
-func (h *Handler) toEventSubscriptionXML(ctx context.Context, sub *redshiftprovider.EventSubscription) eventSubscriptionXML {
+func (h *Handler) toEventSubscriptionXML(ctx context.Context, sub *rdbdriver.RedshiftEventSubscription) eventSubscriptionXML {
 	var tags []tagXML
 
 	if tagger, ok := h.resourceTagger(); ok {

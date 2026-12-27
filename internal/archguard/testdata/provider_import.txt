@@ -1,30 +1,3 @@
-server/aws/aws.go:import providers/aws/eks/driver	debt	H1	WS4-02c
-server/aws/aws.go:import providers/kubernetes	debt	H1	WS4-02c
-server/aws/dynamodb/streams.go:import providers/aws/dynamodb	debt	H1	WS4-02c
-server/aws/eks/access_entries.go:import providers/aws/eks/driver	debt	H1	WS4-02c
-server/aws/eks/addon_versions.go:import providers/aws/eks/driver	debt	H1	WS4-02c
-server/aws/eks/handler.go:import providers/aws/eks/driver	debt	H1	WS4-02c
-server/aws/eks/operations.go:import providers/aws/eks/driver	debt	H1	WS4-02c
-server/aws/eks_token.go:import providers/kubernetes	debt	H1	WS4-02c
-server/aws/elasticache/events.go:import providers/aws/elasticache	debt	H1	WS4-02c
-server/aws/elasticache/faults.go:import providers/aws/elasticache	debt	H1	WS4-02c
-server/aws/elasticache/paging.go:import providers/aws/elasticache	debt	H1	WS4-02c
-server/aws/elasticache/replication_group.go:import providers/aws/elasticache	debt	H1	WS4-02c
-server/aws/elasticache/tags.go:import providers/aws/elasticache	debt	H1	WS4-02c
-server/aws/elasticache/types.go:import providers/aws/elasticache	debt	H1	WS4-02c
-server/aws/redshift/event_subscription.go:import providers/aws/redshift	debt	H1	WS4-02c
-server/aws/redshift/handler.go:import providers/aws/redshift	debt	H1	WS4-02c
-server/aws/redshift/parameter_group.go:import providers/aws/redshift	debt	H1	WS4-02c
-server/aws/s3/notification.go:import providers/aws/s3	debt	H1	WS4-02c
-server/aws/sqs/authz.go:import providers/aws/sqs	debt	H1	WS4-02c
-server/aws/sqs/query.go:import providers/aws/sqs	debt	H1	WS4-02c
-server/aws/ssm/documents.go:Handler.documents	debt	H1	WS4-02c
-server/aws/ssm/documents.go:import providers/aws/ssm/driver	debt	H1	WS4-02c
-server/aws/ssm/run_command.go:Handler.describeInstanceInformation	debt	H1	WS4-02c
-server/aws/ssm/run_command.go:Handler.runCommand	debt	H1	WS4-02c
-server/aws/ssm/run_command.go:import providers/aws/ssm/driver	debt	H1	WS4-02c
-server/aws/ssm/tags.go:Handler.taggerFor	debt	H1	WS4-02c
-server/aws/ssm/tags.go:import providers/aws/ssm/driver	debt	H1	WS4-02c
 server/azure/eventgrid/namespace_dataplane.go:import providers/azure/eventgrid	debt	H1	DEF-driver-partial-ops
 server/azure/eventgrid/namespaces.go:import providers/azure/eventgrid	debt	H1	DEF-driver-partial-ops
 server/azure/resourcegroups/handler.go:import providers/azure/resourcegroups	debt	H1	DEF-driver-azure-mgmt
@@ -48,14 +21,12 @@ server/gcp/eventarc/operations.go:import providers/gcp/eventarc	debt	H1	WS4-02c
 server/gcp/eventarc/transport.go:import providers/gcp/eventarc	debt	H1	WS4-02c
 server/gcp/eventarc/validate.go:import providers/gcp/eventarc	debt	H1	WS4-02c
 server/gcp/gcp.go:import providers/gcp/monitoring	debt	H1	WS4-02c
-server/gcp/gcp.go:import providers/kubernetes	debt	H1	WS4-02c
 server/gcp/gke/handler.go:import providers/gcp/gke	debt	H1	WS4-02c
 server/gcp/gke/instancegroupmanager.go:import providers/gcp/compute	debt	H1	DEF-driver-partial-ops
 server/gcp/gke/instancegroupmanager.go:import providers/gcp/gke	debt	H1	WS4-02c
 server/gcp/gke/operations.go:import providers/gcp/gke	debt	H1	WS4-02c
 server/gcp/gke/types.go:import providers/gcp/gke	debt	H1	WS4-02c
 server/gcp/gke/update_fields.go:import providers/gcp/gke	debt	H1	WS4-02c
-server/gcp/gke_token.go:import providers/kubernetes	debt	H1	WS4-02c
 server/gcp/iam/predefined.go:import providers/gcp/iam/catalog	debt	H1	WS4-02c
 server/gcp/iam/resolve.go:import providers/gcp/iam/catalog	debt	H1	WS4-02c
 server/gcp/iam/verbs.go:import providers/gcp/iam/catalog	debt	H1	WS4-02c

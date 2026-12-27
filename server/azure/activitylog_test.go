@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -18,15 +17,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
-
-// alCred is a static-token credential for the Activity Log test.
-type alCred struct{}
-
-func (alCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 // TestActivityLogRecordsMutatingARMOp verifies a mutating ARM operation is
 // auto-recorded and surfaced by the Activity Log read API: the Azure analogue
@@ -55,7 +48,7 @@ func TestActivityLogRecordsMutatingARMOp(t *testing.T) {
 
 	const sub = "sub-al"
 
-	vnetClient, err := armnetwork.NewVirtualNetworksClient(sub, alCred{}, opts)
+	vnetClient, err := armnetwork.NewVirtualNetworksClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("client: %v", err)
 	}

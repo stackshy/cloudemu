@@ -13,6 +13,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -24,7 +25,7 @@ func TestUnknownProviderNotImplemented(t *testing.T) {
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
 	defer ts.Close()
 
-	client, err := arm.NewClient("armresources", "v1.0.0", moveCred{}, &arm.ClientOptions{
+	client, err := arm.NewClient("armresources", "v1.0.0", sdkconfig.AzureCredential(), &arm.ClientOptions{
 		DisableRPRegistration: true,
 		ClientOptions: azcore.ClientOptions{
 			Transport: ts.Client(),

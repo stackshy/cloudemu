@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/rest"
@@ -21,7 +22,7 @@ func openshiftBase(t *testing.T) string {
 	t.Helper()
 
 	api := kubernetes.NewAPIServer()
-	uid, _ := api.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
+	uid, _ := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
@@ -1593,7 +1594,7 @@ func TestOpenShift_SetInfrastructurePlatform(t *testing.T) {
 	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
-	uid, _ := api.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
+	uid, _ := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 	base := ts.URL + "/k8s/" + uid
 
 	if p, spec, _ := getInfrastructure(t, base); p != "None" || spec != "None" {
