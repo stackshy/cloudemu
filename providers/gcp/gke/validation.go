@@ -91,7 +91,7 @@ func validateAuthorizedNetworks(field string, cfg *MasterAuthorizedNetworksConfi
 // validateMasterCIDRPatch checks the control plane range an update's patches set.
 func validateMasterCIDRPatch(patches []FieldPatch) error {
 	for _, p := range patches {
-		if !slices.Equal(p.Path, []string{"privateClusterConfig", "masterIpv4CidrBlock"}) {
+		if !slices.Equal(p.Path, []string{privateClusterConfigKey, "masterIpv4CidrBlock"}) {
 			continue
 		}
 

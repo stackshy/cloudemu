@@ -34,7 +34,7 @@ func applyPatch(c *Cluster, path []string, value json.RawMessage) {
 		c.NetworkConfigExtra = withExtra(c.NetworkConfigExtra, rest[0], value)
 	case head == "ipAllocationPolicy":
 		c.IPAllocationPolicy = patchStruct(c.IPAllocationPolicy, rest, value)
-	case head == "privateClusterConfig":
+	case head == privateClusterConfigKey:
 		c.PrivateClusterConfig = patchStruct(c.PrivateClusterConfig, rest, value)
 	case head == "autopilot":
 		c.Autopilot = patchStruct(c.Autopilot, rest, value)
@@ -42,6 +42,9 @@ func applyPatch(c *Cluster, path []string, value json.RawMessage) {
 		c.Extra = withExtra(c.Extra, head, patchRaw(c.Extra[head], rest, value))
 	}
 }
+
+// privateClusterConfigKey is the cluster's private cluster block.
+const privateClusterConfigKey = "privateClusterConfig"
 
 // betaAPIsKey is the cluster's {"enabledApis": [...]} block.
 const betaAPIsKey = "enableK8sBetaApis"

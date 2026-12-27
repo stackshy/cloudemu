@@ -49,7 +49,7 @@ const (
 // operation GKE can cancel.
 const opTypeUpgradeNodes = "UPGRADE_NODES"
 
-// A canceled operation ends DONE with the google.rpc code CANCELLED.
+// A canceled operation ends DONE with google.rpc code 1.
 const (
 	canceledCode    = 1
 	canceledMessage = "Operation was canceled."
@@ -1728,7 +1728,7 @@ func (m *Mock) ListOperations(_ context.Context, location string) ([]Operation, 
 }
 
 // CancelOperation cancels a running node pool upgrade: it reports ABORTING for
-// the rest of its settle window, then DONE with error code CANCELLED. The changes
+// the rest of its settle window, then DONE with error code 1. The changes
 // the upgrade already made to the pool stay. An operation that is DONE or of any
 // other type cannot be canceled.
 func (m *Mock) CancelOperation(_ context.Context, location, name string) error {
@@ -1745,14 +1745,14 @@ func (m *Mock) CancelOperation(_ context.Context, location, name string) error {
 	switch m.opSettle.State(name, now, op.Status) {
 	case opStatusDone:
 		return cerrors.Newf(cerrors.FailedPrecondition,
-			"Operation %q has already completed and can not be cancelled.", name)
+			"Operation %q has already completed and can not be canceled.", name)
 	case opStatusAborting:
 		return nil
 	}
 
 	if op.OperationType != opTypeUpgradeNodes {
 		return cerrors.Newf(cerrors.FailedPrecondition,
-			"Operation %q of type %s can not be cancelled: only node pool upgrade operations support cancellation.",
+			"Operation %q of type %s can not be canceled: only node pool upgrade operations support cancellation.",
 			name, op.OperationType)
 	}
 
