@@ -25,6 +25,9 @@ type WidgetConfig struct {
 	Operation string
 	// Small widgets are created at once, without an operation.
 	Small bool
+	// Kind is the kind the provider gives the operation, empty to leave it to
+	// the marker.
+	Kind string
 }
 
 // Widget is a created widget.
@@ -70,7 +73,9 @@ func (m *Mock) createWidgetOperation(_ context.Context, cfg WidgetConfig, out *W
 		return opdriver.Start{}, false
 	}
 
-	return opdriver.Start{Name: cfg.Operation, Service: Service, Type: "create", Target: out.Name, Result: result}, true
+	return opdriver.Start{
+		Name: cfg.Operation, Kind: cfg.Kind, Service: Service, Type: "create", Target: out.Name, Result: result,
+	}, true
 }
 
 // ImportWidget returns its operation, so it records it itself and carries no

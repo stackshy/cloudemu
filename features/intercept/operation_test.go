@@ -370,3 +370,26 @@ func TestOperationStageConcurrent(t *testing.T) {
 	wg.Wait()
 	assert.Len(t, f.names(t), workers*calls)
 }
+
+// TestOperationStageNestedCall: a call run on the way of another one leaves a
+// record where the cloud lists its operations, and none on Azure, where only
+// the URL of the outer call reaches a client. A library call has no outer one.
+func TestOperationStageNestedCall(t *testing.T) {
+	for _, kind := range opdriver.Kinds() {
+		f := newFixture()
+
+		_, err := f.api.CreateWidget(t.Context(), opfixture.WidgetConfig{Name: "w1", Operation: "library", Kind: kind})
+		require.NoError(t, err)
+
+		_, err = f.api.CreateWidget(opdriver.WithoutSlot(opdriver.WithSlot(t.Context())),
+			opfixture.WidgetConfig{Name: "w2", Operation: "nested", Kind: kind})
+		require.NoError(t, err)
+
+		want := []string{"library", "nested"}
+		if kind == opdriver.KindARM || kind == opdriver.KindARMOpLocation {
+			want = want[:1]
+		}
+
+		assert.Equal(t, want, f.names(t), kind)
+	}
+}

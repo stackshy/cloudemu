@@ -65,6 +65,11 @@ func (s operationStep) Intercept(ctx context.Context, c *config.Call, next func(
 
 	start.Kind = cmp.Or(start.Kind, c.OpKind)
 
+	// Nobody could ask for the record, and it would push out one a client polls.
+	if opdriver.Nested(ctx) && !opdriver.Listed(start.Kind) {
+		return nil
+	}
+
 	op, err := s.rec.Record(start)
 	if err != nil {
 		// The provider's change is made: the caller gets its result.

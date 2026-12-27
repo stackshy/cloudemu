@@ -21,3 +21,7 @@ const (
 func Kinds() []string {
 	return []string{KindLRO, KindCompute, KindSQLAdmin, KindARM, KindARMOpLocation, KindWorkRequest}
 }
+
+// Listed reports whether the cloud of kind lists its operations. ARM has no
+// such list: a client reaches an operation only at the URL it was given.
+func Listed(kind string) bool { return kind != KindARM && kind != KindARMOpLocation }
