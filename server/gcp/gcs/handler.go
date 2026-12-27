@@ -2326,7 +2326,6 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 		Error: errorBody{
 			Code:    status,
 			Message: msg,
-			Status:  reason,
 			Errors: []errorDetail{{
 				Domain:  "global",
 				Reason:  reason,

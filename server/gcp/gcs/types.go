@@ -250,7 +250,6 @@ type errorBody struct {
 	Code    int           `json:"code"`
 	Message string        `json:"message"`
 	Errors  []errorDetail `json:"errors,omitempty"`
-	Status  string        `json:"status,omitempty"`
 }
 
 type errorDetail struct {
