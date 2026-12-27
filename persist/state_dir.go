@@ -61,6 +61,7 @@ type StateDir struct {
 	entries  entries         // the services in manifest
 	carried  entries         // those of entries this server does not run
 	files    map[string]bool // every file in data but LOCK
+	added    map[string]bool // those of files no manifest names yet
 	unsynced map[string]bool // directories with new files in them
 }
 
@@ -101,7 +102,7 @@ func openStateDir(file string, lock func(*os.File) error) (*StateDir, error) {
 
 	d := &StateDir{
 		path: file, data: StateDataDir(file),
-		entries: entries{}, carried: entries{}, files: map[string]bool{}, unsynced: map[string]bool{},
+		entries: entries{}, carried: entries{}, files: map[string]bool{}, added: map[string]bool{}, unsynced: map[string]bool{},
 	}
 
 	if err = d.open(lock); err != nil {
@@ -329,8 +330,11 @@ func (d *StateDir) Unchanged(service string, s snapshot.Versioned, generation ui
 
 // Save makes f, with the services this server does not run, the saved state.
 // It writes nothing and returns false when that is what is saved already. After
-// an error the state of the last save is still the saved one.
+// an error the state of the last save is still the saved one, and the files of
+// the failed save are gone, so they take no room from the next one.
 func (d *StateDir) Save(ctx context.Context, f *Frozen) (changed bool, err error) {
+	defer d.dropAdded()
+
 	err = d.checkUnchanged()
 	if err != nil {
 		return false, err
@@ -506,7 +510,7 @@ func (d *StateDir) markFirstSave() error {
 
 // created records the new file name of the data directory.
 func (d *StateDir) created(name string) {
-	d.files[name] = true
+	d.files[name], d.added[name] = true, true
 
 	for dir := path.Dir(name); ; dir = path.Dir(dir) {
 		d.unsynced[dir] = true
@@ -539,6 +543,8 @@ func (d *StateDir) commit(f *Frozen, next entries) error {
 	}
 
 	d.manifest, d.seen, d.entries = m, seen, next
+	clear(d.added)
+
 	if err == nil {
 		d.removeUnused()
 	}
@@ -590,13 +596,32 @@ func (d *StateDir) removeUnused() {
 	}
 
 	for name := range d.files {
-		if used[name] {
-			continue
+		if !used[name] {
+			d.removeFile(name)
 		}
+	}
+}
 
-		if err := os.Remove(filepath.Join(d.data, filepath.FromSlash(name))); err == nil || errors.Is(err, fs.ErrNotExist) {
-			delete(d.files, name)
+// dropAdded removes the files of a save that failed. The mark of the first save
+// goes last: without it, files that have no manifest are lost state.
+func (d *StateDir) dropAdded() {
+	for name := range d.added {
+		if name != firstSaveName {
+			d.removeFile(name)
 		}
+	}
+
+	if len(d.added) == 1 && d.added[firstSaveName] {
+		d.removeFile(firstSaveName)
+	}
+}
+
+// removeFile removes a file of the data directory. One that stays is still
+// known, so it is tried again.
+func (d *StateDir) removeFile(name string) {
+	if err := os.Remove(filepath.Join(d.data, filepath.FromSlash(name))); err == nil || errors.Is(err, fs.ErrNotExist) {
+		delete(d.files, name)
+		delete(d.added, name)
 	}
 }
 

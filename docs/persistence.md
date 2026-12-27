@@ -225,7 +225,9 @@ A save that fails (a read-only or full disk, a missing directory) logs
 {"status": "unhealthy", "stateFile": "./state.json", "error": "..."}
 ```
 
-The state stays marked as changed, so the next save tries again. If the save on
+The state stays marked as changed, so the next save tries again. The files a
+failed save wrote are removed at once, so on a full disk a smaller state still
+fits later. If the save on
 shutdown fails, serve exits non-zero.
 
 A skipped save (see above) is not a failure at first. If the state stays unsaved for

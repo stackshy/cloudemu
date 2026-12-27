@@ -49,6 +49,11 @@ func (n *note) Restore(_ context.Context, seg snapshot.Segment) error {
 	return err
 }
 
+// failingFrozen cannot be encoded, like a service whose file cannot be written.
+type failingFrozen struct{ err error }
+
+func (f failingFrozen) Encode(context.Context, *snapshot.Encoder) error { return f.err }
+
 func none(string, string) bool { return false }
 
 // openAndRestore opens the state in file and loads it into targets.
@@ -310,6 +315,54 @@ func TestStateDirSavesAfterAFailure(t *testing.T) {
 
 	if a := got["aws"]["a"].(*note); a.Text != "later" || string(a.Body.Bytes()) != content {
 		t.Errorf("restored %q %q", a.Text, a.Body.Bytes())
+	}
+}
+
+// TestStateDirFailedSavesLeaveNothing: a save that writes its files but not its
+// manifest removes them again, also when it is the first one, so many of them
+// take no more room than one. The next good save has everything.
+func TestStateDirFailedSavesLeaveNothing(t *testing.T) {
+	errDisk := errors.New("no space left on device")
+
+	for name, file := range map[string]string{"a first save": filepath.Join(t.TempDir(), "state.json"), "a later save": savedNotes(t)} {
+		t.Run(name, func(t *testing.T) {
+			targets := map[string]Services{"aws": {"a": &note{}}, "gcp": {"b": &note{}}}
+			d := openAndRestore(t, file, targets, none)
+			before := tree(t, file)
+
+			for _, body := range []string{"x", "y", "z"} {
+				targets["aws"]["a"] = newNote("new", body)
+
+				f, err := Freeze(t.Context(), targets, included(), nil, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				// The bodies and the first segment are written then.
+				f.providers["gcp"]["b"] = failingFrozen{errDisk}
+
+				if _, err := d.Save(t.Context(), f); !errors.Is(err, errDisk) {
+					t.Fatalf("Save = %v, want %v", err, errDisk)
+				}
+
+				if after := tree(t, file); !maps.Equal(before, after) {
+					t.Fatalf("the failed save left files: %v, then %v", before, after)
+				}
+			}
+
+			saveNotes(t, d, targets, included())
+
+			if err := d.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			got := map[string]Services{"aws": {"a": &note{}}, "gcp": {"b": &note{}}}
+			openAndRestore(t, file, got, none)
+
+			if a := got["aws"]["a"].(*note); string(a.Body.Bytes()) != "z" {
+				t.Errorf("restored %q, want z", a.Body.Bytes())
+			}
+		})
 	}
 }
 
