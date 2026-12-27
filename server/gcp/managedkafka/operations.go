@@ -2,6 +2,7 @@ package managedkafka
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -201,6 +202,42 @@ func (h *Handler) deleteTopic(w http.ResponseWriter, r *http.Request, rt *route)
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
+}
+
+// listOperations handles GET .../operations with pageToken/pageSize. The shared
+// registry holds every service's operations; the driver knows which are Managed
+// Kafka's.
+func (h *Handler) listOperations(w http.ResponseWriter, r *http.Request, rt *route) {
+	all := h.ops.List("projects/"+rt.project+"/locations/"+rt.location, func(any) bool { return true })
+
+	own := slices.DeleteFunc(all, func(op map[string]any) bool {
+		_, err := h.db.GetOperation(r.Context(), operationName(op))
+
+		return err != nil
+	})
+
+	page, err := pagination.PaginateSorted(own,
+		func(a, b map[string]any) bool { return operationName(a) < operationName(b) },
+		r.URL.Query().Get("pageToken"), pageSize(r))
+	if err != nil {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		return
+	}
+
+	// An empty page is [], not null.
+	items := append([]map[string]any{}, page.Items...)
+
+	gcprest.WriteJSON(w, http.StatusOK, map[string]any{
+		operationsSeg:    items,
+		nextPageTokenKey: page.NextPageToken,
+	})
+}
+
+// operationName reads the resource name of an Operation envelope.
+func operationName(op map[string]any) string {
+	name, _ := op["name"].(string)
+
+	return name
 }
 
 // writeIDTaken writes the 409 for a cluster id another service already uses

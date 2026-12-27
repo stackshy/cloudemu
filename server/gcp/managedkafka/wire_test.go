@@ -167,8 +167,18 @@ func TestStandaloneOperationPoll(t *testing.T) {
 		t.Fatalf("delete: %d %v", code, del)
 	}
 
-	if code, _ := call(t, ts, http.MethodGet, loc+"/operations", ""); code != http.StatusNotFound {
-		t.Fatalf("operations collection: %d, want 404", code)
+	code, list := call(t, ts, http.MethodGet, loc+"/operations", "")
+	if ops, _ := list["operations"].([]any); code != http.StatusOK || len(ops) != 2 {
+		t.Fatalf("operations list: %d %v, want the create and the delete", code, list)
+	}
+
+	code, list = call(t, ts, http.MethodGet, "/v1/projects/p/locations/europe-west1/operations", "")
+	if ops, ok := list["operations"].([]any); code != http.StatusOK || !ok || len(ops) != 0 {
+		t.Fatalf("operations list elsewhere: %d %v, want an empty list", code, list)
+	}
+
+	if code, _ := call(t, ts, http.MethodPost, loc+"/operations", "{}"); code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST operations: %d, want 405", code)
 	}
 }
 

@@ -15,6 +15,7 @@
 //	GET    /v1/…/clusters/{c}/topics[/{t}]         : List/GetTopic
 //	PATCH  /v1/…/clusters/{c}/topics/{t}?updateMask= : UpdateTopic (sync, returns Topic)
 //	DELETE /v1/…/clusters/{c}/topics/{t}           : DeleteTopic (sync, returns Empty)
+//	GET    /v1/…/operations                        : Operations.List (own operations)
 //	GET    /v1/…/operations/{op}                   : Operations.Get (shared poller)
 //
 // Path sharing: /v1/projects/{p}/locations/{l}/clusters[/{c}] is byte-identical
@@ -44,7 +45,8 @@
 // GCP keeps the services' namespaces apart by hostname; the emulator cannot.)
 //
 // Everything else falls through to GKE/AlloyDB. Operation polls are yielded to
-// the shared LRO poller. A standalone package server (no shared registry)
+// the shared LRO poller; the operations list, which many services serve on one
+// path, is claimed only with the API hint of the sharedpath package. A standalone package server (no shared registry)
 // claims every clusters/topics/operations path and answers operation polls
 // from its own private registry.
 package managedkafka
@@ -221,7 +223,7 @@ func (h *Handler) Matches(r *http.Request) bool {
 
 	switch {
 	case rt.resource == operationsSeg:
-		return false
+		return rt.cluster == "" && (standalone || sharedpath.Is(r, sharedpath.ManagedKafka))
 	case standalone || rt.topics || sharedpath.Is(r, sharedpath.ManagedKafka):
 		return true
 	case sharedpath.Yield(r, sharedpath.ManagedKafka, sharedpath.Container, sharedpath.AlloyDB):
@@ -355,12 +357,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rt, ok := parseRoute(r.URL.Path)
-	if !ok || rt.resource == operationsSeg {
+	if !ok || (rt.resource == operationsSeg && rt.cluster != "") {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Managed Kafka path")
 		return
 	}
 
 	switch {
+	case rt.resource == operationsSeg:
+		h.serveOperationCollection(w, r, &rt)
 	case rt.topics && rt.topic == "":
 		h.serveTopicCollection(w, r, &rt)
 	case rt.topics:
@@ -381,6 +385,15 @@ func (h *Handler) serveClusterCollection(w http.ResponseWriter, r *http.Request,
 	default:
 		writeMethodNotAllowed(w)
 	}
+}
+
+func (h *Handler) serveOperationCollection(w http.ResponseWriter, r *http.Request, rt *route) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	h.listOperations(w, r, rt)
 }
 
 func (h *Handler) serveClusterItem(w http.ResponseWriter, r *http.Request, rt *route) {
