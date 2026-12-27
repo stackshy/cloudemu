@@ -7,6 +7,8 @@ package kms
 
 import (
 	"maps"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +29,23 @@ const (
 	StateDisabled         = "DISABLED"
 	StateDestroyed        = "DESTROYED"
 	StateDestroyScheduled = "DESTROY_SCHEDULED"
+)
+
+// Limits from https://cloud.google.com/kms/docs/reference/rest/v1/projects.locations.keyRings.cryptoKeys,
+// https://cloud.google.com/kms/docs/create-key and https://cloud.google.com/kms/docs/creating-managing-labels.
+const (
+	minRotationPeriod = 24 * time.Hour
+	maxRotationPeriod = 876000 * time.Hour
+	// minDestroyDuration does not apply to import-only keys, whose minimum is 0.
+	minDestroyDuration = 24 * time.Hour
+	maxDestroyDuration = 120 * 24 * time.Hour
+	maxLabels          = 64
+)
+
+var (
+	labelKeyPattern   = regexp.MustCompile(`^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`)
+	labelValuePattern = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
+	durationPattern   = regexp.MustCompile(`^-?[0-9]+(\.[0-9]{1,9})?s$`)
 )
 
 // Ref addresses a key ring, crypto key or version by its path ids.
@@ -84,7 +103,7 @@ type Version struct {
 	PrivateKey       []byte `json:",omitempty"`
 }
 
-// KeyConfig is the validated input for creating a crypto key.
+// KeyConfig is the input for creating a crypto key.
 type KeyConfig struct {
 	ID                       string
 	Purpose                  string
@@ -129,6 +148,10 @@ func New(opts *config.Options) *Mock {
 		keys:     memstore.New[CryptoKey](),
 		versions: memstore.New[Version](),
 	}
+}
+
+func invalid(format string, args ...any) error {
+	return cerrors.Newf(cerrors.InvalidArgument, format, args...)
 }
 
 func notFound(kind, name string) error {
@@ -200,6 +223,10 @@ func (m *Mock) withPrimary(in *CryptoKey) CryptoKey {
 // importOnly, version 1 is created ENABLED (and made primary for
 // ENCRYPT_DECRYPT), matching real Cloud KMS.
 func (m *Mock) CreateCryptoKey(ref *Ref, cfg *KeyConfig, skipInitial bool) (CryptoKey, error) {
+	if err := m.checkKeyConfig(cfg); err != nil {
+		return CryptoKey{}, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -241,6 +268,102 @@ func (m *Mock) CreateCryptoKey(ref *Ref, cfg *KeyConfig, skipInitial bool) (Cryp
 	m.keys.Set(name, ck)
 
 	return m.withPrimary(&ck), nil
+}
+
+func (m *Mock) checkKeyConfig(cfg *KeyConfig) error {
+	if err := checkLabels(cfg.Labels); err != nil {
+		return err
+	}
+
+	if err := checkDestroyDuration(cfg.DestroyScheduledDuration, cfg.ImportOnly); err != nil {
+		return err
+	}
+
+	if err := checkRotation(cfg.Purpose, cfg.RotationPeriod, cfg.NextRotationTime); err != nil {
+		return err
+	}
+
+	return m.checkNextRotationTime(cfg.NextRotationTime)
+}
+
+func checkLabels(labels map[string]string) error {
+	if len(labels) > maxLabels {
+		return invalid("a CryptoKey can have at most %d labels, got %d", maxLabels, len(labels))
+	}
+
+	for _, k := range slices.Sorted(maps.Keys(labels)) {
+		if !labelKeyPattern.MatchString(k) {
+			return invalid("invalid label key %q: it must be 1-63 lowercase letters, digits, underscores or dashes "+
+				"and start with a letter", k)
+		}
+
+		if !labelValuePattern.MatchString(labels[k]) {
+			return invalid("invalid value %q for label %q: it must be at most 63 lowercase letters, digits, "+
+				"underscores or dashes", labels[k], k)
+		}
+	}
+
+	return nil
+}
+
+func checkDestroyDuration(d string, importOnly bool) error {
+	if d == "" {
+		return nil
+	}
+
+	low := minDestroyDuration
+	if importOnly {
+		low = 0
+	}
+
+	return checkDurationRange("destroyScheduledDuration", d, low, maxDestroyDuration)
+}
+
+// checkRotation checks a rotation schedule against the key's purpose, apart
+// from the parts of nextRotationTime that depend on the current time.
+func checkRotation(purpose, period, next string) error {
+	if purpose != PurposeEncryptDecrypt {
+		if period != "" {
+			return invalid("rotationPeriod must be omitted for keys with purpose %s", purpose)
+		}
+
+		if next != "" {
+			return invalid("nextRotationTime must be omitted for keys with purpose %s", purpose)
+		}
+	}
+
+	if period == "" {
+		return nil
+	}
+
+	return checkDurationRange("rotationPeriod", period, minRotationPeriod, maxRotationPeriod)
+}
+
+func checkDurationRange(field, value string, low, high time.Duration) error {
+	d, ok := ParseDurationSeconds(value)
+	if !ok || d < low || d > high {
+		return invalid("invalid %s %q: it must be a duration in seconds between %.0fs and %.0fs",
+			field, value, low.Seconds(), high.Seconds())
+	}
+
+	return nil
+}
+
+func (m *Mock) checkNextRotationTime(next string) error {
+	if next == "" {
+		return nil
+	}
+
+	t, err := time.Parse(time.RFC3339Nano, next)
+	if err != nil {
+		return invalid("invalid nextRotationTime %q: it must be an RFC 3339 timestamp", next)
+	}
+
+	if !t.After(m.clock.Now()) {
+		return invalid("invalid nextRotationTime %q: it must be in the future", next)
+	}
+
+	return nil
 }
 
 func (m *Mock) findKey(ref *Ref) (CryptoKey, error) {
@@ -311,9 +434,34 @@ func (m *Mock) UpdateCryptoKey(ref *Ref, p *KeyPatch) (CryptoKey, error) {
 		}
 	}
 
+	if err := m.checkKeyPatch(&ck, p); err != nil {
+		return CryptoKey{}, err
+	}
+
 	m.keys.Set(ck.Name, ck)
 
 	return m.withPrimary(&ck), nil
+}
+
+// checkKeyPatch checks the fields p sets; ck is the key with p applied.
+func (m *Mock) checkKeyPatch(ck *CryptoKey, p *KeyPatch) error {
+	if p.Labels != nil {
+		if err := checkLabels(ck.Labels); err != nil {
+			return err
+		}
+	}
+
+	if p.RotationPeriod != nil || p.NextRotationTime != nil {
+		if err := checkRotation(ck.Purpose, ck.RotationPeriod, ck.NextRotationTime); err != nil {
+			return err
+		}
+	}
+
+	if p.NextRotationTime == nil {
+		return nil
+	}
+
+	return m.checkNextRotationTime(ck.NextRotationTime)
 }
 
 // newVersion stores a fresh version of ck (advancing ck.NextVersion; the
@@ -337,15 +485,11 @@ func RFC3339(t time.Time) string {
 // ParseDurationSeconds parses a protobuf Duration ("7776000s", "3.5s"). ok is
 // false when d is not a valid seconds Duration.
 func ParseDurationSeconds(d string) (time.Duration, bool) {
-	s, ok := strings.CutSuffix(strings.TrimSpace(d), "s")
-	if !ok || s == "" {
+	if !durationPattern.MatchString(d) {
 		return 0, false
 	}
 
-	f, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return 0, false
-	}
+	v, err := time.ParseDuration(d)
 
-	return time.Duration(f * float64(time.Second)), true
+	return v, err == nil
 }

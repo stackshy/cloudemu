@@ -163,16 +163,6 @@ func buildCryptoKeyConfig(w http.ResponseWriter, id string, req *createCryptoKey
 	dsd := req.DestroyScheduledDuration
 	if dsd == "" {
 		dsd = defaultDestroyScheduledDuration
-	} else if _, ok := kmsprov.ParseDurationSeconds(dsd); !ok {
-		invalidArg(w, "invalid destroyScheduledDuration")
-		return kmsprov.KeyConfig{}, false
-	}
-
-	if req.RotationPeriod != "" {
-		if _, ok := kmsprov.ParseDurationSeconds(req.RotationPeriod); !ok {
-			invalidArg(w, "invalid rotationPeriod")
-			return kmsprov.KeyConfig{}, false
-		}
 	}
 
 	return kmsprov.KeyConfig{
