@@ -212,6 +212,31 @@ func (m *Mock) unreserve(name string) {
 	delete(m.creating, name)
 }
 
+// instanceKind resolves the engine, tier and version a create asks for. The API
+// requires a tier, so a request with Redis settings has to name one; a portable
+// request without them gets BASIC.
+func instanceKind(cfg *driver.CacheConfig) (engine, tier, version string, err error) {
+	engine, tier, version = cfg.Engine, cfg.NodeType, cfg.EngineVersion
+
+	if engine == "" {
+		engine = engineRedis
+	}
+
+	if tier == "" {
+		if cfg.Redis != nil {
+			return "", "", "", errors.Newf(errors.InvalidArgument, "tier is required: must be %s or %s", tierBasic, tierStandardHA)
+		}
+
+		tier = tierBasic
+	}
+
+	if version == "" && engine == engineRedis {
+		version = defaultRedisVersion
+	}
+
+	return engine, tier, version, validateInstance(tier, version, engine)
+}
+
 // CreateCache creates a new Memorystore instance.
 func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
 	if cfg.Name == "" {
@@ -226,22 +251,8 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 
 	defer m.unreserve(cfg.Name)
 
-	engine := cfg.Engine
-	if engine == "" {
-		engine = engineRedis
-	}
-
-	tier := cfg.NodeType
-	if tier == "" {
-		tier = tierBasic
-	}
-
-	version := cfg.EngineVersion
-	if version == "" && engine == engineRedis {
-		version = defaultRedisVersion
-	}
-
-	if err := validateInstance(tier, version, engine); err != nil {
+	engine, tier, version, err := instanceKind(&cfg)
+	if err != nil {
 		return nil, err
 	}
 

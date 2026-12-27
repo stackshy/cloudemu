@@ -292,3 +292,16 @@ func TestSDKMemorystoreReservedIPRange(t *testing.T) {
 		t.Errorf("psa = %+v, %v", got, err)
 	}
 }
+
+func TestSDKMemorystoreCreateNeedsTier(t *testing.T) {
+	svc := newRedisService(t)
+	ctx := context.Background()
+
+	_, err := svc.Projects.Locations.Instances.Create(parent(), &redis.Instance{MemorySizeGb: 1}).
+		InstanceId("no-tier").Context(ctx).Do()
+	assertHTTPCode(t, err, http.StatusBadRequest)
+
+	if !strings.Contains(err.Error(), "tier is required") {
+		t.Errorf("error does not name the field: %v", err)
+	}
+}
