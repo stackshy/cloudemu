@@ -106,6 +106,8 @@ func createSpec(body *instanceJSON) *cachedriver.RedisSpec {
 		RedisConfigs:     maps.Clone(body.RedisConfigs),
 		SecondaryIPRange: body.SecondaryIPRange,
 		Persistence:      fromPersistenceJSON(body.PersistenceConfig),
+
+		TransitEncryptionMode: body.TransitEncryption,
 	}
 }
 

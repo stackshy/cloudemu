@@ -23,6 +23,20 @@ type RedisSpec struct {
 
 	// Persistence is the RDB snapshot setting; nil means disabled.
 	Persistence *RedisPersistence
+
+	// TransitEncryptionMode is SERVER_AUTHENTICATION for an instance that serves
+	// TLS; DISABLED or empty means it does not. Fixed at create.
+	TransitEncryptionMode string
+}
+
+// RedisServerCA is a CA certificate that signs the server certificate of a GCP
+// Memorystore for Redis instance with in-transit encryption.
+type RedisServerCA struct {
+	SerialNumber    string
+	Cert            string // PEM
+	CreateTime      string // RFC 3339
+	ExpireTime      string // RFC 3339
+	SHA1Fingerprint string
 }
 
 // RedisPersistence is a GCP Memorystore for Redis persistence config.

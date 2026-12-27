@@ -63,6 +63,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		migrateLegacy(&cs.Info)
 		key := migrateKey(name, &cs.Info)
 
+		if err := migrateSettings(&cs.Info, m.opts.Clock.Now()); err != nil {
+			return fmt.Errorf("memorystore: restore %s: %w", name, err)
+		}
+
 		cd := &cacheData{info: cs.Info, items: memstore.New[cacheItem]()}
 		if len(cs.Items) > 0 {
 			if err := cd.items.LoadSnapshot(cs.Items); err != nil {

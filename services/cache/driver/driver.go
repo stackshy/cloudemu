@@ -137,6 +137,10 @@ type CacheInfo struct {
 	// Redis is the GCP Memorystore sizing and replica settings, nil for other
 	// clouds. GCP-only.
 	Redis *RedisSpec
+
+	// ServerCACerts are the CA certificates of a GCP Memorystore instance with
+	// in-transit encryption, empty without it. GCP-only.
+	ServerCACerts []RedisServerCA
 }
 
 // CacheConfig describes a cache instance to create.

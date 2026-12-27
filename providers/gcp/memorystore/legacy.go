@@ -3,6 +3,8 @@ package memorystore
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -17,6 +19,8 @@ const (
 	legacyReadReplicasTag = "cloudemu:gcpReadReplicasMode"
 	legacyConfigsTag      = "cloudemu:gcpRedisConfigs"
 	legacyAuthTag         = "cloudemu:gcpAuthEnabled"
+
+	legacyTransitEncryptionTag = "cloudemu:gcpTransitEncryptionMode"
 )
 
 // locationTag is the reserved tag the wire layer records an instance's region in.
@@ -71,6 +75,37 @@ func migrateLegacy(info *driver.CacheInfo) {
 	} {
 		delete(tags, k)
 	}
+}
+
+// migrateSettings moves the settings older snapshots kept in tags into the
+// spec, and completes an instance with in-transit encryption that was saved
+// before it had a certificate authority.
+func migrateSettings(info *driver.CacheInfo, now time.Time) error {
+	if info.Redis == nil {
+		return nil
+	}
+
+	move := func(tag string, field *string) {
+		if v, ok := info.Tags[tag]; ok {
+			*field = v
+			delete(info.Tags, tag)
+		}
+	}
+
+	move(legacyTransitEncryptionTag, &info.Redis.TransitEncryptionMode)
+
+	if !servesTLS(info.Redis) || len(info.ServerCACerts) > 0 {
+		return nil
+	}
+
+	if host, ok := strings.CutSuffix(info.Endpoint, ":"+strconv.Itoa(defaultRedisPort)); ok {
+		info.Endpoint = host + ":" + strconv.Itoa(tlsRedisPort)
+	}
+
+	certs, err := serverCACerts(info.Redis, now)
+	info.ServerCACerts = certs
+
+	return err
 }
 
 func legacySpec(tier string, tags map[string]string) *driver.RedisSpec {

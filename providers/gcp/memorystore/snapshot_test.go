@@ -91,3 +91,25 @@ func TestRestoreShortKeys(t *testing.T) {
 
 	createTestCache(t, m, "projects/p1/locations/us-west1/instances/c")
 }
+
+// TestRestoreSettingsTags checks that settings an older snapshot kept in tags
+// survive, and that its TLS instance gets the port and CA it was saved without.
+func TestRestoreSettingsTags(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := context.Background()
+
+	snap, err := json.Marshal(map[string]any{"caches": map[string]any{"c": map[string]any{"info": driver.CacheInfo{
+		Name: "x", NodeType: tierBasic, Engine: engineRedis, Status: stateReady, Endpoint: "10.0.0.3:6379",
+		Redis: &driver.RedisSpec{MemorySizeGB: 1},
+		Tags:  map[string]string{legacyTransitEncryptionTag: transitServerAuthentication, "env": "dev"},
+	}}}})
+	require.NoError(t, err)
+	require.NoError(t, m.Restore(ctx, snap))
+
+	info, err := m.GetCache(ctx, "c")
+	require.NoError(t, err)
+	assert.Equal(t, transitServerAuthentication, info.Redis.TransitEncryptionMode)
+	assert.Equal(t, "10.0.0.3:6378", info.Endpoint)
+	assert.Len(t, info.ServerCACerts, 1)
+	assert.Equal(t, map[string]string{"env": "dev"}, info.Tags)
+}

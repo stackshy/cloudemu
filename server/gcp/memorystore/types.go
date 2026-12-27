@@ -70,6 +70,8 @@ type instanceJSON struct {
 	SecondaryIPRange   string            `json:"secondaryIpRange,omitempty"`
 	MaintenanceVersion string            `json:"maintenanceVersion,omitempty"`
 
+	ServerCACerts []tlsCertificateJSON `json:"serverCaCerts,omitempty"`
+
 	PersistenceConfig *persistenceJSON `json:"persistenceConfig,omitempty"`
 
 	MaintenancePolicy *maintenancePolicyJSON `json:"maintenancePolicy,omitempty"`
@@ -187,7 +189,7 @@ func toInstanceJSON(project, location, instanceID string, info *cachedriver.Cach
 		PersistenceIAMID:   persistenceIAMIdentity(project),
 		RedisConfigs:       spec.RedisConfigs,
 		AuthEnabled:        info.AuthTokenEnabled,
-		TransitEncryption:  info.Tags[transitEncryptionTag],
+		TransitEncryption:  spec.TransitEncryptionMode,
 		ReplicaCount:       int64(spec.ReplicaCount),
 		ReadReplicasMode:   spec.ReadReplicasMode,
 		Nodes:              instanceNodes(zone, standby, spec.ReplicaCount),
@@ -195,6 +197,7 @@ func toInstanceJSON(project, location, instanceID string, info *cachedriver.Cach
 		PersistenceConfig:  toPersistenceJSON(spec.Persistence),
 		MaintenanceVersion: info.Tags[maintenanceVersionTag],
 		MaintenancePolicy:  toPolicyJSON(info.MaintenancePolicy),
+		ServerCACerts:      toServerCACerts(info.ServerCACerts),
 	}
 
 	// The read endpoint is provided only when read replicas are enabled (matching
@@ -295,7 +298,6 @@ const (
 	connectModeTag        = "cloudemu:gcpConnectMode"
 	locationIDTag         = "cloudemu:gcpLocationId"
 	alternativeZoneTag    = "cloudemu:gcpAlternativeLocationId"
-	transitEncryptionTag  = "cloudemu:gcpTransitEncryptionMode"
 	maintenanceVersionTag = "cloudemu:gcpMaintenanceVersion"
 	// locationTag records the region (the path's location segment) the instance was
 	// created in, so Get/List scope by location and reconstruct the resource name
@@ -475,7 +477,6 @@ func stringTagFields(body *instanceJSON) []stringTagField {
 		{"connectMode", connectModeTag, body.ConnectMode},
 		{"locationId", locationIDTag, body.LocationID},
 		{"alternativeLocationId", alternativeZoneTag, body.AlternativeZone},
-		{"transitEncryptionMode", transitEncryptionTag, body.TransitEncryption},
 		{fieldMaintenanceVersion, maintenanceVersionTag, body.MaintenanceVersion},
 	}
 }

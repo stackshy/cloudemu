@@ -77,11 +77,16 @@ func checkMemory(gb int) error {
 }
 
 // requestedSpec copies a request, defaulting an absent one to the smallest
-// instance and the read replicas mode to disabled.
+// instance and the read replicas mode to disabled. An update keeps the settings
+// that are fixed at create.
 func requestedSpec(req, old *driver.RedisSpec) *driver.RedisSpec {
 	spec := &driver.RedisSpec{MemorySizeGB: minMemoryGB}
 	if req != nil {
 		spec = cloneSpec(req)
+	}
+
+	if old != nil {
+		spec.TransitEncryptionMode = old.TransitEncryptionMode
 	}
 
 	// "auto" asks for the range the instance already has, if any.

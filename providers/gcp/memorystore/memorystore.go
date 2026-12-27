@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"maps"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -286,7 +287,12 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		selfLink = idgen.GCPID(m.opts.ProjectID, "instances", cfg.Name)
 	}
 
-	endpoint := fmt.Sprintf("%s:%d", privateHostIP(cfg.Name), defaultRedisPort)
+	endpoint := fmt.Sprintf("%s:%d", privateHostIP(cfg.Name), redisPort(spec))
+
+	serverCAs, err := serverCACerts(spec, m.opts.Clock.Now())
+	if err != nil {
+		return nil, err
+	}
 
 	tags := make(map[string]string, len(cfg.Tags))
 	for k, v := range cfg.Tags {
@@ -306,6 +312,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 
 		MaintenancePolicy: policy,
 		Redis:             spec,
+		ServerCACerts:     serverCAs,
 	}
 
 	setAuth(&info, cfg.AuthEnabled)
@@ -377,6 +384,7 @@ func (m *Mock) view(cd *cacheData) *driver.CacheInfo {
 	result.Status = m.settleStatus(cd.info.Name, result.Status)
 	result.MaintenancePolicy = clonePolicy(cd.info.MaintenancePolicy)
 	result.Redis = cloneSpec(cd.info.Redis)
+	result.ServerCACerts = slices.Clone(cd.info.ServerCACerts)
 
 	return &result
 }
