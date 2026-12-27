@@ -2,6 +2,7 @@ package monitoring
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ const (
 	maxPolicyChannels = 16
 	maxDocumentation  = 8192
 	maxSnoozePolicies = 16
+	snoozeClockSkew   = 15 * time.Second
 	minAbsence        = 2 * time.Minute
 	minAlignment      = time.Minute
 	maxAlignment      = 25 * time.Hour
@@ -344,13 +346,74 @@ func (m *Mock) prepareSnoozeLocked(doc map[string]any) error {
 		}
 	}
 
+	_, _, err := snoozeInterval(doc)
+
+	return err
+}
+
+func snoozeInterval(doc map[string]any) (start, end time.Time, err error) {
 	iv := obj(doc, "interval")
 	start, startErr := time.Parse(timeLayout, str(iv, "startTime"))
 	end, endErr := time.Parse(timeLayout, str(iv, "endTime"))
 
 	if startErr != nil || endErr != nil || end.Before(start) {
-		return invalidField("snooze.interval", "start_time and end_time are required, with end_time not before start_time.")
+		return start, end, invalidField("snooze.interval",
+			"start_time and end_time are required, with end_time not before start_time.")
+	}
+
+	return start, end, nil
+}
+
+// checkSnoozeStart refuses a new start time in the past, allowing for the time a
+// request takes to arrive.
+func (m *Mock) checkSnoozeStart(doc map[string]any) error {
+	start, _, err := snoozeInterval(doc)
+	if err != nil {
+		return err
+	}
+
+	if start.Before(m.opts.Clock.Now().Add(-snoozeClockSkew)) {
+		return invalidField("snooze.interval.start_time", "%s is in the past.", start.Format(timeLayout))
 	}
 
 	return nil
+}
+
+// checkSnoozeUpdate applies the update rules of a snooze: its criteria are
+// fixed, its start time is fixed once it has started, and nothing can change
+// after its end. A request without a mask replaces the whole snooze, which is
+// how gcloud cancels one, so what counts is what differs.
+func (m *Mock) checkSnoozeUpdate(name string, cur, next map[string]any, mask []string) error {
+	for _, path := range mask {
+		if !slices.Contains([]string{fieldDisplayName, "interval.startTime", "interval.endTime"}, camelCase(path)) {
+			return invalidField("update_mask",
+				"%q cannot be updated. Only display_name, interval.start_time and interval.end_time can.", path)
+		}
+	}
+
+	start, end, err := snoozeInterval(cur)
+	if err != nil {
+		return err
+	}
+
+	now := m.opts.Clock.Now()
+	if end.Before(now) {
+		return cerrors.Newf(cerrors.FailedPrecondition, "Snooze %s has ended and can no longer be updated.", name)
+	}
+
+	if !reflect.DeepEqual(cur["criteria"], next["criteria"]) {
+		return invalidField("snooze.criteria", "the criteria of a snooze cannot be updated.")
+	}
+
+	nextStart, _, err := snoozeInterval(next)
+	if err != nil || nextStart.Equal(start) {
+		return err
+	}
+
+	if start.Before(now) {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"Snooze %s has started, so its interval.start_time can no longer be updated.", name)
+	}
+
+	return m.checkSnoozeStart(next)
 }
