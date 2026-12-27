@@ -250,6 +250,15 @@ func ruleLease(tags map[string]string) (subnet, holder string) {
 	return tags[RuleSubnetworkTag], "projects/" + tags[RuleProjectTag] + "/regions/" + region + "/forwardingRules/" + tags[RuleNameTag]
 }
 
+// HoldsSubnetIP reports whether a forwarding rule leases a subnet IP as holder.
+func (m *Mock) HoldsSubnetIP(holder string) bool {
+	return m.lbs.Any(func(_ string, lb driver.LBInfo) bool {
+		subnet, h := ruleLease(lb.Tags)
+
+		return subnet != "" && h == holder
+	})
+}
+
 // leaseRuleIP leases the IP of an internal rule in its subnetwork and returns
 // it. It returns the IP the tags name for a rule that takes no subnet IP.
 func (m *Mock) leaseRuleIP(ctx context.Context, tags map[string]string) (string, error) {

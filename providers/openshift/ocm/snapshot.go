@@ -9,7 +9,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var (
+	_ snapshot.Snapshottable = (*Mock)(nil)
+	_ snapshot.Validator     = (*Mock)(nil)
+)
 
 // ocmSnapshot is the full serialized state of the OCM mock. The cluster store
 // round-trips through the generic memstore helper keyed by cluster ID. k8sUIDs
@@ -86,4 +89,14 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	maps.Copy(m.k8sUIDs, snap.K8sUIDs)
 
 	return nil
+}
+
+// ValidateRestored reports the clusters whose Kubernetes data plane is missing.
+//
+//cloudemu:nointercept restore validation
+func (m *Mock) ValidateRestored(context.Context) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.k8sAPI.CheckClusters("ROSA", m.k8sUIDs)
 }

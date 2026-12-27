@@ -96,7 +96,9 @@ type Mock struct {
 	// rangeMu makes each VPC_PEERING range pick and the insert that holds it
 	// one step, so two reservations never share a range.
 	rangeMu sync.Mutex
-	opts    *config.Options
+	// leaseHolders are set while the provider is built.
+	leaseHolders []LeaseHolder
+	opts         *config.Options
 }
 
 // New creates a new GCP VPC mock.

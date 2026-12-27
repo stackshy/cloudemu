@@ -284,7 +284,11 @@ These things make a restore fail, and the error lists each of them:
 - resources of a provider that is not running. Azure and GCP resources do not load
   into `--providers aws`, and clusters do not load into a server without the
   Kubernetes data plane. A section with no resources in it is fine. Only the start
-  from a state file skips the sections of providers that are not running.
+  from a state file skips the sections of providers that are not running;
+- a resource without the one it belongs to: an Azure resource whose resource group
+  is missing, an EKS, AKS, ARO, GKE or ROSA cluster without its Kubernetes data
+  plane, a leased GCP subnet IP without the resource that holds it. The error names
+  both. A server without the Kubernetes data plane does not check the clusters.
 
 `POST /_cloudemu/snapshot` and `rewind` then answer 400 and the running state is
 what it was:

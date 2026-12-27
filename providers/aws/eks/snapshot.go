@@ -9,7 +9,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var (
+	_ snapshot.Snapshottable = (*Mock)(nil)
+	_ snapshot.Validator     = (*Mock)(nil)
+)
 
 // eksSnapshot is the full serialized state of the AWS EKS mock. Every store
 // holds a fully-exported eksdriver type, so each round-trips through the generic
@@ -129,4 +132,14 @@ func (m *Mock) restoreStores(snap *eksSnapshot) error {
 	}
 
 	return nil
+}
+
+// ValidateRestored reports the clusters whose Kubernetes data plane is missing.
+//
+//cloudemu:nointercept restore validation
+func (m *Mock) ValidateRestored(context.Context) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.k8sAPI.CheckClusters("EKS", m.k8sUIDs)
 }

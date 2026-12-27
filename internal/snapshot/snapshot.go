@@ -54,6 +54,14 @@ type Versioned interface {
 	Generation() uint64
 }
 
+// Validator is a service that can tell whether the state it was restored with
+// fits what the other services hold: a cluster and its data plane, a leased IP
+// and its holder. A restore asks after every service loaded and before the new
+// state serves, so an error, which names both sides, refuses the restore.
+type Validator interface {
+	ValidateRestored(ctx context.Context) error
+}
+
 // Segment is the encoded state of one service.
 type Segment struct {
 	State json.RawMessage

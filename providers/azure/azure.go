@@ -394,6 +394,7 @@ func New(opts ...config.Option) *Provider {
 	p.ResourceDiscovery = inventory.Intercepted(chain, "resourcegraph")
 	p.CostManagement = costmanagement.NewAPI(costmanagement.New(inventory, o.Clock), chain, "costmanagement")
 	p.ResourceGroups.SetInventory(resourceIDs(inventory))
+	registry.Register(orphans{resourceIDs(inventory), p.heldIn, o.AccountID, p.ResourceGroups.Named})
 
 	return p
 }

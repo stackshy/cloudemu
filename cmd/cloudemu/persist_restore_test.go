@@ -813,12 +813,10 @@ func TestCheckpointDoesNotCopyBodies(t *testing.T) {
 // where every service loads but two of them do not fit: a child without its
 // parent. The answer is a 400 that names both.
 func TestRestoreRejectsInconsistentBundle(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"B3"}, Symptom: "status 200"}
-
 	runPersistRows(t, []persistRow{
-		{label: "orphan-topic", leg: servetest.LegAzure, gap: gap, run: restoreOrphanTopic},
-		{label: "cluster-without-dataplane", leg: servetest.LegOther, gap: gap, run: restoreClusterWithoutDataPlane},
-		{label: "lease-without-holder", leg: servetest.LegGCP, gap: gap, run: restoreLeaseWithoutHolder},
+		{label: "orphan-topic", leg: servetest.LegAzure, run: restoreOrphanTopic},
+		{label: "cluster-without-dataplane", leg: servetest.LegOther, run: restoreClusterWithoutDataPlane},
+		{label: "lease-without-holder", leg: servetest.LegGCP, run: restoreLeaseWithoutHolder},
 	})
 }
 
