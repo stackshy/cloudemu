@@ -74,12 +74,12 @@ type entry struct {
 // entries are saved services by provider key and service.
 type entries map[string]map[string]entry
 
-func (e entries) set(provider, service string, en entry) {
+func (e entries) set(provider, service string, en *entry) {
 	if e[provider] == nil {
 		e[provider] = map[string]entry{}
 	}
 
-	e[provider][service] = en
+	e[provider][service] = *en
 }
 
 // OpenStateDir opens the state directory whose manifest is file, and creates
@@ -256,10 +256,10 @@ func (d *StateDir) Restore(ctx context.Context, targets map[string]Services, ens
 			}
 
 			en := entry{ref: ref, bodies: seg.Bodies}
-			saved.set(provider, service, en)
+			saved.set(provider, service, &en)
 
 			if keep {
-				carried.set(provider, service, en)
+				carried.set(provider, service, &en)
 
 				continue
 			}
@@ -343,7 +343,7 @@ func (d *StateDir) Save(ctx context.Context, f *Frozen) (changed bool, err error
 
 	for provider, services := range d.carried {
 		for service, en := range services {
-			next.set(provider, service, en)
+			next.set(provider, service, &en)
 		}
 	}
 
@@ -387,7 +387,7 @@ func (d *StateDir) writeSegments(ctx context.Context, f *Frozen) (entries, error
 
 			ver := f.versions[provider][service]
 			if saved, ok := d.entries[provider][service]; ok && ver.same(saved.ver) {
-				next.set(provider, service, saved)
+				next.set(provider, service, &saved)
 
 				continue
 			}
@@ -402,7 +402,7 @@ func (d *StateDir) writeSegments(ctx context.Context, f *Frozen) (entries, error
 				return nil, fmt.Errorf("write %s: %w", name, err)
 			}
 
-			next.set(provider, service, entry{ref: ref, bodies: seg.Digests, ver: ver})
+			next.set(provider, service, &entry{ref: ref, bodies: seg.Digests, ver: ver})
 		}
 	}
 

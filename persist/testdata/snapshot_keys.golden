@@ -201,6 +201,7 @@ gcp/secretmanager
 gcp/securesourcemanager
 gcp/servicedirectory
 gcp/servicenetworking
+gcp/serviceusage
 gcp/spanner
 gcp/vertexai
 gcp/vpc

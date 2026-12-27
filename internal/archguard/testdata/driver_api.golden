@@ -4497,6 +4497,12 @@ services/servicequotas/driver.ServiceQuotas.ListAWSDefaultServiceQuotas(context.
 services/servicequotas/driver.ServiceQuotas.ListRequestedServiceQuotaChangeHistory(context.Context, string, string) ([]ChangeRequest, error)
 services/servicequotas/driver.ServiceQuotas.ListServiceQuotas(context.Context, string) ([]Quota, error)
 services/servicequotas/driver.ServiceQuotas.RequestServiceQuotaIncrease(context.Context, string, string, float64) (*ChangeRequest, error)
+services/serviceusage/driver.ServiceUsage.BatchEnableServices(context.Context, string, []string) (*Change, error)
+services/serviceusage/driver.ServiceUsage.BatchGetServices(context.Context, string, []string) ([]Service, error)
+services/serviceusage/driver.ServiceUsage.DisableService(context.Context, DisableServiceInput) (*Change, error)
+services/serviceusage/driver.ServiceUsage.EnableService(context.Context, string, string) (*Change, error)
+services/serviceusage/driver.ServiceUsage.GetService(context.Context, string, string) (*Service, error)
+services/serviceusage/driver.ServiceUsage.ListServices(context.Context, ListServicesInput) (*ServicePage, error)
 services/sesv2/driver.SESV2.BatchGetMetricData(context.Context, []string) (map[string][]int64, error)
 services/sesv2/driver.SESV2.CancelExportJob(context.Context, string) error
 services/sesv2/driver.SESV2.CreateConfigurationSet(context.Context, CreateConfigurationSetInput) error

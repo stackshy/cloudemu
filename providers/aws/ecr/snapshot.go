@@ -144,6 +144,7 @@ func (m *Mock) snapshotRepos() map[string]*repoSnapshot {
 
 func snapshotBlobs(rd *repoData, bodies *snapshot.Bodies) map[string]*snapshot.BodyRef {
 	out := make(map[string]*snapshot.BodyRef, rd.blobs.Len())
+
 	for digest, body := range rd.blobs.All() {
 		if ref := bodies.Kept(body); ref != nil {
 			out[digest] = ref

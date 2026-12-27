@@ -72,6 +72,7 @@ func DriversFrom(p *gcpprovider.Provider) Drivers {
 		CloudBilling:      p.CloudBilling,
 		OAuth:             p.OAuth,
 		ServiceNetworking: p.ServiceNetworking,
+		ServiceUsage:      p.ServiceUsage,
 		Operations:        p.Operations,
 		ResourceIAM:       p.ResourceIAM,
 		ResourceManager:   p.ResourceManager,

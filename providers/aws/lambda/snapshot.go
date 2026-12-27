@@ -216,6 +216,7 @@ func snapshotLayerContent(content map[int]memstore.Body, bodies *snapshot.Bodies
 	}
 
 	out := make(map[string]*snapshot.BodyRef, len(content))
+
 	for ver, b := range content {
 		if ref := bodies.Kept(b); ref != nil {
 			out[strconv.Itoa(ver)] = ref
