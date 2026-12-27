@@ -450,13 +450,20 @@ func (m *Mock) rollbackReserved(ctx context.Context, inst *rdsdriver.Instance) {
 }
 
 // linkReplica marks inst as a read replica of masterName and records it on the
-// master's replica list. The caller holds the write lock.
+// master's replica list. A replica runs the databaseVersion of its primary. The
+// caller holds the write lock.
 func (m *Mock) linkReplica(ctx context.Context, inst *rdsdriver.Instance, masterName string) error {
 	masterKey := m.key(ctx, masterName)
 
 	master, ok := m.instances.Get(masterKey)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "master instance %q not found", masterName)
+	}
+
+	if inst.Engine != master.Engine {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid request: Invalid value for databaseVersion: %q. A read replica must have the databaseVersion of its primary instance %q (%s).",
+			inst.Engine, masterName, master.Engine)
 	}
 
 	inst.ReadReplicaSource = masterName

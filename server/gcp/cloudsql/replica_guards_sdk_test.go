@@ -3,6 +3,7 @@ package cloudsql_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -161,5 +162,38 @@ func TestSDKCloudSQLDeletionProtectionBlocksDelete(t *testing.T) {
 
 	if _, err := svc.Instances.Delete(project, "guarded").Context(ctx).Do(); err != nil {
 		t.Fatalf("Delete after clearing protection: %v", err)
+	}
+}
+
+// TestSDKCloudSQLReplicaVersionMustMatchPrimary pins that a replica of another
+// engine or version is refused and leaves neither an instance nor a link behind.
+func TestSDKCloudSQLReplicaVersionMustMatchPrimary(t *testing.T) {
+	svc, project := newSDKClient(t)
+	ctx := context.Background()
+	insertInstance(t, svc, project, "pri")
+
+	pri, err := svc.Instances.Get(project, "pri").Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Get primary: %v", err)
+	}
+
+	for _, version := range []string{"MYSQL_8_0", "POSTGRES_12"} {
+		_, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{
+			Name: "rep", DatabaseVersion: version, Region: "us-central1", MasterInstanceName: "pri",
+		}).Context(ctx).Do()
+		requireAPIError(t, err, http.StatusBadRequest, version)
+
+		_, err = svc.Instances.Get(project, "rep").Context(ctx).Do()
+		wantAPIError(t, "Get of the refused replica", err, http.StatusNotFound, "instanceDoesNotExist")
+	}
+
+	if pri, err = svc.Instances.Get(project, "pri").Context(ctx).Do(); err != nil || len(pri.ReplicaNames) != 0 {
+		t.Fatalf("primary = %+v, %v, want no replicas", pri, err)
+	}
+
+	if _, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{
+		Name: "rep", DatabaseVersion: pri.DatabaseVersion, Region: "europe-west1", MasterInstanceName: "pri",
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("replica with the primary's version: %v", err)
 	}
 }
