@@ -3345,8 +3345,6 @@ services/relationaldb/driver.GlobalClusters.DeleteGlobalCluster(context.Context,
 services/relationaldb/driver.GlobalClusters.DescribeGlobalClusters(context.Context, []string) ([]GlobalCluster, error)
 services/relationaldb/driver.GlobalClusters.ModifyGlobalCluster(context.Context, string, string, string) (*GlobalCluster, error)
 services/relationaldb/driver.GlobalClusters.RemoveFromGlobalCluster(context.Context, string, string) (*GlobalCluster, error)
-services/relationaldb/driver.HostUsers.DeleteUserAtHost(context.Context, string, string, string) error
-services/relationaldb/driver.HostUsers.GetUserAtHost(context.Context, string, string, string) (*User, error)
 services/relationaldb/driver.ManagedInstances.CreateManagedDatabase(context.Context, ManagedDatabaseConfig) (*ManagedDatabase, error)
 services/relationaldb/driver.ManagedInstances.CreateManagedInstance(context.Context, ManagedInstanceConfig) (*ManagedInstance, error)
 services/relationaldb/driver.ManagedInstances.DeleteManagedDatabase(context.Context, string, string) error
@@ -3433,7 +3431,6 @@ services/relationaldb/driver.VNetRules.CreateVNetRule(context.Context, VNetRuleC
 services/relationaldb/driver.VNetRules.DeleteVNetRule(context.Context, string, string) error
 services/relationaldb/driver.VNetRules.GetVNetRule(context.Context, string, string) (*VNetRule, error)
 services/relationaldb/driver.VNetRules.ListVNetRules(context.Context, string) ([]VNetRule, error)
-services/relationaldb/driver.VersionedFailover.FailoverInstanceAtVersion(context.Context, string, int64) error
 services/route53resolver/driver.DnssecConfigs.GetResolverDnssecConfig(context.Context, string) (*ResolverDnssecConfig, error)
 services/route53resolver/driver.DnssecConfigs.ListResolverDnssecConfigs(context.Context, ListOptions) ([]ResolverDnssecConfig, string, error)
 services/route53resolver/driver.DnssecConfigs.UpdateResolverDnssecConfig(context.Context, string, string) (*ResolverDnssecConfig, error)

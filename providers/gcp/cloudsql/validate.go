@@ -1,7 +1,6 @@
 package cloudsql
 
 import (
-	"context"
 	"fmt"
 	"regexp"
 	"strings"
@@ -103,17 +102,13 @@ func validateInstanceConfig(projectID string, cfg *rdsdriver.InstanceConfig) err
 	return nil
 }
 
-func settingsVersionErr() error {
-	return fmt.Errorf("%w: %w", rdsdriver.ErrSettingsVersionMismatch,
-		cerrors.New(cerrors.FailedPrecondition, "Precondition check failed."))
-}
-
 // checkModifyLocked runs every check of an update before anything is changed,
 // so a rejected update leaves the instance, its password and its state alone.
 // The caller holds the lock.
-func (m *Mock) checkModifyLocked(ctx context.Context, inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput) error {
+func (m *Mock) checkModifyLocked(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput) error {
 	if input.GCPSettingsVersion != 0 && input.GCPSettingsVersion != max(inst.GCPSettingsVersion, initialSettingsVersion) {
-		return settingsVersionErr()
+		return fmt.Errorf("%w: %w", rdsdriver.ErrSettingsVersionMismatch,
+			cerrors.New(cerrors.FailedPrecondition, "Precondition check failed."))
 	}
 
 	if input.EngineVersion != "" && !validDatabaseVersion(input.EngineVersion) {
@@ -124,19 +119,19 @@ func (m *Mock) checkModifyLocked(ctx context.Context, inst *rdsdriver.Instance, 
 		return invalidTierErr(input.InstanceClass)
 	}
 
-	return m.checkActivationLocked(ctx, inst, input.GCPActivationPolicy)
+	return m.checkActivationLocked(inst, input.GCPActivationPolicy)
 }
 
 // checkActivationLocked reports whether the start or stop an activationPolicy
 // asks for can be applied, using the same rules as StartInstance/StopInstance.
-func (m *Mock) checkActivationLocked(ctx context.Context, inst *rdsdriver.Instance, policy string) error {
+func (m *Mock) checkActivationLocked(inst *rdsdriver.Instance, policy string) error {
 	var from, to, verb string
 
 	switch policy {
 	case activationAlways:
 		from, to, verb = rdsdriver.StateStopped, rdsdriver.StateAvailable, "start"
 	case activationNever:
-		if err := m.stopGuardLocked(ctx, inst); err != nil {
+		if err := m.stopGuardLocked(inst); err != nil {
 			return err
 		}
 
@@ -155,13 +150,13 @@ func (m *Mock) checkActivationLocked(ctx context.Context, inst *rdsdriver.Instan
 
 // stopGuardLocked refuses to stop a read replica or a primary that still has
 // read replicas, as Cloud SQL does. The caller holds the lock.
-func (m *Mock) stopGuardLocked(ctx context.Context, inst *rdsdriver.Instance) error {
+func (m *Mock) stopGuardLocked(inst *rdsdriver.Instance) error {
 	if inst.ReadReplicaSource != "" {
 		return cerrors.Newf(cerrors.FailedPrecondition,
 			"Cloud SQL instance %q is a read replica and cannot be stopped; promote or delete it instead", inst.ID)
 	}
 
-	if reps := m.liveReplicas(ctx, inst); len(reps) > 0 {
+	if reps := m.liveReplicas(inst); len(reps) > 0 {
 		return cerrors.Newf(cerrors.FailedPrecondition,
 			"Cloud SQL instance %q cannot be stopped because it has read replicas %v; delete them first", inst.ID, reps)
 	}
@@ -171,12 +166,12 @@ func (m *Mock) stopGuardLocked(ctx context.Context, inst *rdsdriver.Instance) er
 
 // applyActivationLocked starts or stops the instance for an activationPolicy
 // that checkActivationLocked has already accepted. The caller holds the lock.
-func (m *Mock) applyActivationLocked(ctx context.Context, id, policy string) error {
+func (m *Mock) applyActivationLocked(id, policy string) error {
 	switch policy {
 	case activationAlways:
-		return m.transitionInstanceLocked(ctx, id, rdsdriver.StateStopped, rdsdriver.StateAvailable, cpuMetricRunning, connRunning, "start")
+		return m.transitionInstanceLocked(id, rdsdriver.StateStopped, rdsdriver.StateAvailable, cpuMetricRunning, connRunning, "start")
 	case activationNever:
-		return m.transitionInstanceLocked(ctx, id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")
+		return m.transitionInstanceLocked(id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")
 	default:
 		return nil
 	}

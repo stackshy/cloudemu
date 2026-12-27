@@ -7,7 +7,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -409,11 +408,11 @@ func TestCloudSQLReplicaAndFailoverActions(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "i", Engine: "POSTGRES_15", MultiAZ: true}); err != nil {
+	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "i", Engine: "POSTGRES_15"}); err != nil {
 		t.Fatalf("CreateInstance: %v", err)
 	}
 
-	// Failover is valid on a highly available primary, not on a replica.
+	// Failover is valid on a primary, not on a replica.
 	if err := m.FailoverInstance(ctx, "i"); err != nil {
 		t.Errorf("FailoverInstance: %v", err)
 	}
@@ -756,71 +755,5 @@ func TestChildNameRejectsSlash(t *testing.T) {
 
 	if _, err := m.CreateUser(ctx, rdsdriver.UserConfig{Instance: "inst", Name: "a/b"}); err == nil {
 		t.Error("CreateUser with '/' in name: expected InvalidArgument")
-	}
-}
-
-// TestInstancesAreScopedByProject covers what the wire tests cannot see: the
-// replica link, the AllProjects list and the identifiers of each project.
-func TestInstancesAreScopedByProject(t *testing.T) {
-	m := newTestMock()
-	ctxA := projectctx.WithProject(context.Background(), "proj-a")
-	ctxB := projectctx.WithProject(context.Background(), "proj-b")
-
-	for _, ctx := range []context.Context{ctxA, ctxB} {
-		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "pri", Engine: "POSTGRES_15"})
-		requireNoError(t, err)
-	}
-
-	_, err := m.CreateInstance(ctxA, rdsdriver.InstanceConfig{ID: "rep", Engine: "POSTGRES_15", MasterInstanceName: "pri"})
-	requireNoError(t, err)
-
-	insts, err := m.DescribeInstances(ctxB, []string{"pri"})
-	requireNoError(t, err)
-	assertEqual(t, 0, len(insts[0].ReadReplicaTargets))
-	assertEqual(t, "projects/proj-b/instances/pri", insts[0].ARN)
-	assertEqual(t, "proj-b:us-central1:pri", insts[0].ConnectionName)
-
-	// The replica in proj-a does not block proj-b's delete, only proj-a's.
-	requireNoError(t, m.DeleteInstance(ctxB, "pri"))
-
-	if err := m.DeleteInstance(ctxA, "pri"); !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("delete of a primary with a replica: %v, want FailedPrecondition", err)
-	}
-
-	all, err := m.DescribeInstances(projectctx.AllProjects(context.Background()), nil)
-	requireNoError(t, err)
-	assertEqual(t, 2, len(all))
-
-	def, err := m.DescribeInstances(context.Background(), nil)
-	requireNoError(t, err)
-	assertEqual(t, 0, len(def))
-}
-
-// TestDefaultRegion pins the region of an instance created without one: Cloud
-// SQL's default, or the region the emulator was configured with.
-func TestDefaultRegion(t *testing.T) {
-	ctx := context.Background()
-
-	for name, tc := range map[string]struct {
-		opts []config.Option
-		want string
-	}{
-		"unset":      {nil, "us-central1"},
-		"configured": {[]config.Option{config.WithRegion("europe-west1")}, "europe-west1"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			m := New(config.NewOptions(tc.opts...))
-
-			inst, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "i", Engine: "POSTGRES_16"})
-			requireNoError(t, err)
-			assertEqual(t, tc.want, inst.AvailabilityZone)
-
-			_, err = m.CreateSnapshot(ctx, rdsdriver.SnapshotConfig{ID: "1", InstanceID: "i"})
-			requireNoError(t, err)
-
-			restored, err := m.RestoreInstanceFromSnapshot(ctx, rdsdriver.RestoreInstanceInput{NewInstanceID: "r", SnapshotID: "1"})
-			requireNoError(t, err)
-			assertEqual(t, tc.want, restored.AvailabilityZone)
-		})
 	}
 }

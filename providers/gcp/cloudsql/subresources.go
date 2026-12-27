@@ -17,31 +17,25 @@ import (
 // These are optional relationaldb driver capabilities discovered by the REST
 // handler via type assertion.
 var (
-	_ rdsdriver.Databases         = (*Mock)(nil)
-	_ rdsdriver.DatabaseUpdater   = (*Mock)(nil)
-	_ rdsdriver.Users             = (*Mock)(nil)
-	_ rdsdriver.HostUsers         = (*Mock)(nil)
-	_ rdsdriver.SslCerts          = (*Mock)(nil)
-	_ rdsdriver.Failover          = (*Mock)(nil)
-	_ rdsdriver.VersionedFailover = (*Mock)(nil)
-	_ rdsdriver.Clonable          = (*Mock)(nil)
-	_ rdsdriver.ReplicaPromotion  = (*Mock)(nil)
+	_ rdsdriver.Databases        = (*Mock)(nil)
+	_ rdsdriver.DatabaseUpdater  = (*Mock)(nil)
+	_ rdsdriver.Users            = (*Mock)(nil)
+	_ rdsdriver.SslCerts         = (*Mock)(nil)
+	_ rdsdriver.Failover         = (*Mock)(nil)
+	_ rdsdriver.Clonable         = (*Mock)(nil)
+	_ rdsdriver.ReplicaPromotion = (*Mock)(nil)
 )
 
 const (
 	defaultCharset   = "UTF8"
 	defaultCollation = "en_US.UTF8"
 	defaultUserHost  = "%"
-
-	// clientCertValidityYears is how long a client certificate is valid.
-	clientCertValidityYears = 10
 )
 
-// childKey builds the store key of a child of the instance stored at instanceKey.
-func childKey(instanceKey, name string) string { return instanceKey + "/" + name }
+func childKey(instance, name string) string { return instance + "/" + name }
 
 // validChildName rejects a child-resource name containing '/', which would
-// collide with the "{project}/{instance}/{name}" storage key and create a row that is
+// collide with the "{instance}/{name}" storage key and create a row that is
 // unreachable via the single-segment GET/DELETE paths (real Cloud SQL rejects
 // such names too).
 func validChildName(kind, name string) error {
@@ -52,8 +46,8 @@ func validChildName(kind, name string) error {
 	return nil
 }
 
-func (m *Mock) requireInstance(ctx context.Context, instance string) error {
-	if _, ok := m.instances.Get(m.key(ctx, instance)); !ok {
+func (m *Mock) requireInstance(instance string) error {
+	if _, ok := m.instances.Get(instance); !ok {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instance)
 	}
 
@@ -65,7 +59,7 @@ func (m *Mock) requireInstance(ctx context.Context, instance string) error {
 // CreateDatabase adds a logical database to an instance.
 //
 //nolint:gocritic // cfg matches the driver signature and cannot be a pointer.
-func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
+func (m *Mock) CreateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "database name is required")
 	}
@@ -77,11 +71,11 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.requireInstance(ctx, cfg.Server); err != nil {
+	if err := m.requireInstance(cfg.Server); err != nil {
 		return nil, err
 	}
 
-	key := childKey(m.key(ctx, cfg.Server), cfg.Name)
+	key := childKey(cfg.Server, cfg.Name)
 	if _, ok := m.databases.Get(key); ok {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "database %q already exists", cfg.Name)
 	}
@@ -101,7 +95,7 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		Name:      cfg.Name,
 		Charset:   charset,
 		Collation: collation,
-		ARN:       idgen.GCPID(m.project(ctx), "instances/"+cfg.Server+"/databases", cfg.Name),
+		ARN:       idgen.GCPID(m.opts.ProjectID, "instances/"+cfg.Server+"/databases", cfg.Name),
 	}
 
 	m.databases.Set(key, db)
@@ -112,11 +106,11 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 }
 
 // GetDatabase returns a single logical database.
-func (m *Mock) GetDatabase(ctx context.Context, instance, name string) (*rdsdriver.Database, error) {
+func (m *Mock) GetDatabase(_ context.Context, instance, name string) (*rdsdriver.Database, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	db, ok := m.databases.Get(childKey(m.key(ctx, instance), name))
+	db, ok := m.databases.Get(childKey(instance, name))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "database %q not found", name)
 	}
@@ -127,15 +121,23 @@ func (m *Mock) GetDatabase(ctx context.Context, instance, name string) (*rdsdriv
 }
 
 // ListDatabases returns all logical databases in an instance.
-func (m *Mock) ListDatabases(ctx context.Context, instance string) ([]rdsdriver.Database, error) {
+func (m *Mock) ListDatabases(_ context.Context, instance string) ([]rdsdriver.Database, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if err := m.requireInstance(ctx, instance); err != nil {
+	if err := m.requireInstance(instance); err != nil {
 		return nil, err
 	}
 
-	return valuesWithPrefix(m.databases, childKey(m.key(ctx, instance), "")), nil
+	out := []rdsdriver.Database{}
+
+	for _, db := range m.databases.SortedValues() {
+		if db.Server == instance {
+			out = append(out, db)
+		}
+	}
+
+	return out, nil
 }
 
 // UpdateDatabase updates a logical database's charset/collation, returning
@@ -143,11 +145,11 @@ func (m *Mock) ListDatabases(ctx context.Context, instance string) ([]rdsdriver.
 // value unchanged, matching Cloud SQL's merge on databases.patch/update.
 //
 //nolint:gocritic // cfg matches the driver signature and cannot be a pointer.
-func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
+func (m *Mock) UpdateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	key := childKey(m.key(ctx, cfg.Server), cfg.Name)
+	key := childKey(cfg.Server, cfg.Name)
 
 	db, ok := m.databases.Get(key)
 	if !ok {
@@ -170,11 +172,11 @@ func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 }
 
 // DeleteDatabase removes a logical database.
-func (m *Mock) DeleteDatabase(ctx context.Context, instance, name string) error {
+func (m *Mock) DeleteDatabase(_ context.Context, instance, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.databases.Delete(childKey(m.key(ctx, instance), name)) {
+	if !m.databases.Delete(childKey(instance, name)) {
 		return cerrors.Newf(cerrors.NotFound, "database %q not found", name)
 	}
 
@@ -183,57 +185,8 @@ func (m *Mock) DeleteDatabase(ctx context.Context, instance, name string) error 
 
 // ---- Users ----
 
-// userKey builds the store key of a user of inst, stored at instanceKey. MySQL
-// identifies an account by name and host, so its key holds both and an empty
-// host means any host. Other engines have one account per name.
-func userKey(instanceKey string, inst *rdsdriver.Instance, name, host string) string {
-	key := childKey(instanceKey, name)
-	if !dbengine.IsMySQLFamily(inst.Engine) {
-		return key
-	}
-
-	return childKey(key, hostOrAny(host))
-}
-
-func hostOrAny(host string) string {
-	if host == "" {
-		return defaultUserHost
-	}
-
-	return host
-}
-
-// findUserLocked returns a user and its store key, or NotFound when the
-// instance or the user does not exist. The caller holds the lock.
-func (m *Mock) findUserLocked(ctx context.Context, instance, name, host string) (string, rdsdriver.User, error) {
-	instanceKey := m.key(ctx, instance)
-
-	inst, ok := m.instances.Get(instanceKey)
-	if !ok {
-		return "", rdsdriver.User{}, cerrors.Newf(cerrors.NotFound, "instance %q not found", instance)
-	}
-
-	key := userKey(instanceKey, &inst, name, host)
-
-	user, ok := m.users.Get(key)
-	if !ok {
-		return "", rdsdriver.User{}, cerrors.Newf(cerrors.NotFound, "user %q not found", userLabel(&inst, name, host))
-	}
-
-	return key, user, nil
-}
-
-// userLabel names a user in an error message the way its engine does.
-func userLabel(inst *rdsdriver.Instance, name, host string) string {
-	if !dbengine.IsMySQLFamily(inst.Engine) {
-		return name
-	}
-
-	return name + "@" + hostOrAny(host)
-}
-
 // CreateUser adds a database user to an instance.
-func (m *Mock) CreateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
+func (m *Mock) CreateUser(_ context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "user name is required")
 	}
@@ -245,19 +198,21 @@ func (m *Mock) CreateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdr
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	instanceKey := m.key(ctx, cfg.Instance)
-
-	inst, ok := m.instances.Get(instanceKey)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", cfg.Instance)
+	if err := m.requireInstance(cfg.Instance); err != nil {
+		return nil, err
 	}
 
-	key := userKey(instanceKey, &inst, cfg.Name, cfg.Host)
+	key := childKey(cfg.Instance, cfg.Name)
 	if _, ok := m.users.Get(key); ok {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "user %q already exists", userLabel(&inst, cfg.Name, cfg.Host))
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "user %q already exists", cfg.Name)
 	}
 
-	user := rdsdriver.User{Instance: cfg.Instance, Name: cfg.Name, Host: hostOrAny(cfg.Host), Password: cfg.Password}
+	host := cfg.Host
+	if host == "" {
+		host = defaultUserHost
+	}
+
+	user := rdsdriver.User{Instance: cfg.Instance, Name: cfg.Name, Host: host, Password: cfg.Password}
 	m.users.Set(key, user)
 
 	out := user
@@ -265,48 +220,62 @@ func (m *Mock) CreateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdr
 	return &out, nil
 }
 
-// GetUser returns a single database user; on MySQL, the one for any host.
-func (m *Mock) GetUser(ctx context.Context, instance, name string) (*rdsdriver.User, error) {
-	return m.GetUserAtHost(ctx, instance, name, "")
-}
-
-// GetUserAtHost returns the database user of that name and, on MySQL, host.
-func (m *Mock) GetUserAtHost(ctx context.Context, instance, name, host string) (*rdsdriver.User, error) {
+// GetUser returns a single database user.
+func (m *Mock) GetUser(_ context.Context, instance, name string) (*rdsdriver.User, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	_, user, err := m.findUserLocked(ctx, instance, name, host)
-	if err != nil {
-		return nil, err
+	user, ok := m.users.Get(childKey(instance, name))
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "user %q not found", name)
 	}
 
-	return &user, nil
+	out := user
+
+	return &out, nil
 }
 
 // ListUsers returns all users in an instance.
-func (m *Mock) ListUsers(ctx context.Context, instance string) ([]rdsdriver.User, error) {
+func (m *Mock) ListUsers(_ context.Context, instance string) ([]rdsdriver.User, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if err := m.requireInstance(ctx, instance); err != nil {
+	if err := m.requireInstance(instance); err != nil {
 		return nil, err
 	}
 
-	return valuesWithPrefix(m.users, childKey(m.key(ctx, instance), "")), nil
+	out := []rdsdriver.User{}
+
+	for _, user := range m.users.SortedValues() {
+		if user.Instance == instance {
+			out = append(out, user)
+		}
+	}
+
+	return out, nil
 }
 
-// UpdateUser updates an existing user's password and returns NotFound when the
-// user does not exist. cfg.Host selects the account on MySQL; Cloud SQL never
-// changes the host of an existing user. A non-empty password is applied so the
+// UpdateUser updates an existing user's host and/or password and returns
+// NotFound when the user does not exist. A non-empty password is applied so the
 // change is actually reflected in state (users.update on a real Cloud SQL
 // rotates the login credential rather than returning a silent no-op).
-func (m *Mock) UpdateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
+func (m *Mock) UpdateUser(_ context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	key, user, err := m.findUserLocked(ctx, cfg.Instance, cfg.Name, cfg.Host)
-	if err != nil {
+	if err := m.requireInstance(cfg.Instance); err != nil {
 		return nil, err
+	}
+
+	key := childKey(cfg.Instance, cfg.Name)
+
+	user, ok := m.users.Get(key)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "user %q not found", cfg.Name)
+	}
+
+	if cfg.Host != "" {
+		user.Host = cfg.Host
 	}
 
 	if cfg.Password != "" {
@@ -320,22 +289,14 @@ func (m *Mock) UpdateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdr
 	return &out, nil
 }
 
-// DeleteUser removes a database user; on MySQL, the one for any host.
-func (m *Mock) DeleteUser(ctx context.Context, instance, name string) error {
-	return m.DeleteUserAtHost(ctx, instance, name, "")
-}
-
-// DeleteUserAtHost removes the database user of that name and, on MySQL, host.
-func (m *Mock) DeleteUserAtHost(ctx context.Context, instance, name, host string) error {
+// DeleteUser removes a database user.
+func (m *Mock) DeleteUser(_ context.Context, instance, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	key, _, err := m.findUserLocked(ctx, instance, name, host)
-	if err != nil {
-		return err
+	if !m.users.Delete(childKey(instance, name)) {
+		return cerrors.Newf(cerrors.NotFound, "user %q not found", name)
 	}
-
-	m.users.Delete(key)
 
 	return nil
 }
@@ -343,8 +304,8 @@ func (m *Mock) DeleteUserAtHost(ctx context.Context, instance, name, host string
 // ---- SSL certs ----
 
 // CreateSslCert issues a client SSL certificate for an instance. The
-// fingerprint is derived from the common name, which is unique per instance.
-func (m *Mock) CreateSslCert(ctx context.Context, cfg rdsdriver.SslCertConfig) (*rdsdriver.SslCert, error) {
+// fingerprint is derived from the common name so it is stable across calls.
+func (m *Mock) CreateSslCert(_ context.Context, cfg rdsdriver.SslCertConfig) (*rdsdriver.SslCert, error) {
 	if cfg.CommonName == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "commonName is required")
 	}
@@ -352,20 +313,12 @@ func (m *Mock) CreateSslCert(ctx context.Context, cfg rdsdriver.SslCertConfig) (
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.requireInstance(ctx, cfg.Instance); err != nil {
+	if err := m.requireInstance(cfg.Instance); err != nil {
 		return nil, err
 	}
 
 	sum := sha1.Sum([]byte(cfg.Instance + "/" + cfg.CommonName)) //nolint:gosec // fingerprint, not a security control.
 	fingerprint := hex.EncodeToString(sum[:])
-
-	key := childKey(m.key(ctx, cfg.Instance), fingerprint)
-	if _, ok := m.sslCerts.Get(key); ok {
-		return nil, cerrors.Newf(cerrors.AlreadyExists,
-			"SSL certificate with commonName %q already exists for instance %q", cfg.CommonName, cfg.Instance)
-	}
-
-	now := m.opts.Clock.Now().UTC()
 
 	cert := rdsdriver.SslCert{
 		Instance:        cfg.Instance,
@@ -373,11 +326,9 @@ func (m *Mock) CreateSslCert(ctx context.Context, cfg rdsdriver.SslCertConfig) (
 		Sha1Fingerprint: fingerprint,
 		Cert:            "-----BEGIN CERTIFICATE-----\nMOCK\n-----END CERTIFICATE-----",
 		SerialNumber:    fingerprint[:16],
-		CreatedAt:       now,
-		ExpiresAt:       now.AddDate(clientCertValidityYears, 0, 0),
 	}
 
-	m.sslCerts.Set(key, cert)
+	m.sslCerts.Set(childKey(cfg.Instance, fingerprint), cert)
 
 	out := cert
 
@@ -385,11 +336,11 @@ func (m *Mock) CreateSslCert(ctx context.Context, cfg rdsdriver.SslCertConfig) (
 }
 
 // GetSslCert returns a single SSL cert by fingerprint.
-func (m *Mock) GetSslCert(ctx context.Context, instance, sha1FP string) (*rdsdriver.SslCert, error) {
+func (m *Mock) GetSslCert(_ context.Context, instance, sha1FP string) (*rdsdriver.SslCert, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	cert, ok := m.sslCerts.Get(childKey(m.key(ctx, instance), sha1FP))
+	cert, ok := m.sslCerts.Get(childKey(instance, sha1FP))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "sslCert %q not found", sha1FP)
 	}
@@ -400,23 +351,31 @@ func (m *Mock) GetSslCert(ctx context.Context, instance, sha1FP string) (*rdsdri
 }
 
 // ListSslCerts returns all SSL certs for an instance.
-func (m *Mock) ListSslCerts(ctx context.Context, instance string) ([]rdsdriver.SslCert, error) {
+func (m *Mock) ListSslCerts(_ context.Context, instance string) ([]rdsdriver.SslCert, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if err := m.requireInstance(ctx, instance); err != nil {
+	if err := m.requireInstance(instance); err != nil {
 		return nil, err
 	}
 
-	return valuesWithPrefix(m.sslCerts, childKey(m.key(ctx, instance), "")), nil
+	out := []rdsdriver.SslCert{}
+
+	for _, cert := range m.sslCerts.SortedValues() {
+		if cert.Instance == instance {
+			out = append(out, cert)
+		}
+	}
+
+	return out, nil
 }
 
 // DeleteSslCert removes an SSL cert by fingerprint.
-func (m *Mock) DeleteSslCert(ctx context.Context, instance, sha1FP string) error {
+func (m *Mock) DeleteSslCert(_ context.Context, instance, sha1FP string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.sslCerts.Delete(childKey(m.key(ctx, instance), sha1FP)) {
+	if !m.sslCerts.Delete(childKey(instance, sha1FP)) {
 		return cerrors.Newf(cerrors.NotFound, "sslCert %q not found", sha1FP)
 	}
 
@@ -426,68 +385,33 @@ func (m *Mock) DeleteSslCert(ctx context.Context, instance, sha1FP string) error
 // ---- Instance actions ----
 
 // FailoverInstance promotes the standby of a regional (HA) instance. Failover
-// is a primary-instance operation; real Cloud SQL rejects it on a read replica
-// and on a zonal instance, which has no standby.
-func (m *Mock) FailoverInstance(ctx context.Context, id string) error {
-	if _, err := m.failoverCandidate(ctx, id); err != nil {
-		return err
-	}
+// is a primary-instance operation; real Cloud SQL rejects it on a read replica.
+func (m *Mock) FailoverInstance(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
-	m.emitInstanceMetrics(ctx, id, cpuMetricRunning, connRunning)
-
-	return nil
-}
-
-// FailoverInstanceAtVersion is FailoverInstance for a caller that names the
-// settingsVersion it last read; any other version than the current one is
-// refused.
-func (m *Mock) FailoverInstanceAtVersion(ctx context.Context, id string, settingsVersion int64) error {
-	inst, err := m.failoverCandidate(ctx, id)
-	if err != nil {
-		return err
-	}
-
-	if settingsVersion != max(inst.GCPSettingsVersion, initialSettingsVersion) {
-		return settingsVersionErr()
-	}
-
-	m.emitInstanceMetrics(ctx, id, cpuMetricRunning, connRunning)
-
-	return nil
-}
-
-// failoverCandidate returns the instance if it can fail over.
-func (m *Mock) failoverCandidate(ctx context.Context, id string) (*rdsdriver.Instance, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	inst, ok := m.instances.Get(m.key(ctx, id))
+	inst, ok := m.instances.Get(id)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
+		return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 	}
 
 	if inst.ReadReplicaSource != "" {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+		return cerrors.Newf(cerrors.FailedPrecondition,
 			"Cloud SQL instance %q is a read replica; failover applies to the primary", id)
 	}
 
-	if !inst.MultiAZ {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition,
-			"Cloud SQL instance %q is not highly available; failover requires settings.availabilityType REGIONAL", id)
-	}
+	m.emitInstanceMetrics(id, cpuMetricRunning, connRunning)
 
-	return &inst, nil
+	return nil
 }
 
 // PromoteReplica detaches a read replica from its primary, making it a
 // standalone instance. Real Cloud SQL rejects it on a non-replica.
-func (m *Mock) PromoteReplica(ctx context.Context, id string) error {
+func (m *Mock) PromoteReplica(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	key := m.key(ctx, id)
-
-	inst, ok := m.instances.Get(key)
+	inst, ok := m.instances.Get(id)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 	}
@@ -497,14 +421,14 @@ func (m *Mock) PromoteReplica(ctx context.Context, id string) error {
 			"Cloud SQL instance %q is not a read replica", id)
 	}
 
-	masterKey := m.key(ctx, inst.ReadReplicaSource)
-	if master, ok := m.instances.Get(masterKey); ok {
+	master, ok := m.instances.Get(inst.ReadReplicaSource)
+	if ok {
 		master.ReadReplicaTargets = removeStr(master.ReadReplicaTargets, id)
-		m.instances.Set(masterKey, master)
+		m.instances.Set(inst.ReadReplicaSource, master)
 	}
 
 	inst.ReadReplicaSource = ""
-	m.instances.Set(key, inst)
+	m.instances.Set(id, inst)
 
 	return nil
 }
@@ -529,32 +453,30 @@ func (m *Mock) CloneInstance(ctx context.Context, sourceID, destID string) (*rds
 		return nil, cerrors.New(cerrors.InvalidArgument, "destinationInstanceName is required")
 	}
 
-	if err := validateInstanceName(m.project(ctx), destID); err != nil {
+	if err := validateInstanceName(m.opts.ProjectID, destID); err != nil {
 		return nil, err
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	sourceKey, destKey := m.key(ctx, sourceID), m.key(ctx, destID)
-
-	src, ok := m.instances.Get(sourceKey)
+	src, ok := m.instances.Get(sourceID)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", sourceID)
 	}
 
-	if _, ok := m.instances.Get(destKey); ok {
+	if _, ok := m.instances.Get(destID); ok {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "Cloud SQL instance %q already exists", destID)
 	}
 
 	clone := src
 	clone.ID = destID
-	clone.ARN = idgen.GCPID(m.project(ctx), "instances", destID)
+	clone.ARN = idgen.GCPID(m.opts.ProjectID, "instances", destID)
 	// The clone gets its OWN connection name; Endpoint keeps carrying the
 	// reachable IP (inherited from the source's shared engine, then overridden
 	// below when engine-backed). Writing the connection name into Endpoint (as
 	// this did before ConnectionName existed) corrupts both SDK fields.
-	clone.ConnectionName = instanceConnectionName(m.project(ctx), src.AvailabilityZone, destID)
+	clone.ConnectionName = instanceConnectionName(m.opts.ProjectID, src.AvailabilityZone, destID)
 	clone.Endpoint = src.Endpoint
 	clone.State = rdsdriver.StateAvailable
 	clone.CreatedAt = m.opts.Clock.Now().UTC()
@@ -569,7 +491,6 @@ func (m *Mock) CloneInstance(ctx context.Context, sourceID, destID string) (*rds
 	// Advertise the clone's own database, not the source's, so a client connecting
 	// by the clone's DBName never lands on the source's physical database.
 	clone.DBName = destID
-	m.assignDatabaseLocked(ctx, &clone)
 
 	// Back the clone with its OWN real database when an engine is configured,
 	// reusing the source's credentials: otherwise the clone reports a reachable
@@ -583,22 +504,22 @@ func (m *Mock) CloneInstance(ctx context.Context, sourceID, destID string) (*rds
 	// an independent, empty-schema database, not a byte-for-byte data copy of the
 	// source (a real embedded-postgres data copy is out of scope).
 	cloneCfg := rdsdriver.InstanceConfig{
-		ID:                 m.engineID(ctx, &clone),
+		ID:                 destID,
 		Engine:             src.Engine,
 		MasterUsername:     src.MasterUsername,
-		MasterUserPassword: m.rootPasswords[sourceKey],
-		DBName:             clone.DBName,
+		MasterUserPassword: m.rootPasswords[sourceID],
+		DBName:             destID,
 	}
 	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &clone, &cloneCfg); err != nil {
 		return nil, err
 	}
 
-	m.rootPasswords[destKey] = m.rootPasswords[sourceKey]
-	m.instances.Set(destKey, clone)
+	m.rootPasswords[destID] = m.rootPasswords[sourceID]
+	m.instances.Set(destID, clone)
 
-	m.cloneDatabases(ctx, sourceID, destID)
+	m.cloneDatabases(sourceID, destID)
 
-	m.emitInstanceMetrics(ctx, destID, cpuMetricRunning, connRunning)
+	m.emitInstanceMetrics(destID, cpuMetricRunning, connRunning)
 
 	out := cloneInstance(clone)
 
@@ -607,12 +528,16 @@ func (m *Mock) CloneInstance(ctx context.Context, sourceID, destID string) (*rds
 
 // cloneDatabases copies the source instance's logical databases onto dest.
 // The caller holds the write lock.
-func (m *Mock) cloneDatabases(ctx context.Context, sourceID, destID string) {
-	dbs := valuesWithPrefix(m.databases, childKey(m.key(ctx, sourceID), ""))
+func (m *Mock) cloneDatabases(sourceID, destID string) {
+	dbs := m.databases.SortedValues()
 	for i := range dbs {
+		if dbs[i].Server != sourceID {
+			continue
+		}
+
 		nd := dbs[i]
 		nd.Server = destID
-		nd.ARN = idgen.GCPID(m.project(ctx), "instances/"+destID+"/databases", nd.Name)
-		m.databases.Set(childKey(m.key(ctx, destID), nd.Name), nd)
+		nd.ARN = idgen.GCPID(m.opts.ProjectID, "instances/"+destID+"/databases", nd.Name)
+		m.databases.Set(childKey(destID, nd.Name), nd)
 	}
 }

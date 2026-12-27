@@ -287,25 +287,3 @@ func TestSDKCloudSQLCloneValidatesName(t *testing.T) {
 		t.Fatalf("clone settingsVersion = %+v err=%v, want 1", got, err)
 	}
 }
-
-// TestSDKCloudSQLInsertDefaultsRegion pins Cloud SQL's documented default for an
-// omitted region.
-func TestSDKCloudSQLInsertDefaultsRegion(t *testing.T) {
-	svc, project := newSDKClient(t)
-	ctx := context.Background()
-
-	if _, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{
-		Name: "defreg", DatabaseVersion: "POSTGRES_16",
-	}).Context(ctx).Do(); err != nil {
-		t.Fatalf("Insert: %v", err)
-	}
-
-	got, err := svc.Instances.Get(project, "defreg").Context(ctx).Do()
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-
-	if got.Region != "us-central1" || got.GceZone != "us-central1-a" || got.ConnectionName != project+":us-central1:defreg" {
-		t.Fatalf("region = %q, gceZone = %q, connectionName = %q, want us-central1", got.Region, got.GceZone, got.ConnectionName)
-	}
-}

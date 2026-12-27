@@ -49,6 +49,7 @@ providers/gcp/cloudsql/cloudsql.go:Mock.RestoreInstanceFromSnapshot	debt	I2	WS4-
 providers/gcp/cloudsql/cloudsql.go:Mock.StartInstance	debt	I2	WS4-14
 providers/gcp/cloudsql/cloudsql.go:Mock.StopInstance	debt	I2	WS4-14
 providers/gcp/cloudsql/subresources.go:Mock.CloneInstance	debt	I2	WS4-14
+providers/gcp/cloudsql/subresources.go:Mock.FailoverInstance	debt	I2	WS4-14
 providers/gcp/gcs/gcs.go:Mock.CompleteMultipartUpload	debt	I2	WS4-14	2
 providers/gcp/gcs/gcs.go:Mock.CopyObject	debt	I2	WS4-14
 providers/gcp/gcs/gcs.go:Mock.deleteObject	debt	I2	WS4-14	3

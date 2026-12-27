@@ -141,9 +141,9 @@ func TestModifyInstanceRejectsBeforeSideEffects(t *testing.T) {
 	}
 
 	got, _ := m.DescribeInstances(ctx, []string{"p1"})
-	if got[0].State != rdsdriver.StateAvailable || got[0].GCPSettingsVersion != 1 || m.rootPasswords["mock-project/p1"] != "old" {
+	if got[0].State != rdsdriver.StateAvailable || got[0].GCPSettingsVersion != 1 || m.rootPasswords["p1"] != "old" {
 		t.Fatalf("after rejected updates state=%s version=%d password=%q, want unchanged",
-			got[0].State, got[0].GCPSettingsVersion, m.rootPasswords["mock-project/p1"])
+			got[0].State, got[0].GCPSettingsVersion, m.rootPasswords["p1"])
 	}
 
 	_, err := m.ModifyInstance(ctx, "p1", rdsdriver.ModifyInstanceInput{GCPSettingsVersion: 3})

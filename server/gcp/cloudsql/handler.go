@@ -38,7 +38,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -262,8 +261,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r = r.WithContext(projectctx.WithProject(r.Context(), p.project))
-
 	switch p.resource {
 	case resourceOperations:
 		h.serveOperation(w, r, &p)
@@ -409,10 +406,9 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, p *sqlP
 	op, ok := h.ops[p.name]
 	h.mu.RUnlock()
 
-	// Real Cloud SQL returns 404 for an unknown operation, or one of another
-	// project, rather than a synthetic DONE, so pollers surface a genuinely
-	// missing op.
-	if !ok || op.TargetProject != p.project {
+	// Real Cloud SQL returns 404 for an unknown operation rather than a
+	// synthetic DONE, so pollers surface a genuinely missing op.
+	if !ok {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "operation not found: "+p.name)
 		return
 	}
