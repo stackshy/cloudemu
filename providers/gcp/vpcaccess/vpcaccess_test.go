@@ -119,8 +119,8 @@ func TestConnectorPatchMasked(t *testing.T) {
 
 	_, op, err := m.PatchConnector(ctx, &vpcdriver.Config{
 		Project: "p", Location: "us-central1", ID: "conn",
-		Fields: map[string]json.RawMessage{"maxInstances": json.RawMessage(`5`)},
-	}, []string{"maxInstances"})
+		Fields: map[string]json.RawMessage{"minInstances": json.RawMessage(`5`)},
+	}, []string{"minInstances"})
 	if err != nil {
 		t.Fatalf("PatchConnector: %v", err)
 	}
@@ -134,8 +134,8 @@ func TestConnectorPatchMasked(t *testing.T) {
 		t.Fatalf("GetConnector: %v", err)
 	}
 
-	if string(got.Fields["maxInstances"]) != `5` {
-		t.Fatalf("maxInstances not patched: %s", got.Fields["maxInstances"])
+	if string(got.Fields["minInstances"]) != `5` {
+		t.Fatalf("minInstances not patched: %s", got.Fields["minInstances"])
 	}
 
 	// Unmasked field survives.

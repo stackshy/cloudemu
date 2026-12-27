@@ -34,6 +34,10 @@ const (
 	subnetName      = "name"
 	subnetProjectID = "projectId"
 
+	subnetNamePath    = fieldSubnet + "." + subnetName
+	subnetProjectPath = fieldSubnet + "." + subnetProjectID
+	wildcardPath      = "*"
+
 	// CloudEmu has no data plane, so a connector is READY as soon as it exists.
 	readyState = "READY"
 
@@ -306,13 +310,20 @@ func setDefaults(fields map[string]json.RawMessage) {
 	fields[fieldState] = json.RawMessage(`"` + readyState + `"`)
 	fields[fieldProjects] = json.RawMessage(`[]`)
 
-	if stringField(fields, fieldMachineType) == "" {
-		fields[fieldMachineType] = json.RawMessage(`"` + defaultMachineType + `"`)
-	}
+	setMachineType(fields, stringField(fields, fieldMachineType))
 
 	for _, b := range []scaleBound{minScale(), maxScale()} {
 		b.store(fields, b.count(fields))
 	}
+}
+
+// setMachineType stores t, or the default when t is empty.
+func setMachineType(fields map[string]json.RawMessage, t string) {
+	if t == "" {
+		t = defaultMachineType
+	}
+
+	fields[fieldMachineType] = json.RawMessage(strconv.Quote(t))
 }
 
 func intJSON(n int64) json.RawMessage {
@@ -565,4 +576,164 @@ func internalRange(ip net.IP) bool {
 	}
 
 	return false
+}
+
+// maskPaths resolves an update mask to the set of fields it covers, a subnet as
+// its two members. An empty mask covers the fields set in desired. "*" covers
+// every field that can change, and a fixed one only when desired sets it, so
+// that a changed value is refused rather than ignored. Output-only paths are
+// ignored and any other path is refused.
+func maskPaths(mask []string, desired map[string]json.RawMessage) (map[string]bool, error) {
+	paths := map[string]bool{}
+
+	if len(mask) == 0 || (len(mask) == 1 && mask[0] == wildcardPath) {
+		for f := range desired {
+			addPath(paths, f)
+		}
+
+		if len(mask) == 1 {
+			for _, f := range []string{
+				fieldMachineType, fieldMinInstances, fieldMaxInstances, fieldMinThroughput, fieldMaxThroughput,
+			} {
+				addPath(paths, f)
+			}
+		}
+
+		return paths, nil
+	}
+
+	for _, p := range mask {
+		if !addPath(paths, p) {
+			return nil, cerrors.Newf(cerrors.InvalidArgument,
+				"invalid update_mask path %q: it does not name a field of a connector", p)
+		}
+	}
+
+	return paths, nil
+}
+
+// addPath adds one path to the set. It returns false for an unknown path.
+func addPath(paths map[string]bool, path string) bool {
+	switch path {
+	case fieldName, fieldState, fieldProjects:
+	case fieldSubnet:
+		paths[subnetNamePath], paths[subnetProjectPath] = true, true
+	case fieldNetwork, fieldIPCIDRRange, fieldMachineType, fieldMinInstances, fieldMaxInstances,
+		fieldMinThroughput, fieldMaxThroughput, subnetNamePath, subnetProjectPath:
+		paths[path] = true
+	default:
+		return false
+	}
+
+	return true
+}
+
+// patchFields returns stored with the fields named by paths taken from desired.
+func patchFields(project string, stored, desired map[string]json.RawMessage, paths map[string]bool) (
+	map[string]json.RawMessage, error,
+) {
+	if err := checkFixed(project, stored, desired, paths); err != nil {
+		return nil, err
+	}
+
+	next := make(map[string]json.RawMessage, len(stored))
+	for k, v := range cloneRawMap(stored) {
+		next[k] = v
+	}
+
+	if paths[fieldMachineType] {
+		if err := checkMachineType(desired); err != nil {
+			return nil, err
+		}
+
+		setMachineType(next, stringField(desired, fieldMachineType))
+	}
+
+	if err := patchSize(next, desired, paths); err != nil {
+		return nil, err
+	}
+
+	return next, nil
+}
+
+// checkFixed refuses a change to what is set at creation: the network, the
+// range and the subnet. The same value sent back is accepted.
+func checkFixed(project string, stored, desired map[string]json.RawMessage, paths map[string]bool) error {
+	for _, f := range []string{fieldNetwork, fieldIPCIDRRange} {
+		if from, to := stringField(stored, f), stringField(desired, f); paths[f] && from != to {
+			return fixedErr(f, from, to)
+		}
+	}
+
+	from, _ := subnetOf(project, stored)
+	want, _ := subnetOf(project, desired)
+	to := from
+
+	if paths[subnetNamePath] {
+		to.Name = want.Name
+	}
+
+	if paths[subnetProjectPath] && (want.ProjectID != "" || from.ProjectID != project) {
+		to.ProjectID = want.ProjectID
+	}
+
+	if from != to {
+		return fixedErr(fieldSubnet, from.ProjectID+"/"+from.Name, to.ProjectID+"/"+to.Name)
+	}
+
+	return nil
+}
+
+func fixedErr(field, from, to string) error {
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"connector.%s cannot be changed after the connector is created: it is %q, the request has %q", field, from, to)
+}
+
+// patchSize applies the masked instance counts and throughput to next. A count
+// can only go up.
+func patchSize(next, desired map[string]json.RawMessage, paths map[string]bool) error {
+	masked := map[string]json.RawMessage{}
+	bounds := []scaleBound{minScale(), maxScale()}
+	counts := make([]int64, 0, len(bounds))
+
+	for _, b := range bounds {
+		current := b.count(next)
+		if !paths[b.instances] && !paths[b.throughput] {
+			counts = append(counts, current)
+			continue
+		}
+
+		for _, f := range []string{b.instances, b.throughput} {
+			if paths[f] {
+				masked[f] = desired[f]
+			}
+		}
+
+		if err := b.check(masked); err != nil {
+			return err
+		}
+
+		n := b.count(masked)
+		if n < current {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Decreasing the number of instances for existing connectors is not supported: connector.%s is %d, the request has %d",
+				b.instances, current, n)
+		}
+
+		counts = append(counts, n)
+	}
+
+	if len(masked) == 0 {
+		return nil
+	}
+
+	if err := checkOrder(counts[0], counts[1]); err != nil {
+		return err
+	}
+
+	for i, b := range bounds {
+		b.store(next, counts[i])
+	}
+
+	return nil
 }

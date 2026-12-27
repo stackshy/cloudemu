@@ -96,8 +96,8 @@ func (h *Handler) listConnectors(w http.ResponseWriter, r *http.Request, rt rout
 	})
 }
 
-// patchConnector handles PATCH .../connectors/{id}?updateMask=. Only the masked
-// top-level fields mutate. The operation completes inline.
+// patchConnector handles PATCH .../connectors/{id}?updateMask=. The driver
+// applies the mask. The operation completes inline.
 func (h *Handler) patchConnector(w http.ResponseWriter, r *http.Request, rt route) {
 	fields, _, ok := decodeBody(w, r)
 	if !ok {
@@ -149,7 +149,8 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
 	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
 }
 
-// parseMask splits a comma-separated updateMask query param into field paths.
+// parseMask splits a comma-separated updateMask query param into field paths,
+// each segment under its JSON name.
 func parseMask(raw string) []string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -160,9 +161,16 @@ func parseMask(raw string) []string {
 	out := make([]string, 0, len(parts))
 
 	for _, p := range parts {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
+		if p = strings.TrimSpace(p); p == "" {
+			continue
 		}
+
+		segments := strings.Split(p, ".")
+		for i := range segments {
+			segments[i] = jsonName(segments[i])
+		}
+
+		out = append(out, strings.Join(segments, "."))
 	}
 
 	return out

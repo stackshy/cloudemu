@@ -6,7 +6,6 @@ package vpcaccess
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -175,11 +174,21 @@ func (m *Mock) ListConnectors(_ context.Context, project, location string) ([]vp
 }
 
 // PatchConnector applies a masked update and returns the completed LRO. Only the
-// masked top-level body fields are written; a field outside the mask is left
-// untouched. An empty mask replaces every field present in the request body.
+// size and the machine type can change. A masked field absent from the body goes
+// back to its default, and an empty mask covers the fields the body sets.
 func (m *Mock) PatchConnector(_ context.Context, cfg *vpcdriver.Config, mask []string) (
 	*vpcdriver.Resource, *vpcdriver.Operation, error,
 ) {
+	desired, err := normalizeFields(cfg.Fields)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	paths, err := maskPaths(mask, desired)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -190,7 +199,12 @@ func (m *Mock) PatchConnector(_ context.Context, cfg *vpcdriver.Config, mask []s
 		return nil, nil, notFoundErr(cfg.Project, cfg.Location, cfg.ID)
 	}
 
-	applyMask(&r, cfg.Fields, mask)
+	fields, err := patchFields(cfg.Project, r.Fields, desired, paths)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	r.Fields = fields
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.connectors.Set(key, r)
 
@@ -236,36 +250,4 @@ func (m *Mock) GetOperation(_ context.Context, name string) (*vpcdriver.Operatio
 // real Serverless VPC Access does for a Get/Patch/Delete of a missing connector.
 func notFoundErr(project, location, id string) error {
 	return cerrors.Newf(cerrors.NotFound, "connector %q not found", resourceName(project, location, id))
-}
-
-// applyMask folds the masked top-level body fields from desired into the stored
-// connector. A mask path's first segment names the top-level field to replace; a
-// masked field absent from desired is deleted. An empty mask replaces every
-// field present in desired (lenient full-body update).
-func applyMask(r *vpcdriver.Resource, desired map[string]json.RawMessage, mask []string) {
-	if r.Fields == nil {
-		r.Fields = map[string]json.RawMessage{}
-	}
-
-	if len(mask) == 0 {
-		for k, v := range desired {
-			r.Fields[k] = append(json.RawMessage(nil), v...)
-		}
-
-		return
-	}
-
-	for _, path := range mask {
-		field := path
-		if i := strings.IndexByte(path, '.'); i >= 0 {
-			field = path[:i]
-		}
-
-		if v, ok := desired[field]; ok {
-			r.Fields[field] = append(json.RawMessage(nil), v...)
-			continue
-		}
-
-		delete(r.Fields, field)
-	}
 }

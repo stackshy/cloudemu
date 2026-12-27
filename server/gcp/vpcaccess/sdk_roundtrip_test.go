@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -159,10 +160,10 @@ func TestSDKConnectorLifecycle(t *testing.T) {
 		t.Fatalf("list = %+v", list.Connectors)
 	}
 
-	// Patch maxInstances via updateMask -> LRO, applied; network untouched.
+	// Patch minInstances via updateMask -> LRO, applied; network untouched.
 	patchOp, err := svc.Projects.Locations.Connectors.Patch(name, &vpcaccess.Connector{
-		MaxInstances: 5,
-	}).UpdateMask("maxInstances").Context(ctx).Do()
+		MinInstances: 5,
+	}).UpdateMask("minInstances").Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("Connectors.Patch: %v", err)
 	}
@@ -176,8 +177,8 @@ func TestSDKConnectorLifecycle(t *testing.T) {
 		t.Fatalf("Get after patch: %v", err)
 	}
 
-	if updated.MaxInstances != 5 {
-		t.Fatalf("maxInstances after patch = %d, want 5", updated.MaxInstances)
+	if updated.MinInstances != 5 {
+		t.Fatalf("minInstances after patch = %d, want 5", updated.MinInstances)
 	}
 
 	if updated.Network != "default" {
@@ -521,4 +522,127 @@ func TestConnectorCreateSubnetValidation(t *testing.T) {
 			t.Fatalf("subnet %s: status %d %s, want 404 naming it", name, status, raw)
 		}
 	}
+}
+
+// patchFixture creates one range connector (4 to 8 instances) and one subnet
+// connector, and returns the path prefix of their location.
+func patchFixture(t *testing.T) (svc *vpcaccess.Service, parent string) {
+	t.Helper()
+
+	svc, project := newSDKClient(t)
+	parent = "projects/" + project + "/locations/us-central1"
+
+	post(t, endpoints[svc]+"/compute/v1/projects/"+project+"/regions/us-central1/subnetworks",
+		`{"name":"sub-a","network":"global/networks/default","ipCidrRange":"10.30.0.0/28"}`)
+
+	for id, c := range map[string]*vpcaccess.Connector{
+		"conn": {Network: "default", IpCidrRange: "10.110.0.0/28", MinInstances: 4, MaxInstances: 8},
+		"sub":  {Subnet: &vpcaccess.Subnet{Name: "sub-a", ProjectId: project}},
+	} {
+		if _, err := svc.Projects.Locations.Connectors.Create(parent, c).ConnectorId(id).Do(); err != nil {
+			t.Fatalf("Create %s: %v", id, err)
+		}
+	}
+
+	return svc, parent
+}
+
+// TestConnectorPatchMask checks the update mask forms: camelCase, snake_case,
+// "*", nested, output-only and unknown paths.
+func TestConnectorPatchMask(t *testing.T) {
+	for name, tt := range map[string]struct {
+		id, mask, body, want string
+		minI, maxI           int64
+	}{
+		"camel case":            {"conn", "maxInstances", `{"maxInstances":9}`, "", 4, 9},
+		"snake case":            {"conn", "max_instances", `{"maxInstances":9}`, "", 4, 9},
+		"snake case body":       {"conn", "maxInstances", `{"max_instances":9}`, "", 4, 9},
+		"wildcard":              {"conn", "*", `{"minInstances":5,"maxInstances":9}`, "", 5, 9},
+		"no mask":               {"conn", "", `{"maxInstances":9}`, "", 4, 9},
+		"unmasked field":        {"conn", "maxInstances", `{"minInstances":7,"maxInstances":9}`, "", 4, 9},
+		"throughput":            {"conn", "maxThroughput", `{"maxThroughput":900}`, "", 4, 9},
+		"output only":           {"conn", "maxInstances,state,name,connectedProjects", `{"maxInstances":9}`, "", 4, 9},
+		"only output only":      {"conn", "state", `{"state":"ERROR","maxInstances":9}`, "", 4, 8},
+		"nested, same":          {"sub", "subnet.name", `{"subnet":{"name":"sub-a"}}`, "", 2, 10},
+		"cleared to default":    {"sub", "minInstances,state", `{}`, "", 2, 10},
+		"unknown":               {"conn", "nonExistentField", `{}`, "nonExistentField", 4, 8},
+		"unknown, second":       {"conn", "maxInstances,bogus", `{"maxInstances":9}`, "bogus", 4, 8},
+		"unknown nested":        {"sub", "subnet.region", `{}`, "subnet.region", 2, 10},
+		"nested below a number": {"conn", "maxInstances.value", `{}`, "maxInstances.value", 4, 8},
+		"wildcard and field":    {"conn", "*,maxInstances", `{"maxInstances":9}`, "*", 4, 8},
+		"unknown body field":    {"conn", "", `{"nonExistentField":"hello"}`, "nonExistentField", 4, 8},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, parent := patchFixture(t)
+			path := "/v1/" + parent + "/connectors/" + tt.id
+
+			wantAnswer(t, svc, http.MethodPatch, path+"?updateMask="+url.QueryEscape(tt.mask), tt.body, tt.want)
+			wantScaling(t, svc, parent+"/connectors/"+tt.id, tt.minI, tt.maxI, tt.minI*100, tt.maxI*100)
+
+			c, err := svc.Projects.Locations.Connectors.Get(parent + "/connectors/" + tt.id).Do()
+			if err != nil {
+				t.Fatalf("Get: %v", err)
+			}
+
+			if c.State != "READY" || c.MachineType != "e2-micro" {
+				t.Fatalf("state %q, machineType %q, want READY and e2-micro", c.State, c.MachineType)
+			}
+
+			if tt.id == "sub" && (c.Subnet == nil || c.Subnet.Name != "sub-a" || c.Subnet.ProjectId == "") {
+				t.Fatalf("subnet changed: %+v", c.Subnet)
+			}
+
+			if _, raw := send(t, svc, http.MethodGet, path, ""); strings.Contains(raw, "nonExistentField") {
+				t.Fatalf("unknown field stored: %s", raw)
+			}
+		})
+	}
+}
+
+// TestConnectorPatchValidation checks a patch cannot change what is fixed at
+// creation, store an invalid value or lower an instance count.
+func TestConnectorPatchValidation(t *testing.T) {
+	svc, parent := patchFixture(t)
+	conn, sub := parent+"/connectors/conn", parent+"/connectors/sub"
+
+	for _, tt := range []struct{ name, mask, body, want string }{
+		{conn, "network", `{"network":"does-not-exist"}`, "connector.network"},
+		{conn, "network", `{}`, "connector.network"},
+		{conn, "ipCidrRange", `{"ipCidrRange":"10.111.0.0/28"}`, "connector.ipCidrRange"},
+		{conn, "subnet", `{"subnet":{"name":"sub-a"}}`, "connector.subnet"},
+		{conn, "", `{"network":"does-not-exist","maxInstances":9}`, "connector.network"},
+		{sub, "subnet.name", `{"subnet":{"name":"other"}}`, "connector.subnet"},
+		{sub, "subnet.projectId", `{"subnet":{"projectId":"other"}}`, "connector.subnet"},
+		{conn, "minInstances", `{"minInstances":3}`, "Decreasing the number of instances"},
+		{conn, "minInstances", `{}`, "Decreasing the number of instances"},
+		{conn, "maxInstances", `{"maxInstances":7}`, "Decreasing the number of instances"},
+		{conn, "maxThroughput", `{"maxThroughput":700}`, "Decreasing the number of instances"},
+		{conn, "minInstances", `{"minInstances":8}`, "lower than"},
+		{conn, "minInstances", `{"minInstances":99}`, "minInstances"},
+		{conn, "maxInstances", `{"maxInstances":11}`, "maxInstances"},
+		{conn, "maxInstances", `{"maxInstances":"ten"}`, "(TYPE_INT32)"},
+		{conn, "machineType", `{"machineType":"bogus"}`, "bogus"},
+	} {
+		t.Run(tt.mask+tt.body, func(t *testing.T) {
+			wantAnswer(t, svc, http.MethodPatch, "/v1/"+tt.name+"?updateMask="+tt.mask, tt.body, tt.want)
+		})
+	}
+
+	wantScaling(t, svc, conn, 4, 8, 400, 800)
+
+	// Valid: a read connector sent back with a new size and machine type.
+	c, err := svc.Projects.Locations.Connectors.Get(conn).Do()
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	c.MaxInstances, c.MachineType = 10, "e2-standard-4"
+
+	for _, mask := range []string{"", "*", "network,ipCidrRange,machineType,maxInstances"} {
+		if _, err := svc.Projects.Locations.Connectors.Patch(conn, c).UpdateMask(mask).Do(); err != nil {
+			t.Fatalf("Patch with mask %q: %v", mask, err)
+		}
+	}
+
+	wantScaling(t, svc, conn, 4, 10, 400, 1000)
 }
