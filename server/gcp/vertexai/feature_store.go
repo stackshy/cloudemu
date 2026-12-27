@@ -20,7 +20,7 @@ func featurestoreJSON(f *driver.Featurestore) map[string]any {
 }
 
 func (h *Handler) serveFeaturestores(w http.ResponseWriter, r *http.Request, p *vPath) {
-	if p.subRes == "entityTypes" {
+	if p.subRes == entityTypesColl {
 		h.serveEntityTypes(w, r, p)
 
 		return

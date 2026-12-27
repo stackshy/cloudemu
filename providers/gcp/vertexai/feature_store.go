@@ -16,7 +16,7 @@ func (m *Mock) CreateFeatureGroup(_ context.Context, cfg driver.FeatureGroupConf
 
 	out := *fg
 
-	return m.doneOp(cfg.Location, name), &out, nil
+	return m.doneOp(cfg.Location, name, "CreateFeatureGroup", &out), &out, nil
 }
 
 func orID(id, gen string) string {
@@ -57,7 +57,7 @@ func (m *Mock) DeleteFeatureGroup(_ context.Context, name string) (*driver.Opera
 
 	m.featureGroups.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteFeatureGroup", nil), nil
 }
 
 //nolint:dupl // parent/child create shape recurs; each maps a distinct resource.
@@ -72,7 +72,7 @@ func (m *Mock) CreateFeature(_ context.Context, parent, featureID, description s
 
 	out := *f
 
-	return m.doneOp(locationOf(parent), name), &out, nil
+	return m.doneOp(locationOf(parent), name, "CreateFeature", &out), &out, nil
 }
 
 func (m *Mock) GetFeature(_ context.Context, name string) (*driver.Feature, error) {
@@ -105,7 +105,7 @@ func (m *Mock) DeleteFeature(_ context.Context, name string) (*driver.Operation,
 
 	m.features.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteFeature", nil), nil
 }
 
 func (m *Mock) CreateFeatureOnlineStore(
@@ -117,7 +117,7 @@ func (m *Mock) CreateFeatureOnlineStore(
 
 	out := *s
 
-	return m.doneOp(cfg.Location, name), &out, nil
+	return m.doneOp(cfg.Location, name, "CreateFeatureOnlineStore", &out), &out, nil
 }
 
 func (m *Mock) GetFeatureOnlineStore(_ context.Context, name string) (*driver.FeatureOnlineStore, error) {
@@ -150,7 +150,7 @@ func (m *Mock) DeleteFeatureOnlineStore(_ context.Context, name string) (*driver
 
 	m.onlineStores.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteFeatureOnlineStore", nil), nil
 }
 
 func (m *Mock) CreateFeatureView(_ context.Context, cfg driver.FeatureViewConfig) (*driver.Operation, *driver.FeatureView, error) {
@@ -164,7 +164,7 @@ func (m *Mock) CreateFeatureView(_ context.Context, cfg driver.FeatureViewConfig
 
 	out := *fv
 
-	return m.doneOp(locationOf(cfg.Parent), name), &out, nil
+	return m.doneOp(locationOf(cfg.Parent), name, "CreateFeatureView", &out), &out, nil
 }
 
 func (m *Mock) GetFeatureView(_ context.Context, name string) (*driver.FeatureView, error) {
@@ -197,7 +197,7 @@ func (m *Mock) DeleteFeatureView(_ context.Context, name string) (*driver.Operat
 
 	m.featureViews.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteFeatureView", nil), nil
 }
 
 // FetchFeatureValues returns a deterministic synthetic value for the entity.
@@ -220,7 +220,7 @@ func (m *Mock) CreateFeaturestore(_ context.Context, cfg driver.FeaturestoreConf
 	}
 	m.featurestores.Set(name, fs)
 
-	return m.doneOp(cfg.Location, name), fs.Clone(), nil
+	return m.doneOp(cfg.Location, name, "CreateFeaturestore", fs), fs.Clone(), nil
 }
 
 func (m *Mock) GetFeaturestore(_ context.Context, name string) (*driver.Featurestore, error) {
@@ -274,7 +274,7 @@ func (m *Mock) PatchFeaturestore(
 		return nil, nil, errors.Newf(errors.NotFound, "featurestore %q not found", name)
 	}
 
-	return m.doneOp(locationOf(name), name), out, nil
+	return m.doneOp(locationOf(name), name, "PatchFeaturestore", out), out, nil
 }
 
 func (m *Mock) DeleteFeaturestore(_ context.Context, name string) (*driver.Operation, error) {
@@ -284,7 +284,7 @@ func (m *Mock) DeleteFeaturestore(_ context.Context, name string) (*driver.Opera
 
 	m.featurestores.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteFeaturestore", nil), nil
 }
 
 //nolint:dupl // parent/child create shape recurs; each maps a distinct resource.
@@ -301,7 +301,7 @@ func (m *Mock) CreateEntityType(
 
 	out := *et
 
-	return m.doneOp(locationOf(parent), name), &out, nil
+	return m.doneOp(locationOf(parent), name, "CreateEntityType", &out), &out, nil
 }
 
 func (m *Mock) GetEntityType(_ context.Context, name string) (*driver.EntityType, error) {
@@ -334,7 +334,7 @@ func (m *Mock) DeleteEntityType(_ context.Context, name string) (*driver.Operati
 
 	m.entityTypes.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteEntityType", nil), nil
 }
 
 func entityKey(entityType, entityID string) string {

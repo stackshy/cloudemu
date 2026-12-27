@@ -49,7 +49,7 @@ func (m *Mock) CreateDataset(_ context.Context, cfg driver.DatasetConfig) (*driv
 	m.datasets.Set(name, ds)
 	m.emitMetric("dataset/count", 1, map[string]string{"location": orLocation(cfg.Location)})
 
-	return m.doneOp(cfg.Location, name), ds.Clone(), nil
+	return m.doneOp(cfg.Location, name, "CreateDataset", ds), ds.Clone(), nil
 }
 
 func (m *Mock) GetDataset(_ context.Context, name string) (*driver.Dataset, error) {
@@ -107,7 +107,7 @@ func (m *Mock) DeleteDataset(_ context.Context, name string) (*driver.Operation,
 
 	m.datasets.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteDataset", nil), nil
 }
 
 func (m *Mock) ImportData(_ context.Context, name, _ string) (*driver.Operation, error) {
@@ -115,7 +115,7 @@ func (m *Mock) ImportData(_ context.Context, name, _ string) (*driver.Operation,
 		return nil, errors.Newf(errors.NotFound, "dataset %q not found", name)
 	}
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "ImportData", nil), nil
 }
 
 func (m *Mock) ExportData(_ context.Context, name, _ string) (*driver.Operation, error) {
@@ -123,5 +123,5 @@ func (m *Mock) ExportData(_ context.Context, name, _ string) (*driver.Operation,
 		return nil, errors.Newf(errors.NotFound, "dataset %q not found", name)
 	}
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "ExportData", nil), nil
 }

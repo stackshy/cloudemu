@@ -256,7 +256,7 @@ func (h *Handler) deployModel(w http.ResponseWriter, r *http.Request, endpoint s
 		deployed = deployedModelJSON(&ep.DeployedModels[n-1])
 	}
 
-	writeResourceOp(w, op, map[string]any{"deployedModel": deployed}, "DeployModelResponse")
+	writeResourceOp(w, op, map[string]any{deployedModelField: deployed}, "DeployModelResponse")
 }
 
 func (h *Handler) undeployModel(w http.ResponseWriter, r *http.Request, endpoint string) {

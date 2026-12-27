@@ -28,7 +28,7 @@ func (m *Mock) UploadModel(_ context.Context, cfg driver.ModelConfig) (*driver.O
 	m.models.Set(name, model)
 	m.emitMetric("model/count", 1, map[string]string{"location": orLocation(cfg.Location)})
 
-	return m.doneOp(cfg.Location, name), model.Clone(), nil
+	return m.doneOp(cfg.Location, name, "UploadModel", model), model.Clone(), nil
 }
 
 func (m *Mock) GetModel(_ context.Context, name string) (*driver.Model, error) {
@@ -87,7 +87,7 @@ func (m *Mock) DeleteModel(_ context.Context, name string) (*driver.Operation, e
 
 	m.models.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteModel", nil), nil
 }
 
 func (m *Mock) ListModelVersions(_ context.Context, name string) ([]driver.Model, error) {
@@ -110,7 +110,7 @@ func (m *Mock) DeleteModelVersion(_ context.Context, name string) (*driver.Opera
 
 	m.models.Delete(base)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteModelVersion", nil), nil
 }
 
 func (m *Mock) ImportModelEvaluation(_ context.Context, modelName string, eval driver.ModelEvaluation) (*driver.ModelEvaluation, error) {

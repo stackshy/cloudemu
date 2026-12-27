@@ -15,13 +15,9 @@
 // handler claims only its own URLs. It also claims /v1/publishers/ for the
 // Model Garden generateContent surface.
 //
-// LRO polling note: the operations collection
-// (.../locations/{l}/operations/{id}) is intentionally not claimed here. The
-// GKE handler, registered ahead of Vertex on the shared prefix, already owns
-// it. This is safe because every Vertex mutation completes done-on-arrival with
-// its result inlined (above), so a client never needs to poll. If a future
-// non-done Vertex op is introduced, route operations through a shared
-// per-location operations handler before relying on polling.
+// The operations collection (.../locations/{l}/operations/{id}) is not claimed
+// here: the shared location-operations handler (server/gcp/lro) serves it from
+// the provider's records and has OperationRenderer render the Vertex AI ones.
 package vertexai
 
 import (
@@ -44,8 +40,23 @@ const (
 	endpointsColl    = "endpoints"
 	datasetsColl     = "datasets"
 	modelsColl       = "models"
-	locationsSeg     = "locations"
-	maxBodyBytes     = 6 << 20
+
+	featureGroupsColl    = "featureGroups"
+	featuresColl         = "features"
+	onlineStoresColl     = "featureOnlineStores"
+	featureViewsColl     = "featureViews"
+	featurestoresColl    = "featurestores"
+	entityTypesColl      = "entityTypes"
+	indexesColl          = "indexes"
+	indexEndpointsColl   = "indexEndpoints"
+	metadataStoresColl   = "metadataStores"
+	tensorboardsColl     = "tensorboards"
+	schedulesColl        = "schedules"
+	runtimesColl         = "notebookRuntimes"
+	runtimeTemplatesColl = "notebookRuntimeTemplates"
+
+	locationsSeg = "locations"
+	maxBodyBytes = 6 << 20
 
 	actionCancel                = "cancel"
 	actionGenerateContent       = "generateContent"
@@ -63,10 +74,10 @@ var vertexCollections = map[string]bool{
 	"customJobs": true, "batchPredictionJobs": true,
 	"hyperparameterTuningJobs": true, "trainingPipelines": true,
 	"pipelineJobs": true, "tuningJobs": true, "cachedContents": true,
-	"featurestores": true, "featureGroups": true, "featureOnlineStores": true,
-	"indexes": true, "indexEndpoints": true, "metadataStores": true,
-	"tensorboards": true, "schedules": true, "notebookRuntimes": true,
-	"notebookRuntimeTemplates": true,
+	featurestoresColl: true, featureGroupsColl: true, onlineStoresColl: true,
+	indexesColl: true, indexEndpointsColl: true, metadataStoresColl: true,
+	tensorboardsColl: true, schedulesColl: true, runtimesColl: true,
+	runtimeTemplatesColl: true,
 }
 
 // collectionHandler serves one Vertex collection's requests.
@@ -92,16 +103,16 @@ func New(svc driver.VertexAI) *Handler {
 		"pipelineJobs":             h.servePipelineJobs,
 		"tuningJobs":               h.serveTuningJobs,
 		"cachedContents":           h.serveCachedContents,
-		"featurestores":            h.serveFeaturestores,
-		"featureGroups":            h.serveFeatureGroups,
-		"featureOnlineStores":      h.serveFeatureOnlineStores,
-		"indexes":                  h.serveIndexes,
-		"indexEndpoints":           h.serveIndexEndpoints,
-		"metadataStores":           h.serveMetadataStores,
-		"tensorboards":             h.serveTensorboards,
-		"schedules":                h.serveSchedules,
-		"notebookRuntimes":         h.serveNotebookRuntimes,
-		"notebookRuntimeTemplates": h.serveNotebookRuntimeTemplates,
+		featurestoresColl:          h.serveFeaturestores,
+		featureGroupsColl:          h.serveFeatureGroups,
+		onlineStoresColl:           h.serveFeatureOnlineStores,
+		indexesColl:                h.serveIndexes,
+		indexEndpointsColl:         h.serveIndexEndpoints,
+		metadataStoresColl:         h.serveMetadataStores,
+		tensorboardsColl:           h.serveTensorboards,
+		schedulesColl:              h.serveSchedules,
+		runtimesColl:               h.serveNotebookRuntimes,
+		runtimeTemplatesColl:       h.serveNotebookRuntimeTemplates,
 	}
 
 	return h

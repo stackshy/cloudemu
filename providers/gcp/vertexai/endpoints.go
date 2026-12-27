@@ -31,7 +31,7 @@ func (m *Mock) CreateEndpoint(_ context.Context, cfg driver.EndpointConfig) (*dr
 	m.endpoints.Set(name, ep)
 	m.emitMetric("endpoint/count", 1, map[string]string{"location": orLocation(cfg.Location)})
 
-	return m.doneOp(cfg.Location, name), ep.Clone(), nil
+	return m.doneOp(cfg.Location, name, "CreateEndpoint", ep), ep.Clone(), nil
 }
 
 func (m *Mock) PatchEndpoint(_ context.Context, name string, upd driver.EndpointUpdate) (*driver.Endpoint, error) {
@@ -85,7 +85,7 @@ func (m *Mock) DeleteEndpoint(_ context.Context, name string) (*driver.Operation
 
 	m.endpoints.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteEndpoint", nil), nil
 }
 
 //nolint:gocritic // dm matches the driver signature; copied on entry.
@@ -122,7 +122,7 @@ func (m *Mock) DeployModel(_ context.Context, endpoint string, dm driver.Deploye
 		return nil, nil, err
 	}
 
-	return m.doneOp(locationOf(endpoint), endpoint), out, nil
+	return m.doneOp(locationOf(endpoint), endpoint, "DeployModel", dm), out, nil
 }
 
 // editEndpoint applies edit to an endpoint, stamps its update time and returns
@@ -177,7 +177,7 @@ func (m *Mock) UndeployModel(_ context.Context, endpoint, deployedModelID string
 		return nil, nil, err
 	}
 
-	return m.doneOp(locationOf(endpoint), endpoint), out, nil
+	return m.doneOp(locationOf(endpoint), endpoint, "UndeployModel", nil), out, nil
 }
 
 // Predict echoes the request instances back as predictions, which is

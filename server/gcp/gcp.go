@@ -528,6 +528,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		ebdriver.EventarcOperationService:         eventarc.OperationRenderer{},
 		cachedriver.RedisOperationService:         memorystoresrv.OperationRenderer{},
 		rdbdriver.AlloyDBOperationService:         alloydbsrv.OperationRenderer{},
+		vertexaidriver.OperationService:           vertexaisrv.OperationRenderer{},
 	}
 	hs = append(hs, lro.New(d.Operations, renderers))
 
