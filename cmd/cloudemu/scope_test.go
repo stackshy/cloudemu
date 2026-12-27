@@ -36,6 +36,7 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/files"
 	"github.com/databricks/databricks-sdk-go/service/jobs"
 	"github.com/databricks/databricks-sdk-go/service/settings"
+	"github.com/databricks/databricks-sdk-go/service/sql"
 	"github.com/databricks/databricks-sdk-go/service/workspace"
 	"github.com/oracle/oci-go-sdk/v65/common"
 	"github.com/oracle/oci-go-sdk/v65/core"
@@ -69,6 +70,10 @@ func TestServeScope(t *testing.T) {
 		{Name: "azure/databricks/workspace-compute-isolation", Run: dbxWorkspaceComputeIsolation},
 		{Name: "azure/databricks/workspace-secrets-isolation", Run: dbxWorkspaceSecretsIsolation},
 		{Name: "azure/databricks/workspace-files-isolation", Run: dbxWorkspaceFilesIsolation},
+		{
+			Name: "azure/databricks/workspace-warehouse-isolation", Run: dbxWorkspaceWarehouseIsolation,
+			Gap: &servetest.Gap{Issues: []string{"A2", "A5"}, Symptom: "SQL warehouse visible"},
+		},
 		{Name: "azure/databricks/uc-catalog", Run: dbxCatalogScope},
 		{Name: "azure/databricks/uc-schema", Run: dbxSchemaScope},
 		{Name: "azure/databricks/uc-metastore", Run: dbxMetastoreScope},
@@ -1310,6 +1315,29 @@ func dbxRepoIsolation(ctx context.Context, one, two *databricks.WorkspaceClient)
 
 	return dbxHidden("repo", len(list), err, func() error {
 		_, err := two.Repos.GetByRepoId(ctx, made.Id)
+		return err
+	})
+}
+
+// dbxWorkspaceWarehouseIsolation is G25e: a SQL warehouse made in one
+// Databricks workspace is not listed or read in another.
+func dbxWorkspaceWarehouseIsolation(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	ws, err := dbxTwoWorkspaces(ctx, inst, "g25e")
+	if err != nil {
+		return err
+	}
+
+	made, err := ws[0].Warehouses.Create(ctx, sql.CreateWarehouseRequest{Name: "g25e"})
+	if err != nil {
+		return fmt.Errorf("create a SQL warehouse: %w", err)
+	}
+
+	list, err := ws[1].Warehouses.ListAll(ctx, sql.ListWarehousesRequest{})
+
+	return dbxHidden("SQL warehouse", len(list), err, func() error {
+		_, err := ws[1].Warehouses.GetById(ctx, made.Id)
 		return err
 	})
 }
