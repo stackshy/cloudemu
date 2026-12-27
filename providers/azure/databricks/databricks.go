@@ -56,7 +56,12 @@ type Mock struct {
 	libraries   *memstore.Store[[]driver.LibraryStatus]
 	permissions *memstore.Store[*driver.ObjectPermissions]
 
-	uc *unityCatalog
+	secretScopes     *memstore.Store[*secretScope]
+	tokens           *memstore.Store[driver.TokenInfo]
+	tokenSeq         atomic.Int64
+	gitCredentials   *memstore.Store[driver.GitCredential]
+	gitCredentialSeq atomic.Int64
+	uc               *unityCatalog
 
 	scimMu     sync.Mutex // held by every write to principals
 	principals *memstore.Store[*driver.Principal]
@@ -88,7 +93,10 @@ func New(opts *config.Options) *Mock {
 		libraries:   memstore.New[[]driver.LibraryStatus](),
 		permissions: memstore.New[*driver.ObjectPermissions](),
 
-		uc: newUnityCatalog(),
+		secretScopes:   memstore.New[*secretScope](),
+		tokens:         memstore.New[driver.TokenInfo](),
+		gitCredentials: memstore.New[driver.GitCredential](),
+		uc:             newUnityCatalog(),
 
 		principals: memstore.New[*driver.Principal](),
 		pipelines:  memstore.New[*driver.Pipeline](),

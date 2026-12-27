@@ -21,7 +21,5 @@ providers/gcp/kms/kms.go:New	debt	G2	WS3-16
 providers/openshift/ocm/ocm.go:Mock.now	debt	G2	WS3-16
 server/azure/acr/auth.go:mintFakeRefreshToken	debt	G1	WS3-33
 server/azure/blobstorage/sas.go:enforceSAS	debt	G1	WS3-33
-server/azure/databricks/secrets/secrets.go:Handler.putSecret	debt	G1	WS2-30..36
-server/azure/databricks/token/token.go:Handler.create	debt	G1	WS2-30..36
 server/azure/eventgrid/namespace_dataplane.go:NamespaceDataPlaneHandler.ServeHTTP	debt	G1	WS3-33
 server/azure/eventgrid/publish.go:PublishHandler.ServeHTTP	debt	G1	WS3-33

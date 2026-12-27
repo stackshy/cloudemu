@@ -122,6 +122,18 @@ Databricks is the interface that workspace service implementations must
 | `UpdateAccessConnector` |  |
 | `UpdateWorkspaceTags` |  |
 
+### GitCredentials
+
+GitCredentials is the Git credentials of a workspace.
+
+| Operation | Description |
+| --- | --- |
+| `CreateGitCredential` |  |
+| `DeleteGitCredential` |  |
+| `GetGitCredential` |  |
+| `ListGitCredentials` |  |
+| `UpdateGitCredential` | UpdateGitCredential replaces the provider and the user name. |
+
 ### Identities
 
 Identities holds the users, groups and service principals of a workspace.
@@ -165,6 +177,24 @@ Pipelines holds the Delta Live Tables pipelines of a workspace.
 | `StartPipelineUpdate` |  |
 | `StopPipeline` |  |
 
+### Secrets
+
+Secrets is the secret scopes of a workspace with their secrets and ACLs.
+
+| Operation | Description |
+| --- | --- |
+| `CreateSecretScope` |  |
+| `DeleteSecret` |  |
+| `DeleteSecretACL` |  |
+| `DeleteSecretScope` | DeleteSecretScope deletes a scope with its secrets and ACLs. |
+| `GetSecret` |  |
+| `GetSecretACL` |  |
+| `ListSecretACLs` |  |
+| `ListSecretScopes` |  |
+| `ListSecrets` |  |
+| `PutSecret` | PutSecret creates a secret or replaces its value. |
+| `PutSecretACL` | PutSecretACL creates the ACL of a principal or replaces its permission. |
+
 ### ServingEndpoints
 
 ServingEndpoints holds the model serving endpoints of a workspace, by name.
@@ -177,6 +207,16 @@ ServingEndpoints holds the model serving endpoints of a workspace, by name.
 | `ListServingEndpoints` |  |
 | `PatchServingTags` | PatchServingTags sets and removes tags and returns the ones left. |
 | `UpdateServingConfig` | UpdateServingConfig replaces what the endpoint serves. |
+
+### Tokens
+
+Tokens is the personal access tokens of a workspace.
+
+| Operation | Description |
+| --- | --- |
+| `CreateToken` | CreateToken returns a new token with its value, which no later call |
+| `DeleteToken` |  |
+| `ListTokens` |  |
 
 ### UCStorage
 

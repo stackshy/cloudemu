@@ -1405,15 +1405,6 @@ func databricksDataPlane(d *Drivers) []server.Handler {
 
 	callers, _ := d.DatabricksDataPlane.(dbxdriver.CurrentUsers)
 
-	secretsHandler := secrets.New()
-	persistHandlerState(d.HandlerState, "azure/databricks/secrets", secretsHandler)
-
-	tokenHandler := token.New()
-	persistHandlerState(d.HandlerState, "azure/databricks/token", tokenHandler)
-
-	gitCredHandler := gitcredentials.New()
-	persistHandlerState(d.HandlerState, "azure/databricks/gitcredentials", gitCredHandler)
-
 	reposHandler := repos.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/repos", reposHandler)
 
@@ -1428,7 +1419,7 @@ func databricksDataPlane(d *Drivers) []server.Handler {
 
 	hs := []server.Handler{
 		databricks.NewDataPlane(d.DatabricksDataPlane), hostmeta.New(callers), queryhistory.New(),
-		secretsHandler, tokenHandler, gitCredHandler, reposHandler, dbfsHandler, wsfsHandler,
+		reposHandler, dbfsHandler, wsfsHandler,
 		warehousesHandler,
 	}
 
@@ -1450,6 +1441,24 @@ func databricksDataPlane(d *Drivers) []server.Handler {
 
 	if uc, ok := d.DatabricksDataPlane.(ucstorage.Backend); ok {
 		hs = append(hs, ucstorage.New(uc))
+	}
+
+	return databricksCapabilities(hs, d.DatabricksDataPlane)
+}
+
+// databricksCapabilities adds a handler to hs for each optional capability the
+// data plane has.
+func databricksCapabilities(hs []server.Handler, dp dbxdriver.DataPlane) []server.Handler {
+	if c, ok := dp.(dbxdriver.Secrets); ok {
+		hs = append(hs, secrets.New(c))
+	}
+
+	if c, ok := dp.(dbxdriver.Tokens); ok {
+		hs = append(hs, token.New(c))
+	}
+
+	if c, ok := dp.(dbxdriver.GitCredentials); ok {
+		hs = append(hs, gitcredentials.New(c))
 	}
 
 	return hs

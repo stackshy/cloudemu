@@ -136,6 +136,7 @@ github.com/stackshy/cloudemu/v2/providers/azure/blobstorage.*blobObject
 github.com/stackshy/cloudemu/v2/providers/azure/blobstorage.*blockStaging
 github.com/stackshy/cloudemu/v2/providers/azure/blobstorage.*containerMeta
 github.com/stackshy/cloudemu/v2/providers/azure/containerinstances.*groupData
+github.com/stackshy/cloudemu/v2/providers/azure/databricks.*secretScope
 github.com/stackshy/cloudemu/v2/providers/azure/eventgrid.*busData
 github.com/stackshy/cloudemu/v2/providers/azure/eventgrid.*domainData
 github.com/stackshy/cloudemu/v2/providers/azure/eventgrid.*ruleData

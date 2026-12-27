@@ -2,8 +2,7 @@
 // API (the /api/2.0/token surface served at the workspace URL) as a
 // server.Handler. Point the real github.com/databricks/databricks-sdk-go
 // WorkspaceClient at a server registered with this handler and w.Tokens.Create,
-// w.Tokens.ListAll, and w.Tokens.Delete work end-to-end against an in-memory
-// backend.
+// w.Tokens.ListAll, and w.Tokens.Delete work end-to-end.
 //
 // Covered endpoints:
 //
@@ -15,12 +14,12 @@ package token
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
+	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -45,34 +44,18 @@ const (
 
 // Databricks error codes.
 const (
-	codeNotFound  = "RESOURCE_DOES_NOT_EXIST"
 	codeInvalid   = "INVALID_PARAMETER_VALUE"
 	codeEndpoint  = "ENDPOINT_NOT_FOUND"
 	codeMalformed = "MALFORMED_REQUEST"
 )
 
-const millisPerSecond = 1000
-
-// tokenInfo is the stored metadata for a single personal access token.
-type tokenInfo struct {
-	TokenID      string
-	Comment      string
-	CreationTime int64
-	ExpiryTime   int64
-}
-
-// Handler serves the Databricks token data-plane REST API backed by an
-// in-memory store.
+// Handler serves the Databricks token data-plane REST API.
 type Handler struct {
-	mu     sync.RWMutex
-	tokens map[string]tokenInfo
-	nextID int64
+	dp driver.Tokens
 }
 
-// New returns a token handler with an empty in-memory store.
-func New() *Handler {
-	return &Handler{tokens: make(map[string]tokenInfo)}
-}
+// New returns a token handler backed by dp.
+func New(dp driver.Tokens) *Handler { return &Handler{dp: dp} }
 
 // claims accepts /api/{ver}/token/... paths.
 func (*Handler) claims(r *http.Request) bool {
@@ -154,24 +137,15 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	now := time.Now().UnixMilli()
+	value, info, err := h.dp.CreateToken(r.Context(), scope.DataPlaneID(r.Context()), in.Comment,
+		time.Duration(in.LifetimeSeconds)*time.Second)
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
 
-	var expiry int64
-	if in.LifetimeSeconds > 0 {
-		expiry = now + in.LifetimeSeconds*millisPerSecond
+		return
 	}
 
-	h.mu.Lock()
-	h.nextID++
-	id := strconv.FormatInt(h.nextID, 10)
-	info := tokenInfo{TokenID: id, Comment: in.Comment, CreationTime: now, ExpiryTime: expiry}
-	h.tokens[id] = info
-	h.mu.Unlock()
-
-	writeJSON(w, createResponse{
-		TokenValue: "dapi" + id,
-		TokenInfo:  toJSON(info),
-	})
+	writeJSON(w, createResponse{TokenValue: value, TokenInfo: toJSON(info)})
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
@@ -181,13 +155,17 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.mu.RLock()
-	out := make([]tokenInfoJSON, 0, len(h.tokens))
+	tokens, err := h.dp.ListTokens(r.Context(), scope.DataPlaneID(r.Context()))
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
 
-	for _, info := range h.tokens {
-		out = append(out, toJSON(info))
+		return
 	}
-	h.mu.RUnlock()
+
+	out := make([]tokenInfoJSON, 0, len(tokens))
+	for i := range tokens {
+		out = append(out, toJSON(&tokens[i]))
+	}
 
 	writeJSON(w, listResponse{TokenInfos: out})
 }
@@ -204,23 +182,8 @@ func (h *Handler) deleteToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if in.TokenID == "" {
-		writeError(w, http.StatusBadRequest, codeInvalid, "token_id is required")
-
-		return
-	}
-
-	h.mu.Lock()
-
-	_, ok := h.tokens[in.TokenID]
-	if ok {
-		delete(h.tokens, in.TokenID)
-	}
-
-	h.mu.Unlock()
-
-	if !ok {
-		writeError(w, http.StatusNotFound, codeNotFound, "token "+in.TokenID+" does not exist")
+	if err := h.dp.DeleteToken(r.Context(), scope.DataPlaneID(r.Context()), in.TokenID); err != nil {
+		databricks.WriteDataPlaneError(w, err)
 
 		return
 	}
@@ -230,13 +193,8 @@ func (h *Handler) deleteToken(w http.ResponseWriter, r *http.Request) {
 
 // --- helpers ---
 
-func toJSON(info tokenInfo) tokenInfoJSON {
-	return tokenInfoJSON{
-		TokenID:      info.TokenID,
-		Comment:      info.Comment,
-		CreationTime: info.CreationTime,
-		ExpiryTime:   info.ExpiryTime,
-	}
+func toJSON(info *driver.TokenInfo) tokenInfoJSON {
+	return tokenInfoJSON{TokenID: info.ID, Comment: info.Comment, CreationTime: info.CreatedAt, ExpiryTime: info.ExpiresAt}
 }
 
 // split strips the leading/trailing slashes and returns the path segments.

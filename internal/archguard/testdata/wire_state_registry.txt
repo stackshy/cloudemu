@@ -1,8 +1,5 @@
 server/azure/azure.go:databricksDataPlane:azure/databricks/dbfs	debt	A5	WS2-32	2
-server/azure/azure.go:databricksDataPlane:azure/databricks/gitcredentials	debt	A5	WS2-31	2
 server/azure/azure.go:databricksDataPlane:azure/databricks/repos	debt	A5	WS2-32	2
-server/azure/azure.go:databricksDataPlane:azure/databricks/secrets	debt	A5	WS2-31	2
 server/azure/azure.go:databricksDataPlane:azure/databricks/sqlwarehouses	debt	A5	WS2-33	2
-server/azure/azure.go:databricksDataPlane:azure/databricks/token	debt	A5	WS2-31	2
 server/azure/azure.go:databricksDataPlane:azure/databricks/wsfs	debt	A5	WS2-32	2
 server/azure/azure.go:persistHandlerState	debt	A1	WS2-46	2

@@ -1,7 +1,3 @@
-server/azure/databricks/gitcredentials.credential	debt	A5	WS2-31	4
 server/azure/databricks/repos.repo	debt	A5	WS2-32	7
-server/azure/databricks/secrets.scope	debt	A5	WS2-31	3
-server/azure/databricks/secrets.secretEntry	debt	A5	WS2-31	2
 server/azure/databricks/sqlwarehouses.warehouse	debt	A5	WS2-33	14
-server/azure/databricks/token.tokenInfo	debt	A5	WS2-31	4
 server/azure/databricks/wsfs.object	debt	A5	WS2-32	4

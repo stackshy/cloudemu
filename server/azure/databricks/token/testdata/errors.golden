@@ -8,15 +8,6 @@ Content-Type: application/json
   "message": "method not allowed"
 }
 
-## writeError 400 INVALID_PARAMETER_VALUE
-status: 400
-Content-Type: application/json
-
-{
-  "error_code": "INVALID_PARAMETER_VALUE",
-  "message": "golden \"msg\" & <tag>"
-}
-
 ## writeError 400 MALFORMED_REQUEST
 status: 400
 Content-Type: application/json
@@ -32,15 +23,6 @@ Content-Type: application/json
 
 {
   "error_code": "ENDPOINT_NOT_FOUND",
-  "message": "golden \"msg\" & <tag>"
-}
-
-## writeError 404 RESOURCE_DOES_NOT_EXIST
-status: 404
-Content-Type: application/json
-
-{
-  "error_code": "RESOURCE_DOES_NOT_EXIST",
   "message": "golden \"msg\" & <tag>"
 }
 

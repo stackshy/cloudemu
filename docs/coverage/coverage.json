@@ -8367,6 +8367,28 @@
         ]
       },
       {
+        "name": "GitCredentials",
+        "doc": "GitCredentials is the Git credentials of a workspace.",
+        "operations": [
+          {
+            "name": "CreateGitCredential"
+          },
+          {
+            "name": "DeleteGitCredential"
+          },
+          {
+            "name": "GetGitCredential"
+          },
+          {
+            "name": "ListGitCredentials"
+          },
+          {
+            "name": "UpdateGitCredential",
+            "doc": "UpdateGitCredential replaces the provider and the user name."
+          }
+        ]
+      },
+      {
         "name": "Identities",
         "doc": "Identities holds the users, groups and service principals of a workspace.",
         "operations": [
@@ -8458,6 +8480,48 @@
         ]
       },
       {
+        "name": "Secrets",
+        "doc": "Secrets is the secret scopes of a workspace with their secrets and ACLs.",
+        "operations": [
+          {
+            "name": "CreateSecretScope"
+          },
+          {
+            "name": "DeleteSecret"
+          },
+          {
+            "name": "DeleteSecretACL"
+          },
+          {
+            "name": "DeleteSecretScope",
+            "doc": "DeleteSecretScope deletes a scope with its secrets and ACLs."
+          },
+          {
+            "name": "GetSecret"
+          },
+          {
+            "name": "GetSecretACL"
+          },
+          {
+            "name": "ListSecretACLs"
+          },
+          {
+            "name": "ListSecretScopes"
+          },
+          {
+            "name": "ListSecrets"
+          },
+          {
+            "name": "PutSecret",
+            "doc": "PutSecret creates a secret or replaces its value."
+          },
+          {
+            "name": "PutSecretACL",
+            "doc": "PutSecretACL creates the ACL of a principal or replaces its permission."
+          }
+        ]
+      },
+      {
         "name": "ServingEndpoints",
         "doc": "ServingEndpoints holds the model serving endpoints of a workspace, by name.",
         "operations": [
@@ -8480,6 +8544,22 @@
           {
             "name": "UpdateServingConfig",
             "doc": "UpdateServingConfig replaces what the endpoint serves."
+          }
+        ]
+      },
+      {
+        "name": "Tokens",
+        "doc": "Tokens is the personal access tokens of a workspace.",
+        "operations": [
+          {
+            "name": "CreateToken",
+            "doc": "CreateToken returns a new token with its value, which no later call"
+          },
+          {
+            "name": "DeleteToken"
+          },
+          {
+            "name": "ListTokens"
           }
         ]
       },

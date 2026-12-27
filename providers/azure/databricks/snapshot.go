@@ -33,6 +33,11 @@ type databricksSnapshot struct {
 	Serving          json.RawMessage `json:"serving,omitempty"`
 	JobSeq           int64           `json:"jobSeq,omitempty"`
 	RunSeq           int64           `json:"runSeq,omitempty"`
+	SecretScopes     json.RawMessage `json:"secretScopes,omitempty"`
+	Tokens           json.RawMessage `json:"tokens,omitempty"`
+	TokenSeq         int64           `json:"tokenSeq,omitempty"`
+	GitCredentials   json.RawMessage `json:"gitCredentials,omitempty"`
+	GitCredentialSeq int64           `json:"gitCredentialSeq,omitempty"`
 	ScimSeq          int64           `json:"scimSeq,omitempty"`
 }
 
@@ -46,6 +51,8 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 
 	snap.JobSeq = m.jobSeq.Load()
 	snap.RunSeq = m.runSeq.Load()
+	snap.TokenSeq = m.tokenSeq.Load()
+	snap.GitCredentialSeq = m.gitCredentialSeq.Load()
 	snap.ScimSeq = m.scimSeq.Load()
 
 	return snapshot.Encoded(snap)
@@ -67,6 +74,9 @@ func (m *Mock) snapshotStores(snap *databricksSnapshot) error {
 		{&snap.AccessConnectors, m.accessConnectors.Snapshot},
 		{&snap.PrivateEndpoints, m.privateEndpoints.Snapshot},
 		{&snap.VNetPeerings, m.vnetPeerings.Snapshot},
+		{&snap.SecretScopes, m.secretScopes.Snapshot},
+		{&snap.Tokens, m.tokens.Snapshot},
+		{&snap.GitCredentials, m.gitCredentials.Snapshot},
 		{&snap.UnityCatalog, m.uc.snapshot},
 		{&snap.Principals, m.principals.Snapshot},
 		{&snap.Pipelines, m.pipelines.Snapshot},
@@ -99,6 +109,8 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	m.jobSeq.Store(snap.JobSeq)
 	m.runSeq.Store(snap.RunSeq)
+	m.tokenSeq.Store(snap.TokenSeq)
+	m.gitCredentialSeq.Store(snap.GitCredentialSeq)
 	m.scimSeq.Store(snap.ScimSeq)
 
 	return nil
@@ -120,6 +132,9 @@ func (m *Mock) restoreStores(snap *databricksSnapshot) error {
 		{snap.AccessConnectors, m.accessConnectors.LoadSnapshot},
 		{snap.PrivateEndpoints, m.privateEndpoints.LoadSnapshot},
 		{snap.VNetPeerings, m.vnetPeerings.LoadSnapshot},
+		{snap.SecretScopes, m.secretScopes.LoadSnapshot},
+		{snap.Tokens, m.tokens.LoadSnapshot},
+		{snap.GitCredentials, m.gitCredentials.LoadSnapshot},
 		{snap.UnityCatalog, m.uc.restore},
 		{snap.Principals, m.principals.LoadSnapshot},
 		{snap.Pipelines, m.pipelines.LoadSnapshot},

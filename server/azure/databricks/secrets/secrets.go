@@ -2,7 +2,7 @@
 // (the /api/2.0/secrets/... surface served at the workspace URL) as a
 // server.Handler. Point the real github.com/databricks/databricks-sdk-go
 // WorkspaceClient at a server registered with this handler and the
-// w.Secrets.* operations work end-to-end against an in-memory backend.
+// w.Secrets.* operations work end-to-end.
 //
 // Covered endpoints:
 //
@@ -19,11 +19,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/server"
-	reqscope "github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
+	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const maxBodyBytes = 5 << 20
@@ -53,41 +53,18 @@ const (
 
 // Databricks error codes.
 const (
-	codeNotFound      = "RESOURCE_DOES_NOT_EXIST"
-	codeAlreadyExists = "RESOURCE_ALREADY_EXISTS"
-	codeInvalidParam  = "INVALID_PARAMETER_VALUE"
-	codeMalformed     = "MALFORMED_REQUEST"
-	codeNotAllowed    = "INVALID_PARAMETER_VALUE"
-	codeNotFoundPath  = "ENDPOINT_NOT_FOUND"
+	codeMalformed    = "MALFORMED_REQUEST"
+	codeNotAllowed   = "INVALID_PARAMETER_VALUE"
+	codeNotFoundPath = "ENDPOINT_NOT_FOUND"
 )
 
-// scopeBackendDatabricks is the default backend type for a created scope.
-const scopeBackendDatabricks = "DATABRICKS"
-
-// scope holds the secrets and ACLs for a single secret scope.
-type scope struct {
-	BackendType string
-	Secrets     map[string]secretEntry
-	ACLs        map[string]string
-}
-
-// secretEntry is a stored secret value plus its last-updated timestamp.
-type secretEntry struct {
-	Value       string
-	LastUpdated int64
-}
-
-// Handler serves the Databricks Secrets data-plane REST API from in-memory
-// state. It is safe for concurrent use.
+// Handler serves the Databricks Secrets data-plane REST API.
 type Handler struct {
-	mu     sync.RWMutex
-	scopes map[string]*scope
+	dp driver.Secrets
 }
 
-// New returns a ready-to-use Secrets handler with empty state.
-func New() *Handler {
-	return &Handler{scopes: make(map[string]*scope)}
-}
+// New returns a Secrets handler backed by dp.
+func New(dp driver.Secrets) *Handler { return &Handler{dp: dp} }
 
 // route binds an action to its required HTTP method and handler.
 type route struct {
@@ -105,7 +82,7 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the Secrets API.
 func (h *Handler) Routes() []server.Route {
 	return []server.Route{{
-		Service: "Microsoft.Databricks", DataPlane: reqscope.DataPlaneDatabricks,
+		Service: "Microsoft.Databricks", DataPlane: scope.DataPlaneDatabricks,
 		Match: server.Match{Template: "/api/{version}/" + resSecrets + "/**"}, Owns: h.claims,
 	}}
 }
@@ -184,39 +161,14 @@ func dispatch(w http.ResponseWriter, r *http.Request, action string, routes map[
 	rt.fn(w, r)
 }
 
-// requireScope returns the named scope, writing a RESOURCE_DOES_NOT_EXIST
-// error and reporting false when it does not exist. Callers must hold the
-// appropriate lock.
-func (h *Handler) requireScope(w http.ResponseWriter, name string) (*scope, bool) {
-	sc, ok := h.scopes[name]
-	if !ok {
-		writeError(w, http.StatusNotFound, codeNotFound, "no such scope: "+name)
-
-		return nil, false
-	}
-
-	return sc, true
-}
-
-// deleteMember removes key from m within scopeName, writing a not-found error
-// (using kind in the message) when either the scope or the key is absent.
-func deleteMember[V any](w http.ResponseWriter, h *Handler, scopeName, key, kind string, pick func(*scope) map[string]V) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	sc, ok := h.requireScope(w, scopeName)
-	if !ok {
-		return
-	}
-
-	m := pick(sc)
-	if _, ok = m[key]; !ok {
-		writeError(w, http.StatusNotFound, codeNotFound, "no such "+kind+": "+key)
+// answer writes an empty object, or err.
+func answer(w http.ResponseWriter, err error) {
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
 
 		return
 	}
 
-	delete(m, key)
 	writeJSON(w, struct{}{})
 }
 
@@ -234,33 +186,8 @@ func (h *Handler) createScope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if in.Scope == "" {
-		writeError(w, http.StatusBadRequest, codeInvalidParam, "scope is required")
-
-		return
-	}
-
-	backend := in.ScopeBackendType
-	if backend == "" {
-		backend = scopeBackendDatabricks
-	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if _, ok := h.scopes[in.Scope]; ok {
-		writeError(w, http.StatusConflict, codeAlreadyExists, "scope already exists: "+in.Scope)
-
-		return
-	}
-
-	h.scopes[in.Scope] = &scope{
-		BackendType: backend,
-		Secrets:     make(map[string]secretEntry),
-		ACLs:        make(map[string]string),
-	}
-
-	writeJSON(w, struct{}{})
+	answer(w, h.dp.CreateSecretScope(r.Context(), scope.DataPlaneID(r.Context()),
+		driver.SecretScope{Name: in.Scope, BackendType: in.ScopeBackendType}))
 }
 
 type scopeRequest struct {
@@ -273,17 +200,7 @@ func (h *Handler) deleteScope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if _, ok := h.scopes[in.Scope]; !ok {
-		writeError(w, http.StatusNotFound, codeNotFound, "no such scope: "+in.Scope)
-
-		return
-	}
-
-	delete(h.scopes, in.Scope)
-	writeJSON(w, struct{}{})
+	answer(w, h.dp.DeleteSecretScope(r.Context(), scope.DataPlaneID(r.Context()), in.Scope))
 }
 
 type secretScopeJSON struct {
@@ -295,13 +212,17 @@ type listScopesResponse struct {
 	Scopes []secretScopeJSON `json:"scopes"`
 }
 
-func (h *Handler) listScopes(w http.ResponseWriter, _ *http.Request) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+func (h *Handler) listScopes(w http.ResponseWriter, r *http.Request) {
+	scopes, err := h.dp.ListSecretScopes(r.Context(), scope.DataPlaneID(r.Context()))
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
 
-	out := make([]secretScopeJSON, 0, len(h.scopes))
-	for name, sc := range h.scopes {
-		out = append(out, secretScopeJSON{Name: name, BackendType: sc.BackendType})
+		return
+	}
+
+	out := make([]secretScopeJSON, 0, len(scopes))
+	for _, sc := range scopes {
+		out = append(out, secretScopeJSON{Name: sc.Name, BackendType: sc.BackendType})
 	}
 
 	writeJSON(w, listScopesResponse{Scopes: out})
@@ -321,23 +242,7 @@ func (h *Handler) putSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if in.Key == "" {
-		writeError(w, http.StatusBadRequest, codeInvalidParam, "key is required")
-
-		return
-	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	sc, ok := h.requireScope(w, in.Scope)
-	if !ok {
-		return
-	}
-
-	sc.Secrets[in.Key] = secretEntry{Value: in.StringValue, LastUpdated: time.Now().UnixMilli()}
-
-	writeJSON(w, struct{}{})
+	answer(w, h.dp.PutSecret(r.Context(), scope.DataPlaneID(r.Context()), in.Scope, in.Key, in.StringValue))
 }
 
 type deleteSecretRequest struct {
@@ -351,9 +256,7 @@ func (h *Handler) deleteSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deleteMember(w, h, in.Scope, in.Key, "secret", func(sc *scope) map[string]secretEntry {
-		return sc.Secrets
-	})
+	answer(w, h.dp.DeleteSecret(r.Context(), scope.DataPlaneID(r.Context()), in.Scope, in.Key))
 }
 
 type secretMetadataJSON struct {
@@ -366,19 +269,16 @@ type listSecretsResponse struct {
 }
 
 func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request) {
-	scopeName := r.URL.Query().Get("scope")
+	secrets, err := h.dp.ListSecrets(r.Context(), scope.DataPlaneID(r.Context()), r.URL.Query().Get("scope"))
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	sc, ok := h.requireScope(w, scopeName)
-	if !ok {
 		return
 	}
 
-	out := make([]secretMetadataJSON, 0, len(sc.Secrets))
-	for key, entry := range sc.Secrets {
-		out = append(out, secretMetadataJSON{Key: key, LastUpdatedTimestamp: entry.LastUpdated})
+	out := make([]secretMetadataJSON, 0, len(secrets))
+	for _, s := range secrets {
+		out = append(out, secretMetadataJSON{Key: s.Key, LastUpdatedTimestamp: s.LastUpdated})
 	}
 
 	writeJSON(w, listSecretsResponse{Secrets: out})
@@ -390,26 +290,16 @@ type getSecretResponse struct {
 }
 
 func (h *Handler) getSecret(w http.ResponseWriter, r *http.Request) {
-	scopeName := r.URL.Query().Get("scope")
-	key := r.URL.Query().Get("key")
+	q := r.URL.Query()
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	sc, ok := h.requireScope(w, scopeName)
-	if !ok {
-		return
-	}
-
-	entry, ok := sc.Secrets[key]
-	if !ok {
-		writeError(w, http.StatusNotFound, codeNotFound, "no such secret: "+key)
+	value, err := h.dp.GetSecret(r.Context(), scope.DataPlaneID(r.Context()), q.Get("scope"), q.Get("key"))
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
 
 		return
 	}
 
-	encoded := base64.StdEncoding.EncodeToString([]byte(entry.Value))
-	writeJSON(w, getSecretResponse{Key: key, Value: encoded})
+	writeJSON(w, getSecretResponse{Key: q.Get("key"), Value: base64.StdEncoding.EncodeToString([]byte(value))})
 }
 
 // --- acl ops ---
@@ -426,23 +316,8 @@ func (h *Handler) putACL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if in.Principal == "" {
-		writeError(w, http.StatusBadRequest, codeInvalidParam, "principal is required")
-
-		return
-	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	sc, ok := h.requireScope(w, in.Scope)
-	if !ok {
-		return
-	}
-
-	sc.ACLs[in.Principal] = in.Permission
-
-	writeJSON(w, struct{}{})
+	answer(w, h.dp.PutSecretACL(r.Context(), scope.DataPlaneID(r.Context()), in.Scope,
+		driver.SecretACL{Principal: in.Principal, Permission: in.Permission}))
 }
 
 type deleteACLRequest struct {
@@ -456,9 +331,7 @@ func (h *Handler) deleteACL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deleteMember(w, h, in.Scope, in.Principal, "acl", func(sc *scope) map[string]string {
-		return sc.ACLs
-	})
+	answer(w, h.dp.DeleteSecretACL(r.Context(), scope.DataPlaneID(r.Context()), in.Scope, in.Principal))
 }
 
 type aclItemJSON struct {
@@ -467,25 +340,16 @@ type aclItemJSON struct {
 }
 
 func (h *Handler) getACL(w http.ResponseWriter, r *http.Request) {
-	scopeName := r.URL.Query().Get("scope")
-	principal := r.URL.Query().Get("principal")
+	q := r.URL.Query()
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	sc, ok := h.requireScope(w, scopeName)
-	if !ok {
-		return
-	}
-
-	perm, ok := sc.ACLs[principal]
-	if !ok {
-		writeError(w, http.StatusNotFound, codeNotFound, "no such acl: "+principal)
+	acl, err := h.dp.GetSecretACL(r.Context(), scope.DataPlaneID(r.Context()), q.Get("scope"), q.Get("principal"))
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
 
 		return
 	}
 
-	writeJSON(w, aclItemJSON{Principal: principal, Permission: perm})
+	writeJSON(w, aclItemJSON{Principal: acl.Principal, Permission: acl.Permission})
 }
 
 type listACLsResponse struct {
@@ -493,19 +357,16 @@ type listACLsResponse struct {
 }
 
 func (h *Handler) listACLs(w http.ResponseWriter, r *http.Request) {
-	scopeName := r.URL.Query().Get("scope")
+	acls, err := h.dp.ListSecretACLs(r.Context(), scope.DataPlaneID(r.Context()), r.URL.Query().Get("scope"))
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	sc, ok := h.requireScope(w, scopeName)
-	if !ok {
 		return
 	}
 
-	out := make([]aclItemJSON, 0, len(sc.ACLs))
-	for principal, perm := range sc.ACLs {
-		out = append(out, aclItemJSON{Principal: principal, Permission: perm})
+	out := make([]aclItemJSON, 0, len(acls))
+	for _, a := range acls {
+		out = append(out, aclItemJSON{Principal: a.Principal, Permission: a.Permission})
 	}
 
 	writeJSON(w, listACLsResponse{Items: out})
