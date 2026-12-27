@@ -61,8 +61,9 @@ func New() *Mock {
 	return &Mock{connections: map[connectionKey]Connection{}}
 }
 
-// Connect stores the connection of network to service ("services/{service}"),
-// created or replaced.
+// Connect connects network to service ("services/{service}"). Connecting again
+// with the same ranges, or with none, returns the existing connection; other
+// ranges are refused, because only Update changes them.
 func (m *Mock) Connect(service, network string, ranges []string) (Connection, error) {
 	if service == AllServices {
 		return Connection{}, cerrors.Newf(cerrors.InvalidArgument, "invalid parent %q: name one service", service)
@@ -80,6 +81,16 @@ func (m *Mock) Connect(service, network string, ranges []string) (Connection, er
 	defer m.mu.Unlock()
 
 	key := connectionKey{service: service, network: network}
+
+	if c, ok := m.connections[key]; ok {
+		if len(ranges) != 0 && !sameRanges(c.ReservedPeeringRanges, ranges) {
+			return Connection{}, cerrors.Newf(cerrors.FailedPrecondition,
+				"Cannot modify allocated ranges in CreateConnection. Please use UpdateConnection. Existing allocated IP ranges: %s.",
+				strings.Join(c.ReservedPeeringRanges, ", "))
+		}
+
+		return c.clone(), nil
+	}
 
 	c := Connection{Network: network, Peering: PeeringName, ReservedPeeringRanges: slices.Clone(ranges), Service: service}
 	m.connections[key] = c
@@ -221,4 +232,9 @@ func maskCoversRanges(mask []string) (bool, error) {
 	}
 
 	return covers, nil
+}
+
+// sameRanges compares two range lists without regard to order.
+func sameRanges(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }

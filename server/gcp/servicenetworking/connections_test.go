@@ -272,6 +272,26 @@ func TestOutputOnlyFieldsAreIgnored(t *testing.T) {
 	wantRanges(t, c, parent, testNetwork, "r1", "r2")
 }
 
+// TestCreateDoesNotModifyAllocatedRanges: a second create of a connection
+// fails when it names other ranges, and reconnects when it names the same
+// ones or none (GCP-1052).
+func TestCreateDoesNotModifyAllocatedRanges(t *testing.T) {
+	url, c := newAPI(t)
+	create(t, c, parent, testNetwork, "r1", "r2")
+
+	for _, ranges := range []string{`["r3"]`, `["r1"]`, `["r1","r2","r3"]`} {
+		code, body := send(t, http.MethodPost, url+"/v1/"+parent+"/connections",
+			`{"network":"`+testNetwork+`","reservedPeeringRanges":`+ranges+`}`)
+		wantError(t, code, body, http.StatusBadRequest, "FAILED_PRECONDITION",
+			"Cannot modify allocated ranges in CreateConnection. Please use UpdateConnection. Existing allocated IP ranges: r1, r2.")
+		wantRanges(t, c, parent, testNetwork, "r1", "r2")
+	}
+
+	create(t, c, parent, testNetwork, "r2", "r1")
+	create(t, c, parent, testNetwork)
+	wantRanges(t, c, parent, testNetwork, "r1", "r2")
+}
+
 // TestPatchFollowsMaskAndForce: patch changes only the masked ranges, needs
 // force to remove one, and never creates a connection (GCP-1051).
 func TestPatchFollowsMaskAndForce(t *testing.T) {
