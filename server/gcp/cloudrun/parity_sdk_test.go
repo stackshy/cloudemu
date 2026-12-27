@@ -17,10 +17,15 @@ import (
 func wantAPIError(t *testing.T, err error, code int, substr string) {
 	t.Helper()
 
-	var apiErr *googleapi.Error
-	if !errors.As(err, &apiErr) || apiErr.Code != code || !strings.Contains(apiErr.Message, substr) {
+	if !isAPIError(err, code, substr) {
 		t.Fatalf("err = %v, want %d containing %q", err, code, substr)
 	}
+}
+
+func isAPIError(err error, code int, substr string) bool {
+	var apiErr *googleapi.Error
+
+	return errors.As(err, &apiErr) && apiErr.Code == code && strings.Contains(apiErr.Message, substr)
 }
 
 func jobWith(taskCount, parallelism int64, images ...string) *run.GoogleCloudRunV2Job {

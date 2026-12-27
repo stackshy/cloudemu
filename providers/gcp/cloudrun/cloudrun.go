@@ -66,6 +66,8 @@ type Mock struct {
 	secrets SecretSource
 	// functions runs function-backed services; nil leaves them on the stub.
 	functions FunctionInvoker
+	// projectNumber looks up a project's number; nil knows none.
+	projectNumber func(project string) string
 }
 
 // New creates a Cloud Run mock with the given options. opts.ContainerEngine,

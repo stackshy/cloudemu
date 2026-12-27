@@ -3,12 +3,16 @@ package cloudrun_test
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	runv1 "google.golang.org/api/run/v1"
 	run "google.golang.org/api/run/v2"
 
 	"google.golang.org/api/option"
+
+	"github.com/stackshy/cloudemu/v2"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 func v1Client(t *testing.T, url string) *runv1.APIService {
@@ -292,5 +296,75 @@ func TestSDKKnativeTaskRunningState(t *testing.T) {
 				t.Errorf("task %s label %s = %q, want Succeeded", task.Metadata.Name, state, got)
 			}
 		}
+	}
+}
+
+// TestSDKKnativeManifestIdentity pins GCP-158: a v1 service manifest must have
+// the documented apiVersion and kind, the namespace of the request's project (by
+// ID or number) and, on replace, the name of the service it replaces.
+func TestSDKKnativeManifestIdentity(t *testing.T) {
+	cloud := cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: cloud.CloudRun}))
+	t.Cleanup(ts.Close)
+
+	services := v1Client(t, ts.URL).Namespaces.Services
+	ctx := context.Background()
+	ns := "namespaces/" + project
+	number := cloud.ResourceManager.Get(project).Number
+
+	bad := []struct {
+		name, want string
+		edit       func(*runv1.Service)
+	}{
+		{"kind", `"Service"`, func(s *runv1.Service) { s.Kind = "Pod" }},
+		{"no kind", "kind", func(s *runv1.Service) { s.Kind = "" }},
+		{"apiVersion", `"serving.knative.dev/v1"`, func(s *runv1.Service) { s.ApiVersion = "v1" }},
+		{"no apiVersion", "apiVersion", func(s *runv1.Service) { s.ApiVersion = "" }},
+		{"namespace", `"otherproj"`, func(s *runv1.Service) { s.Metadata.Namespace = "otherproj" }},
+		{"foreign number", "metadata.namespace", func(s *runv1.Service) { s.Metadata.Namespace = number + "1" }},
+	}
+
+	for _, tt := range bad {
+		m := knSpec("img:v1")
+		tt.edit(m)
+
+		_, err := services.Create(ns, m).Context(ctx).Do()
+		if !isAPIError(err, http.StatusBadRequest, tt.want) {
+			t.Errorf("create with bad %s: err = %v, want 400 naming %s", tt.name, err, tt.want)
+		}
+	}
+
+	if svcs, err := cloud.CloudRun.ListServices(ctx); err != nil || len(svcs) != 0 {
+		t.Fatalf("services after rejected creates = %v err=%v", svcs, err)
+	}
+
+	valid := knSpec("img:v1")
+	valid.Metadata.Namespace = project
+
+	if _, err := services.Create(ns, valid).Context(ctx).Do(); err != nil {
+		t.Fatalf("create with the project ID as namespace: %v", err)
+	}
+
+	bad = append(bad, struct {
+		name, want string
+		edit       func(*runv1.Service)
+	}{"name", `"another-name"`, func(s *runv1.Service) { s.Metadata.Name = "another-name" }})
+
+	for _, tt := range bad {
+		m := knSpec("img:v2")
+		tt.edit(m)
+
+		_, err := services.ReplaceService(ns+"/services/kn", m).Context(ctx).Do()
+		if !isAPIError(err, http.StatusBadRequest, tt.want) {
+			t.Errorf("replace with bad %s: err = %v, want 400 naming %s", tt.name, err, tt.want)
+		}
+	}
+
+	valid = knSpec("img:v2")
+	valid.Metadata.Namespace = number
+
+	got, err := services.ReplaceService(ns+"/services/kn", valid).Context(ctx).Do()
+	if err != nil || got.Metadata.Generation != 2 {
+		t.Fatalf("replace with the project number as namespace = %+v err=%v, want generation 2", got, err)
 	}
 }

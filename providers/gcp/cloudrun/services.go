@@ -41,6 +41,10 @@ func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 		return nil, err
 	}
 
+	if err := m.checkManifest(cfg.Manifest, ref.project, name); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -132,10 +136,14 @@ func (m *Mock) UpdateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 		return nil, cerrors.New(cerrors.InvalidArgument, "service name is required")
 	}
 
+	ref := parseRef(cfg.Name, cfg.Project, cfg.Location)
+
+	if err := m.checkManifest(cfg.Manifest, ref.project, name); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	ref := parseRef(cfg.Name, cfg.Project, cfg.Location)
 
 	svc, ok := m.services.Get(m.resolve(ctx, m.services.Keys(), ref))
 	if !ok {

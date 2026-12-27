@@ -145,7 +145,7 @@ func TestV1CreateRegion(t *testing.T) {
 	)
 
 	for name, host := range map[string]string{"noregion": "", "regional": "europe-west1-run.googleapis.com", "clash": ""} {
-		body := `{"metadata":{"name":"` + name + `"},"spec":{"template":{"spec":{"containers":[{"image":"img"}]}}}}`
+		body := `{"apiVersion":"serving.knative.dev/v1","kind":"Service","metadata":{"name":"` + name + `"},"spec":{"template":{"spec":{"containers":[{"image":"img"}]}}}}`
 		if code, out := call(t, http.MethodPost, ts.URL+create, host, body); code != http.StatusOK {
 			t.Fatalf("create %s = %d %s", name, code, out)
 		}
@@ -202,7 +202,7 @@ func TestV1RegionalServices(t *testing.T) {
 	for host, image := range map[string]string{europe: "img-eu", central: "img-us"} {
 		spec := `"spec":{"containers":[{"image":"` + image + `"}]}`
 		if code, out := call(t, http.MethodPost, ts.URL+services, host,
-			`{"metadata":{"name":"web"},"spec":{"template":{`+spec+`}}}`); code != http.StatusOK {
+			`{"apiVersion":"serving.knative.dev/v1","kind":"Service","metadata":{"name":"web"},"spec":{"template":{`+spec+`}}}`); code != http.StatusOK {
 			t.Fatalf("create service on %s = %d %s", host, code, out)
 		}
 

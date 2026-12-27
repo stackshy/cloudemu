@@ -92,8 +92,8 @@ func (h *Handler) knReplaceService(w http.ResponseWriter, r *http.Request, k *kn
 		return
 	}
 
-	body.Metadata.Name = k.name
 	cfg := serviceConfigFromV1(k, &body)
+	cfg.Name = k.name
 	cfg.Location = existing.Location
 	cfg.Etag = body.Metadata.ResourceVersion
 	cfg.ValidateOnly = knDryRun(r)

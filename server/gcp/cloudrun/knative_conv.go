@@ -119,6 +119,9 @@ func serviceConfigFromV1(k *knRequest, body *knService) driver.ServiceConfig {
 		Labels:             labels,
 		Traffic:            trafficFromV1(body.Spec.Traffic),
 		KnativeAPI:         true,
+		Manifest: &driver.ServiceManifest{
+			APIVersion: body.APIVersion, Kind: body.Kind, Name: body.Metadata.Name, Namespace: body.Metadata.Namespace,
+		},
 	}
 
 	if raw := takeAnnotation(ann, annAudiences); raw != "" {

@@ -430,9 +430,21 @@ type ServiceConfig struct {
 	// KnativeAPI marks a v1 (Knative) request, whose labels and annotations may
 	// use the system namespaces the v2 API rejects.
 	KnativeAPI bool
+	// Manifest is what a v1 (Knative) manifest says about itself; nil for a v2
+	// request.
+	Manifest *ServiceManifest
 	// ValidateOnly validates the request and returns the defaulted service
 	// without persisting anything (create/patch validateOnly=true).
 	ValidateOnly bool
+}
+
+// ServiceManifest holds the fields of a v1 service manifest that must agree with
+// the request it is sent in. An empty Name or Namespace agrees with any.
+type ServiceManifest struct {
+	APIVersion string
+	Kind       string
+	Name       string
+	Namespace  string // project ID or number
 }
 
 // ServiceScaling is a service's revision-template scaling bounds.
