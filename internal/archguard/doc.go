@@ -1,8 +1,8 @@
 // Package archguard holds the static architecture guards: Go tests named
 // TestGuard<Name> that parse the repository with go/parser and fail when a
-// rule from docs/architecture.md is broken. The package has no production
+// rule from docs/architecture-rules.md is broken. The package has no production
 // code; every guard lives in a _test.go file and is listed in the "Rules and
-// guards" table of docs/architecture.md.
+// guards" table of docs/architecture-rules.md.
 //
 // The scanners know syntax only (go/parser and go/ast, no type checking), so
 // they match the shapes the rules name: a "serve" literal as the first

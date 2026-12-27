@@ -561,10 +561,7 @@ to disk unless you ask it to.
 
 Two properties matter:
 
-- It covers everything. Every stateful service (one holding an in-memory
-  `memstore.Store`) in AWS, Azure, GCP and OCI is captured. A completeness
-  test (`persist/completeness_test.go`) fails the build if someone adds a
-  stateful service without persistence support.
+- It covers every service that holds state, in AWS, Azure, GCP and OCI.
 - It keeps identities. Resource IDs and the ID references between resources
   are written as-is, so clients can't tell a restored instance from the
   original: a restored EC2 instance keeps its `i-…` ID.

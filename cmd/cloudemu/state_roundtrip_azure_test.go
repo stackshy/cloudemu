@@ -52,11 +52,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// azureRows are the Azure state round-trip rows (plan 6.1). Every row first
+// azureRows are the Azure state round-trip rows. Every row first
 // makes sure its subscription exists. The Databricks data-plane rows are in
-// databricksRows. The default-parent rows G25a (Databricks secret scope on a
-// host that names no workspace) and G26a (Kusto table) are not here: they
-// belong with WS2-31t and WS2-29t.
+// databricksRows. The rows for data without a parent of its own (a Databricks secret scope on
+// a host that names no workspace, a Kusto table) are not here.
 func azureRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "azure/resources/group+identity", Create: azGroupIdentityCreate, Read: azGroupIdentityRead, Want: azGroupIdentityWant()},

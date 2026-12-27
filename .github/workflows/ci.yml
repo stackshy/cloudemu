@@ -54,8 +54,8 @@ jobs:
   #   contrib_<m>: contrib/<m>/** or root (every contrib module replaces ../..)
   #   code    : root OR any contrib (kept for existing gates)
   # Docs-only = every file is *.md, docs/**, LICENSE or an image. Workflow,
-  # go.mod/go.sum or Makefile changes force everything. docs/architecture.md and
-  # AGENTS.md count as root: the guard tests parse their tables. Generated docs
+  # go.mod/go.sum or Makefile changes force everything. docs/architecture.md,
+  # docs/architecture-rules.md and AGENTS.md count as root: the guards read them. Generated docs
   # (docs/compat/**, docs/coverage/**) and every testdata/** file count as
   # root: the Compat matrix, the go generate check and the tests read them.
   # A *.md file counts as root when it shows a `docker run` line:
@@ -122,7 +122,7 @@ jobs:
           while IFS= read -r f; do
             [ -z "$f" ] && continue
             case "$f" in
-              docs/architecture.md|AGENTS.md) root=true ;;              # hold tables the guards parse
+              docs/architecture.md|docs/architecture-rules.md|AGENTS.md) root=true ;;  # the guards read them
               docs/compat/*|docs/coverage/*|*/testdata/*) root=true ;;  # generated docs and test inputs
               *.md) if docker_doc "$f"; then root=true; fi ;;           # documented docker commands, any Markdown file
               docs/*.go) root=true ;;                                   # code of the root module
@@ -677,7 +677,7 @@ jobs:
         with:
           path: ~/.embedded-postgres-go
           key: embedded-postgres-${{ runner.os }}
-      # Blocking (owner decision 10): these tests need no docker socket; the
+      # Blocking: these tests need no docker socket; the
       # embedded-Postgres binary comes from the cache above.
       - name: go test
         working-directory: contrib/server
@@ -904,7 +904,7 @@ jobs:
 
   # Aggregating gate over the Terraform legs, fail-closed like the Test gate:
   # a skip passes only on a genuine docs-only classifier result. The ruleset
-  # requires "Contrib (terraform)" (owner decision 22): keep the name.
+  # requires "Contrib (terraform)": keep the name.
   contrib-terraform:
     name: Contrib (terraform)
     runs-on: ubuntu-latest
@@ -1012,7 +1012,7 @@ jobs:
   # Aggregating gate: keeps the required-check name "Test" stable after
   # sharding. Branch protection should require "Test", not the per-shard
   # "Test (n/m)" names. The ruleset requires only Test, Real-user (Docker),
-  # Contrib (terraform), Lint and Format (owner decision 22), so this gate also
+  # Contrib (terraform), Lint and Format, so this gate also
   # reports on Build, Release builds, Race, Tidy, Generate, Compat matrix, Structure, Ratchets
   # and the contrib module jobs (server, realengine, dockerengine,
   # testcontainers): a red one turns "Test" red. The gate fails closed: a
@@ -1155,7 +1155,7 @@ jobs:
           go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-image/$CLOUDEMU_LEG" "$RUNNER_TEMP/image.json"
       # The engine rows of contrib/server (RDS on embedded Postgres through
       # the real AWS SDK), in the other leg only. They start the contrib/server
-      # app in process, not this leg's binary or image; docs/architecture.md
+      # app in process, not this leg's binary or image; docs/real-user-tests.md
       # says where real Postgres through the served engines image is proven.
       # The module and embedded-Postgres caches use the Contrib (server) job's
       # keys, so the two jobs share them.
@@ -1255,7 +1255,7 @@ jobs:
 
   # Aggregating gate over the legs, fail-closed like the Test gate: a skip
   # passes only on a genuine docs-only classifier result. The ruleset
-  # requires "Real-user (Docker)" (owner decision 22): keep the name.
+  # requires "Real-user (Docker)": keep the name.
   realuser-gate:
     name: Real-user (Docker)
     runs-on: ubuntu-latest
@@ -1424,7 +1424,7 @@ jobs:
           path: ~/.embedded-postgres-go
           key: embedded-postgres-${{ runner.os }}
       # On PRs: every package the PR changes (a .go file in its directory;
-      # contract 3: -race on changed packages), in the root module and in each
+      # -race on changed packages), in the root module and in each
       # contrib module, whose packages race without the tofu lifecycle rows
       # (Contrib (terraform) runs those), plus a fast race
       # signal over the concurrency-heavy Bedrock packages (guardrail versions,
@@ -1581,8 +1581,8 @@ jobs:
             exit 1
           fi
 
-  # docs/coverage and the other generated files come from go generate
-  # (contract 3): a driver change without a regenerated tree fails here.
+  # docs/coverage and the other generated files come from go generate:
+  # a driver change without a regenerated tree fails here.
   generate:
     name: Generate
     runs-on: ubuntu-latest
@@ -1689,7 +1689,7 @@ jobs:
       # list, nothing at a moved package path, no misc, common, e2e_ or audit_
       # file, and a same-named wire file for each provider file; the last two
       # are drift ratchets that only shrink (docs/STRUCTURE.md,
-      # docs/architecture.md).
+      # docs/architecture-rules.md).
       - name: naming & layout convention (docs/STRUCTURE.md)
         run: go test -count=1 -run TestGuardStructure ./internal/archguard
 
@@ -1711,8 +1711,8 @@ jobs:
           fi
           test -z "$unformatted"
 
-  # What the checks cover only grows, compared with the base branch (owner
-  # decision 17). The ratchet files only shrink: no line is added and no site
+  # What the checks cover only grows, compared with the base
+  # branch. The ratchet files only shrink: no line is added and no site
   # count rises, except for a moved or renamed site, so a new violation cannot
   # pass by adding its own line. No guard, lint check, proven compat cell or
   # row minimum goes away, so a pull request cannot drop the check that would

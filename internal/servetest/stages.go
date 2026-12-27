@@ -84,5 +84,5 @@ func deferralNames(tb testing.TB, id, dir string) {
 		return
 	}
 
-	tb.Errorf("%s names the Deferrals row %q, which %s does not have", dir, id, ArchitectureDoc)
+	tb.Errorf("%s names the Deferrals row %q, which %s does not have", dir, id, RulesDoc)
 }

@@ -90,7 +90,7 @@ const (
 )
 
 // terraformClouds are the clouds whose Terraform legs run on every PR
-// (owner decision 17: OCI too, so every cloud is proven on each PR).
+// (OCI too, so every cloud is proven on each PR).
 func terraformClouds() []string { return []string{"aws", "azure", "gcp", "k8s", "oci"} }
 
 // fixedSkipMarkers are the only skip reasons servetest may print.
@@ -601,7 +601,7 @@ func checkEngineStep(st ciStep) []string {
 
 // realUserTFFixtures are the Terraform fixtures each Real-user leg runs on
 // the image, as the step's -run alternation: every cloud's core fixture, and
-// the other leg runs the Kubernetes and the OCI ones (owner decision 17).
+// the other leg runs the Kubernetes and the OCI ones.
 func realUserTFFixtures() map[string]string {
 	return map[string]string{"aws": "core-services", "azure": "azure-core", "gcp": "gcp-core", "other": "k8s-core|oci-core"}
 }
@@ -805,7 +805,7 @@ func testJobStartsOnlyGuards(wf ciWorkflow) bool {
 // reportOnly matches a command list that turns a failure into a pass.
 var reportOnly = regexp.MustCompile(`\|\|\s*(echo|true|:)\b`)
 
-// checkFailsThePR finds report-only settings: owner decision 10 says every
+// checkFailsThePR finds report-only settings: every
 // check fails the PR, so no job or step of the workflow may have
 // continue-on-error or end a failing command with || echo, || true or || :.
 func checkFailsThePR(wf ciWorkflow, imageID string) []string {

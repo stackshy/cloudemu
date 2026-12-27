@@ -99,7 +99,7 @@ func azureResourcesMissingAPIVersion(t *testing.T, inst *servetest.Instance) err
 }
 
 // azureNewerVNetAPIVersion is G42c: a VNet PUT with an api-version newer than
-// any the catalog knows is accepted (owner decision 7).
+// any the catalog knows is accepted.
 func azureNewerVNetAPIVersion(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
 	if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {

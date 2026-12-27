@@ -22,7 +22,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// ociRows are the OCI state round-trip rows (plan 6.1). Every mode runs,
+// ociRows are the OCI state round-trip rows. Every mode runs,
 // whether the rows share the other leg's server with the Kubernetes rows or
 // run alone on an OCI-only server, where the cloudemu snapshot verbs reach the
 // control plane over the OCI listener.

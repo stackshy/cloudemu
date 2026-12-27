@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// gateStages are the stages of the gate chain every listener runs, in the
-// contract's order (contract 1).
+// gateStages are the stages of the gate chain every listener runs, in
+// order.
 func gateStages() []string {
 	return []string{"authenticate", "scope", "authorize", "parent", "lock", "audit"}
 }
@@ -63,7 +63,7 @@ func TestGuardEveryListenerRunsEveryStage(t *testing.T) {
 		}
 
 		if msg := stageWired(pkgs[dir], fn); msg != "" {
-			t.Errorf("testdata/gate_stages.txt:%d: %s: %s %s. A listener runs every gate stage (contract 1): wire the "+
+			t.Errorf("testdata/gate_stages.txt:%d: %s: %s %s. A listener runs every gate stage: wire the "+
 				"stage back, or name the function that runs it now", l.Line, l.Path, l.Note, msg)
 		}
 	}

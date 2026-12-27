@@ -15,7 +15,7 @@ const testLegName = "Test (${{ matrix.shard }}/${{ strategy.job-total }})"
 
 // testGateJobs are the jobs the "Test" gate reports on besides its shards.
 // The ruleset requires only Test, Real-user (Docker), Contrib (terraform),
-// Lint and Format (owner decision 22), so these fail the PR only through
+// Lint and Format, so these fail the PR only through
 // the Test gate.
 func testGateJobs() []string {
 	return append([]string{buildJobName, releaseJobName, raceJobName, "Tidy", "Generate", "Compat matrix", "Structure", ratchetJobName},

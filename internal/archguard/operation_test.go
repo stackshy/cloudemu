@@ -46,7 +46,7 @@ func TestGuardOperationStores(t *testing.T) {
 	s := repo(t)
 	files := prodFiles(s.files, operationStoreScope(), append([]string{"providers/operations/"}, testSupport()...)...)
 
-	checkRatchet(t, "operation_store", s.ruleSites(t, files, "", operationStoreSites))
+	checkRatchetClasses(t, "operation_store", s.ruleSites(t, files, "", operationStoreSites), classAllow)
 }
 
 func TestOperationStoresFixtures(t *testing.T) {
@@ -290,7 +290,8 @@ func holdsOperation(typ ast.Expr) bool {
 func TestGuardOperationMarkersHaveRecorder(t *testing.T) {
 	s := repo(t)
 
-	checkRatchet(t, "operation_recorder", s.ruleSites(t, prodFiles(s.files, []string{""}), ".NewAPI(", unrecordedMarkers(t, s.root)))
+	checkRatchetClasses(t, "operation_recorder",
+		s.ruleSites(t, prodFiles(s.files, []string{""}), ".NewAPI(", unrecordedMarkers(t, s.root)), classAllow)
 }
 
 // TestOperationMarkersHaveRecorderFixture: the fixture factory builds a marked

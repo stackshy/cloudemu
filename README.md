@@ -151,7 +151,7 @@ S3 tip: use `127.0.0.1`, or turn on path-style addressing. With `localhost`, the
 - **Services talk to each other.** S3 notifications, SNS fan-out, EventBridge, Lambda event sources, Step Functions, API Gateway → Lambda, CloudFormation, Event Grid, Pub/Sub push.
 - **Real engines, if you want them.** The `:engines` image runs your Lambda code, real Redis, Postgres and MySQL, and real containers for ECS and Cloud Run.
 - **Auth when you need it.** `--enforce-auth` checks SigV4 and IAM policies on every AWS call.
-- **State you control.** Seed from JSON, reset between tests, snapshot, rewind and fork with `--persist`.
+- **State you control.** Seed from JSON, reset between tests, snapshot, rewind and fork. Keep everything across restarts with `--persist`.
 - **Realistic behavior.** Added latency, `CREATING → ACTIVE` transitions, record and replay with `--vcr`.
 - **Extra tools.** `cloudemu net` explains why A can or cannot reach B. `cloudemu cost` prices what you created. `cloudemu inject` and `cloudemu chaos` make API calls fail or slow down.
 
@@ -159,9 +159,9 @@ S3 tip: use `127.0.0.1`, or turn on path-style addressing. With `localhost`, the
 <summary>Limitations</summary>
 
 - State is in memory and is lost on exit, unless you turn on persistence.
-- Auth is off by default. With `--enforce-auth`, GCP, OCI and Kubernetes are still not checked, and Azure RBAC is not enforced.
+- Auth is off by default. With `--enforce-auth` every cloud checks who is calling, but only AWS checks what the caller may do.
 - Schedulers (EventBridge Scheduler, Cloud Scheduler, Cloud Tasks) store schedules but never fire them.
-- SNS HTTP and email subscriptions send nothing. Secrets Manager rotation does not call a Lambda.
+- SNS email and SMS subscriptions send nothing. Secrets Manager rotation does not call a Lambda.
 - The fake clock works only in Go library mode. There is no web UI.
 </details>
 

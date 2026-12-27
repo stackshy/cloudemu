@@ -114,7 +114,7 @@ func (m *Mock) GetCluster(ctx context.Context, id string) error { return nil }
 var deferralID = regexp.MustCompile(`\b(?:[A-Z]\d+-)?def-[a-z0-9-]+`) //nolint:gochecknoglobals // compiled once
 
 // TestInterceptgenExceptionsAreDeferred: a //cloudemu:nointercept reason that
-// names a Deferrals row names a row docs/architecture.md still has, and the
+// names a Deferrals row names a row docs/architecture-rules.md still has, and the
 // row names the package. So the row stays until every package it covers is on
 // the chain.
 func TestInterceptgenExceptionsAreDeferred(t *testing.T) {

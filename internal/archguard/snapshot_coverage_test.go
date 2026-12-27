@@ -11,12 +11,12 @@ import (
 	"testing"
 )
 
-// snapshotCoverageClasses are the classes a snapshot-coverage line may
-// have: debt names an open issue; the others say why the field needs no
-// place in the snapshot (derived names the Restore function that rebuilds
-// it, covered the function that saves it another way).
+// snapshotCoverageClasses are the classes a snapshot-coverage line may have.
+// Each says why the field needs no place in the snapshot (derived names the
+// Restore function that rebuilds it, covered the function that saves it another
+// way).
 func snapshotCoverageClasses() []string {
-	return []string{classDebt, "transient", "derived", "static", "callback", "covered"}
+	return []string{"transient", "derived", "static", "callback", "covered"}
 }
 
 // TestGuardSnapshotCoverage keeps every piece of provider state in the

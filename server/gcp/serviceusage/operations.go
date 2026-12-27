@@ -34,7 +34,7 @@ func (*OperationsHandler) claims(r *http.Request) bool {
 
 // Routes declares the operations, which share their path with other services.
 func (h *OperationsHandler) Routes() []server.Route {
-	return []server.Route{sharedpath.RootOperations().Choose(serviceLabel, h.claims)}
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{sharedpath.RootOperations().Choose(serviceLabel, h.claims)})
 }
 
 // ServeHTTP answers a poll with the recorded operation, or 404 for a name

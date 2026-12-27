@@ -7,9 +7,7 @@ whole emulator and can restore it into a fresh instance.
 
 Two things to know about it:
 
-- It covers every stateful service (any service that holds in-memory state) in
-  AWS, Azure, GCP and OCI. A completeness test (`persist/completeness_test.go`)
-  fails the build if someone adds a stateful service without persistence support.
+- It covers every service that holds state, in AWS, Azure, GCP and OCI.
 - It keeps IDs. Resource IDs and the ID references between resources (e.g. an
   instance's subnet/VPC, a secret's KMS key) are written as-is, so clients see the
   same resources after a restore. A restored EC2 instance keeps its original `i-…`
@@ -89,10 +87,8 @@ The two belong together: move, copy or delete both. A symbolic link as
 
 - A save writes the services that changed and the bodies that are new, and then
   replaces the manifest. Files no longer in use are removed after that. When
-  nothing changed, it writes nothing, so reads leave the disk alone. Many
-  services count their writes. A save does not encode one whose count stands
-  still, so a large one that nobody uses costs nothing. Without bodies
-  (`--persist-metadata-only`) every service is encoded.
+  nothing changed, it writes nothing. A large service that nobody uses costs next
+  to nothing.
 - One server uses a state at a time. A second one refuses to start. On a file
   system without locks serve warns and starts.
 - When something else changes or removes the state file while serve runs, saves
@@ -130,43 +126,62 @@ The strategy flags only apply with `--persist` (a warning is printed if they are
 set without it). `cloudemu serve` and the `cloudemu-server` binary (which bundles
 the real engines) accept the same flags and env vars.
 
-Details:
+How saving works:
 
-- Saves run on a background goroutine, never in the request path. So `on-request`
-  (unlike LocalStack's `ON_REQUEST`) never blocks a client call.
-- Only one save runs at a time. Triggers that arrive during a save are merged and
-  checked again when it finishes, so saves slower than the interval don't pile up.
-- Every request runs in a write scope: HTTP requests on every listener (the
-  Kubernetes port included), gRPC calls (Bigtable admin), seeds and background
-  ticks. When a scope ends under `--persist`, the next save is due, so a write
-  that only reaches the gRPC listener is saved like an HTTP write. Reads count
-  too, because some APIs change state on a GET. A tick counts only when it
-  changed something.
-- A scope parks while it waits: while it reads the request body, after its
-  first 64 KiB of response or its first flush, and during long waits such as an
-  SQS long poll, a Kinesis or Logs live stream, a Step Functions sync wait, a
-  Kubernetes watch or exec, or a chaos delay.
-- Every snapshot is one instant across all clouds and the Kubernetes data plane.
-  To take one, serve lets the running writes finish (for up to 1 s), holds new
-  ones back while it takes a view of the state, and lets them go on before it
-  encodes the view and writes the files. A snapshot never holds a child whose
-  parent it lacks because of a write that was half done.
-- A save that cannot pause the writers within 1 s is skipped, so no half-done
-  write reaches the disk. The next save tries again. `/_cloudemu/health`
-  counts these saves in `skippedSaves`. On shutdown, the final save tries again
-  until `--shutdown-timeout`.
-- Every save (background, on-request and shutdown) includes object bodies by
-  default, so an S3 object survives a crash with its contents instead of coming
-  back as an empty key. LocalStack behaves the same way. Pass
-  `--persist-metadata-only` to write no new bodies, for a smaller and faster save;
-  objects without a saved body come back empty until re-uploaded.
+- Saves run in the background, so a client never waits for the disk. Only one save
+  runs at a time. If the state changes during a save, the next one follows.
+- Every snapshot shows one moment, across all clouds and Kubernetes. To take it, serve
+  lets the running requests finish, holds new ones back for an instant, takes a view
+  of the state, and then writes the files while requests go on. You never get a
+  child without its parent.
+- A request that only waits does not hold up a save. That includes a slow upload, an
+  SQS long poll, a live stream, `kubectl exec` and a watch.
+- If a request keeps the state busy for more than 1 second, the save is skipped and
+  tried again later. `/_cloudemu/health` counts these in `skippedSaves`. On shutdown
+  serve keeps trying until `--shutdown-timeout`.
+- Reads can lead to a save too, because some APIs change state on a GET. If nothing
+  changed, nothing is written.
+- Every save includes object bodies, as with LocalStack. With `--persist-metadata-only`
+  no new bodies are written, and an object without a saved body comes back empty.
+
+### What a snapshot keeps
+
+A snapshot has the state of every service in every cloud. That is more than the
+resources you see in a list:
+
+- **Data.** Objects and their versions, table rows, queue messages, log events,
+  metrics and alarm states, secrets and keys with their versions.
+- **Uploads that are not finished.** Multipart and resumable uploads to S3, Cloud
+  Storage, Blob Storage and OCI, ECR layers and Cloud Functions sources.
+- **Sign-in.** IAM keys, STS sessions, service account keys, OAuth tokens and the CA
+  of the clusters. A credential you got before a restart works after it.
+- **Counters and times.** No id is given out twice, a FIFO queue still knows recent
+  duplicates, and a TTL ends when it would have ended.
+- **Operations.** Long-running operations and Azure Resource Manager deployments.
+
+Some things end with the process:
+
+- open streams, watches and Live Tail sessions
+- Firestore transactions that are still open
+- a Cognito challenge between `InitiateAuth` and `RespondToAuthChallenge`, so the user
+  has to sign in again
+- deliveries that are on their way
+- most client tokens, so a retry after a restart can create a second resource
+- transient states: with `--async-settle`, a restored resource has reached its final state
+- what a real engine holds: database rows, cache keys, and the files and logs of
+  containers and VMs
 
 ### Long-running operations
 
-A snapshot keeps the OCI work requests and the operations of the GCP services.
-A client that started one before a restart can still poll it afterwards, and list
-it where the API has a list. The provider keeps the newest 1,000 operations of
-each parent of a GCP service, such as a project's location.
+A client that started an operation before a restart can still poll it afterwards, and
+list it where the API has a list. This works for Azure, GCP and OCI work requests.
+CloudEmu drops the oldest records when there are too many:
+
+| Cloud | What stays |
+|---|---|
+| Azure | the newest 50,000 |
+| GCP | the newest 1,000 of each parent, such as a location in a project |
+| OCI | the newest 1,000 of each compartment |
 
 ### A state file serve cannot read or write
 
@@ -194,42 +209,27 @@ A save that fails (a read-only or full disk, a missing directory) logs
 The state stays marked as changed, so the next save tries again. If the save on
 shutdown fails, serve exits non-zero.
 
-Skipped saves (see above) are no failure at first. When changed state stays
-unsaved because of them for three save intervals, and for 30 s at least, serve
-logs the error once and health answers the same 503 until a save succeeds.
+A skipped save (see above) is not a failure at first. If the state stays unsaved for
+three save intervals, and at least 30 seconds, serve logs an error once and health
+answers 503 until a save succeeds.
 
 ### Crash-safe writes
 
-Each save is atomic. Every file is written to a temp file, `fsync`ed and `rename`d
-into place. The manifest comes last, once the directories of the new files are
-`fsync`ed, and then its own directory is. A crash or power loss at any point leaves
-the state of the save before (or none), never half of one. What the crash left
-behind is removed at the next start. On macOS a
-save flushes the cache of the drive once, before the manifest is replaced.
+A crash or a power loss never leaves half a save. serve writes the new files next to
+the old ones and replaces the manifest last, after everything else is safely on disk.
+Until then the manifest names the files of the save before. Files that a crash left
+behind are removed at the next start.
 
-### Kubernetes data-plane
+### Kubernetes
 
-The shared Kubernetes data plane is persisted too, as the service `dataplane` of
-the provider `kubernetes`, next to the clouds under `providers`. The service `pki`
-holds the CA the clusters advertise and its private key, so a kubeconfig works
-after a restart or a restore. A reset makes a new CA. Everything a client created
-through an EKS/AKS/GKE cluster's kubeconfig endpoint survives a stop/start and a
-crash: Namespaces, Pods, Deployments, Services and their Endpoints,
-ConfigMaps/Secrets, every registry-backed kind (ReplicaSets, Jobs, Ingresses, …),
-and CustomResourceDefinitions with their custom resources. State is keyed by the
-cluster UID that the kubeconfig embeds. After a restart, `DescribeCluster` returns
-the same `…/k8s/<uid>` endpoint and it still serves the pods and deployments it had
-before, so a kubeconfig saved before the restart keeps working unchanged. The
-cluster-wide `resourceVersion` and the Service ClusterIP / Pod IP allocators are
-restored as well, so a `kubectl` create after the restore continues from the
-restored state instead of colliding with it.
+What you create inside an EKS, AKS, GKE or OpenShift cluster is saved too:
+namespaces, pods, deployments, services, config maps, secrets, custom resources and
+the rest. The addresses, the certificate authority and the tokens stay the same, so a
+kubeconfig from before the restart keeps working. A reset makes a new certificate
+authority.
 
-Limitation: watches don't resume. A restart drops the TLS connection, so a
-`kubectl` or informer watch that was open before the crash reconnects and relists
-(client-go's normal behavior on a dropped watch) instead of resuming from its last
-`resourceVersion`. The data plane keeps no watch-event history across restarts. The
-relist returns the restored state correctly; only the in-flight event stream is
-lost.
+Watches don't resume. A restart closes the connection, and `kubectl` or an informer
+then connects again and lists everything, as it does after any lost connection.
 
 ### vs LocalStack
 
@@ -368,8 +368,7 @@ In-process Go code can call the same functions directly. Each provider exposes
 `SnapshotServices()`, which returns the services that can snapshot themselves,
 keyed by the `snapshot:"<key>"` struct tag on each provider field. It returns an
 error when a service field has no tag, when a tagged field is nil, or when two
-fields share a key. `Freeze` and `RestoreBundle` take a `provider → services` map
-(`persist/example_test.go` runs this flow):
+fields share a key. `Freeze` and `RestoreBundle` take a `provider → services` map:
 
 ```go
 import (
@@ -480,12 +479,6 @@ it through the cloud's API, and save it again.
 - A GCP project has to exist, also after a restore. A state file saved when any
   project id was accepted keeps its resources, but the projects it does not hold
   must be created or named with `--gcp-project` before their resources can be read.
-- The golden state `cmd/cloudemu/testdata/state_golden.json` holds every state
-  row's resources in format 6, and `TestGoldenStateRestores` restores it on every
-  run, with its times moved from `meta.createdAt` to now so nothing in it has
-  expired. A change to the layout runs the golden tool (in
-  `cmd/cloudemu/golden_state_test.go`); removing or retyping a key path needs a
-  `FormatVersion` bump (`TestGuardFormatBump`).
 - Seed fixtures ([`/_cloudemu/seed`](standalone-server.md#resetting-state-between-tests-_cloudemu)
   and the [`seed`](https://pkg.go.dev/github.com/stackshy/cloudemu/v2/seed)
   package) are the other option: they build a known baseline from a declarative

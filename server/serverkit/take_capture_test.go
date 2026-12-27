@@ -188,7 +188,7 @@ func TestHealthCountsSkippedSaves(t *testing.T) {
 	}
 }
 
-// TestLongSkipRunEscalatesTo503 (owner decision 5): when saves are skipped for
+// TestLongSkipRunEscalatesTo503: when saves are skipped for
 // 30 s in a row, serve logs one error and health is 503 naming the file, until
 // a save succeeds.
 func TestLongSkipRunEscalatesTo503(t *testing.T) {

@@ -12,7 +12,7 @@ an import of each destroyed object (which must fail with "Cannot import
 non-existent remote object"). The load-bearing assertion is that every plan
 reports **no changes**. A change means a read did not round-trip what was
 written (a "perpetual diff"). The steps and backends are described in
-[docs/architecture.md](../../docs/architecture.md#terraform).
+[docs/real-user-tests.md](../../docs/real-user-tests.md#terraform).
 
 ## Point your own Terraform at CloudEmu
 

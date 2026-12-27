@@ -5,6 +5,7 @@ cmd/cloudemu:TestAdminEndpointOnEveryListener/oci_only
 cmd/cloudemu:TestCLI/CL5
 cmd/cloudemu:TestCLI/CL5/disk-delete-attached
 cmd/cloudemu:TestCLI/CL5/storage-ls-missing
+cmd/cloudemu:TestCLI/CL5/topic-unknown-project
 cmd/cloudemu:TestCLIAdminCommandsUnderEnforceAuth
 cmd/cloudemu:TestCLIRestart/gcloud-access-token
 cmd/cloudemu:TestCLIRestart/gcloud-asset-feed

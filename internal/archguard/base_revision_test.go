@@ -76,6 +76,48 @@ func gitShow(t *testing.T, root, rev, path string) (string, bool) {
 	return string(out), true
 }
 
+// oldRulesDoc held the tables of servetest.RulesDoc before that file existed.
+const oldRulesDoc = "docs/architecture.md"
+
+// baseRules returns the tables the owner merged: servetest.RulesDoc at rev, or
+// oldRulesDoc when rev is older than the move of the tables.
+func baseRules(t *testing.T, root, rev string) string {
+	t.Helper()
+
+	if doc, ok := gitShow(t, root, rev, servetest.RulesDoc); ok {
+		return doc
+	}
+
+	doc, _ := gitShow(t, root, rev, oldRulesDoc)
+
+	return doc
+}
+
+// TestBaseRules proves the old file counts only for a base that does not have
+// the new one, and that a base with neither has no tables.
+func TestBaseRules(t *testing.T) {
+	r := newScratchRepo(t, map[string]string{"a.txt": "a\n"})
+	read := func() string { return baseRules(t, r.root, "HEAD") }
+
+	if got := read(); got != "" {
+		t.Fatalf("a base without the tables gave %q", got)
+	}
+
+	r.write(map[string]string{oldRulesDoc: "old\n"})
+	r.commit("old file")
+
+	if got := read(); got != "old\n" {
+		t.Fatalf("a base older than the move gave %q, want the old file", got)
+	}
+
+	r.write(map[string]string{servetest.RulesDoc: "new\n"})
+	r.commit("new file")
+
+	if got := read(); got != "new\n" {
+		t.Fatalf("a base with both files gave %q, want the new one", got)
+	}
+}
+
 // gitPaths runs a git command that prints NUL-separated paths.
 func gitPaths(t *testing.T, root string, args ...string) []string {
 	t.Helper()

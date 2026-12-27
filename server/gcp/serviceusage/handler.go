@@ -94,12 +94,12 @@ func claimsServices(r *http.Request) bool {
 func (*Handler) Routes() []server.Route {
 	const services = projectsPrefix + "{project}/" + servicesSeg
 
-	return sharedpath.Routes(serviceLabel, claimsServices,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes(serviceLabel, claimsServices,
 		services,
 		services+":"+verbBatchGet,
 		services+":"+verbBatchEnable,
 		services+"/{service}",
-	)
+	))
 }
 
 // ServeHTTP dispatches on the verb of the path.

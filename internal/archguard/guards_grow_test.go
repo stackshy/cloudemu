@@ -11,7 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// guardReplacementSection is the docs/architecture.md section whose table
+// guardReplacementSection is the docs/architecture-rules.md section whose table
 // lists the guards the owner lets another guard replace.
 const guardReplacementSection = "Guard replacements"
 
@@ -23,9 +23,9 @@ const guardReplacementSection = "Guard replacements"
 func TestGuardGuardsOnlyGrow(t *testing.T) {
 	root, base := baseRevision(t)
 
-	baseDoc, _ := gitShow(t, root, base, servetest.ArchitectureDoc)
+	baseDoc := baseRules(t, root, base)
 
-	rows, err := servetest.ParseArchitectureTable(baseDoc, "Rules and guards", "Guard", "Rule", "File", "Added by")
+	rows, err := servetest.ParseRulesTable(baseDoc, "Rules and guards", "Guard", "Rule", "File", "Added by")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestGuardGuardsOnlyGrow(t *testing.T) {
 		guards = append(guards, unquote(r[0]))
 	}
 
-	headDoc, err := os.ReadFile(filepath.Join(root, servetest.ArchitectureDoc))
+	headDoc, err := os.ReadFile(filepath.Join(root, servetest.RulesDoc))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func guardReplacements(baseDoc, headDoc string) (map[string]string, error) {
 			continue
 		}
 
-		table, err := servetest.ParseArchitectureTable(doc, guardReplacementSection, "Guard", "Replaced by", "Owner decision")
+		table, err := servetest.ParseRulesTable(doc, guardReplacementSection, "Guard", "Replaced by", "Owner decision")
 		if err != nil {
 			return nil, err
 		}
@@ -103,7 +103,7 @@ func lostGuards(guards []string, inCode, replaced map[string]string) []string {
 		}
 
 		msg := g + " was removed or renamed, so nothing checks its rule any more. Put it back under the same name (its file may change), " +
-			"or ask the owner to merge a row for it in \"" + guardReplacementSection + "\" of " + servetest.ArchitectureDoc + " first."
+			"or ask the owner to merge a row for it in \"" + guardReplacementSection + "\" of " + servetest.RulesDoc + " first."
 		if by != "" {
 			msg = fmt.Sprintf("%s was removed, but %s, which replaces it, does not exist. Add %s in the same pull request.", g, by, by)
 		}
@@ -179,8 +179,8 @@ const codeOwnersFile = ".github/CODEOWNERS"
 // ownedPaths are the files that decide what CI checks. A guard that is edited
 // to check less still runs, so only a review by the owner stops it.
 func ownedPaths() []string {
-	return []string{"/.github/", "/.golangci.yml", "/docs/architecture.md", "/internal/archguard/", "/internal/servetest/runcheck/",
-		"/persist/testdata/"}
+	return []string{"/.github/", "/.golangci.yml", "/docs/architecture.md", "/docs/architecture-rules.md", "/internal/archguard/",
+		"/internal/servetest/runcheck/", "/persist/testdata/"}
 }
 
 const codeOwner = "@NitinKumar004"

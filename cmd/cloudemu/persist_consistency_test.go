@@ -619,7 +619,7 @@ const (
 	p09Name   = "p09"
 )
 
-// readsDoNotSave is P09: reads leave the state file as it is.
+// readsDoNotSave: reads leave the state file as it is.
 func readsDoNotSave(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
 

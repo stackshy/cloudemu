@@ -59,7 +59,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// gcpRows are the GCP and gRPC state round-trip rows (plan 6.1). They use
+// gcpRows are the GCP and gRPC state round-trip rows. They use
 // serve's --project-id (the default cloudemu-local, or the one a row passes)
 // and make sure it exists with sdkconfig.EnsureGCPProject first.
 func gcpRows() []servetest.Case {

@@ -63,7 +63,7 @@ const (
 	corruptState = `"corrupt"`
 )
 
-// restoreCorruptService is P05: a bundle with one bad service answers 400
+// restoreCorruptService: a bundle with one bad service answers 400
 // naming it, and the live state is what it was.
 func restoreCorruptService(t *testing.T, on servetest.Option) error {
 	inst, before, err := startWithLiveState(t, on)
@@ -79,7 +79,7 @@ func restoreCorruptService(t *testing.T, on servetest.Option) error {
 	return refusedRestore(t.Context(), inst, before, bad, "sqs")
 }
 
-// restoreUnknownService is P12: a bundle with a service key this build does
+// restoreUnknownService: a bundle with a service key this build does
 // not know answers 400 naming it.
 func restoreUnknownService(t *testing.T, on servetest.Option) error {
 	inst, before, err := startWithLiveState(t, on)
@@ -95,7 +95,7 @@ func restoreUnknownService(t *testing.T, on servetest.Option) error {
 	return refusedRestore(t.Context(), inst, before, bad, "s3renamed")
 }
 
-// loadCorruptService is P06 on a running server: `cloudemu snapshot load` of
+// loadCorruptService, on a running server: `cloudemu snapshot load` of
 // the bundle of P05 exits non-zero naming the service, and the live state is
 // what it was.
 func loadCorruptService(t *testing.T, on servetest.Option) error {
@@ -142,7 +142,7 @@ func loadCorruptService(t *testing.T, on servetest.Option) error {
 	return liveStateKept(ctx, inst, before)
 }
 
-// restoreStoppedProviders is P14: a bundle that holds Azure and GCP resources
+// restoreStoppedProviders: a bundle that holds Azure and GCP resources
 // does not load into a server that runs only AWS: 400 naming both.
 func restoreStoppedProviders(t *testing.T, on servetest.Option) error {
 	ctx := t.Context()
@@ -329,7 +329,7 @@ func editServices(ctx context.Context, bundle []byte, provider string, edit func
 
 const p14eBucket = "p14e-kept"
 
-// restoreEmptySectionsOfStoppedProviders is P14e (owner decision 6): a bundle
+// restoreEmptySectionsOfStoppedProviders: a bundle
 // exported from an AWS, Azure and GCP server whose Azure and GCP sections hold
 // no resources restores into a server that runs only AWS: 200, and the AWS
 // state is back.

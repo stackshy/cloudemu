@@ -1,7 +1,7 @@
 # Standalone server (`cloudemu serve`)
 
 `cloudemu serve` runs the emulator as a long-running HTTP server in its own
-process. Point AWS, Azure and GCP SDK clients (in any language) at the endpoints
+process. Point AWS, Azure, GCP and OCI SDK clients (in any language) at the endpoints
 it prints, and they talk to cloudemu the same way they would talk to the real
 cloud. You don't need an account or network access, and your code doesn't change.
 
@@ -122,17 +122,21 @@ your resources across `stop`→`start` and across a crash:
 ```sh
 cloudemu start --persist          # save periodically + on stop, restore on start
 # create buckets/tables/objects…
-cloudemu stop                     # writes snapshot.json in the run directory (~/.cloudemu by default)
+cloudemu stop                     # writes snapshot.json and snapshot.json.d/ in ~/.cloudemu
 cloudemu start --persist          # your resources are back
-cloudemu delete                   # also removes the snapshot + assets
+cloudemu delete                   # also removes the saved state
 ```
 
-`start` manages the snapshot path for you (in the run directory). If that file
-can't be read (corrupt, cut short, written by an older build or of another
-format version), `start --persist` exits non-zero, prints serve's error naming
-the file, and leaves the file alone; move or delete it to start empty. While the
-server runs, `--persist` saves in the background, so a `kill -9`, panic or power
-loss loses at most the changes since the last save. `--persist-strategy`
+`start` picks the place for you, in the run directory. `snapshot.json` is a small
+file that names the parts of the state, and the state itself is in the directory
+`snapshot.json.d` next to it. Keep the two together when you move or copy them.
+
+If the state can't be read, because it is damaged or an older build wrote it,
+`start --persist` stops with an error that names the file and changes nothing.
+Move or delete both to start empty.
+
+While the server runs, `--persist` saves in the background, so a `kill -9`, panic
+or power loss loses at most the changes since the last save. `--persist-strategy`
 (`scheduled`, the default, every `--persist-interval` of 15s / `on-request` /
 `on-shutdown` / `manual`) and `--persist-interval` control when it saves; they
 also read `CLOUDEMU_PERSIST_STRATEGY` and `CLOUDEMU_PERSIST_INTERVAL`.
@@ -150,11 +154,10 @@ cloudemu start --persist --persist-metadata-only   # smaller: structure only
 The snapshot covers every stateful service in all four providers (AWS, Azure,
 GCP, OCI) and keeps resource IDs, so a restored EC2 instance keeps its original
 `i-…` ID and IP. Object bodies, secret values and table items (with any secondary
-indexes) are all saved. The file is plain JSON, so you can read or diff it. See
-[persistence.md](persistence.md#save-strategy---persist-strategy---persist-interval)
-for the strategy table, crash windows, the darwin `fsync` caveat and the
-comparison with LocalStack, and [persistence.md](persistence.md) for the HTTP
-endpoint and Go API.
+indexes) are all saved. For one file with the whole state, use
+[`cloudemu snapshot save`](#named-snapshots-snapshot-save--load--list--delete).
+[persistence.md](persistence.md) has the save strategies, what a crash can lose,
+the HTTP endpoint and the Go API.
 
 ### Named snapshots (`snapshot save` / `load` / `list` / `delete`)
 
@@ -296,8 +299,8 @@ GB-month, with every version and soft-deleted object the bucket still keeps.
 The rate tables are representative on-demand prices (compute, DB, disk, object
 storage and networking), not a live pricing API, and are accurate to about two
 significant figures. Other usage-based charges are not estimated: NoSQL throughput,
-data transfer and per-request charges. Free tiers are not subtracted. Use it to spot unexpectedly expensive setups early, not to
-reconcile invoices. A live pricing-API integration is planned.
+data transfer and per-request charges. Free tiers are not subtracted. Use it to
+spot expensive setups early, not to check an invoice. A live pricing-API integration is planned.
 
 ## Preflight check (`cloudemu doctor`)
 
@@ -340,9 +343,10 @@ so they always match what `cloudemu serve` binds.
 | AWS        | `4566`  | HTTP     | same port LocalStack uses                |
 | Azure      | `4568`  | HTTPS    | the ARM SDK requires TLS                 |
 | GCP        | `4569`  | HTTP     |                                          |
-| Kubernetes | `4570`  | HTTPS    | shared data-plane for EKS/AKS/GKE        |
+| Kubernetes | `4570`  | HTTPS    | the clusters of EKS, AKS, GKE and OpenShift |
+| OCI        | `4571`  | HTTP     | only with `oci` in `--providers`         |
 
-Override them with `--aws-port`, `--azure-port`, `--gcp-port` and `--k8s-port`.
+Override them with `--aws-port`, `--azure-port`, `--gcp-port`, `--k8s-port` and `--oci-port`.
 Start only some providers with `--providers=aws,gcp`. Bind another interface with
 `--host 0.0.0.0` (the default, `127.0.0.1`, keeps it local). Run
 [`cloudemu doctor`](#preflight-check-cloudemu-doctor) first to check that these
@@ -490,7 +494,7 @@ generated cert's SANs with `--tls-host <name>` and trust that cert in your clien
 | `--account-id` | `000000000000` | AWS account ID (also used for GCP/OCI) |
 | `--azure-subscription` | `00000000-0000-0000-0000-000000000000` | Azure subscription id that exists (a GUID), repeatable. A request in any other subscription answers 404 `SubscriptionNotFound`; the seed key `azureSubscriptions` adds more on a running server. The first is the emulator's own: resource ids and Resource Graph scoping use it; discovery is subscription-transparent, so a query scoped to any subscription returns the estate rendered under it |
 | `--oci-tenancy` | `ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy` | OCI tenancy OCID. It is also the root compartment, and the Object Storage namespace is derived from it |
-| `--region` | `us-east-1` | default region; must be an AWS region when AWS is served |
+| `--region` | `us-east-1` | the default region. Requests that name no region go here. With AWS running it must be a region AWS has, or serve does not start |
 | `--project-id` | `cloudemu-local` | GCP project ID. The project exists from the start |
 | `--gcp-project` | (none) | another GCP project that exists from the start (repeatable). Any other project must be created first (`gcloud projects create`, `google_project`, the `gcpProjects` seed); until then the APIs refuse it as real GCP does |
 | `--latency` | `0` | delay added once to every request, HTTP and gRPC (e.g. `20ms`). `/_cloudemu` is not delayed. In Go, use `config.WithLatency` |
@@ -509,7 +513,7 @@ generated cert's SANs with `--tls-host <name>` and trust that cert in your clien
 | `--k8s-progression` | `false` | client-created Pods start Pending and move to Running on a ticker (env `CLOUDEMU_K8S_PROGRESSION`) |
 | `--k8s-progression-interval` | (built-in) | tick interval for `--k8s-progression` (env `CLOUDEMU_K8S_PROGRESSION_INTERVAL`) |
 | `--tick-interval` | `1s` | how often time-driven work runs, such as CloudWatch alarms, Azure Monitor metric alerts and GCP alert policies firing their actions; `0` turns it off (env `CLOUDEMU_TICK_INTERVAL`) |
-| `--enforce-auth` | `false` | require authentication and authorization: SigV4 verification for AWS (long-term IAM keys and STS temporary credentials), then every AWS call is authorized against the caller's IAM policies (explicit deny wins; per operation for query/JSON-RPC services, per resource for S3, Lambda, Route 53 and CloudFront). Azure: Bearer-token claim checks. GCP/OCI are not checked. See `cloudemu serve -h` for the exact scope. The `/_cloudemu` endpoints then need the admin token |
+| `--enforce-auth` | `false` | check the credentials of every request, on every cloud. AWS also checks the caller's IAM policies. [auth.md](auth.md) says what is checked. The `/_cloudemu` endpoints then need the admin token |
 | `--admin-token` | (random) | with `--enforce-auth`, the bearer token for `/_cloudemu/*` except `health`; unset means a random token printed once on stderr (env `CLOUDEMU_ADMIN_TOKEN`) |
 | `--admin-token-file` | (none) | with `--enforce-auth`, write the admin token here (mode 0600) instead of printing it; `start` sets it to `~/.cloudemu/admin-token` (env `CLOUDEMU_ADMIN_TOKEN_FILE`) |
 | `--azure-cert-file` | (none) | write the certificate the Azure HTTPS endpoint serves (PEM) here, so local tools can trust it; `start` sets it to `~/.cloudemu/azure-cert.pem` |
@@ -557,8 +561,8 @@ succeeds, and `skippedSaves` counts the saves that a busy request held off
 `reset` rebuilds every provider (and the shared Kubernetes data plane) with empty
 state and swaps it in atomically. Requests already in flight finish against the
 old state; new requests see the new one. If a request is still busy after 5
-seconds, `reset` answers 503 with `Retry-After: 1` and changes nothing. Call it from your suite's setup or
-teardown so each test starts clean without restarting the process. A `POST` to
+seconds, `reset` answers 503 with `Retry-After: 1` and changes nothing. Call it from
+your suite's setup or teardown so each test starts clean without restarting the process. A `POST` to
 any provider's port resets the whole emulator.
 
 `seed` loads a declarative fixture into the provider on that port. The fixture
@@ -655,5 +659,5 @@ cloudemu-server --all-real
 
 `--db`, `--cache`, `--functions` and `--storage` don't need Docker
 (`contrib/realengine`). `--compute` and `--containers` need a Docker daemon
-(`contrib/dockerengine`). On shutdown the server calls `Provider.Close()`, which
-stops every engine.
+(`contrib/dockerengine`). The server owns its engines. It stops them on shutdown,
+after the final save.

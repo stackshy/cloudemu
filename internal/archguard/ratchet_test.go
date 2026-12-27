@@ -290,29 +290,29 @@ func byFile(pos []string) string {
 // in the site or keep "fix it".
 func ratchetRules() map[string]string {
 	return map[string]string{
-		"error_as": "a handler reads a provider error through cerrors (contract 1). Return cerrors.NewReason with a " +
+		"error_as": "a handler reads a provider error through cerrors. Return cerrors.NewReason with a " +
 			"detail from the provider and read it with cerrors.ReasonOf and cerrors.DetailOf",
-		"gate_stages": "every listener runs every gate stage (contract 1). Wire the stage into the listener's gate " +
+		"gate_stages": "every listener runs every gate stage. Wire the stage into the listener's gate " +
 			"chain and add a stage line naming its function",
 		"handler_gate_stages": "a handler runs no gate stage of its own; the listener's gate chain authenticates, " +
-			"authorizes, checks the parent and locks and records the audit event (contract 1). Return a cerrors " +
+			"authorizes, checks the parent and locks and records the audit event. Return a cerrors " +
 			"code and let the gate and the codec answer",
-		"handler_rules": "a handler only decodes the request, calls the driver and encodes the reply (contract 1). A new " +
+		"handler_rules": "a handler only decodes the request, calls the driver and encodes the reply. A new " +
 			"check, not-found or conflict answer, or default value in it is a rule of the service. Move it into " +
 			"providers/<cloud>/<svc>: return cerrors.New(code, msg) there, and let the handler write the driver's error " +
 			"with the codec's error mapper. The count is per package, so renaming or splitting a file does not change it; " +
 			"your diff shows which of the listed lines is new",
-		"interceptors": "the latency of a driver call is added in one place (contract 1). " +
+		"interceptors": "the latency of a driver call is added in one place. " +
 			"Call the driver and drop the wait",
 		"metrics_store": "a monitoring provider keeps metric data in internal/monitoring/metricstore, which bounds it by " +
 			"the cloud's retention. Put it there and read it with Query",
 		"provider_errors": "a provider error carries a cerrors code and a message, never an HTTP status or a wire " +
-			"error name (contract 1). Return cerrors.New(code, msg) and let the wire codec map it",
+			"error name. Return cerrors.New(code, msg) and let the wire codec map it",
 		"provider_import": "a handler reaches state through a services/*/driver interface, " +
-			"never a provider package (contract 1). Add the method to the driver interface and call it there",
+			"never a provider package. Add the method to the driver interface and call it there",
 		"server_state": "state lives only in providers: cmd/, server/, services/, features/ and internal/ hold no " +
-			"resource state (contract 1). Move it into the provider and reach it through the driver",
-		"server_stored_fields": "this type is state that still sits outside the providers, and it may not grow (contract 1). " +
+			"resource state. Move it into the provider and reach it through the driver",
+		"server_stored_fields": "this type is state that still sits outside the providers, and it may not grow. " +
 			"Move the new field, with the state it belongs to, into providers/<cloud>/<svc> and reach it through a " +
 			"services/<svc>/driver method",
 	}
@@ -486,14 +486,14 @@ func ratchetDebts(name, text string) ([]debtLine, error) {
 	return out, nil
 }
 
-// ownerAllowSection is the docs/architecture.md section whose table lists the
+// ownerAllowSection is the docs/architecture-rules.md section whose table lists the
 // lines the owner added to an owner-edited allow-list.
 const ownerAllowSection = "Owner-edited allow lines"
 
 // ownerAllowLists maps each ratchet file whose rule keeps an owner-edited
 // allow-list to the classes of that list: the classes that file needs for
 // sites that are right as they are (a transient cache, the function that runs
-// a gate stage). Its guard row in docs/architecture.md says so. A new line of
+// a gate stage). Its guard row in docs/architecture-rules.md says so. A new line of
 // such a class still fails TestGuardRatchetsOnlyShrink until the owner adds
 // its row to the "Owner-edited allow lines" table.
 func ownerAllowLists() map[string][]string {
@@ -509,7 +509,7 @@ func ownerAllowLists() map[string][]string {
 }
 
 // ownerAllowRows reads the "Owner-edited allow lines" table of doc, a
-// revision of docs/architecture.md: file, key and class of each line the
+// revision of docs/architecture-rules.md: file, key and class of each line the
 // owner approved. A revision without the section approves nothing.
 func ownerAllowRows(doc string) (map[[3]string]bool, error) {
 	out := map[[3]string]bool{}
@@ -518,7 +518,7 @@ func ownerAllowRows(doc string) (map[[3]string]bool, error) {
 		return out, nil
 	}
 
-	rows, err := servetest.ParseArchitectureTable(doc, ownerAllowSection, "File", "Key", "Class", "Owner decision")
+	rows, err := servetest.ParseRulesTable(doc, ownerAllowSection, "File", "Key", "Class", "Owner decision")
 	if err != nil {
 		return nil, err
 	}
@@ -617,7 +617,7 @@ func grownDebt(base, head []debtLine, was siteHistory) []debtLine {
 }
 
 // ratchetRev is one revision of a ratchet file: its name in messages, its
-// text, and the text of docs/architecture.md at that revision, which only the
+// text, and the text of docs/architecture-rules.md at that revision, which only the
 // base revision needs.
 type ratchetRev struct{ name, ratchet, doc string }
 
@@ -649,18 +649,18 @@ func shrinkViolations(f shrinkFile, base, head ratchetRev, was siteHistory) ([]d
 // count never raised, except for a moved or renamed site that keeps its class
 // and issue (an allow-class line follows only its own site: see payApproved),
 // so a new violation cannot pass by adding its own line, allow lines
-// included, or counting itself into a listed declaration (owner decision 17:
-// ratchets only shrink). The one exception is a line of an owner-edited
-// allow-list whose row is in the base revision's docs/architecture.md. A file
+// included, or counting itself into a listed declaration (ratchets
+// only shrink). The one exception is a line of an owner-edited
+// allow-list whose row is in the base revision's docs/architecture-rules.md. A file
 // the base does not have holds only what a file that went held, or has its
 // own row (newRatchetViolations). The driver API golden only grows: a line it
 // loses needs a break line, which needs the owner's row as well.
 func TestGuardRatchetsOnlyShrink(t *testing.T) {
 	root, base := baseRevision(t)
-	baseDoc, _ := gitShow(t, root, base, servetest.ArchitectureDoc)
+	baseDoc := baseRules(t, root, base)
 	was := gitHistory{root, base}
 
-	headDoc, err := os.ReadFile(filepath.Join(root, servetest.ArchitectureDoc))
+	headDoc, err := os.ReadFile(filepath.Join(root, servetest.RulesDoc))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -742,7 +742,7 @@ func TestGuardRatchetsOnlyShrink(t *testing.T) {
 func growthFix(l debtLine) string {
 	if l.class == classBreak {
 		return fmt.Sprintf("Only the owner decides that a driver method changes or goes. Keep the method and add a new one next to it, "+
-			"or ask the owner to merge a row for this line in %q of %s first.", ownerAllowSection, servetest.ArchitectureDoc)
+			"or ask the owner to merge a row for this line in %q of %s first.", ownerAllowSection, servetest.RulesDoc)
 	}
 
 	if !isApproval(l) {
@@ -753,7 +753,7 @@ func growthFix(l debtLine) string {
 	return fmt.Sprintf("A %s line approves one site, so a new one needs the owner: change the code so that the line is "+
 		"not needed, or ask the owner to merge its row in %q of %s first. A plain move or rename of an approved site "+
 		"passes when its old line goes and only its file, its type or its field changed, in the same layer.",
-		l.class, ownerAllowSection, servetest.ArchitectureDoc)
+		l.class, ownerAllowSection, servetest.RulesDoc)
 }
 
 // TestRatchetsOnlyShrinkCatches proves the shrink rule fails a new line of
@@ -930,13 +930,13 @@ func TestOwnerAllowListApproval(t *testing.T) {
 // owner-edited allow-list: "Owner-edited allow-list: `a`, `b`."
 var ownerAllowMarker = regexp.MustCompile("Owner-edited allow-list: ([^.]*)\\.") //nolint:gochecknoglobals // a compiled pattern
 
-// TestOwnerAllowListsDocumented keeps ownerAllowLists and docs/architecture.md
+// TestOwnerAllowListsDocumented keeps ownerAllowLists and docs/architecture-rules.md
 // in step: a guard row that names a listed file documents its classes in an
 // "Owner-edited allow-list:" sentence, no other row has one, and every row of
 // the "Owner-edited allow lines" table names a listed file and class and the
 // owner's decision.
 func TestOwnerAllowListsDocumented(t *testing.T) {
-	guards, err := servetest.ArchitectureTable("Rules and guards", "Guard", "Rule", "File", "Added by")
+	guards, err := servetest.RulesTable("Rules and guards", "Guard", "Rule", "File", "Added by")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -975,7 +975,7 @@ func TestOwnerAllowListsDocumented(t *testing.T) {
 		}
 	}
 
-	rows, err := servetest.ArchitectureTable(ownerAllowSection, "File", "Key", "Class", "Owner decision")
+	rows, err := servetest.RulesTable(ownerAllowSection, "File", "Key", "Class", "Owner decision")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1021,7 +1021,7 @@ func staleOwnerRows(file string, base, head []debtLine, rows map[[3]string]bool)
 	for _, l := range base {
 		if k := key(l); rows[k] && !kept[k] {
 			out = append(out, fmt.Sprintf("%s: the %s line %s is gone, so remove its row from %q of %s as well.",
-				file, l.class, l.site, ownerAllowSection, servetest.ArchitectureDoc))
+				file, l.class, l.site, ownerAllowSection, servetest.RulesDoc))
 		}
 	}
 

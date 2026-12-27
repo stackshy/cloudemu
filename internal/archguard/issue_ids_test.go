@@ -13,7 +13,7 @@ import (
 )
 
 // TestGuardKnownIssueIDs keeps every reference to an architecture issue
-// pointing at an open row of docs/architecture.md: the ids in each
+// pointing at an open row of docs/architecture-rules.md: the ids in each
 // servetest.Gap literal, each debt or lock ratchet line, each line of the
 // listener auth guard's known failures and each known catch-all. A Gap, and
 // only a Gap, may also name a row of the Deferrals table. It also checks that
@@ -72,7 +72,7 @@ func TestGuardKnownIssueIDs(t *testing.T) {
 	slices.Sort(bad)
 
 	if len(bad) > 0 {
-		t.Errorf("issue references that do not match docs/architecture.md:\n%s", strings.Join(bad, "\n"))
+		t.Errorf("issue references that do not match docs/architecture-rules.md:\n%s", strings.Join(bad, "\n"))
 	}
 }
 
