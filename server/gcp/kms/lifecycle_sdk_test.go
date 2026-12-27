@@ -756,3 +756,29 @@ func TestKMSListVersionsNumericOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestKMSImportOnlyKeyRefusesGeneratedVersion(t *testing.T) {
+	svc, _ := newKMSService(t)
+	mustKeyRing(t, svc)
+
+	ck, err := svc.Projects.Locations.KeyRings.CryptoKeys.
+		Create(testKeyRingName, &cloudkms.CryptoKey{Purpose: "ENCRYPT_DECRYPT", ImportOnly: true}).
+		CryptoKeyId("imported").SkipInitialVersionCreation(true).Do()
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	api := svc.Projects.Locations.KeyRings.CryptoKeys.CryptoKeyVersions
+
+	_, err = api.Create(ck.Name, &cloudkms.CryptoKeyVersion{}).Do()
+	wantStatus(t, err, "FAILED_PRECONDITION", "importOnly")
+
+	list, err := api.List(ck.Name).Do()
+	if err != nil {
+		t.Fatalf("Versions.List: %v", err)
+	}
+
+	if len(list.CryptoKeyVersions) != 0 {
+		t.Fatalf("a refused create left versions: %+v", list.CryptoKeyVersions)
+	}
+}

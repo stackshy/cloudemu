@@ -72,7 +72,8 @@ func (m *Mock) UpdateCryptoKeyPrimaryVersion(ref *Ref, versionID string) (Crypto
 	return m.withPrimary(&ck), nil
 }
 
-// CreateCryptoKeyVersion adds a version to ref's key in state (ENABLED when empty).
+// CreateCryptoKeyVersion adds a generated version to ref's key in state
+// (ENABLED when empty). An importOnly key only takes imported versions.
 func (m *Mock) CreateCryptoKeyVersion(ref *Ref, state string) (keyName string, v Version, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -80,6 +81,11 @@ func (m *Mock) CreateCryptoKeyVersion(ref *Ref, state string) (keyName string, v
 	ck, err := m.findKey(ref)
 	if err != nil {
 		return "", Version{}, err
+	}
+
+	if ck.ImportOnly {
+		return "", Version{}, cerrors.Newf(cerrors.FailedPrecondition,
+			"%s is importOnly: its versions must be imported, not generated", ck.Name)
 	}
 
 	if state == "" {

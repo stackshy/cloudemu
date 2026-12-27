@@ -375,7 +375,7 @@ func (h *Handler) createVersion(w http.ResponseWriter, r *http.Request, rt *rout
 
 	keyName, v, err := h.kms.CreateCryptoKeyVersion(rt.ref(), state)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeKMSErr(w, err)
 		return
 	}
 
