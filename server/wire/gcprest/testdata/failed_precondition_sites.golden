@@ -27,9 +27,9 @@ providers/gcp/bigtable DeleteCluster | FailedPrecondition |  | 400 failedPrecond
 providers/gcp/bigtable DeleteTable | FailedPrecondition |  | 400 failedPrecondition | table %q has deletion protection enabled
 providers/gcp/certificatemanager DeleteCertificate | FailedPrecondition |  | 400 failedPrecondition | certificate %q is referenced by a certificate map entry
 providers/gcp/certificatemanager DeleteCertificateMap | FailedPrecondition |  | 400 failedPrecondition | certificate map %q has certificate map entries and cannot be deleted
-providers/gcp/clouddns DeleteZone | FailedPrecondition | containerNotEmpty | table of server/gcp/clouddns | the managed zone still has user-created record sets and cannot be deleted
 providers/gcp/clouddns checkCNAME | FailedPrecondition | CNAMEConflict | table of server/gcp/clouddns | the resource record set at %s would have a CNAME alongside another type
 providers/gcp/clouddns checkDeletionsMatch | FailedPrecondition | conditionNotMet | table of server/gcp/clouddns | the deletion for %s (%s) does not match the existing record set
+providers/gcp/clouddns removeZone | FailedPrecondition | containerNotEmpty | table of server/gcp/clouddns | the managed zone still has user-created record sets and cannot be deleted
 providers/gcp/cloudfunctions ReconcileEngines | FailedPrecondition |  | 400 failedPrecondition | the snapshot has no code to deploy
 providers/gcp/cloudlogging DeleteBucket | FailedPrecondition |  | 400 failedPrecondition | bucket %q cannot be deleted
 providers/gcp/cloudlogging DeleteBucket | FailedPrecondition |  | 400 failedPrecondition | locked bucket %q cannot be deleted
