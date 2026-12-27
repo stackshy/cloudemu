@@ -51,12 +51,12 @@ func (a *auditor) Begin(r *http.Request, c *server.Call) func(server.Result) {
 		return func(server.Result) {}
 	}
 
-	return func(res server.Result) { a.record(&call, res) }
+	return func(res server.Result) { a.record(&call, &res) }
 }
 
 // record writes the entry without a timestamp: Cloud Logging stamps it from its
 // own clock, like every entry it receives.
-func (a *auditor) record(call *auditCall, res server.Result) {
+func (a *auditor) record(call *auditCall, res *server.Result) {
 	project := call.project
 	if project == "" {
 		project = a.defaultProject
@@ -91,7 +91,7 @@ func (a *auditor) record(call *auditCall, res server.Result) {
 // rpcStatus is the google.rpc.Status of a failed response. A handler that did
 // not note its error leaves the message empty and the code follows the HTTP
 // status.
-func rpcStatus(res server.Result) map[string]any {
+func rpcStatus(res *server.Result) map[string]any {
 	return map[string]any{keyCode: rpcCode(res.Status, res.ErrorCode), keyMessage: res.ErrorMessage}
 }
 

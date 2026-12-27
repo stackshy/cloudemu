@@ -35,10 +35,6 @@ func (m *Mock) ListObjects(_ context.Context, bucket string, opts driver.ListOpt
 		after = key
 	}
 
-	dims := map[string]string{dimBucketName: bucket}
-	m.emitMetric("AllRequests", 1, "Count", dims)
-	m.emitMetric("ListRequests", 1, "Count", dims)
-
 	return listPage(bkt.objects, &opts, after, m.opts.Clock.Now()), nil
 }
 

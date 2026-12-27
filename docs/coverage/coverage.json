@@ -24788,6 +24788,28 @@
         ]
       },
       {
+        "name": "MetricsBucket",
+        "doc": "MetricsBucket is an OPTIONAL S3-specific capability (discovered by type",
+        "operations": [
+          {
+            "name": "DeleteBucketMetricsConfiguration",
+            "doc": "DeleteBucketMetricsConfiguration returns ErrNoMetricsConfiguration for an unknown id."
+          },
+          {
+            "name": "GetBucketMetricsConfiguration",
+            "doc": "GetBucketMetricsConfiguration returns ErrNoMetricsConfiguration for an unknown id."
+          },
+          {
+            "name": "ListBucketMetricsConfigurations",
+            "doc": "ListBucketMetricsConfigurations returns the configurations by ID."
+          },
+          {
+            "name": "PutBucketMetricsConfiguration",
+            "doc": "PutBucketMetricsConfiguration adds cfg, or replaces the one with its ID."
+          }
+        ]
+      },
+      {
         "name": "ObjectCopier",
         "doc": "ObjectCopier is an OPTIONAL capability (discovered by type assertion, like",
         "operations": [
@@ -25020,6 +25042,16 @@
         "operations": [
           {
             "name": "CreateBucketInRegion"
+          }
+        ]
+      },
+      {
+        "name": "RequestMetricsRecorder",
+        "doc": "RequestMetricsRecorder is an OPTIONAL S3-specific capability (discovered by",
+        "operations": [
+          {
+            "name": "RecordRequestMetrics",
+            "doc": "RecordRequestMetrics takes the result of one request, a refused one included."
           }
         ]
       },

@@ -30,6 +30,6 @@ func newGates(d *Drivers, regions *RegionSet) server.Gates {
 		Authorize:      newAuthorizer(d, d.authorizer(), regions),
 		Containers:     server.NoContainers{},
 		Locks:          server.NoLocks{},
-		Audit:          newEventLog(regions),
+		Audit:          resultSink{events: newEventLog(regions)},
 	}
 }

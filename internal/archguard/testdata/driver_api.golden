@@ -4798,6 +4798,10 @@ services/storage/driver.GCSExtensions.PutObjectGCS(context.Context, string, stri
 services/storage/driver.GCSExtensions.SetBucketAttrsGCS(context.Context, string, string, string) error
 services/storage/driver.GCSExtensions.TouchBucket(context.Context, string) error
 services/storage/driver.GCSExtensions.UpdateObjectGCS(context.Context, string, string, GCSObjectUpdate, GCSPrecondition) (*ObjectInfo, error)
+services/storage/driver.MetricsBucket.DeleteBucketMetricsConfiguration(context.Context, string, string) error
+services/storage/driver.MetricsBucket.GetBucketMetricsConfiguration(context.Context, string, string) (*MetricsConfiguration, error)
+services/storage/driver.MetricsBucket.ListBucketMetricsConfigurations(context.Context, string) ([]MetricsConfiguration, error)
+services/storage/driver.MetricsBucket.PutBucketMetricsConfiguration(context.Context, string, string, MetricsConfiguration) error
 services/storage/driver.ObjectCopier.CopyObjectV2(context.Context, *CopyObjectRequest) (*CopyObjectResult, error)
 services/storage/driver.ObjectLockBucket embeds VersionedBucket
 services/storage/driver.ObjectLockBucket.DeleteObjectVersionWithBypass(context.Context, string, string, string, bool) (string, bool, error)
@@ -4816,6 +4820,7 @@ services/storage/driver.RawBucketConfig.DeleteBucketConfig(context.Context, stri
 services/storage/driver.RawBucketConfig.GetBucketConfig(context.Context, string, string) ([]byte, error)
 services/storage/driver.RawBucketConfig.PutBucketConfig(context.Context, string, string, []byte) error
 services/storage/driver.RegionalBucket.CreateBucketInRegion(context.Context, string, string) error
+services/storage/driver.RequestMetricsRecorder.RecordRequestMetrics(context.Context, string, string, string, RequestResult)
 services/storage/driver.ResumableUploads.AppendResumableUpload(context.Context, string, int64, []byte) (int64, error)
 services/storage/driver.ResumableUploads.CancelResumableUpload(context.Context, string) error
 services/storage/driver.ResumableUploads.StartResumableUpload(context.Context, *ResumableUpload) (string, error)

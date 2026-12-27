@@ -194,6 +194,16 @@ formatVersion: 6
 /providers/*/*/state/buckets object
 /providers/*/*/state/buckets/* object
 /providers/*/*/state/buckets/*/createdAt string
+/providers/*/*/state/buckets/*/metrics array
+/providers/*/*/state/buckets/*/metrics/[] object
+/providers/*/*/state/buckets/*/metrics/[]/Filter null
+/providers/*/*/state/buckets/*/metrics/[]/Filter object
+/providers/*/*/state/buckets/*/metrics/[]/Filter/AccessPointARN string
+/providers/*/*/state/buckets/*/metrics/[]/Filter/Prefix string
+/providers/*/*/state/buckets/*/metrics/[]/Filter/Tags object
+/providers/*/*/state/buckets/*/metrics/[]/Filter/Tags/class string
+/providers/*/*/state/buckets/*/metrics/[]/Filter/Tags/env string
+/providers/*/*/state/buckets/*/metrics/[]/ID string
 /providers/*/*/state/buckets/*/multiparts object
 /providers/*/*/state/buckets/*/multiparts/* object
 /providers/*/*/state/buckets/*/multiparts/*/contentType string
@@ -1546,6 +1556,8 @@ formatVersion: 6
 /providers/*/cloudtrail/state/events/[] object
 /providers/*/cloudtrail/state/events/[]/AccessKeyID string
 /providers/*/cloudtrail/state/events/[]/CloudTrailEvent string
+/providers/*/cloudtrail/state/events/[]/ErrorCode string
+/providers/*/cloudtrail/state/events/[]/ErrorMessage string
 /providers/*/cloudtrail/state/events/[]/EventID string
 /providers/*/cloudtrail/state/events/[]/EventName string
 /providers/*/cloudtrail/state/events/[]/EventSource string
@@ -1618,6 +1630,7 @@ formatVersion: 6
 /providers/*/cloudwatch/state/metrics/[]/dimensions/DBInstanceIdentifier string
 /providers/*/cloudwatch/state/metrics/[]/dimensions/EventBusName string
 /providers/*/cloudwatch/state/metrics/[]/dimensions/FileSystemId string
+/providers/*/cloudwatch/state/metrics/[]/dimensions/FilterId string
 /providers/*/cloudwatch/state/metrics/[]/dimensions/IndexId string
 /providers/*/cloudwatch/state/metrics/[]/dimensions/JobFlowId string
 /providers/*/cloudwatch/state/metrics/[]/dimensions/LoadBalancer string
@@ -7878,6 +7891,11 @@ formatVersion: 6
 /providers/azure/monitor/state/activityLog/[]/CorrelationID string
 /providers/azure/monitor/state/activityLog/[]/EventID string
 /providers/azure/monitor/state/activityLog/[]/EventTimestamp string
+/providers/azure/monitor/state/activityLog/[]/HTTPRequest object
+/providers/azure/monitor/state/activityLog/[]/HTTPRequest/ClientIPAddress string
+/providers/azure/monitor/state/activityLog/[]/HTTPRequest/ClientRequestID string
+/providers/azure/monitor/state/activityLog/[]/HTTPRequest/Method string
+/providers/azure/monitor/state/activityLog/[]/HTTPRequest/URI string
 /providers/azure/monitor/state/activityLog/[]/Level string
 /providers/azure/monitor/state/activityLog/[]/OperationName string
 /providers/azure/monitor/state/activityLog/[]/ResourceGroup string

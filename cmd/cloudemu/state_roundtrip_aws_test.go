@@ -55,6 +55,10 @@ import (
 func awsRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "aws/s3/bucket", Create: s3BucketCreate, Read: s3BucketRead, Check: s3BucketCheck, Want: s3BucketWant()},
+		{
+			Name: "aws/s3/metrics-configuration", Create: s3MetricsConfigCreate, Read: s3MetricsConfigRead,
+			Want: servetest.Observed{"prefix": "docs/", "tags": "class=blue,env=prod", "all.filter": "none"},
+		},
 		{Name: "aws/iam/role", Create: iamRoleCreate, Read: iamRoleRead, Want: iamRoleWant()},
 		{Name: "aws/ec2/vpc", Create: ec2VPCCreate, Read: ec2VPCRead, Want: ec2VPCWant()},
 		{Name: "aws/dynamodb/table", Create: dynamoTableCreate, Read: dynamoTableRead, Want: dynamoTableWant()},
@@ -148,6 +152,56 @@ func s3BucketCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 	}
 
 	return servetest.Ref{"bucket": s3RowBucket, "key": s3RowKey}, nil
+}
+
+// s3MetricsConfigCreate puts two metrics configurations on a bucket: one with
+// a filter of every kind, one without a filter.
+func s3MetricsConfigCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	const bucket = "rt-s3-metrics"
+
+	c := awsS3(e.Inst)
+
+	if _, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
+		return nil, err
+	}
+
+	filter := &s3types.MetricsFilterMemberAnd{Value: s3types.MetricsAndOperator{
+		Prefix: aws.String("docs/"),
+		Tags: []s3types.Tag{
+			{Key: aws.String("class"), Value: aws.String("blue")}, {Key: aws.String("env"), Value: aws.String("prod")},
+		},
+	}}
+	if err := putS3MetricsConfig(ctx, c, bucket, "docs", filter); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"bucket": bucket}, putS3MetricsConfig(ctx, c, bucket, "all", nil)
+}
+
+func s3MetricsConfigRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	list, err := awsS3(e.Inst).ListBucketMetricsConfigurations(ctx, &s3.ListBucketMetricsConfigurationsInput{Bucket: aws.String(r["bucket"])})
+	if err != nil {
+		return nil, notFound(err, "NoSuchBucket")
+	}
+
+	obs := servetest.Observed{}
+
+	for _, cfg := range list.MetricsConfigurationList {
+		and, ok := cfg.Filter.(*s3types.MetricsFilterMemberAnd)
+		if !ok {
+			obs[aws.ToString(cfg.Id)+".filter"] = "none"
+			continue
+		}
+
+		pairs := make([]string, 0, len(and.Value.Tags))
+		for _, tg := range and.Value.Tags {
+			pairs = append(pairs, aws.ToString(tg.Key)+"="+aws.ToString(tg.Value))
+		}
+
+		obs["prefix"], obs["tags"] = aws.ToString(and.Value.Prefix), strings.Join(pairs, ",")
+	}
+
+	return obs, nil
 }
 
 // s3BucketWant is what s3BucketCreate wrote, as s3BucketRead reports it.

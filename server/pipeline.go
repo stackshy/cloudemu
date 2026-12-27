@@ -221,8 +221,10 @@ func (p *Pipeline) codec(c *Call) Codec {
 
 // serve is the HTTP transport of the pipeline.
 func (p *Pipeline) serve(w http.ResponseWriter, r *http.Request) {
+	rw := newResultWriter(w, p.gates.Clock)
+	r = rw.countBody(r)
+
 	r, c, finish, err := p.Run(r)
-	rw := &resultWriter{ResponseWriter: w}
 
 	switch {
 	case errors.Is(err, errUnknownRoute):

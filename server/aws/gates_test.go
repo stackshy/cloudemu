@@ -23,10 +23,10 @@ func TestGuardStagesPerCloudAWS(t *testing.T) {
 		server.StageAuthorize:    "*aws.authorizer",
 		server.StageContainers:   "server.NoContainers",
 		server.StageLocks:        "server.NoLocks",
-		"audit":                  "aws.eventLog",
+		"audit":                  "aws.resultSink",
 	})
 
-	servetest.CheckAudited(t, &g, server.StageAuthorize, server.StageHandler)
+	servetest.CheckAudited(t, &g, server.StageAuthenticate, server.StageAuthorize, server.StageHandler)
 }
 
 // TestScopeAfterAuthenticate: a request that does not authenticate builds no

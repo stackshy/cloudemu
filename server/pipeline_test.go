@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
@@ -517,6 +519,38 @@ func TestNoopAdapterNeedsDeferral(t *testing.T) {
 	}
 }
 
+// TestResultSizesAndTimes: the result of a request holds what the handler read
+// of the body, what the response sent, and when it started and ended.
+func TestResultSizesAndTimes(t *testing.T) {
+	clock := config.NewFakeClock(time.Unix(0, 0))
+	g := &recorder{}
+	gates := g.gates()
+	gates.EnforceAuth, gates.Clock = false, clock
+
+	h := &routed{
+		routes: []Route{{Service: "a", Owns: onPath("/x")}},
+		serve: func(w http.ResponseWriter, r *http.Request) {
+			_, _ = r.Body.Read(make([]byte, 3))
+
+			clock.Advance(time.Second)
+
+			_, _ = w.Write([]byte("1234"))
+			_, _ = io.Copy(w, strings.NewReader("567"))
+
+			clock.Advance(time.Second)
+		},
+	}
+
+	MustNew(gates, h).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, "/x", strings.NewReader("abcde")))
+
+	want := Result{
+		Status: http.StatusOK, Stage: StageHandler, BytesReceived: 3, BytesSent: 7, FirstByte: time.Second, Total: 2 * time.Second,
+	}
+	if len(g.results) != 1 || g.results[0] != want {
+		t.Errorf("results = %+v, want %+v", g.results, want)
+	}
+}
+
 // hijackable is a response writer whose connection can be taken over.
 type hijackable struct {
 	*httptest.ResponseRecorder
@@ -533,7 +567,7 @@ func (h *hijackable) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 // and hands over the connection.
 func TestResultWriterForwards(t *testing.T) {
 	below := &hijackable{ResponseRecorder: httptest.NewRecorder()}
-	w := &resultWriter{ResponseWriter: below}
+	w := newResultWriter(below, config.NewFakeClock(time.Unix(0, 0)))
 
 	if _, err := w.ReadFrom(strings.NewReader("body")); err != nil || below.Body.String() != "body" {
 		t.Errorf("ReadFrom: %v, body %q", err, below.Body)
@@ -545,7 +579,7 @@ func TestResultWriterForwards(t *testing.T) {
 		t.Errorf("flushed %v, status %d", below.Flushed, w.status)
 	}
 
-	w = &resultWriter{ResponseWriter: below}
+	w = newResultWriter(below, config.NewFakeClock(time.Unix(0, 0)))
 
 	if _, _, err := http.NewResponseController(w).Hijack(); err != nil || !below.hijacked {
 		t.Errorf("Hijack: %v, reached the writer below: %v", err, below.hijacked)

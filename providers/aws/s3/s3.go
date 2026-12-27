@@ -170,6 +170,8 @@ type bucketConfig struct {
 	encryption    *driver.EncryptionConfig //clonegen:share
 	tags          map[string]string
 	notifications []BucketNotification
+	// metrics holds the request metrics configurations, sorted by ID.
+	metrics []driver.MetricsConfiguration //clonegen:share
 	// rawConfigs holds opaque configuration sub-resource documents (policy, cors,
 	// encryption, lifecycle, website, …) exactly as written, so the wire handler
 	// can echo them back byte-for-byte.
@@ -303,20 +305,9 @@ func (m *Mock) SetLambdaInvoker(i LambdaInvoker) {
 	m.lambda = i
 }
 
-// SetMonitoring sets the monitoring backend for auto-metric generation.
+// SetMonitoring sets the monitoring backend that gets the request metrics.
 func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
-}
-
-func (m *Mock) emitMetric(metricName string, value float64, unit string, dims map[string]string) {
-	if m.monitoring == nil {
-		return
-	}
-
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
-		Namespace: "AWS/S3", MetricName: metricName, Value: value, Unit: unit,
-		Dimensions: dims, Timestamp: m.opts.Clock.Now(),
-	}})
 }
 
 // engineRef addresses the bytes of one object version in the storage engine.
@@ -584,11 +575,6 @@ func (m *Mock) afterPut(
 		dropObjectData(bkt, key, obj)
 	}
 
-	dims := map[string]string{"BucketName": bucket}
-	m.emitMetric("AllRequests", 1, "Count", dims)
-	m.emitMetric("PutRequests", 1, "Count", dims)
-	m.emitMetric("BytesUploaded", float64(len(data)), "Bytes", dims)
-
 	m.notifyObjectCreated(ctx, bkt, bucket, key, int64(len(data)), obj.ETag, obj.VersionID)
 
 	return nil
@@ -830,11 +816,6 @@ func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Objec
 		return nil, err
 	}
 
-	dims := map[string]string{"BucketName": bucket}
-	m.emitMetric("AllRequests", 1, "Count", dims)
-	m.emitMetric("GetRequests", 1, "Count", dims)
-	m.emitMetric("BytesDownloaded", float64(obj.Size), "Bytes", dims)
-
 	info := driver.ObjectInfo{
 		Key: obj.Key, Size: obj.Size, ContentType: obj.ContentType,
 		ETag: obj.ETag, LastModified: obj.LastModified, Metadata: maps.Clone(obj.Metadata),
@@ -882,10 +863,6 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 	if !deleteMarker || vid == nullVersionID {
 		_ = storageengine.Delete(ctx, m.opts.StorageEngine, m.engineRef(bucket, key, vid))
 	}
-
-	dims := map[string]string{"BucketName": bucket}
-	m.emitMetric("AllRequests", 1, "Count", dims)
-	m.emitMetric("DeleteRequests", 1, "Count", dims)
 
 	m.notifyObjectRemoved(ctx, bkt, bucket, key, vid, deleteMarker)
 
@@ -1061,10 +1038,6 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 		dstObj.Data = memstore.Body{}
 	}
 
-	dims := map[string]string{"BucketName": dstBucket}
-	m.emitMetric("AllRequests", 1, "Count", dims)
-	m.emitMetric("CopyRequests", 1, "Count", dims)
-
 	m.notifyObjectCreated(ctx, dstBkt, dstBucket, dstKey, srcObj.Size, dstObj.ETag, dstObj.VersionID)
 
 	return nil
@@ -1164,10 +1137,6 @@ func (m *Mock) CopyObjectV2(ctx context.Context, req *driver.CopyObjectRequest) 
 	if m.opts.StorageEngine != nil {
 		dstObj.Data = memstore.Body{}
 	}
-
-	dims := map[string]string{"BucketName": req.DstBucket}
-	m.emitMetric("AllRequests", 1, "Count", dims)
-	m.emitMetric("CopyRequests", 1, "Count", dims)
 
 	m.notifyObjectCreated(ctx, dstBkt, req.DstBucket, req.DstKey, src.size, dstObj.ETag, dstObj.VersionID)
 
@@ -1585,11 +1554,6 @@ func (m *Mock) CompleteMultipartUpload(ctx context.Context, bucket, key, uploadI
 	}
 
 	bkt.multiparts.Delete(uploadID)
-
-	dims := map[string]string{"BucketName": bucket}
-	m.emitMetric("AllRequests", 1, "Count", dims)
-	m.emitMetric("PutRequests", 1, "Count", dims)
-	m.emitMetric("BytesUploaded", float64(len(data)), "Bytes", dims)
 
 	m.notifyObjectCreated(ctx, bkt, bucket, key, int64(len(data)), obj.ETag, obj.VersionID)
 

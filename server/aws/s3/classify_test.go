@@ -61,7 +61,7 @@ func TestClassifyBucketCRUDQueryKeys(t *testing.T) {
 // serve. It answers 501 NotImplemented and never reaches bucket CRUD, alone or
 // next to allowlisted keys.
 func TestClassifyUnknownBucketSubresource(t *testing.T) {
-	targets := []string{"/b?metrics&id=x", "/b?abac", "/b?frobnicate=1", "/b?list-type=2&analytics", "/b?prefix=a&x-id=Frob&inventory"}
+	targets := []string{"/b?inventory&id=x", "/b?abac", "/b?frobnicate=1", "/b?list-type=2&analytics", "/b?prefix=a&x-id=Frob&inventory"}
 
 	for _, target := range targets {
 		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete, http.MethodPost} {

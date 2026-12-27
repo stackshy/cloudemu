@@ -5114,41 +5114,26 @@ func TestAWSMetricsEmission(t *testing.T) {
 			t.Fatalf("CreateBucket: %v", err)
 		}
 
-		if err := p.S3.PutObject(ctx, "m-bucket", "f.txt", []byte("hello"), "text/plain", nil); err != nil {
-			t.Fatalf("PutObject: %v", err)
+		if err := p.S3.PutBucketMetricsConfiguration(ctx, "m-bucket", "all", storagedriver.MetricsConfiguration{ID: "all"}); err != nil {
+			t.Fatalf("PutBucketMetricsConfiguration: %v", err)
 		}
 
-		dims := map[string]string{"BucketName": "m-bucket"}
-		ns := "AWS/S3"
+		dims := map[string]string{"BucketName": "m-bucket", "FilterId": "all"}
 
-		v := helperGetMetric(t, ctx, mon, clk, ns, "PutRequests", dims)
-		if v != 1.0 {
-			t.Errorf("PutRequests: expected 1, got %v", v)
+		p.S3.RecordRequestMetrics(ctx, "m-bucket", "f.txt", "PutObject", storagedriver.RequestResult{Status: 200, BytesReceived: 5})
+
+		for name, want := range map[string]float64{"PutRequests": 1, "BytesUploaded": 5, "AllRequests": 1} {
+			if v := helperGetMetric(t, ctx, mon, clk, "AWS/S3", name, dims); v != want {
+				t.Errorf("%s: expected %v, got %v", name, want, v)
+			}
 		}
 
-		v = helperGetMetric(t, ctx, mon, clk, ns, "BytesUploaded", dims)
-		if v != 5.0 {
-			t.Errorf("BytesUploaded: expected 5, got %v", v)
-		}
+		p.S3.RecordRequestMetrics(ctx, "m-bucket", "f.txt", "GetObject", storagedriver.RequestResult{Status: 200, BytesSent: 5})
 
-		v = helperGetMetric(t, ctx, mon, clk, ns, "AllRequests", dims)
-		if v != 1.0 {
-			t.Errorf("AllRequests: expected 1, got %v", v)
-		}
-
-		_, err := p.S3.GetObject(ctx, "m-bucket", "f.txt")
-		if err != nil {
-			t.Fatalf("GetObject: %v", err)
-		}
-
-		v = helperGetMetric(t, ctx, mon, clk, ns, "GetRequests", dims)
-		if v != 1.0 {
-			t.Errorf("GetRequests: expected 1, got %v", v)
-		}
-
-		v = helperGetMetric(t, ctx, mon, clk, ns, "BytesDownloaded", dims)
-		if v != 5.0 {
-			t.Errorf("BytesDownloaded: expected 5, got %v", v)
+		for name, want := range map[string]float64{"GetRequests": 1, "BytesDownloaded": 5} {
+			if v := helperGetMetric(t, ctx, mon, clk, "AWS/S3", name, dims); v != want {
+				t.Errorf("%s: expected %v, got %v", name, want, v)
+			}
 		}
 	})
 

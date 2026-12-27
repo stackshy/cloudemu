@@ -43,18 +43,9 @@ func TestServeMetrics(t *testing.T) {
 	runServeRows(t, []serveRow{
 		{Name: "serve/cloudwatch-putmetricdata-quota", Leg: servetest.LegAWS, Run: cloudWatchPutQuota},
 		{Name: "serve/cloudwatch-alarm-action", Leg: servetest.LegAWS, Run: cloudWatchAlarmAction},
-		{
-			Name: "serve/s3-request-metrics", Leg: servetest.LegAWS, Run: s3RequestMetrics,
-			Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: "GetRequests present"},
-		},
-		{
-			Name: "serve/s3-no-copyrequests", Leg: servetest.LegAWS, Run: s3NoCopyRequests,
-			Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: "CopyRequests present"},
-		},
-		{
-			Name: "serve/s3-metrics-configuration", Leg: servetest.LegAWS, Run: s3MetricsConfiguration,
-			Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: "NotImplemented"},
-		},
+		{Name: "serve/s3-request-metrics", Leg: servetest.LegAWS, Run: s3RequestMetrics},
+		{Name: "serve/s3-no-copyrequests", Leg: servetest.LegAWS, Run: s3NoCopyRequests},
+		{Name: "serve/s3-metrics-configuration", Leg: servetest.LegAWS, Run: s3MetricsConfiguration},
 		{Name: "serve/azure-metric-alert-fires", Leg: servetest.LegAzure, Run: azureMetricAlertFires},
 		{Name: "serve/gcp-alert-policy-fires", Leg: servetest.LegGCP, Run: gcpAlertPolicyFires},
 		{Name: "serve/gcp-createtimeseries-rate", Leg: servetest.LegGCP, Run: gcpTimeSeriesRate},

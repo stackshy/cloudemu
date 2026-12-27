@@ -44,6 +44,9 @@ type bucketSnapshot struct {
 
 	// ObjectLockDefault is the bucket's default Object Lock retention.
 	ObjectLockDefault *lockDefaultSnapshot `json:"objectLockDefault,omitempty"`
+
+	// Metrics holds the request metrics configurations, sorted by ID.
+	Metrics []driver.MetricsConfiguration `json:"metrics,omitempty"`
 }
 
 // multipartSnapshot is an upload in progress. Parts holds the bytes by part
@@ -255,6 +258,7 @@ func snapshotBucket(bkt *frozenBucket, bodies *snapshot.Bodies) *bucketSnapshot 
 		Name: bkt.Name, Region: bkt.Region, CreatedAt: bkt.CreatedAt,
 		Tags: cfg.tags, Lifecycle: cfg.lifecycle, Policy: cfg.policy,
 		CORS: cfg.corsConfig, Encryption: cfg.encryption, Notifications: cfg.notifications,
+		Metrics: cfg.metrics,
 		Objects: make(map[string]*objectSnapshot, bkt.objects.Len()),
 	}
 
@@ -392,7 +396,7 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error
 		config: memstore.NewCell(bucketConfig{
 			lifecycle: bs.Lifecycle, policy: bs.Policy, corsConfig: bs.CORS,
 			encryption: bs.Encryption, tags: bs.Tags, notifications: bs.Notifications,
-			rawConfigs: bs.RawConfigs,
+			rawConfigs: bs.RawConfigs, metrics: bs.Metrics,
 		}),
 	}
 

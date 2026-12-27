@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
@@ -139,6 +140,12 @@ type Result struct {
 	// wire.NoteError); empty for a success.
 	ErrorCode, ErrorMessage string
 	Stage                   Stage
+	// BytesReceived and BytesSent are what the handler read of the request body
+	// and what the response body holds.
+	BytesReceived, BytesSent int64
+	// FirstByte and Total run from the arrival of the request to the first byte
+	// of the response and to its end.
+	FirstByte, Total time.Duration
 }
 
 // NoAdmission admits every request.

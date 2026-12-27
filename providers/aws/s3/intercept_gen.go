@@ -179,6 +179,19 @@ func (a *API) DeleteBucketConfig(ctx context.Context, bucket string, name string
 		func(ctx context.Context) error { return a.Mock.DeleteBucketConfig(ctx, bucket, name) })
 }
 
+func (a *API) DeleteBucketMetricsConfiguration(ctx context.Context, bucket string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteBucketMetricsConfiguration(ctx, bucket, id)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "DeleteBucketMetricsConfiguration", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket, "id": id} },
+		func(ctx context.Context) error { return a.Mock.DeleteBucketMetricsConfiguration(ctx, bucket, id) })
+}
+
 func (a *API) DeleteBucketPolicy(ctx context.Context, bucket string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -326,6 +339,21 @@ func (a *API) GetBucketConfig(ctx context.Context, bucket string, name string) (
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetBucketConfig", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "name": name} },
 		func(ctx context.Context) ([]byte, error) { return a.Mock.GetBucketConfig(ctx, bucket, name) })
+}
+
+func (a *API) GetBucketMetricsConfiguration(ctx context.Context, bucket string, id string) (*driver.MetricsConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetBucketMetricsConfiguration(ctx, bucket, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetBucketMetricsConfiguration", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket, "id": id} },
+		func(ctx context.Context) (*driver.MetricsConfiguration, error) {
+			return a.Mock.GetBucketMetricsConfiguration(ctx, bucket, id)
+		})
 }
 
 func (a *API) GetBucketNotification(ctx context.Context, bucket string) ([]BucketNotification, error) {
@@ -537,6 +565,21 @@ func (a *API) HeadObjectVersion(ctx context.Context, bucket string, key string, 
 		})
 }
 
+func (a *API) ListBucketMetricsConfigurations(ctx context.Context, bucket string) ([]driver.MetricsConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListBucketMetricsConfigurations(ctx, bucket)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ListBucketMetricsConfigurations", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket} },
+		func(ctx context.Context) ([]driver.MetricsConfiguration, error) {
+			return a.Mock.ListBucketMetricsConfigurations(ctx, bucket)
+		})
+}
+
 func (a *API) ListBuckets(ctx context.Context) ([]driver.BucketInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -632,6 +675,19 @@ func (a *API) PutBucketConfig(ctx context.Context, bucket string, name string, b
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "PutBucketConfig", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "name": name, "body": body} },
 		func(ctx context.Context) error { return a.Mock.PutBucketConfig(ctx, bucket, name, body) })
+}
+
+func (a *API) PutBucketMetricsConfiguration(ctx context.Context, bucket string, id string, cfg driver.MetricsConfiguration) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutBucketMetricsConfiguration(ctx, bucket, id, cfg)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "PutBucketMetricsConfiguration", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket, "id": id, "cfg": cfg} },
+		func(ctx context.Context) error { return a.Mock.PutBucketMetricsConfiguration(ctx, bucket, id, cfg) })
 }
 
 func (a *API) PutBucketNotification(ctx context.Context, bucket string, configs []BucketNotification) error {
