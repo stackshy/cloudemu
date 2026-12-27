@@ -370,3 +370,48 @@ func seedEventHub(t *testing.T, ctx context.Context, ts *httptest.Server) {
 		t.Fatalf("CreateOrUpdate event hub: %v", err)
 	}
 }
+
+// TestSDKPremiumPartitionCountIsBounded checks that a Premium namespace takes
+// more partitions than Standard but not any number of them.
+func TestSDKPremiumPartitionCountIsBounded(t *testing.T) {
+	ts := newServer(t)
+	ctx := context.Background()
+
+	nsClient, err := armeventhub.NewNamespacesClient(subID, fakeCred{}, clientOpts(ts))
+	if err != nil {
+		t.Fatalf("NewNamespacesClient: %v", err)
+	}
+
+	poller, err := nsClient.BeginCreateOrUpdate(ctx, rgName, nsName, armeventhub.EHNamespace{
+		Location: to.Ptr("eastus"),
+		SKU:      &armeventhub.SKU{Name: to.Ptr(armeventhub.SKUNamePremium)},
+	}, nil)
+	if err != nil {
+		t.Fatalf("BeginCreateOrUpdate namespace: %v", err)
+	}
+
+	if _, err = poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("poll namespace create: %v", err)
+	}
+
+	ehClient, err := armeventhub.NewEventHubsClient(subID, fakeCred{}, clientOpts(ts))
+	if err != nil {
+		t.Fatalf("NewEventHubsClient: %v", err)
+	}
+
+	put := func(count int64) error {
+		_, err := ehClient.CreateOrUpdate(ctx, rgName, nsName, "eh",
+			armeventhub.Eventhub{Properties: &armeventhub.Properties{PartitionCount: to.Ptr(count)}}, nil)
+
+		return err
+	}
+
+	var respErr *azcore.ResponseError
+	if err := put(1 << 40); !errors.As(err, &respErr) || respErr.StatusCode != http.StatusBadRequest {
+		t.Errorf("1<<40 partitions: error = %v, want HTTP 400", err)
+	}
+
+	if err := put(100); err != nil {
+		t.Errorf("100 partitions: %v", err)
+	}
+}
