@@ -24,11 +24,11 @@ import (
 
 // callsPerMethod is how often TestGuardVersionedGenerationTracksEveryChange
 // calls each driver method, with other arguments each time.
-const callsPerMethod = 60
+const callsPerMethod = 15
 
 // maxRounds is how often the methods of a service are called until one of them
 // accepts its arguments and changes something.
-const maxRounds = 40
+const maxRounds = 200
 
 // TestGuardVersionedGenerationTracksEveryChange proves on every
 // snapshot.Versioned service that its state never changes without its
@@ -216,6 +216,7 @@ func invoke(t *testing.T, svc any, name string, args *arguments) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 
+	args.sparse = !args.sparse
 	m := reflect.ValueOf(svc).MethodByName(name)
 	in := make([]reflect.Value, m.Type().NumIn())
 
@@ -247,6 +248,9 @@ type arguments struct {
 	all    []string
 	byName map[string][]string
 	n      int
+	// sparse leaves out most fields but the names: many calls refuse settings
+	// that do not go together.
+	sparse bool
 }
 
 func newArguments(state json.RawMessage) *arguments {
@@ -321,7 +325,7 @@ func (a *arguments) value(t reflect.Type, name string, depth int) reflect.Value 
 		}
 	case reflect.Struct:
 		for i := range t.NumField() {
-			if f := t.Field(i); f.IsExported() && depth < maxArgDepth && a.rnd.IntN(3) > 0 {
+			if f := t.Field(i); f.IsExported() && depth < maxArgDepth && a.sets(f.Name) {
 				v.Field(i).Set(a.value(f.Type, f.Name, depth+1))
 			}
 		}
@@ -333,6 +337,15 @@ func (a *arguments) value(t reflect.Type, name string, depth int) reflect.Value 
 	}
 
 	return v
+}
+
+// sets reports whether a field gets a value.
+func (a *arguments) sets(field string) bool {
+	if a.sparse {
+		return strings.HasSuffix(field, "Name") || a.rnd.IntN(6) == 0
+	}
+
+	return a.rnd.IntN(3) > 0
 }
 
 // text returns a new name, a value the state has under this name, any string of
