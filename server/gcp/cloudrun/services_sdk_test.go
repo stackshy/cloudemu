@@ -666,3 +666,99 @@ func TestSDKRevisionLogURIAndObservedGeneration(t *testing.T) {
 		}
 	}
 }
+
+// TestSDKIamPolicyGoesWithItsResource pins GCP-150: a service or job recreated
+// under the name of a deleted one starts with no IAM policy, whichever API
+// deleted it. A validateOnly delete keeps the policy.
+func TestSDKIamPolicyGoesWithItsResource(t *testing.T) {
+	svc, url := newRunWithURL(t)
+	services, jobs := svc.Projects.Locations.Services, svc.Projects.Locations.Jobs
+
+	set := &run.GoogleIamV1SetIamPolicyRequest{Policy: &run.GoogleIamV1Policy{
+		Bindings: []*run.GoogleIamV1Binding{{Role: "roles/run.invoker", Members: []string{"allUsers"}}},
+	}}
+
+	kinds := []struct {
+		resource, v1 string
+		create       func() error
+		set          func() error
+		remove       func(validateOnly bool) error
+		bindings     func() (int, error)
+	}{
+		{
+			resource: "service", v1: "/apis/serving.knative.dev/v1/namespaces/" + project + "/services/web",
+			create: func() error { _, err := services.Create(parent, sdkService()).ServiceId("web").Do(); return err },
+			set:    func() error { _, err := services.SetIamPolicy(parent+"/services/web", set).Do(); return err },
+			remove: func(dry bool) error {
+				_, err := services.Delete(parent + "/services/web").ValidateOnly(dry).Do()
+				return err
+			},
+			bindings: func() (int, error) {
+				p, err := services.GetIamPolicy(parent + "/services/web").Do()
+				if err != nil {
+					return 0, err
+				}
+
+				return len(p.Bindings), nil
+			},
+		},
+		{
+			resource: "job", v1: "/apis/run.googleapis.com/v1/namespaces/" + project + "/jobs/batch",
+			create: func() error { _, err := jobs.Create(parent, sdkJob()).JobId("batch").Do(); return err },
+			set:    func() error { _, err := jobs.SetIamPolicy(parent+"/jobs/batch", set).Do(); return err },
+			remove: func(dry bool) error { _, err := jobs.Delete(parent + "/jobs/batch").ValidateOnly(dry).Do(); return err },
+			bindings: func() (int, error) {
+				p, err := jobs.GetIamPolicy(parent + "/jobs/batch").Do()
+				if err != nil {
+					return 0, err
+				}
+
+				return len(p.Bindings), nil
+			},
+		},
+	}
+
+	for _, k := range kinds {
+		removeV1 := func(query string) error {
+			if code, body := rawCall(t, http.MethodDelete, url+k.v1+query, ""); code != http.StatusOK {
+				return errors.New(body)
+			}
+
+			return nil
+		}
+
+		for _, api := range []struct {
+			name        string
+			dry, remove func() error
+		}{
+			{"v2", func() error { return k.remove(true) }, func() error { return k.remove(false) }},
+			{"v1", func() error { return removeV1("?dryRun=all") }, func() error { return removeV1("") }},
+		} {
+			t.Run(k.resource+" deleted by "+api.name, func(t *testing.T) {
+				for _, step := range []func() error{k.create, k.set, api.dry} {
+					if err := step(); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				if n, err := k.bindings(); err != nil || n != 1 {
+					t.Fatalf("bindings after a dry run delete = %d err=%v, want 1", n, err)
+				}
+
+				for _, step := range []func() error{api.remove, k.create} {
+					if err := step(); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				if n, err := k.bindings(); err != nil || n != 0 {
+					t.Errorf("bindings of the recreated %s = %d err=%v, want 0", k.resource, n, err)
+				}
+
+				if err := k.remove(false); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}

@@ -127,7 +127,7 @@ type listRevisionsResponse struct {
 func (h *Handler) serveServices(w http.ResponseWriter, r *http.Request, p *crPath) {
 	switch {
 	case p.action != "":
-		h.serveIam(w, r, p, p.serviceName(p.name), h.serviceExists)
+		h.serveIam(w, r, p, p.serviceName(p.name), h.serviceTarget)
 	case p.sub == revisionsSeg && p.subName != "":
 		h.serveRevisionItem(w, r, p)
 	case p.sub == revisionsSeg:
@@ -272,11 +272,15 @@ func (h *Handler) listServices(w http.ResponseWriter, r *http.Request, p *crPath
 // DeleteServiceOperation.Wait unmarshals the operation response into a Service,
 // erroring on an empty payload.
 func (h *Handler) deleteService(w http.ResponseWriter, r *http.Request, p *crPath) {
-	svc, err := h.cr.DeleteServiceWithOptions(r.Context(), p.serviceName(p.name), deleteOptions(r))
+	opts := deleteOptions(r)
+
+	svc, err := h.cr.DeleteServiceWithOptions(r.Context(), p.serviceName(p.name), opts)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
+
+	h.forgetService(svc, opts.ValidateOnly)
 
 	h.writeDoneOp(w, p, asResponse(toServiceResource(svc, p), serviceTypeURL))
 }
@@ -529,14 +533,20 @@ func revName(p *crPath, service, revision string) string {
 	return p.serviceName(service) + "/revisions/" + revision
 }
 
-func (h *Handler) serviceExists(r *http.Request, name string) error {
-	_, err := h.cr.GetService(r.Context(), name)
+func (h *Handler) serviceTarget(r *http.Request, name string) (string, error) {
+	s, err := h.cr.GetService(r.Context(), name)
+	if err != nil {
+		return "", err
+	}
 
-	return err
+	return serviceIAMKey(s), nil
 }
 
-func (h *Handler) jobExists(r *http.Request, name string) error {
-	_, err := h.cr.GetJob(r.Context(), name)
+func (h *Handler) jobTarget(r *http.Request, name string) (string, error) {
+	j, err := h.cr.GetJob(r.Context(), name)
+	if err != nil {
+		return "", err
+	}
 
-	return err
+	return jobIAMKey(j), nil
 }

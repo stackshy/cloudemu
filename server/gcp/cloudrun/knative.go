@@ -301,47 +301,49 @@ func (h *Handler) matchesProjectsV1(r *http.Request) bool {
 // Metastore also holds stays with Metastore, the path's earlier owner.
 func (h *Handler) holds(r *http.Request, p *crPath) bool {
 	if p.kind == jobsSeg {
-		return h.v1JobExists(r, p.jobName(p.name)) == nil
+		_, err := h.v1JobTarget(r, p.jobName(p.name))
+
+		return err == nil
 	}
 
-	if h.v1ServiceExists(r, p.serviceName(p.name)) != nil {
+	if _, err := h.v1ServiceTarget(r, p.serviceName(p.name)); err != nil {
 		return false
 	}
 
 	return h.iamRival == nil || !h.iamRival(r.Context(), p.project, p.location, p.name)
 }
 
-// v1ServiceExists reports whether a v1 IAM call may address the service of that
-// full name. A v1 create with no regional host or location label (Terraform
-// behind an endpoint override) names no region, so such a service answers for
-// any location of its project.
-func (h *Handler) v1ServiceExists(r *http.Request, name string) error {
-	err := h.serviceExists(r, name)
+// v1ServiceTarget finds the service that a v1 IAM call may address by that full
+// name. A v1 create with no regional host or location label (Terraform behind an
+// endpoint override) names no region, so such a service answers for any location
+// of its project, always with the same policy.
+func (h *Handler) v1ServiceTarget(r *http.Request, name string) (string, error) {
+	key, err := h.serviceTarget(r, name)
 	if !cerrors.IsNotFound(err) {
-		return err
+		return key, err
 	}
 
 	s, bareErr := h.cr.GetService(inProjectOf(r.Context(), name), lastSegment(name))
 	if bareErr == nil && s.LocationDefaulted {
-		return nil
+		return serviceIAMKey(s), nil
 	}
 
-	return err
+	return "", err
 }
 
-// v1JobExists is v1ServiceExists for a job.
-func (h *Handler) v1JobExists(r *http.Request, name string) error {
-	err := h.jobExists(r, name)
+// v1JobTarget is v1ServiceTarget for a job.
+func (h *Handler) v1JobTarget(r *http.Request, name string) (string, error) {
+	key, err := h.jobTarget(r, name)
 	if !cerrors.IsNotFound(err) {
-		return err
+		return key, err
 	}
 
 	j, bareErr := h.cr.GetJob(inProjectOf(r.Context(), name), lastSegment(name))
 	if bareErr == nil && j.LocationDefaulted {
-		return nil
+		return jobIAMKey(j), nil
 	}
 
-	return err
+	return "", err
 }
 
 // inProjectOf scopes a bare id lookup to the project of a full resource name.
@@ -414,9 +416,9 @@ func (h *Handler) serveProjectsV1(w http.ResponseWriter, r *http.Request) {
 
 		writeJSON(w, http.StatusOK, map[string]any{"locations": out})
 	case p.action != "" && p.kind == servicesSeg:
-		h.serveIam(w, r, &p, p.serviceName(p.name), h.v1ServiceExists)
+		h.serveIam(w, r, &p, p.serviceName(p.name), h.v1ServiceTarget)
 	case p.action != "":
-		h.serveIam(w, r, &p, p.jobName(p.name), h.v1JobExists)
+		h.serveIam(w, r, &p, p.jobName(p.name), h.v1JobTarget)
 	case r.Method == http.MethodGet:
 		k := knRequest{project: p.project, region: strings.TrimSuffix(p.location, "-")}
 		h.knListServices(w, r, &k)

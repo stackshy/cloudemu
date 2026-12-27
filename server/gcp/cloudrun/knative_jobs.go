@@ -229,11 +229,16 @@ func (h *Handler) knWriteJob(w http.ResponseWriter, r *http.Request, k *knReques
 }
 
 func (h *Handler) knDeleteJob(w http.ResponseWriter, r *http.Request, k *knRequest) {
+	opts := driver.DeleteOptions{ValidateOnly: knDryRun(r)}
 	ctx, name := k.lookup(r, kindJobs, k.name)
-	if _, err := h.cr.DeleteJobWithOptions(ctx, name, driver.DeleteOptions{ValidateOnly: knDryRun(r)}); err != nil {
+
+	job, err := h.cr.DeleteJobWithOptions(ctx, name, opts)
+	if err != nil {
 		writeErr(w, err)
 		return
 	}
+
+	h.forgetJob(job, opts.ValidateOnly)
 
 	writeJSON(w, http.StatusOK, knStatus())
 }

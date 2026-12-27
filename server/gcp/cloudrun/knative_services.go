@@ -111,10 +111,14 @@ func (h *Handler) knDeleteService(w http.ResponseWriter, r *http.Request, k *knR
 	opts := driver.DeleteOptions{ValidateOnly: knDryRun(r)}
 
 	ctx, name := k.lookup(r, kindServices, k.name)
-	if _, err := h.cr.DeleteServiceWithOptions(ctx, name, opts); err != nil {
+
+	svc, err := h.cr.DeleteServiceWithOptions(ctx, name, opts)
+	if err != nil {
 		writeErr(w, err)
 		return
 	}
+
+	h.forgetService(svc, opts.ValidateOnly)
 
 	writeJSON(w, http.StatusOK, knStatus())
 }

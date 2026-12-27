@@ -201,7 +201,7 @@ func (h *Handler) serveJobAction(w http.ResponseWriter, r *http.Request, p *crPa
 	case actionRun:
 		h.run(w, r, p)
 	case actionGetIamPolicy, actionSetIamPolicy, actionTestIamPerms:
-		h.serveIam(w, r, p, p.jobName(p.name), h.jobExists)
+		h.serveIam(w, r, p, p.jobName(p.name), h.jobTarget)
 	default:
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "unknown method: "+p.action)
 	}
@@ -325,11 +325,15 @@ func pageInScope[S, W any](
 // Run's Jobs.Delete (whose operation resolves to the removed Job, as the GAPIC
 // DeleteJobOperation.Wait expects).
 func (h *Handler) deleteJob(w http.ResponseWriter, r *http.Request, p *crPath) {
-	job, err := h.cr.DeleteJobWithOptions(r.Context(), p.jobName(p.name), deleteOptions(r))
+	opts := deleteOptions(r)
+
+	job, err := h.cr.DeleteJobWithOptions(r.Context(), p.jobName(p.name), opts)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
+
+	h.forgetJob(job, opts.ValidateOnly)
 
 	h.writeDoneOp(w, p, asResponse(toJobResource(job, p), jobTypeURL))
 }

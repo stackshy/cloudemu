@@ -167,6 +167,22 @@ func TestV1CreateRegion(t *testing.T) {
 		}
 	}
 
+	// GCP-150: the policy above went to the service itself, not to the region the
+	// path named, so it goes when the service is deleted.
+	if code, out := call(t, http.MethodDelete, ts.URL+create+"/noregion", "", ""); code != http.StatusOK {
+		t.Fatalf("delete noregion = %d %s", code, out)
+	}
+
+	if code, out := call(t, http.MethodPost, ts.URL+create, "",
+		`{"apiVersion":"serving.knative.dev/v1","kind":"Service","metadata":{"name":"noregion"},"spec":{"template":{"spec":{"containers":[{"image":"img"}]}}}}`); code != http.StatusOK {
+		t.Fatalf("recreate noregion = %d %s", code, out)
+	}
+
+	if code, out := call(t, http.MethodPost, ts.URL+europe+"noregion:getIamPolicy", "", `{}`); code != http.StatusOK ||
+		strings.Contains(out, "allUsers") {
+		t.Errorf("policy of the recreated noregion = %d %s, want an empty one", code, out)
+	}
+
 	// A stated region is exact.
 	code, out := call(t, http.MethodPost,
 		ts.URL+strings.Replace(europe, "europe-west1", "us-east1", 1)+"regional:getIamPolicy", "", `{}`)
