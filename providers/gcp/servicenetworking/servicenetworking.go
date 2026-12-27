@@ -107,11 +107,11 @@ func (m *Mock) Update(service, peering, network string, ranges, updateMask []str
 		return Connection{}, err
 	}
 
-	if err := validateNetwork(network); err != nil {
+	if err = validateNetwork(network); err != nil {
 		return Connection{}, err
 	}
 
-	if err := validateRanges(ranges); err != nil {
+	if err = validateRanges(ranges); err != nil {
 		return Connection{}, err
 	}
 
