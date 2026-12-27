@@ -6567,6 +6567,15 @@
         ]
       },
       {
+        "name": "ComputeUnwrapper",
+        "doc": "ComputeUnwrapper is implemented by a driver that wraps another one, such as the",
+        "operations": [
+          {
+            "name": "UnwrapCompute"
+          }
+        ]
+      },
+      {
         "name": "ConsoleReader",
         "doc": "ConsoleReader is an optional capability a Compute implementation may provide",
         "operations": [
