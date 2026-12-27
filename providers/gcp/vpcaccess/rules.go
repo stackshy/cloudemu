@@ -2,11 +2,12 @@ package vpcaccess
 
 import (
 	"encoding/json"
+	"math"
 	"net"
+	"sort"
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	vpcdriver "github.com/stackshy/cloudemu/v2/services/vpcaccess/driver"
 )
 
 const (
@@ -14,6 +15,7 @@ const (
 	connectorPrefix   = 28
 	ipv4Bits          = 32
 
+	fieldName          = "name"
 	fieldNetwork       = "network"
 	fieldIPCIDRRange   = "ipCidrRange"
 	fieldSubnet        = "subnet"
@@ -25,12 +27,22 @@ const (
 	fieldState         = "state"
 	fieldProjects      = "connectedProjects"
 
+	subnetName      = "name"
+	subnetProjectID = "projectId"
+
 	// CloudEmu has no data plane, so a connector is READY as soon as it exists.
 	readyState = "READY"
 
 	defaultMachineType  = "e2-micro"
 	defaultMinInstances = 2
 	defaultMaxInstances = 10
+
+	// The documented instance counts: 2 to 9 for the minimum, 3 to 10 for the
+	// maximum.
+	lowestMinInstances  = 2
+	highestMinInstances = 9
+	lowestMaxInstances  = 3
+	highestMaxInstances = 10
 
 	// mbpsPerInstance is the throughput of one e2-micro instance, the unit the
 	// throughput fields are expressed in whatever the machine type.
@@ -42,15 +54,222 @@ const (
 type scaleBound struct {
 	instances  string // JSON name of the instance count
 	throughput string // JSON name of the throughput
+	low, high  int64  // instances the API accepts
 	def        int64  // instances when neither is set
 }
 
 func minScale() scaleBound {
-	return scaleBound{instances: fieldMinInstances, throughput: fieldMinThroughput, def: defaultMinInstances}
+	return scaleBound{
+		instances: fieldMinInstances, throughput: fieldMinThroughput,
+		low: lowestMinInstances, high: highestMinInstances, def: defaultMinInstances,
+	}
 }
 
 func maxScale() scaleBound {
-	return scaleBound{instances: fieldMaxInstances, throughput: fieldMaxThroughput, def: defaultMaxInstances}
+	return scaleBound{
+		instances: fieldMaxInstances, throughput: fieldMaxThroughput,
+		low: lowestMaxInstances, high: highestMaxInstances, def: defaultMaxInstances,
+	}
+}
+
+// check refuses a set count or throughput outside what the API accepts.
+func (b scaleBound) check(fields map[string]json.RawMessage) error {
+	if n := intField(fields, b.instances); n != 0 && (n < b.low || n > b.high) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"invalid connector.%s %d: it must be from %d through %d", b.instances, n, b.low, b.high)
+	}
+
+	lowMbps, highMbps := b.low*mbpsPerInstance, b.high*mbpsPerInstance
+
+	if mbps := intField(fields, b.throughput); mbps != 0 &&
+		(mbps < lowMbps || mbps > highMbps || mbps%mbpsPerInstance != 0) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"invalid connector.%s %d: it must be a multiple of %d from %d through %d",
+			b.throughput, mbps, mbpsPerInstance, lowMbps, highMbps)
+	}
+
+	return nil
+}
+
+// checkOrder refuses a size whose minimum is not below its maximum.
+func checkOrder(low, high int64) error {
+	if low < high {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"the connector minimum of %d instances (%d Mbps) must be lower than its maximum of %d instances (%d Mbps)",
+		low, low*mbpsPerInstance, high, high*mbpsPerInstance)
+}
+
+// checkSize refuses an invalid instance count or throughput of a new connector.
+func checkSize(fields map[string]json.RawMessage) error {
+	low, high := minScale(), maxScale()
+
+	if err := low.check(fields); err != nil {
+		return err
+	}
+
+	if err := high.check(fields); err != nil {
+		return err
+	}
+
+	return checkOrder(low.count(fields), high.count(fields))
+}
+
+// checkMachineType refuses a set machine type a connector cannot run on.
+func checkMachineType(fields map[string]json.RawMessage) error {
+	switch t := stringField(fields, fieldMachineType); t {
+	case "", "f1-micro", defaultMachineType, "e2-standard-4":
+		return nil
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"invalid connector.%s %q: it must be f1-micro, e2-micro or e2-standard-4", fieldMachineType, t)
+	}
+}
+
+// checkSettings refuses an invalid size or machine type of a new connector.
+func checkSettings(fields map[string]json.RawMessage) error {
+	if err := checkSize(fields); err != nil {
+		return err
+	}
+
+	return checkMachineType(fields)
+}
+
+// normalizeFields checks the names and JSON types of a connector body and
+// returns a copy in one form: integers as plain numbers, and no member that is
+// unset (null, empty or zero) or output-only, which the API ignores on input.
+func normalizeFields(in map[string]json.RawMessage) (map[string]json.RawMessage, error) {
+	keys := make([]string, 0, len(in))
+	for k := range in {
+		keys = append(keys, k)
+	}
+
+	sort.Strings(keys)
+
+	out := make(map[string]json.RawMessage, len(in))
+
+	for _, k := range keys {
+		v, err := normalizeField(k, in[k])
+		if err != nil {
+			return nil, err
+		}
+
+		if v != nil {
+			out[k] = v
+		}
+	}
+
+	return out, nil
+}
+
+// normalizeField returns the stored form of one body member, nil when unset.
+func normalizeField(key string, raw json.RawMessage) (json.RawMessage, error) {
+	switch key {
+	case fieldName, fieldState, fieldProjects:
+		return nil, nil
+	case fieldNetwork, fieldIPCIDRRange, fieldMachineType:
+		return normalizeString(key, raw)
+	case fieldMinInstances, fieldMaxInstances, fieldMinThroughput, fieldMaxThroughput:
+		return normalizeInt(key, raw)
+	case fieldSubnet:
+		return normalizeSubnet(raw)
+	default:
+		return nil, unknownName("connector", key)
+	}
+}
+
+func unknownName(parent, key string) error {
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"Invalid JSON payload received. Unknown name %q at '%s': Cannot find field.", key, parent)
+}
+
+func invalidValue(path, kind string, raw json.RawMessage) error {
+	return cerrors.Newf(cerrors.InvalidArgument, "Invalid value at 'connector.%s' (%s), %s", path, kind, raw)
+}
+
+func normalizeString(path string, raw json.RawMessage) (json.RawMessage, error) {
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil, invalidValue(path, "TYPE_STRING", raw)
+	}
+
+	if s == "" {
+		return nil, nil
+	}
+
+	return append(json.RawMessage(nil), raw...), nil
+}
+
+// normalizeInt accepts what a JSON int32 may look like: a whole number, also
+// written as 4.0 or in a string.
+func normalizeInt(path string, raw json.RawMessage) (json.RawMessage, error) {
+	if isNull(raw) {
+		return nil, nil
+	}
+
+	text := string(raw)
+	if raw[0] == '"' {
+		_ = json.Unmarshal(raw, &text)
+	}
+
+	f, err := strconv.ParseFloat(text, 64)
+	if err != nil || f != math.Trunc(f) || f < math.MinInt32 || f > math.MaxInt32 {
+		return nil, invalidValue(path, "TYPE_INT32", raw)
+	}
+
+	if f == 0 {
+		return nil, nil
+	}
+
+	return intJSON(int64(f)), nil
+}
+
+// normalizeSubnet checks the members of the subnet message.
+func normalizeSubnet(raw json.RawMessage) (json.RawMessage, error) {
+	if isNull(raw) {
+		return nil, nil
+	}
+
+	var in map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, invalidValue(fieldSubnet, "type.googleapis.com/google.cloud.vpcaccess.v1.Subnet", raw)
+	}
+
+	for _, k := range []string{subnetName, subnetProjectID} {
+		v, set := in[k]
+		if !set {
+			continue
+		}
+
+		s, err := normalizeString(fieldSubnet+"."+k, v)
+		if err != nil {
+			return nil, err
+		}
+
+		delete(in, k)
+
+		if s != nil {
+			in[k] = s
+		}
+	}
+
+	for k := range in {
+		if k != subnetName && k != subnetProjectID {
+			return nil, unknownName("connector.subnet", k)
+		}
+	}
+
+	if len(in) == 0 {
+		return nil, nil
+	}
+
+	return json.Marshal(in)
+}
+
+func isNull(raw json.RawMessage) bool {
+	return len(raw) == 0 || string(raw) == "null"
 }
 
 // count returns the instance count fields ask for: the count itself, else the
@@ -153,13 +372,13 @@ func lastSegment(ref string) string {
 // range may not overlap another connector's range on the same network in the
 // project. A connector that names a subnet takes its range from the subnet and
 // is not checked. The caller holds the lock.
-func (m *Mock) checkConnectorRange(cfg *vpcdriver.Config) error {
-	if _, hasSubnet := cfg.Fields[fieldSubnet]; hasSubnet {
+func (m *Mock) checkConnectorRange(project string, fields map[string]json.RawMessage) error {
+	if _, hasSubnet := fields[fieldSubnet]; hasSubnet {
 		return nil
 	}
 
-	network := lastSegment(stringField(cfg.Fields, fieldNetwork))
-	cidr := stringField(cfg.Fields, fieldIPCIDRRange)
+	network := lastSegment(stringField(fields, fieldNetwork))
+	cidr := stringField(fields, fieldIPCIDRRange)
 
 	if network == "" || cidr == "" {
 		return cerrors.New(cerrors.InvalidArgument,
@@ -171,7 +390,7 @@ func (m *Mock) checkConnectorRange(cfg *vpcdriver.Config) error {
 		return err
 	}
 
-	if id := m.overlappingConnector(cfg.Project, network, mine); id != "" {
+	if id := m.overlappingConnector(project, network, mine); id != "" {
 		return cerrors.Newf(cerrors.InvalidArgument, "ipCidrRange %q overlaps the range of connector %q", cidr, id)
 	}
 
@@ -207,5 +426,35 @@ func parseConnectorRange(cidr string) (*net.IPNet, error) {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "ipCidrRange %q must be a /28 range", cidr)
 	}
 
+	if !internalRange(n.IP) {
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"ipCidrRange %q is not a range of internal addresses, for example 10.8.0.0/28", cidr)
+	}
+
 	return n, nil
+}
+
+// internalRange reports whether ip lies in a private range a VPC subnet can
+// use. No range here is smaller than a /28, so the first address decides.
+func internalRange(ip net.IP) bool {
+	if ip.IsPrivate() {
+		return true
+	}
+
+	for _, cidr := range []string{
+		"100.64.0.0/10",   // shared address space, RFC 6598
+		"192.0.0.0/24",    // IETF protocol assignments, RFC 6890
+		"192.0.2.0/24",    // documentation, RFC 5737
+		"198.51.100.0/24", // documentation, RFC 5737
+		"203.0.113.0/24",  // documentation, RFC 5737
+		"192.88.99.0/24",  // former 6to4 relay, RFC 7526
+		"198.18.0.0/15",   // benchmarking, RFC 2544
+		"240.0.0.0/4",     // class E, RFC 5735
+	} {
+		if _, n, err := net.ParseCIDR(cidr); err == nil && n.Contains(ip) {
+			return true
+		}
+	}
+
+	return false
 }

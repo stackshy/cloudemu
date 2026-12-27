@@ -2,6 +2,7 @@ package vpcaccess_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -367,6 +368,108 @@ func TestSDKConnectorScalingDefaults(t *testing.T) {
 			}
 
 			wantScaling(t, svc, parent+"/connectors/"+tt.id, tt.minI, tt.maxI, tt.minT, tt.maxT)
+		})
+	}
+}
+
+// TestConnectorCreateFieldValidation sends invalid field values and JSON types
+// and checks each is refused by name, next to the valid forms at the limits.
+func TestConnectorCreateFieldValidation(t *testing.T) {
+	svc, project := newSDKClient(t)
+	path := "/v1/projects/" + project + "/locations/us-central1/connectors?connectorId="
+
+	tests := []struct {
+		id     string
+		fields string // added to a valid network and range
+		want   string // part of the error message; empty for a valid request
+	}{
+		{"max-high", `"maxInstances":100`, "maxInstances"},
+		{"max-low", `"maxInstances":2`, "maxInstances"},
+		{"min-high", `"minInstances":10`, "minInstances"},
+		{"min-low", `"minInstances":1`, "minInstances"},
+		{"min-negative", `"minInstances":-1`, "minInstances"},
+		{"min-not-below-max", `"minInstances":5,"maxInstances":3`, "lower than"},
+		{"min-equals-max", `"minInstances":4,"maxInstances":4`, "lower than"},
+		{"min-word", `"minInstances":"two"`, `(TYPE_INT32), "two"`},
+		{"min-fraction", `"minInstances":2.5`, "(TYPE_INT32), 2.5"},
+		{"min-bool", `"minInstances":true`, "(TYPE_INT32), true"},
+		{"tput-step", `"minThroughput":150`, "minThroughput"},
+		{"tput-min-high", `"minThroughput":1000`, "minThroughput"},
+		{"tput-max-high", `"maxThroughput":2000`, "maxThroughput"},
+		{"tput-max-low", `"maxThroughput":200`, "maxThroughput"},
+		{"tput-order", `"minThroughput":600,"maxThroughput":400`, "lower than"},
+		{"machine", `"machineType":"nonexistent-machine-99"`, "nonexistent-machine-99"},
+		{"machine-number", `"machineType":7`, "(TYPE_STRING), 7"},
+		{"unknown-field", `"nonExistentField":"x"`, `Unknown name "nonExistentField"`},
+		{"subnet-word", `"subnet":"sub"`, "'connector.subnet'"},
+		{"ok-limits", `"minInstances":9,"maxInstances":10,"machineType":"e2-standard-4"`, ""},
+		{"ok-numeric-string", `"minInstances":"3","maxInstances":4.0,"machineType":"f1-micro"`, ""},
+		{"ok-snake-case", `"min_instances":4,"machine_type":"e2-micro"`, ""},
+		{"ok-output-only", `"state":"ERROR","connectedProjects":["x"]`, ""},
+	}
+
+	for i, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			body := fmt.Sprintf(`{"network":"default","ipCidrRange":"10.9.%d.0/28",%s}`, i, tt.fields)
+			wantAnswer(t, svc, http.MethodPost, path+tt.id, body, tt.want)
+		})
+	}
+
+	name := "projects/" + project + "/locations/us-central1/connectors/"
+	wantScaling(t, svc, name+"ok-numeric-string", 3, 4, 300, 400)
+	wantScaling(t, svc, name+"ok-snake-case", 4, 10, 400, 1000)
+
+	if c, err := svc.Projects.Locations.Connectors.Get(name + "ok-output-only").Do(); err != nil ||
+		c.State != "READY" || len(c.ConnectedProjects) != 0 {
+		t.Fatalf("output-only fields taken from the request: %+v, %v", c, err)
+	}
+}
+
+// wantAnswer sends one request. An empty want expects success; otherwise a 400
+// INVALID_ARGUMENT whose message contains want.
+func wantAnswer(t *testing.T, svc *vpcaccess.Service, method, path, body, want string) {
+	t.Helper()
+
+	status, raw := send(t, svc, method, path, body)
+
+	if want == "" {
+		if status != http.StatusOK {
+			t.Fatalf("%s %s: status %d, want 200: %s", path, body, status, raw)
+		}
+
+		return
+	}
+
+	var out struct {
+		Error struct{ Message, Status string }
+	}
+
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		t.Fatalf("decode %s: %v", raw, err)
+	}
+
+	if status != http.StatusBadRequest || out.Error.Status != "INVALID_ARGUMENT" || !strings.Contains(out.Error.Message, want) {
+		t.Fatalf("%s %s: status %d %s, want 400 INVALID_ARGUMENT naming %q", path, body, status, raw, want)
+	}
+}
+
+// TestConnectorCreateRangeMustBeInternal checks a public range is refused and
+// the internal ranges a VPC network takes are not.
+func TestConnectorCreateRangeMustBeInternal(t *testing.T) {
+	svc, project := newSDKClient(t)
+	path := "/v1/projects/" + project + "/locations/us-central1/connectors?connectorId="
+
+	for id, tt := range map[string]struct{ cidr, want string }{
+		"public":     {"8.8.8.0/28", "8.8.8.0/28"},
+		"beyond-172": {"172.32.0.0/28", "172.32.0.0/28"},
+		"ipv6":       {"fd00::/28", "fd00::/28"},
+		"ten":        {"10.200.0.0/28", ""},
+		"one72":      {"172.31.0.0/28", ""},
+		"one92":      {"192.168.4.0/28", ""},
+		"shared":     {"100.64.0.0/28", ""},
+	} {
+		t.Run(id, func(t *testing.T) {
+			wantAnswer(t, svc, http.MethodPost, path+id, `{"network":"default","ipCidrRange":"`+tt.cidr+`"}`, tt.want)
 		})
 	}
 }

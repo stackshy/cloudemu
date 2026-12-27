@@ -82,6 +82,15 @@ func (m *Mock) CreateConnector(_ context.Context, cfg *vpcdriver.Config) (
 			"connector id %q is invalid: it must match ^[a-z][-a-z0-9]{0,23}[a-z0-9]$", cfg.ID)
 	}
 
+	fields, err := normalizeFields(cfg.Fields)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if err := checkSettings(fields); err != nil {
+		return nil, nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -90,11 +99,10 @@ func (m *Mock) CreateConnector(_ context.Context, cfg *vpcdriver.Config) (
 		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "connector %q already exists", cfg.ID)
 	}
 
-	if err := m.checkConnectorRange(cfg); err != nil {
+	if err := m.checkConnectorRange(cfg.Project, fields); err != nil {
 		return nil, nil, err
 	}
 
-	fields := cloneRawMap(cfg.Fields)
 	setDefaults(fields)
 
 	now := m.opts.Clock.Now().UTC()
