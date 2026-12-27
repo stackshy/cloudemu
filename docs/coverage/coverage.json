@@ -17522,6 +17522,18 @@
         ]
       },
       {
+        "name": "HostUsers",
+        "doc": "HostUsers is an OPTIONAL capability of a Users driver whose engine tells",
+        "operations": [
+          {
+            "name": "DeleteUserAtHost"
+          },
+          {
+            "name": "GetUserAtHost"
+          }
+        ]
+      },
+      {
         "name": "ManagedInstances",
         "doc": "ManagedInstances is an OPTIONAL Azure SQL capability covering SQL Managed",
         "operations": [
@@ -17804,6 +17816,15 @@
           },
           {
             "name": "ListVNetRules"
+          }
+        ]
+      },
+      {
+        "name": "VersionedFailover",
+        "doc": "VersionedFailover is an OPTIONAL capability of a Failover driver whose API",
+        "operations": [
+          {
+            "name": "FailoverInstanceAtVersion"
           }
         ]
       }
