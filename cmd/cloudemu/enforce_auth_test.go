@@ -97,6 +97,24 @@ func enforceAuthRows() []serveRow {
 			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
 			Run:  openshiftOAuthToken,
 		},
+		{
+			Name: "openshift/auth/oauth-wrong-password",
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
+			Run:  oauthWrongPassword,
+			Gap:  &servetest.Gap{Issues: []string{"D2-def-openshift-oauth-password"}, Symptom: "answered 302"},
+		},
+		{
+			Name: "openshift/auth/oauth-kubeadmin",
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
+			Run:  oauthKubeadmin,
+			Gap:  &servetest.Gap{Issues: []string{"D2-def-openshift-oauth-password"}, Symptom: "404"},
+		},
+		{
+			Name: "openshift/auth/oauth-htpasswd-user",
+			Opts: append(auth, servetest.WithProviders(servetest.AWS, servetest.K8s)),
+			Run:  oauthHTPasswdUser,
+			Gap:  &servetest.Gap{Issues: []string{"D2-def-openshift-oauth-password"}, Symptom: "404"},
+		},
 		{Name: "admin/auth", Leg: servetest.LegOther, Opts: auth, Run: adminAuth},
 		{
 			Name: "k8s/auth/eks-get-token",

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -45,6 +46,10 @@ func k8sRows() []servetest.Case {
 		{
 			Name: "openshift/ocm/token", EnforceAuth: true, Clouds: awsK8s, Create: ocmTokenCreate, Read: ocmTokenRead,
 			Want: servetest.Observed{"list": "200", "login": "200"},
+		},
+		{
+			Name: "k8s/openshift-htpasswd-user", Clouds: awsK8s, Create: htpasswdUserCreate, Read: htpasswdUserRead, Want: htpasswdUserWant(),
+			Gap: &servetest.Gap{Issues: []string{"D2-def-openshift-oauth-password"}, Symptom: "404"},
 		},
 		{Name: "openshift/rosa-dataplane", Clouds: awsK8s, Create: rosaCreate, Read: openshiftRead, Want: openshiftWant()},
 		{
@@ -465,7 +470,7 @@ func openshiftObjects(ctx context.Context, kubeconfig []byte) (servetest.Ref, er
 		return nil, err
 	}
 
-	oauth, err := openshiftLogin(ctx, hc, server)
+	oauth, err := openshiftLogin(ctx, hc, server, rtUser, rtPassword)
 	if err != nil {
 		return nil, err
 	}
@@ -473,10 +478,18 @@ func openshiftObjects(ctx context.Context, kubeconfig []byte) (servetest.Ref, er
 	return servetest.Ref{"server": server, "token": oauth, "ca": base64.StdEncoding.EncodeToString(cfg.CAData)}, nil
 }
 
-// openshiftLogin runs the challenging-client implicit flow of `oc login -u
-// rt-developer`: authorize with Basic credentials answers 302 with the access
+// errLoginRefused means the OAuth server asked for other credentials.
+var errLoginRefused = errors.New("the OAuth server refused the login")
+
+const (
+	rtUser     = "rt-developer"
+	rtPassword = "rt-password"
+)
+
+// openshiftLogin runs the challenging-client implicit flow of `oc login -u user
+// -p password`: authorize with Basic credentials answers 302 with the access
 // token in the fragment.
-func openshiftLogin(ctx context.Context, hc *http.Client, server string) (string, error) {
+func openshiftLogin(ctx context.Context, hc *http.Client, server, user, password string) (string, error) {
 	noFollow := *hc
 	noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
@@ -486,7 +499,7 @@ func openshiftLogin(ctx context.Context, hc *http.Client, server string) (string
 		return "", err
 	}
 
-	req.SetBasicAuth("rt-developer", "rt-password")
+	req.SetBasicAuth(user, password)
 	req.Header.Set("X-CSRF-Token", "1")
 
 	resp, err := noFollow.Do(req)
@@ -495,6 +508,10 @@ func openshiftLogin(ctx context.Context, hc *http.Client, server string) (string
 	}
 
 	_ = resp.Body.Close()
+
+	if resp.StatusCode == http.StatusUnauthorized && resp.Header.Get("WWW-Authenticate") != "" {
+		return "", fmt.Errorf("%w: %s", errLoginRefused, user)
+	}
 
 	loc, err := url.Parse(resp.Header.Get("Location"))
 	if err != nil || resp.StatusCode != http.StatusFound {

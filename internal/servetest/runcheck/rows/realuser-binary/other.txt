@@ -93,6 +93,9 @@ cmd/cloudemu:TestServeEnforceAuth/oci/auth/public-bucket
 cmd/cloudemu:TestServeEnforceAuth/oci/auth/signed-key
 cmd/cloudemu:TestServeEnforceAuth/oci/auth/unsigned
 cmd/cloudemu:TestServeEnforceAuth/openshift/auth/oauth
+cmd/cloudemu:TestServeEnforceAuth/openshift/auth/oauth-htpasswd-user
+cmd/cloudemu:TestServeEnforceAuth/openshift/auth/oauth-kubeadmin
+cmd/cloudemu:TestServeEnforceAuth/openshift/auth/oauth-wrong-password
 cmd/cloudemu:TestServeEngineFlagSyntaxes
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/all-real
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/db-flag
@@ -131,6 +134,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/k8s/cluster-ca/eks
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/k8s/cluster-ca/gke
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/k8s/cluster-token
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/k8s/deployment
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/compute/iscsi-attachment
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/logging/log
@@ -151,6 +155,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/k8s/cluster-ca/eks
 cmd/cloudemu:TestServeStateRoundTrip/crash/k8s/cluster-ca/gke
 cmd/cloudemu:TestServeStateRoundTrip/crash/k8s/cluster-token
 cmd/cloudemu:TestServeStateRoundTrip/crash/k8s/deployment
+cmd/cloudemu:TestServeStateRoundTrip/crash/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/compute/iscsi-attachment
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/logging/log
@@ -171,6 +176,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/k8s/cluster-ca/eks
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/k8s/cluster-ca/gke
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/k8s/cluster-token
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/k8s/deployment
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/compute/iscsi-attachment
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/logging/log
@@ -191,6 +197,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/k8s/cluster-ca/eks
 cmd/cloudemu:TestServeStateRoundTrip/graceful/k8s/cluster-ca/gke
 cmd/cloudemu:TestServeStateRoundTrip/graceful/k8s/cluster-token
 cmd/cloudemu:TestServeStateRoundTrip/graceful/k8s/deployment
+cmd/cloudemu:TestServeStateRoundTrip/graceful/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/compute/iscsi-attachment
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/logging/log
@@ -211,6 +218,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/k8s/cluster-ca/eks
 cmd/cloudemu:TestServeStateRoundTrip/rewind/k8s/cluster-ca/gke
 cmd/cloudemu:TestServeStateRoundTrip/rewind/k8s/cluster-token
 cmd/cloudemu:TestServeStateRoundTrip/rewind/k8s/deployment
+cmd/cloudemu:TestServeStateRoundTrip/rewind/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/compute/iscsi-attachment
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/logging/log
