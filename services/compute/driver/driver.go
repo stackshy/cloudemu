@@ -77,6 +77,22 @@ type InstanceConfig struct {
 	// nil (as Azure/GCP do today) keeps the pre-existing behavior: the AWS
 	// provider then synthesizes a single default root volume.
 	BlockDeviceMappings []BlockDeviceMapping
+	// NetworkInterfaceIDs are the ids of the network interfaces to attach
+	// (Azure), used when NetworkInterfaces is empty. The provider refuses one
+	// that does not exist. Ignored by AWS/GCP.
+	NetworkInterfaceIDs []string
+	// NetworkID and SubnetworkID name the network and subnetwork the instance
+	// attaches to (GCP): a URL, a path or a bare name. Either follows from the
+	// other, and with neither the instance attaches to the network "default".
+	// SubnetID also names the subnetwork. Ignored by AWS/Azure.
+	NetworkID    string
+	SubnetworkID string
+	// NetworkTags are the tags firewall rules and routes select the instance by
+	// (GCP). ServiceAccounts are the emails of its service accounts and
+	// ServiceAccountScopes the OAuth scopes they get. Ignored by AWS/Azure.
+	NetworkTags          []string
+	ServiceAccounts      []string
+	ServiceAccountScopes []string
 }
 
 // BlockDeviceMapping is one client-supplied block/boot disk request on instance
@@ -168,6 +184,17 @@ type Instance struct {
 	MemoryInGBs float64
 	// Zones are the availability zones the instance occupies, when known.
 	Zones []string
+	// NetworkInterfaceIDs are the ids of the attached network interfaces (Azure).
+	NetworkInterfaceIDs []string
+	// NetworkID and SubnetworkID are the paths of the network and subnetwork the
+	// instance is in, relative to the Compute Engine API (GCP).
+	NetworkID    string
+	SubnetworkID string
+	// NetworkTags, ServiceAccounts and ServiceAccountScopes are as in
+	// InstanceConfig (GCP).
+	NetworkTags          []string
+	ServiceAccounts      []string
+	ServiceAccountScopes []string
 	// Region / ResourceGroup echo where the instance lives (Azure location and
 	// resource group), when known; empty falls back to the emulator defaults.
 	Region        string

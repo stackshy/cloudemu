@@ -49,25 +49,20 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	subnet := regionalSubnetRef(firstSubnet(req.NetworkInterfaces), rp.ScopeName)
-	if subnet == "" {
-		subnet = h.autoSubnetFor(r.Context(), firstNetwork(req.NetworkInterfaces), rp.ScopeName)
-	}
+	emails, scopes := accountFields(req.ServiceAccounts)
 
-	networkIP, err := h.resolveNetworkIP(r.Context(), rp, firstNetworkIP(req.NetworkInterfaces))
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	// The provider leases the networkIP in the subnetwork.
 	cfg := computedriver.InstanceConfig{
 		ImageID:      bootImage(req.Disks),
 		InstanceType: machineTypeShort(req.MachineType),
-		SubnetID:     subnet,
+		NetworkID:    firstNetwork(req.NetworkInterfaces),
+		SubnetworkID: firstSubnet(req.NetworkInterfaces),
 		Tags:         insertTags(&req, rp.ScopeName),
 		UserData:     startupScript(req.Metadata),
-		PrivateIP:    networkIP,
+		PrivateIP:    firstNetworkIP(req.NetworkInterfaces),
+		NetworkTags:  req.Tags.Items,
+
+		ServiceAccounts:      emails,
+		ServiceAccountScopes: scopes,
 	}
 
 	instances, err := h.compute.RunInstances(r.Context(), cfg, 1)
@@ -567,7 +562,7 @@ func startupScript(md metadataBlock) string {
 
 // insertTags builds the driver tag map from the GCP insert body: the user
 // labels, plus the internal keys that round-trip GCP-specific state (name,
-// disks, network tags, metadata, network self-link, launch zone).
+// disks, metadata, launch zone).
 func insertTags(req *instanceRequest, zone string) map[string]string {
 	out := make(map[string]string, internalTagCap)
 
@@ -577,10 +572,6 @@ func insertTags(req *instanceRequest, zone string) map[string]string {
 
 	out[gcpNameTag] = req.Name
 	out[keyZone] = zone
-
-	if net := firstNetwork(req.NetworkInterfaces); net != "" {
-		out[keyNetwork] = net
-	}
 
 	if req.DeletionProtection {
 		out[keyDeletionProtection] = tagValueTrue
@@ -600,11 +591,9 @@ func putInsertBlocks(out map[string]string, req *instanceRequest) {
 		value   any
 	}{
 		{keyDisks, len(req.Disks) > 0, req.Disks},
-		{keyNetTags, len(req.Tags.Items) > 0, req.Tags.Items},
 		{keyMetadata, len(req.Metadata.Items) > 0, req.Metadata.Items},
 		{keyAccessConfigs, len(acs) > 0, acs},
 		{keyExtras, req.instanceExtras != (instanceExtras{}), req.instanceExtras},
-		{keyServiceAccts, len(req.ServiceAccounts) > 0, req.ServiceAccounts},
 		{keyScheduling, req.Scheduling != nil, req.Scheduling},
 		{keyShielded, req.ShieldedInstanceConfig != nil, req.ShieldedInstanceConfig},
 	}

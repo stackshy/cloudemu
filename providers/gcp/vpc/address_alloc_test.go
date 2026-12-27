@@ -348,7 +348,7 @@ func TestConcurrentReservationsAreDistinct(t *testing.T) {
 	m, subnet := newLeaseSubnet(t, opts, "10.2.0.0/24")
 
 	gce := gcecompute.New(opts)
-	gce.SetSubnetIPs(m)
+	gce.SetNetworkLookup(m)
 
 	lb := gcplb.New(opts)
 	lb.SetSubnetIPs(m)

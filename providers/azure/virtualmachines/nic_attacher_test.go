@@ -60,7 +60,7 @@ func requireMissingNIC(t *testing.T, err error, name string) {
 	t.Helper()
 
 	require.True(t, cerrors.IsInvalidArgument(err), "error = %v", err)
-	require.Equal(t, driver.AzureCodeNetworkInterfaceNotFound, cerrors.ReasonOf(err))
+	require.Equal(t, netdriver.AzureReasonNICNotFound, cerrors.ReasonOf(err))
 	require.Contains(t, cerrors.Message(err), name)
 }
 

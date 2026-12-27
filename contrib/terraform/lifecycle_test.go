@@ -144,6 +144,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "azure-disk", Leg: legAzure, Backends: serve, Steps: stepsWithoutImport()},
 		{Name: "azure-eventgrid", Leg: legAzure, Backends: serve},
 		{Name: "azure-eventhub", Leg: legAzure, Backends: serve},
+		{Name: "azure-vm-network", Leg: legAzure, Backends: serve},
 		{Name: "azure-synapse", Leg: legAzure, Backends: serve},
 		{Name: "azure-kusto", Leg: legAzure, Backends: serve},
 		{Name: "azure-tablestorage", Leg: legAzure, Backends: serve},
@@ -164,6 +165,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "gcp-cloudbilling", Leg: legGCP, Backends: serve},
 		{Name: "gcp-cloudasset", Leg: legGCP, Backends: serve, Steps: stepsWithoutImport()},
 		{Name: "gcp-compute", Leg: legGCP, Backends: serve},
+		{Name: "gcp-compute-network", Leg: legGCP, Backends: serve},
 		{Name: "gcp-conflicts", Leg: legGCP, Backends: serve},
 		{Name: "gcp-core", Leg: legGCP, Backends: serve},
 		{Name: "gcp-filestore", Leg: legGCP, Backends: serve},
@@ -1195,6 +1197,9 @@ func importMissingErrors() map[string]string {
 		// The importer reads the cluster's SKU first and reports the API's
 		// error. The resource group is destroyed too, and ARM checks it first.
 		"azurerm_kubernetes_cluster": "unexpected status 404 (404 Not Found) with error: ResourceGroupNotFound",
+		// The importer reads the VM first to check its operating system, with
+		// the same API error.
+		"azurerm_linux_virtual_machine": "unexpected status 404 (404 Not Found) with error: ResourceGroupNotFound",
 		// The importer waits for the cluster to be at rest before the read and
 		// reports the API's error.
 		"google_container_cluster": "googleapi: Error 404: cluster",

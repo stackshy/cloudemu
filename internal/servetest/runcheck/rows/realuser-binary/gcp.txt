@@ -144,6 +144,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/servicenetworking/connection
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/sql/instance
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/vertexai/dataset+model+endpoint
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/vpc/default-network
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/vpc/peering+range
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/vpcaccess/connector
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/workflows/workflow
@@ -221,6 +222,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/servicenetworking/connection
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/sql/instance
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/vertexai/dataset+model+endpoint
+cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/vpc/default-network
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/vpc/peering+range
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/vpcaccess/connector
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/workflows/workflow
@@ -298,6 +300,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/servicedirectory/
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/servicenetworking/connection
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/sql/instance
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/vertexai/dataset+model+endpoint
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/vpc/default-network
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/vpc/peering+range
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/vpcaccess/connector
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/workflows/workflow
@@ -375,6 +378,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/servicenetworking/connection
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/sql/instance
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/vertexai/dataset+model+endpoint
+cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/vpc/default-network
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/vpc/peering+range
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/vpcaccess/connector
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/workflows/workflow
@@ -452,6 +456,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/servicedirectory/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/servicenetworking/connection
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/sql/instance
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/vertexai/dataset+model+endpoint
+cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/vpc/default-network
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/vpc/peering+range
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/vpcaccess/connector
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/workflows/workflow

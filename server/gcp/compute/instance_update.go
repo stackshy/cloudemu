@@ -91,12 +91,9 @@ func (h *Handler) setServiceAccount(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	u := &gcecompute.InstanceUpdateGCP{Remove: []string{keyServiceAccts}}
-	if body.Email != "" {
-		u = &gcecompute.InstanceUpdateGCP{Set: map[string]string{keyServiceAccts: encodeJSON([]serviceAccount{body})}}
-	}
-
-	h.stoppedUpdate(w, r, rp, "service account", u)
+	h.stoppedUpdate(w, r, rp, "service account", &gcecompute.InstanceUpdateGCP{ServiceAccount: &gcecompute.ServiceAccountGCP{
+		Email: body.Email, Scopes: body.Scopes,
+	}})
 }
 
 // setMinCPUPlatform handles POST .../instances/{name}/setMinCpuPlatform.
@@ -326,7 +323,7 @@ func (h *Handler) updateNetworkInterface(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	h.moveNIC(w, r, rp, inst, &body, set)
+	h.moveNIC(w, r, inst, &body, set)
 }
 
 // movesNIC reports whether body names a different network or subnetwork.
@@ -338,8 +335,7 @@ func movesNIC(body, current *networkInterface) bool {
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) moveNIC(
-	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, inst *computedriver.Instance,
-	body *networkInterface, set map[string]string,
+	w http.ResponseWriter, r *http.Request, inst *computedriver.Instance, body *networkInterface, set map[string]string,
 ) {
 	updater, ok := h.compute.(instanceUpdater)
 	if !ok {
@@ -347,65 +343,11 @@ func (h *Handler) moveNIC(
 		return
 	}
 
-	network, subnet, err := h.resolveNICTarget(r.Context(), rp.Project, rp.ScopeName, inst, body)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	networkIP, err := h.resolveNetworkIP(r.Context(), rp, body.NetworkIP)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	if network != "" {
-		set[keyNetwork] = network
-	}
-
-	// The provider leases the interface's IP in the new subnetwork and frees
-	// the old one.
 	u := &gcecompute.InstanceUpdateGCP{
-		Set: set, SubnetID: regionalSubnetRef(subnet, rp.ScopeName), ClearSubnet: true, PrivateIP: networkIP,
+		Set: set, NetworkID: body.Network, SubnetworkID: body.Subnetwork, PrivateIP: body.NetworkIP,
 	}
 
 	h.finishInstanceOp(w, r, updater.MoveInstanceNICGCP(r.Context(), inst.ID, u))
-}
-
-// resolveNICTarget validates the network and subnetwork an interface moves to
-// and fills in whichever of the two the body omits.
-func (h *Handler) resolveNICTarget(
-	ctx context.Context, project, zone string, inst *computedriver.Instance, body *networkInterface,
-) (network, subnet string, err error) {
-	network, subnet = body.Network, body.Subnetwork
-
-	if err := h.checkNetwork(ctx, project, network); err != nil {
-		return "", "", err
-	}
-
-	if subnet != "" {
-		parent, err := h.checkSubnetwork(ctx, project, zone, subnet, network)
-		if err != nil {
-			return "", "", err
-		}
-
-		if network == "" && parent != "" {
-			network = "global/networks/" + parent
-		}
-
-		return network, subnet, nil
-	}
-
-	if network == "" {
-		return tagOr(inst.Tags, keyNetwork, ""), inst.SubnetID, nil
-	}
-
-	subnet = h.autoSubnetFor(ctx, network, zone)
-	if subnet == "" && h.net != nil && lastSegment(network) != defaultNetworkName {
-		return "", "", requiredField("resource.subnetwork")
-	}
-
-	return network, subnet, nil
 }
 
 // instanceUpdateRequest is the instances.update body: a whole instance with the
@@ -613,7 +555,7 @@ func planReplacedBlocks(change *instanceChange, inst *computedriver.Instance, re
 		u.Set[k] = v
 	}
 
-	u.Set[keyNetTags] = encodeJSON(req.Tags.Items)
+	u.NetworkTags = &req.Tags.Items
 	u.Set[keyMetadata] = encodeJSON(req.Metadata.Items)
 
 	if req.DeletionProtection {
@@ -626,9 +568,12 @@ func planReplacedBlocks(change *instanceChange, inst *computedriver.Instance, re
 		return
 	}
 
-	accounts := encodeJSON(req.ServiceAccounts)
-	change.restart = change.restart || accounts != encodeJSON(decodeServiceAccounts(inst.Tags))
-	u.Set[keyServiceAccts] = accounts
+	change.restart = change.restart || encodeJSON(req.ServiceAccounts) != encodeJSON(serviceAccounts(inst))
+	u.ServiceAccount = &gcecompute.ServiceAccountGCP{}
+
+	if len(req.ServiceAccounts) > 0 {
+		u.ServiceAccount.Email, u.ServiceAccount.Scopes = req.ServiceAccounts[0].Email, req.ServiceAccounts[0].Scopes
+	}
 }
 
 // writeStateErr writes err, mapping a refused state change to a 400: the verb

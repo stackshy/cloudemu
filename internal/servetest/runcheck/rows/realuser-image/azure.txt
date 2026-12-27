@@ -151,6 +151,7 @@ cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/subscriptions/seede
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/tablestorage/table+entity
+cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/virtualmachines/network
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/vnet/network+subnet
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/webpubsub/service
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/acr/registry+webhook+replication
@@ -243,6 +244,7 @@ cmd/cloudemu:TestServeEnginesImage/state/crash/azure/subscriptions/seeded
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/tablestorage/table+entity
+cmd/cloudemu:TestServeEnginesImage/state/crash/azure/virtualmachines/network
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/vnet/network+subnet
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/webpubsub/service
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/acr/registry+webhook+replication
@@ -335,6 +337,7 @@ cmd/cloudemu:TestServeEnginesImage/state/volume/azure/subscriptions/seeded
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/tablestorage/table+entity
+cmd/cloudemu:TestServeEnginesImage/state/volume/azure/virtualmachines/network
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/vnet/network+subnet
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/webpubsub/service
 cmd/cloudemu:TestServeInject/azure/deployments/what-if-read-error
@@ -459,6 +462,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/subscriptions/seeded
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/tablestorage/table+entity
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/webpubsub/service
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/acr/registry+webhook+replication
@@ -551,6 +555,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/azure/subscriptions/seeded
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/tablestorage/table+entity
+cmd/cloudemu:TestServeStateRoundTrip/crash/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/webpubsub/service
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/acr/registry+webhook+replication
@@ -643,6 +648,7 @@ cmd/cloudemu:TestServeStateRoundTrip/volume/azure/subscriptions/seeded
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/tablestorage/table+entity
+cmd/cloudemu:TestServeStateRoundTrip/volume/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/webpubsub/service
 cmd/cloudemu:TestServeWireErrors/azure/error/arm-conflict

@@ -20,6 +20,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
@@ -38,12 +39,18 @@ type state struct {
 	Projects map[string]*driver.Project `json:"projects"`
 }
 
+// DefaultNetworks gives a new project its default network.
+type DefaultNetworks interface {
+	CreateDefaultNetwork(ctx context.Context, project string)
+}
+
 // Mock is the project store.
 type Mock struct {
-	opts    *config.Options
-	clock   config.Clock
-	ops     opdriver.Store
-	members *containers.Registry
+	networks DefaultNetworks
+	opts     *config.Options
+	clock    config.Clock
+	ops      opdriver.Store
+	members  *containers.Registry
 
 	mu sync.RWMutex
 	st state
@@ -58,6 +65,16 @@ func New(o *config.Options, ops opdriver.Store) *Mock {
 	m.addPresets(&m.st)
 
 	return m
+}
+
+// SetDefaultNetworks wires the networking provider in. The projects that exist
+// from the start get their network now, the others when they are created.
+func (m *Mock) SetDefaultNetworks(n DefaultNetworks) {
+	m.networks = n
+
+	for _, p := range m.list(func(*driver.Project) bool { return true }) {
+		n.CreateDefaultNetwork(context.Background(), p.ID)
+	}
 }
 
 func newState() state {
@@ -181,11 +198,24 @@ func (m *Mock) IDForNumber(number string) (string, bool) {
 	return "", false
 }
 
-// CreateProject registers a new ACTIVE project. The id stays reserved after
-// deletion.
+// CreateProject registers a new ACTIVE project, which gets a default network.
+// The id stays reserved after deletion.
 //
 //cloudemu:operation lro
-func (m *Mock) CreateProject(_ context.Context, in *driver.CreateProjectInput) (*driver.Project, error) {
+func (m *Mock) CreateProject(ctx context.Context, in *driver.CreateProjectInput) (*driver.Project, error) {
+	p, err := m.addProject(in)
+	if err != nil {
+		return nil, err
+	}
+
+	if m.networks != nil {
+		lifecycle.Defer(ctx, func(ctx context.Context) { m.networks.CreateDefaultNetwork(ctx, p.ID) })
+	}
+
+	return p, nil
+}
+
+func (m *Mock) addProject(in *driver.CreateProjectInput) (*driver.Project, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

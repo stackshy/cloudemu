@@ -32,6 +32,7 @@ type vpcSnapshot struct {
 	Addresses      json.RawMessage `json:"addresses,omitempty"`
 	AddressIPSeq   uint32          `json:"addressIpSeq,omitempty"`
 	NetResources   json.RawMessage `json:"netResources,omitempty"`
+	Defaulted      map[string]bool `json:"defaulted,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
@@ -68,6 +69,7 @@ func (m *Mock) snapshotStores(snap *vpcSnapshot) error {
 	}
 
 	snap.AddressIPSeq = m.addressIPSeq.Load()
+	snap.Defaulted = m.defaulted.All()
 
 	for _, d := range dumps {
 		b, err := d.fn()
@@ -120,6 +122,13 @@ func (m *Mock) restoreStores(snap *vpcSnapshot) error {
 	}
 
 	m.addressIPSeq.Store(snap.AddressIPSeq)
+
+	// The snapshot holds the default network of these projects, or that it was
+	// deleted.
+	for project := range snap.Defaulted {
+		m.dropDefaultNetwork(project)
+		m.defaulted.Set(project, true)
+	}
 
 	for _, l := range loads {
 		if len(l.src) == 0 {

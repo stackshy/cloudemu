@@ -17564,6 +17564,23 @@
         ]
       },
       {
+        "name": "GCPNetworkLookup",
+        "doc": "GCPNetworkLookup is implemented by the GCP networking provider: it resolves",
+        "operations": [
+          {
+            "name": "ReleaseSubnetIP",
+            "doc": "ReleaseSubnetIP drops holder's lease; a RESERVED address it used returns to RESERVED with no users."
+          },
+          {
+            "name": "ReserveSubnetIP",
+            "doc": "ReserveSubnetIP leases want (or, when empty, the first free host address) in subnet to holder."
+          },
+          {
+            "name": "ResolveGCPInterface"
+          }
+        ]
+      },
+      {
         "name": "GCPPeerings",
         "doc": "GCPPeerings is the GCP-only network peering surface.",
         "operations": [

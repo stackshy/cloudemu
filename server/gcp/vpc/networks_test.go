@@ -2,6 +2,7 @@ package vpc_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -209,6 +210,7 @@ func TestSDKNetworkDefaultRoutingModeMtu(t *testing.T) {
 // networks.list. Real GCP rejects the insert with 404; no VPC is created.
 func TestSDKFirewallMissingNetworkRejected(t *testing.T) {
 	ts := newGCPNetServer(t)
+	deleteDefaultNetwork(t, ts)
 	ctx := context.Background()
 
 	fwClient, err := gcpcompute.NewFirewallsRESTClient(ctx,
@@ -374,5 +376,20 @@ func TestSDKNetworkFirewallPolicyEnforcementOrderDefault(t *testing.T) {
 	if got.GetNetworkFirewallPolicyEnforcementOrder() != "AFTER_CLASSIC_FIREWALL" {
 		t.Errorf("networkFirewallPolicyEnforcementOrder=%q want AFTER_CLASSIC_FIREWALL",
 			got.GetNetworkFirewallPolicyEnforcementOrder())
+	}
+}
+
+// deleteDefaultNetwork leaves the test project without networks: a new project
+// has the network "default", whose firewall rules go first.
+func deleteDefaultNetwork(t *testing.T, ts *httptest.Server) {
+	t.Helper()
+
+	for _, path := range []string{
+		"global/firewalls/default-allow-internal", "global/firewalls/default-allow-ssh",
+		"global/firewalls/default-allow-rdp", "global/firewalls/default-allow-icmp", "global/networks/default",
+	} {
+		if st, b := rawCall(t, ts, http.MethodDelete, path, ""); st != http.StatusOK {
+			t.Fatalf("delete %s: %d %v", path, st, b)
+		}
 	}
 }

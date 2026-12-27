@@ -28,6 +28,9 @@ func (x *instanceData) Clone() *instanceData {
 	}
 
 	c := *x
+	c.NetworkTags = slices.Clone(c.NetworkTags)
+	c.ServiceAccounts = slices.Clone(c.ServiceAccounts)
+	c.ServiceAccountScopes = slices.Clone(c.ServiceAccountScopes)
 	c.SecurityGroups = slices.Clone(c.SecurityGroups)
 	c.Tags = maps.Clone(c.Tags)
 

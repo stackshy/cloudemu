@@ -84,6 +84,8 @@ type Mock struct {
 	// write that relies on it one step.
 	netResources *memstore.Store[*driver.GCPNetResource]
 	netMu        sync.Mutex
+	// defaulted holds the projects that were given their default network.
+	defaulted *memstore.Store[bool]
 	// peeringMu makes each network peering change, with the checks it reads
 	// from both networks, one step.
 	peeringMu sync.Mutex
@@ -110,11 +112,13 @@ func New(opts *config.Options) *Mock {
 		endpoints:      memstore.New[*driver.VPCEndpoint](),
 		addresses:      memstore.New[*driver.GCPAddress](),
 		netResources:   memstore.New[*driver.GCPNetResource](),
+		defaulted:      memstore.New[bool](),
 		opts:           opts,
 	}
 }
 
-// CreateVPC creates a new VPC network.
+// CreateVPC creates a new VPC network. An auto mode one gets a subnetwork per
+// region.
 //
 //cloudemu:operation compute
 func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPCInfo, error) {
@@ -134,6 +138,12 @@ func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPC
 		CreatedAt: m.opts.Clock.Now().UTC(),
 	}
 	m.vpcs.Set(id, v)
+
+	if tags[driver.GCPAutoModeTag] == tagTrue {
+		if err := m.createAutoSubnets(ctx, v); err != nil {
+			return nil, err
+		}
+	}
 
 	info := toVPCInfo(v)
 
@@ -169,7 +179,7 @@ func (m *Mock) DeleteVPC(_ context.Context, id string) error {
 		switch {
 		case s.VPCID != id:
 			return false, nil
-		case s.Tags[driver.GCPAutoSubnetTag] != "true":
+		case s.Tags[driver.GCPAutoSubnetTag] != tagTrue:
 			return false, m.networkInUse(id, m.subnetPath(s))
 		case len(s.Leases) > 0:
 			return false, m.networkInUse(id, s.leaseHolder())

@@ -19,7 +19,7 @@ func newLeasedCompute(t *testing.T) (m *Mock, network *gcpvpc.Mock, subA, subB s
 	opts := config.NewOptions(config.WithRegion("us-central1"), config.WithProjectID("p1"))
 	network = gcpvpc.New(opts)
 	m = New(opts)
-	m.SetSubnetIPs(network)
+	m.SetNetworkLookup(network)
 
 	v, err := network.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
 	if err != nil {
@@ -117,7 +117,7 @@ func TestMoveInstanceNICLeasesNewSubnet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := m.MoveInstanceNICGCP(ctx, inst.ID, &InstanceUpdateGCP{SubnetID: subB, ClearSubnet: true}); err != nil {
+	if err := m.MoveInstanceNICGCP(ctx, inst.ID, &InstanceUpdateGCP{SubnetworkID: subB}); err != nil {
 		t.Fatal(err)
 	}
 

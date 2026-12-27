@@ -83,6 +83,7 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/firestore/database+document", Create: firestoreCreate, Read: firestoreRead, Want: firestoreWant()},
 		{Name: "gcp/sql/instance", Create: sqlCreate, Read: sqlRead, Want: sqlWant()},
 		{Name: "gcp/compute/network", Create: networkCreate, Read: networkRead, Want: networkWant()},
+		{Name: "gcp/vpc/default-network", Create: defaultNetCreate, Read: defaultNetRead, Want: defaultNetWant()},
 		{Name: "gcp/vpc/peering+range", Create: vpcPeeringCreate, Read: vpcPeeringRead, Want: vpcPeeringWant()},
 		{Name: "gcp/clouddns/change", Create: dnsChangeCreate, Read: dnsChangeRead, Check: dnsChangeCheck, Want: dnsChangeWant()},
 		{Name: "gcp/operation/gke", Create: gkeOpCreate, Read: gkeOpRead, Want: gkeOpWant()},
@@ -1136,6 +1137,8 @@ func sqlRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.
 
 const (
 	s64Network = "rt-network"
+	s64VM      = "rt-net-vm"
+	s64Account = "rt-net@cloudemu-local.iam.gserviceaccount.com"
 	s64Subnet  = "rt-subnet"
 )
 
@@ -1162,7 +1165,22 @@ func networkCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 		return nil, err
 	}
 
-	return servetest.Ref{"network": s64Network, "subnet": s64Subnet}, nil
+	if _, err := svc.Instances.Insert(gcpProject, gcpZone, &compute.Instance{
+		Name: s64VM, MachineType: "zones/" + gcpZone + "/machineTypes/e2-micro",
+		Tags:            &compute.Tags{Items: []string{"rt-web", "rt-db"}},
+		ServiceAccounts: []*compute.ServiceAccount{{Email: s64Account, Scopes: []string{"https://www.googleapis.com/auth/cloud-platform"}}},
+		NetworkInterfaces: []*compute.NetworkInterface{{
+			Subnetwork: "projects/" + gcpProject + "/regions/" + gcpRegion + "/subnetworks/" + s64Subnet,
+		}},
+		Disks: []*compute.AttachedDisk{{
+			Boot: true, AutoDelete: true,
+			InitializeParams: &compute.AttachedDiskInitializeParams{SourceImage: "projects/debian-cloud/global/images/family/debian-12"},
+		}},
+	}).Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"network": s64Network, "subnet": s64Subnet, "vm": s64VM}, nil
 }
 
 // networkWant is what networkCreate wrote, as networkRead reports it.
@@ -1172,6 +1190,11 @@ func networkWant() servetest.Observed {
 		"network.routingConfig.routingMode": `"REGIONAL"`,
 		"subnet.ipCidrRange":                `"10.64.0.0/24"`,
 		"subnet.name":                       `"rt-subnet"`,
+		"vm.network":                        s64Network,
+		"vm.subnetwork":                     s64Subnet,
+		"vm.networkIP":                      "10.64.0.2",
+		"vm.tags":                           "[rt-web rt-db]",
+		"vm.serviceAccounts":                s64Account + " [https://www.googleapis.com/auth/cloud-platform]",
 	}
 }
 
@@ -1196,7 +1219,110 @@ func networkRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servet
 		return nil, err
 	}
 
-	return obs, observe(obs, "subnet", s)
+	if err := observe(obs, "subnet", s); err != nil {
+		return nil, err
+	}
+
+	vm, err := svc.Instances.Get(gcpProject, gcpZone, r["vm"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	if len(vm.NetworkInterfaces) != 1 || len(vm.ServiceAccounts) != 1 || vm.Tags == nil {
+		return nil, fmt.Errorf("%w: instance %s has %d interfaces, %d service accounts and tags %v",
+			errMismatch, vm.Name, len(vm.NetworkInterfaces), len(vm.ServiceAccounts), vm.Tags)
+	}
+
+	nic, account := vm.NetworkInterfaces[0], vm.ServiceAccounts[0]
+	obs["vm.network"], obs["vm.subnetwork"], obs["vm.networkIP"] = path.Base(nic.Network), path.Base(nic.Subnetwork), nic.NetworkIP
+	obs["vm.tags"], obs["vm.serviceAccounts"] = fmt.Sprint(vm.Tags.Items), fmt.Sprint(account.Email, " ", account.Scopes)
+
+	return obs, nil
+}
+
+const defaultNetProject = "rt-default-net"
+
+// defaultNetCreate creates a project, which gets its default network, and
+// deletes one of the network's firewall rules: a restore brings back three.
+func defaultNetCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, defaultNetProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := compute.NewService(ctx, gcpOpts(e.Inst, "/compute/v1/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = svc.Firewalls.Delete(defaultNetProject, "default-allow-rdp").Context(ctx).Do()
+
+	return servetest.Ref{}, err
+}
+
+func defaultNetWant() servetest.Observed {
+	return servetest.Observed{
+		"networks":                 "[default]",
+		"subnet.name":              `"default"`,
+		"subnet.ipCidrRange":       `"10.128.0.0/20"`,
+		"firewalls":                "[default-allow-icmp default-allow-internal default-allow-ssh]",
+		"default-allow-ssh":        "65534 [0.0.0.0/0] tcp [22]",
+		"default-allow-internal":   "65534 [10.128.0.0/9] tcp [0-65535]",
+		"network.autoSubnetworks":  "true",
+		"network.creationTimeZero": "false",
+	}
+}
+
+func defaultNetRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	svc, err := compute.NewService(ctx, gcpOpts(e.Inst, "/compute/v1/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	nets, err := svc.Networks.List(defaultNetProject).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	names := []string{}
+	obs := servetest.Observed{}
+
+	for _, n := range nets.Items {
+		names = append(names, n.Name)
+		obs["network.autoSubnetworks"] = fmt.Sprint(n.AutoCreateSubnetworks)
+		obs["network.creationTimeZero"] = fmt.Sprint(n.CreationTimestamp == "")
+		obs["network.id"] = fmt.Sprint(n.Id)
+	}
+
+	obs["networks"] = fmt.Sprint(names)
+
+	subnet, err := svc.Subnetworks.Get(defaultNetProject, "us-central1", "default").Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	if err := observe(obs, "subnet", subnet); err != nil {
+		return nil, err
+	}
+
+	rules, err := svc.Firewalls.List(defaultNetProject).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	names = names[:0]
+
+	for _, f := range rules.Items {
+		names = append(names, f.Name)
+
+		if len(f.Allowed) > 0 {
+			obs[f.Name] = fmt.Sprint(f.Priority, " ", f.SourceRanges, " ", f.Allowed[0].IPProtocol, " ", f.Allowed[0].Ports)
+		}
+	}
+
+	slices.Sort(names)
+	obs["firewalls"] = fmt.Sprint(names)
+
+	return obs, nil
 }
 
 const (

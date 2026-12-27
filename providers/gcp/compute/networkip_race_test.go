@@ -10,19 +10,19 @@ import (
 // hookedIPs runs a hook once, right after a lease or right after a release, to
 // place another call in the middle of a NIC move or an instance delete.
 type hookedIPs struct {
-	netdriver.SubnetIPs
+	netdriver.GCPNetworkLookup
 	reserved, released func()
 }
 
 func (h *hookedIPs) ReserveSubnetIP(ctx context.Context, subnet, want, holder string) (string, error) {
-	ip, err := h.SubnetIPs.ReserveSubnetIP(ctx, subnet, want, holder)
+	ip, err := h.GCPNetworkLookup.ReserveSubnetIP(ctx, subnet, want, holder)
 	runOnce(&h.reserved)
 
 	return ip, err
 }
 
 func (h *hookedIPs) ReleaseSubnetIP(ctx context.Context, subnet, ip, holder string) {
-	h.SubnetIPs.ReleaseSubnetIP(ctx, subnet, ip, holder)
+	h.GCPNetworkLookup.ReleaseSubnetIP(ctx, subnet, ip, holder)
 	runOnce(&h.released)
 }
 
@@ -45,7 +45,7 @@ func TestRacingNICChangesLeakNoLease(t *testing.T) {
 
 	moveTo := func(ip string) call {
 		return func(m *Mock, id, _, subB string) error {
-			return m.MoveInstanceNICGCP(ctx, id, &InstanceUpdateGCP{SubnetID: subB, ClearSubnet: true, PrivateIP: ip})
+			return m.MoveInstanceNICGCP(ctx, id, &InstanceUpdateGCP{SubnetworkID: subB, PrivateIP: ip})
 		}
 	}
 	remove := func(m *Mock, id, _, _ string) error { return m.RemoveInstance(ctx, id) }
@@ -77,14 +77,14 @@ func TestRacingNICChangesLeakNoLease(t *testing.T) {
 				}
 			}
 
-			ips := &hookedIPs{SubnetIPs: network}
+			ips := &hookedIPs{GCPNetworkLookup: network}
 			if tt.onRelease {
 				ips.released = inner
 			} else {
 				ips.reserved = inner
 			}
 
-			m.SetSubnetIPs(ips)
+			m.SetNetworkLookup(ips)
 
 			if err := tt.outer(m, inst.ID, subA, subB); (err != nil) != tt.outerFails {
 				t.Fatalf("outer call: err %v, want an error: %v", err, tt.outerFails)

@@ -18,7 +18,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // an exported form (the stored instanceData has an unexported engineBacked
 // flag); the driver-typed stores round-trip through the generic memstore
 // helper. The state machine is rebuilt from each restored instance's stored
-// state. The nics and keyVault hooks are live cross-service wiring, not state, and are
+// state. The network and keyVault hooks are live cross-service wiring, not state, and are
 // re-attached by the provider factory rather than serialized.
 type vmSnapshot struct {
 	Instances    map[string]*instanceSnapshot `json:"instances,omitempty"`
@@ -78,6 +78,7 @@ type instanceSnapshot struct {
 	EngineBacked   bool                    `json:"engineBacked,omitempty"`
 	BootScript     string                  `json:"bootScript,omitempty"`
 	NICRefs        []driver.AzureNICRef    `json:"nicRefs,omitempty"`
+	NICIDs         []string                `json:"networkInterfaceIds,omitempty"`
 }
 
 type asgSnapshot struct {
@@ -120,7 +121,7 @@ func (m *Mock) snapshotInstances() map[string]*instanceSnapshot {
 			OSType: d.OSType, Priority: d.Priority, LicenseType: d.LicenseType, Zones: d.Zones,
 			Region: d.Region, ResourceGroup: d.ResourceGroup, PowerState: d.PowerState,
 			Generalized: d.Generalized, Identity: d.Identity, EngineBacked: d.engineBacked, BootScript: d.bootScript,
-			NICRefs: d.NICRefs,
+			NICRefs: d.NICRefs, NICIDs: d.NetworkInterfaceIDs,
 		}
 	}
 
@@ -230,7 +231,7 @@ func (m *Mock) restoreInstances(instances map[string]*instanceSnapshot) {
 			OSType: s.OSType, Priority: s.Priority, LicenseType: s.LicenseType, Zones: s.Zones,
 			Region: s.Region, ResourceGroup: s.ResourceGroup, PowerState: s.PowerState,
 			Generalized: s.Generalized, Identity: s.Identity, engineBacked: s.EngineBacked, bootScript: s.BootScript,
-			NICRefs: s.NICRefs,
+			NICRefs: s.NICRefs, NetworkInterfaceIDs: s.NICIDs,
 		})
 		// Re-register with the state machine so lifecycle transitions
 		// (Start/Stop/Terminate) validate against the restored state.

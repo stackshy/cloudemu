@@ -85,6 +85,7 @@ func azureRows() []servetest.Case {
 		},
 		{Name: "azure/kusto/cluster+database", Create: azKustoCreate, Read: azKustoRead, Want: azKustoWant()},
 		{Name: "azure/kusto/table", Create: azKustoTableCreate, Read: azKustoTableRead, Want: azKustoTableWant()},
+		{Name: "azure/virtualmachines/network", Create: azVMNetCreate, Read: azVMNetRead, Want: azVMNetWant()},
 		{Name: "azure/vnet/network+subnet", Create: azVNetCreate, Read: azVNetRead, Want: azVNetWant()},
 		{Name: "azure/sql/server+database", Create: azSQLCreate, Read: azSQLRead, Want: azSQLWant()},
 		{Name: "azure/keyvault/vault+secret", Create: azKeyVaultCreate, Read: azKeyVaultRead, Want: azKeyVaultWant()},
@@ -3050,4 +3051,110 @@ func azTableCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error 
 	}
 
 	return nil
+}
+
+const (
+	azVMNetGroup = "rt-vm-network"
+	azVMNetVM    = "rt-net-vm"
+	azVMNetNIC   = "rt-net-nic"
+)
+
+func azVMNetID(kind, name string) string {
+	return "/subscriptions/" + azureSubscription + "/resourceGroups/" + azVMNetGroup + "/providers/" + kind + "/" + name
+}
+
+// azVMNetCreate makes a subnet, a network interface in it and a VM that uses
+// the interface.
+func azVMNetCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, azVMNetGroup, nil); err != nil {
+		return nil, err
+	}
+
+	hc := e.Inst.HTTPClient()
+
+	for _, res := range []struct{ id, version, body string }{
+		{
+			azVMNetID("Microsoft.Network/virtualNetworks", "rt-net"), "2023-09-01",
+			`{"location":"eastus","properties":{"addressSpace":{"addressPrefixes":["10.71.0.0/16"]},` +
+				`"subnets":[{"name":"rt-sub","properties":{"addressPrefix":"10.71.1.0/24"}}]}}`,
+		},
+		{
+			azVMNetID("Microsoft.Network/networkInterfaces", azVMNetNIC), "2023-09-01",
+			`{"location":"eastus","properties":{"ipConfigurations":[{"name":"ipconfig1","properties":{"subnet":{"id":"` +
+				azVMNetID("Microsoft.Network/virtualNetworks", "rt-net") + `/subnets/rt-sub"}}}]}}`,
+		},
+		{
+			azVMNetID("Microsoft.Compute/virtualMachines", azVMNetVM), "2023-09-01",
+			`{"location":"eastus","properties":{"hardwareProfile":{"vmSize":"Standard_B1s"},` +
+				`"osProfile":{"computerName":"rt","adminUsername":"azureuser"},"storageProfile":{"imageReference":` +
+				`{"publisher":"Canonical","offer":"0001-com-ubuntu-server-jammy","sku":"22_04-lts","version":"latest"}},` +
+				`"networkProfile":{"networkInterfaces":[{"id":"` + azVMNetID("Microsoft.Network/networkInterfaces", azVMNetNIC) + `"}]}}}`,
+		},
+	} {
+		url := e.Inst.Listeners()[servetest.Azure] + res.id + "?api-version=" + res.version
+		if _, err := restCall(ctx, hc, http.MethodPut, url, res.body, http.StatusOK, http.StatusCreated); err != nil {
+			return nil, err
+		}
+	}
+
+	return servetest.Ref{}, nil
+}
+
+func azVMNetWant() servetest.Observed {
+	return servetest.Observed{
+		"vm.nic":     azVMNetID("Microsoft.Network/networkInterfaces", azVMNetNIC),
+		"nic.vm":     azVMNetID("Microsoft.Compute/virtualMachines", azVMNetVM),
+		"nic.subnet": azVMNetID("Microsoft.Network/virtualNetworks", "rt-net") + "/subnets/rt-sub",
+	}
+}
+
+func azVMNetRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	type ref struct {
+		ID string `json:"id"`
+	}
+
+	var vm struct {
+		Properties struct {
+			NetworkProfile struct {
+				NetworkInterfaces []ref `json:"networkInterfaces"`
+			} `json:"networkProfile"`
+		} `json:"properties"`
+	}
+
+	var nic struct {
+		Properties struct {
+			VirtualMachine   ref `json:"virtualMachine"`
+			IPConfigurations []struct {
+				Properties struct {
+					Subnet           ref    `json:"subnet"`
+					PrivateIPAddress string `json:"privateIPAddress"`
+				} `json:"properties"`
+			} `json:"ipConfigurations"`
+		} `json:"properties"`
+	}
+
+	for id, out := range map[string]any{
+		azVMNetID("Microsoft.Compute/virtualMachines", azVMNetVM):    &vm,
+		azVMNetID("Microsoft.Network/networkInterfaces", azVMNetNIC): &nic,
+	} {
+		b, err := restCall(ctx, e.Inst.HTTPClient(), http.MethodGet, e.Inst.Listeners()[servetest.Azure]+id+"?api-version=2023-09-01", "", http.StatusOK)
+		if err != nil {
+			return nil, notFound(err)
+		}
+
+		if err := json.Unmarshal(b, out); err != nil {
+			return nil, err
+		}
+	}
+
+	if len(vm.Properties.NetworkProfile.NetworkInterfaces) != 1 || len(nic.Properties.IPConfigurations) != 1 {
+		return nil, fmt.Errorf("%w: the VM or its network interface lost its network: %+v %+v", errMismatch, vm, nic)
+	}
+
+	conf := nic.Properties.IPConfigurations[0].Properties
+
+	return servetest.Observed{
+		"vm.nic": vm.Properties.NetworkProfile.NetworkInterfaces[0].ID, "nic.vm": nic.Properties.VirtualMachine.ID,
+		"nic.subnet": conf.Subnet.ID, "nic.ip": conf.PrivateIPAddress,
+	}, nil
 }

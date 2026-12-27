@@ -109,6 +109,16 @@ GCPNetResourceStore is the GCP-only networking resource surface.
 | `RemoveGCPPolicyRule` |  |
 | `SetGCPNetResourceLabels` |  |
 
+### GCPNetworkLookup
+
+GCPNetworkLookup is implemented by the GCP networking provider: it resolves
+
+| Operation | Description |
+| --- | --- |
+| `ReleaseSubnetIP` | ReleaseSubnetIP drops holder's lease; a RESERVED address it used returns to RESERVED with no users. |
+| `ReserveSubnetIP` | ReserveSubnetIP leases want (or, when empty, the first free host address) in subnet to holder. |
+| `ResolveGCPInterface` |  |
+
 ### GCPPeerings
 
 GCPPeerings is the GCP-only network peering surface.

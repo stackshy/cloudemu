@@ -29,7 +29,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -65,17 +64,13 @@ const (
 // disks, images, snapshots and instance groups.
 type Handler struct {
 	compute computedriver.Compute
-	// net resolves the networks and subnetworks an instance references. May be
-	// nil (no networking driver wired).
-	net netdriver.Networking
 	// iam keeps resource policies keyed by full resource name.
 	iam gcpiam.Store
 }
 
-// New returns a Compute handler backed by c. net (may be nil) resolves the
-// networks and subnetworks an instance references.
-func New(c computedriver.Compute, net netdriver.Networking) *Handler {
-	return &Handler{compute: c, net: net}
+// New returns a Compute handler backed by c.
+func New(c computedriver.Compute) *Handler {
+	return &Handler{compute: c}
 }
 
 // claims returns true for /compute/v1/projects/... URLs targeting instances. Other resource types fall through so future

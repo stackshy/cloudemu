@@ -55,11 +55,11 @@ const (
 	resourceAddresses   = "addresses"
 	resourceRoutes      = "routes"
 	netNameTag          = netdriver.GCPNetworkNameTag
-	subnetNameTag       = "cloudemu:gcpSubnetName"
-	subnetNetworkTag    = "cloudemu:gcpSubnetNet"
-	autoSubnetTag       = "cloudemu:gcpAutoSubnet"
+	subnetNameTag       = netdriver.GCPSubnetNameTag
+	subnetNetworkTag    = netdriver.GCPSubnetNetworkTag
+	autoSubnetTag       = netdriver.GCPAutoModeTag
 	legacyNetTag        = "cloudemu:gcpLegacyNet"
-	netDescTag          = "cloudemu:gcpNetDesc"
+	netDescTag          = netdriver.GCPNetworkDescriptionTag
 	netRoutingModeTag   = "cloudemu:gcpNetRoutingMode"
 	netMtuTag           = "cloudemu:gcpNetMtu"
 	netFwOrderTag       = "cloudemu:gcpNetFwOrder"
@@ -413,17 +413,9 @@ func (h *Handler) insertNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 		Tags:      tags,
 	}
 
-	v, err := h.net.CreateVPC(r.Context(), cfg)
-	if err != nil {
+	if _, err := h.net.CreateVPC(r.Context(), cfg); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
-	}
-
-	if tags[autoSubnetTag] == trueValue {
-		if err := h.createAutoSubnets(r.Context(), v.ID, req.Name); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
 	}
 
 	gcprest.WriteComputeOperation(w, r, hostOf(r))
@@ -611,19 +603,6 @@ func networkPatchTags(req *networkRequest) map[string]string {
 	}
 
 	return tags
-}
-
-// checkNetworkModeUnchanged rejects a patch that tries to flip the subnet
-// mode: it is fixed at insert, and only switchToCustomMode changes it.
-func checkNetworkModeUnchanged(w http.ResponseWriter, req *networkRequest, tags map[string]string) bool {
-	if req.AutoCreateSubnetworks == nil || *req.AutoCreateSubnetworks == (tags[autoSubnetTag] == trueValue) {
-		return true
-	}
-
-	writeInvalidField(w, "resource.autoCreateSubnetworks", strconv.FormatBool(*req.AutoCreateSubnetworks),
-		"The subnet mode of a network cannot be changed by patch; use switchToCustomMode.")
-
-	return false
 }
 
 // Subnetwork operations.

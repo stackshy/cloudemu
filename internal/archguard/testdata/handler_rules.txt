@@ -109,7 +109,7 @@ server/gcp/cloudrun	debt	G1	G1-def-server-rules	7
 server/gcp/cloudsql	debt	G1	G1-def-server-rules	5
 server/gcp/cloudtasks	debt	G1	G1-def-server-rules	2
 server/gcp/composer	debt	G1	G1-def-server-rules
-server/gcp/compute	debt	G1	G1-def-server-rules	103
+server/gcp/compute	debt	G1	G1-def-server-rules	98
 server/gcp/datafusion	debt	G1	G1-def-server-rules
 server/gcp/dataplex	debt	G1	G1-def-server-rules	4
 server/gcp/dataproc	debt	G1	G1-def-server-rules

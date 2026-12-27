@@ -69,9 +69,3 @@ func validateStorageProfile(p *vmRequestProps) *armError {
 
 	return nil
 }
-
-// hasNetworkConfig reports whether the profile carries at least one NIC
-// reference or NIC configuration (the newer networkApiVersion form).
-func hasNetworkConfig(n *networkProfile) bool {
-	return n != nil && (len(n.NetworkInterfaces) > 0 || len(n.NetworkInterfaceConfigurations) > 0)
-}

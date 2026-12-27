@@ -8,18 +8,11 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// defaultNetworkName is the network every project has without creating it.
-const defaultNetworkName = "default"
-
 // defaultImageSizeGb is the boot disk size of an image whose size is unknown.
 const defaultImageSizeGb = 10
-
-// vpcNameTag mirrors the tag the VPC handler stores a network's name under.
-const vpcNameTag = "cloudemu:gcpNetName"
 
 // writeResourceNotFound writes Compute Engine's 404 for a missing resource
 // named by its project-relative path.
@@ -69,10 +62,6 @@ func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, proj
 		return err
 	}
 
-	if err := h.checkNetwork(ctx, project, firstNetwork(req.NetworkInterfaces)); err != nil {
-		return err
-	}
-
 	for i := range req.Disks {
 		if err := h.checkInitializeParams(ctx, project, zone, req.Disks[i].InitializeParams); err != nil {
 			return err
@@ -89,78 +78,6 @@ func checkMachineType(machineType, project, zone string) error {
 
 	if name := machineTypeShort(machineType); !gcecompute.KnownMachineType(name) {
 		return resourceNotFound("projects/" + project + "/zones/" + zone + "/machineTypes/" + name)
-	}
-
-	return nil
-}
-
-// checkNetwork rejects a reference to a network that does not exist. A Shared
-// VPC reference is looked up in the project it names.
-func (h *Handler) checkNetwork(ctx context.Context, project, network string) error {
-	name := lastSegment(network)
-	if h.net == nil || network == "" || name == defaultNetworkName {
-		return nil
-	}
-
-	if owner := scope.FromPath(network); owner != "" {
-		project = owner
-	}
-
-	vpcs, err := h.net.DescribeVPCs(scope.WithProject(ctx, project), nil)
-	if err != nil {
-		return err
-	}
-
-	for i := range vpcs {
-		if tagOr(vpcs[i].Tags, vpcNameTag, lastSegment(vpcs[i].ID)) == name {
-			return nil
-		}
-	}
-
-	return resourceNotFound("projects/" + project + "/global/networks/" + name)
-}
-
-// checkSubnetwork rejects a subnetwork that does not exist, lies outside the
-// zone's region or belongs to another network than network. It returns the
-// subnetwork's network name.
-func (h *Handler) checkSubnetwork(ctx context.Context, project, zone, ref, network string) (string, error) {
-	if h.net == nil {
-		return "", nil
-	}
-
-	region, name := parseSubnetRef(ref, zone)
-	project = subnetProject(ref, project)
-	path := "projects/" + project + "/regions/" + region + "/subnetworks/" + name
-
-	if region != regionFromZone(zone) {
-		return "", invalidField("resource.subnetwork", ref, "The subnetwork must be in the instance's region.")
-	}
-
-	subnets, err := h.net.DescribeSubnets(scope.WithProject(ctx, project), nil)
-	if err != nil {
-		return "", err
-	}
-
-	found := findSubnet(subnets, region, name)
-	if found == nil {
-		return "", resourceNotFound(path)
-	}
-
-	parent := found.Tags[subnetNetworkTag]
-	if network != "" && parent != "" && lastSegment(network) != parent {
-		return "", invalidField("resource.subnetwork", ref, "The subnetwork does not belong to the network.")
-	}
-
-	return parent, nil
-}
-
-// findSubnet returns the subnetwork called name in region, or nil.
-func findSubnet(subnets []netdriver.SubnetInfo, region, name string) *netdriver.SubnetInfo {
-	for i := range subnets {
-		s := &subnets[i]
-		if tagOr(s.Tags, subnetNameTag, lastSegment(s.ID)) == name && (s.AvailabilityZone == "" || s.AvailabilityZone == region) {
-			return s
-		}
 	}
 
 	return nil

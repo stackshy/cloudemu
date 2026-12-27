@@ -80,12 +80,18 @@ func (h *Handler) setTags(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 		return
 	}
 
-	if !fingerprintMatches(body.Fingerprint, fingerprint(strings.Join(decodeNetTags(inst.Tags), ","))) {
+	if !fingerprintMatches(body.Fingerprint, fingerprint(strings.Join(inst.NetworkTags, ","))) {
 		writeConditionNotMet(w, "tags fingerprint")
 		return
 	}
 
-	h.applyMutation(w, r, inst.ID, map[string]string{keyNetTags: encodeJSON(body.Items)}, nil, "")
+	updater, ok := h.compute.(instanceUpdater)
+	if !ok {
+		writeNotImplemented(w, "instance setTags")
+		return
+	}
+
+	h.finishInstanceOp(w, r, updater.UpdateInstanceGCP(r.Context(), inst.ID, &gcecompute.InstanceUpdateGCP{NetworkTags: &body.Items}))
 }
 
 // setMachineType handles POST .../instances/{name}/setMachineType.

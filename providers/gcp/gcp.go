@@ -262,10 +262,11 @@ func New(opts ...config.Option) *Provider {
 		EnforceAuth:          o.EnforceAuth,
 	}
 	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
+	p.ResourceManager.SetDefaultNetworks(p.VPC.Mock)
 	p.GCE.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	// Instances and internal forwarding rules lease their IPs in the VPC's
 	// subnetworks, the same store internal addresses lease from.
-	p.GCE.SetSubnetIPs(p.VPC.Mock)
+	p.GCE.SetNetworkLookup(p.VPC.Mock)
 	p.LB.SetSubnetIPs(p.VPC.Mock)
 	p.GCS.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.Firestore.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())

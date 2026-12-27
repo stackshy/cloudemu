@@ -196,8 +196,7 @@ func (m *Mock) subnetRef(ref, project, region, networkPath string) (string, erro
 	return "", cerrors.Newf(cerrors.NotFound, "The resource '%s' was not found", path)
 }
 
-// subnetNameTag mirrors the tag the wire layer stamps on a subnetwork.
-const subnetNameTag = "cloudemu:gcpSubnetName"
+const subnetNameTag = driver.GCPSubnetNameTag
 
 // networkPathOf returns the relative path of the network with driver id.
 func (m *Mock) networkPathOf(id string) string {

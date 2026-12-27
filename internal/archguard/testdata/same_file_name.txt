@@ -585,7 +585,6 @@ providers/azure/virtualmachines/capacity_reservations.go	drift	-	predates the ru
 providers/azure/virtualmachines/dedicated_hosts.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/disk_encryption_sets.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/disk_validate.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/azure/virtualmachines/nic_attacher.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/proximity_placement_groups.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/scaleset.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line

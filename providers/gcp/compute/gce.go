@@ -2,6 +2,7 @@
 package compute
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -111,17 +112,23 @@ var (
 )
 
 type instanceData struct {
-	ID             string
-	ImageID        string
-	InstanceType   string
-	State          string
-	PrivateIP      string
-	PublicIP       string
-	SubnetID       string
-	VPCID          string
-	SecurityGroups []string
-	Tags           map[string]string
-	LaunchTime     string
+	ID           string
+	ImageID      string
+	InstanceType string
+	State        string
+	PrivateIP    string
+	PublicIP     string
+	SubnetID     string
+	VPCID        string
+	NetworkID    string
+	SubnetworkID string
+	NetworkTags  []string
+	// ServiceAccounts are emails, ServiceAccountScopes the OAuth scopes they get.
+	ServiceAccounts      []string
+	ServiceAccountScopes []string
+	SecurityGroups       []string
+	Tags                 map[string]string
+	LaunchTime           string
 	// engineBacked is true when a real config.ComputeEngine backs this
 	// instance, so delete deprovisions it and console output is read from the
 	// engine rather than synthesized.
@@ -166,7 +173,7 @@ type Mock struct {
 	snapCounter     atomic.Int64
 	imgCounter      atomic.Int64
 	monitoring      mondriver.Monitoring
-	subnetIPs       netdriver.SubnetIPs
+	network         netdriver.GCPNetworkLookup
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -314,6 +321,8 @@ func toInstance(d *instanceData) driver.Instance {
 	out := driver.Instance{
 		ID: d.ID, ImageID: d.ImageID, InstanceType: d.InstanceType, State: d.State,
 		PrivateIP: d.PrivateIP, PublicIP: d.PublicIP, SubnetID: d.SubnetID, VPCID: d.VPCID,
+		NetworkID: d.NetworkID, SubnetworkID: d.SubnetworkID, NetworkTags: d.NetworkTags,
+		ServiceAccounts: d.ServiceAccounts, ServiceAccountScopes: d.ServiceAccountScopes,
 		SecurityGroups: d.SecurityGroups, Tags: d.Tags, LaunchTime: d.LaunchTime,
 	}.Clone()
 
@@ -341,6 +350,11 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 	const maxRunInstances = 1000
 	if count > maxRunInstances {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "count %d exceeds the maximum of %d per call", count, maxRunInstances)
+	}
+
+	at, err := m.resolveNetwork(ctx, cfg.Tags, cfg.NetworkID, cmp.Or(cfg.SubnetworkID, cfg.SubnetID), cfg.PrivateIP)
+	if err != nil {
+		return nil, err
 	}
 
 	results := make([]driver.Instance, 0, count)
@@ -372,12 +386,12 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		// subnetwork it takes a synthetic address.
 		want := ""
 		if i == 0 {
-			want = cfg.PrivateIP
+			want = at.IP
 		}
 
 		holder := leaseHolder(id, tags)
 
-		leased, err := m.leaseIP(ctx, cfg.SubnetID, want, holder)
+		leased, err := m.leaseIP(ctx, at.SubnetworkID, want, holder)
 		if err != nil {
 			m.rollbackInstances(ctx, created)
 
@@ -395,11 +409,12 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 
 		inst := &instanceData{
 			ID: id, ImageID: cfg.ImageID, InstanceType: cfg.InstanceType,
-			State: driver.StatePending, PrivateIP: privateIP, SubnetID: cfg.SubnetID,
+			State: driver.StatePending, PrivateIP: privateIP,
 			SecurityGroups: sg, Tags: tags,
 			LaunchTime: m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05Z"),
 			LeasedIP:   leased, LeaseHolder: holder,
 		}
+		inst.setNetwork(&cfg, at)
 
 		// Back the instance with a real compute engine when one is configured.
 		// The engine runs the startup-script (carried in cfg.UserData) as the
@@ -836,20 +851,6 @@ func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver
 	}
 
 	return err
-}
-
-// SetInstanceVPC sets the VPC ID on an existing instance. This is a test
-// helper since RunInstances does not automatically resolve VPC from subnet.
-func (m *Mock) SetInstanceVPC(instanceID, vpcID string) error {
-	if !m.instances.Update(instanceID, func(inst *instanceData) *instanceData {
-		inst.VPCID = vpcID
-
-		return inst
-	}) {
-		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
-	}
-
-	return nil
 }
 
 //

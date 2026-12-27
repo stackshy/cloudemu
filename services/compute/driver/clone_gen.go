@@ -196,6 +196,10 @@ func (x Instance) Clone() Instance {
 	x.SecurityGroups = slices.Clone(x.SecurityGroups)
 	x.Tags = maps.Clone(x.Tags)
 	x.Zones = slices.Clone(x.Zones)
+	x.NetworkInterfaceIDs = slices.Clone(x.NetworkInterfaceIDs)
+	x.NetworkTags = slices.Clone(x.NetworkTags)
+	x.ServiceAccounts = slices.Clone(x.ServiceAccounts)
+	x.ServiceAccountScopes = slices.Clone(x.ServiceAccountScopes)
 	if x.Operator != nil {
 		p1 := *x.Operator
 		x.Operator = &p1
@@ -229,6 +233,10 @@ func (x InstanceConfig) Clone() InstanceConfig {
 	}
 	x.NetworkInterfaces = slices.Clone(x.NetworkInterfaces)
 	x.BlockDeviceMappings = slices.Clone(x.BlockDeviceMappings)
+	x.NetworkInterfaceIDs = slices.Clone(x.NetworkInterfaceIDs)
+	x.NetworkTags = slices.Clone(x.NetworkTags)
+	x.ServiceAccounts = slices.Clone(x.ServiceAccounts)
+	x.ServiceAccountScopes = slices.Clone(x.ServiceAccountScopes)
 
 	return x
 }

@@ -23,6 +23,8 @@ const (
 	AzureReasonVnetAddressSpacesOverlap = "VnetAddressSpacesOverlap"
 	// AzureReasonNICInUse has an AzureNICHolder detail.
 	AzureReasonNICInUse = "NicInUse"
+	// AzureReasonNICNotFound says that a VM names a network interface that does not exist.
+	AzureReasonNICNotFound = "NetworkInterfaceNotFound"
 )
 
 // AzureReservedSecurityRuleNames are the six default rules every NSG carries;

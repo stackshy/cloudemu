@@ -83,6 +83,7 @@ cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/azure/sqlvirtualm
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/azure/streamanalytics/job+input+output+transformation
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
+cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/azure/virtualmachines/network
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/azure/vnet/network+subnet
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/azure/webpubsub/service
 cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/acr/registry+webhook+replication
@@ -170,6 +171,7 @@ cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/streamanalytics/job+input+output+transformation
 cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
+cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/virtualmachines/network
 cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/vnet/network+subnet
 cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/webpubsub/service
 cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/acr/registry+webhook+replication
@@ -257,6 +259,7 @@ cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/streamanalytics/job+input+output+transformation
 cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
+cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/virtualmachines/network
 cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/vnet/network+subnet
 cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/webpubsub/service
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/acr/registry+webhook+replication
@@ -344,6 +347,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/sqlvirtualmachi
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/streamanalytics/job+input+output+transformation
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/webpubsub/service
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/acr/registry+webhook+replication
@@ -431,6 +435,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/streamanalytics/job+input+output+transformation
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
+cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/webpubsub/service
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/acr/registry+webhook+replication
@@ -518,5 +523,6 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/streamanalytics/job+input+output+transformation
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
+cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/webpubsub/service

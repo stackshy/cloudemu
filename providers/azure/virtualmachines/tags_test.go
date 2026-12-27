@@ -231,7 +231,7 @@ func TestLifecycleNextToTagPatch(t *testing.T) {
 		}
 	})
 
-	t.Run("generalize and vpc", func(t *testing.T) {
+	t.Run("generalize", func(t *testing.T) {
 		for i := range rounds {
 			m := newTestMock()
 			id := stoppedVM(t, ctx, m, nil)
@@ -241,12 +241,8 @@ func TestLifecycleNextToTagPatch(t *testing.T) {
 				t.Fatalf("round %d: GeneralizeInstance: %v", i, err)
 			}
 
-			if _, err := both(func() error { return m.SetInstanceVPC(id, "vnet-"+v) }, patchTag(ctx, m, id, v)); err != nil {
-				t.Fatalf("round %d: SetInstanceVPC: %v", i, err)
-			}
-
-			if got := describeOne(t, ctx, m, id); !got.Generalized || got.VPCID != "vnet-"+v || got.Tags["r"] != v {
-				t.Fatalf("round %d: generalized %v vpc %q tags %v, want true vnet-%s r=%s", i, got.Generalized, got.VPCID, got.Tags, v, v)
+			if got := describeOne(t, ctx, m, id); !got.Generalized || got.Tags["r"] != v {
+				t.Fatalf("round %d: generalized %v tags %v, want true r=%s", i, got.Generalized, got.Tags, v)
 			}
 		}
 	})

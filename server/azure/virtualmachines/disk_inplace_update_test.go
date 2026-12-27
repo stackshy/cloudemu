@@ -22,6 +22,7 @@ import (
 // uniqueId + timeCreated on every re-PUT.
 func TestSDKDiskInPlaceUpdateOnAttachedDisk(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{
 		VirtualMachines: cloudP.VirtualMachines,
 		Disks:           cloudP.VirtualMachines,

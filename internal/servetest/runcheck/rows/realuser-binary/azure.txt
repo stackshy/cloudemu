@@ -183,6 +183,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/subscriptions/seeded
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/tablestorage/table+entity
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/webpubsub/service
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/acr/registry+webhook+replication
@@ -275,6 +276,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/azure/subscriptions/seeded
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/tablestorage/table+entity
+cmd/cloudemu:TestServeStateRoundTrip/crash/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/webpubsub/service
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/acr/registry+webhook+replication
@@ -367,6 +369,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/subscriptions/s
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/tablestorage/table+entity
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/webpubsub/service
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/acr/registry+webhook+replication
@@ -459,6 +462,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/subscriptions/seeded
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/tablestorage/table+entity
+cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/webpubsub/service
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/acr/registry+webhook+replication
@@ -551,6 +555,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/subscriptions/seeded
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/tablestorage/table+entity
+cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/webpubsub/service
 cmd/cloudemu:TestServeWireErrors/azure/error/arm-conflict

@@ -355,13 +355,13 @@ func TestSDKGCEInstanceNetworkSelfLinks(t *testing.T) {
 	client := newSDKInstancesClient(t, ts)
 
 	// The instance leases its IP in the subnetwork, which must exist.
-	createSubnet(t, ts, "default", "my-subnet", "10.9.0.0/24")
+	createSubnet(t, ts, "my-net", "my-subnet", "10.9.0.0/24")
 
 	mustInsert(t, client, testZone, &computepb.Instance{
 		Name:        ptrStr("net-vm"),
 		MachineType: ptrStr("zones/" + testZone + "/machineTypes/n1-standard-1"),
 		NetworkInterfaces: []*computepb.NetworkInterface{{
-			Network:    ptrStr("global/networks/default"),
+			Network:    ptrStr("global/networks/my-net"),
 			Subnetwork: ptrStr("regions/us-central1/subnetworks/my-subnet"),
 		}},
 	})
@@ -371,8 +371,8 @@ func TestSDKGCEInstanceNetworkSelfLinks(t *testing.T) {
 		t.Fatal("no networkInterfaces")
 	}
 
-	if !strings.HasSuffix(nics[0].GetNetwork(), "/global/networks/default") {
-		t.Errorf("network=%q want fully-qualified .../global/networks/default", nics[0].GetNetwork())
+	if !strings.HasSuffix(nics[0].GetNetwork(), "/global/networks/my-net") {
+		t.Errorf("network=%q want fully-qualified .../global/networks/my-net", nics[0].GetNetwork())
 	}
 
 	if !strings.HasSuffix(nics[0].GetSubnetwork(), "/regions/us-central1/subnetworks/my-subnet") {

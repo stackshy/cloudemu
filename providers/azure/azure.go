@@ -550,7 +550,7 @@ func (p *Provider) reporters() []reporter {
 // been constructed.
 func wireCrossService(p *Provider) {
 	p.VirtualMachines.SetMonitoring(p.Monitor.Mock.AutoMetrics())
-	p.VirtualMachines.SetNetworkInterfaces(p.VNet.Mock)
+	p.VirtualMachines.SetNetworkLookup(p.VNet.Mock)
 	p.VirtualMachines.SetKeyVault(p.KeyVault.Mock)
 	p.VNet.SetVMPower(p.VirtualMachines.Mock)
 	p.VNet.SetLoadBalancers(p.LB.Mock)

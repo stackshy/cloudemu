@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -242,19 +243,23 @@ func TestLifecycleNextToSetLabels(t *testing.T) {
 		}
 	})
 
-	t.Run("vpc", func(t *testing.T) {
+	t.Run("network tags", func(t *testing.T) {
 		m := newTestMock()
 		id := stoppedInstance(t, ctx, m, nil)
 
 		for i := range rounds {
 			v := fmt.Sprint(i)
 
-			if _, err := both(func() error { return m.SetInstanceVPC(id, "net-"+v) }, setLabel(ctx, m, id, v)); err != nil {
-				t.Fatalf("round %d: SetInstanceVPC: %v", i, err)
+			setTags := func() error {
+				return m.UpdateInstanceGCP(ctx, id, &InstanceUpdateGCP{NetworkTags: &[]string{"net-" + v}})
 			}
 
-			if got := describeOne(t, ctx, m, id); got.VPCID != "net-"+v || got.Tags["r"] != v {
-				t.Fatalf("round %d: vpc %q labels %v, want net-%s r=%s", i, got.VPCID, got.Tags, v, v)
+			if _, err := both(setTags, setLabel(ctx, m, id, v)); err != nil {
+				t.Fatalf("round %d: network tags: %v", i, err)
+			}
+
+			if got := describeOne(t, ctx, m, id); !slices.Equal(got.NetworkTags, []string{"net-" + v}) || got.Tags["r"] != v {
+				t.Fatalf("round %d: network tags %v labels %v, want net-%s r=%s", i, got.NetworkTags, got.Tags, v, v)
 			}
 		}
 	})

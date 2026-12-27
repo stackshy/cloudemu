@@ -3473,6 +3473,8 @@ services/networking/driver.GCPNetResourceStore.PutGCPNetResource(context.Context
 services/networking/driver.GCPNetResourceStore.RemoveGCPPolicyAssociation(context.Context, GCPNetKey, string) error
 services/networking/driver.GCPNetResourceStore.RemoveGCPPolicyRule(context.Context, GCPPolicyRuleRef) error
 services/networking/driver.GCPNetResourceStore.SetGCPNetResourceLabels(context.Context, GCPNetKey, map[string]string, string) error
+services/networking/driver.GCPNetworkLookup embeds SubnetIPs
+services/networking/driver.GCPNetworkLookup.ResolveGCPInterface(context.Context, *GCPInterface) (*GCPMembership, error)
 services/networking/driver.GCPPeerings.AddGCPPeering(context.Context, string, string, *GCPNetworkPeering) error
 services/networking/driver.GCPPeerings.ListGCPPeerings(context.Context, string, string) ([]GCPNetworkPeering, error)
 services/networking/driver.GCPPeerings.RemoveGCPPeering(context.Context, string, string, string) error

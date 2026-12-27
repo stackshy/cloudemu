@@ -17,6 +17,16 @@ contrib/terraform:TestTerraformLifecycle/gcp-cloudbilling/serve/plan
 contrib/terraform:TestTerraformLifecycle/gcp-cloudbilling/serve/plan-after-update
 contrib/terraform:TestTerraformLifecycle/gcp-cloudbilling/serve/snapshot-restore
 contrib/terraform:TestTerraformLifecycle/gcp-cloudbilling/serve/update
+contrib/terraform:TestTerraformLifecycle/gcp-compute-network/serve/apply
+contrib/terraform:TestTerraformLifecycle/gcp-compute-network/serve/destroy
+contrib/terraform:TestTerraformLifecycle/gcp-compute-network/serve/import
+contrib/terraform:TestTerraformLifecycle/gcp-compute-network/serve/import-missing
+contrib/terraform:TestTerraformLifecycle/gcp-compute-network/serve/init
+contrib/terraform:TestTerraformLifecycle/gcp-compute-network/serve/persist-restart
+contrib/terraform:TestTerraformLifecycle/gcp-compute-network/serve/plan
+contrib/terraform:TestTerraformLifecycle/gcp-compute-network/serve/plan-after-update
+contrib/terraform:TestTerraformLifecycle/gcp-compute-network/serve/snapshot-restore
+contrib/terraform:TestTerraformLifecycle/gcp-compute-network/serve/update
 contrib/terraform:TestTerraformLifecycle/gcp-compute/serve/apply
 contrib/terraform:TestTerraformLifecycle/gcp-compute/serve/destroy
 contrib/terraform:TestTerraformLifecycle/gcp-compute/serve/import

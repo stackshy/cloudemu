@@ -2,6 +2,7 @@ package compute
 
 import (
 	"context"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -10,23 +11,36 @@ import (
 
 // InstanceUpdateGCP is a change to the parts of an instance that live on the
 // record. Set entries are merged into the tag map and Remove keys deleted; an
-// empty MachineType or SubnetID keeps the current value.
+// empty MachineType and nil NetworkTags or ServiceAccount keep the current value.
 type InstanceUpdateGCP struct {
 	Set         map[string]string
 	Remove      []string
 	MachineType string
-	SubnetID    string
-	PrivateIP   string
-	// ClearSubnet detaches the interface from its subnetwork.
-	ClearSubnet bool
+	// NetworkTags replaces the network tags.
+	NetworkTags *[]string
+	// ServiceAccount replaces the service account; one with no email detaches it.
+	ServiceAccount *ServiceAccountGCP
+	// NetworkID, SubnetworkID and PrivateIP are where MoveInstanceNICGCP moves
+	// the interface.
+	NetworkID    string
+	SubnetworkID string
+	PrivateIP    string
 	// Precondition, when set, is checked against the stored instance under the
 	// write lock; false refuses the change as a stale read.
 	Precondition func(*driver.Instance) bool
 
+	// member is where a NIC move ends.
+	member *netdriver.GCPMembership
 	// lease is the subnet IP a NIC move took. The write puts it on the record and
 	// sets replaced to the one it found there (see MoveInstanceNICGCP).
 	lease    *ipLease
 	replaced ipLease
+}
+
+// ServiceAccountGCP is the service account of an instance and its OAuth scopes.
+type ServiceAccountGCP struct {
+	Email  string
+	Scopes []string
 }
 
 // ErrStaleInstance reports that an instance changed since the caller read it.
@@ -85,8 +99,17 @@ func (m *Mock) updateInstance(instanceID string, u *InstanceUpdateGCP, allowed f
 			inst.LeasedIP, inst.LeaseHolder = u.lease.ip, u.lease.holder
 		}
 
-		if u.SubnetID != "" || u.ClearSubnet {
-			inst.SubnetID = u.SubnetID
+		if u.member != nil {
+			inst.VPCID, inst.NetworkID = u.member.VPCID, u.member.NetworkID
+			inst.SubnetworkID, inst.SubnetID = u.member.SubnetworkID, u.member.SubnetworkID
+		}
+
+		if u.NetworkTags != nil {
+			inst.NetworkTags = slices.Clone(*u.NetworkTags)
+		}
+
+		if u.ServiceAccount != nil {
+			inst.setServiceAccount(u.ServiceAccount)
 		}
 
 		if u.PrivateIP != "" {
@@ -100,6 +123,13 @@ func (m *Mock) updateInstance(instanceID string, u *InstanceUpdateGCP, allowed f
 	}
 
 	return err
+}
+
+func (d *instanceData) setServiceAccount(a *ServiceAccountGCP) {
+	d.ServiceAccounts, d.ServiceAccountScopes = nil, nil
+	if a.Email != "" {
+		d.ServiceAccounts, d.ServiceAccountScopes = []string{a.Email}, slices.Clone(a.Scopes)
+	}
 }
 
 // SimulateMaintenanceEventGCP checks that a host maintenance event can be

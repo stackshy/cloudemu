@@ -22,6 +22,7 @@ func opsServer(t *testing.T) *httptest.Server {
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{
 		VirtualMachines: cloudP.VirtualMachines, Operations: cloudP.Operations,
 	}))
+	seedNICs(t, cloudP.VNet, "nic-lin", "nic-win", "nic-reg", "nic-spot", "nic-sz")
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, "sub-1", "rg-1")
 
@@ -53,8 +54,12 @@ func opsVMBody(priority armcompute.VirtualMachinePriorityTypes, osType armcomput
 	return armcompute.VirtualMachine{Location: to.Ptr("eastus"), Properties: props}
 }
 
+// opsCreate creates the VM name, attached to the interface nic-<name>.
 func opsCreate(t *testing.T, c *armcompute.VirtualMachinesClient, name string, body armcompute.VirtualMachine) {
 	t.Helper()
+
+	nic := body.Properties.NetworkProfile.NetworkInterfaces[0]
+	nic.ID = to.Ptr(strings.Replace(*nic.ID, "nic-1", "nic-"+name, 1))
 
 	p, err := c.BeginCreateOrUpdate(context.Background(), "rg-1", name, body, nil)
 	if err != nil {

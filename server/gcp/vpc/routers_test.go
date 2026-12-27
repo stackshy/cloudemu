@@ -36,7 +36,6 @@ func newRoutersClient(t *testing.T, ts *httptest.Server) *gcpcompute.RoutersClie
 func TestSDKRouterRoundTrip(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
-	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 	client := newRoutersClient(t, ts)
 
 	insertOp, err := client.Insert(ctx, &computepb.InsertRouterRequest{
@@ -90,7 +89,6 @@ func TestSDKRouterRoundTrip(t *testing.T) {
 func TestSDKRouterNatPartialPatchPreservesBgp(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
-	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 	client := newRoutersClient(t, ts)
 
 	insertOp, err := client.Insert(ctx, &computepb.InsertRouterRequest{
@@ -178,7 +176,6 @@ func TestSDKRouterNatPartialPatchPreservesBgp(t *testing.T) {
 func TestSDKRouterNatPatchReplacesNatList(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
-	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 	client := newRoutersClient(t, ts)
 
 	nat := func(name string) *computepb.RouterNat {

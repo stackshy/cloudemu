@@ -20,6 +20,7 @@ func TestInstanceViewTimeFollowsClock(t *testing.T) {
 	now := time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
 	fc := config.NewFakeClock(now)
 	cloudP := cloudemu.NewAzure(config.WithClock(fc))
+	seedNICs(t, cloudP.VNet, "nic-clockvm")
 
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{
 		VirtualMachines: cloudP.VirtualMachines, Operations: cloudP.Operations, Clock: fc,

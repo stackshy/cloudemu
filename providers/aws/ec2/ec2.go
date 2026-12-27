@@ -1606,16 +1606,6 @@ func (d *instanceData) stringAttribute(name string) (value string, ok bool) {
 	}
 }
 
-// SetInstanceVPC sets the VPC ID on an existing instance. This is a test
-// helper since RunInstances does not automatically resolve VPC from subnet.
-func (m *Mock) SetInstanceVPC(instanceID, vpcID string) error {
-	return m.editInstance(instanceID, func(inst *instanceData) error {
-		inst.VPCID = vpcID
-
-		return nil
-	})
-}
-
 // LaunchManaged provisions a service-managed instance (Operator.Managed=true,
 // the given Principal) and returns its instance id. It lets another service
 // (e.g. ECS registering a container instance) surface a real managed EC2

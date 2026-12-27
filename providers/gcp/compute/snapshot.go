@@ -51,6 +51,11 @@ type instanceSnapshot struct {
 	PublicIP       string            `json:"publicIp,omitempty"`
 	SubnetID       string            `json:"subnetId,omitempty"`
 	VPCID          string            `json:"vpcId,omitempty"`
+	NetworkID      string            `json:"networkId,omitempty"`
+	SubnetworkID   string            `json:"subnetworkId,omitempty"`
+	NetworkTags    []string          `json:"networkTags,omitempty"`
+	Accounts       []string          `json:"serviceAccounts,omitempty"`
+	AccountScopes  []string          `json:"serviceAccountScopes,omitempty"`
 	SecurityGroups []string          `json:"securityGroups,omitempty"`
 	Tags           map[string]string `json:"tags,omitempty"`
 	LaunchTime     string            `json:"launchTime,omitempty"`
@@ -88,6 +93,8 @@ func (m *Mock) snapshotInstances() map[string]*instanceSnapshot {
 		out[id] = &instanceSnapshot{
 			ID: d.ID, ImageID: d.ImageID, InstanceType: d.InstanceType, State: d.State,
 			PrivateIP: d.PrivateIP, PublicIP: d.PublicIP, SubnetID: d.SubnetID, VPCID: d.VPCID,
+			NetworkID: d.NetworkID, SubnetworkID: d.SubnetworkID, NetworkTags: d.NetworkTags,
+			Accounts: d.ServiceAccounts, AccountScopes: d.ServiceAccountScopes,
 			SecurityGroups: d.SecurityGroups, Tags: d.Tags, LaunchTime: d.LaunchTime,
 			EngineBacked: d.engineBacked, BootScript: d.bootScript, LeasedIP: d.LeasedIP, LeaseHolder: d.LeaseHolder,
 		}
@@ -156,6 +163,8 @@ func (m *Mock) restoreInstances(instances map[string]*instanceSnapshot) {
 		m.instances.Set(id, &instanceData{
 			ID: s.ID, ImageID: s.ImageID, InstanceType: s.InstanceType, State: s.State,
 			PrivateIP: s.PrivateIP, PublicIP: s.PublicIP, SubnetID: s.SubnetID, VPCID: s.VPCID,
+			NetworkID: s.NetworkID, SubnetworkID: s.SubnetworkID, NetworkTags: s.NetworkTags,
+			ServiceAccounts: s.Accounts, ServiceAccountScopes: s.AccountScopes,
 			SecurityGroups: s.SecurityGroups, Tags: s.Tags, LaunchTime: s.LaunchTime,
 			engineBacked: s.EngineBacked, bootScript: s.BootScript, LeasedIP: s.LeasedIP, LeaseHolder: s.LeaseHolder,
 		})

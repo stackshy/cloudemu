@@ -20,6 +20,7 @@ func newDataDiskTestServer(t *testing.T) (*armcompute.VirtualMachinesClient, *ar
 	t.Helper()
 
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{
 		VirtualMachines: cloudP.VirtualMachines,
 		Disks:           cloudP.VirtualMachines,

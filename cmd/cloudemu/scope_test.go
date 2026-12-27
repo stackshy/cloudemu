@@ -75,10 +75,7 @@ func TestServeScope(t *testing.T) {
 		},
 		{Name: "azure/scope/unknown-subscription", Run: azureUnknownSubscription},
 		{Name: "gcp/scope/project", Run: gcpProjectScope},
-		{
-			Name: "gcp/compute/default-network", Run: gcpDefaultNetwork,
-			Gap: &servetest.Gap{Issues: []string{"H3"}, Symptom: `network "default" not found`},
-		},
+		{Name: "gcp/compute/default-network", Run: gcpDefaultNetwork},
 		{Name: "gcp/compute/explicit-network", Run: gcpExplicitNetwork},
 		{Name: "oci/scope/compartment", Opts: []servetest.Option{servetest.WithProviders(servetest.OCI)}, Run: ociCompartmentScope},
 		{Name: "azure/scope/rg-move-with-extensions", Run: azureMoveWithExtensions},

@@ -39,6 +39,7 @@ func (x *instanceData) Clone() *instanceData {
 		c.Plan = &p1
 	}
 	c.NICRefs = slices.Clone(c.NICRefs)
+	c.NetworkInterfaceIDs = slices.Clone(c.NetworkInterfaceIDs)
 
 	return &c
 }

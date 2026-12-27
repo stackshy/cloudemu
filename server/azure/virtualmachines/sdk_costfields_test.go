@@ -40,6 +40,7 @@ func armOptions(t *testing.T, ts *httptest.Server) *arm.ClientOptions {
 // armcompute VirtualMachinesClient create -> get round-trip.
 func TestSDKVMCostFields(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -108,6 +109,7 @@ func TestSDKVMCostFields(t *testing.T) {
 // survive a real armcompute VirtualMachineScaleSetsClient create -> get.
 func TestSDKVMSSCostFields(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -172,6 +174,7 @@ func TestSDKVMSSCostFields(t *testing.T) {
 // be sent distinctly from omitting the field.
 func TestSDKVMSSScaleToZero(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -217,6 +220,7 @@ func TestSDKVMSSScaleToZero(t *testing.T) {
 // scale-to-zero fix does not regress the default-instance-count behavior.
 func TestSDKVMSSCapacityDefaultsWhenOmitted(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)

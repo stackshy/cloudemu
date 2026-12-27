@@ -98,28 +98,27 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	refs, ae := h.precheckVM(r.Context(), rp, &req)
-	if ae != nil {
+	if ae := h.precheckVM(r.Context(), rp, &req); ae != nil {
 		azurearm.WriteError(w, ae.status, ae.code, ae.message)
 		return
 	}
 
 	cfg := computedriver.InstanceConfig{
-		ImageID:           imageRefToID(req.Properties.StorageProfile),
-		InstanceType:      hardwareSize(req.Properties.HardwareProfile),
-		SubnetID:          firstNicID(req.Properties.NetworkProfile),
-		KeyName:           computerName(req.Properties.OSProfile),
-		UserData:          decodeCustomData(customData(req.Properties.OSProfile)),
-		Tags:              mergeTags(req.Tags, rp.ResourceName, rp.Subscription),
-		Priority:          req.Properties.Priority,
-		LicenseType:       req.Properties.LicenseType,
-		OSType:            osTypeFromStorage(req.Properties.StorageProfile),
-		Zones:             req.Zones,
-		Region:            req.Location,
-		ResourceGroup:     rp.ResourceGroup,
-		Identity:          toDriverIdentity(req.Identity),
-		Plan:              toDriverPlan(req.Plan),
-		NetworkInterfaces: refs,
+		ImageID:       imageRefToID(req.Properties.StorageProfile),
+		InstanceType:  hardwareSize(req.Properties.HardwareProfile),
+		KeyName:       computerName(req.Properties.OSProfile),
+		UserData:      decodeCustomData(customData(req.Properties.OSProfile)),
+		Tags:          mergeTags(req.Tags, rp.ResourceName, rp.Subscription),
+		Priority:      req.Properties.Priority,
+		LicenseType:   req.Properties.LicenseType,
+		OSType:        osTypeFromStorage(req.Properties.StorageProfile),
+		Zones:         req.Zones,
+		Region:        req.Location,
+		ResourceGroup: rp.ResourceGroup,
+		Identity:      toDriverIdentity(req.Identity),
+		Plan:          toDriverPlan(req.Plan),
+
+		NetworkInterfaceIDs: h.nicIDs(req.Properties.NetworkProfile),
 	}
 
 	if as := req.Properties.AvailabilitySet; as != nil && as.ID != "" {
@@ -188,54 +187,20 @@ func (h *Handler) createNew(
 	azurearm.WriteJSON(w, http.StatusCreated, h.buildVMResponse(r.Context(), &instances[0], rp, req, provisioningCreating))
 }
 
-// precheckVM runs the request-side checks of a VM PUT: body completeness,
-// the availability-set and proximity-placement-group references. It returns the
-// decoded NIC refs, which the provider checks.
+// precheckVM runs the request-side checks of a VM PUT: body completeness
+// and the availability-set and proximity-placement-group references.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) precheckVM(ctx context.Context, rp azurearm.ResourcePath, req *vmRequest) ([]computedriver.AzureNICRef, *armError) {
+func (h *Handler) precheckVM(ctx context.Context, rp azurearm.ResourcePath, req *vmRequest) *armError {
 	if ae := validateVMBody(&req.Properties); ae != nil {
-		return nil, ae
-	}
-
-	refs, ae := h.nicRefs(req.Properties.NetworkProfile)
-	if ae != nil {
-		return nil, ae
+		return ae
 	}
 
 	if ae := h.checkAvailabilitySet(ctx, rp, req.Properties.AvailabilitySet, req.Location); ae != nil {
-		return nil, ae
+		return ae
 	}
 
-	return refs, h.checkProximityPlacementGroup(ctx, req.Properties.ProximityPlacementGroup, req.Location)
-}
-
-// nicRefs decodes the network interface ids of a networkProfile into the
-// (resourceGroup, name) pairs the provider checks and attaches.
-func (h *Handler) nicRefs(np *networkProfile) ([]computedriver.AzureNICRef, *armError) {
-	if np == nil || !h.networkServed {
-		return nil, nil
-	}
-
-	refs := make([]computedriver.AzureNICRef, 0, len(np.NetworkInterfaces))
-
-	for _, nic := range np.NetworkInterfaces {
-		if nic.ID == "" {
-			continue
-		}
-
-		pp, ok := azurearm.ParsePath(nic.ID)
-		if !ok || pp.ResourceName == "" {
-			return nil, &armError{
-				http.StatusBadRequest, computedriver.AzureCodeNetworkInterfaceNotFound,
-				fmt.Sprintf("malformed networkInterface id %q", nic.ID),
-			}
-		}
-
-		refs = append(refs, computedriver.AzureNICRef{ResourceGroup: pp.ResourceGroup, Name: pp.ResourceName})
-	}
-
-	return refs, nil
+	return h.checkProximityPlacementGroup(ctx, req.Properties.ProximityPlacementGroup, req.Location)
 }
 
 // updateExisting applies an idempotent CreateOrUpdate to an already-provisioned
@@ -1257,14 +1222,6 @@ func hardwareSize(p *hardwareProfile) string {
 	}
 
 	return p.VMSize
-}
-
-func firstNicID(n *networkProfile) string {
-	if n == nil || len(n.NetworkInterfaces) == 0 {
-		return ""
-	}
-
-	return n.NetworkInterfaces[0].ID
 }
 
 func computerName(o *osProfile) string {

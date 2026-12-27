@@ -549,7 +549,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	if d.Compute != nil {
 		// d.Networking (may be nil) lets insert allocate the instance's private
 		// networkIP from the referenced subnetwork's CIDR.
-		computeH = compute.New(d.Compute, d.Networking)
+		computeH = compute.New(d.Compute)
 		computeH.SetIAMStore(d.ResourceIAM)
 		hs = append(hs, computeH)
 	}

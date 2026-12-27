@@ -735,8 +735,8 @@ func TestRealWorldGCP_InfraSetup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DescribeVPCs: %v", err)
 	}
-	if len(vpcs) != 1 {
-		t.Errorf("expected 1 VPC, got %d", len(vpcs))
+	if len(vpcs) != 2 {
+		t.Errorf("expected the default VPC and the created one, got %d", len(vpcs))
 	}
 
 	// 5. Set up DNS
@@ -9362,12 +9362,6 @@ func TestInstanceProfileGCP(t *testing.T) {
 }
 
 // Topology integration tests
-// instanceVPCSetter is implemented by compute mocks that support setting the
-// VPC ID on an instance after creation.
-type instanceVPCSetter interface {
-	SetInstanceVPC(instanceID, vpcID string) error
-}
-
 func testTopologyCanConnect(
 	t *testing.T,
 	ctx context.Context,
@@ -9431,17 +9425,6 @@ func testTopologyCanConnect(
 	}, 1)
 	if err != nil {
 		t.Fatalf("RunInstances (dst): %v", err)
-	}
-
-	// Set VPC IDs on instances so the topology engine resolves them correctly.
-	if setter, ok := comp.(instanceVPCSetter); ok {
-		if err := setter.SetInstanceVPC(srcInstances[0].ID, v.ID); err != nil {
-			t.Fatalf("SetInstanceVPC (src): %v", err)
-		}
-
-		if err := setter.SetInstanceVPC(dstInstances[0].ID, v.ID); err != nil {
-			t.Fatalf("SetInstanceVPC (dst): %v", err)
-		}
 	}
 
 	result, err := engine.CanConnect(ctx, topology.ConnectivityQuery{
