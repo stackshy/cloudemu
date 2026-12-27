@@ -206,6 +206,9 @@ func TestSDKConnectorSubnetForm(t *testing.T) {
 	parent := "projects/" + project + "/locations/us-central1"
 	name := parent + "/connectors/sub"
 
+	post(t, endpoints[svc]+"/compute/v1/projects/"+project+"/regions/us-central1/subnetworks",
+		`{"name":"conn-subnet","network":"global/networks/default","ipCidrRange":"10.30.0.0/28"}`)
+
 	want := &vpcaccess.Connector{
 		Subnet: &vpcaccess.Subnet{Name: "conn-subnet", ProjectId: project},
 	}
@@ -471,5 +474,51 @@ func TestConnectorCreateRangeMustBeInternal(t *testing.T) {
 		t.Run(id, func(t *testing.T) {
 			wantAnswer(t, svc, http.MethodPost, path+id, `{"network":"default","ipCidrRange":"`+tt.cidr+`"}`, tt.want)
 		})
+	}
+}
+
+// TestConnectorCreateSubnetValidation checks a subnet connector needs an
+// existing, unused /28 PRIVATE subnet of its region.
+func TestConnectorCreateSubnetValidation(t *testing.T) {
+	svc, project := newSDKClient(t)
+	path := "/v1/projects/" + project + "/locations/us-central1/connectors?connectorId="
+
+	subnet := func(owner, region, body string) {
+		post(t, endpoints[svc]+"/compute/v1/projects/"+owner+"/regions/"+region+"/subnetworks", body)
+	}
+
+	subnet(project, "us-central1", `{"name":"good","network":"global/networks/default","ipCidrRange":"10.30.0.0/28"}`)
+	subnet(project, "us-central1", `{"name":"shared-net","network":"global/networks/default","ipCidrRange":"10.30.1.0/28"}`)
+	subnet(project, "us-central1", `{"name":"wide","network":"global/networks/default","ipCidrRange":"10.31.0.0/24"}`)
+	subnet(project, "us-central1",
+		`{"name":"psc","network":"global/networks/default","ipCidrRange":"10.32.0.0/28","purpose":"PRIVATE_SERVICE_CONNECT"}`)
+	subnet(project, "europe-west1", `{"name":"elsewhere","network":"global/networks/default","ipCidrRange":"10.33.0.0/28"}`)
+	post(t, endpoints[svc]+"/compute/v1/projects/host/global/networks", `{"name":"shared","autoCreateSubnetworks":false}`)
+	subnet("host", "us-central1", `{"name":"good","network":"global/networks/shared","ipCidrRange":"10.30.0.0/28"}`)
+
+	for _, tt := range []struct{ id, body, want string }{
+		{"empty", `{"subnet":{}}`, "either a subnet"},
+		{"null", `{"subnet":null}`, "either a subnet"},
+		{"no-name", `{"subnet":{"projectId":"` + project + `"}}`, "subnet.name"},
+		{"wide-24", `{"subnet":{"name":"wide"}}`, "/28"},
+		{"psc", `{"subnet":{"name":"psc"}}`, "PRIVATE"},
+		{"with-range", `{"network":"default","ipCidrRange":"10.41.0.0/28","subnet":{"name":"good"}}`, "ipCidrRange"},
+		{"good", `{"subnet":{"name":"good","projectId":"` + project + `"}}`, ""},
+		{"used", `{"subnet":{"name":"good"}}`, "already used"},
+		// gcloud fills network with "default" next to --subnet.
+		{"gcloud-form", `{"network":"default","subnet":{"name":"shared-net"}}`, ""},
+		{"host-project", `{"network":"no-such-net","subnet":{"name":"good","project_id":"host"}}`, ""},
+		{"empty-subnet", `{"network":"default","ipCidrRange":"10.42.0.0/28","subnet":{}}`, ""},
+	} {
+		t.Run(tt.id, func(t *testing.T) {
+			wantAnswer(t, svc, http.MethodPost, path+tt.id, tt.body, tt.want)
+		})
+	}
+
+	for _, name := range []string{"no-such-subnet", "elsewhere"} {
+		if status, raw := send(t, svc, http.MethodPost, path+"ghost", `{"subnet":{"name":"`+name+`"}}`); status != http.StatusNotFound ||
+			!strings.Contains(raw, "regions/us-central1/subnetworks/"+name) {
+			t.Fatalf("subnet %s: status %d %s, want 404 naming it", name, status, raw)
+		}
 	}
 }

@@ -16,6 +16,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	vpcdriver "github.com/stackshy/cloudemu/v2/services/vpcaccess/driver"
 )
 
@@ -33,7 +34,19 @@ type Mock struct {
 
 	opSeq atomic.Uint64
 	opts  *config.Options
+
+	// subnets is where a connector's subnet is looked up. Nil when the mock
+	// runs without a VPC, and then only the reference itself is checked.
+	subnets SubnetSource
 }
+
+// SubnetSource lists the subnetworks of the project stamped on the context.
+type SubnetSource interface {
+	DescribeSubnets(ctx context.Context, ids []string) ([]netdriver.SubnetInfo, error)
+}
+
+// SetSubnetSource wires the VPC a connector's subnet must exist in.
+func (m *Mock) SetSubnetSource(src SubnetSource) { m.subnets = src }
 
 // New creates a new Serverless VPC Access mock.
 func New(opts *config.Options) *Mock {
@@ -66,7 +79,7 @@ func (m *Mock) newOp(project, location, opType, target string) *vpcdriver.Operat
 
 // CreateConnector provisions a new connector, filling in the output-only and
 // defaulted fields, and returns the completed LRO.
-func (m *Mock) CreateConnector(_ context.Context, cfg *vpcdriver.Config) (
+func (m *Mock) CreateConnector(ctx context.Context, cfg *vpcdriver.Config) (
 	*vpcdriver.Resource, *vpcdriver.Operation, error,
 ) {
 	if cfg.ID == "" {
@@ -91,6 +104,10 @@ func (m *Mock) CreateConnector(_ context.Context, cfg *vpcdriver.Config) (
 		return nil, nil, err
 	}
 
+	if err := m.checkSubnet(ctx, cfg, fields); err != nil {
+		return nil, nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -99,7 +116,7 @@ func (m *Mock) CreateConnector(_ context.Context, cfg *vpcdriver.Config) (
 		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "connector %q already exists", cfg.ID)
 	}
 
-	if err := m.checkConnectorRange(cfg.Project, fields); err != nil {
+	if err := m.checkPlacement(cfg, fields); err != nil {
 		return nil, nil, err
 	}
 

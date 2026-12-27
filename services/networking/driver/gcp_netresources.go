@@ -25,6 +25,14 @@ const (
 // GCPNetworkNameTag is the internal tag holding a GCP network's compute name.
 const GCPNetworkNameTag = "cloudemu:gcpNetName"
 
+// GCPSubnetNameTag and GCPSubnetPurposeTag are the internal tags holding a GCP
+// subnetwork's compute name and purpose. A subnetwork without a purpose tag is
+// PRIVATE.
+const (
+	GCPSubnetNameTag    = "cloudemu:gcpSubnetName"
+	GCPSubnetPurposeTag = "cloudemu:gcpSubnetPurpose"
+)
+
 // GCPSameFingerprint compares two base64 fingerprints in either alphabet:
 // gcloud re-encodes the one it read with the URL-safe one before sending it
 // back.

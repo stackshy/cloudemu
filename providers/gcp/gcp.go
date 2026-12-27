@@ -273,6 +273,8 @@ func New(opts ...config.Option) *Provider {
 	// A 2nd gen function is served by a Cloud Run service of its own, so a
 	// request to that service runs the function.
 	p.CloudRun.SetFunctionInvoker(p.CloudFunctions)
+	// A connector on an existing subnet needs that subnet in the VPC.
+	p.VPCAccess.SetSubnetSource(p.VPC)
 	p.CloudSQL.SetMonitoring(p.CloudMonitoring)
 	p.AlloyDB.SetMonitoring(p.CloudMonitoring)
 	p.GKE.SetMonitoring(p.CloudMonitoring)

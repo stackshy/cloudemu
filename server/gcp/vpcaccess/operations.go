@@ -193,18 +193,23 @@ func pageSize(r *http.Request) int {
 
 // checkConnectorNetwork runs the compute-network cross-check for a connector
 // that names a network. A connector built on a subnet takes both from the
-// subnet and is not checked here.
+// subnet, which the driver checks; gcloud sends the network "default" beside it.
 func (h *Handler) checkConnectorNetwork(w http.ResponseWriter, r *http.Request, rt route, fields map[string]json.RawMessage) bool {
 	if h.checkNetwork == nil {
 		return true
 	}
 
-	var network, cidr string
+	var (
+		network, cidr string
+		subnet        struct{ Name string }
+	)
 
 	_ = json.Unmarshal(fields["network"], &network)
 	_ = json.Unmarshal(fields["ipCidrRange"], &cidr)
 
-	if network == "" {
+	_ = json.Unmarshal(fields["subnet"], &subnet)
+
+	if network == "" || subnet.Name != "" {
 		return true
 	}
 

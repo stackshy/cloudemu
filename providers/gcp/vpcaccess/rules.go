@@ -1,6 +1,7 @@
 package vpcaccess
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"net"
@@ -8,6 +9,9 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	vpcdriver "github.com/stackshy/cloudemu/v2/services/vpcaccess/driver"
 )
 
 const (
@@ -32,6 +36,9 @@ const (
 
 	// CloudEmu has no data plane, so a connector is READY as soon as it exists.
 	readyState = "READY"
+
+	// privatePurpose is the purpose of a regular subnet.
+	privatePurpose = "PRIVATE"
 
 	defaultMachineType  = "e2-micro"
 	defaultMinInstances = 2
@@ -367,16 +374,117 @@ func lastSegment(ref string) string {
 	return ref
 }
 
-// checkConnectorRange enforces the connector range rules: a network-based
-// connector needs a network and an ipCidrRange that is a valid /28, and that
-// range may not overlap another connector's range on the same network in the
-// project. A connector that names a subnet takes its range from the subnet and
-// is not checked. The caller holds the lock.
-func (m *Mock) checkConnectorRange(project string, fields map[string]json.RawMessage) error {
-	if _, hasSubnet := fields[fieldSubnet]; hasSubnet {
+// subnetRef is the subnet message of a connector.
+type subnetRef struct {
+	Name      string `json:"name,omitempty"`
+	ProjectID string `json:"projectId,omitempty"`
+}
+
+// subnetOf reads a connector's subnet, whose project is the connector's own
+// unless it names one. ok is false for a connector on a network and a range.
+func subnetOf(project string, fields map[string]json.RawMessage) (ref subnetRef, ok bool) {
+	raw, set := fields[fieldSubnet]
+	if !set || json.Unmarshal(raw, &ref) != nil {
+		return subnetRef{}, false
+	}
+
+	if ref.ProjectID == "" {
+		ref.ProjectID = project
+	}
+
+	return ref, true
+}
+
+// checkSubnet enforces what a connector's subnet must be: named without an
+// ipCidrRange beside it, and an existing /28 PRIVATE subnet of the connector's
+// region. A network beside it is accepted, because gcloud always sends one. It
+// reads the VPC, so the caller must not hold the lock.
+func (m *Mock) checkSubnet(ctx context.Context, cfg *vpcdriver.Config, fields map[string]json.RawMessage) error {
+	ref, ok := subnetOf(cfg.Project, fields)
+	if !ok {
 		return nil
 	}
 
+	if ref.Name == "" {
+		return cerrors.New(cerrors.InvalidArgument, "connector.subnet.name is required when connector.subnet is set")
+	}
+
+	if cidr := stringField(fields, fieldIPCIDRRange); cidr != "" {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"connector.ipCidrRange %q cannot be set together with connector.subnet %q", cidr, ref.Name)
+	}
+
+	if m.subnets == nil {
+		return nil
+	}
+
+	all, err := m.subnets.DescribeSubnets(projectctx.WithProject(ctx, ref.ProjectID), nil)
+	if err != nil {
+		return err
+	}
+
+	for i := range all {
+		if all[i].AvailabilityZone == cfg.Location && subnetNamed(&all[i], ref.Name) {
+			return checkSubnetShape(&all[i], ref.Name)
+		}
+	}
+
+	return cerrors.Newf(cerrors.NotFound, "The resource 'projects/%s/regions/%s/subnetworks/%s' was not found",
+		ref.ProjectID, cfg.Location, ref.Name)
+}
+
+// subnetNamed reports whether s has the compute name name. A subnet made
+// through the Go API without one goes by its ID.
+func subnetNamed(s *netdriver.SubnetInfo, name string) bool {
+	if tag := s.Tags[netdriver.GCPSubnetNameTag]; tag != "" {
+		return tag == name
+	}
+
+	return s.ID == name
+}
+
+// checkSubnetShape refuses a subnet that is not a /28 or not PRIVATE.
+func checkSubnetShape(s *netdriver.SubnetInfo, name string) error {
+	if p := s.Tags[netdriver.GCPSubnetPurposeTag]; p != "" && p != privatePurpose {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"connector.subnet %q has purpose %s: a connector needs a PRIVATE subnet", name, p)
+	}
+
+	_, n, err := net.ParseCIDR(s.CIDRBlock)
+	if err == nil {
+		if ones, bits := n.Mask.Size(); ones == connectorPrefix && bits == ipv4Bits {
+			return nil
+		}
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"connector.subnet %q has the range %s: a connector needs a /28 subnet", name, s.CIDRBlock)
+}
+
+// checkPlacement checks where a new connector goes against the other
+// connectors: nothing else may use its subnet or its range. The caller holds
+// the lock.
+func (m *Mock) checkPlacement(cfg *vpcdriver.Config, fields map[string]json.RawMessage) error {
+	ref, ok := subnetOf(cfg.Project, fields)
+	if !ok {
+		return m.checkConnectorRange(cfg.Project, fields)
+	}
+
+	for _, r := range m.connectors.All() {
+		if other, has := subnetOf(r.Project, r.Fields); has && other == ref && r.Location == cfg.Location {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"connector.subnet %q is already used by connector %q: each connector needs its own subnet", ref.Name, r.ID)
+		}
+	}
+
+	return nil
+}
+
+// checkConnectorRange enforces the connector range rules: a network-based
+// connector needs a network and an ipCidrRange that is a valid /28, and that
+// range may not overlap another connector's range on the same network in the
+// project. The caller holds the lock.
+func (m *Mock) checkConnectorRange(project string, fields map[string]json.RawMessage) error {
 	network := lastSegment(stringField(fields, fieldNetwork))
 	cidr := stringField(fields, fieldIPCIDRRange)
 

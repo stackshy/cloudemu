@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	vpcdriver "github.com/stackshy/cloudemu/v2/services/vpcaccess/driver"
 )
 
@@ -292,6 +293,46 @@ func TestConnectorDefaults(t *testing.T) {
 	} {
 		if got := string(res.Fields[field]); got != want {
 			t.Errorf("%s = %s, want %s", field, got, want)
+		}
+	}
+}
+
+// subnetList is a SubnetSource with fixed subnets.
+type subnetList []netdriver.SubnetInfo
+
+func (l subnetList) DescribeSubnets(context.Context, []string) ([]netdriver.SubnetInfo, error) {
+	return l, nil
+}
+
+func TestConnectorSubnet(t *testing.T) {
+	m := newMock(t)
+	m.SetSubnetSource(subnetList{
+		{ID: "id-1", CIDRBlock: "10.0.0.0/28", AvailabilityZone: "us-central1", Tags: map[string]string{netdriver.GCPSubnetNameTag: "a"}},
+		{ID: "id-2", CIDRBlock: "10.0.1.0/28", AvailabilityZone: "us-central1"},
+	})
+
+	create := func(id, subnet string) error {
+		_, _, err := m.CreateConnector(context.Background(), &vpcdriver.Config{
+			Project: "p", Location: "us-central1", ID: id,
+			Fields: map[string]json.RawMessage{"subnet": json.RawMessage(subnet)},
+		})
+
+		return err
+	}
+
+	for _, tt := range []struct {
+		id, subnet string
+		want       func(error) bool
+	}{
+		{"by-tag-id", `{"name":"id-1"}`, cerrors.IsNotFound},
+		{"by-name", `{"name":"a"}`, nil},
+		{"again", `{"name":"a","projectId":"p"}`, cerrors.IsInvalidArgument},
+		{"untagged", `{"name":"id-2"}`, nil},
+		{"bad-key", `{"name":"a","region":"r"}`, cerrors.IsInvalidArgument},
+		{"bad-type", `{"name":3}`, cerrors.IsInvalidArgument},
+	} {
+		if err := create(tt.id, tt.subnet); (tt.want == nil && err != nil) || (tt.want != nil && !tt.want(err)) {
+			t.Errorf("%s: err = %v", tt.id, err)
 		}
 	}
 }

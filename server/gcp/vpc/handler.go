@@ -56,7 +56,7 @@ const (
 	resourceAddresses   = "addresses"
 	resourceRoutes      = "routes"
 	netNameTag          = netdriver.GCPNetworkNameTag
-	subnetNameTag       = "cloudemu:gcpSubnetName"
+	subnetNameTag       = netdriver.GCPSubnetNameTag
 	subnetNetworkTag    = "cloudemu:gcpSubnetNet"
 	autoSubnetTag       = "cloudemu:gcpAutoSubnet"
 	legacyNetTag        = "cloudemu:gcpLegacyNet"
@@ -65,7 +65,7 @@ const (
 	netRoutingModeTag   = "cloudemu:gcpNetRoutingMode"
 	netMtuTag           = "cloudemu:gcpNetMtu"
 	netFwOrderTag       = "cloudemu:gcpNetFwOrder"
-	subnetPurposeTag    = "cloudemu:gcpSubnetPurpose"
+	subnetPurposeTag    = netdriver.GCPSubnetPurposeTag
 	subnetStackTag      = "cloudemu:gcpSubnetStack"
 	subnetPGATag        = "cloudemu:gcpSubnetPGA"
 	subnetDescTag       = "cloudemu:gcpSubnetDesc"
