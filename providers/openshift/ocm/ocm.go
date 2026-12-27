@@ -33,14 +33,14 @@ const (
 	cloudAWS          = "aws"
 )
 
-// tokenLifetime is how long a minted SSO access token claims to be valid.
-const tokenLifetime = 900 * time.Second
-
 // Mock is the OCM cluster-management emulator.
 type Mock struct {
 	mu sync.RWMutex
 
 	clusters *memstore.Store[driver.Cluster]
+
+	tokens        *memstore.Store[driver.AccessToken] // by token id
+	offlineTokens *memstore.Store[bool]               // by tokenKey
 
 	opts *config.Options
 
@@ -53,9 +53,11 @@ func New(opts *config.Options) *Mock {
 	kubernetes.EnsureClusterCA(opts)
 
 	return &Mock{
-		clusters: memstore.New[driver.Cluster](),
-		opts:     opts,
-		k8sUIDs:  make(map[string]string),
+		clusters:      memstore.New[driver.Cluster](),
+		tokens:        memstore.New[driver.AccessToken](),
+		offlineTokens: memstore.New[bool](),
+		opts:          opts,
+		k8sUIDs:       make(map[string]string),
 	}
 }
 
@@ -72,16 +74,6 @@ func (m *Mock) now() time.Time {
 	}
 
 	return time.Now().UTC()
-}
-
-// MintToken returns a new SSO access token, issued now by the provider clock.
-// The emulator accepts any credentials, so minting never fails.
-//
-//cloudemu:nointercept the SSO token endpoint of `rosa login`; no OCM operation
-func (m *Mock) MintToken() driver.AccessToken {
-	now := m.now()
-
-	return driver.AccessToken{ID: "cloudemu-ocm-" + idgen.GenerateID(""), IssuedAt: now, ExpiresAt: now.Add(tokenLifetime)}
 }
 
 // clusterNameRE is the ROSA cluster name rule: a lowercase DNS label of at most

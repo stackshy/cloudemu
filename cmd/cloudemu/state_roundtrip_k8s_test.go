@@ -42,6 +42,10 @@ func k8sRows() []servetest.Case {
 			Name: "k8s/cluster-token", Clouds: []servetest.Cloud{servetest.Azure, servetest.K8s}, Create: clusterTokenCreate,
 			Read: clusterTokenRead, Want: servetest.Observed{"token.issued": "true"},
 		},
+		{
+			Name: "openshift/ocm/token", EnforceAuth: true, Clouds: awsK8s, Create: ocmTokenCreate, Read: ocmTokenRead,
+			Want: servetest.Observed{"list": "200", "login": "200"},
+		},
 		{Name: "openshift/rosa-dataplane", Clouds: awsK8s, Create: rosaCreate, Read: openshiftRead, Want: openshiftWant()},
 		{
 			Name: "openshift/aro-dataplane", Clouds: []servetest.Cloud{servetest.Azure, servetest.K8s}, Create: aroCreate, Read: openshiftRead,

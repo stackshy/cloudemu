@@ -6,8 +6,10 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -273,8 +275,8 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 
 // writeTokenDenied writes generateAccessToken's answer for a missing account.
 func writeTokenDenied(w http.ResponseWriter) {
-	writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
-		"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).")
+	gcprest.WriteCErr(w, cerrors.New(cerrors.PermissionDenied,
+		"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist)."))
 }
 
 // parseTokenLifetime reads a generateAccessToken lifetime ("1800s"), defaulting

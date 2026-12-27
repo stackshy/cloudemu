@@ -420,7 +420,10 @@ func TestUnsupportedFlow(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/organizations/oauth2/v2.0/devicecode", nil))
 
-	var body oauthError
+	var body struct {
+		Error       string `json:"error"`
+		Description string `json:"error_description"`
+	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
 	}

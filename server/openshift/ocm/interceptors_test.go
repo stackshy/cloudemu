@@ -14,7 +14,7 @@ import (
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
-	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
+	"github.com/stackshy/cloudemu/v2/server/openshift"
 )
 
 // callLog keeps the OCM calls it sees and fails the operation named deny.
@@ -73,7 +73,7 @@ func TestOCMInterceptorsAcrossRegions(t *testing.T) {
 
 	serve := func(p *awsprovider.Provider) string {
 		d := awsserver.DriversFrom(p)
-		d.OCM = ocmserver.New(p.OCM)
+		d.OCM = openshift.NewServer(p.OCM, p.Clock, openshift.Access{})
 
 		ts := httptest.NewServer(awsserver.New(d))
 		t.Cleanup(ts.Close)

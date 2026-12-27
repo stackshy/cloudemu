@@ -131,3 +131,37 @@ func ocmLogin(ctx context.Context, inst *servetest.Instance, offline string) (st
 
 	return tok.AccessToken, json.Unmarshal(resp.Body, &tok)
 }
+
+// ocmTokenCreate seeds an offline token and logs in with it.
+func ocmTokenCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := e.Inst.Admin().Seed(ctx, map[string]any{"ocmOfflineTokens": []string{ocmOfflineToken}}); err != nil {
+		return nil, err
+	}
+
+	access, err := ocmLogin(ctx, e.Inst, ocmOfflineToken)
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"access": access}, nil
+}
+
+// ocmTokenRead uses both tokens again: neither works on a server that does not
+// have the state.
+func ocmTokenRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	list, err := ocmList(ctx, e.Inst, r["access"])
+	if err != nil {
+		return nil, err
+	}
+
+	login, err := ocmExchange(ctx, e.Inst, ocmOfflineToken)
+	if err != nil {
+		return nil, err
+	}
+
+	if list.Status == http.StatusUnauthorized && login.Status == http.StatusBadRequest {
+		return nil, fmt.Errorf("%w: both tokens are refused", servetest.ErrNotFound)
+	}
+
+	return servetest.Observed{"list": fmt.Sprint(list.Status), "login": fmt.Sprint(login.Status)}, nil
+}

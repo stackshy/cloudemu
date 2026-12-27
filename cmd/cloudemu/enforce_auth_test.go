@@ -79,10 +79,7 @@ func enforceAuthRows() []serveRow {
 		{Name: "aws/auth/lambda-layer-download", Opts: auth, Run: awsLayerDownloadUnsigned},
 		{Name: "aws/auth/unknown-route-unauthenticated", Opts: auth, Run: awsUnknownRouteUnauthenticated},
 		{Name: "aws/auth/ocm-shape", Opts: auth, Run: ocmAuthShape},
-		{
-			Name: "aws/auth/ocm-tokens", Opts: auth, Run: ocmTokens,
-			Gap: &servetest.Gap{Issues: []string{"D1", "F2"}, Symptom: "GET clusters with the admin token"},
-		},
+		{Name: "aws/auth/ocm-tokens", Opts: auth, Run: ocmTokens},
 		{Name: "azure/auth/bearer", Opts: auth, Run: azureBearer},
 		{Name: "azure/auth/poll-url", Opts: auth, Run: azurePollNeedsToken},
 		{Name: "azure/auth/unknown-route-unauthenticated", Opts: auth, Run: azureUnknownRouteUnauthenticated},

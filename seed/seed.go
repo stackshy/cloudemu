@@ -42,6 +42,9 @@ type Fixtures struct {
 	AzureSubscriptions []string `json:"azureSubscriptions,omitempty"`
 	// GCPProjects are the ids of GCP projects to create.
 	GCPProjects []string `json:"gcpProjects,omitempty"`
+	// OCMOfflineTokens are the offline tokens `rosa login` takes under
+	// --enforce-auth.
+	OCMOfflineTokens []string `json:"ocmOfflineTokens,omitempty"`
 }
 
 // IAMUser is an IAM user plus access keys whose id and secret the fixture sets.
@@ -110,6 +113,9 @@ type Target struct {
 
 	// Projects is where GCP keeps the projects that exist.
 	Projects crmdriver.ResourceManager
+
+	// OCM is where the OpenShift Cluster Manager keeps its offline tokens.
+	OCM OfflineTokens
 }
 
 // Load parses fixtures from JSON bytes.
@@ -154,7 +160,7 @@ func (f Fixtures) ResourceCount() int {
 		n += 1 + len(u.AccessKeys)
 	}
 
-	return n + len(f.AzureSubscriptions) + len(f.GCPProjects)
+	return n + len(f.AzureSubscriptions) + len(f.GCPProjects) + len(f.OCMOfflineTokens)
 }
 
 // Validate checks that every fixture has the fields it needs and that a driver
@@ -208,6 +214,10 @@ func (f Fixtures) Validate(t Target) error {
 	}
 
 	if err := validateProjects(f.GCPProjects, t.Projects); err != nil {
+		return err
+	}
+
+	if err := validateOfflineTokens(f.OCMOfflineTokens, t.OCM); err != nil {
 		return err
 	}
 
@@ -297,8 +307,8 @@ func IgnoreExisting() Option {
 }
 
 // Apply validates the whole fixture set, then writes it through t's drivers in
-// a fixed order (subscriptions, projects, buckets, tables, secrets, instances, IAM users). Validation runs first so
-// an invalid fixture is rejected before anything is created. Writes are not
+// a fixed order (subscriptions, projects, buckets, tables, secrets, instances,
+// OCM offline tokens, IAM users). Validation runs first so an invalid fixture is rejected before anything is created. Writes are not
 // transactional: on a mid-write failure (e.g. seeding a backend that isn't
 // empty), earlier resources remain. Reset and retry against a fresh backend,
 // or pass IgnoreExisting to tolerate resources that already exist. Side effects
@@ -339,6 +349,10 @@ func Apply(ctx context.Context, f Fixtures, t Target, opts ...Option) error {
 	}
 
 	if err := applyInstances(ctx, f.Instances, t.Compute, o.ignoreExisting); err != nil {
+		return err
+	}
+
+	if err := applyOfflineTokens(f.OCMOfflineTokens, t.OCM); err != nil {
 		return err
 	}
 

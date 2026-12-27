@@ -42,7 +42,7 @@ func Mounted(shared *server.Server, api API, a Access) []server.Handler {
 		shared = NewServer(api, a)
 	}
 
-	return []server.Handler{server.Mounted(routeService, k8s.PathPrefix, k8sstatus.Codec{}, shared)}
+	return []server.Handler{server.Mounted(routeService, k8sstatus.Codec{}, shared, server.Match{PathPrefix: k8s.PathPrefix})}
 }
 
 // newGates returns the adapters of the Kubernetes server for the stages of

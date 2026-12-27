@@ -25,9 +25,8 @@ func TestGuardNoCatchAllAWS(t *testing.T) {
 	p := cloudemu.NewAWS()
 	d := DriversFrom(p)
 	d.K8sAPI = kubernetes.NewAPIServer()
-	d.OCM = ocmserver.New(p.OCM)
 
-	hs := handlers(d)
+	hs := append(handlers(d), ocmserver.New(p.OCM))
 
 	signed := func(method, target, contentType, body string, header ...string) func() *http.Request {
 		return func() *http.Request {

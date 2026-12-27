@@ -272,16 +272,6 @@ X-Content-Type-Options: nosniff
 
 golden "msg" & <tag>
 
-## writeAccessDenied
-status: 403
-Content-Type: application/json
-X-Amzn-Errortype: AccessDeniedException
-
-{
-  "Message": "golden \"msg\" & <tag>",
-  "Type": "User"
-}
-
 ## writeError 400 InvalidParameterValueException
 status: 400
 Content-Type: application/json

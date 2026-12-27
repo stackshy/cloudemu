@@ -27,20 +27,21 @@ Access key IDs must be `AKIA` followed by 16 uppercase letters or digits. Then u
 | GCP | `Authorization: Bearer` token: an access token from the emulator's `/token` endpoint or `generateAccessToken`, a self-signed service-account JWT, or the admin token. Returns `401` with Google's `UNAUTHENTICATED` body. | Not enforced yet (no IAM role checks). |
 | OCI | An OCI request signature (`Authorization: Signature ...`, RSA-SHA256) made with an API key a user holds, covering the request target, host and date; a POST, PUT or PATCH also covers `x-content-sha256`, `content-type` and `content-length`, except Object Storage PutObject and UploadPart. The body must match its signed hash and the date must be within 5 minutes. The admin token is also accepted as a bearer token. Returns `401` `NotAuthenticated`. Pre-authenticated request URLs (`/p/...`) need no signature. A bucket with `publicAccessType` `ObjectRead` serves GetObject, HeadObject and ListObjects without credentials, and `ObjectReadWithoutList` the first two; an unsigned read of any other bucket answers `404` `BucketNotFound` as if it did not exist. | Not enforced. |
 | Kubernetes | `Authorization: Bearer` with the token in the kubeconfig the cloud issued for that cluster, a token the cluster's OpenShift OAuth server minted, an `aws eks get-token` token signed by an IAM key or STS session (EKS), a GCP access token from the emulator (GKE), or the admin token. A wrong token gets `401`. A request with no token gets `401` on EKS from Kubernetes 1.32 on, and `403` (`system:anonymous`) elsewhere, where `/version` stays open. For a cluster that does not exist it gets `401`, and `404` with a token. `/healthz`, `/livez` and `/readyz` are open on every cluster. | Not enforced (no RBAC). |
+| OpenShift Cluster Manager (ROSA, on the AWS port) | `Authorization: Bearer` with an access token of the token endpoint (15 minutes), or the admin token. The token endpoint takes the admin token or a seeded offline token. Returns `401` in the OCM error format. | Not enforced (no OCM roles). |
 
 ## Stages per cloud
 
 Every cloud checks a request in the same order (see [the request pipeline](architecture.md#request-pipeline)). Only authentication and authorization depend on `--enforce-auth`; the other checks always run.
 
-| Stage | AWS | Azure | GCP | OCI | Kubernetes |
-|---|---|---|---|---|---|
-| Authenticate | SigV4 | bearer token claims | bearer token | request signature | cluster token |
-| Admit | none | api-version of Resource Manager and Key Vault calls | none | none | none |
-| Scope | region | subscription, resource group | project | compartment of a list | none |
-| Authorize | IAM policies | not yet | not yet | not yet | not yet |
-| Containers | none | provider registration, resource group | none | none | none |
-| Locks | none | management locks | none | none | none |
-| Audit | CloudTrail | Activity Log | Cloud Audit Logs | not yet | not yet |
+| Stage | AWS | Azure | GCP | OCI | Kubernetes | OCM |
+|---|---|---|---|---|---|---|
+| Authenticate | SigV4 | bearer token claims | bearer token | request signature | cluster token | SSO access token |
+| Admit | none | api-version of Resource Manager and Key Vault calls | none | none | none | none |
+| Scope | region | subscription, resource group | project | compartment of a list | none | none |
+| Authorize | IAM policies | not yet | not yet | not yet | not yet | not yet |
+| Containers | none | provider registration, resource group | none | none | none | none |
+| Locks | none | management locks | none | none | none | none |
+| Audit | CloudTrail | Activity Log | Cloud Audit Logs | not yet | not yet | not yet |
 
 CloudTrail records the calls a service answered, with `errorCode` and `errorMessage` for a failure, and the calls IAM denied. The Activity Log records writes, deletes and actions as `Started` and then `Succeeded` or `Failed`, and the ones refused for a missing resource group, an unregistered provider or a lock as `Failed`. No cloud records a request that failed authentication.
 
@@ -74,6 +75,19 @@ Each kind of cluster takes the credentials its cloud hands out, the same ones on
 The kubeconfig token of AKS, ARO and ROSA is minted for each cluster when it is created and survives snapshots and restarts. Real ARO and ROSA admin kubeconfigs carry a client certificate instead; the emulator uses the bearer token on purpose.
 
 An in-process server (`awsserver.New` and the others) with `K8sAPI` and `EnforceAuth` checks the same credentials. It knows only its own cloud's tokens. To serve one data plane on several clouds, build one server with `server/kubernetes.NewServer` and set it as `K8sServer` in the `Drivers` of each.
+
+## ROSA (OpenShift Cluster Manager) tokens
+
+Under `--enforce-auth` seed an offline token, then log in with it:
+
+```bash
+curl -X POST http://localhost:4566/_cloudemu/seed \
+  -H "Authorization: Bearer devtoken" -H "Content-Type: application/json" -d '{"ocmOfflineTokens":["my-offline-token"]}'
+curl -X POST http://localhost:4566/auth/realms/redhat-external/protocol/openid-connect/token \
+  -d grant_type=refresh_token -d client_id=cloud-services -d refresh_token=my-offline-token
+```
+
+The answer holds an access token for `/api/clusters_mgmt/`, valid for 15 minutes. A service account sends the seeded token as its `client_secret`. `rosa login --token` reads the token it is given as a JWT, so seed one that has the form of a JWT with `"typ":"Offline"`. Tokens survive snapshots and restarts; the state file holds only a hash of an offline token.
 
 ## GCP service-account keys
 

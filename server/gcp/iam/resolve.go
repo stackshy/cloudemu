@@ -3,7 +3,9 @@ package iam
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -48,8 +50,8 @@ func (h *Handler) resolveAccountProject(w http.ResponseWriter, r *http.Request, 
 	user, err := h.iam.GetUser(r.Context(), rt.name)
 	if err != nil {
 		if rt.project == wildcardProject {
-			writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
-				"Permission 'iam.serviceAccounts.get' denied on resource (or it may not exist).")
+			gcprest.WriteCErr(w, cerrors.New(cerrors.PermissionDenied,
+				"Permission 'iam.serviceAccounts.get' denied on resource (or it may not exist)."))
 
 			return nil
 		}

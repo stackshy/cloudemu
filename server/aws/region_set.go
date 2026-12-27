@@ -127,7 +127,7 @@ func newRegionSet(d *Drivers, home *Entry, hs []server.Handler) *RegionSet {
 	s.holders[s.home] = h
 	s.built[s.home] = home
 
-	s.server = server.MustNew(newGates(d, s), append(hs, kubernetesMount(d)...)...)
+	s.server = server.MustNew(newGates(d, s), append(hs, mounts(d)...)...)
 
 	return s
 }

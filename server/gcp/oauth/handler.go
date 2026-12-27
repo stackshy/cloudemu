@@ -4,7 +4,6 @@
 package oauth
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -14,7 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -85,7 +84,7 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the token endpoint.
 func (h *Handler) Routes() []server.Route {
-	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("oauth2", h.claims, TokenPaths()...))
+	return server.WithCodec(oauth2.Codec{}, sharedpath.Routes("oauth2", h.claims, TokenPaths()...))
 }
 
 // ServeHTTP runs the jwt-bearer grant.
@@ -96,7 +95,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
 		if err := r.ParseForm(); err != nil {
-			writeOAuthError(w, http.StatusBadRequest, "invalid_request", "Malformed request body.")
+			oauth2.WriteError(w, oauth2.InvalidRequest, "Malformed request body.")
 			return
 		}
 
@@ -107,13 +106,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case grant == "":
-		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "Missing required parameter: grant_type")
+		oauth2.WriteError(w, oauth2.InvalidRequest, "Missing required parameter: grant_type")
 		return
 	case grant != grantTypeJWTBearer:
-		writeOAuthError(w, http.StatusBadRequest, "unsupported_grant_type", "Invalid grant_type: "+grant)
+		oauth2.WriteError(w, oauth2.UnsupportedGrantType, "Invalid grant_type: "+grant)
 		return
 	case form.Get("assertion") == "":
-		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "Missing required parameter: assertion")
+		oauth2.WriteError(w, oauth2.InvalidRequest, "Missing required parameter: assertion")
 		return
 	}
 
@@ -123,22 +122,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) jwtBearer(w http.ResponseWriter, r *http.Request, assertion string) {
 	j, err := parseJWT(assertion)
 	if err != nil || j.claims.Iss == "" {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", badSignatureMsg)
+		oauth2.WriteError(w, oauth2.InvalidGrant, badSignatureMsg)
 		return
 	}
 
 	if j.claims.Sub != "" && j.claims.Sub != j.claims.Iss {
-		writeOAuthError(w, http.StatusUnauthorized, "unauthorized_client", unauthorizedClientMsg)
+		oauth2.WriteError(w, oauth2.UnauthorizedClient, unauthorizedClientMsg)
 		return
 	}
 
 	if !acceptedAudience(j.claims.Aud, r.Host) {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "Invalid JWT: Audience is not the token endpoint.")
+		oauth2.WriteError(w, oauth2.InvalidGrant, "Invalid JWT: Audience is not the token endpoint.")
 		return
 	}
 
 	if !h.timesValid(&j.claims) {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", shortLivedMsg)
+		oauth2.WriteError(w, oauth2.InvalidGrant, shortLivedMsg)
 		return
 	}
 
@@ -149,7 +148,7 @@ func (h *Handler) jwtBearer(w http.ResponseWriter, r *http.Request, assertion st
 	}
 
 	if !j.verify(keys) {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", badSignatureMsg)
+		oauth2.WriteError(w, oauth2.InvalidGrant, badSignatureMsg)
 		return
 	}
 
@@ -171,13 +170,13 @@ func (h *Handler) timesValid(c *Claims) bool {
 func writeKeyError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrAccountNotFound):
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "Invalid grant: account not found")
+		oauth2.WriteError(w, oauth2.InvalidGrant, "Invalid grant: account not found")
 	case errors.Is(err, ErrAccountDisabled):
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "Invalid grant: account disabled")
+		oauth2.WriteError(w, oauth2.InvalidGrant, "Invalid grant: account disabled")
 	default:
 		// A deleted, disabled or unknown key id looks like a bad signature to
 		// the caller, as it does on Google.
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", badSignatureMsg)
+		oauth2.WriteError(w, oauth2.InvalidGrant, badSignatureMsg)
 	}
 }
 
@@ -194,12 +193,4 @@ func acceptedAudience(aud, host string) bool {
 	}
 
 	return strings.EqualFold(u.Host, host) && IsTokenPath(u.Path)
-}
-
-func writeOAuthError(w http.ResponseWriter, status int, code, desc string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": code, "error_description": desc})
 }

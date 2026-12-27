@@ -340,8 +340,8 @@ func validRoute(r *Route) error {
 		return fmt.Errorf("%w: route %s names no service", ErrBadRoute, m.describe())
 	case m.Template != "" && m.PathPrefix != "":
 		return fmt.Errorf("%w: %s sets both a template and a path prefix", ErrBadRoute, r.Service)
-	case r.Mount != nil && !r.mountsPrefix():
-		return fmt.Errorf("%w: %s mount %s takes a path prefix and nothing else", ErrBadRoute, r.Service, m.describe())
+	case r.Mount != nil && !r.mountsPath():
+		return fmt.Errorf("%w: %s mount %s takes a path prefix or a template and nothing else", ErrBadRoute, r.Service, m.describe())
 	case m.GRPCService != "" && m.key() != (&Match{GRPCService: m.GRPCService}).key():
 		return fmt.Errorf("%w: %s names a gRPC service and other keys", ErrBadRoute, r.Service)
 	case m.ARM != nil:

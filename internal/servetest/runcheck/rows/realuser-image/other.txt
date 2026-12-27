@@ -147,6 +147,7 @@ cmd/cloudemu:TestServeEnginesImage/state/admin-restore/oci/vault/secret
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/oci/vcn
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/oci/work-request
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/openshift/aro-dataplane
+cmd/cloudemu:TestServeEnginesImage/state/admin-restore/openshift/ocm/token
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/openshift/rosa-dataplane
 cmd/cloudemu:TestServeEnginesImage/state/crash/k8s/cluster-ca/aks
 cmd/cloudemu:TestServeEnginesImage/state/crash/k8s/cluster-ca/aro
@@ -166,6 +167,7 @@ cmd/cloudemu:TestServeEnginesImage/state/crash/oci/vault/secret
 cmd/cloudemu:TestServeEnginesImage/state/crash/oci/vcn
 cmd/cloudemu:TestServeEnginesImage/state/crash/oci/work-request
 cmd/cloudemu:TestServeEnginesImage/state/crash/openshift/aro-dataplane
+cmd/cloudemu:TestServeEnginesImage/state/crash/openshift/ocm/token
 cmd/cloudemu:TestServeEnginesImage/state/crash/openshift/rosa-dataplane
 cmd/cloudemu:TestServeEnginesImage/state/volume/k8s/cluster-ca/aks
 cmd/cloudemu:TestServeEnginesImage/state/volume/k8s/cluster-ca/aro
@@ -185,6 +187,7 @@ cmd/cloudemu:TestServeEnginesImage/state/volume/oci/vault/secret
 cmd/cloudemu:TestServeEnginesImage/state/volume/oci/vcn
 cmd/cloudemu:TestServeEnginesImage/state/volume/oci/work-request
 cmd/cloudemu:TestServeEnginesImage/state/volume/openshift/aro-dataplane
+cmd/cloudemu:TestServeEnginesImage/state/volume/openshift/ocm/token
 cmd/cloudemu:TestServeEnginesImage/state/volume/openshift/rosa-dataplane
 cmd/cloudemu:TestServeExitsOnDevelopmentStateFile
 cmd/cloudemu:TestServeLatency/serve/latency
@@ -231,6 +234,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/vault/secret
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/vcn
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/work-request
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/openshift/aro-dataplane
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/openshift/ocm/token
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/openshift/rosa-dataplane
 cmd/cloudemu:TestServeStateRoundTrip/crash/k8s/cluster-ca/aks
 cmd/cloudemu:TestServeStateRoundTrip/crash/k8s/cluster-ca/aro
@@ -250,6 +254,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/oci/vault/secret
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/vcn
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/work-request
 cmd/cloudemu:TestServeStateRoundTrip/crash/openshift/aro-dataplane
+cmd/cloudemu:TestServeStateRoundTrip/crash/openshift/ocm/token
 cmd/cloudemu:TestServeStateRoundTrip/crash/openshift/rosa-dataplane
 cmd/cloudemu:TestServeStateRoundTrip/volume/k8s/cluster-ca/aks
 cmd/cloudemu:TestServeStateRoundTrip/volume/k8s/cluster-ca/aro
@@ -269,6 +274,7 @@ cmd/cloudemu:TestServeStateRoundTrip/volume/oci/vault/secret
 cmd/cloudemu:TestServeStateRoundTrip/volume/oci/vcn
 cmd/cloudemu:TestServeStateRoundTrip/volume/oci/work-request
 cmd/cloudemu:TestServeStateRoundTrip/volume/openshift/aro-dataplane
+cmd/cloudemu:TestServeStateRoundTrip/volume/openshift/ocm/token
 cmd/cloudemu:TestServeStateRoundTrip/volume/openshift/rosa-dataplane
 cmd/cloudemu:TestServeWireErrors/k8s/error/not-found-message
 cmd/cloudemu:TestServeWireErrors/oci/error/injected-unauthenticated

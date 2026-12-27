@@ -3770,6 +3770,8 @@ services/ocm/driver.OCM.GetCluster(context.Context, string) (*Cluster, error)
 services/ocm/driver.OCM.Kubeconfig(context.Context, string) ([]byte, error)
 services/ocm/driver.OCM.ListClusters(context.Context) []Cluster
 services/ocm/driver.OCM.MintToken() AccessToken
+services/ocm/driver.OCM.VerifyOfflineToken(string) bool
+services/ocm/driver.OCM.VerifyToken(string) bool
 services/opensearch/driver.OpenSearch.AcceptInboundConnection(context.Context, string) (*InboundConnection, error)
 services/opensearch/driver.OpenSearch.AddDataSource(context.Context, string, DataSource) (string, error)
 services/opensearch/driver.OpenSearch.AddDirectQueryDataSource(context.Context, DirectQueryDataSource) (string, error)

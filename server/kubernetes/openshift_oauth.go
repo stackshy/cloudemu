@@ -10,6 +10,7 @@ import (
 
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
+	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
 )
 
 // OpenShift OAuth server: the surface `oc login` drives.
@@ -74,12 +75,6 @@ type oauthToken struct {
 	ExpiresIn   int    `json:"expires_in"`
 	Scope       string `json:"scope"`
 	TokenType   string `json:"token_type"`
-}
-
-// oauthError is an RFC 6749 error answer.
-type oauthError struct {
-	Error            string `json:"error"`
-	ErrorDescription string `json:"error_description"`
 }
 
 const (
@@ -210,7 +205,7 @@ func (h *Handler) serveOAuthToken(w http.ResponseWriter, r *http.Request, uid st
 	// ParseForm buffers it.
 	r.Body = http.MaxBytesReader(w, r.Body, maxOAuthBodyBytes)
 	if err := r.ParseForm(); err != nil {
-		writeOAuthError(w, "invalid_request", "malformed or oversized token request body")
+		oauth2.WriteError(w, oauth2.InvalidRequest, "malformed or oversized token request body")
 
 		return
 	}
@@ -224,11 +219,11 @@ func (h *Handler) serveOAuthToken(w http.ResponseWriter, r *http.Request, uid st
 		// server never issued is invalid_grant, as in real OAuth.
 		switch {
 		case code == "":
-			writeOAuthError(w, "invalid_request", "the code parameter is required")
+			oauth2.WriteError(w, oauth2.InvalidRequest, "the code parameter is required")
 
 			return
 		case h.api.OAuthTokenUser(uid, code) == "":
-			writeOAuthError(w, "invalid_grant", "the authorization code is invalid or expired")
+			oauth2.WriteError(w, oauth2.InvalidGrant, "the authorization code is invalid or expired")
 
 			return
 		}
@@ -241,8 +236,4 @@ func (h *Handler) serveOAuthToken(w http.ResponseWriter, r *http.Request, uid st
 	k8sstatus.WriteJSON(w, http.StatusOK, &oauthToken{
 		AccessToken: token, ExpiresIn: oauthTokenExpiresIn, Scope: oauthTokenScope, TokenType: oauthTokenType,
 	})
-}
-
-func writeOAuthError(w http.ResponseWriter, code, description string) {
-	k8sstatus.WriteJSON(w, http.StatusBadRequest, &oauthError{Error: code, ErrorDescription: description})
 }

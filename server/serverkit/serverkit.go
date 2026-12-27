@@ -60,7 +60,7 @@ import (
 	bigtableadmingrpc "github.com/stackshy/cloudemu/v2/server/grpc/bigtableadmin"
 	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
-	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
+	"github.com/stackshy/cloudemu/v2/server/openshift"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
 	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
@@ -660,7 +660,7 @@ func (a *App) buildProvider(
 				Closer: mux,
 				Seed: &seed.Target{
 					Storage: base.S3.Mock, Database: base.DynamoDB.Mock, Secrets: base.SecretsManager.Mock, Compute: base.EC2.Mock,
-					IAM: base.IAM.Mock,
+					IAM: base.IAM.Mock, OCM: base.OCM,
 				},
 			},
 			mux: mux,
@@ -790,7 +790,7 @@ func (a *App) buildAWSMux(k8s kubeFront, opts []config.Option) *awsserver.Region
 
 	// ROSA/OCM is a Red Hat cluster-manager REST surface hosted on the AWS
 	// endpoint (rosa is AWS-only). OCM is one of the AWS global services, so
-	// one handler serves every region, and it shares the data plane so
+	// one server answers on every region, and it shares the data plane so
 	// rosa-created clusters yield a working oc kubeconfig.
 	base.OCM.SetK8sAPI(k8s.api)
 
@@ -802,12 +802,14 @@ func (a *App) buildAWSMux(k8s kubeFront, opts []config.Option) *awsserver.Region
 			awsserver.EKSTokenVerifier(base.IAM, base.STS, base.AccountID, base.Clock))
 	}
 
-	return awsserver.NewRegionSet(base, newAWSBuild(k8s, ocmserver.New(base.OCM)))
+	ocm := openshift.NewServer(base.OCM, base.Clock, openshift.Access{EnforceAuth: a.cfg.EnforceAuth, AdminToken: a.adminToken})
+
+	return awsserver.NewRegionSet(base, newAWSBuild(k8s, ocm))
 }
 
 // newAWSBuild returns how the drivers of one region are made. Every region
-// shares the OCM handler and the Kubernetes data plane.
-func newAWSBuild(k8s kubeFront, ocmHandler *ocmserver.Handler) func(*awsprovider.Provider) awsserver.Drivers {
+// shares the OCM server and the Kubernetes data plane.
+func newAWSBuild(k8s kubeFront, ocm *server.Server) func(*awsprovider.Provider) awsserver.Drivers {
 	return func(prov *awsprovider.Provider) awsserver.Drivers {
 		// The control-plane EKS mock needs the data-plane reference separately from
 		// the server's path routing, or it advertises the sentinel endpoint.
@@ -815,7 +817,7 @@ func newAWSBuild(k8s kubeFront, ocmHandler *ocmserver.Handler) func(*awsprovider
 
 		d := awsserver.DriversFrom(prov)
 		d.K8sServer = k8s.server
-		d.OCM = ocmHandler
+		d.OCM = ocm
 
 		return d
 	}

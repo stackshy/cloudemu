@@ -1,7 +1,6 @@
 package ocm
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -9,38 +8,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/awsregions"
 	ocmdriver "github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
-
-// tokenTypeBearer is the token type of every minted SSO token, both in the
-// JWT typ claim and in the token response.
-const tokenTypeBearer = "Bearer"
-
-// serveToken returns an SSO access token the provider mints for any
-// credentials, so `rosa login` (client-credentials or offline-token grant)
-// succeeds against the emulator. The token is an unsigned JWT: rosa
-// (ocm-sdk-go) parses it without verifying the signature and reads exp and
-// typ, and rejects a token that is not a JWT. Nothing checks it.
-func (h *Handler) serveToken(w http.ResponseWriter, _ *http.Request) {
-	tok := h.be.MintToken()
-
-	writeJSON(w, http.StatusOK, tokenResponse{
-		AccessToken: unsignedJWT(map[string]any{
-			"jti": tok.ID, "typ": tokenTypeBearer,
-			"iat": tok.IssuedAt.Unix(), "exp": tok.ExpiresAt.Unix(),
-			"preferred_username": "cloudemu", "sub": "cloudemu",
-		}),
-		TokenType: tokenTypeBearer,
-		ExpiresIn: int(tok.ExpiresAt.Sub(tok.IssuedAt).Seconds()),
-		Scope:     "openid",
-	})
-}
-
-// unsignedJWT encodes claims as a JWT with "alg":"none" and an empty signature.
-func unsignedJWT(claims map[string]any) string {
-	enc := base64.RawURLEncoding
-	payload, _ := json.Marshal(claims)
-
-	return enc.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`)) + "." + enc.EncodeToString(payload) + "."
-}
 
 func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request) {
 	var body struct {

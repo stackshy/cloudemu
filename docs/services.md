@@ -2579,7 +2579,7 @@ Served on the AWS endpoint (ROSA is AWS-hosted), so `rosa` pointed at the emulat
 
 | Resource | Operations |
 |----------|-----------|
-| SSO | Token (`POST /auth/realms/{realm}/protocol/openid-connect/token`, `rosa login`): an unsigned JWT, which rosa parses but nothing verifies |
+| SSO | Token (`POST /auth/realms/{realm}/protocol/openid-connect/token`, `rosa login`): an unsigned JWT, valid for 15 minutes. Any credentials work unless `--enforce-auth` is on (see [Auth](auth.md)) |
 | Cloud providers | ListRegions for `aws` (the commercial regions; rosa checks its AWS region against them) |
 | Clusters | CreateCluster (a name is a lowercase DNS label of at most 54 characters that starts with a letter, and names are unique; `properties` and `aws.sts` role ARNs are stored and returned), ListClusters (with `search`, `page` and `size`: `=`, `!=`, `LIKE`/`ILIKE` with `%` and `_`, `AND`/`OR` and parentheses over id, name, state, product, region, version, `aws.sts.role_arn` and `properties.<key>`, so `rosa`'s lookup by id or name with its creator clause resolves exactly one cluster), DescribeCluster, GetClusterStatus (`rosa delete cluster` reads it), DeleteCluster. The data plane's ClusterVersion reports the requested version. With the real `rosa` CLI, `login`, `list clusters` and `delete cluster` work; `describe cluster` also reads machine pools, upgrade policies and other sub-resources the emulator does not serve |
 | Credentials | GetCredentials: a kubeconfig pointing at an OpenShift-flavored cluster on the in-memory data plane |

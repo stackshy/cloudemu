@@ -61,7 +61,7 @@ server/aws/kinesis/handler.go	debt	F1	WS3-03m
 server/aws/kinesis/streaming_ops.go	debt	F1	WS3-03m
 server/aws/kms/errors.go	debt	F1	WS3-03m
 server/aws/kms/handler.go	debt	F1	WS3-03m
-server/aws/lambda/authz.go	debt	F1	WS3-05m	2
+server/aws/lambda/authz.go	debt	F1	WS3-05m
 server/aws/lambda/functionurl_invoke.go	debt	F1	WS3-05m	2
 server/aws/memorydb/errors.go	debt	F1	WS3-03m	2
 server/aws/memorydb/handler.go	debt	F1	WS3-03m
@@ -471,7 +471,7 @@ server/gcp/vpcaccess/wire.go	debt	F1	WS3-08m	4
 server/gcp/workflows/handler.go	debt	F1	WS3-08m	2
 server/gcp/workflows/operations.go	debt	F1	WS3-08m	5
 server/gcp/workflows/wire.go	debt	F1	WS3-08m	2
-server/kubernetes/openshift_oauth.go	debt	F1	WS3-14	2
+server/kubernetes/openshift_oauth.go	debt	F1	WS3-14
 server/kubernetes/watch.go	debt	F1	WS3-14
 server/oci/compute/backup.go	debt	F1	WS3-14	2
 server/oci/compute/bootvolume.go	debt	F1	WS3-14	3

@@ -1,8 +1,7 @@
 // Package ocm implements the Red Hat OpenShift Cluster Manager (OCM) REST API
 // that the `rosa` CLI and OCM SDK drive — the /api/clusters_mgmt/v1 cluster
-// surface plus the SSO token endpoint. It is a server.Handler registered on the
-// AWS server (ROSA is AWS-hosted); its paths (/api/clusters_mgmt/, /auth/realms/)
-// are disjoint from every AWS SDK path, so registration is collision-free.
+// surface plus the SSO token endpoint. server/openshift puts it behind gates of
+// its own and mounts it on the AWS port, where rosa finds it (see Paths).
 //
 // Coverage:
 //
@@ -15,8 +14,8 @@
 //	GET    /api/clusters_mgmt/v1/clusters/{id}/status                  — Cluster state (rosa delete)
 //	GET    /api/clusters_mgmt/v1/cloud_providers/aws/regions           — AWS regions (rosa checks its region)
 //
-// cloudemu is unauthenticated: the token endpoint mints a token for any
-// credentials so `rosa login` succeeds, and the cluster ops don't verify it.
+// Without --enforce-auth the token endpoint mints a token for any credentials,
+// so `rosa login` succeeds, and the cluster operations take any.
 package ocm
 
 import (
@@ -24,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocmrest"
 	ocmdriver "github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
@@ -52,13 +52,25 @@ func New(be ocmdriver.OCM) *Handler {
 	return &Handler{be: be}
 }
 
+// AuthOffline is the scheme of the token endpoint: the caller trades an offline
+// token or a client secret for an access token.
+const AuthOffline server.AuthScheme = "ocm-offline-token"
+
+// tokenTemplate is the SSO token endpoint of every realm.
+const tokenTemplate = "/auth/realms/{realm}" + tokenSuffix
+
+// Paths are the paths of the OCM API, for the port the server is mounted on.
+func Paths() []server.Match {
+	return []server.Match{{PathPrefix: clustersMgmtRoot}, {PathPrefix: accountsMgmtRoot}, {Template: tokenTemplate}}
+}
+
 // Routes declares the OCM cluster and account management areas and the SSO
 // token endpoint of every realm.
 func (*Handler) Routes() []server.Route {
 	return server.WithCodec(ocmrest.OCM, []server.Route{
 		{Service: routeService, Match: server.Match{PathPrefix: clustersMgmtRoot}},
 		{Service: routeService, Match: server.Match{PathPrefix: accountsMgmtRoot}},
-		{Service: routeService, Match: server.Match{Template: "/auth/realms/{realm}" + tokenSuffix}},
+		{Service: routeService, Match: server.Match{Template: tokenTemplate}, Auth: AuthOffline, Codec: oauth2.Codec{}},
 	})
 }
 

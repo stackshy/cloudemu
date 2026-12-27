@@ -18,8 +18,10 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // down. The mutex and the wired options/k8sAPI (a live data-plane server
 // pointer) are intentionally not serialized.
 type ocmSnapshot struct {
-	Clusters json.RawMessage   `json:"clusters,omitempty"`
-	K8sUIDs  map[string]string `json:"k8sUids,omitempty"`
+	Clusters      json.RawMessage   `json:"clusters,omitempty"`
+	K8sUIDs       map[string]string `json:"k8sUids,omitempty"`
+	Tokens        json.RawMessage   `json:"tokens,omitempty"`
+	OfflineTokens json.RawMessage   `json:"offlineTokens,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
@@ -33,7 +35,17 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		return nil, fmt.Errorf("ocm: snapshot clusters: %w", err)
 	}
 
-	snap := ocmSnapshot{Clusters: clusters}
+	tokens, err := m.tokens.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("ocm: snapshot tokens: %w", err)
+	}
+
+	offline, err := m.offlineTokens.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("ocm: snapshot offline tokens: %w", err)
+	}
+
+	snap := ocmSnapshot{Clusters: clusters, Tokens: tokens, OfflineTokens: offline}
 	if len(m.k8sUIDs) > 0 {
 		snap.K8sUIDs = maps.Clone(m.k8sUIDs)
 	}
@@ -56,6 +68,18 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	if len(snap.Clusters) > 0 {
 		if err := m.clusters.LoadSnapshot(snap.Clusters); err != nil {
 			return fmt.Errorf("ocm: restore clusters: %w", err)
+		}
+	}
+
+	if len(snap.Tokens) > 0 {
+		if err := m.tokens.LoadSnapshot(snap.Tokens); err != nil {
+			return fmt.Errorf("ocm: restore tokens: %w", err)
+		}
+	}
+
+	if len(snap.OfflineTokens) > 0 {
+		if err := m.offlineTokens.LoadSnapshot(snap.OfflineTokens); err != nil {
+			return fmt.Errorf("ocm: restore offline tokens: %w", err)
 		}
 	}
 

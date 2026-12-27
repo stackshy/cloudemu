@@ -18456,6 +18456,14 @@
       },
       {
         "name": "MintToken"
+      },
+      {
+        "name": "VerifyOfflineToken",
+        "doc": "VerifyOfflineToken reports whether token is one `rosa login` can exchange"
+      },
+      {
+        "name": "VerifyToken",
+        "doc": "VerifyToken reports whether id is the id of an access token that was"
       }
     ],
     "providers": {}

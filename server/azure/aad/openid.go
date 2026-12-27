@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
 )
 
 // OpenID Connect discovery paths, relative to /{tenant}. MSAL (and so `az
@@ -279,16 +280,10 @@ func (h *UnsupportedFlowHandler) Routes() []server.Route {
 		})
 	}
 
-	return server.WithCodec(azurearm.ARM, routes)
+	return server.WithCodec(oauth2.Codec{}, routes)
 }
 
 // ServeHTTP writes a 400 invalid_request error in Entra's OAuth error shape.
 func (*UnsupportedFlowHandler) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusBadRequest, oauthError{Error: "invalid_request", Description: unsupportedFlowMessage})
-}
-
-// oauthError is the OAuth 2.0 error body Entra returns.
-type oauthError struct {
-	Error       string `json:"error"`
-	Description string `json:"error_description"`
+	oauth2.WriteError(w, oauth2.InvalidRequest, unsupportedFlowMessage)
 }

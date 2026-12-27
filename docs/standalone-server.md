@@ -582,7 +582,8 @@ depending on which port you POST it to:
 }
 ```
 
-`gcpProjects` creates GCP projects. Only the GCP port accepts it, so keep it in a
+`ocmOfflineTokens` makes offline tokens that `rosa login` can use under
+`--enforce-auth`; only the AWS port accepts it. `gcpProjects` creates GCP projects. Only the GCP port accepts it, so keep it in a
 fixture of its own.
 
 ### Making calls fail

@@ -1508,7 +1508,9 @@ func (h *Handler) invoke(w http.ResponseWriter, r *http.Request, name string) {
 	}
 
 	if msg := h.authorizeInvoke(r, functionName, qualifier); msg != "" {
-		writeAccessDenied(w, msg)
+		// The resource policy refused the call: the answer of the authorize stage.
+		awsjson.REST(errorTable()).WriteError(w, r, cerrors.New(cerrors.PermissionDenied, msg))
+
 		return
 	}
 

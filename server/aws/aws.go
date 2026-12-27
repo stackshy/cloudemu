@@ -87,6 +87,7 @@ import (
 	vpclatticesrv "github.com/stackshy/cloudemu/v2/server/aws/vpclattice"
 	wafv2srv "github.com/stackshy/cloudemu/v2/server/aws/wafv2"
 	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	"github.com/stackshy/cloudemu/v2/server/openshift"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/acm/driver"
@@ -407,11 +408,11 @@ type Drivers struct {
 	// (kubeserver.NewServer). serve gives every cloud the same one. Leave nil to
 	// get one over K8sAPI that follows EnforceAuth and takes `aws eks get-token` tokens.
 	K8sServer *server.Server
-	// OCM is the Red Hat OpenShift Cluster Manager (ROSA) REST handler. Its
-	// paths (/api/clusters_mgmt/, /auth/realms/) are disjoint from every AWS SDK
-	// path, so it registers on the AWS server the same way K8sAPI does. Leave
-	// nil to disable ROSA/OCM support.
-	OCM server.Handler
+	// OCM is the Red Hat OpenShift Cluster Manager (ROSA) server, with its own
+	// gates (openshift.NewServer). It is mounted at its paths
+	// (/api/clusters_mgmt/, /auth/realms/), which no AWS SDK uses. Leave nil to
+	// disable ROSA/OCM support.
+	OCM *server.Server
 	// ResourceDiscovery is the cross-service inventory engine. Required to
 	// serve Resource Explorer 2 and Resource Groups Tagging API requests.
 	// Leave nil to omit both handlers.
@@ -631,6 +632,17 @@ func (d *Drivers) authorizer() iamdriver.IAM {
 	return d.IAM
 }
 
+// mounts returns the servers with their own gates that share the AWS port: the
+// Kubernetes data plane and the OpenShift Cluster Manager.
+func mounts(d *Drivers) []server.Handler {
+	hs := kubernetesMount(d)
+	if d.OCM != nil {
+		hs = append(hs, openshift.Mounted(d.OCM))
+	}
+
+	return hs
+}
+
 // kubernetesMount returns the Kubernetes data plane under /k8s/, or nothing when
 // it is off. It has its own gates: IAM does not govern a cluster's API.
 func kubernetesMount(d *Drivers) []server.Handler {
@@ -653,10 +665,6 @@ func handlers(d Drivers) []server.Handler {
 	identities := awsidentity.New(d.AccountID, d.authorizer(), d.STS)
 
 	var hs []server.Handler
-
-	if d.OCM != nil {
-		hs = append(hs, d.OCM)
-	}
 
 	// HTTP API invocations come before the REST data plane: the v2 handler claims
 	// an execute-api Host only when its API id belongs to API Gateway v2, so REST
