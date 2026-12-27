@@ -62,6 +62,11 @@ func TestCreateTopic(t *testing.T) {
 			expectErr: true,
 		},
 		{
+			name:      "illegal characters",
+			cfg:       driver.TopicConfig{Name: "bad topic!"},
+			expectErr: true,
+		},
+		{
 			name: "duplicate topic",
 			cfg:  driver.TopicConfig{Name: "dup"},
 			setup: func(m *Mock) {

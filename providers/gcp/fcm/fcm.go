@@ -76,6 +76,10 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 		return nil, errors.New(errors.InvalidArgument, "topic name is required")
 	}
 
+	if err := checkTopicName("topic", cfg.Name); err != nil {
+		return nil, err
+	}
+
 	selfLink := idgen.GCPID(m.opts.ProjectID, "topics", cfg.Name)
 
 	tags := make(map[string]string, len(cfg.Tags))
@@ -241,7 +245,7 @@ func (m *Mock) ListSubscriptions(_ context.Context, topicID string) ([]driver.Su
 // Publish publishes a message to an FCM topic, or to the target input.FCM names.
 func (m *Mock) Publish(ctx context.Context, input driver.PublishInput) (*driver.PublishOutput, error) {
 	if input.FCM != nil {
-		if err := checkTarget(input.FCM); err != nil {
+		if err := checkMessage(input.FCM); err != nil {
 			return nil, err
 		}
 

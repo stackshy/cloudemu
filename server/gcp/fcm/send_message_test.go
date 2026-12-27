@@ -113,3 +113,16 @@ func TestSendTargets(t *testing.T) {
 	wantInvalid(t, url, `{"validate_only":true,"message":{"fid":"f1","topic":"news"}}`, "got fid, topic")
 	wantInvalid(t, url, `{"message":{"notification":{"title":"t"}}}`, "fid, token, topic, condition is required")
 }
+
+// TestSendTopicName: a topic name matches [a-zA-Z0-9-_.~%]{1,900}.
+func TestSendTopicName(t *testing.T) {
+	url, _ := newFCMServer(t)
+
+	wantSent(t, url, `{"message":{"topic":"aZ09-_.~%"}}`)
+	wantSent(t, url, `{"message":{"topic":"`+strings.Repeat("a", 900)+`"}}`)
+
+	for _, name := range []string{"bad topic!", "a/b", "/topics/news", "caf\u00e9", `news\n`, strings.Repeat("a", 901)} {
+		wantInvalid(t, url, `{"message":{"topic":"`+name+`"}}`, "message.topic")
+		wantInvalid(t, url, `{"validateOnly":true,"message":{"topic":"`+name+`"}}`, "message.topic")
+	}
+}
