@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 //nolint:gosec // G101: public OAuth2 grant-type and endpoint URLs, not credentials.
@@ -141,6 +142,11 @@ func (h *Handler) jwtBearer(w http.ResponseWriter, r *http.Request, assertion st
 
 	if !j.verify(keys) {
 		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", badSignatureMsg)
+		return
+	}
+
+	if err := h.dir.ValidateScopes(j.claims.Scope); err != nil {
+		writeOAuthError(w, http.StatusBadRequest, "invalid_scope", cerrors.Message(err))
 		return
 	}
 

@@ -84,6 +84,16 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 	return out, err
 }
 
+// ValidateScopes implements oauth.Directory. A driver without the GCP
+// operations knows no scopes and accepts any.
+func (h *Handler) ValidateScopes(scopes string) error {
+	if s, ok := h.iam.(iamdriver.GCPExtras); ok {
+		return s.ValidateTokenScopes(scopes)
+	}
+
+	return nil
+}
+
 // enabledKeys returns the public keys among keys that may sign for the account.
 func (h *Handler) enabledKeys(email, kid string, keys []iamdriver.AccessKeyInfo) ([]*rsa.PublicKey, error) {
 	if h.isDisabled(email) {

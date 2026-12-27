@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 )
@@ -27,6 +28,8 @@ const (
 	rsaBits   = 2048
 	emuHost   = "emu.test"
 	apiAud    = "https://storage.googleapis.com/"
+
+	cloudScope = "https://www.googleapis.com/auth/cloud-platform"
 )
 
 // fakeDir is an in-memory Directory: one account with keys by id.
@@ -48,6 +51,15 @@ func (f *fakeDir) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 	}
 
 	return keys, err
+}
+
+// ValidateScopes knows one scope.
+func (f *fakeDir) ValidateScopes(scopes string) error {
+	if scopes != cloudScope {
+		return cerrors.New(cerrors.InvalidArgument, "bad scope")
+	}
+
+	return nil
 }
 
 func (f *fakeDir) lookup(_ context.Context, email, kid string) ([]*rsa.PublicKey, error) {
@@ -135,7 +147,7 @@ func (f *fixture) claims(mod func(map[string]any)) map[string]any {
 	now := f.clock.Now().Unix()
 	c := map[string]any{
 		"iss": saEmail, "sub": saEmail, "aud": "https://oauth2.googleapis.com/token",
-		"scope": "https://www.googleapis.com/auth/cloud-platform", "iat": now, "exp": now + 3600,
+		"scope": cloudScope, "iat": now, "exp": now + 3600,
 	}
 
 	if mod != nil {
@@ -256,6 +268,9 @@ func TestTokenEndpointRejections(t *testing.T) {
 		{"aud mismatch", nil, func(f *fixture) string {
 			return f.sign("kid1", f.claims(func(c map[string]any) { c["aud"] = "https://example.com/token" }))
 		}, 400, "invalid_grant", "Audience"},
+		{"refused scope", nil, func(f *fixture) string {
+			return f.sign("kid1", f.claims(func(c map[string]any) { delete(c, "scope") }))
+		}, 400, "invalid_scope", "bad scope"},
 		{"sub differs from iss", nil, func(f *fixture) string {
 			return f.sign("kid1", f.claims(func(c map[string]any) { c["sub"] = "someone@else.com" }))
 		}, 401, "unauthorized_client", "unauthorized"},

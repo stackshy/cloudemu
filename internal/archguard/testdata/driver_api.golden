@@ -2072,6 +2072,7 @@ services/iam/driver.GCPExtras.UpdateUser(context.Context, string, map[string]str
 services/iam/driver.GCPExtras.UploadAccessKey(context.Context, string, []byte) (*AccessKeyInfo, error)
 services/iam/driver.GCPExtras.UserByUniqueID(string) (string, bool)
 services/iam/driver.GCPExtras.UserDisabled(string) bool
+services/iam/driver.GCPExtras.ValidateTokenScopes(string) error
 services/iam/driver.IAM.AddRoleToInstanceProfile(context.Context, string, string) error
 services/iam/driver.IAM.AddUserToGroup(context.Context, string, string) error
 services/iam/driver.IAM.AttachRolePolicy(context.Context, string, string) error
