@@ -50,6 +50,8 @@ cmd/cloudemu:TestServeContainers/gcp/container/pending-deletion
 cmd/cloudemu:TestServeDelivery/serve/eventarc-http-delivers
 cmd/cloudemu:TestServeDelivery/serve/gcp-alert-webhook-delivers
 cmd/cloudemu:TestServeEnforceAuth/gcp/auth/bearer
+cmd/cloudemu:TestServeEnforceAuth/gcp/auth/grpc
+cmd/cloudemu:TestServeEnforceAuth/gcp/auth/grpc-token-after-reset
 cmd/cloudemu:TestServeEnforceAuth/gcp/auth/unknown-route-unauthenticated
 cmd/cloudemu:TestServeEngineFlagSyntaxes
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/all-real
@@ -58,6 +60,7 @@ cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/env-only
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/storage-dir
 cmd/cloudemu:TestServeLatency/serve/latency-grpc
 cmd/cloudemu:TestServeListing/gcp/gcs-page-token
+cmd/cloudemu:TestServeManagementEvents/gcp/audit/grpc-create-table
 cmd/cloudemu:TestServeManagementEvents/gcp/audit/status
 cmd/cloudemu:TestServeMetrics/serve/gcp-alert-policy-fires
 cmd/cloudemu:TestServeMetrics/serve/gcp-createtimeseries-rate

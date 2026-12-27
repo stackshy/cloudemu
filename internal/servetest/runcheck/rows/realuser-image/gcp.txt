@@ -48,6 +48,8 @@ cmd/cloudemu:TestServeChaos/serve/chaos-gcs-latency
 cmd/cloudemu:TestServeContainers/gcp/container/never-created-project
 cmd/cloudemu:TestServeContainers/gcp/container/pending-deletion
 cmd/cloudemu:TestServeEnforceAuth/gcp/auth/bearer
+cmd/cloudemu:TestServeEnforceAuth/gcp/auth/grpc
+cmd/cloudemu:TestServeEnforceAuth/gcp/auth/grpc-token-after-reset
 cmd/cloudemu:TestServeEnforceAuth/gcp/auth/unknown-route-unauthenticated
 cmd/cloudemu:TestServeEngineFlagSyntaxes
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/all-real
@@ -55,6 +57,8 @@ cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/db-flag
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/env-only
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/storage-dir
 cmd/cloudemu:TestServeEnginesImage/auth/gcp/auth/bearer
+cmd/cloudemu:TestServeEnginesImage/auth/gcp/auth/grpc
+cmd/cloudemu:TestServeEnginesImage/auth/gcp/auth/grpc-token-after-reset
 cmd/cloudemu:TestServeEnginesImage/auth/gcp/auth/unknown-route-unauthenticated
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/accesscontextmanager/policy+level+perimeter
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/alloydb/cluster+instance+user+backup
@@ -301,6 +305,7 @@ cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/vpcaccess/connector
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/workflows/workflow
 cmd/cloudemu:TestServeLatency/serve/latency-grpc
 cmd/cloudemu:TestServeListing/gcp/gcs-page-token
+cmd/cloudemu:TestServeManagementEvents/gcp/audit/grpc-create-table
 cmd/cloudemu:TestServeManagementEvents/gcp/audit/status
 cmd/cloudemu:TestServeMetrics/serve/gcp-alert-policy-fires
 cmd/cloudemu:TestServeMetrics/serve/gcp-createtimeseries-rate

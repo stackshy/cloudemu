@@ -84,6 +84,14 @@ func enforceAuthRows() []serveRow {
 		{Name: "gcp/auth/bearer", Opts: auth, Run: gcpBearer},
 		{Name: "gcp/auth/unknown-route-unauthenticated", Opts: auth, Run: gcpUnknownRouteUnauthenticated},
 		{
+			Name: "gcp/auth/grpc", Opts: append(auth, servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)), Run: grpcNeedsToken,
+			Gap: &servetest.Gap{Issues: []string{"D2"}, Symptom: "CreateTable succeeded"},
+		},
+		{
+			Name: "gcp/auth/grpc-token-after-reset", Opts: append(auth, servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)),
+			Run: grpcTokenAfterReset, Gap: &servetest.Gap{Issues: []string{"D2"}, Symptom: "old token accepted"},
+		},
+		{
 			Name: "openshift/auth/oauth",
 			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
 			Run:  openshiftOAuthToken,
@@ -808,6 +816,85 @@ func gcpServiceAccountKey(ctx context.Context, inst *servetest.Instance, id stri
 	}
 
 	return base64.StdEncoding.DecodeString(key.PrivateKeyData)
+}
+
+// grpcNeedsToken: the Bigtable admin gRPC port takes the token of a service
+// account and refuses a call without one.
+func grpcNeedsToken(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	if err := createGCPServiceAccount(ctx, inst, "grpc-sa"); err != nil {
+		return err
+	}
+
+	token, err := kubectlGCPToken(ctx, inst, "grpc-sa")
+	if err != nil {
+		return err
+	}
+
+	if err := createBigtableInstance(ctx, inst.URL[servetest.GCPGRPC], token, "grpc-instance"); err != nil {
+		return fmt.Errorf("CreateInstance with a token: %w", err)
+	}
+
+	if err := createBigtableTable(ctx, inst, token, "grpc-instance", "with-token"); err != nil {
+		return fmt.Errorf("CreateTable with a token: %w", err)
+	}
+
+	err = createBigtableTable(ctx, inst, "", "grpc-instance", "without-token")
+
+	switch {
+	case err == nil:
+		return fmt.Errorf("%w: CreateTable succeeded without a token", errUnexpected)
+	case status.Code(err) != codes.Unauthenticated:
+		return fmt.Errorf("%w: CreateTable without a token: %v, want Unauthenticated", errUnexpected, err)
+	}
+
+	return nil
+}
+
+// grpcTokenAfterReset: the gRPC port runs the gates of the live GCP server, so
+// a token issued before a reset stops working.
+func grpcTokenAfterReset(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	if err := createGCPServiceAccount(ctx, inst, "grpc-old"); err != nil {
+		return err
+	}
+
+	token, err := kubectlGCPToken(ctx, inst, "grpc-old")
+	if err != nil {
+		return err
+	}
+
+	if err := createBigtableInstance(ctx, inst.URL[servetest.GCPGRPC], token, "before-reset"); err != nil {
+		return fmt.Errorf("CreateInstance before the reset: %w", err)
+	}
+
+	if err := inst.Admin().Reset(ctx); err != nil {
+		return err
+	}
+
+	err = createBigtableInstance(ctx, inst.URL[servetest.GCPGRPC], token, "after-reset")
+
+	switch {
+	case err == nil:
+		return fmt.Errorf("%w: old token accepted after the reset", errUnexpected)
+	case status.Code(err) != codes.Unauthenticated:
+		return fmt.Errorf("%w: CreateInstance with the old token: %v, want Unauthenticated", errUnexpected, err)
+	}
+
+	return nil
+}
+
+// createBigtableTable creates a table over gRPC with token.
+func createBigtableTable(ctx context.Context, inst *servetest.Instance, token, instance, table string) error {
+	admin, err := bigtable.NewAdminClient(ctx, defaultProject, instance, sdkconfig.GCPGRPC(inst.URL[servetest.GCPGRPC], token)...)
+	if err != nil {
+		return err
+	}
+	defer admin.Close()
+
+	return admin.CreateTable(ctx, table)
 }
 
 // openshiftOAuthToken is G13: the OpenShift OAuth server of an ARO cluster
