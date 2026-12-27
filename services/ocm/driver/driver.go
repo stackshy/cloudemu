@@ -23,6 +23,8 @@ type OCM interface {
 	// VerifyOfflineToken reports whether token is one `rosa login` can exchange
 	// for an access token.
 	VerifyOfflineToken(token string) bool
+
+	IdentityProviders
 }
 
 // AccessToken is an SSO access token minted for `rosa login`.

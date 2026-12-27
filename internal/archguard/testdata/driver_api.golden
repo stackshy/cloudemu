@@ -3764,6 +3764,16 @@ services/notification/driver.Notification.Publish(context.Context, PublishInput)
 services/notification/driver.Notification.Subscribe(context.Context, SubscriptionConfig) (*SubscriptionInfo, error)
 services/notification/driver.Notification.Unsubscribe(context.Context, string) error
 services/notification/driver.Notification.UpdateTopic(context.Context, TopicConfig) (*TopicInfo, error)
+services/ocm/driver.IdentityProviders.CreateHTPasswdUser(context.Context, string, string, HTPasswdUserInput) (*HTPasswdUser, error)
+services/ocm/driver.IdentityProviders.CreateIdentityProvider(context.Context, string, *IdentityProviderInput) (*IdentityProvider, error)
+services/ocm/driver.IdentityProviders.DeleteHTPasswdUser(context.Context, string, string, string) error
+services/ocm/driver.IdentityProviders.DeleteIdentityProvider(context.Context, string, string) error
+services/ocm/driver.IdentityProviders.GetHTPasswdUser(context.Context, string, string, string) (*HTPasswdUser, error)
+services/ocm/driver.IdentityProviders.GetIdentityProvider(context.Context, string, string) (*IdentityProvider, error)
+services/ocm/driver.IdentityProviders.ListHTPasswdUsers(context.Context, string, string) ([]HTPasswdUser, error)
+services/ocm/driver.IdentityProviders.ListIdentityProviders(context.Context, string) ([]IdentityProvider, error)
+services/ocm/driver.IdentityProviders.UpdateHTPasswdUser(context.Context, string, string, string, HTPasswdUserInput) (*HTPasswdUser, error)
+services/ocm/driver.OCM embeds IdentityProviders
 services/ocm/driver.OCM.CreateCluster(context.Context, ClusterInput) (*Cluster, error)
 services/ocm/driver.OCM.DeleteCluster(context.Context, string) error
 services/ocm/driver.OCM.GetCluster(context.Context, string) (*Cluster, error)

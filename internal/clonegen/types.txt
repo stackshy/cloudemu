@@ -432,6 +432,7 @@ github.com/stackshy/cloudemu/v2/services/networking/driver.*VPNGateway
 github.com/stackshy/cloudemu/v2/services/notification/driver.*OCIDeliveryPolicy
 github.com/stackshy/cloudemu/v2/services/notification/driver.*OCISubscription
 github.com/stackshy/cloudemu/v2/services/ocm/driver.Cluster
+github.com/stackshy/cloudemu/v2/services/ocm/driver.IdentityProvider
 github.com/stackshy/cloudemu/v2/services/operations/driver.Operation
 github.com/stackshy/cloudemu/v2/services/predefinedtags/driver.Name
 github.com/stackshy/cloudemu/v2/services/privateca/driver.Resource

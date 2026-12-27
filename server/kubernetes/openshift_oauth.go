@@ -8,7 +8,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
 )
@@ -23,11 +22,9 @@ import (
 //  3. oc extracts #access_token and writes it into the kubeconfig, then calls
 //     GET users/~ (whoami) to confirm the identity.
 //
-// A real cluster serves this from a dedicated oauth-openshift.apps.* host and
-// authenticates against a real identity provider. The emulator serves it inline
-// under the cluster's own URL and accepts ANY credentials (it is an
-// unauthenticated test backend): the point is that the wire flow completes so
-// `oc login` works, not that access is actually gated.
+// A real cluster serves this from a dedicated oauth-openshift.apps.* host. The
+// emulator serves it inline under the cluster's own URL. The provider checks the
+// password, with or without --enforce-auth.
 const (
 	oauthWellKnownPath = "/.well-known/oauth-authorization-server"
 	oauthAuthorizePath = "/oauth/authorize"
@@ -103,17 +100,13 @@ func serveOAuthMetadata(w http.ResponseWriter, absBase string) {
 }
 
 // serveOAuthAuthorize implements the challenging-client authorize endpoint. With
-// no credentials it issues a Basic challenge; with credentials it mints a token
+// no or wrong credentials it issues a Basic challenge; with right ones it mints a token
 // and 302-redirects with the token in the fragment (response_type=token) or a
 // code in the query (response_type=code).
 func (h *Handler) serveOAuthAuthorize(w http.ResponseWriter, r *http.Request, uid, absBase string) {
-	// The password is ignored: the emulator authenticates no one.
-	user, _, ok := r.BasicAuth()
-	if !ok || user == "" {
-		// Challenge: oc retries the request with Authorization: Basic.
-		w.Header().Set("WWW-Authenticate", `Basic realm="openshift"`)
-		k8sstatus.WriteStatus(w, http.StatusUnauthorized, metav1.StatusReasonUnauthorized,
-			"openshift oauth: authentication required")
+	user, password, present := r.BasicAuth()
+	if !present {
+		challengeOAuth(w)
 
 		return
 	}
@@ -132,7 +125,12 @@ func (h *Handler) serveOAuthAuthorize(w http.ResponseWriter, r *http.Request, ui
 		return
 	}
 
-	token := h.api.MintOAuthToken(uid, user)
+	token, ok := h.api.Login(uid, user, password)
+	if !ok {
+		challengeOAuth(w)
+
+		return
+	}
 
 	if q.Get("response_type") == responseTypeCode {
 		redirectWithCode(w, r, target, q.Get("state"), token)
@@ -155,10 +153,16 @@ func (h *Handler) serveOAuthAuthorize(w http.ResponseWriter, r *http.Request, ui
 	http.Redirect(w, r, target+"#"+frag.Encode(), http.StatusFound)
 }
 
+// challengeOAuth refuses a login without credentials or with wrong ones: oc asks
+// for them and tries again.
+func challengeOAuth(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", `Basic realm="openshift"`)
+	k8sstatus.WriteStatus(w, http.StatusUnauthorized, metav1.StatusReasonUnauthorized, "Unauthorized")
+}
+
 // redirectWithCode 302-redirects an authorization-code response to the
 // server-constructed target (already validated by the caller). The emulator
-// reuses the minted token as the code (a real server exchanges the code at the
-// token endpoint; here the token endpoint just re-mints, so either resolves).
+// reuses the minted token as the code, and the token endpoint hands it back.
 func redirectWithCode(w http.ResponseWriter, r *http.Request, target, state, code string) {
 	q := url.Values{"code": {code}}
 	if state != "" {
@@ -193,13 +197,11 @@ func allowedRedirectTarget(absBase, redirectURI string) (string, bool) {
 // hundred bytes of form fields.
 const maxOAuthBodyBytes = 1 << 20
 
-// serveOAuthToken implements the token endpoint (authorization_code grant that
-// oc's PKCE flow uses). The request's Basic auth is the CLIENT
+// serveOAuthToken implements the token endpoint, for the authorization_code grant
+// of oc's PKCE flow. The request's Basic auth is the CLIENT
 // (openshift-challenging-client), not the user: the user identity rides on the
 // `code`, which redirectWithCode set to a user-bound token minted at authorize.
 // So the code is looked up to recover the user and returned as the access token.
-// For an authorization_code grant a missing or unknown code is an error; other
-// grant types fall back to minting a token for the default user.
 func (h *Handler) serveOAuthToken(w http.ResponseWriter, r *http.Request, uid string) {
 	// The endpoint is unauthenticated, so cap the urlencoded body before
 	// ParseForm buffers it.
@@ -210,30 +212,22 @@ func (h *Handler) serveOAuthToken(w http.ResponseWriter, r *http.Request, uid st
 		return
 	}
 
-	code := r.Form.Get("code")
+	code, grant := r.Form.Get("code"), r.Form.Get("grant_type")
 
-	token := code
-
-	if r.Form.Get("grant_type") == grantAuthorizationCode {
+	switch {
+	case grant == "":
+		oauth2.WriteError(w, oauth2.InvalidRequest, "the grant_type parameter is required")
+	case grant != grantAuthorizationCode:
+		oauth2.WriteError(w, oauth2.UnsupportedGrantType, "the authorization grant type is not supported by the authorization server")
+	case code == "":
+		oauth2.WriteError(w, oauth2.InvalidRequest, "the code parameter is required")
+	case h.api.OAuthTokenUser(uid, code) == "":
 		// The code is the user-bound token the authorize step issued. One the
 		// server never issued is invalid_grant, as in real OAuth.
-		switch {
-		case code == "":
-			oauth2.WriteError(w, oauth2.InvalidRequest, "the code parameter is required")
-
-			return
-		case h.api.OAuthTokenUser(uid, code) == "":
-			oauth2.WriteError(w, oauth2.InvalidGrant, "the authorization code is invalid or expired")
-
-			return
-		}
-	} else if token == "" || h.api.OAuthTokenUser(uid, token) == "" {
-		// Other grant types are not authenticated by an earlier step; keep the
-		// emulator's open behavior and mint a token for the default user.
-		token = h.api.MintOAuthToken(uid, k8s.OAuthDefaultUser)
+		oauth2.WriteError(w, oauth2.InvalidGrant, "the authorization code is invalid or expired")
+	default:
+		k8sstatus.WriteJSON(w, http.StatusOK, &oauthToken{
+			AccessToken: code, ExpiresIn: oauthTokenExpiresIn, Scope: oauthTokenScope, TokenType: oauthTokenType,
+		})
 	}
-
-	k8sstatus.WriteJSON(w, http.StatusOK, &oauthToken{
-		AccessToken: token, ExpiresIn: oauthTokenExpiresIn, Scope: oauthTokenScope, TokenType: oauthTokenType,
-	})
 }

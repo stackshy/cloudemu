@@ -25,6 +25,7 @@ type ocmSnapshot struct {
 	K8sUIDs       map[string]string `json:"k8sUids,omitempty"`
 	Tokens        json.RawMessage   `json:"tokens,omitempty"`
 	OfflineTokens json.RawMessage   `json:"offlineTokens,omitempty"`
+	IDPs          json.RawMessage   `json:"identityProviders,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
@@ -48,7 +49,12 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		return nil, fmt.Errorf("ocm: snapshot offline tokens: %w", err)
 	}
 
-	snap := ocmSnapshot{Clusters: clusters, Tokens: tokens, OfflineTokens: offline}
+	idps, err := m.idps.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("ocm: snapshot identity providers: %w", err)
+	}
+
+	snap := ocmSnapshot{Clusters: clusters, Tokens: tokens, OfflineTokens: offline, IDPs: idps}
 	if len(m.k8sUIDs) > 0 {
 		snap.K8sUIDs = maps.Clone(m.k8sUIDs)
 	}
@@ -83,6 +89,12 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	if len(snap.OfflineTokens) > 0 {
 		if err := m.offlineTokens.LoadSnapshot(snap.OfflineTokens); err != nil {
 			return fmt.Errorf("ocm: restore offline tokens: %w", err)
+		}
+	}
+
+	if len(snap.IDPs) > 0 {
+		if err := m.idps.LoadSnapshot(snap.IDPs); err != nil {
+			return fmt.Errorf("ocm: restore identity providers: %w", err)
 		}
 	}
 

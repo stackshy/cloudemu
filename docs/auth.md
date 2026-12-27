@@ -74,6 +74,14 @@ Each kind of cluster takes the credentials its cloud hands out, the same ones on
 
 The kubeconfig token of AKS, ARO and ROSA is minted for each cluster when it is created and survives snapshots and restarts. Real ARO and ROSA admin kubeconfigs carry a client certificate instead; the emulator uses the bearer token on purpose.
 
+### OpenShift users
+
+The OAuth server of an ARO or ROSA cluster checks passwords, also without `--enforce-auth`:
+
+- ARO: `oc login -u kubeadmin` takes the password `az aro list-credentials` prints. Deleting the Secret `kubeadmin` in `kube-system` removes the user.
+- ROSA: add an identity provider with `rosa create idp --type htpasswd`, or `POST /api/clusters_mgmt/v1/clusters/{id}/identity_providers`.
+- Both: an htpasswd file with bcrypt lines in a Secret in `openshift-config`, named by the `OAuth` object `cluster`, works as on a real cluster.
+
 An in-process server (`awsserver.New` and the others) with `K8sAPI` and `EnforceAuth` checks the same credentials. It knows only its own cloud's tokens. To serve one data plane on several clouds, build one server with `server/kubernetes.NewServer` and set it as `K8sServer` in the `Drivers` of each.
 
 ## ROSA (OpenShift Cluster Manager) tokens
@@ -127,5 +135,5 @@ curl http://localhost:4569/service_accounts/v1/jwk/app-account@my-proj.iam.gserv
 - GCP token endpoint (POST), API discovery, service-account public keys and `/_cloudemu` are reachable without a token. GCS signed URLs are not verified, so under `--enforce-auth` they need a bearer token too. Deleting or disabling a service account stops its issued tokens at once. Undelete restores its keys. Creating a new account with the same email revokes old access tokens and starts with no keys. User credentials (`authorized_user`), workload identity federation and ID tokens are not emulated. Google-managed keys are not rotated, and `signJwt` never adds a missing `exp` claim (the deprecated `iam.googleapis.com` method does).
 - The GCP gRPC port (the Bigtable admin API) takes the same bearer tokens as the REST port and answers `UNAUTHENTICATED` without one. Clients that dial through `BIGTABLE_EMULATOR_HOST` send no credentials, so they need per-RPC credentials or a server without `--enforce-auth`. Health checks and reflection stay open.
 - OCI checks authentication only: IAM policies are not evaluated. Instance, resource and security-token principals are not emulated.
-- Kubernetes checks authentication only: there is no RBAC. AKS clusters do not take Entra ID tokens from `kubelogin`. The OpenShift OAuth server takes any username and password.
+- Kubernetes checks authentication only: there is no RBAC. AKS clusters do not take Entra ID tokens from `kubelogin`. The OpenShift OAuth server knows `kubeadmin` and the users of htpasswd identity providers (bcrypt only); other provider types are stored but sign nobody in.
 - `--enforce-auth` is for testing auth behavior locally. It is not a security boundary.

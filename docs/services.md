@@ -2583,6 +2583,7 @@ Served on the AWS endpoint (ROSA is AWS-hosted), so `rosa` pointed at the emulat
 | Cloud providers | ListRegions for `aws` (the commercial regions; rosa checks its AWS region against them) |
 | Clusters | CreateCluster (a name is a lowercase DNS label of at most 54 characters that starts with a letter, and names are unique; `properties` and `aws.sts` role ARNs are stored and returned), ListClusters (with `search`, `page` and `size`: `=`, `!=`, `LIKE`/`ILIKE` with `%` and `_`, `AND`/`OR` and parentheses over id, name, state, product, region, version, `aws.sts.role_arn` and `properties.<key>`, so `rosa`'s lookup by id or name with its creator clause resolves exactly one cluster), DescribeCluster, GetClusterStatus (`rosa delete cluster` reads it), DeleteCluster. The data plane's ClusterVersion reports the requested version. With the real `rosa` CLI, `login`, `list clusters` and `delete cluster` work; `describe cluster` also reads machine pools, upgrade policies and other sub-resources the emulator does not serve |
 | Credentials | GetCredentials: a kubeconfig pointing at an OpenShift-flavored cluster on the in-memory data plane |
+| Identity providers | Create, Get, List and Delete identity providers; Create, Get, List, Update and Delete htpasswd users. An htpasswd user can log in to the cluster; the other types (GitHub, GitLab, Google, LDAP, OpenID) are stored only |
 
 Operations: **8**
 
@@ -2591,7 +2592,7 @@ Operations: **8**
 | Resource | Operations |
 |----------|-----------|
 | OpenShift Clusters | CreateOrUpdateCluster (201 on create, 200 on update; a re-PUT without a version keeps the stored one), UpdateCluster (PATCH of tags), GetCluster, DeleteCluster (idempotent: 204 for a missing cluster), ListClustersByResourceGroup, ListClusters. As in the ARO RP update policy, a PUT or PATCH that changes the location or `clusterProfile.version` is refused with 400 `PropertyChangeNotAllowed`; upgrades happen inside the cluster. Subscription, resource group and resource names are case-insensitive. The data plane's ClusterVersion reports the version the cluster was created with. Clusters appear in the cross-service inventory (`az resource list`, Resource Graph). `apiserverProfile.url` is the data-plane URL when one is wired |
-| Credentials | `listAdminCredentials` (a kubeconfig pointing at an OpenShift-flavored cluster on the in-memory data plane, or the `ARO-DATAPLANE-NOT-IMPLEMENTED.cloudemu.local` sentinel when no APIServer is wired), `listCredentials` (static kubeadmin placeholder) |
+| Credentials | `listAdminCredentials` (a kubeconfig pointing at an OpenShift-flavored cluster on the in-memory data plane, or the `ARO-DATAPLANE-NOT-IMPLEMENTED.cloudemu.local` sentinel when no APIServer is wired), `listCredentials` (the kubeadmin login the cluster takes; the password is the same on every cluster) |
 
 Operations: **8**
 

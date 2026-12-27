@@ -118,6 +118,7 @@ func TestRestoreNeedsClusterOwner(t *testing.T) {
 func TestOpenShiftOAuthTokenVerifies(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
+	api.SetKubeadminPassword(uid, "pw")
 
 	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)

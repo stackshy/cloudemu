@@ -44,6 +44,7 @@ type Backend interface {
 	UpdateCluster(ctx context.Context, subscription, rg, name string, upd driver.ClusterUpdate) (*driver.OpenShiftCluster, error)
 	DeleteCluster(ctx context.Context, subscription, rg, name string) error
 	Kubeconfig(subscription, rg, name string) []byte
+	Credentials(ctx context.Context, subscription, rg, name string) (*driver.Credentials, error)
 }
 
 // Handler serves Microsoft.RedHatOpenShift ARM requests against an ARO Backend.

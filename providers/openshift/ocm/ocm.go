@@ -42,6 +42,11 @@ type Mock struct {
 	tokens        *memstore.Store[driver.AccessToken] // by token id
 	offlineTokens *memstore.Store[bool]               // by tokenKey
 
+	// idps are the identity providers of the clusters, by idpKey. idpMu makes a
+	// change of one and its copy in the cluster one step.
+	idps  *memstore.Store[driver.IdentityProvider]
+	idpMu sync.Mutex
+
 	opts *config.Options
 
 	k8sAPI  *kubernetes.APIServer
@@ -56,6 +61,7 @@ func New(opts *config.Options) *Mock {
 		clusters:      memstore.New[driver.Cluster](),
 		tokens:        memstore.New[driver.AccessToken](),
 		offlineTokens: memstore.New[bool](),
+		idps:          memstore.New[driver.IdentityProvider](),
 		opts:          opts,
 		k8sUIDs:       make(map[string]string),
 	}
@@ -181,7 +187,7 @@ func (m *Mock) GetCluster(_ context.Context, id string) (*driver.Cluster, error)
 
 	cluster, ok := m.clusters.Get(id)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Cluster '%s' not found", id)
+		return nil, clusterNotFound(id)
 	}
 
 	out := cluster.Clone()
@@ -206,11 +212,14 @@ func (m *Mock) ListClusters(_ context.Context) []driver.Cluster {
 // the cluster at once (real OCM passes through an "uninstalling" state first);
 // OCM returns 204.
 func (m *Mock) DeleteCluster(_ context.Context, id string) error {
+	m.idpMu.Lock()
+	defer m.idpMu.Unlock()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if !m.clusters.Has(id) {
-		return cerrors.Newf(cerrors.NotFound, "Cluster '%s' not found", id)
+		return clusterNotFound(id)
 	}
 
 	if uid, ok := m.k8sUIDs[id]; ok && m.k8sAPI != nil {
@@ -219,6 +228,10 @@ func (m *Mock) DeleteCluster(_ context.Context, id string) error {
 	}
 
 	m.clusters.Delete(id)
+
+	for _, idp := range m.providersOf(id) {
+		m.idps.Delete(idpKey(id, idp.ID))
+	}
 
 	return nil
 }
@@ -232,7 +245,7 @@ func (m *Mock) Kubeconfig(_ context.Context, id string) ([]byte, error) {
 
 	cluster, ok := m.clusters.Get(id)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Cluster '%s' not found", id)
+		return nil, clusterNotFound(id)
 	}
 
 	if m.k8sAPI != nil {

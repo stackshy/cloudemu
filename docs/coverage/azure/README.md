@@ -10,7 +10,7 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [AKS](./aks.md) | (provider-native) | 20 |
 | [APIManagement](./apimanagement.md) | (provider-native) | 33 |
 | [ARMDeployments](./armdeployments.md) | `armdeployments` | 5 |
-| [ARO](./aro.md) | (provider-native) | 10 |
+| [ARO](./aro.md) | (provider-native) | 11 |
 | [Aad](./aad.md) | (provider-native) | 2 |
 | [AppConfiguration](./appconfiguration.md) | (provider-native) | 8 |
 | [AppGateway](./appgateway.md) | `applicationgateway` | 5 |

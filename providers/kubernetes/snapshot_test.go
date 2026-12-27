@@ -418,7 +418,7 @@ func TestSnapshotRoundTripOAuthTokens(t *testing.T) {
 	src.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
 
 	uid, _ := src.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
-	token := src.MintOAuthToken(uid, "alice")
+	token := src.mintOAuthToken(uid, "test", "alice")
 
 	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
@@ -449,7 +449,7 @@ func TestMintOAuthTokenPublishesUser(t *testing.T) {
 
 	defer close(sub.done)
 
-	api.MintOAuthToken(uid, "bob")
+	api.mintOAuthToken(uid, "test", "bob")
 
 	cs.mu.RLock()
 	u := users.items[objKey("", "bob")]

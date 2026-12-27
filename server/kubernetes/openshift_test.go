@@ -23,10 +23,29 @@ func openshiftBase(t *testing.T) string {
 
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
+	addUsers(t, api, uid, "any-password", "developer", "alice")
+
 	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	return ts.URL + "/k8s/" + uid
+}
+
+// addUsers gives cluster uid an htpasswd identity provider with these users.
+func addUsers(t *testing.T, api *kubernetes.APIServer, uid, password string, users ...string) {
+	t.Helper()
+
+	hash, err := kubernetes.HashPassword(password)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hashes := map[string]string{}
+	for _, u := range users {
+		hashes[u] = hash
+	}
+
+	api.PutHTPasswdProvider(uid, "test-users", hashes)
 }
 
 // TestOpenShift_ConfigGroupInDiscovery asserts an OpenShift cluster advertises
@@ -1447,8 +1466,8 @@ func TestOpenShift_ProjectsBackedByNamespaces(t *testing.T) {
 
 	mustDecode(t, resp.Body, &list)
 
-	if len(list.Items) != 4 {
-		t.Errorf("project list has %d items, want the 4 system projects", len(list.Items))
+	if len(list.Items) != 5 {
+		t.Errorf("project list has %d items, want the 4 system projects and openshift-config", len(list.Items))
 	}
 }
 

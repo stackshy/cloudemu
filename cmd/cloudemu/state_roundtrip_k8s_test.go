@@ -18,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
+	"golang.org/x/crypto/bcrypt"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -47,10 +48,7 @@ func k8sRows() []servetest.Case {
 			Name: "openshift/ocm/token", EnforceAuth: true, Clouds: awsK8s, Create: ocmTokenCreate, Read: ocmTokenRead,
 			Want: servetest.Observed{"list": "200", "login": "200"},
 		},
-		{
-			Name: "k8s/openshift-htpasswd-user", Clouds: awsK8s, Create: htpasswdUserCreate, Read: htpasswdUserRead, Want: htpasswdUserWant(),
-			Gap: &servetest.Gap{Issues: []string{"D2-def-openshift-oauth-password"}, Symptom: "404"},
-		},
+		{Name: "k8s/openshift-htpasswd-user", Clouds: awsK8s, Create: htpasswdUserCreate, Read: htpasswdUserRead, Want: htpasswdUserWant()},
 		{Name: "openshift/rosa-dataplane", Clouds: awsK8s, Create: rosaCreate, Read: openshiftRead, Want: openshiftWant()},
 		{
 			Name: "openshift/aro-dataplane", Clouds: []servetest.Cloud{servetest.Azure, servetest.K8s}, Create: aroCreate, Read: openshiftRead,
@@ -470,6 +468,10 @@ func openshiftObjects(ctx context.Context, kubeconfig []byte) (servetest.Ref, er
 		return nil, err
 	}
 
+	if err := addHTPasswdUser(ctx, hc, server, rtUser, rtPassword); err != nil {
+		return nil, err
+	}
+
 	oauth, err := openshiftLogin(ctx, hc, server, rtUser, rtPassword)
 	if err != nil {
 		return nil, err
@@ -485,6 +487,48 @@ const (
 	rtUser     = "rt-developer"
 	rtPassword = "rt-password"
 )
+
+// addHTPasswdUser configures an htpasswd identity provider with one user the way
+// a cluster administrator does: a Secret in openshift-config and the OAuth object.
+func addHTPasswdUser(ctx context.Context, hc *http.Client, server, user, password string) error {
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+	if err != nil {
+		return err
+	}
+
+	file := base64.StdEncoding.EncodeToString([]byte(user + ":" + string(hash) + "\n"))
+
+	if _, err := restCall(ctx, hc, http.MethodPost, server+"/api/v1/namespaces/openshift-config/secrets",
+		`{"apiVersion":"v1","kind":"Secret","metadata":{"name":"htpass-secret"},"data":{"htpasswd":"`+file+`"}}`,
+		http.StatusCreated); err != nil {
+		return err
+	}
+
+	const oauth = "/apis/config.openshift.io/v1/oauths/cluster"
+
+	b, err := restCall(ctx, hc, http.MethodGet, server+oauth, "", http.StatusOK)
+	if err != nil {
+		return err
+	}
+
+	var obj map[string]any
+	if err := json.Unmarshal(b, &obj); err != nil {
+		return err
+	}
+
+	obj["spec"] = map[string]any{"identityProviders": []any{map[string]any{
+		"name": "rt-htpasswd", "mappingMethod": "claim", "type": "HTPasswd",
+		"htpasswd": map[string]any{"fileData": map[string]any{"name": "htpass-secret"}},
+	}}}
+
+	if b, err = json.Marshal(obj); err != nil {
+		return err
+	}
+
+	_, err = restCall(ctx, hc, http.MethodPut, server+oauth, string(b), http.StatusOK)
+
+	return err
+}
 
 // openshiftLogin runs the challenging-client implicit flow of `oc login -u user
 // -p password`: authorize with Basic credentials answers 302 with the access

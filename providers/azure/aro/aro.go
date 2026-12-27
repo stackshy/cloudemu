@@ -221,6 +221,7 @@ func (m *Mock) syncDataPlaneLocked(key, location, version string) {
 
 	m.k8sAPI.SetInfrastructurePlatform(uid, "Azure", location)
 	m.k8sAPI.SetOpenShiftVersion(uid, version)
+	m.k8sAPI.SetKubeadminPassword(uid, kubeadminPassword)
 }
 
 // apiServerURL is the URL `oc login` should use: the data-plane endpoint when
