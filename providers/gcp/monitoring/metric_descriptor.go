@@ -58,10 +58,6 @@ func (m *Mock) createDescriptorLocked(parent string, doc map[string]any) (map[st
 		return nil, invalidField(field+".value_type", "a value type must be specified.")
 	}
 
-	if len(list(doc, fieldLabels)) > maxLabels {
-		return nil, invalidField(field+".labels", "at most %d labels are allowed.", maxLabels)
-	}
-
 	name := descriptorName(projectOf(parent), mtype)
 
 	cur, exists := m.resources.Get(name)
@@ -69,10 +65,8 @@ func (m *Mock) createDescriptorLocked(parent string, doc map[string]any) (map[st
 		return nil, invalidField(field, "the metric kind and value type of %s cannot be changed.", mtype)
 	}
 
-	for _, l := range list(doc, fieldLabels) {
-		if label, ok := l.(map[string]any); ok {
-			setDefault(label, fieldValueType, typeString)
-		}
+	if err := setLabels(doc, cur); err != nil {
+		return nil, err
 	}
 
 	doc[fieldName] = name
@@ -80,6 +74,44 @@ func (m *Mock) createDescriptorLocked(parent string, doc map[string]any) (map[st
 	m.resources.Set(name, &resource{Kind: driver.GCPMetricDescriptors, Parent: parent, Seq: seq, Doc: doc})
 
 	return cloneDoc(doc), nil
+}
+
+// setLabels fills in the labels of a new version of a descriptor. Creating an
+// existing descriptor, cur, again updates its labels or adds to them, but never
+// removes one.
+func setLabels(doc map[string]any, cur *resource) error {
+	var labels []any
+	if cur != nil {
+		labels = list(cloneDoc(cur.Doc), fieldLabels)
+	}
+
+	for _, l := range list(doc, fieldLabels) {
+		label, ok := l.(map[string]any)
+		if ok {
+			setDefault(label, fieldValueType, typeString)
+		}
+
+		i := slices.IndexFunc(labels, func(have any) bool {
+			known, _ := have.(map[string]any)
+
+			return str(known, "key") == str(label, "key")
+		})
+		if i < 0 {
+			labels = append(labels, l)
+		} else {
+			labels[i] = l
+		}
+	}
+
+	if len(labels) > maxLabels {
+		return invalidField("metric_descriptor.labels", "at most %d labels are allowed.", maxLabels)
+	}
+
+	if len(labels) > 0 {
+		doc[fieldLabels] = labels
+	}
+
+	return nil
 }
 
 func (m *Mock) getDescriptorLocked(name string) (map[string]any, error) {
