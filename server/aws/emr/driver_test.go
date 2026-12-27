@@ -14,11 +14,11 @@ import (
 func TestHandlerUsesSuppliedDriver(t *testing.T) {
 	m := backend.New(&config.Options{})
 	name := "shared"
-	c, err := m.RunJobFlow(&driver.RunJobFlowInput{Name: &name, Instances: &driver.JobFlowInstancesConfig{}})
+	c, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{Name: &name, Instances: &driver.JobFlowInstancesConfig{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := handler.NewWithDriver(m)
+	h := handler.New(m)
 	request := httptest.NewRequest("POST", "/", strings.NewReader(`{"ClusterId":"`+c.ID+`"}`))
 	request.Header.Set("X-Amz-Target", "ElasticMapReduce.DescribeCluster")
 	response := httptest.NewRecorder()

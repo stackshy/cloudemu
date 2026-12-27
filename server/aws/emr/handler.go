@@ -13,8 +13,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/config"
-	emrprovider "github.com/stackshy/cloudemu/v2/providers/aws/emr"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
@@ -29,14 +27,8 @@ type Handler struct {
 	routes map[string]http.HandlerFunc
 }
 
-// New returns an EMR handler. accountID and region shape generated cluster ARNs;
-// clock (nil = real clock) drives the lifecycle timeline for deterministic tests.
-func New(accountID, region string, clock config.Clock) *Handler {
-	return NewWithDriver(emrprovider.New(&config.Options{AccountID: accountID, Region: region, Clock: clock}))
-}
-
-// NewWithDriver returns a handler backed by the supplied EMR driver.
-func NewWithDriver(d driver.EMR) *Handler {
+// New returns a handler backed by the supplied EMR driver.
+func New(d driver.EMR) *Handler {
 	h := &Handler{store: d}
 	h.routes = map[string]http.HandlerFunc{
 		"RunJobFlow":                     h.runJobFlow,

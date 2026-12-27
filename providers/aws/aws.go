@@ -224,7 +224,7 @@ type Provider struct {
 	RDS                 *rds.API                  `snapshot:"rds"`
 	Redshift            *redshift.API             `snapshot:"redshift"`
 	EKS                 *eks.API                  `snapshot:"eks"`
-	EMR                 *emr.Mock                 `snapshot:"emr"`
+	EMR                 *emr.API                  `snapshot:"emr"`
 	Bedrock             *bedrock.API              `snapshot:"bedrock"`
 	BedrockAgent        *bedrockagent.API         `snapshot:"bedrockagent"`
 	BedrockAgentRuntime *bedrockagentruntime.API  `snapshot:"bedrockagentruntime"`
@@ -414,7 +414,7 @@ func newProviderMocks(o *config.Options, chain *intercept.Chain, g *GlobalServic
 		RDS:                 rds.NewAPI(rds.New(o), chain, "rds"),
 		Redshift:            redshift.NewAPI(redshift.New(o), chain, "redshift"),
 		EKS:                 eks.NewAPI(eks.New(o), chain, "eks"),
-		EMR:                 emr.New(o),
+		EMR:                 emr.NewAPI(emr.New(o), chain, "emr"),
 		Bedrock:             bedrock.NewAPI(bedrock.New(o), chain, "bedrock"),
 		BedrockAgent:        bedrockagent.NewAPI(bedrockagent.New(o), chain, "bedrockagent"),
 		BedrockAgentRuntime: bedrockagentruntime.NewAPI(bedrockagentruntime.New(o), chain, "bedrockagentruntime"),

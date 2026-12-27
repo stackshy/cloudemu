@@ -821,7 +821,7 @@ func handlers(d Drivers) []server.Handler {
 	}
 
 	if d.EMR != nil {
-		hs = append(hs, emrsrv.NewWithDriver(d.EMR))
+		hs = append(hs, emrsrv.New(d.EMR))
 	}
 
 	// Kinesis Video Streams is a REST-JSON service dispatched on POST to

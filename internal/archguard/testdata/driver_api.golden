@@ -2045,32 +2045,32 @@ services/elasticsan/driver.ElasticSans.Delete(context.Context, string, string, s
 services/elasticsan/driver.ElasticSans.Get(context.Context, string, string, string) (ElasticSan, error)
 services/elasticsan/driver.ElasticSans.ListByResourceGroup(context.Context, string, string) ([]ElasticSan, error)
 services/elasticsan/driver.ElasticSans.ListBySubscription(context.Context, string) ([]ElasticSan, error)
-services/emr/driver.EMR.AddInstanceGroups(string, []InstanceGroupConfigInput) (*Cluster, []string, error)
-services/emr/driver.EMR.AddJobFlowSteps(string, []StepConfig) ([]string, error)
-services/emr/driver.EMR.AddTags(string, []TagInput) error
-services/emr/driver.EMR.CancelSteps(string, []string) ([]CancelStepsInfo, error)
-services/emr/driver.EMR.CreateSecurityConfiguration(string, string) (time.Time, error)
-services/emr/driver.EMR.DeleteSecurityConfiguration(string) error
-services/emr/driver.EMR.DescribeCluster(string) (*Cluster, error)
-services/emr/driver.EMR.DescribeSecurityConfiguration(string) (*SecurityConfig, error)
-services/emr/driver.EMR.DescribeStep(string, string) (*Step, error)
-services/emr/driver.EMR.GetAutoTerminationPolicy(string) (AutoTerminationPolicy, error)
-services/emr/driver.EMR.ListBootstrapActions(string) ([]BootstrapAction, error)
-services/emr/driver.EMR.ListClusters(ClusterFilter) []*Cluster
-services/emr/driver.EMR.ListInstanceGroups(string) ([]*InstanceGroup, error)
-services/emr/driver.EMR.ListInstances(string, InstanceFilter) ([]*Instance, error)
-services/emr/driver.EMR.ListSecurityConfigurations() []SecurityConfigurationSummary
-services/emr/driver.EMR.ListSteps(string, StepFilter) ([]*Step, error)
-services/emr/driver.EMR.ModifyInstanceGroups([]InstanceGroupModifyInput) error
-services/emr/driver.EMR.PutAutoTerminationPolicy(string, *AutoTerminationPolicy) error
-services/emr/driver.EMR.RemoveAutoTerminationPolicy(string) error
-services/emr/driver.EMR.RemoveTags(string, []string) error
-services/emr/driver.EMR.RunJobFlow(*RunJobFlowInput) (*Cluster, error)
-services/emr/driver.EMR.SetKeepJobFlowAliveWhenNoSteps([]string, bool) error
-services/emr/driver.EMR.SetTerminationProtection([]string, bool) error
-services/emr/driver.EMR.SetUnhealthyNodeReplacement([]string, bool) error
-services/emr/driver.EMR.SetVisibleToAllUsers([]string, bool) error
-services/emr/driver.EMR.TerminateJobFlows([]string) error
+services/emr/driver.EMR.AddInstanceGroups(context.Context, string, []InstanceGroupConfigInput) (*Cluster, []string, error)
+services/emr/driver.EMR.AddJobFlowSteps(context.Context, string, []StepConfig) ([]string, error)
+services/emr/driver.EMR.AddTags(context.Context, string, []TagInput) error
+services/emr/driver.EMR.CancelSteps(context.Context, string, []string) ([]CancelStepsInfo, error)
+services/emr/driver.EMR.CreateSecurityConfiguration(context.Context, string, string) (time.Time, error)
+services/emr/driver.EMR.DeleteSecurityConfiguration(context.Context, string) error
+services/emr/driver.EMR.DescribeCluster(context.Context, string) (*Cluster, error)
+services/emr/driver.EMR.DescribeSecurityConfiguration(context.Context, string) (*SecurityConfig, error)
+services/emr/driver.EMR.DescribeStep(context.Context, string, string) (*Step, error)
+services/emr/driver.EMR.GetAutoTerminationPolicy(context.Context, string) (AutoTerminationPolicy, error)
+services/emr/driver.EMR.ListBootstrapActions(context.Context, string) ([]BootstrapAction, error)
+services/emr/driver.EMR.ListClusters(context.Context, ClusterFilter) ([]*Cluster, error)
+services/emr/driver.EMR.ListInstanceGroups(context.Context, string) ([]*InstanceGroup, error)
+services/emr/driver.EMR.ListInstances(context.Context, string, InstanceFilter) ([]*Instance, error)
+services/emr/driver.EMR.ListSecurityConfigurations(context.Context) ([]SecurityConfigurationSummary, error)
+services/emr/driver.EMR.ListSteps(context.Context, string, StepFilter) ([]*Step, error)
+services/emr/driver.EMR.ModifyInstanceGroups(context.Context, []InstanceGroupModifyInput) error
+services/emr/driver.EMR.PutAutoTerminationPolicy(context.Context, string, *AutoTerminationPolicy) error
+services/emr/driver.EMR.RemoveAutoTerminationPolicy(context.Context, string) error
+services/emr/driver.EMR.RemoveTags(context.Context, string, []string) error
+services/emr/driver.EMR.RunJobFlow(context.Context, *RunJobFlowInput) (*Cluster, error)
+services/emr/driver.EMR.SetKeepJobFlowAliveWhenNoSteps(context.Context, []string, bool) error
+services/emr/driver.EMR.SetTerminationProtection(context.Context, []string, bool) error
+services/emr/driver.EMR.SetUnhealthyNodeReplacement(context.Context, []string, bool) error
+services/emr/driver.EMR.SetVisibleToAllUsers(context.Context, []string, bool) error
+services/emr/driver.EMR.TerminateJobFlows(context.Context, []string) error
 services/eventbridgescheduler/driver.Scheduler.CreateSchedule(context.Context, *ScheduleInput) (*Schedule, error)
 services/eventbridgescheduler/driver.Scheduler.CreateScheduleGroup(context.Context, string, map[string]string) (*ScheduleGroup, error)
 services/eventbridgescheduler/driver.Scheduler.DeleteSchedule(context.Context, string, string) error

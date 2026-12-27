@@ -12,7 +12,6 @@ server/aws/elasticache/paging.go:import providers/aws/elasticache	debt	H1	WS4-02
 server/aws/elasticache/replication_group.go:import providers/aws/elasticache	debt	H1	WS4-02c
 server/aws/elasticache/tags.go:import providers/aws/elasticache	debt	H1	WS4-02c
 server/aws/elasticache/types.go:import providers/aws/elasticache	debt	H1	WS4-02c
-server/aws/emr/handler.go:import providers/aws/emr	debt	H1	DEF-driver-aws-emr
 server/aws/redshift/event_subscription.go:import providers/aws/redshift	debt	H1	WS4-02c
 server/aws/redshift/handler.go:import providers/aws/redshift	debt	H1	WS4-02c
 server/aws/redshift/parameter_group.go:import providers/aws/redshift	debt	H1	WS4-02c
