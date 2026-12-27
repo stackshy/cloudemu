@@ -16,7 +16,7 @@ func cloneResource(r *vpcdriver.Resource) vpcdriver.Resource {
 	return out
 }
 
-// cloneRawMap deep-copies an opaque body passthrough map, copying each
+// cloneRawMap deep-copies a connector's stored fields, copying each
 // json.RawMessage's bytes so a mutation of one never aliases the stored copy.
 func cloneRawMap(in map[string]json.RawMessage) map[string]json.RawMessage {
 	if len(in) == 0 {

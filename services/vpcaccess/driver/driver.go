@@ -10,10 +10,10 @@
 //
 //	projects/{p}/locations/{region}/operations/{op}
 //
-// The connector uses EITHER ipCidrRange+network OR a subnet{name,projectId}, the
-// network/subnet oneof, and both are carried verbatim as Fields, so neither is
-// forced. IAM policy verbs and any real data-plane traffic routing are out of
-// scope (see BUILDOUT_BACKLOG.md).
+// The connector uses EITHER ipCidrRange+network OR a subnet{name,projectId}. A
+// create needs one of the two, and both are carried in Fields. IAM policy verbs
+// and any real data-plane traffic routing are out of scope (see
+// BUILDOUT_BACKLOG.md).
 //
 // No connector carries a uid or etag in the real API. The identity + computed
 // fields (name, createTime, updateTime) are derived at create and stay stable
@@ -22,10 +22,10 @@
 // (minInstances, maxInstances, minThroughput, maxThroughput, and the machineType
 // default) are filled in by the provider at create and stored, so a client that omits them
 // reads the same values the real API fills: the classic connector drift point.
-// Every other caller-supplied body key (network, ipCidrRange, subnet, labels, …)
-// is carried as Fields verbatim, matching the datastream/certificatemanager
-// raw-passthrough model, so deep sub-blocks need not be enumerated and cannot
-// drift.
+// Only the documented Connector fields are accepted: any other body key, labels
+// included, is refused with InvalidArgument, and an output-only field is ignored.
+// The provider checks the accepted values and stores them in one normalized form:
+// integers as plain numbers, and no member that is null, empty or zero.
 package driver
 
 import (
@@ -37,10 +37,10 @@ import (
 // Resource is one Serverless VPC Access connector. Name components are stored
 // separately so the full resource name and location scoping can be rebuilt
 // without re-parsing. CreateTime/UpdateTime are derived deterministically and
-// stay stable across reads. Fields holds every caller-supplied, non-computed
-// body key verbatim, plus the computed body values seeded once at create
-// (state, connectedProjects, the defaulted min/max instances and throughput),
-// which then round-trip as stable passthrough values.
+// stay stable across reads. Fields holds the documented Connector fields the
+// caller set, in normalized form, plus the values the provider fills in at
+// create (state, connectedProjects, and the defaulted machineType, min/max
+// instances and throughput).
 type Resource struct {
 	Project    string
 	Location   string
@@ -50,9 +50,10 @@ type Resource struct {
 	Fields     map[string]json.RawMessage
 }
 
-// Config is the input to a create or patch. Fields carries the caller-supplied
-// body keys, without the computed name; the provider fills in state,
-// connectedProjects and the defaulted fields.
+// Config is the input to a create or patch. Fields carries the body as the
+// caller sent it, under the fields' JSON names and without the computed name.
+// The provider refuses an unknown key, normalizes the rest, and at create fills
+// in state, connectedProjects and the defaulted fields.
 type Config struct {
 	Project  string
 	Location string

@@ -123,7 +123,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.
 }
 
 // toResourceJSON renders a driver connector as vpcaccess/v1 wire JSON, merging
-// the verbatim body fields with the computed `name` output field. The real
+// the stored connector fields with the computed `name` output field. The real
 // Connector resource carries no createTime/updateTime, so none are injected.
 func toResourceJSON(r *vpcdriver.Resource) (json.RawMessage, error) {
 	// r.Fields is populated from the request body. Guard the raw field count
