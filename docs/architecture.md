@@ -217,10 +217,10 @@ The architecture audit found the issues below. `internal/servetest` parses this 
 | Id | Status | GitHub | Closed by | Title |
 |---|---|---|---|---|
 | A1 | open | - | WS2-53 | No single rule for where data lives |
-| A2 | open | - | WS2-36 | Data lost on restore, restart and rewind |
+| A2 | fixed | - | WS2-36 | Data lost on restore, restart and rewind |
 | A3 | fixed | - | WS2-37 | Counters restart after restore |
 | A4 | fixed | - | WS2-38 | Cosmos TTL never expires after restore |
-| A5 | open | - | WS2-36 | Databricks data shared by every workspace |
+| A5 | fixed | - | WS2-36 | Databricks data shared by every workspace |
 | A6 | fixed | - | WS2-42 | Uploads in progress dropped |
 | A7 | fixed | - | WS2-40 | STS and GCP OAuth credentials die on restart |
 | A8 | fixed | - | WS2-20 | Savings Plans per region |
@@ -235,7 +235,7 @@ The architecture audit found the issues below. `internal/servetest` parses this 
 | B5 | open | - | WS1-P16 | Save and restore build everything in memory |
 | B6 | fixed | - | WS1-P08 | Snapshot names from Go field names |
 | B7 | fixed | - | W0-05 | Docker image cannot write a /data volume |
-| C1 | open | - | WS2-15 | Polling built four ways |
+| C1 | fixed | - | WS2-15 | Polling built four ways |
 | D1 | open | - | WS3-31 | Gates wired differently per cloud; the Kubernetes and OCM listeners have no gates |
 | D2 | open | - | WS3-33 | OCI, gRPC, ECR registry and Azure data planes ignore --enforce-auth |
 | D3 | open | - | WS3-39 | Parent rules differ per cloud |
