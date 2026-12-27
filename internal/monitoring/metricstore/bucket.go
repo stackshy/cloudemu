@@ -1,6 +1,7 @@
 package metricstore
 
 import (
+	"math"
 	"slices"
 	"time"
 
@@ -129,8 +130,9 @@ func (b *bucket) addValues(o *bucket, maxValues int) {
 	}
 }
 
-// addValue counts w under its value, or under the nearest one when the bucket
-// already holds maxValues others.
+// addValue counts w under its value. A bucket that then holds more than
+// maxValues joins the two closest ones, so it follows the values that come
+// after it filled up.
 func (b *bucket) addValue(w weighted, maxValues int) {
 	i, found := slices.BinarySearchFunc(b.values, w.value, func(have weighted, v float64) int {
 		switch {
@@ -143,17 +145,39 @@ func (b *bucket) addValue(w weighted, maxValues int) {
 		}
 	})
 
-	switch {
-	case found:
-	case len(b.values) < maxValues:
-		b.values = slices.Insert(b.values, i, w)
+	if found {
+		b.values[i].count += w.count
 
 		return
-	case i == len(b.values) || (i > 0 && w.value-b.values[i-1].value <= b.values[i].value-w.value):
-		i--
 	}
 
-	b.values[i].count += w.count
+	b.values = slices.Insert(b.values, i, w)
+
+	if len(b.values) > maxValues {
+		b.joinClosest()
+	}
+}
+
+// joinClosest counts the two values with the smallest relative distance as the
+// one seen more often.
+func (b *bucket) joinClosest() {
+	closest, least := 0, math.Inf(1)
+
+	for i := range len(b.values) - 1 {
+		lo, hi := b.values[i].value, b.values[i+1].value
+		if d := (hi - lo) / (math.Abs(lo) + math.Abs(hi)); d < least {
+			closest, least = i, d
+		}
+	}
+
+	lo, hi := b.values[closest], b.values[closest+1]
+	if hi.count > lo.count {
+		lo.value = hi.value
+	}
+
+	lo.count += hi.count
+	b.values[closest+1] = lo
+	b.values = slices.Delete(b.values, closest, closest+1)
 }
 
 // datum is the bucket as one datum: a plain value for a single sample, else

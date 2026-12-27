@@ -26,9 +26,9 @@ type Policy struct {
 	// TiersOf replaces Tiers in a service that keeps some namespaces longer
 	// than others. Tiers is then unused.
 	TiersOf func(namespace string) []Tier
-	// MaxValuesPerBucket is how many distinct values a bucket keeps. A value
-	// beyond it counts as the nearest one kept, so percentiles become
-	// approximate; count, sum, minimum and maximum stay exact.
+	// MaxValuesPerBucket is how many distinct values a bucket keeps. Beyond it
+	// the closest two count as one, so percentiles become approximate; count,
+	// sum, minimum and maximum stay exact.
 	MaxValuesPerBucket int
 	// MaxSeries is how many series there may be before new series of the
 	// emulator's own metrics are dropped. Series written through the API are
