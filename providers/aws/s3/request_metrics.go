@@ -14,6 +14,9 @@ import (
 // https://docs.aws.amazon.com/AmazonS3/latest/userguide/metrics-dimensions.html
 const requestMetricNamespace = "AWS/S3"
 
+// requestMetricInterval is how often S3 publishes its request metrics.
+const requestMetricInterval = time.Minute
+
 // The first status of the client and of the server errors.
 const (
 	clientErrors = 400
@@ -67,7 +70,7 @@ func (m *Mock) RecordRequestMetrics(ctx context.Context, bucket, key, op string,
 }
 
 // putRequestData puts data once for every metrics configuration of the bucket
-// that a request for key matches.
+// that a request for key matches, stamped with the minute S3 publishes them for.
 func (m *Mock) putRequestData(ctx context.Context, bucket, key string, data []mondriver.MetricDatum) {
 	if m.monitoring == nil {
 		return
@@ -78,7 +81,7 @@ func (m *Mock) putRequestData(ctx context.Context, bucket, key string, data []mo
 		return
 	}
 
-	now := m.opts.Clock.Now()
+	minute := m.opts.Clock.Now().Truncate(requestMetricInterval)
 
 	for _, cfg := range bkt.config.Load().metrics {
 		if !bkt.matchesFilter(cfg.Filter, key) {
@@ -89,7 +92,7 @@ func (m *Mock) putRequestData(ctx context.Context, bucket, key string, data []mo
 
 		put := slices.Clone(data)
 		for i := range put {
-			put[i].Dimensions, put[i].Timestamp = dims, now
+			put[i].Dimensions, put[i].Timestamp = dims, minute
 		}
 
 		_ = m.monitoring.PutMetricData(ctx, put)

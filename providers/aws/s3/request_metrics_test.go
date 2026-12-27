@@ -187,6 +187,37 @@ func TestRequestMetricsWithoutBodies(t *testing.T) {
 	}
 }
 
+// S3 publishes its request metrics once a minute, so a minute of requests is
+// one datapoint, whatever their number.
+func TestRequestMetricsAreOneDatapointAMinute(t *testing.T) {
+	m, cw, fc := newMetricsMock(t)
+	ctx := context.Background()
+	start := fc.Now()
+
+	requireNoError(t, m.PutBucketMetricsConfiguration(ctx, "bkt", "all", driver.MetricsConfiguration{ID: "all"}))
+
+	const seconds = 90
+
+	for i := range seconds {
+		m.RecordRequestMetrics(ctx, "bkt", "key", "GetObject", driver.RequestResult{Status: 200, Total: time.Duration(i+1) * time.Millisecond})
+		fc.Advance(time.Second)
+	}
+
+	for stat, want := range map[string][]float64{
+		"SampleCount": {60, 30}, "Sum": {1830, 2265}, "Minimum": {1, 61}, "Maximum": {60, 90}, "p50": {30, 75},
+	} {
+		res, err := cw.GetMetricData(ctx, mondriver.GetMetricInput{
+			Namespace: "AWS/S3", MetricName: "TotalRequestLatency", Dimensions: map[string]string{"BucketName": "bkt", "FilterId": "all"},
+			StartTime: start, EndTime: fc.Now(), Period: 1, Stat: stat,
+		})
+		requireNoError(t, err)
+
+		if !slices.Equal(res.Values, want) || !slices.Equal(res.Timestamps, []time.Time{start, start.Add(time.Minute)}) {
+			t.Errorf("%s = %v at %v, want %v, one a minute", stat, res.Values, res.Timestamps, want)
+		}
+	}
+}
+
 func TestMetricsConfiguration(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
