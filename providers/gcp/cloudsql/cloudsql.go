@@ -34,6 +34,7 @@ const (
 	defaultStorage       = 10
 	defaultStorageType   = "PD_SSD"
 	defaultTier          = "db-f1-micro"
+	defaultRegion        = "us-central1"
 	cpuMetricRunning     = 0.25 // GCP reports CPU as a fraction between 0.0 and 1.0.
 	cpuMetricStopped     = 0.0
 	connRunning          = 5.0
@@ -103,6 +104,17 @@ func New(opts *config.Options) *Mock {
 // default project when nothing was stamped.
 func (m *Mock) project(ctx context.Context) string {
 	return projectctx.ProjectOr(ctx, m.opts.ProjectID)
+}
+
+// defaultRegion is the region of an instance created without one: the region the
+// emulator was configured with, or Cloud SQL's own default when it was left at
+// config.DefaultRegion, which is an AWS region name.
+func (m *Mock) defaultRegion() string {
+	if m.opts.Region == "" || m.opts.Region == config.DefaultRegion {
+		return defaultRegion
+	}
+
+	return m.opts.Region
 }
 
 // key builds the store key of an instance or backup run in the project ctx
@@ -362,7 +374,7 @@ func (m *Mock) newInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) rd
 
 	region := cfg.AvailabilityZone
 	if region == "" {
-		region = m.opts.Region
+		region = m.defaultRegion()
 	}
 
 	// storageAutoResize defaults to true on a real Cloud SQL instance; an omitted
@@ -1022,6 +1034,8 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 
 	password := m.rootPasswords[srcKey]
 
+	region := m.defaultRegion()
+
 	inst := rdsdriver.Instance{
 		ID:                   input.NewInstanceID,
 		ARN:                  idgen.GCPID(m.project(ctx), "instances", input.NewInstanceID),
@@ -1031,11 +1045,11 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		AllocatedStorage:     snap.AllocatedStorage,
 		StorageType:          defaultStorageType,
 		MasterUsername:       username,
-		ConnectionName:       instanceConnectionName(m.project(ctx), m.opts.Region, input.NewInstanceID),
+		ConnectionName:       instanceConnectionName(m.project(ctx), region, input.NewInstanceID),
 		Endpoint:             syntheticPrivateIP,
 		Port:                 defaultPortFor(snap.Engine),
 		State:                rdsdriver.StateAvailable,
-		AvailabilityZone:     m.opts.Region,
+		AvailabilityZone:     region,
 		CreatedAt:            m.opts.Clock.Now().UTC(),
 		Tags:                 copyTags(input.Tags),
 		GCPStorageAutoResize: true,
