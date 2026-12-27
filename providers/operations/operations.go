@@ -7,6 +7,7 @@ package operations
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -42,9 +43,27 @@ type Mock struct {
 	overTotal  func(records int) bool
 
 	mu      sync.RWMutex
-	records *memstore.Store[opdriver.Operation] // by name
-	parents map[string][]string                 // parent -> its record names in creation order
+	records *memstore.Store[*entry] // by name
+	parents map[string][]string     // parent -> its record names in creation order
 	seq     uint64
+}
+
+// entry is one operation of the registry. Nothing changes it: a cancel puts
+// another one in its place.
+type entry struct {
+	op opdriver.Operation
+	// saved is the JSON of op. A registry is saved far more often than a record
+	// is made, so each record is encoded once and not once per snapshot.
+	saved json.RawMessage
+}
+
+func newEntry(op *opdriver.Operation) (*entry, error) {
+	saved, err := json.Marshal(op)
+	if err != nil {
+		return nil, cerrors.Newf(cerrors.Internal, "operation %s: %v", op.Name, err)
+	}
+
+	return &entry{op: *op, saved: saved}, nil
 }
 
 // New returns an empty registry that stamps records with clock.
@@ -53,7 +72,7 @@ func New(clock config.Clock, l Limits) *Mock {
 		clock:      clock,
 		overParent: above(l.PerParent),
 		overTotal:  above(l.Total),
-		records:    memstore.New[opdriver.Operation](),
+		records:    memstore.New[*entry](),
 		parents:    map[string][]string{},
 	}
 }
@@ -100,25 +119,30 @@ func (m *Mock) Record(s opdriver.Start) (opdriver.Operation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.seq++
-	op.Seq = m.seq
+	op.Seq = m.seq + 1
 
-	m.add(op)
+	r, err := newEntry(&op)
+	if err != nil {
+		return opdriver.Operation{}, err
+	}
+
+	m.seq = op.Seq
+	m.add(r)
 
 	return op.Clone(), nil
 }
 
-// add stores op as the newest record, in place of one of the same name, and
+// add stores r as the newest record, in place of one of the same name, and
 // drops the oldest ones past the caps. The caller holds m.mu.
-//
-//nolint:gocritic // the store keeps values
-func (m *Mock) add(op opdriver.Operation) {
-	m.remove(op.Name)
-	m.records.Set(op.Name, op)
-	m.parents[op.Parent] = append(m.parents[op.Parent], op.Name)
+func (m *Mock) add(r *entry) {
+	name, parent := r.op.Name, r.op.Parent
 
-	for m.overParent(len(m.parents[op.Parent])) {
-		m.remove(m.parents[op.Parent][0])
+	m.remove(name)
+	m.records.Set(name, r)
+	m.parents[parent] = append(m.parents[parent], name)
+
+	for m.overParent(len(m.parents[parent])) {
+		m.remove(m.parents[parent][0])
 	}
 
 	for m.overTotal(m.records.Len()) {
@@ -129,20 +153,20 @@ func (m *Mock) add(op opdriver.Operation) {
 // remove deletes the record named name and reports whether it existed. The
 // caller holds m.mu.
 func (m *Mock) remove(name string) bool {
-	op, ok := m.records.Get(name)
+	r, ok := m.records.Get(name)
 	if !ok {
 		return false
 	}
 
 	m.records.Delete(name)
 
-	names := m.parents[op.Parent]
+	names := m.parents[r.op.Parent]
 	i := slices.Index(names, name)
 
 	if names = slices.Delete(names, i, i+1); len(names) == 0 {
-		delete(m.parents, op.Parent)
+		delete(m.parents, r.op.Parent)
 	} else {
-		m.parents[op.Parent] = names
+		m.parents[r.op.Parent] = names
 	}
 
 	return true
@@ -151,15 +175,15 @@ func (m *Mock) remove(name string) bool {
 // oldest returns the name of the record created first. The caller holds m.mu
 // and has checked that there is a record.
 func (m *Mock) oldest() string {
-	var first opdriver.Operation
+	var first *entry
 
 	for _, names := range m.parents {
-		if op, _ := m.records.Get(names[0]); first.Name == "" || op.Seq < first.Seq {
-			first = op
+		if r, _ := m.records.Get(names[0]); first == nil || r.op.Seq < first.op.Seq {
+			first = r
 		}
 	}
 
-	return first.Name
+	return first.op.Name
 }
 
 // GetOperation implements opdriver.Operations.
@@ -167,12 +191,12 @@ func (m *Mock) GetOperation(_ context.Context, name string) (*opdriver.Operation
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	op, ok := m.records.Get(name)
+	r, ok := m.records.Get(name)
 	if !ok {
 		return nil, notFound(name)
 	}
 
-	op = op.Clone()
+	op := r.op.Clone()
 
 	return &op, nil
 }
@@ -188,10 +212,9 @@ func (m *Mock) ListOperations(_ context.Context, parent string, f opdriver.Filte
 
 	out := []opdriver.Operation{}
 
-	ops := m.under(inScope)
-	for i := range ops {
-		if matches(&ops[i], &f) {
-			out = append(out, ops[i].Clone())
+	for _, r := range m.under(inScope) {
+		if matches(&r.op, &f) {
+			out = append(out, r.op.Clone())
 		}
 	}
 
@@ -199,9 +222,9 @@ func (m *Mock) ListOperations(_ context.Context, parent string, f opdriver.Filte
 }
 
 // under returns the records whose parent keep accepts, in creation order.
-// They are shared with the store: read-only. The caller holds m.mu.
-func (m *Mock) under(keep func(parent string) bool) []opdriver.Operation {
-	var out []opdriver.Operation
+// The caller holds m.mu.
+func (m *Mock) under(keep func(parent string) bool) []*entry {
+	var out []*entry
 
 	for parent, names := range m.parents {
 		if !keep(parent) {
@@ -209,12 +232,12 @@ func (m *Mock) under(keep func(parent string) bool) []opdriver.Operation {
 		}
 
 		for _, name := range names {
-			op, _ := m.records.Get(name)
-			out = append(out, op)
+			r, _ := m.records.Get(name)
+			out = append(out, r)
 		}
 	}
 
-	slices.SortFunc(out, func(a, b opdriver.Operation) int { return cmp.Compare(a.Seq, b.Seq) })
+	slices.SortFunc(out, func(a, b *entry) int { return cmp.Compare(a.op.Seq, b.op.Seq) })
 
 	return out
 }
@@ -236,23 +259,24 @@ func (m *Mock) CancelOperation(_ context.Context, name string) (*opdriver.Operat
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	var out opdriver.Operation
+	r, ok := m.records.Get(name)
+	if !ok {
+		return nil, notFound(name)
+	}
 
-	found, err := m.records.Mutate(name, func(op *opdriver.Operation) error {
-		op.Canceled = true
-		out = op.Clone()
+	op := r.op.Clone()
+	op.Canceled = true
 
-		return nil
-	})
+	canceled, err := newEntry(&op)
 	if err != nil {
 		return nil, err
 	}
 
-	if !found {
-		return nil, notFound(name)
-	}
+	m.records.Set(name, canceled)
 
-	return &out, nil
+	op = op.Clone()
+
+	return &op, nil
 }
 
 // DeleteOperation implements opdriver.Operations.
