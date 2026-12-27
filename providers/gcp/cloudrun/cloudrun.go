@@ -155,6 +155,9 @@ func (m *Mock) createJobLocked(ref resourceRef, cfg *driver.JobConfig) (*driver.
 		Containers:           cloneContainers(cfg.Containers),
 		Labels:               cloneMap(cfg.Labels),
 		Annotations:          cloneMap(cfg.Annotations),
+		Settings:             cloneJobSettings(cfg.Settings),
+		ExecutionTemplate:    cloneExecutionSettings(cfg.ExecutionTemplate),
+		Task:                 cloneTaskSettings(cfg.Task),
 		Conditions:           []driver.Condition{{Type: condReady, State: stateSucceeded}},
 		TerminalCondition:    &driver.Condition{Type: condReady, State: stateSucceeded},
 		Etag:                 newEtag(now, 1),
@@ -240,6 +243,9 @@ func (m *Mock) updateJobLocked(stored *driver.Job, cfg *driver.JobConfig) (*driv
 	job.Containers = cloneContainers(cfg.Containers)
 	job.Labels = cloneMap(cfg.Labels)
 	job.Annotations = cloneMap(cfg.Annotations)
+	job.Settings = cloneJobSettings(cfg.Settings)
+	job.ExecutionTemplate = cloneExecutionSettings(cfg.ExecutionTemplate)
+	job.Task = cloneTaskSettings(cfg.Task)
 	job.Etag = newEtag(now, job.Generation)
 
 	if !cfg.ValidateOnly {
@@ -441,6 +447,16 @@ func cloneContainers(in []driver.Container) []driver.Container {
 			Env:       append([]driver.EnvVar(nil), in[i].Env...),
 			Ports:     append([]driver.ContainerPort(nil), in[i].Ports...),
 			Resources: cloneResources(in[i].Resources),
+
+			WorkingDir:      in[i].WorkingDir,
+			VolumeMounts:    append([]driver.VolumeMount(nil), in[i].VolumeMounts...),
+			StartupProbe:    cloneProbe(in[i].StartupProbe),
+			LivenessProbe:   cloneProbe(in[i].LivenessProbe),
+			ReadinessProbe:  cloneProbe(in[i].ReadinessProbe),
+			DependsOn:       append([]string(nil), in[i].DependsOn...),
+			BaseImageURI:    in[i].BaseImageURI,
+			SandboxLauncher: clonePtr(in[i].SandboxLauncher),
+			SourceCode:      clonePtr(in[i].SourceCode),
 		}
 	}
 
@@ -448,7 +464,7 @@ func cloneContainers(in []driver.Container) []driver.Container {
 }
 
 // configContainers copies the containers of a config, filling in the port number
-// of a container port that has none.
+// of a container port that has none and what the probes leave out.
 func configContainers(in []driver.Container) []driver.Container {
 	out := cloneContainers(in)
 
@@ -458,6 +474,8 @@ func configContainers(in []driver.Container) []driver.Container {
 				p.ContainerPort, p.Unset = defaultPort, false
 			}
 		}
+
+		applyProbeDefaults(&out[i])
 	}
 
 	return out
@@ -504,6 +522,9 @@ func cloneJob(j *driver.Job) *driver.Job {
 	cp.Annotations = cloneMap(j.Annotations)
 	cp.Conditions = append([]driver.Condition(nil), j.Conditions...)
 	cp.VPCAccess = cloneVPCAccess(j.VPCAccess)
+	cp.Settings = cloneJobSettings(j.Settings)
+	cp.ExecutionTemplate = cloneExecutionSettings(j.ExecutionTemplate)
+	cp.Task = cloneTaskSettings(j.Task)
 
 	if j.TerminalCondition != nil {
 		tc := *j.TerminalCondition

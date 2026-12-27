@@ -1,0 +1,378 @@
+package cloudrun
+
+import (
+	"encoding/json"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+)
+
+// This file maps the settings a template carries onto the v1 (Knative) API. The
+// v2 API uses the driver's types as they are. v1 has the same fields for volumes,
+// mounts and probes under Kubernetes names, and annotations for the rest.
+
+const (
+	annBinAuthz      = "run.googleapis.com/binary-authorization"
+	annBreakglass    = "run.googleapis.com/binary-authorization-breakglass"
+	annURLDisabled   = "run.googleapis.com/default-url-disabled"
+	annIAP           = "run.googleapis.com/iap-enabled"
+	annServiceMax    = "run.googleapis.com/maxScale"
+	annScalingMode   = "run.googleapis.com/scalingMode"
+	annManualCount   = "run.googleapis.com/manualInstanceCount"
+	annEncryptionKey = "run.googleapis.com/encryption-key"
+	annRevocation    = "run.googleapis.com/post-key-revocation-action-type"
+	annShutdownHours = "run.googleapis.com/encryption-key-shutdown-hours"
+	annHealthCheck   = "run.googleapis.com/health-check-disabled"
+	annGPURedundancy = "run.googleapis.com/gpu-zonal-redundancy-disabled"
+	annMesh          = "run.googleapis.com/mesh"
+	annDependencies  = "run.googleapis.com/container-dependencies"
+	annCloudSQL      = "run.googleapis.com/cloudsql-instances"
+	annBaseImages    = "run.googleapis.com/base-images"
+	keyAccelerator   = "run.googleapis.com/accelerator" // of a node selector
+
+	binAuthzDefault  = "default"
+	cloudSQLVolume   = "cloudsql" // the volume name v1 reserves
+	cloudSQLPath     = "/cloudsql"
+	gcsFuseDriver    = "gcsfuse.run.googleapis.com"
+	attrBucketName   = "bucketName"
+	attrMountOptions = "mountOptions"
+)
+
+type knVolume struct {
+	Name     string                  `json:"name,omitempty"`
+	Secret   *knSecretVolume         `json:"secret,omitempty"`
+	EmptyDir *knEmptyDir             `json:"emptyDir,omitempty"`
+	NFS      *driver.NFSVolumeSource `json:"nfs,omitempty"`
+	CSI      *knCSIVolume            `json:"csi,omitempty"`
+}
+
+type knSecretVolume struct {
+	SecretName  string        `json:"secretName,omitempty"`
+	Items       []knKeyToPath `json:"items,omitempty"`
+	DefaultMode int           `json:"defaultMode,omitempty"`
+}
+
+type knKeyToPath struct {
+	Key  string `json:"key,omitempty"`
+	Path string `json:"path,omitempty"`
+	Mode int    `json:"mode,omitempty"`
+}
+
+// knEmptyDir spells the medium "Memory", where v2 has the enum MEMORY.
+type knEmptyDir struct {
+	Medium    string `json:"medium,omitempty"`
+	SizeLimit string `json:"sizeLimit,omitempty"`
+}
+
+type knCSIVolume struct {
+	Driver           string            `json:"driver,omitempty"`
+	ReadOnly         bool              `json:"readOnly,omitempty"`
+	VolumeAttributes map[string]string `json:"volumeAttributes,omitempty"`
+}
+
+func volumesFromV1(in []knVolume) []driver.Volume {
+	out := make([]driver.Volume, 0, len(in))
+
+	for _, v := range in {
+		d := driver.Volume{Name: v.Name, NFS: v.NFS}
+
+		if s := v.Secret; s != nil {
+			d.Secret = &driver.SecretVolumeSource{Secret: s.SecretName, DefaultMode: s.DefaultMode}
+			for _, item := range s.Items {
+				d.Secret.Items = append(d.Secret.Items, driver.VersionToPath{Path: item.Path, Version: item.Key, Mode: item.Mode})
+			}
+		}
+
+		if v.EmptyDir != nil {
+			d.EmptyDir = &driver.EmptyDirVolumeSource{Medium: strings.ToUpper(v.EmptyDir.Medium), SizeLimit: v.EmptyDir.SizeLimit}
+		}
+
+		if v.CSI != nil && v.CSI.Driver == gcsFuseDriver {
+			d.GCS = &driver.GCSVolumeSource{Bucket: v.CSI.VolumeAttributes[attrBucketName], ReadOnly: v.CSI.ReadOnly}
+			if options := v.CSI.VolumeAttributes[attrMountOptions]; options != "" {
+				d.GCS.MountOptions = strings.Split(options, ",")
+			}
+		}
+
+		out = append(out, d)
+	}
+
+	return out
+}
+
+// volumesToV1 leaves out the Cloud SQL volumes, which v1 shows as an annotation.
+func volumesToV1(in []driver.Volume) []knVolume {
+	out := make([]knVolume, 0, len(in))
+
+	for _, v := range in {
+		if v.CloudSQLInstance != nil {
+			continue
+		}
+
+		k := knVolume{Name: v.Name, NFS: v.NFS}
+
+		if s := v.Secret; s != nil {
+			k.Secret = &knSecretVolume{SecretName: s.Secret, DefaultMode: s.DefaultMode}
+			for _, item := range s.Items {
+				k.Secret.Items = append(k.Secret.Items, knKeyToPath{Key: item.Version, Path: item.Path, Mode: item.Mode})
+			}
+		}
+
+		if v.EmptyDir != nil {
+			k.EmptyDir = &knEmptyDir{Medium: capitalized(v.EmptyDir.Medium), SizeLimit: v.EmptyDir.SizeLimit}
+		}
+
+		if v.GCS != nil {
+			k.CSI = &knCSIVolume{
+				Driver: gcsFuseDriver, ReadOnly: v.GCS.ReadOnly, VolumeAttributes: map[string]string{attrBucketName: v.GCS.Bucket},
+			}
+			setAnnotation(k.CSI.VolumeAttributes, attrMountOptions, strings.Join(v.GCS.MountOptions, ","))
+		}
+
+		out = append(out, k)
+	}
+
+	return out
+}
+
+// capitalized turns an enum value such as MEMORY into Memory.
+func capitalized(enum string) string {
+	if enum == "" {
+		return ""
+	}
+
+	return enum[:1] + strings.ToLower(enum[1:])
+}
+
+// mountsToV1 leaves out the mounts of the Cloud SQL volumes.
+func mountsToV1(mounts []driver.VolumeMount, volumes []driver.Volume) []driver.VolumeMount {
+	sql := map[string]bool{}
+	for _, v := range volumes {
+		sql[v.Name] = v.CloudSQLInstance != nil
+	}
+
+	var out []driver.VolumeMount
+
+	for _, m := range mounts {
+		if !sql[m.Name] {
+			out = append(out, m)
+		}
+	}
+
+	return out
+}
+
+// serviceSettingsFromV1 lifts the annotations of a service that hold typed
+// fields into cfg.
+func serviceSettingsFromV1(cfg *driver.ServiceConfig, ann map[string]string) {
+	cfg.MaxInstances, _ = strconv.Atoi(takeAnnotation(ann, annServiceMax))
+	cfg.ScalingMode = strings.ToUpper(takeAnnotation(ann, annScalingMode))
+
+	if n, err := strconv.Atoi(takeAnnotation(ann, annManualCount)); err == nil {
+		cfg.ManualInstances = &n
+	}
+
+	cfg.Settings = driver.ServiceSettings{
+		BinaryAuthorization: binAuthzFromV1(ann),
+		DefaultURIDisabled:  takeAnnotation(ann, annURLDisabled) == trueValue,
+		IAPEnabled:          takeAnnotation(ann, annIAP) == trueValue,
+	}
+}
+
+func serviceSettingsToV1(ann map[string]string, s *driver.Service) {
+	if s.MaxInstances > 0 {
+		ann[annServiceMax] = strconv.Itoa(s.MaxInstances)
+	}
+
+	setAnnotation(ann, annScalingMode, strings.ToLower(s.ScalingMode))
+
+	if s.ManualInstances != nil {
+		ann[annManualCount] = strconv.Itoa(*s.ManualInstances)
+	}
+
+	binAuthzToV1(ann, s.Settings.BinaryAuthorization)
+	setFlag(ann, annURLDisabled, s.Settings.DefaultURIDisabled)
+	setFlag(ann, annIAP, s.Settings.IAPEnabled)
+}
+
+func setFlag(ann map[string]string, key string, on bool) {
+	if on {
+		ann[key] = trueValue
+	}
+}
+
+// binAuthzFromV1 reads the policy annotation: "default" or a policy path.
+func binAuthzFromV1(ann map[string]string) *driver.BinaryAuthorization {
+	policy, breakglass := takeAnnotation(ann, annBinAuthz), takeAnnotation(ann, annBreakglass)
+	if policy == "" && breakglass == "" {
+		return nil
+	}
+
+	if policy != binAuthzDefault {
+		return &driver.BinaryAuthorization{Policy: policy, BreakglassJustification: breakglass}
+	}
+
+	useDefault := true
+
+	return &driver.BinaryAuthorization{UseDefault: &useDefault, BreakglassJustification: breakglass}
+}
+
+func binAuthzToV1(ann map[string]string, b *driver.BinaryAuthorization) {
+	if b == nil {
+		return
+	}
+
+	setAnnotation(ann, annBinAuthz, b.Policy)
+	setAnnotation(ann, annBreakglass, b.BreakglassJustification)
+
+	if b.UseDefault != nil && *b.UseDefault {
+		ann[annBinAuthz] = binAuthzDefault
+	}
+}
+
+// revisionSettingsFromV1 lifts the annotations of a revision template that hold
+// typed fields. It adds what they say about containers to cs.
+func revisionSettingsFromV1(ann map[string]string, spec *knPodSpec, cs []driver.Container) driver.RevisionSettings {
+	out := driver.RevisionSettings{
+		TaskSettings:        taskSettingsFromV1(ann, spec.Volumes, spec.NodeSelector, cs),
+		HealthCheckDisabled: takeAnnotation(ann, annHealthCheck) == trueValue,
+	}
+
+	switch action := takeAnnotation(ann, annRevocation); action {
+	case "":
+	case "shut-down":
+		out.EncryptionKeyRevocationAction = "SHUTDOWN"
+	default:
+		out.EncryptionKeyRevocationAction = strings.ToUpper(strings.ReplaceAll(action, "-", "_"))
+	}
+
+	if hours, err := strconv.Atoi(takeAnnotation(ann, annShutdownHours)); err == nil {
+		out.EncryptionKeyShutdownDuration = strconv.Itoa(hours*secondsPerHour) + "s"
+	}
+
+	if mesh := takeAnnotation(ann, annMesh); mesh != "" {
+		out.ServiceMesh = &driver.ServiceMesh{Mesh: mesh}
+	}
+
+	return out
+}
+
+const secondsPerHour = int(time.Hour / time.Second)
+
+func revisionSettingsToV1(ann map[string]string, s *driver.RevisionSettings, cs []driver.Container) {
+	taskSettingsToV1(ann, &s.TaskSettings, cs)
+	setFlag(ann, annHealthCheck, s.HealthCheckDisabled)
+
+	switch s.EncryptionKeyRevocationAction {
+	case "PREVENT_NEW":
+		ann[annRevocation] = "prevent-new"
+	case "SHUTDOWN":
+		ann[annRevocation] = "shut-down"
+	}
+
+	if s.EncryptionKeyShutdownDuration != "" {
+		ann[annShutdownHours] = strconv.Itoa(int(timeoutSeconds(s.EncryptionKeyShutdownDuration)) / secondsPerHour)
+	}
+
+	if s.ServiceMesh != nil {
+		setAnnotation(ann, annMesh, s.ServiceMesh.Mesh)
+	}
+}
+
+// taskSettingsFromV1 is revisionSettingsFromV1 for what a job's task has too.
+func taskSettingsFromV1(
+	ann map[string]string, volumes []knVolume, selector map[string]string, cs []driver.Container,
+) driver.TaskSettings {
+	out := driver.TaskSettings{Volumes: volumesFromV1(volumes), EncryptionKey: takeAnnotation(ann, annEncryptionKey)}
+
+	if gpu := selector[keyAccelerator]; gpu != "" {
+		out.NodeSelector = &driver.NodeSelector{Accelerator: gpu}
+	}
+
+	if off, err := strconv.ParseBool(takeAnnotation(ann, annGPURedundancy)); err == nil {
+		out.GPUZonalRedundancyDisabled = &off
+	}
+
+	// The instances are mounted in the first container, the one that also takes
+	// the CPU annotations.
+	if instances := takeAnnotation(ann, annCloudSQL); instances != "" && len(cs) > 0 {
+		out.Volumes = append(out.Volumes, driver.Volume{
+			Name: cloudSQLVolume, CloudSQLInstance: &driver.CloudSQLInstance{Instances: strings.Split(instances, ",")},
+		})
+		cs[0].VolumeMounts = append(cs[0].VolumeMounts, driver.VolumeMount{Name: cloudSQLVolume, MountPath: cloudSQLPath})
+	}
+
+	containerAnnotationsFromV1(ann, cs)
+
+	return out
+}
+
+// containerAnnotationsFromV1 reads the annotations that are JSON objects keyed by
+// container name.
+func containerAnnotationsFromV1(ann map[string]string, cs []driver.Container) {
+	var (
+		dependencies map[string][]string
+		baseImages   map[string]string
+	)
+
+	_ = json.Unmarshal([]byte(takeAnnotation(ann, annDependencies)), &dependencies)
+	_ = json.Unmarshal([]byte(takeAnnotation(ann, annBaseImages)), &baseImages)
+
+	for i := range cs {
+		cs[i].DependsOn = dependencies[cs[i].Name]
+		cs[i].BaseImageURI = baseImages[cs[i].Name]
+	}
+}
+
+func taskSettingsToV1(ann map[string]string, s *driver.TaskSettings, cs []driver.Container) {
+	setAnnotation(ann, annEncryptionKey, s.EncryptionKey)
+
+	if s.GPUZonalRedundancyDisabled != nil {
+		ann[annGPURedundancy] = strconv.FormatBool(*s.GPUZonalRedundancyDisabled)
+	}
+
+	var instances []string
+
+	for _, v := range s.Volumes {
+		if v.CloudSQLInstance != nil {
+			instances = append(instances, v.CloudSQLInstance.Instances...)
+		}
+	}
+
+	setAnnotation(ann, annCloudSQL, strings.Join(instances, ","))
+
+	dependencies, baseImages := map[string][]string{}, map[string]string{}
+
+	for i := range cs {
+		if len(cs[i].DependsOn) > 0 {
+			dependencies[cs[i].Name] = cs[i].DependsOn
+		}
+
+		if cs[i].BaseImageURI != "" {
+			baseImages[cs[i].Name] = cs[i].BaseImageURI
+		}
+	}
+
+	setJSON(ann, annDependencies, dependencies)
+	setJSON(ann, annBaseImages, baseImages)
+}
+
+func setJSON[V any](ann map[string]string, key string, m map[string]V) {
+	if len(m) == 0 {
+		return
+	}
+
+	if b, err := json.Marshal(m); err == nil {
+		ann[key] = string(b)
+	}
+}
+
+func nodeSelectorToV1(s *driver.NodeSelector) map[string]string {
+	if s == nil {
+		return nil
+	}
+
+	return map[string]string{keyAccelerator: s.Accelerator}
+}

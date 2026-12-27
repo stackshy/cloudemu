@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"strconv"
+
+	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
 // flexInt is an int64 that v1 writes as a number or, for job fields, a string.
@@ -69,6 +71,13 @@ type knContainer struct {
 	Env       []knEnv         `json:"env,omitempty"`
 	Ports     []containerPort `json:"ports,omitempty"`
 	Resources *knResources    `json:"resources,omitempty"`
+
+	WorkingDir      string               `json:"workingDir,omitempty"`
+	VolumeMounts    []driver.VolumeMount `json:"volumeMounts,omitempty"`
+	StartupProbe    *driver.Probe        `json:"startupProbe,omitempty"`
+	LivenessProbe   *driver.Probe        `json:"livenessProbe,omitempty"`
+	ReadinessProbe  *driver.Probe        `json:"readinessProbe,omitempty"`
+	SandboxLauncher *bool                `json:"sandboxLauncher,omitempty"`
 }
 
 type knResources struct {
@@ -80,6 +89,9 @@ type knPodSpec struct {
 	TimeoutSeconds       flexInt       `json:"timeoutSeconds,omitempty"`
 	ServiceAccountName   string        `json:"serviceAccountName,omitempty"`
 	Containers           []knContainer `json:"containers"`
+
+	Volumes      []knVolume        `json:"volumes,omitempty"`
+	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
 }
 
 type knRevisionTemplate struct {
@@ -167,6 +179,9 @@ type knTaskSpec struct {
 	MaxRetries         *int          `json:"maxRetries,omitempty"`
 	TimeoutSeconds     quotedInt     `json:"timeoutSeconds,omitempty"`
 	ServiceAccountName string        `json:"serviceAccountName,omitempty"`
+
+	Volumes      []knVolume        `json:"volumes,omitempty"`
+	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
 }
 
 // quotedInt is a flexInt that encodes as a JSON string.

@@ -19,7 +19,8 @@ func jobConfigFromV1(k *knRequest, body *knJob) driver.JobConfig {
 		location = k.region
 	}
 
-	ann := maps.Clone(body.Metadata.Annotations)
+	ann := copyAnnotations(body.Metadata.Annotations)
+
 	delete(ann, annCreator)
 
 	spec := &body.Spec.Template.Spec
@@ -29,15 +30,17 @@ func jobConfigFromV1(k *knRequest, body *knJob) driver.JobConfig {
 		TaskCount: spec.TaskCount, Parallelism: spec.Parallelism,
 		ServiceAccount: task.ServiceAccountName, Containers: containersFromV1(task.Containers),
 		KnativeAPI: true,
+		Settings:   driver.JobSettings{BinaryAuthorization: binAuthzFromV1(ann)},
 	}
 
-	execAnn := maps.Clone(body.Spec.Template.Metadata.Annotations)
-	if execAnn == nil {
-		execAnn = map[string]string{}
-	}
+	execAnn := copyAnnotations(body.Spec.Template.Metadata.Annotations)
 
 	cfg.ExecutionEnvironment = execEnvFromV1(takeAnnotation(execAnn, annExecEnv))
 	cfg.VPCAccess = vpcFromV1(execAnn)
+	cfg.Task = taskSettingsFromV1(execAnn, task.Volumes, task.NodeSelector, cfg.Containers)
+	cfg.ExecutionTemplate = driver.ExecutionSettings{
+		Labels: maps.Clone(body.Spec.Template.Metadata.Labels), Annotations: execAnn,
+	}
 
 	if task.MaxRetries != nil {
 		cfg.MaxRetries, cfg.MaxRetriesSet = *task.MaxRetries, true
@@ -52,9 +55,8 @@ func jobConfigFromV1(k *knRequest, body *knJob) driver.JobConfig {
 
 func jobToV1(k *knRequest, j *driver.Job) knJob {
 	at := formatTime(j.UpdateTime)
-	execAnn := map[string]string{}
-	setAnnotation(execAnn, annExecEnv, v1ExecEnv(j.ExecutionEnvironment))
-	vpcToV1(execAnn, j.VPCAccess)
+	ann := copyAnnotations(j.Annotations)
+	binAuthzToV1(ann, j.Settings.BinaryAuthorization)
 
 	out := knJob{
 		APIVersion: runVersion,
@@ -63,15 +65,19 @@ func jobToV1(k *knRequest, j *driver.Job) knJob {
 			Name: j.Name, Namespace: k.project, UID: j.UID, Generation: j.Generation,
 			SelfLink:        runPrefix + k.project + "/jobs/" + j.Name,
 			ResourceVersion: resourceVersion(j.Etag), CreationTimestamp: formatTime(j.CreateTime),
-			Labels: withLabels(j.Labels, labelLocation, j.Location), Annotations: j.Annotations,
+			Labels: withLabels(j.Labels, labelLocation, j.Location), Annotations: ann,
 		},
 		Spec: knJobSpec{Template: knExecutionTemplate{
-			Metadata: knMeta{Annotations: execAnn},
+			Metadata: knMeta{
+				Labels:      j.ExecutionTemplate.Labels,
+				Annotations: taskAnnotationsToV1(j.ExecutionTemplate.Annotations, j.ExecutionEnvironment, j.VPCAccess, &j.Task, j.Containers),
+			},
 			Spec: knExecutionSpec{
 				Parallelism: j.Parallelism, TaskCount: j.TaskCount,
 				Template: knTaskTemplate{Spec: knTaskSpec{
 					MaxRetries: &j.MaxRetries, TimeoutSeconds: quotedInt(timeoutSeconds(j.Timeout)),
-					ServiceAccountName: j.ServiceAccount, Containers: containersToV1(j.Containers),
+					ServiceAccountName: j.ServiceAccount, Containers: containersToV1(j.Containers, j.Task.Volumes),
+					Volumes: volumesToV1(j.Task.Volumes), NodeSelector: nodeSelectorToV1(j.Task.NodeSelector),
 				}},
 			},
 		}},
@@ -110,7 +116,7 @@ func executionToV1(k *knRequest, e *driver.Execution) knExecution {
 		Spec: knExecutionSpec{
 			Parallelism: e.TaskCount, TaskCount: e.TaskCount,
 			Template: knTaskTemplate{Spec: knTaskSpec{
-				TimeoutSeconds: quotedInt(timeoutSeconds(e.Timeout)), Containers: containersToV1(e.Containers),
+				TimeoutSeconds: quotedInt(timeoutSeconds(e.Timeout)), Containers: containersToV1(e.Containers, nil),
 			}},
 		},
 		Status: knExecutionStatus{
@@ -131,10 +137,17 @@ func executionToV1(k *knRequest, e *driver.Execution) knExecution {
 	}
 }
 
-func v1ExecEnv(v string) string {
-	ann := templateAnnotationsToV1(nil, nil, false, v, nil, nil)
+// taskAnnotationsToV1 rebuilds the v1 annotations of an execution template from
+// the typed task fields.
+func taskAnnotationsToV1(
+	base map[string]string, execEnv string, vpc *driver.VpcAccess, task *driver.TaskSettings, cs []driver.Container,
+) map[string]string {
+	out := copyAnnotations(base)
+	setAnnotation(out, annExecEnv, execEnvToV1(execEnv))
+	vpcToV1(out, vpc)
+	taskSettingsToV1(out, task, cs)
 
-	return ann[annExecEnv]
+	return out
 }
 
 // knJob returns the named job when this regional endpoint serves it.
@@ -396,7 +409,7 @@ func taskToV1(k *knRequest, t *driver.Task, e *driver.Execution) knTask {
 			Labels: withLabels(nil, labelExecution, e.Name, labelJob, e.JobName, labelLocation, e.Location,
 				labelRunningState, runningState(t)),
 		},
-		Spec: knTaskSpec{TimeoutSeconds: quotedInt(timeoutSeconds(e.Timeout)), Containers: containersToV1(e.Containers)},
+		Spec: knTaskSpec{TimeoutSeconds: quotedInt(timeoutSeconds(e.Timeout)), Containers: containersToV1(e.Containers, nil)},
 		Status: knTaskStatus{
 			Index: t.Index, Retried: t.Retried, StartTime: formatTime(e.StartTime), CompletionTime: v2.CompletionTime,
 			LastAttemptResult: v2.LastAttemptResult,

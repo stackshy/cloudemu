@@ -31,6 +31,9 @@ func jobConfigFromWire(name string, body *jobResource) driver.JobConfig {
 		Containers:           toDriverContainers(tt.Containers),
 		Labels:               body.Labels,
 		Annotations:          body.Annotations,
+		Settings:             body.JobSettings,
+		ExecutionTemplate:    body.Template.ExecutionSettings,
+		Task:                 tt.TaskSettings,
 	}
 }
 
@@ -45,6 +48,16 @@ func toDriverContainers(in []container) []driver.Container {
 			Env:       toDriverEnv(in[i].Env),
 			Ports:     toDriverPorts(in[i].Ports),
 			Resources: toDriverResources(in[i].Resources),
+
+			WorkingDir:      in[i].WorkingDir,
+			VolumeMounts:    in[i].VolumeMounts,
+			StartupProbe:    in[i].StartupProbe,
+			LivenessProbe:   in[i].LivenessProbe,
+			ReadinessProbe:  in[i].ReadinessProbe,
+			DependsOn:       in[i].DependsOn,
+			BaseImageURI:    in[i].BaseImageURI,
+			SandboxLauncher: in[i].SandboxLauncher,
+			SourceCode:      toDriverSource(in[i].SourceCode),
 		})
 	}
 
@@ -131,10 +144,40 @@ func toContainers(in []driver.Container) []container {
 			Env:       toWireEnv(in[i].Env),
 			Ports:     toWirePorts(in[i].Ports),
 			Resources: toWireResources(in[i].Resources),
+
+			WorkingDir:      in[i].WorkingDir,
+			VolumeMounts:    in[i].VolumeMounts,
+			StartupProbe:    in[i].StartupProbe,
+			LivenessProbe:   in[i].LivenessProbe,
+			ReadinessProbe:  in[i].ReadinessProbe,
+			DependsOn:       in[i].DependsOn,
+			BaseImageURI:    in[i].BaseImageURI,
+			SandboxLauncher: in[i].SandboxLauncher,
+			SourceCode:      toWireSource(in[i].SourceCode),
 		})
 	}
 
 	return out
+}
+
+func toDriverSource(in *sourceCode) *driver.SourceCode {
+	if in == nil || in.CloudStorageSource == nil {
+		return nil
+	}
+
+	src := in.CloudStorageSource
+
+	return &driver.SourceCode{Bucket: src.Bucket, Object: src.Object, Generation: int64(src.Generation)}
+}
+
+func toWireSource(in *driver.SourceCode) *sourceCode {
+	if in == nil {
+		return nil
+	}
+
+	return &sourceCode{CloudStorageSource: &cloudStorageSource{
+		Bucket: in.Bucket, Object: in.Object, Generation: quotedInt(in.Generation),
+	}}
 }
 
 func toDriverResources(in *resourceRequirements) *driver.ResourceRequirements {
@@ -226,9 +269,11 @@ func toJobResource(j *driver.Job, p *crPath) jobResource {
 		Conditions:         toConditions(j.Conditions),
 		Reconciling:        j.Reconciling,
 		Etag:               j.Etag,
+		JobSettings:        j.Settings,
 		Template: execTemplate{
-			Parallelism: j.Parallelism,
-			TaskCount:   j.TaskCount,
+			ExecutionSettings: j.ExecutionTemplate,
+			Parallelism:       j.Parallelism,
+			TaskCount:         j.TaskCount,
 			Template: taskTemplate{
 				Containers:           toContainers(j.Containers),
 				MaxRetries:           &j.MaxRetries,
@@ -236,6 +281,7 @@ func toJobResource(j *driver.Job, p *crPath) jobResource {
 				ServiceAccount:       j.ServiceAccount,
 				ExecutionEnvironment: j.ExecutionEnvironment,
 				VPCAccess:            toWireVPC(j.VPCAccess),
+				TaskSettings:         j.Task,
 			},
 		},
 		LatestCreatedExecution: toWireExecRef(j.LatestCreatedExecution, p),

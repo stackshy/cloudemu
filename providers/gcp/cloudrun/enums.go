@@ -49,6 +49,20 @@ func trafficTypeEnum() enumType {
 	}}
 }
 
+func scalingModeEnum() enumType {
+	return enumType{runTypePrefix + "ServiceScaling.ScalingMode", []string{"SCALING_MODE_UNSPECIFIED", "AUTOMATIC", "MANUAL"}}
+}
+
+func revocationActionEnum() enumType {
+	return enumType{runTypePrefix + "EncryptionKeyRevocationAction", []string{
+		"ENCRYPTION_KEY_REVOCATION_ACTION_UNSPECIFIED", "PREVENT_NEW", "SHUTDOWN",
+	}}
+}
+
+func mediumEnum() enumType {
+	return enumType{runTypePrefix + "EmptyDirVolumeSource.Medium", []string{"MEDIUM_UNSPECIFIED", "MEMORY", "DISK"}}
+}
+
 // check rejects a value of field that the enum does not have, and clears the
 // UNSPECIFIED one.
 func (e enumType) check(field string, value *string) error {
@@ -82,7 +96,17 @@ func checkServiceEnums(cfg *driver.ServiceConfig) error {
 		}
 	}
 
-	return checkTemplateEnums("service.template", &cfg.ExecutionEnvironment, &cfg.VPCAccess)
+	if err := scalingModeEnum().check("service.scaling.scaling_mode", &cfg.ScalingMode); err != nil {
+		return err
+	}
+
+	err := revocationActionEnum().check("service.template.encryption_key_revocation_action",
+		&cfg.Template.EncryptionKeyRevocationAction)
+	if err != nil {
+		return err
+	}
+
+	return checkTemplateEnums("service.template", &cfg.ExecutionEnvironment, &cfg.VPCAccess, &cfg.Template.TaskSettings)
 }
 
 // checkJobEnums is checkServiceEnums for a job.
@@ -91,12 +115,25 @@ func checkJobEnums(cfg *driver.JobConfig) error {
 		return err
 	}
 
-	return checkTemplateEnums("job.template.template", &cfg.ExecutionEnvironment, &cfg.VPCAccess)
+	return checkTemplateEnums("job.template.template", &cfg.ExecutionEnvironment, &cfg.VPCAccess, &cfg.Task)
 }
 
-func checkTemplateEnums(at string, execEnv *string, vpc **driver.VpcAccess) error {
+func checkTemplateEnums(at string, execEnv *string, vpc **driver.VpcAccess, task *driver.TaskSettings) error {
 	if err := execEnvEnum().check(at+".execution_environment", execEnv); err != nil {
 		return err
+	}
+
+	task.Volumes = cloneVolumes(task.Volumes)
+
+	for i := range task.Volumes {
+		dir := task.Volumes[i].EmptyDir
+		if dir == nil {
+			continue
+		}
+
+		if err := mediumEnum().check(at+".volumes["+strconv.Itoa(i)+"].empty_dir.medium", &dir.Medium); err != nil {
+			return err
+		}
 	}
 
 	if *vpc == nil {

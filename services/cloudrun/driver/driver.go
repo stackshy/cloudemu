@@ -219,6 +219,9 @@ type JobConfig struct {
 	VPCAccess            *VpcAccess
 	Labels               map[string]string
 	Annotations          map[string]string
+	Settings             JobSettings
+	ExecutionTemplate    ExecutionSettings // of the template
+	Task                 TaskSettings      // of the task template
 	// AllowMissing turns an update of a missing job into a create.
 	AllowMissing bool
 	// KnativeAPI marks a v1 (Knative) request, whose labels and annotations may
@@ -257,6 +260,16 @@ type Container struct {
 	Env       []EnvVar              // environment variables, in declaration order
 	Ports     []ContainerPort       // container ports (services)
 	Resources *ResourceRequirements // cpu/memory limits and CPU behavior
+
+	WorkingDir      string
+	VolumeMounts    []VolumeMount
+	StartupProbe    *Probe
+	LivenessProbe   *Probe
+	ReadinessProbe  *Probe
+	DependsOn       []string // names of the containers that must start before this one
+	BaseImageURI    string
+	SandboxLauncher *bool
+	SourceCode      *SourceCode
 }
 
 // EnvVar is one container environment variable. Cloud Run env is an ordered
@@ -329,6 +342,9 @@ type Job struct {
 	Containers             []Container
 	Labels                 map[string]string
 	Annotations            map[string]string
+	Settings               JobSettings
+	ExecutionTemplate      ExecutionSettings
+	Task                   TaskSettings
 	Conditions             []Condition
 	TerminalCondition      *Condition
 	LatestCreatedExecution *ExecutionReference
@@ -446,8 +462,14 @@ type ServiceConfig struct {
 	CustomAudiences    []string
 	Client             string
 	ClientVersion      string
-	// MinInstances is the service-level scaling.minInstanceCount.
-	MinInstances int
+	// The service-level scaling: minInstanceCount, maxInstanceCount, scalingMode
+	// (AUTOMATIC / MANUAL) and manualInstanceCount.
+	MinInstances    int
+	MaxInstances    int
+	ScalingMode     string
+	ManualInstances *int
+	Settings        ServiceSettings
+	Template        RevisionSettings
 	// KnativeAPI marks a v1 (Knative) request, whose labels and annotations may
 	// use the system namespaces the v2 API rejects.
 	KnativeAPI bool
@@ -472,6 +494,9 @@ type ServiceManifest struct {
 type ServiceScaling struct {
 	MinInstanceCount int
 	MaxInstanceCount int
+	// The load targets that start new instances; nil means unset, 0 disables one.
+	CPUUtilization         *float64
+	ConcurrencyUtilization *float64
 }
 
 // TrafficTarget assigns a percentage (or a latest pointer) of ingress traffic
@@ -498,6 +523,11 @@ type Service struct {
 	Client                        string
 	ClientVersion                 string
 	MinInstances                  int
+	MaxInstances                  int
+	ScalingMode                   string
+	ManualInstances               *int
+	Settings                      ServiceSettings
+	Template                      RevisionSettings
 	UID                           string
 	Generation                    int64
 	ObservedGeneration            int64
@@ -554,6 +584,7 @@ type Revision struct {
 	SessionAffinity               bool
 	VPCAccess                     *VpcAccess
 	Scaling                       *ServiceScaling
+	Template                      RevisionSettings
 	Conditions                    []Condition
 	LogURI                        string
 	Etag                          string

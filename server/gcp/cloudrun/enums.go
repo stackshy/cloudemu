@@ -4,6 +4,7 @@ package cloudrun
 // The Cloud Run v2 GAPIC REST client (cloud.google.com/go/run/apiv2) marshals
 // request bodies with protojson's UseEnumNumbers option, so every enum field
 // (ingress, launchStage, executionEnvironment, vpcAccess.egress, traffic.type,
+// scaling.scalingMode, encryptionKeyRevocationAction, emptyDir.medium,
 // condition.state) arrives on the wire as its integer value rather than its
 // canonical name. Real Cloud Run's protojson-based server accepts both forms;
 // string clients (Terraform's google provider, gcloud) send the names. Rewriting
@@ -50,6 +51,12 @@ func enumName(field string, n int) (string, bool) {
 		return byIndex(egressNames(), n)
 	case "type":
 		return byIndex(trafficTypeNames(), n)
+	case "scalingMode":
+		return byIndex(scalingModeNames(), n)
+	case "encryptionKeyRevocationAction":
+		return byIndex(revocationActionNames(), n)
+	case "medium":
+		return byIndex(mediumNames(), n)
 	case "state":
 		return byIndex(conditionStateNames(), n)
 	default:
@@ -112,6 +119,18 @@ func trafficTypeNames() []string {
 		"TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
 		"TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
 	}
+}
+
+func scalingModeNames() []string {
+	return []string{"SCALING_MODE_UNSPECIFIED", "AUTOMATIC", "MANUAL"}
+}
+
+func revocationActionNames() []string {
+	return []string{"ENCRYPTION_KEY_REVOCATION_ACTION_UNSPECIFIED", "PREVENT_NEW", "SHUTDOWN"}
+}
+
+func mediumNames() []string {
+	return []string{"MEDIUM_UNSPECIFIED", "MEMORY", "DISK"}
 }
 
 func conditionStateNames() []string {

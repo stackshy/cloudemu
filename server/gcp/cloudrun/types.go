@@ -1,5 +1,7 @@
 package cloudrun
 
+import "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+
 // jobResource is the google.cloud.run.v2.Job wire shape (the subset CloudEmu
 // models) returned by Get and inlined in create's Operation response.
 type jobResource struct {
@@ -21,10 +23,14 @@ type jobResource struct {
 	LatestCreatedExecution *executionReference `json:"latestCreatedExecution,omitempty"`
 	Reconciling            bool                `json:"reconciling,omitempty"`
 	Etag                   string              `json:"etag,omitempty"`
+
+	driver.JobSettings
 }
 
 // execTemplate is Job.template: an ExecutionTemplate wrapping a TaskTemplate.
 type execTemplate struct {
+	driver.ExecutionSettings
+
 	Parallelism int          `json:"parallelism,omitempty"`
 	TaskCount   int          `json:"taskCount,omitempty"`
 	Template    taskTemplate `json:"template"`
@@ -38,6 +44,8 @@ type taskTemplate struct {
 	ServiceAccount       string      `json:"serviceAccount,omitempty"`
 	ExecutionEnvironment string      `json:"executionEnvironment,omitempty"`
 	VPCAccess            *vpcAccess  `json:"vpcAccess,omitempty"`
+
+	driver.TaskSettings
 }
 
 type container struct {
@@ -48,6 +56,29 @@ type container struct {
 	Env       []envVar              `json:"env,omitempty"`
 	Ports     []containerPort       `json:"ports,omitempty"`
 	Resources *resourceRequirements `json:"resources,omitempty"`
+
+	WorkingDir      string               `json:"workingDir,omitempty"`
+	VolumeMounts    []driver.VolumeMount `json:"volumeMounts,omitempty"`
+	StartupProbe    *driver.Probe        `json:"startupProbe,omitempty"`
+	LivenessProbe   *driver.Probe        `json:"livenessProbe,omitempty"`
+	ReadinessProbe  *driver.Probe        `json:"readinessProbe,omitempty"`
+	DependsOn       []string             `json:"dependsOn,omitempty"`
+	BaseImageURI    string               `json:"baseImageUri,omitempty"`
+	SandboxLauncher *bool                `json:"sandboxLauncher,omitempty"`
+	SourceCode      *sourceCode          `json:"sourceCode,omitempty"`
+}
+
+// sourceCode is Container.sourceCode. Cloud Run uploads an inlinedSource and
+// returns the object it made; there is no upload here, so only a source that is
+// already in Cloud Storage is kept.
+type sourceCode struct {
+	CloudStorageSource *cloudStorageSource `json:"cloudStorageSource,omitempty"`
+}
+
+type cloudStorageSource struct {
+	Bucket     string    `json:"bucket,omitempty"`
+	Object     string    `json:"object,omitempty"`
+	Generation quotedInt `json:"generation,omitempty"`
 }
 
 // resourceRequirements is Container.resources: cpu/memory limits and CPU

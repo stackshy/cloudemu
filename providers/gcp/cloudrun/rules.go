@@ -184,12 +184,36 @@ func validateServiceTemplate(svc *driver.Service) error {
 		return err
 	}
 
+	if err := validateServiceSettings(svc); err != nil {
+		return err
+	}
+
 	return validateRuntime("template.containers", svc.Containers, svc.ExecutionEnvironment, serviceReservedEnv())
+}
+
+func validateServiceSettings(svc *driver.Service) error {
+	if err := validateBinaryAuthorization(svc.Settings.BinaryAuthorization); err != nil {
+		return err
+	}
+
+	if err := validateShutdownDuration(svc.Template.EncryptionKeyShutdownDuration); err != nil {
+		return err
+	}
+
+	return validateTaskSettings("template", &svc.Template.TaskSettings, svc.Containers)
 }
 
 func validateScaling(svc *driver.Service) error {
 	if svc.MinInstances < 0 {
 		return cerrors.New(cerrors.InvalidArgument, "scaling.minInstanceCount: must not be negative.")
+	}
+
+	if svc.MaxInstances < 0 {
+		return cerrors.New(cerrors.InvalidArgument, "scaling.maxInstanceCount: must not be negative.")
+	}
+
+	if n := svc.ManualInstances; n != nil && *n < 0 {
+		return cerrors.New(cerrors.InvalidArgument, "scaling.manualInstanceCount: must not be negative.")
 	}
 
 	s := svc.Scaling
@@ -211,7 +235,7 @@ func validateScaling(svc *driver.Service) error {
 			"template.scaling.minInstanceCount: must not be greater than maxInstanceCount.")
 	}
 
-	return nil
+	return validateUtilization(s)
 }
 
 // durationPattern is the JSON form of a google.protobuf.Duration: seconds with

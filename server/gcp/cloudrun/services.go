@@ -41,10 +41,15 @@ type serviceResource struct {
 	ClientVersion         string                `json:"clientVersion,omitempty"`
 	Scaling               *serviceScaling       `json:"scaling,omitempty"`
 	URLs                  []string              `json:"urls,omitempty"`
+
+	driver.ServiceSettings
 }
 
 type serviceScaling struct {
-	MinInstanceCount int `json:"minInstanceCount,omitempty"`
+	MinInstanceCount    int    `json:"minInstanceCount,omitempty"`
+	MaxInstanceCount    int    `json:"maxInstanceCount,omitempty"`
+	ScalingMode         string `json:"scalingMode,omitempty"`
+	ManualInstanceCount *int   `json:"manualInstanceCount,omitempty"`
 }
 
 // revisionTemplate is Service.template: the spec each new revision is cut from.
@@ -61,11 +66,16 @@ type revisionTemplate struct {
 
 	MaxInstanceRequestConcurrency int  `json:"maxInstanceRequestConcurrency,omitempty"`
 	SessionAffinity               bool `json:"sessionAffinity,omitempty"`
+
+	driver.RevisionSettings
 }
 
 type revisionScaling struct {
 	MinInstanceCount int `json:"minInstanceCount,omitempty"`
 	MaxInstanceCount int `json:"maxInstanceCount,omitempty"`
+
+	CPUUtilization         *float64 `json:"cpuUtilization,omitempty"`
+	ConcurrencyUtilization *float64 `json:"concurrencyUtilization,omitempty"`
 }
 
 type trafficTarget struct {
@@ -106,6 +116,8 @@ type revisionResource struct {
 
 	MaxInstanceRequestConcurrency int  `json:"maxInstanceRequestConcurrency,omitempty"`
 	SessionAffinity               bool `json:"sessionAffinity,omitempty"`
+
+	driver.RevisionSettings
 
 	ObservedGeneration string      `json:"observedGeneration,omitempty"`
 	Conditions         []condition `json:"conditions,omitempty"`
@@ -310,6 +322,11 @@ func (h *Handler) deleteRevision(w http.ResponseWriter, r *http.Request, p *crPa
 func serviceConfigFromWire(name, location string, body *serviceResource) driver.ServiceConfig {
 	t := body.Template
 
+	scaling := body.Scaling
+	if scaling == nil {
+		scaling = &serviceScaling{}
+	}
+
 	return driver.ServiceConfig{
 		Name:                 name,
 		Location:             location,
@@ -333,7 +350,12 @@ func serviceConfigFromWire(name, location string, body *serviceResource) driver.
 		CustomAudiences:     body.CustomAudiences,
 		Client:              body.Client,
 		ClientVersion:       body.ClientVersion,
-		MinInstances:        minInstances(body.Scaling),
+		MinInstances:        scaling.MinInstanceCount,
+		MaxInstances:        scaling.MaxInstanceCount,
+		ScalingMode:         scaling.ScalingMode,
+		ManualInstances:     scaling.ManualInstanceCount,
+		Settings:            body.ServiceSettings,
+		Template:            t.RevisionSettings,
 		Labels:              body.Labels,
 		Annotations:         body.Annotations,
 		TemplateLabels:      t.Labels,
@@ -341,20 +363,16 @@ func serviceConfigFromWire(name, location string, body *serviceResource) driver.
 	}
 }
 
-func minInstances(s *serviceScaling) int {
-	if s == nil {
-		return 0
+func wireServiceScaling(s *driver.Service) *serviceScaling {
+	out := serviceScaling{
+		MinInstanceCount: s.MinInstances, MaxInstanceCount: s.MaxInstances,
+		ScalingMode: s.ScalingMode, ManualInstanceCount: s.ManualInstances,
 	}
-
-	return s.MinInstanceCount
-}
-
-func wireServiceScaling(minCount int) *serviceScaling {
-	if minCount == 0 {
+	if out == (serviceScaling{}) {
 		return nil
 	}
 
-	return &serviceScaling{MinInstanceCount: minCount}
+	return &out
 }
 
 // maskPaths splits a FieldMask query value (comma-separated field paths) into a
@@ -381,7 +399,10 @@ func toDriverScaling(in *revisionScaling) *driver.ServiceScaling {
 		return nil
 	}
 
-	return &driver.ServiceScaling{MinInstanceCount: in.MinInstanceCount, MaxInstanceCount: in.MaxInstanceCount}
+	return &driver.ServiceScaling{
+		MinInstanceCount: in.MinInstanceCount, MaxInstanceCount: in.MaxInstanceCount,
+		CPUUtilization: in.CPUUtilization, ConcurrencyUtilization: in.ConcurrencyUtilization,
+	}
 }
 
 func toWireScaling(in *driver.ServiceScaling) *revisionScaling {
@@ -389,7 +410,10 @@ func toWireScaling(in *driver.ServiceScaling) *revisionScaling {
 		return nil
 	}
 
-	return &revisionScaling{MinInstanceCount: in.MinInstanceCount, MaxInstanceCount: in.MaxInstanceCount}
+	return &revisionScaling{
+		MinInstanceCount: in.MinInstanceCount, MaxInstanceCount: in.MaxInstanceCount,
+		CPUUtilization: in.CPUUtilization, ConcurrencyUtilization: in.ConcurrencyUtilization,
+	}
 }
 
 func toDriverTraffic(in []trafficTarget) []driver.TrafficTarget {
@@ -471,8 +495,9 @@ func toServiceResource(s *driver.Service, p *crPath) serviceResource {
 		CustomAudiences:       s.CustomAudiences,
 		Client:                s.Client,
 		ClientVersion:         s.ClientVersion,
-		Scaling:               wireServiceScaling(s.MinInstances),
+		Scaling:               wireServiceScaling(s),
 		URLs:                  serviceURLs(s),
+		ServiceSettings:       s.Settings,
 		Template: revisionTemplate{
 			Revision:             s.Revision,
 			Labels:               s.TemplateLabels,
@@ -486,11 +511,15 @@ func toServiceResource(s *driver.Service, p *crPath) serviceResource {
 
 			MaxInstanceRequestConcurrency: s.MaxInstanceRequestConcurrency,
 			SessionAffinity:               s.SessionAffinity,
+			RevisionSettings:              s.Template,
 		},
 	}
 }
 
 func toRevisionResource(r *driver.Revision, p *crPath) revisionResource {
+	settings := r.Template
+	settings.HealthCheckDisabled = false // a field of the template only
+
 	return revisionResource{
 		Name:                 revName(p, r.Service, r.Name),
 		Labels:               r.Labels,
@@ -512,6 +541,7 @@ func toRevisionResource(r *driver.Revision, p *crPath) revisionResource {
 
 		MaxInstanceRequestConcurrency: r.MaxInstanceRequestConcurrency,
 		SessionAffinity:               r.SessionAffinity,
+		RevisionSettings:              settings,
 
 		ObservedGeneration: strconv.FormatInt(r.ObservedGeneration, 10),
 		Conditions:         toConditions(r.Conditions),

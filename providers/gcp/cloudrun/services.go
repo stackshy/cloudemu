@@ -557,6 +557,11 @@ func applyServiceConfig(svc *driver.Service, cfg *driver.ServiceConfig) {
 	svc.Client = cfg.Client
 	svc.ClientVersion = cfg.ClientVersion
 	svc.MinInstances = cfg.MinInstances
+	svc.MaxInstances = cfg.MaxInstances
+	svc.ScalingMode = cfg.ScalingMode
+	svc.ManualInstances = clonePtr(cfg.ManualInstances)
+	svc.Settings = cloneServiceSettings(cfg.Settings)
+	svc.Template = cloneRevisionSettings(cfg.Template)
 }
 
 // templateSnapshot captures the revision-defining fields of a service so an
@@ -573,6 +578,7 @@ type templateSnapshot struct {
 	Labels               map[string]string
 	Annotations          map[string]string
 	Revision             string
+	Settings             driver.RevisionSettings
 }
 
 func snapshotTemplate(svc *driver.Service) templateSnapshot {
@@ -588,6 +594,7 @@ func snapshotTemplate(svc *driver.Service) templateSnapshot {
 		Labels:               svc.TemplateLabels,
 		Annotations:          svc.TemplateAnnotations,
 		Revision:             svc.Revision,
+		Settings:             svc.Template,
 	}
 }
 
@@ -624,6 +631,7 @@ func buildRevision(svc *driver.Service, now time.Time) *driver.Revision {
 		SessionAffinity:               svc.SessionAffinity,
 
 		Scaling:    cloneScaling(svc.Scaling),
+		Template:   cloneRevisionSettings(svc.Template),
 		Conditions: []driver.Condition{{Type: condReady, State: stateSucceeded}},
 		Etag:       newEtag(now, svc.Generation),
 
@@ -755,6 +763,9 @@ func cloneService(s *driver.Service) *driver.Service {
 	cp.VPCAccess = cloneVPCAccess(s.VPCAccess)
 	cp.Scaling = cloneScaling(s.Scaling)
 	cp.CustomAudiences = append([]string(nil), s.CustomAudiences...)
+	cp.ManualInstances = clonePtr(s.ManualInstances)
+	cp.Settings = cloneServiceSettings(s.Settings)
+	cp.Template = cloneRevisionSettings(s.Template)
 
 	if s.TerminalCondition != nil {
 		tc := *s.TerminalCondition
@@ -770,6 +781,7 @@ func cloneRevision(r *driver.Revision) *driver.Revision {
 	cp.Conditions = append([]driver.Condition(nil), r.Conditions...)
 	cp.VPCAccess = cloneVPCAccess(r.VPCAccess)
 	cp.Scaling = cloneScaling(r.Scaling)
+	cp.Template = cloneRevisionSettings(r.Template)
 	cp.Labels = cloneMap(r.Labels)
 	cp.Annotations = cloneMap(r.Annotations)
 
@@ -785,13 +797,13 @@ func cloneTraffic(in []driver.TrafficTarget) []driver.TrafficTarget {
 }
 
 func cloneScaling(in *driver.ServiceScaling) *driver.ServiceScaling {
-	if in == nil {
-		return nil
+	out := clonePtr(in)
+	if out != nil {
+		out.CPUUtilization = clonePtr(out.CPUUtilization)
+		out.ConcurrencyUtilization = clonePtr(out.ConcurrencyUtilization)
 	}
 
-	cp := *in
-
-	return &cp
+	return out
 }
 
 const (
@@ -824,9 +836,11 @@ func applyUpdate(svc *driver.Service, cfg *driver.ServiceConfig) error {
 		paths = append(paths, path)
 	}
 
-	for field, merge := range maskMergers() {
-		if maskCovers(paths, field) {
-			merge(svc, cfg)
+	for _, mergers := range []map[string]maskMerger{maskMergers(), settingMergers(), templateMergers()} {
+		for field, merge := range mergers {
+			if maskCovers(paths, field) {
+				merge(svc, cfg)
+			}
 		}
 	}
 
@@ -944,8 +958,8 @@ func maskMergers() map[string]maskMerger {
 			s.MaxInstanceRequestConcurrency = c.MaxInstanceRequestConcurrency
 		},
 		"template.sessionAffinity": func(s *driver.Service, c *driver.ServiceConfig) { s.SessionAffinity = c.SessionAffinity },
-		"template.labels":          func(s *driver.Service, c *driver.ServiceConfig) { s.TemplateLabels = cloneMap(c.TemplateLabels) },
-		"template.annotations": func(s *driver.Service, c *driver.ServiceConfig) {
+		fieldTemplateLabels:        func(s *driver.Service, c *driver.ServiceConfig) { s.TemplateLabels = cloneMap(c.TemplateLabels) },
+		fieldTemplateAnnotations: func(s *driver.Service, c *driver.ServiceConfig) {
 			s.TemplateAnnotations = cloneMap(c.TemplateAnnotations)
 		},
 		fieldTemplateScaling:   func(s *driver.Service, c *driver.ServiceConfig) { s.Scaling = cloneScaling(c.Scaling) },
@@ -964,29 +978,14 @@ func maskMergers() map[string]maskMerger {
 	}
 }
 
-// mergeScaling applies set to the template scaling. A bound the update leaves
-// out is cleared; with no scaling on either side there is nothing to clear.
+// mergeScaling applies set to the template scaling.
 func mergeScaling(set func(dst, src *driver.ServiceScaling)) maskMerger {
-	return func(s *driver.Service, c *driver.ServiceConfig) {
-		if s.Scaling == nil && c.Scaling == nil {
-			return
-		}
-
-		s.Scaling = orEmpty(s.Scaling)
-		set(s.Scaling, orEmpty(c.Scaling))
-	}
+	return func(s *driver.Service, c *driver.ServiceConfig) { mergeMessage(&s.Scaling, c.Scaling, set) }
 }
 
 // mergeVPCAccess is mergeScaling for the template VPC access.
 func mergeVPCAccess(set func(dst, src *driver.VpcAccess)) maskMerger {
-	return func(s *driver.Service, c *driver.ServiceConfig) {
-		if s.VPCAccess == nil && c.VPCAccess == nil {
-			return
-		}
-
-		s.VPCAccess = orEmpty(s.VPCAccess)
-		set(s.VPCAccess, orEmpty(c.VPCAccess))
-	}
+	return func(s *driver.Service, c *driver.ServiceConfig) { mergeMessage(&s.VPCAccess, c.VPCAccess, set) }
 }
 
 func orEmpty[T any](v *T) *T {
@@ -997,8 +996,9 @@ func orEmpty[T any](v *T) *T {
 	return v
 }
 
-func orDefault(v, def string) string {
-	if v == "" {
+func orDefault[T comparable](v, def T) T {
+	var unset T
+	if v == unset {
 		return def
 	}
 

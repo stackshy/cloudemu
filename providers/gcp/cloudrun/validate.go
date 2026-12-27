@@ -21,6 +21,8 @@ const (
 	maxAnnotationNameLen     = 63
 	fieldLabels              = "labels"
 	fieldAnnotations         = "annotations"
+	fieldTemplateLabels      = "template.labels"
+	fieldTemplateAnnotations = "template.annotations"
 )
 
 // resourceIDPattern is the RFC1035 label shape Cloud Run requires of service
@@ -172,15 +174,15 @@ func validateServiceMetadata(svc, stored *driver.Service, knative bool) error {
 		return err
 	}
 
-	if err := validateLabels("template.labels", svc.TemplateLabels, stored.TemplateLabels); err != nil {
+	if err := validateLabels(fieldTemplateLabels, svc.TemplateLabels, stored.TemplateLabels); err != nil {
 		return err
 	}
 
-	return validateAnnotations("template.annotations", svc.TemplateAnnotations, stored.TemplateAnnotations)
+	return validateAnnotations(fieldTemplateAnnotations, svc.TemplateAnnotations, stored.TemplateAnnotations)
 }
 
 // validateJobMetadata is validateServiceMetadata for the labels and annotations
-// of a job.
+// of a job and of its execution template.
 func validateJobMetadata(cfg *driver.JobConfig, stored *driver.Job) error {
 	if cfg.KnativeAPI {
 		return nil
@@ -190,7 +192,16 @@ func validateJobMetadata(cfg *driver.JobConfig, stored *driver.Job) error {
 		return err
 	}
 
-	return validateAnnotations(fieldAnnotations, cfg.Annotations, stored.Annotations)
+	if err := validateAnnotations(fieldAnnotations, cfg.Annotations, stored.Annotations); err != nil {
+		return err
+	}
+
+	execution, was := &cfg.ExecutionTemplate, &stored.ExecutionTemplate
+	if err := validateLabels(fieldTemplateLabels, execution.Labels, was.Labels); err != nil {
+		return err
+	}
+
+	return validateAnnotations(fieldTemplateAnnotations, execution.Annotations, was.Annotations)
 }
 
 func validateResourceID(kind, field, id string, maxLen int) error {
@@ -268,6 +279,14 @@ func validateJobConfig(cfg *driver.JobConfig) error {
 	}
 
 	if err := validateContainers("template.template.containers", cfg.Containers); err != nil {
+		return err
+	}
+
+	if err := validateBinaryAuthorization(cfg.Settings.BinaryAuthorization); err != nil {
+		return err
+	}
+
+	if err := validateTaskSettings("template.template", &cfg.Task, cfg.Containers); err != nil {
 		return err
 	}
 
