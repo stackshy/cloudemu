@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 func int64Ptr(v int64) *int64 { return &v }
@@ -323,12 +324,12 @@ func TestOperations(t *testing.T) {
 		t.Fatal("expected at least one operation")
 	}
 
-	if err := m.CancelOperation(ctx, "us-central1", op.Name); err != nil {
-		t.Fatalf("CancelOperation: %v", err)
+	if err := m.CancelOperation(ctx, "us-central1", op.Name); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("CancelOperation of a completed operation = %v, want FailedPrecondition", err)
 	}
 
 	got, _ = m.GetOperation(ctx, "us-central1", op.Name)
-	assertEqual(t, "ABORTING", got.Status)
+	assertEqual(t, "DONE", got.Status)
 
 	if err := m.CancelOperation(ctx, "us-central1", "missing"); err == nil {
 		t.Fatal("expected NotFound on cancel of missing op")

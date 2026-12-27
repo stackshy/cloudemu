@@ -166,12 +166,16 @@ func TestAsyncSettleNodePoolResize(t *testing.T) {
 }
 
 // TestAsyncSettleCancelSupersedesWindow proves a cancel is observed
-// immediately even while a create's settle window is still open.
+// immediately even while an upgrade's settle window is still open, and that the
+// canceled operation, saved and restored, ends DONE with error code CANCELLED.
 func TestAsyncSettleCancelSupersedesWindow(t *testing.T) {
 	m, _ := newAsyncMock()
 	ctx := context.Background()
 
-	_, op, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "prod", Location: "us-central1"})
+	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "prod", Location: "us-central1"})
+	requireNoError(t, err)
+
+	op, err := m.UpdateNodePool(ctx, "us-central1", "prod", "default-pool", &UpdateNodePoolInput{NodeVersion: "-"})
 	requireNoError(t, err)
 
 	if err := m.CancelOperation(ctx, "us-central1", op.Name); err != nil {
@@ -183,6 +187,19 @@ func TestAsyncSettleCancelSupersedesWindow(t *testing.T) {
 
 	if got.Status != opStatusAborting {
 		t.Fatalf("GetOperation after cancel = %q, want %q (must not be masked by the pending RUNNING window)", got.Status, opStatusAborting)
+	}
+
+	snap, err := m.Snapshot(ctx, true)
+	requireNoError(t, err)
+
+	restored, _ := newAsyncMock()
+	requireNoError(t, restored.Restore(ctx, snap))
+
+	got, err = restored.GetOperation(ctx, "us-central1", op.Name)
+	requireNoError(t, err)
+
+	if got.Status != opStatusDone || got.ErrorCode != canceledCode {
+		t.Fatalf("restored operation = (%q, %d), want (%q, %d)", got.Status, got.ErrorCode, opStatusDone, canceledCode)
 	}
 }
 

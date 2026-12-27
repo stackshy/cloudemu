@@ -45,6 +45,16 @@ const (
 	opStatusAborting = "ABORTING"
 )
 
+// opTypeUpgradeNodes is the operation type of a node pool upgrade, the only
+// operation GKE can cancel.
+const opTypeUpgradeNodes = "UPGRADE_NODES"
+
+// A canceled operation ends DONE with the google.rpc code CANCELLED.
+const (
+	canceledCode    = 1
+	canceledMessage = "Operation was canceled."
+)
+
 // opTypeUpdateCluster is the operation type of every cluster change that is not
 // a version upgrade. GKE documents SET_LABELS, SET_MASTER_AUTH, SET_NETWORK_POLICY
 // and SET_MAINTENANCE_POLICY as unused in its favor.
@@ -194,6 +204,10 @@ type Operation struct {
 	TargetLink    string
 	StartTime     time.Time
 	EndTime       time.Time
+	// ErrorCode is the google.rpc code of an operation that did not succeed, 0
+	// otherwise; ErrorMessage describes it.
+	ErrorCode    int
+	ErrorMessage string
 }
 
 // Mock is the in-memory GKE backend.
@@ -905,7 +919,7 @@ func (m *Mock) prepareClusterUpdate(location, name string, input *UpdateClusterI
 
 	switch {
 	case nodeVersion != "":
-		return "UPGRADE_NODES", nil
+		return opTypeUpgradeNodes, nil
 	case masterVersion != "":
 		return "UPGRADE_MASTER", nil
 	default:
@@ -1391,7 +1405,7 @@ func (m *Mock) UpdateNodePool(
 		return nil, verr
 	}
 
-	return m.mutateNodePool(location, clusterName, name, "UPGRADE_NODES", func(np *NodePool) {
+	return m.mutateNodePool(location, clusterName, name, opTypeUpgradeNodes, func(np *NodePool) {
 		switch nodeVersion {
 		case "":
 		case "-":
@@ -1590,7 +1604,7 @@ func (m *Mock) SetNodePoolManagement(
 
 // RollbackNodePool flags an in-progress upgrade as rolled back.
 func (m *Mock) RollbackNodePool(_ context.Context, location, clusterName, name string) (*Operation, error) {
-	return m.mutateNodePool(location, clusterName, name, "UPGRADE_NODES", func(np *NodePool) {
+	return m.mutateNodePool(location, clusterName, name, opTypeUpgradeNodes, func(np *NodePool) {
 		np.UpgradeRolledBack = true
 	})
 }
@@ -1700,11 +1714,12 @@ func (m *Mock) ListOperations(_ context.Context, location string) ([]Operation, 
 	return out, nil
 }
 
-// CancelOperation marks a recorded operation as canceled. Real GKE cancels
-// long-running ops; the mock's ops are already DONE so this is a no-op for
-// state purposes: we still record the request returned an OK envelope. The
-// location is part of the SDK URL but operation names are globally unique in
-// the mock, so the parameter is unused: kept for parity with the SDK.
+// CancelOperation cancels a running node pool upgrade: it reports ABORTING for
+// the rest of its settle window, then DONE with error code CANCELLED. The changes
+// the upgrade already made to the pool stay. An operation that is DONE or of any
+// other type cannot be canceled. The location is part of the SDK URL but operation
+// names are globally unique in the mock, so the parameter is unused: kept for
+// parity with the SDK.
 func (m *Mock) CancelOperation(_ context.Context, _, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1714,11 +1729,25 @@ func (m *Mock) CancelOperation(_ context.Context, _, name string) error {
 		return cerrors.Newf(cerrors.NotFound, "operation %q not found", name)
 	}
 
-	op.Status = opStatusAborting
+	now := m.opts.Clock.Now()
+
+	switch m.opSettle.State(name, now, op.Status) {
+	case opStatusDone:
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"Operation %q has already completed and can not be cancelled.", name)
+	case opStatusAborting:
+		return nil
+	}
+
+	if op.OperationType != opTypeUpgradeNodes {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"Operation %q of type %s can not be cancelled: only node pool upgrade operations support cancellation.",
+			name, op.OperationType)
+	}
+
+	op.ErrorCode, op.ErrorMessage = canceledCode, canceledMessage
 	m.operations.Set(name, op)
-	// A cancel supersedes any pending settle window: the ABORTING status must be
-	// observed immediately, not masked by a still-open RUNNING overlay.
-	m.opSettle.Clear(name)
+	m.opSettle.Begin(name, opStatusAborting, now, m.opSettle.Window(name).ReadyAt.Sub(now))
 
 	return nil
 }

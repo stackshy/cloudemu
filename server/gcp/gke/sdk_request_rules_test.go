@@ -4,10 +4,12 @@
 package gke_test
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/api/container/v1"
 	"google.golang.org/api/googleapi"
@@ -159,4 +161,77 @@ func TestSDKGKESetVerbsReportUpdateCluster(t *testing.T) {
 			t.Errorf("%s operationType = %q, want UPDATE_CLUSTER", verb, op.OperationType)
 		}
 	}
+}
+
+// TestSDKGKECancelOperation proves a cancel is accepted only for a node pool
+// upgrade that still runs, which then ends DONE with error code 1 (CANCELLED),
+// and that a refused cancel leaves the operation as it was.
+func TestSDKGKECancelOperation(t *testing.T) {
+	svc, project, fc := newAsyncSDKClient(t)
+	ctx := context.Background()
+	loc := "us-central1"
+	operations := svc.Projects.Locations.Operations
+	opName := func(op *container.Operation) string { return parent(project, loc) + "/operations/" + op.Name }
+	cancel := func(op *container.Operation) error {
+		_, err := operations.Cancel(opName(op), &container.CancelOperationRequest{}).Context(ctx).Do()
+		return err
+	}
+	wantOp := func(op *container.Operation, status string, errorCode int64) {
+		t.Helper()
+
+		got, err := operations.Get(opName(op)).Context(ctx).Do()
+		if err != nil {
+			t.Fatalf("operations.get: %v", err)
+		}
+
+		var code int64
+		if got.Error != nil {
+			code = got.Error.Code
+		}
+
+		if got.Status != status || code != errorCode {
+			t.Fatalf("%s = (%s, error code %d), want (%s, %d)", got.OperationType, got.Status, code, status, errorCode)
+		}
+	}
+	upgrade := func() *container.Operation {
+		t.Helper()
+
+		op, err := svc.Projects.Locations.Clusters.NodePools.Update(nodePoolName(project, loc, "prod", "default-pool"),
+			&container.UpdateNodePoolRequest{NodeVersion: "-", ImageType: "COS_CONTAINERD"}).Context(ctx).Do()
+		if err != nil {
+			t.Fatalf("nodePools.update: %v", err)
+		}
+
+		return op
+	}
+
+	create, err := svc.Projects.Locations.Clusters.Create(parent(project, loc), &container.CreateClusterRequest{
+		Cluster: &container.Cluster{Name: "prod"},
+	}).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("clusters.create: %v", err)
+	}
+
+	wantRefusal(t, "cancel a running create", cancel(create), "FAILED_PRECONDITION", create.Name)
+	wantOp(create, "RUNNING", 0)
+	fc.Advance(time.Minute)
+	wantRefusal(t, "cancel a finished create", cancel(create), "FAILED_PRECONDITION", create.Name)
+	wantOp(create, "DONE", 0)
+
+	finished := upgrade()
+	fc.Advance(time.Minute)
+	wantRefusal(t, "cancel a finished upgrade", cancel(finished), "FAILED_PRECONDITION", finished.Name)
+	wantOp(finished, "DONE", 0)
+
+	running := upgrade()
+	for range 2 { // a repeated cancel changes nothing
+		if err := cancel(running); err != nil {
+			t.Fatalf("cancel a running upgrade: %v", err)
+		}
+
+		wantOp(running, "ABORTING", 1)
+	}
+
+	fc.Advance(time.Minute)
+	wantOp(running, "DONE", 1)
 }

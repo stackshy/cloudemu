@@ -355,8 +355,9 @@ func TestSDKGKEOperations(t *testing.T) {
 		t.Fatal("expected at least one operation")
 	}
 
+	// The operation has already completed, so GKE refuses to cancel it.
 	if _, err := svc.Projects.Locations.Operations.Cancel(parent(project, loc)+"/operations/"+op.Name,
-		&container.CancelOperationRequest{}).Context(ctx).Do(); err != nil {
-		t.Fatalf("operations.cancel: %v", err)
+		&container.CancelOperationRequest{}).Context(ctx).Do(); err == nil {
+		t.Fatal("operations.cancel of a DONE operation succeeded")
 	}
 }
