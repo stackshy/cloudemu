@@ -36,6 +36,8 @@ const (
 	keyBodies    = "bodies"
 	keyEnd       = "end"
 
+	keyState = "state" // of a service
+
 	// keySchema is in the documents of builds before format 6, in place of
 	// format.
 	keySchema = "schemaVersion"
@@ -196,15 +198,10 @@ func (b *bundleWriter) providers(ctx context.Context, f *Frozen, bodies snapshot
 }
 
 func (b *bundleWriter) segment(service string, seg snapshot.Segment) error {
-	state, err := compact(seg.State)
-	if err != nil {
-		return err
-	}
-
-	b.tally.segment(service, state)
+	b.tally.segment(service, seg.State)
 	b.raw("{")
-	b.key("state")
-	_, _ = b.w.Write(state)
+	b.key(keyState)
+	_, _ = b.w.Write(seg.State)
 
 	if len(seg.Digests) > 0 {
 		b.field(keyBodies, seg.Digests)
@@ -226,20 +223,6 @@ func (b *bundleWriter) body(digest string, c *memstore.Chunk) {
 	_ = enc.Close()
 
 	b.raw(`"`)
-}
-
-// compact returns raw without white space between its tokens. The end marker
-// covers that form, so a bundle someone formatted for reading still loads.
-func compact(raw []byte) ([]byte, error) {
-	var out bytes.Buffer
-
-	out.Grow(len(raw))
-
-	if err := json.Compact(&out, raw); err != nil {
-		return nil, err
-	}
-
-	return out.Bytes(), nil
 }
 
 // ReadBundle reads the bundle in r into memory. It fails, with ErrOlderBuild,
@@ -295,7 +278,7 @@ func RestoreBundle(ctx context.Context, r io.Reader, targets map[string]Services
 
 // bundleReader reads a bundle one segment and one body at a time.
 type bundleReader struct {
-	dec *json.Decoder
+	json *snapshot.JSONReader
 
 	format    string
 	version   int
@@ -304,6 +287,8 @@ type bundleReader struct {
 	tally     *tally
 	digests   map[string]bool // of the bodies the segments name; true once read
 	marked    bool            // the end marker was read and is right
+	state     json.RawMessage // of the service being read
+	scratch   []byte          // of the last value; it saves a new buffer for each
 
 	headerOnly bool // stop after meta, or where meta would be
 	onProvider func(provider string)
@@ -313,7 +298,7 @@ type bundleReader struct {
 
 func newBundleReader(r io.Reader) *bundleReader {
 	return &bundleReader{
-		dec: json.NewDecoder(r), digests: map[string]bool{},
+		json: snapshot.NewJSONReader(r), digests: map[string]bool{},
 		onProvider: func(string) {},
 		onSegment:  func(string, string, json.RawMessage) {},
 		onBody:     func(string, *memstore.Chunk) {},
@@ -339,7 +324,7 @@ func (b *bundleReader) read() error {
 		return ErrIncomplete
 	}
 
-	if _, err := b.dec.Token(); !errors.Is(err, io.EOF) {
+	if err := b.json.End(); err != nil {
 		return fmt.Errorf("%w: data after the end", ErrDamaged)
 	}
 
@@ -423,28 +408,47 @@ func (b *bundleReader) provider(provider string) error {
 	b.onProvider(provider)
 
 	return b.object(func(name string) error {
-		var seg segment
-		if err := b.value(&seg); err != nil {
+		b.state = nil
+
+		if err := b.object(b.segment); err != nil {
 			return err
 		}
 
 		service := path.Join(provider, name)
-
-		state, err := compact(seg.State)
-		if err != nil {
+		if len(b.state) == 0 {
 			return fmt.Errorf("%w: %s has no state", ErrDamaged, service)
 		}
 
-		b.tally.segment(service, state)
-
-		for _, digest := range seg.Bodies {
-			b.digests[digest] = false
-		}
-
-		b.onSegment(provider, name, state)
+		b.tally.segment(service, b.state)
+		b.onSegment(provider, name, b.state)
 
 		return nil
 	})
+}
+
+// segment reads one member of a service. The end marker covers the state
+// without white space, so a bundle someone formatted for reading still loads.
+func (b *bundleReader) segment(name string) error {
+	raw, err := b.raw()
+	if err != nil {
+		return err
+	}
+
+	switch name {
+	case keyState:
+		b.state = bytes.Clone(raw)
+	case keyBodies:
+		var digests []string
+		if err := json.Unmarshal(raw, &digests); err != nil {
+			return parseError(err)
+		}
+
+		for _, digest := range digests {
+			b.digests[digest] = false
+		}
+	}
+
+	return nil
 }
 
 func (b *bundleReader) body(digest string) error {
@@ -490,41 +494,49 @@ func (b *bundleReader) end() error {
 // object calls member with the name of each member of the next value, which
 // must be an object. member reads the value.
 func (b *bundleReader) object(member func(name string) error) error {
-	open, err := b.dec.Token()
-	if err != nil {
-		return parseError(err)
+	var failed error // of member, which is no parse error
+
+	err := b.json.Object(func(name string) error {
+		failed = member(name)
+
+		return failed
+	})
+
+	if failed != nil {
+		return failed
 	}
-
-	if open != json.Delim('{') {
-		return fmt.Errorf("%w: %v where an object should start", errParse, open)
-	}
-
-	for b.dec.More() {
-		name, nameErr := b.dec.Token()
-		if nameErr != nil {
-			return parseError(nameErr)
-		}
-
-		err = member(name.(string)) //nolint:forcetypeassert // the decoder accepts only strings as names
-		if err != nil {
-			return err
-		}
-	}
-
-	_, err = b.dec.Token()
 
 	return parseError(err)
 }
 
-func (b *bundleReader) value(v any) error { return parseError(b.dec.Decode(v)) }
+func (b *bundleReader) value(v any) error {
+	raw, err := b.raw()
+	if err != nil {
+		return err
+	}
 
-// parseError is err of the decoder: a bundle that stops in the middle is
+	return parseError(json.Unmarshal(raw, v))
+}
+
+// raw returns the next value until the next call.
+func (b *bundleReader) raw() ([]byte, error) {
+	raw, err := b.json.Raw(b.scratch[:0])
+	if err != nil {
+		return nil, parseError(err)
+	}
+
+	b.scratch = raw
+
+	return raw, nil
+}
+
+// parseError is err of the JSONReader: a bundle that stops in the middle is
 // ErrIncomplete.
 func parseError(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+	case errors.Is(err, io.ErrUnexpectedEOF):
 		return ErrIncomplete
 	default:
 		return fmt.Errorf("%w: %w", errParse, err)

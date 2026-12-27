@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,16 +24,22 @@ type Encoder struct {
 
 // State marshals v as the service's state.
 func (e *Encoder) State(v any) error {
-	if e.state != nil {
-		return errStateTwice
-	}
-
 	raw, err := marshal(v)
 	if err != nil {
 		return err
 	}
 
-	e.state = raw
+	return e.Compact(raw)
+}
+
+// Compact is State for JSON without white space between its tokens, as
+// json.Marshal writes it. It is neither copied nor checked.
+func (e *Encoder) Compact(state json.RawMessage) error {
+	if e.state != nil {
+		return errStateTwice
+	}
+
+	e.state = state
 
 	return nil
 }
@@ -49,8 +56,8 @@ func (e *Encoder) Body(b memstore.Body) {
 	}
 }
 
-// Encode runs f and returns the segment it wrote. The bodies of the segment go
-// to bodies, which every service of a snapshot shares.
+// Encode runs f and returns the segment it wrote, whose State has no white
+// space between its tokens. The bodies of the segment go to bodies, which every service of a snapshot shares.
 func Encode(ctx context.Context, f Frozen, bodies BodyTable) (Segment, error) {
 	e := Encoder{bodies: bodies}
 	if err := f.Encode(ctx, &e); err != nil {
@@ -66,11 +73,21 @@ func Encode(ctx context.Context, f Frozen, bodies BodyTable) (Segment, error) {
 	return Segment{State: e.state, Bodies: bodies, Digests: slices.Compact(e.digests)}, nil
 }
 
-// marshal encodes v. A RawMessage is JSON already, so it is not encoded again.
+// marshal encodes v without white space between the tokens. A RawMessage is
+// JSON already, so it only loses that.
 func marshal(v any) (json.RawMessage, error) {
-	if raw, ok := v.(json.RawMessage); ok && len(raw) > 0 {
-		return raw, nil
+	raw, ok := v.(json.RawMessage)
+	if !ok || len(raw) == 0 {
+		return json.Marshal(v)
 	}
 
-	return json.Marshal(v)
+	var out bytes.Buffer
+
+	out.Grow(len(raw))
+
+	if err := json.Compact(&out, raw); err != nil {
+		return nil, err
+	}
+
+	return out.Bytes(), nil
 }

@@ -56,6 +56,8 @@ type Versioned interface {
 
 // Segment is the encoded state of one service.
 type Segment struct {
+	// State has no white space between its tokens when it comes from Encode or a
+	// bundle.
 	State json.RawMessage
 	// Bodies resolves the BodyRefs in State.
 	Bodies BodySource

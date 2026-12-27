@@ -8,7 +8,7 @@ import (
 // Frozen is a service's state at the moment of its Snapshot. It can be encoded
 // after writers resume, and more than once.
 type Frozen interface {
-	// Encode writes the state to e, calling e.State exactly once.
+	// Encode writes the state to e, calling e.State or e.Compact exactly once.
 	Encode(ctx context.Context, e *Encoder) error
 }
 
@@ -34,5 +34,5 @@ func (f value) Encode(_ context.Context, e *Encoder) error { return e.State(f.v)
 type encoded json.RawMessage
 
 func (f encoded) Encode(_ context.Context, e *Encoder) error {
-	return e.State(json.RawMessage(f))
+	return e.Compact(json.RawMessage(f))
 }
