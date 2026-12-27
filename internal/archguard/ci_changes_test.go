@@ -32,6 +32,7 @@ func classifyCases() []classifyCase {
 		{path: "contrib/terraform/fixtures/core-services/main.tf", content: "x", root: "true"},
 		{path: ".github/workflows/ci.yml", content: "x", root: "true"},
 		{path: "cmd/cloudemu/main.go", content: "package main", root: "true"},
+		{path: "docs/examples/main.go", content: "package main", root: "true"},
 		{path: "docs/guide.md", content: "no container here", root: "false"},
 		{path: "LICENSE", content: "x", root: "false"},
 		{path: "docs/img/flow.png", content: "x", root: "false"},
@@ -85,7 +86,17 @@ func checkClassifier(t *testing.T, wf ciWorkflow, cases []classifyCase) []string
 		}
 	}
 
-	dir, ids := gitRepo(t, map[string]string{"base.txt": "base"}, map[string]string{"docs/guide.md": "x"})
+	// A file that moves out of the module changes the place it left.
+	const moved = "package x // the same in both commits"
+
+	dir, ids := gitRepo(t, map[string]string{"providers/aws/s3/notes_test.go": moved}, map[string]string{
+		"providers/aws/s3/notes_test.go": "", "docs/notes.md": moved,
+	})
+	if got := classify(t, st, dir, "pull_request", ids[0], ids[1]); got["root"] != "true" {
+		out = append(out, fmt.Sprintf("a pull request that moves a Go file to docs/notes.md gives root=%s, want true", got["root"]))
+	}
+
+	dir, ids = gitRepo(t, map[string]string{"base.txt": "base"}, map[string]string{"docs/guide.md": "x"})
 	if got := classify(t, st, dir, "push", ids[0], ids[1]); got["root"] != "true" || got["code"] != "true" {
 		out = append(out, fmt.Sprintf("a push gives %v, want root=true and code=true", got))
 	}
@@ -140,6 +151,8 @@ func TestChangesClassifierCatches(t *testing.T) {
 	}{
 		"terraform-only-skips-guards": {"contrib/terraform/*) root=true ;;", "contrib/terraform/*) ;;", "contrib/terraform/scanned_by_guards.go gives root=false"},
 		"generated-docs-are-docs":     {"docs/compat/*|docs/coverage/*|*/testdata/*) root=true ;;", "", "docs/compat/aws/s3.json gives root=false"},
+		"renames-followed":            {"--no-renames ", "", "moves a Go file to docs/notes.md gives root=false"},
+		"code-under-docs":             {"docs/*.go) root=true ;;", "", "docs/examples/main.go gives root=false"},
 		"docker-docs-in-docs-only":    {`*.md) if docker_doc "$f"; then root=true; fi ;;`, `README.md) if docker_doc "$f"; then root=true; fi ;;`, "docs/run-in-docker.md gives root=false"},
 	} {
 		t.Run(name, func(t *testing.T) {

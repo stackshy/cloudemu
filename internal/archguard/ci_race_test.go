@@ -12,12 +12,17 @@ import (
 )
 
 // fakeGoList prints the import path of every package argument of go list,
-// as if each held tests, nine packages for ./..., and logs nothing else. With -C <dir> the paths are
+// as if each held tests, nine packages for ./..., and logs nothing else. The
+// changed package without tests is drv, and only the tests of user import it. With -C <dir> the paths are
 // under example.com/m/<dir>. For the load rows it also prints the variables
 // that decide whether they start a serve and build it with -race.
 const fakeGoList = `mod=example.com/m
 case "$*" in *TestServeLoad*) echo "load rows: CLOUDEMU_SERVE=$CLOUDEMU_SERVE CLOUDEMU_SERVE_RACE=$CLOUDEMU_SERVE_RACE." ;; esac
 if [ "$1" = -C ]; then mod="$mod/$2"; shift 2; fi
+case "$1 $*" in
+  "list "*"not .TestGoFiles"*) echo "$mod/drv"; exit ;;
+  "list "*.TestImports*) echo "$mod/user fmt $mod/drv"; echo "$mod/other fmt"; exit ;;
+esac
 if [ "$1" = list ]; then
   for a in "$@"; do case "$a" in ./...) for i in 1 2 3 4 5 6 7 8 9; do echo "$mod/p$i"; done ;; ./*) echo "$mod/${a#./}" ;; esac; done
 fi`
@@ -37,7 +42,8 @@ const raceManyDirs = 60
 // TestGuardRaceOnChangedPackages runs the Race step on a pull request that
 // changes a package, a root-level file, a package of a contrib module, a
 // contrib directory without a go.mod and a testdata file: it must race-test
-// the changed root-module packages, with -race and -count=1, and the changed
+// the changed root-module packages, with -race and -count=1 and no filter, and
+// for one without tests the packages whose tests import it, and the changed
 // packages of the contrib module in its own directory, without the tofu
 // lifecycle rows, and leave testdata out. It must also run the load rows on a
 // race-built serve. Nightly and on manual dispatch it must race-test the whole
@@ -115,8 +121,18 @@ func checkPullRequestRace(r result) []string {
 		}
 	}
 
+	if !slices.Contains(raced, "example.com/m/user") {
+		out = append(out, "the Race step does not race-test the package whose tests import a changed package without tests")
+	}
+
+	for _, c := range r.calls {
+		if strings.Contains(c, " test ") && strings.Contains(c, " example.com/m/") && !strings.HasPrefix(c, "go -C ") && filtersTests(c) {
+			out = append(out, fmt.Sprintf("the Race step filters the tests of the changed packages: %q", c))
+		}
+	}
+
 	for _, p := range raced {
-		if strings.Contains(p, "contrib/") || strings.Contains(p, "testdata") || p == "example.com/m/a" {
+		if strings.Contains(p, "contrib/") || strings.Contains(p, "testdata") || p == "example.com/m/a" || p == "example.com/m/other" {
 			out = append(out, fmt.Sprintf("the Race step race-tests %s, which the pull request did not change as a root package", p))
 		}
 	}
@@ -341,6 +357,9 @@ func TestRaceOnChangedPackagesCatches(t *testing.T) {
 	}{
 		"fixed-list-only":  {"go test -race -count=1 -timeout 40m $pkgs", "true", "does not race-test changed package example.com/m/b"},
 		"contrib-included": {`awk '!/^contrib\// && !/\/testdata\//'`, "cat", "which the pull request did not change"},
+		"changed-filtered": {"go test -race -count=1 -timeout 40m $pkgs", "go test -race -count=1 -short -run TestConcurrent $pkgs",
+			"filters the tests of the changed packages"},
+		"untested-dropped": {`$i in u`, `$i in none`, "whose tests import a changed package without tests"},
 		"no-race":          {"go test -race -count=1 -timeout 40m $pkgs", "go test -count=1 -timeout 40m $pkgs", "does not race-test"},
 		"contrib-dropped": {`go -C "contrib/$m" test -race -count=1 -timeout 40m -skip '^TestTerraformLifecycle$' $mpkgs`, "true",
 			"does not race-test changed contrib package contrib/x"},
@@ -350,7 +369,7 @@ func TestRaceOnChangedPackagesCatches(t *testing.T) {
 		"contrib-no-gomod":         {`[ -f "contrib/$m/go.mod" ] || continue`, "true", "which has no go.mod"},
 		"load-rows-dropped":        {"-run '^TestServeLoad$' ./cmd/cloudemu", "-run '^TestServeNet$' ./cmd/cloudemu", "race-built serve"},
 		"load-rows-skipped":        {`CLOUDEMU_SERVE="" CLOUDEMU_SERVE_RACE=1`, "CLOUDEMU_SERVE_RACE=1", "race-built serve"},
-		"every-shard-all-packages": {"$changed | mine)", "$changed)", "in more than one shard"},
+		"every-shard-all-packages": {"print $1 }' | mine)", "print $1 }')", "in more than one shard"},
 		"every-shard-whole-tree":   {"go list ./... | mine", "go list ./...", "every package in exactly one shard"},
 		"a-shard-left-out":         {"% total + 1)) = ", "% total + 2)) = ", "race-built serve"},
 		"load-rows-no-race":        {"CLOUDEMU_SERVE_RACE=1 ", "", "race-built serve"},

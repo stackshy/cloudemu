@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
-          cache: true
+          cache: false
       - uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser

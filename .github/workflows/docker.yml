@@ -82,7 +82,6 @@ jobs:
             COMMIT=${{ github.sha }}
             DATE=${{ steps.date.outputs.date }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
 
   # Batteries-included variant: the same wire server with the real data-plane
   # engines compiled in (contrib/server/Dockerfile). Separate job because GHA
@@ -138,7 +137,6 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ github.ref_name }}
           cache-from: type=gha,scope=engines
-          cache-to: type=gha,mode=max,scope=engines
 
   # Same images on Docker Hub. It runs last, so a Docker Hub problem never stops
   # the GHCR release.
