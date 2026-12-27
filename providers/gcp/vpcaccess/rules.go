@@ -152,16 +152,9 @@ func checkSettings(fields map[string]json.RawMessage) error {
 // returns a copy in one form: integers as plain numbers, and no member that is
 // unset (null, empty or zero) or output-only, which the API ignores on input.
 func normalizeFields(in map[string]json.RawMessage) (map[string]json.RawMessage, error) {
-	keys := make([]string, 0, len(in))
-	for k := range in {
-		keys = append(keys, k)
-	}
-
-	sort.Strings(keys)
-
 	out := make(map[string]json.RawMessage, len(in))
 
-	for _, k := range keys {
+	for _, k := range sortedKeys(in) {
 		v, err := normalizeField(k, in[k])
 		if err != nil {
 			return nil, err
@@ -173,6 +166,19 @@ func normalizeFields(in map[string]json.RawMessage) (map[string]json.RawMessage,
 	}
 
 	return out, nil
+}
+
+// sortedKeys returns the names in order, so that of several bad members the
+// same one is always reported.
+func sortedKeys(in map[string]json.RawMessage) []string {
+	keys := make([]string, 0, len(in))
+	for k := range in {
+		keys = append(keys, k)
+	}
+
+	sort.Strings(keys)
+
+	return keys
 }
 
 // normalizeField returns the stored form of one body member, nil when unset.
@@ -248,27 +254,18 @@ func normalizeSubnet(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, invalidValue(fieldSubnet, "type.googleapis.com/google.cloud.vpcaccess.v1.Subnet", raw)
 	}
 
-	for _, k := range []string{subnetName, subnetProjectID} {
-		v, set := in[k]
-		if !set {
-			continue
+	for _, k := range sortedKeys(in) {
+		if k != subnetName && k != subnetProjectID {
+			return nil, unknownName("connector."+fieldSubnet, k)
 		}
 
-		s, err := normalizeString(fieldSubnet+"."+k, v)
+		v, err := normalizeString(fieldSubnet+"."+k, in[k])
 		if err != nil {
 			return nil, err
 		}
 
-		delete(in, k)
-
-		if s != nil {
-			in[k] = s
-		}
-	}
-
-	for k := range in {
-		if k != subnetName && k != subnetProjectID {
-			return nil, unknownName("connector.subnet", k)
+		if v == nil {
+			delete(in, k)
 		}
 	}
 
@@ -327,7 +324,7 @@ func setMachineType(fields map[string]json.RawMessage, t string) {
 }
 
 func intJSON(n int64) json.RawMessage {
-	return strconv.AppendInt(nil, n, 10)
+	return json.RawMessage(strconv.Itoa(int(n)))
 }
 
 // intField reads a top-level integer member of a connector body, 0 when unset.
@@ -689,51 +686,58 @@ func fixedErr(field, from, to string) error {
 		"connector.%s cannot be changed after the connector is created: it is %q, the request has %q", field, from, to)
 }
 
-// patchSize applies the masked instance counts and throughput to next. A count
-// can only go up.
+// patchSize applies the masked instance counts and throughput to next.
 func patchSize(next, desired map[string]json.RawMessage, paths map[string]bool) error {
-	masked := map[string]json.RawMessage{}
-	bounds := []scaleBound{minScale(), maxScale()}
-	counts := make([]int64, 0, len(bounds))
-
-	for _, b := range bounds {
-		current := b.count(next)
-		if !paths[b.instances] && !paths[b.throughput] {
-			counts = append(counts, current)
-			continue
-		}
-
-		for _, f := range []string{b.instances, b.throughput} {
-			if paths[f] {
-				masked[f] = desired[f]
-			}
-		}
-
-		if err := b.check(masked); err != nil {
-			return err
-		}
-
-		n := b.count(masked)
-		if n < current {
-			return cerrors.Newf(cerrors.InvalidArgument,
-				"Decreasing the number of instances for existing connectors is not supported: connector.%s is %d, the request has %d",
-				b.instances, current, n)
-		}
-
-		counts = append(counts, n)
-	}
-
-	if len(masked) == 0 {
+	if !paths[fieldMinInstances] && !paths[fieldMinThroughput] && !paths[fieldMaxInstances] && !paths[fieldMaxThroughput] {
 		return nil
 	}
 
-	if err := checkOrder(counts[0], counts[1]); err != nil {
+	low, err := patchCount(minScale(), next, desired, paths)
+	if err != nil {
 		return err
 	}
 
-	for i, b := range bounds {
-		b.store(next, counts[i])
+	high, err := patchCount(maxScale(), next, desired, paths)
+	if err != nil {
+		return err
 	}
 
+	if err := checkOrder(low, high); err != nil {
+		return err
+	}
+
+	minScale().store(next, low)
+	maxScale().store(next, high)
+
 	return nil
+}
+
+// patchCount returns the instance count of one bound after a patch: the
+// masked one, which can only go up, or the current one when it is not masked.
+func patchCount(b scaleBound, stored, desired map[string]json.RawMessage, paths map[string]bool) (int64, error) {
+	masked := map[string]json.RawMessage{}
+
+	for _, f := range []string{b.instances, b.throughput} {
+		if paths[f] {
+			masked[f] = desired[f]
+		}
+	}
+
+	current := b.count(stored)
+	if len(masked) == 0 {
+		return current, nil
+	}
+
+	if err := b.check(masked); err != nil {
+		return 0, err
+	}
+
+	n := b.count(masked)
+	if n < current {
+		return 0, cerrors.Newf(cerrors.InvalidArgument,
+			"Decreasing the number of instances for existing connectors is not supported: connector.%s is %d, the request has %d",
+			b.instances, current, n)
+	}
+
+	return n, nil
 }
