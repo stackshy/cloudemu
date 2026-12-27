@@ -15,6 +15,7 @@ import (
 	gcppubsub "github.com/stackshy/cloudemu/v2/providers/gcp/pubsub"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/pubsub"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 const (
@@ -42,7 +43,7 @@ func newScopedBackend(t *testing.T) (*pubsubv1.Service, *gcppubsub.Mock) {
 	return svc, backend
 }
 
-func serveScoped(t *testing.T, backend *gcppubsub.Mock) (*pubsubv1.Service, *pubsub.Handler) {
+func serveScoped(t *testing.T, backend mqdriver.MessageQueue) (*pubsubv1.Service, *pubsub.Handler) {
 	t.Helper()
 
 	h := pubsub.New(backend, projA)

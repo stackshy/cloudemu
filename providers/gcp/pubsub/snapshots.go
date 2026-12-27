@@ -209,13 +209,13 @@ func (m *Mock) UpdateSnapshot(
 func (m *Mock) applySnapshotUpdate(dst *snapshotRecord, src *driver.GCPSnapshotUpdate) error {
 	for _, f := range src.Fields {
 		switch f {
-		case fieldLabels:
+		case "labels":
 			if err := m.CheckLabels(src.Labels); err != nil {
 				return err
 			}
 
 			dst.Labels = maps.Clone(src.Labels)
-		case fieldExpireTime:
+		case "expireTime":
 			t, err := time.Parse(time.RFC3339Nano, src.ExpireTime)
 			if err != nil {
 				return cerrors.Newf(cerrors.InvalidArgument,
@@ -247,36 +247,20 @@ func (m *Mock) DeleteSnapshot(ctx context.Context, name string) error {
 	return nil
 }
 
-// ResolveSeek refuses a seek that sets both members of the target union, even
-// as empty strings, or none, and one to a snapshot of another topic.
+// ResolveSeek resolves a seek to a time or to a snapshot, and refuses one to a
+// snapshot of another topic.
 func (m *Mock) ResolveSeek(ctx context.Context, seek *driver.GCPSeek) (*driver.GCPSeekTarget, error) {
-	if seek.Time != nil && seek.Snapshot != nil {
-		return nil, cerrors.New(cerrors.InvalidArgument,
-			"oneof field 'target' is already set: only one of time and snapshot may be specified")
+	target, err := m.ResolveSeekTime(seek)
+	if err != nil || target != nil {
+		return target, err
 	}
 
-	if seek.Cursor == nil {
-		return nil, cerrors.Newf(cerrors.NotFound, "subscription %s not found", seek.Subscription)
+	acked, err := m.snapshotAcks(ctx, *seek.Snapshot, seek.Cursor)
+	if err != nil {
+		return nil, err
 	}
 
-	switch {
-	case seek.Snapshot != nil && *seek.Snapshot != "":
-		acked, err := m.snapshotAcks(ctx, *seek.Snapshot, seek.Cursor)
-		if err != nil {
-			return nil, err
-		}
-
-		return &driver.GCPSeekTarget{Acked: acked}, nil
-	case seek.Time != nil && *seek.Time != "":
-		t, err := time.Parse(time.RFC3339Nano, *seek.Time)
-		if err != nil {
-			return nil, cerrors.New(cerrors.InvalidArgument, "invalid time: "+err.Error())
-		}
-
-		return &driver.GCPSeekTarget{Time: t}, nil
-	}
-
-	return nil, cerrors.New(cerrors.InvalidArgument, "seek requires time or snapshot")
+	return &driver.GCPSeekTarget{Acked: acked}, nil
 }
 
 // snapshotAcks returns a copy of the acked messages a snapshot captured.

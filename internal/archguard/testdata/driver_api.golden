@@ -2642,12 +2642,14 @@ services/messagequeue/driver.AzureSessionQueue.GetSessionState(context.Context, 
 services/messagequeue/driver.AzureSessionQueue.ReceiveSession(context.Context, string, string, string, int, int, bool) (string, []Message, error)
 services/messagequeue/driver.AzureSessionQueue.RenewSessionLock(context.Context, string, string, string, int) error
 services/messagequeue/driver.AzureSessionQueue.SetSessionState(context.Context, string, string, string) error
+services/messagequeue/driver.GCPExtras embeds GCPRules
 services/messagequeue/driver.GCPExtras embeds GCPSchemas
 services/messagequeue/driver.GCPExtras embeds GCPSnapshots
-services/messagequeue/driver.GCPExtras.CheckDelivery(GCPSubscription) error
-services/messagequeue/driver.GCPExtras.CheckLabels(map[string]string) error
-services/messagequeue/driver.GCPExtras.CheckPull(string, *GCPSubscription) error
-services/messagequeue/driver.GCPExtras.ParseUpdateMask(string, string) ([]string, error)
+services/messagequeue/driver.GCPRules.CheckDelivery(GCPSubscription) error
+services/messagequeue/driver.GCPRules.CheckLabels(map[string]string) error
+services/messagequeue/driver.GCPRules.CheckPull(string, *GCPSubscription) error
+services/messagequeue/driver.GCPRules.ParseUpdateMask(string, string) ([]string, error)
+services/messagequeue/driver.GCPRules.ResolveSeekTime(*GCPSeek) (*GCPSeekTarget, error)
 services/messagequeue/driver.GCPSchemas.CheckSchemaSettings(context.Context, GCPSchemaSettings) error
 services/messagequeue/driver.GCPSchemas.CheckTopicMessages(GCPSchemaSettings, []GCPSchema, [][]byte) error
 services/messagequeue/driver.GCPSchemas.CommitSchema(context.Context, string, string, string) (*GCPSchema, error)

@@ -217,11 +217,6 @@ func (h *Handler) seek(w http.ResponseWriter, r *http.Request, name string) {
 // applySeek moves the subscription's ack cursor to where the backend resolves
 // the seek to.
 func (h *Handler) applySeek(r *http.Request, name string, req seekRequest) error {
-	x, err := h.gcpExtras()
-	if err != nil {
-		return err
-	}
-
 	seek := mqdriver.GCPSeek{Subscription: name, Time: req.Time, Snapshot: req.Snapshot}
 
 	h.mu.Lock()
@@ -233,7 +228,7 @@ func (h *Handler) applySeek(r *http.Request, name string, req seekRequest) error
 		seek.Cursor = &cursor
 	}
 
-	target, err := x.ResolveSeek(r.Context(), &seek)
+	target, err := h.resolveSeek(r, &seek)
 	if err != nil {
 		return err
 	}
@@ -250,6 +245,22 @@ func (h *Handler) applySeek(r *http.Request, name string, req seekRequest) error
 	sub.deliveryAttempts = make(map[int]int)
 
 	return nil
+}
+
+// resolveSeek asks the backend for the target of a seek. Only a seek to a
+// snapshot needs one with snapshots.
+func (h *Handler) resolveSeek(r *http.Request, seek *mqdriver.GCPSeek) (*mqdriver.GCPSeekTarget, error) {
+	target, err := h.rules().ResolveSeekTime(seek)
+	if err != nil || target != nil {
+		return target, err
+	}
+
+	x, err := h.gcpExtras()
+	if err != nil {
+		return nil, err
+	}
+
+	return x.ResolveSeek(r.Context(), seek)
 }
 
 // seekToTime acks everything published before t and makes retained messages

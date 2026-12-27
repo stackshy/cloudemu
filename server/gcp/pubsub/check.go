@@ -31,12 +31,7 @@ func (s *schemaSettingsJSON) driver() mqdriver.GCPSchemaSettings {
 
 // checkTopic validates the writable topic fields.
 func (h *Handler) checkTopic(ctx context.Context, t *topic) error {
-	x, err := h.gcpExtras()
-	if err != nil {
-		return err
-	}
-
-	if err := x.CheckLabels(t.Labels); err != nil {
+	if err := h.rules().CheckLabels(t.Labels); err != nil {
 		return err
 	}
 
@@ -47,6 +42,11 @@ func (h *Handler) checkTopic(ctx context.Context, t *topic) error {
 	s, ok := parseSchemaSettings(t.SchemaSettings)
 	if !ok {
 		return nil
+	}
+
+	x, err := h.gcpExtras()
+	if err != nil {
+		return err
 	}
 
 	return x.CheckSchemaSettings(ctx, s.driver())
@@ -93,13 +93,13 @@ func (h *Handler) markSchemaDeletedLocked(project, name string) {
 // checkSchema asks the backend whether messages conform to the topic's schema.
 // Decoding runs outside h.mu.
 func (h *Handler) checkSchema(ctx context.Context, topicKey string, msgs []pubsubMessage) error {
-	x, err := h.gcpExtras()
-	if err != nil {
+	s, revisions, err := h.topicSchema(ctx, topicKey)
+	if err != nil || len(revisions) == 0 {
 		return err
 	}
 
-	s, revisions, err := h.topicSchema(ctx, x, topicKey)
-	if err != nil || len(revisions) == 0 {
+	x, err := h.gcpExtras()
+	if err != nil {
 		return err
 	}
 
@@ -115,7 +115,7 @@ func (h *Handler) checkSchema(ctx context.Context, topicKey string, msgs []pubsu
 // may match. h.mu is held across both steps, so a schema is not deleted between
 // them.
 func (h *Handler) topicSchema(
-	ctx context.Context, x mqdriver.GCPSchemas, topicKey string,
+	ctx context.Context, topicKey string,
 ) (s mqdriver.GCPSchemaSettings, revisions []mqdriver.GCPSchema, err error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -130,6 +130,11 @@ func (h *Handler) topicSchema(
 		return s, nil, nil
 	}
 
+	x, err := h.gcpExtras()
+	if err != nil {
+		return s, nil, err
+	}
+
 	s = parsed.driver()
 	revisions, err = x.TopicSchemas(ctx, s)
 
@@ -138,17 +143,12 @@ func (h *Handler) topicSchema(
 
 // checkSubscription validates a subscription's configurable fields.
 func (h *Handler) checkSubscription(project string, s *subscription) error {
-	x, err := h.gcpExtras()
-	if err != nil {
-		return err
-	}
-
 	if len(s.Filter) > maxFilterBytes {
 		return invalidArg("filter must be at most %d bytes", maxFilterBytes)
 	}
 
 	for _, err := range []error{
-		x.CheckLabels(s.Labels),
+		h.rules().CheckLabels(s.Labels),
 		checkRetention(s.MessageRetentionDuration),
 		checkExpiration(s.ExpirationPolicy, s.MessageRetentionDuration),
 		checkRetryPolicy(s.RetryPolicy),

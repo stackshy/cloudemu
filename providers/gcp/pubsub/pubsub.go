@@ -15,12 +15,15 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/internal/pubsubrules"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 // Compile-time check that Mock implements driver.MessageQueue.
 var _ driver.MessageQueue = (*Mock)(nil)
+
+var _ driver.GCPExtras = (*Mock)(nil)
 
 const (
 	defaultVisibilityTimeout = 30
@@ -62,6 +65,8 @@ type FunctionTrigger func(queueURL string, message driver.Message)
 
 // Mock is an in-memory mock implementation of the GCP Pub/Sub service.
 type Mock struct {
+	pubsubrules.Rules
+
 	queues     *memstore.Store[*queueData]
 	opts       *config.Options
 	mu         sync.RWMutex

@@ -1,4 +1,4 @@
-package pubsub
+package pubsubrules
 
 import (
 	"unicode"
@@ -14,7 +14,7 @@ const (
 )
 
 // CheckLabels enforces the label count, key and value limits.
-func (*Mock) CheckLabels(labels map[string]string) error {
+func (Rules) CheckLabels(labels map[string]string) error {
 	if len(labels) > maxLabels {
 		return cerrors.Newf(cerrors.InvalidArgument, "a resource can have at most %d labels, got %d", maxLabels, len(labels))
 	}

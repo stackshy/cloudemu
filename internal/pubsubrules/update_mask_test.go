@@ -1,4 +1,4 @@
-package pubsub
+package pubsubrules
 
 import (
 	"testing"
@@ -9,9 +9,7 @@ import (
 )
 
 func TestParseUpdateMask(t *testing.T) {
-	m, _ := newTestMock()
-
-	got, err := m.ParseUpdateMask("Subscription", " ack_deadline_seconds,,pushConfig.push_endpoint")
+	got, err := Rules{}.ParseUpdateMask("Subscription", " ack_deadline_seconds,,pushConfig.push_endpoint")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"ackDeadlineSeconds", "pushConfig.pushEndpoint"}, got)
 
@@ -21,7 +19,8 @@ func TestParseUpdateMask(t *testing.T) {
 			"Invalid update_mask provided in the UpdateTopicRequest: 'push_config' is not a known Topic field."},
 		{"Snapshot", "filter", "Invalid update_mask provided in the UpdateSnapshotRequest: 'filter' is not a known Snapshot field."},
 	} {
-		_, err = m.ParseUpdateMask(tc.resource, tc.mask)
-		wantErr(t, err, cerrors.InvalidArgument, tc.msg)
+		_, err = Rules{}.ParseUpdateMask(tc.resource, tc.mask)
+		assert.True(t, cerrors.IsInvalidArgument(err), "got %v", err)
+		assert.Equal(t, tc.msg, cerrors.Message(err))
 	}
 }

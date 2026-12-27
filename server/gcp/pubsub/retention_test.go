@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	gcppubsub "github.com/stackshy/cloudemu/v2/providers/gcp/pubsub"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 // Acked messages nobody can reach are pruned so logs and ack maps stay bounded,
@@ -62,5 +63,23 @@ func TestPruneBoundsLogAndAckMaps(t *testing.T) {
 
 	if restored.subs[subKey].start != 0 || restored.subs[subKey].end != nil {
 		t.Fatalf("restored cursors changed")
+	}
+}
+
+// A backend without the Pub/Sub extras holds no snapshots, so its topic logs
+// are pruned too.
+func TestPrunePlainBackend(t *testing.T) {
+	plain := struct{ mqdriver.MessageQueue }{gcppubsub.New(config.NewOptions())}
+	h := New(plain, "demo")
+
+	for i := range 50 {
+		h.PublishMessage(context.Background(), "demo", "ttt", fmt.Append(nil, i), nil)
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if ts := h.topics[h.keyFor("demo", "ttt")]; len(ts.messages) != 0 || ts.base != 50 {
+		t.Fatalf("log=%d base=%d, want 0 and 50", len(ts.messages), ts.base)
 	}
 }

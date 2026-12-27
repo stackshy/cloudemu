@@ -74,8 +74,11 @@ func (h *Handler) pruneLocked(topicKey string) {
 		return
 	}
 
+	// A backend without the extras has no snapshots.
 	x, err := h.gcpExtras()
-	if err != nil || x.SnapshotsHold(topicRef(topicKey), ts.base) {
+	hasSnapshots := err == nil
+
+	if hasSnapshots && x.SnapshotsHold(topicRef(topicKey), ts.base) {
 		return
 	}
 
@@ -87,7 +90,9 @@ func (h *Handler) pruneLocked(topicKey string) {
 		n++
 	}
 
-	n = x.ReleaseMessages(topicRef(topicKey), ts.base, ts.base+n) - ts.base
+	if hasSnapshots {
+		n = x.ReleaseMessages(topicRef(topicKey), ts.base, ts.base+n) - ts.base
+	}
 
 	if n == 0 {
 		return

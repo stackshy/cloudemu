@@ -18,18 +18,10 @@ type GCPSubscription struct {
 	DeliveryConfigs int
 }
 
-// GCPExtras is the optional Pub/Sub surface beyond the cross-cloud
-// MessageQueue driver: schemas, snapshots and the rules of topics and
-// subscriptions, which the shared queue model has no place for.
-// providers/gcp/pubsub implements it and the Pub/Sub wire handler type-asserts
-// for it.
-//
-// Every name is resolved in the project of ctx (internal/projectctx), unless it
-// is a full resource name such as "projects/{project}/schemas/{schema}".
-type GCPExtras interface {
-	GCPSchemas
-	GCPSnapshots
-
+// GCPRules is the part of GCPExtras that needs no stored state: the rules of
+// topics and subscriptions. internal/pubsubrules implements it, for the provider
+// and for a backend that exposes only MessageQueue.
+type GCPRules interface {
 	// CheckDelivery refuses a subscription with more than one delivery config.
 	CheckDelivery(sub GCPSubscription) error
 	// CheckPull refuses a pull from the subscription called name. sub is nil
@@ -41,6 +33,24 @@ type GCPExtras interface {
 	// paths. It refuses an empty mask and a field that resource ("Topic",
 	// "Subscription" or "Snapshot") does not have.
 	ParseUpdateMask(resource, mask string) ([]string, error)
+	// ResolveSeekTime returns where a seek to a time moves the cursor of a
+	// subscription. It refuses an invalid seek, and returns nil for a seek to a
+	// snapshot, which GCPSnapshots.ResolveSeek resolves.
+	ResolveSeekTime(seek *GCPSeek) (*GCPSeekTarget, error)
+}
+
+// GCPExtras is the optional Pub/Sub surface beyond the cross-cloud
+// MessageQueue driver: schemas, snapshots and the rules of topics and
+// subscriptions, which the shared queue model has no place for.
+// providers/gcp/pubsub implements it and the Pub/Sub wire handler type-asserts
+// for it.
+//
+// Every name is resolved in the project of ctx (internal/projectctx), unless it
+// is a full resource name such as "projects/{project}/schemas/{schema}".
+type GCPExtras interface {
+	GCPRules
+	GCPSchemas
+	GCPSnapshots
 }
 
 // GCPPolicy is an IAM policy (google.iam.v1.Policy).

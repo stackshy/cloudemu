@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/internal/pubsubrules"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
@@ -247,42 +248,41 @@ func (h *Handler) mergeSubscription(dst, src *subscription, masks []string) erro
 	return h.checkDelivery(dst)
 }
 
-// gcpExtras is the backend's own Pub/Sub surface.
+// gcpExtras is the backend's own store of schemas and snapshots.
 func (h *Handler) gcpExtras() (mqdriver.GCPExtras, error) {
 	x, ok := h.mq.(mqdriver.GCPExtras)
 	if !ok {
-		return nil, cerrors.New(cerrors.Unimplemented, "the message queue backend has no Pub/Sub subscriptions")
+		return nil, cerrors.New(cerrors.Unimplemented, "the message queue backend has no Pub/Sub schemas or snapshots")
 	}
 
 	return x, nil
 }
 
-// checkDelivery asks the backend whether cfg may have the delivery configs it
-// sets.
-func (h *Handler) checkDelivery(cfg *subscription) error {
-	x, err := h.gcpExtras()
-	if err != nil {
-		return err
+// rules are the backend's rules of topics and subscriptions, or the same ones
+// from pubsubrules for a backend that exposes only the MessageQueue driver.
+func (h *Handler) rules() mqdriver.GCPRules {
+	if x, ok := h.mq.(mqdriver.GCPRules); ok {
+		return x
 	}
 
-	return x.CheckDelivery(gcpSubscription(cfg))
+	return pubsubrules.Rules{}
 }
 
-// checkPull asks the backend whether the subscription called name may be
+// checkDelivery refuses a cfg with delivery configs that exclude each other.
+func (h *Handler) checkDelivery(cfg *subscription) error {
+	return h.rules().CheckDelivery(gcpSubscription(cfg))
+}
+
+// checkPull refuses a pull from the subscription called name when it cannot be
 // pulled. sub is nil when there is none.
 func (h *Handler) checkPull(name string, sub *subState) error {
-	x, err := h.gcpExtras()
-	if err != nil {
-		return err
-	}
-
 	if sub == nil {
-		return x.CheckPull(name, nil)
+		return h.rules().CheckPull(name, nil)
 	}
 
 	facts := gcpSubscription(&sub.cfg)
 
-	return x.CheckPull(name, &facts)
+	return h.rules().CheckPull(name, &facts)
 }
 
 func gcpSubscription(cfg *subscription) mqdriver.GCPSubscription {

@@ -528,17 +528,12 @@ func (h *Handler) topicView(project, name string, fallbackTags map[string]string
 // that terraform and gcloud send. The backend splits it into lowerCamelCase
 // paths and refuses one that names no field of the resource.
 func (h *Handler) maskFromRequest(r *http.Request, bodyMask, resource string) ([]string, error) {
-	x, err := h.gcpExtras()
-	if err != nil {
-		return nil, err
-	}
-
 	mask := bodyMask
 	if mask == "" {
 		mask = r.URL.Query().Get("updateMask")
 	}
 
-	return x.ParseUpdateMask(resource, mask)
+	return h.rules().ParseUpdateMask(resource, mask)
 }
 
 func copyLabels(src map[string]string) map[string]string {
