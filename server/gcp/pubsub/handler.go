@@ -74,7 +74,7 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the topics, subscriptions, snapshots and schemas.
 func (h *Handler) Routes() []server.Route {
-	return server.WithCodec(gcprest.OnePlatform,
+	return server.WithCodec(gcprest.PubSubAPI,
 		sharedpath.ProjectRoutes("pubsub", h.claims, resTopics, resSubscriptions, resSnapshots, resSchemas,
 			resSchemas+":"+verbValidate, resSchemas+":validateMessage"))
 }

@@ -35,7 +35,7 @@ func (s scopeResolver) Resolve(r *http.Request, c *server.Call) (context.Context
 // one a bucket is created or listed in, or the owner of the bucket it names.
 func (s scopeResolver) projectOf(r *http.Request) string {
 	segs := pathSegments(r.URL.Path)
-	if project, _, ok := pathProject(segs); ok {
+	if project, ok := pathProject(segs); ok {
 		return project
 	}
 
