@@ -1,0 +1,114 @@
+// Real-container-SDK tests of the rules GKE enforces on cluster and operation
+// requests: field validation, label fingerprints, and operation cancel and scope.
+
+package gke_test
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+
+	"google.golang.org/api/container/v1"
+	"google.golang.org/api/googleapi"
+)
+
+// TestSDKGKEControlPlaneCIDRValidation proves create and update refuse a control
+// plane range that is not a /28 and authorized networks that are not CIDR blocks.
+func TestSDKGKEControlPlaneCIDRValidation(t *testing.T) {
+	e := newBatchEnv(t)
+	loc := "us-central1"
+	clusters := e.svc.Projects.Locations.Clusters
+	networks := func(cidr string) *container.MasterAuthorizedNetworksConfig {
+		return &container.MasterAuthorizedNetworksConfig{
+			Enabled:    true,
+			CidrBlocks: []*container.CidrBlock{{CidrBlock: "10.0.0.0/8"}, {CidrBlock: cidr}},
+		}
+	}
+	endpoints := func(cidr string) *container.ControlPlaneEndpointsConfig {
+		return &container.ControlPlaneEndpointsConfig{
+			IpEndpointsConfig: &container.IPEndpointsConfig{AuthorizedNetworksConfig: networks(cidr)},
+		}
+	}
+	private := func(cidr string) *container.PrivateClusterConfig {
+		return &container.PrivateClusterConfig{EnablePrivateNodes: true, MasterIpv4CidrBlock: cidr}
+	}
+
+	e.create(t, loc, &container.Cluster{
+		Name: "ok", PrivateClusterConfig: private("172.16.0.0/28"), MasterAuthorizedNetworksConfig: networks("203.0.113.5/32"),
+	})
+
+	creates := map[string]struct {
+		cluster *container.Cluster
+		bad     string
+	}{
+		"wide control plane range":    {&container.Cluster{PrivateClusterConfig: private("172.16.0.0/24")}, "172.16.0.0/24"},
+		"narrow control plane range":  {&container.Cluster{PrivateClusterConfig: private("172.16.0.0/29")}, "172.16.0.0/29"},
+		"IPv6 control plane range":    {&container.Cluster{PrivateClusterConfig: private("fd00::/28")}, "fd00::/28"},
+		"authorized network":          {&container.Cluster{MasterAuthorizedNetworksConfig: networks("not-a-cidr")}, "not-a-cidr"},
+		"empty authorized network":    {&container.Cluster{MasterAuthorizedNetworksConfig: networks("")}, `cidr_blocks[1].cidr_block': ""`},
+		"endpoint authorized network": {&container.Cluster{ControlPlaneEndpointsConfig: endpoints("10.0.0.0/33")}, "10.0.0.0/33"},
+	}
+
+	for name, tc := range creates {
+		tc.cluster.Name = "bad"
+
+		_, err := clusters.Create(parent(batchProject, loc),
+			&container.CreateClusterRequest{Cluster: tc.cluster}).Context(e.ctx).Do()
+		wantRefusal(t, "create: "+name, err, "INVALID_ARGUMENT", tc.bad)
+	}
+
+	updates := map[string]struct {
+		update *container.ClusterUpdate
+		bad    string
+	}{
+		"control plane range": {
+			&container.ClusterUpdate{DesiredPrivateClusterConfig: private("172.16.0.0/24")}, "172.16.0.0/24",
+		},
+		"authorized network": {
+			&container.ClusterUpdate{DesiredMasterAuthorizedNetworksConfig: networks("999.999.999.999/99")}, "999.999.999.999/99",
+		},
+		"endpoint authorized network": {
+			&container.ClusterUpdate{DesiredControlPlaneEndpointsConfig: endpoints("nope")}, "nope",
+		},
+	}
+
+	for name, tc := range updates {
+		_, err := clusters.Update(clusterName(batchProject, loc, "ok"),
+			&container.UpdateClusterRequest{Update: tc.update}).Context(e.ctx).Do()
+		wantRefusal(t, "update: "+name, err, "INVALID_ARGUMENT", tc.bad)
+	}
+
+	got := e.get(t, loc, "ok")
+	if cidr := got.PrivateClusterConfig.MasterIpv4CidrBlock; cidr != "172.16.0.0/28" {
+		t.Errorf("masterIpv4CidrBlock = %q after refused updates, want 172.16.0.0/28", cidr)
+	}
+
+	if cidr := got.MasterAuthorizedNetworksConfig.CidrBlocks[1].CidrBlock; cidr != "203.0.113.5/32" {
+		t.Errorf("authorized network = %q after refused updates, want 203.0.113.5/32", cidr)
+	}
+
+	if _, err := clusters.Update(clusterName(batchProject, loc, "ok"), &container.UpdateClusterRequest{
+		Update: &container.ClusterUpdate{DesiredControlPlaneEndpointsConfig: endpoints("192.168.0.0/16")},
+	}).Context(e.ctx).Do(); err != nil {
+		t.Errorf("update with valid CIDR blocks: %v", err)
+	}
+}
+
+// wantRefusal checks that err is a 400 with the google.rpc status and that its
+// message names the offending value.
+func wantRefusal(t *testing.T, what string, err error, status, inMessage string) {
+	t.Helper()
+
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) {
+		t.Errorf("%s: err = %v, want a googleapi.Error", what, err)
+
+		return
+	}
+
+	if gerr.Code != http.StatusBadRequest || !strings.Contains(gerr.Body, `"`+status+`"`) ||
+		!strings.Contains(gerr.Message, inMessage) {
+		t.Errorf("%s: got %d %s, want 400 %s naming %s", what, gerr.Code, gerr.Body, status, inMessage)
+	}
+}

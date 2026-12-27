@@ -876,6 +876,10 @@ func (m *Mock) prepareClusterUpdate(location, name string, input *UpdateClusterI
 		return "", cerrors.Newf(cerrors.InvalidArgument, "Invalid release channel %q.", input.ReleaseChannel.Channel)
 	}
 
+	if err := validateUpdateNetworks(input); err != nil {
+		return "", err
+	}
+
 	if err := m.checkUpdateLimits(location, name, input); err != nil {
 		return "", err
 	}
@@ -902,6 +906,16 @@ func (m *Mock) prepareClusterUpdate(location, name string, input *UpdateClusterI
 	default:
 		return "UPDATE_CLUSTER", nil
 	}
+}
+
+// validateUpdateNetworks checks the control plane range and the authorized
+// networks an update sets.
+func validateUpdateNetworks(input *UpdateClusterInput) error {
+	if err := validateControlPlaneAccess(input.MasterAuthorizedNetworksConfig, input.ControlPlaneEndpointsConfig); err != nil {
+		return err
+	}
+
+	return validateMasterCIDRPatch(input.Patches)
 }
 
 // checkUpdateLimits checks the node limits an update's new zones or
