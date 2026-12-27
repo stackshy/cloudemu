@@ -161,6 +161,31 @@ Details:
   `--persist-metadata-only` to write no new bodies, for a smaller and faster save;
   objects without a saved body come back empty until re-uploaded.
 
+### What a snapshot keeps
+
+All durable state lives in the providers, and every provider service with state
+is in the snapshot, under a name of its own. That covers what is not a resource
+of the control plane too:
+
+- data: objects and their versions, table rows and items, queue messages with
+  their receive counts and locks, log events, metric series and alarm states,
+  secrets and keys with their versions;
+- uploads in progress: S3, Cloud Storage, Blob Storage and OCI multipart and
+  resumable uploads, ECR layers and Cloud Functions sources;
+- sign-in: IAM keys, STS sessions, service account keys, OAuth tokens and the CA
+  of the clusters, so credentials handed out before a restart work after it;
+- counters, deduplication windows of queues and expiry times, so no id is given
+  out twice and a TTL ends when it would have;
+- long-running operations and the deployments of Azure Resource Manager.
+
+It leaves out what belongs to the running process: open streams, watches and
+sessions of Live Tail, open Firestore transactions, compiled templates and other
+caches, deliveries in flight, the retry windows of most client tokens, settle
+windows (a restored resource reports its settled state), and what a real engine keeps (database rows, cache keys, files
+and logs of containers and VMs). `TestGuardSnapshotCoverage` fails for a state
+field that is not saved and has no line in
+`internal/archguard/testdata/snapshot_coverage.txt` that says why.
+
 ### Long-running operations
 
 A snapshot keeps the OCI work requests and the operations of the GCP services.

@@ -17,11 +17,11 @@ func serverStateScope() []string {
 	return []string{"cmd/", "server/", "services/", "features/", "internal/"}
 }
 
-// serverStateClasses are the classes a server-state line may have: debt and
-// lock name an open issue; the others say why the state is allowed where it
-// is.
+// serverStateClasses are the classes a server-state line may have. Each says why
+// the state is allowed where it is; there is none for state that still has to
+// move into its provider.
 func serverStateClasses() []string {
-	return []string{classDebt, classLock, "process", "static", "building-block", "interceptor"}
+	return []string{"process", "static", "building-block", "interceptor"}
 }
 
 // TestGuardServerState finds state outside the Provider layer, in

@@ -24,7 +24,7 @@ func TestGuardWireStateRegistries(t *testing.T) {
 		sites = append(sites, s.ruleSites(t, files, needle, wireStateSites)...)
 	}
 
-	checkRatchet(t, "wire_state_registry", sites)
+	checkRatchetClasses(t, "wire_state_registry", sites, classAllow)
 }
 
 func TestWireStateRegistriesFixtures(t *testing.T) {

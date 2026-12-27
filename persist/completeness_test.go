@@ -11,7 +11,6 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
@@ -22,10 +21,8 @@ import (
 // nested struct or pointer hops.
 const maxStoreScanDepth = 4
 
-// completenessRatchet lists the stateful services that are not Snapshottable
-// yet, one "<provider>/<Field><TAB>debt<TAB><issue><TAB><owner commit>" line
-// each. The commit that adds persistence removes its line; a line whose
-// service is persisted, or whose issue is not open, fails.
+// completenessRatchet listed the stateful services without persistence. Every
+// one has it now, so the file is empty and a line in it fails.
 const completenessRatchet = "testdata/completeness.txt"
 
 // guardExclude lists provider fields (keyed "provider/Field") that hold state
@@ -72,19 +69,12 @@ func TestGuardSnapshotCompleteness(t *testing.T) {
 		}
 	}
 
-	debt := readDebtRatchet(t, completenessRatchet)
-
 	for _, key := range slices.Sorted(maps.Keys(missing)) {
-		if _, ok := debt[key]; !ok {
-			t.Errorf("%s (%s) holds state but is not Snapshottable: add persistence or a %s line naming its issue",
-				key, missing[key], completenessRatchet)
-		}
+		t.Errorf("%s (%s) holds state but is not Snapshottable: add persistence", key, missing[key])
 	}
 
-	for _, key := range slices.Sorted(maps.Keys(debt)) {
-		if _, ok := missing[key]; !ok {
-			t.Errorf("%s lists %s, which is Snapshottable now: remove the line", completenessRatchet, key)
-		}
+	if lines, err := os.ReadFile(completenessRatchet); err != nil || len(lines) != 0 {
+		t.Errorf("%s has %d bytes (%v): it stays empty", completenessRatchet, len(lines), err)
 	}
 
 	if len(guardExclude) != 0 {
@@ -134,45 +124,6 @@ func unpersistedFields(t *testing.T, name string, p any) map[string]string {
 		}
 
 		out[key] = ft.String()
-	}
-
-	return out
-}
-
-// readDebtRatchet parses a ratchet file of this package and checks each line
-// names an open issue.
-func readDebtRatchet(t *testing.T, file string) map[string]string {
-	t.Helper()
-
-	data, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	issues, err := servetest.Issues()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	out := map[string]string{}
-
-	for i, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
-		if line == "" {
-			continue
-		}
-
-		f := strings.Split(line, "\t")
-		if len(f) != 4 || f[1] != "debt" || f[3] == "" {
-			t.Errorf("%s:%d: want <provider>/<Field><TAB>debt<TAB><issue><TAB><owner commit>", file, i+1)
-
-			continue
-		}
-
-		if issues[f[2]].Status != servetest.StatusOpen {
-			t.Errorf("%s:%d: issue %s is not open in docs/architecture.md", file, i+1, f[2])
-		}
-
-		out[f[0]] = f[2]
 	}
 
 	return out
