@@ -795,3 +795,32 @@ func TestInstancesAreScopedByProject(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, 0, len(def))
 }
+
+// TestDefaultRegion pins the region of an instance created without one: Cloud
+// SQL's default, or the region the emulator was configured with.
+func TestDefaultRegion(t *testing.T) {
+	ctx := context.Background()
+
+	for name, tc := range map[string]struct {
+		opts []config.Option
+		want string
+	}{
+		"unset":      {nil, "us-central1"},
+		"configured": {[]config.Option{config.WithRegion("europe-west1")}, "europe-west1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := New(config.NewOptions(tc.opts...))
+
+			inst, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "i", Engine: "POSTGRES_16"})
+			requireNoError(t, err)
+			assertEqual(t, tc.want, inst.AvailabilityZone)
+
+			_, err = m.CreateSnapshot(ctx, rdsdriver.SnapshotConfig{ID: "1", InstanceID: "i"})
+			requireNoError(t, err)
+
+			restored, err := m.RestoreInstanceFromSnapshot(ctx, rdsdriver.RestoreInstanceInput{NewInstanceID: "r", SnapshotID: "1"})
+			requireNoError(t, err)
+			assertEqual(t, tc.want, restored.AvailabilityZone)
+		})
+	}
+}
