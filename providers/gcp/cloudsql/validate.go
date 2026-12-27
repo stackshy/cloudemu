@@ -103,13 +103,17 @@ func validateInstanceConfig(projectID string, cfg *rdsdriver.InstanceConfig) err
 	return nil
 }
 
+func settingsVersionErr() error {
+	return fmt.Errorf("%w: %w", rdsdriver.ErrSettingsVersionMismatch,
+		cerrors.New(cerrors.FailedPrecondition, "Precondition check failed."))
+}
+
 // checkModifyLocked runs every check of an update before anything is changed,
 // so a rejected update leaves the instance, its password and its state alone.
 // The caller holds the lock.
 func (m *Mock) checkModifyLocked(ctx context.Context, inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput) error {
 	if input.GCPSettingsVersion != 0 && input.GCPSettingsVersion != max(inst.GCPSettingsVersion, initialSettingsVersion) {
-		return fmt.Errorf("%w: %w", rdsdriver.ErrSettingsVersionMismatch,
-			cerrors.New(cerrors.FailedPrecondition, "Precondition check failed."))
+		return settingsVersionErr()
 	}
 
 	if input.EngineVersion != "" && !validDatabaseVersion(input.EngineVersion) {

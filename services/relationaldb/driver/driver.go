@@ -410,7 +410,7 @@ type ModifyInstanceInput struct {
 // Use errors.Is to detect it.
 var ErrInvalidParameterCombination = errors.New("InvalidParameterCombination")
 
-// ErrSettingsVersionMismatch marks a Cloud SQL update whose settingsVersion is
+// ErrSettingsVersionMismatch marks a Cloud SQL update or failover whose settingsVersion is
 // not the instance's current one (HTTP 412). Use errors.Is to detect it.
 var ErrSettingsVersionMismatch = errors.New("SettingsVersionMismatch")
 
@@ -1113,6 +1113,14 @@ type BatchConfigurations interface {
 // standby, discovered by type assertion.
 type Failover interface {
 	FailoverInstance(ctx context.Context, id string) error
+}
+
+// VersionedFailover is an OPTIONAL capability of a Failover driver whose API
+// guards the failover with the settings version the caller last read (Cloud SQL
+// failoverContext.settingsVersion), discovered by type assertion. A version that
+// is not the current one fails with ErrSettingsVersionMismatch.
+type VersionedFailover interface {
+	FailoverInstanceAtVersion(ctx context.Context, id string, settingsVersion int64) error
 }
 
 // ScopedDelete is an OPTIONAL capability, discovered by type assertion. It lets
