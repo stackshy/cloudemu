@@ -178,6 +178,7 @@ cmd/cloudemu:TestServeRouter/k8s/router/openapi-v3
 cmd/cloudemu:TestServeRouter/k8s/router/openapi-v3-group
 cmd/cloudemu:TestServeRouter/k8s/router/unknown-cluster
 cmd/cloudemu:TestServeRouter/k8s/router/unknown-group
+cmd/cloudemu:TestServeRouter/oci/router/unknown-path
 cmd/cloudemu:TestServeScale/J09
 cmd/cloudemu:TestServeScope/oci/scope/compartment
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/k8s/deployment
