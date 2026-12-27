@@ -18,10 +18,10 @@ import (
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
-// TestUnknownProviderNotImplemented lists the operations of a resource
-// provider that does not exist, at tenant scope, through the SDK's ARM
+// TestUnservedProviderNotImplemented lists the operations of a resource
+// provider cloudemu does not serve, at tenant scope, through the SDK's ARM
 // pipeline: it must read ARM's NotImplemented, not a storage error.
-func TestUnknownProviderNotImplemented(t *testing.T) {
+func TestUnservedProviderNotImplemented(t *testing.T) {
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
 	defer ts.Close()
 
@@ -38,9 +38,9 @@ func TestUnknownProviderNotImplemented(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	servetest.Expect(t, nil, "unknown provider", func() error {
+	servetest.Expect(t, nil, "unserved provider", func() error {
 		req, err := runtime.NewRequest(t.Context(), http.MethodGet,
-			runtime.JoinPaths(client.Endpoint(), "/providers/Microsoft.Frob/operations?api-version=2023-01-01"))
+			runtime.JoinPaths(client.Endpoint(), "/providers/Microsoft.Quantum/operations?api-version=2025-12-15-preview"))
 		if err != nil {
 			return err
 		}

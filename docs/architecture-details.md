@@ -72,6 +72,8 @@ Every HTTP request goes through the same stages in the same order. (Calls to the
 
 Two cases are special. A route can be public, such as a token endpoint, and then needs no credentials. A request that no handler knows is refused after admit, so under `--enforce-auth` a caller has to sign in before CloudEmu tells it what is missing.
 
+On Azure the admit stage asks `providers/azure/rpregistration` whether the resource type has the api-version. Its catalog, `api_versions.json`, comes from the specifications Azure publishes. To update it, check out [azure-rest-api-specs](https://github.com/Azure/azure-rest-api-specs) and run `go run ./internal/azurespecgen -specs <checkout>`.
+
 Each cloud fills in the stages in `server/<cloud>/gates.go`. The code there knows nothing about a single service. When a service is different, the difference is a field of its `Route`.
 
 CloudTrail, the Activity Log and Cloud Audit Logs are written around the handler, so they see how the call ended.

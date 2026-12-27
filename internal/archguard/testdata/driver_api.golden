@@ -4322,6 +4322,11 @@ services/route53resolver/driver.Tagging.TagResource(context.Context, string, []T
 services/route53resolver/driver.Tagging.UntagResource(context.Context, string, []string) error
 services/rpregistration/driver.Admission.AdmitWrite(string, string, string) error
 services/rpregistration/driver.Admission.RegisterForDeployment(string, string)
+services/rpregistration/driver.Catalog.CheckAPIVersion(string, string, string) error
+services/rpregistration/driver.Catalog.GetProvider(string) (*Provider, bool)
+services/rpregistration/driver.Catalog.InitialState(string) (string, string, bool)
+services/rpregistration/driver.Catalog.LatestAPIVersion(string) string
+services/rpregistration/driver.Catalog.ListProviders() []Provider
 services/rpregistration/driver.Registrations.GetRegistration(context.Context, string, string) (*Registration, error)
 services/rpregistration/driver.Registrations.ListRegistrations(context.Context, string) ([]Registration, error)
 services/rpregistration/driver.Registrations.RegisterProvider(context.Context, string, string) (*Registration, error)

@@ -21213,6 +21213,32 @@
             "doc": "RegisterForDeployment registers a namespace a template deployment uses."
           }
         ]
+      },
+      {
+        "name": "Catalog",
+        "doc": "Catalog is what Azure publishes about its resource providers: their types",
+        "operations": [
+          {
+            "name": "CheckAPIVersion",
+            "doc": "CheckAPIVersion refuses a request for a type with an api-version Azure"
+          },
+          {
+            "name": "GetProvider",
+            "doc": "GetProvider returns one resource provider, false when Azure has none of"
+          },
+          {
+            "name": "InitialState",
+            "doc": "InitialState returns the spelling Azure uses for a namespace and the state"
+          },
+          {
+            "name": "LatestAPIVersion",
+            "doc": "LatestAPIVersion returns the newest stable api-version of a full type,"
+          },
+          {
+            "name": "ListProviders",
+            "doc": "ListProviders returns every resource provider, ordered by namespace."
+          }
+        ]
       }
     ],
     "providers": {

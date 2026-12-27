@@ -836,6 +836,10 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	rgHandler := resourcegroups.NewWithStore(d.ResourceGroups, d.ResourceDiscovery, config.WithClock(d.Clock))
 	hs = append(hs, rgHandler)
 
+	if d.RPRegistration != nil {
+		rgHandler.SetAPIVersions(d.RPRegistration.LatestAPIVersion)
+	}
+
 	// The poll URLs of every service's operations.
 	hs = append(hs, operationssrv.New(d.Operations, map[string]azurearm.ResultRenderer{
 		"Microsoft.Compute":    virtualmachines.OperationResults{},

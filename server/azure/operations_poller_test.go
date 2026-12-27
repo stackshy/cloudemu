@@ -230,8 +230,11 @@ func TestAsyncOpsRejectsUnknownAndServesIssued(t *testing.T) {
 		compute = sub + "/providers/Microsoft.Compute/locations/eastus/"
 	)
 
-	for _, p := range []string{compute + "operationStatuses/totally-bogus", compute + "operationresults/nope", sub + "/operationresults/nope"} {
-		if rec := do(http.MethodGet, p+"?api-version=2023-09-01", ""); rec.Code != http.StatusNotFound {
+	for _, p := range []string{
+		compute + "operationStatuses/totally-bogus?api-version=2023-09-01", compute + "operationresults/nope?api-version=2023-09-01",
+		sub + "/operationresults/nope?api-version=2021-04-01",
+	} {
+		if rec := do(http.MethodGet, p, ""); rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404", p, rec.Code)
 		}
 	}

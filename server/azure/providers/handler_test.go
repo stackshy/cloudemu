@@ -8,6 +8,7 @@ package providers_test
 import (
 	"context"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -79,10 +80,27 @@ func TestProviderGetSDK(t *testing.T) {
 
 	require.NotNil(t, resp.Namespace)
 	assert.Equal(t, "Microsoft.Storage", *resp.Namespace)
-	require.NotEmpty(t, resp.ResourceTypes)
-	assert.Equal(t, "storageAccounts", *resp.ResourceTypes[0].ResourceType)
+	assert.True(t, slices.ContainsFunc(resp.ResourceTypes, func(rt *armresources.ProviderResourceType) bool {
+		return *rt.ResourceType == "storageAccounts" && *rt.APIVersions[0] > "2025-01-01"
+	}))
 	require.NotNil(t, resp.RegistrationState)
 	assert.Equal(t, "Registered", *resp.RegistrationState)
+}
+
+// TestEventHubProviderSDK: a namespace every client may ask for is listed with
+// the versions of its nested types; "az resource show" reads them.
+func TestEventHubProviderSDK(t *testing.T) {
+	resp, err := newClient(t).Get(context.Background(), "Microsoft.EventHub", nil)
+	require.NoError(t, err)
+
+	versions := map[string]int{}
+	for _, rt := range resp.ResourceTypes {
+		versions[*rt.ResourceType] = len(rt.APIVersions)
+	}
+
+	for _, typ := range []string{"namespaces", "namespaces/eventhubs", "namespaces/eventhubs/consumergroups"} {
+		assert.Greater(t, versions[typ], 1, typ)
+	}
 }
 
 func TestProviderGetIsCaseInsensitive(t *testing.T) {

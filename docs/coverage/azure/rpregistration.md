@@ -25,6 +25,18 @@ Admission is what the server asks on requests that are no registration
 | `AdmitWrite` | AdmitWrite decides whether a create, update or action may run in a |
 | `RegisterForDeployment` | RegisterForDeployment registers a namespace a template deployment uses. |
 
+### Catalog
+
+Catalog is what Azure publishes about its resource providers: their types
+
+| Operation | Description |
+| --- | --- |
+| `CheckAPIVersion` | CheckAPIVersion refuses a request for a type with an api-version Azure |
+| `GetProvider` | GetProvider returns one resource provider, false when Azure has none of |
+| `InitialState` | InitialState returns the spelling Azure uses for a namespace and the state |
+| `LatestAPIVersion` | LatestAPIVersion returns the newest stable api-version of a full type, |
+| `ListProviders` | ListProviders returns every resource provider, ordered by namespace. |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

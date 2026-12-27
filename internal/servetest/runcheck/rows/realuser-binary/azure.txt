@@ -43,9 +43,13 @@ cmd/cloudemu:TestRunDir
 cmd/cloudemu:TestRunLifecycleUnknown
 cmd/cloudemu:TestRunStartAlreadyRunning
 cmd/cloudemu:TestRunStopStaleState
+cmd/cloudemu:TestServeAPIVersion/azure/api-version/eventhub-provider
 cmd/cloudemu:TestServeAPIVersion/azure/api-version/missing
+cmd/cloudemu:TestServeAPIVersion/azure/api-version/never-existed
 cmd/cloudemu:TestServeAPIVersion/azure/api-version/newer-vnet
+cmd/cloudemu:TestServeAPIVersion/azure/api-version/provider-lists-real-versions
 cmd/cloudemu:TestServeAPIVersion/azure/api-version/resources-missing
+cmd/cloudemu:TestServeAPIVersion/azure/api-version/resources-newer
 cmd/cloudemu:TestServeAPIVersion/azure/api-version/too-old
 cmd/cloudemu:TestServeAPIVersion/azure/operations/api-version-location
 cmd/cloudemu:TestServeAccountIDValueIsNotAnEngineFlag

@@ -167,8 +167,8 @@ GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Ke
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg1/providers/Microsoft.Resources/deployments/d1/operationStatuses/op1?api-version=2024-03-01 -> *operations.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg1/providers/Microsoft.Resources/deployments/d1/whatIfOperationResults/op1?api-version=2024-03-01 -> *operations.Handler
 
-# An ARM namespace serve does not have reaches no route and is answered with
-# the ARM 501.
+# An ARM namespace serve does not have reaches no route. The admit stage tells
+# one Azure does not have either (404) from one cloudemu does not serve (501).
 GET - /providers/Microsoft.Frob/operations?api-version=2023-01-01 -> <nil>
 GET - /tenants/t/providers/Microsoft.Frob/x?api-version=2023-01-01 -> <nil>
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Frob/things/n1?api-version=2023-01-01 -> <nil>

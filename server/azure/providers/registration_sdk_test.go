@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -132,8 +133,9 @@ func TestProviderResourceTypesAndTenantScope(t *testing.T) {
 
 	list, err := types.List(ctx, "Microsoft.Storage", nil)
 	require.NoError(t, err)
-	require.NotEmpty(t, list.Value)
-	assert.Equal(t, "storageAccounts", *list.Value[0].ResourceType)
+	assert.True(t, slices.ContainsFunc(list.Value, func(rt *armresources.ProviderResourceType) bool {
+		return *rt.ResourceType == "storageAccounts"
+	}))
 
 	_, err = types.List(ctx, "Microsoft.Nope", nil)
 

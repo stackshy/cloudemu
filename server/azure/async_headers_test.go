@@ -367,7 +367,7 @@ func serveAsync(h http.Handler, c asyncCall) *httptest.ResponseRecorder {
 		path = goldenRP + path
 	}
 
-	r := httptest.NewRequest(c.method, "http://127.0.0.1"+path+"?api-version=2024-03-01", strings.NewReader(c.body))
+	r := httptest.NewRequest(c.method, "http://127.0.0.1"+path+"?api-version=2099-01-01", strings.NewReader(c.body))
 	r.Header.Set("Content-Type", "application/json")
 
 	rec := httptest.NewRecorder()

@@ -19,9 +19,9 @@
 // discover which resource providers a subscription can use and to register the
 // ones a deployment needs.
 //
-// The catalog (namespaces, resource types, initial state) is static and lives
-// here; the per-subscription registration state and its rules live in
-// providers/azure/rpregistration so they persist. Register and unregister
+// The catalog (namespaces, resource types, api-versions, initial state) and the
+// per-subscription registration state live in
+// providers/azure/rpregistration. Register and unregister
 // reach their terminal state at once: real Azure passes through Registering
 // and Unregistering asynchronously, and the SDK calls return the provider
 // directly without polling.
@@ -44,8 +44,6 @@ const (
 	actionRegister      = "register"
 	actionUnregister    = "unregister"
 	actionResourceTypes = "resourcetypes"
-
-	defaultAPIVersion = "2021-04-01"
 
 	providersSegment = "providers"
 	valueKey         = "value"
@@ -76,32 +74,18 @@ const (
 	kindFeatures
 )
 
-// resourceType is one entry in a provider's resourceTypes list.
-type resourceType struct {
-	name      string
-	locations []string
-}
-
-// providerEntry is one resource provider in the static catalog and the state
-// a subscription starts with.
-type providerEntry struct {
-	namespace     string
-	resourceTypes []resourceType
-	state         string
-}
-
 // Backend is what the handler needs of the registration provider: the
-// registration operations, and the rule the server applies to other requests.
+// registration operations, the rule the server applies to other requests, and
+// the catalog.
 type Backend interface {
 	driver.Registrations
 	driver.Admission
+	driver.Catalog
 }
 
 // Handler serves the resource-providers endpoints over a persisted
 // registration store.
 type Handler struct {
-	order []string // lowercased keys, stable list order
-	byKey map[string]*providerEntry
 	store Backend
 	// inventory reports whether a subscription has resources of a namespace.
 	// Nil counts none.
@@ -122,30 +106,14 @@ func (h *Handler) inUse(r *http.Request, sub, namespace string) bool {
 // deployment registers the providers its resources use. Namespaces outside
 // the catalog are not tracked.
 func (h *Handler) Register(sub, namespace string) {
-	if e, ok := h.byKey[strings.ToLower(namespace)]; ok {
-		h.store.RegisterForDeployment(sub, e.namespace)
+	if name, _, ok := h.store.InitialState(namespace); ok {
+		h.store.RegisterForDeployment(sub, name)
 	}
 }
 
-// New returns a providers handler over store, seeded with the namespaces
-// cloudemu emulates.
+// New returns a providers handler over store.
 func New(store Backend) *Handler {
-	entries := defaultProviders()
-
-	h := &Handler{
-		order: make([]string, 0, len(entries)),
-		byKey: make(map[string]*providerEntry, len(entries)),
-		store: store,
-	}
-
-	for i := range entries {
-		e := entries[i]
-		key := strings.ToLower(e.namespace)
-		h.order = append(h.order, key)
-		h.byKey[key] = &e
-	}
-
-	return h
+	return &Handler{store: store}
 }
 
 // route classifies urlPath (and method) into one of the served shapes.
@@ -245,7 +213,7 @@ func (h *Handler) claims(r *http.Request) bool {
 		return true
 	}
 
-	_, known := h.byKey[strings.ToLower(ns)]
+	_, _, known := h.store.InitialState(ns)
 
 	return r.URL.Query().Has("api-version") && (k == kindTenantList || known)
 }
@@ -273,7 +241,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	e, ok := h.byKey[strings.ToLower(namespace)]
+	e, ok := h.store.GetProvider(namespace)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceNamespace,
 			"The resource namespace '"+namespace+"' is invalid."))
@@ -297,7 +265,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // stateFor runs a register, unregister or get and returns the state the
 // namespace is in after it.
-func (h *Handler) stateFor(r *http.Request, k kind, sub string, e *providerEntry) (string, error) {
+func (h *Handler) stateFor(r *http.Request, k kind, sub string, e *driver.Provider) (string, error) {
 	var (
 		reg *driver.Registration
 		err error
@@ -307,13 +275,13 @@ func (h *Handler) stateFor(r *http.Request, k kind, sub string, e *providerEntry
 	case kindTenantGet:
 		return "", nil
 	case kindRegister:
-		reg, err = h.store.RegisterProvider(r.Context(), sub, e.namespace)
+		reg, err = h.store.RegisterProvider(r.Context(), sub, e.Namespace)
 	case kindUnregister:
-		reg, err = h.store.UnregisterProvider(r.Context(), sub, e.namespace, h.inUse(r, sub, e.namespace))
+		reg, err = h.store.UnregisterProvider(r.Context(), sub, e.Namespace, h.inUse(r, sub, e.Namespace))
 	default:
-		reg, err = h.store.GetRegistration(r.Context(), sub, e.namespace)
+		reg, err = h.store.GetRegistration(r.Context(), sub, e.Namespace)
 		if cerrors.IsNotFound(err) {
-			return e.state, nil
+			return e.State, nil
 		}
 	}
 
@@ -339,11 +307,11 @@ func (h *Handler) serveList(w http.ResponseWriter, r *http.Request, sub string) 
 		}
 	}
 
-	value := make([]map[string]any, 0, len(h.order))
+	all := h.store.ListProviders()
+	value := make([]map[string]any, 0, len(all))
 
-	for _, key := range h.order {
-		e := h.byKey[key]
-		value = append(value, render(sub, e, cmp.Or(states[key], e.state)))
+	for i := range all {
+		value = append(value, render(sub, &all[i], cmp.Or(states[strings.ToLower(all[i].Namespace)], all[i].State)))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, map[string]any{valueKey: value})
@@ -353,12 +321,12 @@ func (h *Handler) serveList(w http.ResponseWriter, r *http.Request, sub string) 
 // namespace: it reports false with the ARM error when the subscription has
 // unregistered the namespace. Namespaces outside the catalog are not tracked.
 func (h *Handler) AdmitWrite(sub, namespace string) (ok bool, message string) {
-	e, known := h.byKey[strings.ToLower(namespace)]
+	name, state, known := h.store.InitialState(namespace)
 	if !known {
 		return true, ""
 	}
 
-	if err := h.store.AdmitWrite(sub, e.namespace, e.state); err != nil {
+	if err := h.store.AdmitWrite(sub, name, state); err != nil {
 		return false, cerrors.Message(err)
 	}
 
@@ -367,15 +335,15 @@ func (h *Handler) AdmitWrite(sub, namespace string) (ok bool, message string) {
 
 // render builds the ARM Provider JSON object for one entry. At tenant scope
 // (sub == "") a provider carries no registration state.
-func render(sub string, e *providerEntry, state string) map[string]any {
+func render(sub string, e *driver.Provider, state string) map[string]any {
 	out := map[string]any{
-		"id":            "/providers/" + e.namespace,
-		"namespace":     e.namespace,
+		"id":            "/providers/" + e.Namespace,
+		"namespace":     e.Namespace,
 		"resourceTypes": renderTypes(e),
 	}
 
 	if sub != "" {
-		out["id"] = "/subscriptions/" + sub + "/providers/" + e.namespace
+		out["id"] = "/subscriptions/" + sub + "/providers/" + e.Namespace
 		out["registrationState"] = state
 		out["registrationPolicy"] = registrationPolicy
 	}
@@ -383,13 +351,13 @@ func render(sub string, e *providerEntry, state string) map[string]any {
 	return out
 }
 
-func renderTypes(e *providerEntry) []map[string]any {
-	types := make([]map[string]any, 0, len(e.resourceTypes))
-	for _, rt := range e.resourceTypes {
+func renderTypes(e *driver.Provider) []map[string]any {
+	types := make([]map[string]any, 0, len(e.ResourceTypes))
+	for _, rt := range e.ResourceTypes {
 		types = append(types, map[string]any{
-			"resourceType": rt.name,
-			"locations":    rt.locations,
-			"apiVersions":  []string{defaultAPIVersion},
+			"resourceType": rt.Name,
+			"locations":    rt.Locations,
+			"apiVersions":  rt.APIVersions,
 		})
 	}
 

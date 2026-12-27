@@ -661,7 +661,7 @@ func awsUnknownRouteUnauthenticated(t *testing.T, inst *servetest.Instance) erro
 // azureUnknownRouteUnauthenticated: an unknown resource provider without a
 // token answers 401, and 501 with one.
 func azureUnknownRouteUnauthenticated(t *testing.T, inst *servetest.Instance) error {
-	return unknownRouteNeedsToken(t, inst, armURL(inst, "/providers/Microsoft.Frob/x", "2021-04-01"), armHeaders()["Authorization"])
+	return unknownRouteNeedsToken(t, inst, armURL(inst, "/providers/Microsoft.Quantum/operations", "2025-12-15-preview"), armHeaders()["Authorization"])
 }
 
 // gcpUnknownRouteUnauthenticated: an unknown API without a token answers 401,

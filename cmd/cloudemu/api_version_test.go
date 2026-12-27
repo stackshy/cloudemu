@@ -20,22 +20,10 @@ func TestServeAPIVersion(t *testing.T) {
 		{Name: "azure/api-version/too-old", Run: azureTooOldVNetAPIVersion},
 		{Name: "azure/api-version/resources-missing", Run: azureResourcesMissingAPIVersion},
 		{Name: "azure/api-version/newer-vnet", Run: azureNewerVNetAPIVersion},
-		{
-			Name: "azure/api-version/resources-newer", Run: azureNewerResourcesAPIVersion,
-			Gap: &servetest.Gap{Issues: []string{"D4"}, Symptom: "InvalidApiVersionParameter"},
-		},
-		{
-			Name: "azure/api-version/never-existed", Run: azureNeverExistedAPIVersion,
-			Gap: &servetest.Gap{Issues: []string{"D4"}, Symptom: "status 201"},
-		},
-		{
-			Name: "azure/api-version/provider-lists-real-versions", Run: azureProviderListsRealVersions,
-			Gap: &servetest.Gap{Issues: []string{"D4"}, Symptom: "2021-04-01"},
-		},
-		{
-			Name: "azure/api-version/eventhub-provider", Run: azureEventHubProvider,
-			Gap: &servetest.Gap{Issues: []string{"D4"}, Symptom: "InvalidResourceNamespace"},
-		},
+		{Name: "azure/api-version/resources-newer", Run: azureNewerResourcesAPIVersion},
+		{Name: "azure/api-version/never-existed", Run: azureNeverExistedAPIVersion},
+		{Name: "azure/api-version/provider-lists-real-versions", Run: azureProviderListsRealVersions},
+		{Name: "azure/api-version/eventhub-provider", Run: azureEventHubProvider},
 		{Name: "azure/operations/api-version-location", Run: azurePollURLsCarryAPIVersion},
 	})
 }

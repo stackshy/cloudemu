@@ -33,15 +33,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// templateAPIVersion is the apiVersion stamped onto every resource entry in an
-// exported template. Real ARM resolves this per resource type from the
-// provider's registered API versions; the emulator has no such registry, so,
-// mirroring the same fixed-apiVersion approach the VM capture template already
-// uses (server/azure/virtualmachines/instances.go's captureResult), every
-// entry gets one reasonable, recent Resource Manager API version rather than a
-// second per-type table to maintain.
-const templateAPIVersion = "2021-04-01"
-
 const resourceGroupType = "Microsoft.Resources/resourceGroups"
 
 // Path-segment counts for the routes this handler serves.
@@ -68,6 +59,14 @@ type Handler struct {
 	// from. Nil disables exportTemplate's resource enumeration (it still
 	// returns a valid, empty template): callers that don't wire discovery.
 	engine *resourcediscovery.Engine
+	// latestVersion names the newest api-version of a resource type for
+	// exportTemplate. Nil leaves apiVersion empty.
+	latestVersion func(resourceType string) string
+}
+
+// SetAPIVersions installs the lookup of a resource type's newest api-version.
+func (h *Handler) SetAPIVersions(latest func(resourceType string) string) {
+	h.latestVersion = latest
 }
 
 // New returns a resource-group handler. engine is the cross-service inventory
@@ -436,7 +435,7 @@ func (h *Handler) exportResources(ctx context.Context, group string, filter []st
 			continue
 		}
 
-		out = append(out, exportResourceEntry(res))
+		out = append(out, h.exportResourceEntry(res))
 	}
 
 	return out, nil
@@ -477,10 +476,15 @@ func containsFold(list []string, want string) bool {
 // not part of a template resource: a template is meant to be redeployable
 // under any subscription/resource group). properties defaults to an empty
 // object rather than being omitted, matching the shape of a real response.
-func exportResourceEntry(r *resourcediscovery.Resource) map[string]any {
+func (h *Handler) exportResourceEntry(r *resourcediscovery.Resource) map[string]any {
+	typ, version := resourcediscovery.AzureType(r.Service, r.Type), ""
+	if h.latestVersion != nil {
+		version = h.latestVersion(typ)
+	}
+
 	entry := map[string]any{
-		"type":       resourcediscovery.AzureType(r.Service, r.Type),
-		"apiVersion": templateAPIVersion,
+		"type":       typ,
+		"apiVersion": version,
 		"name":       r.ID,
 		"properties": map[string]any{},
 	}
