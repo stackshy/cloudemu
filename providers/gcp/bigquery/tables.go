@@ -237,14 +237,13 @@ func mergeView(existing, v *driver.ViewDefinition, replace bool) *driver.ViewDef
 	if existing != nil && !replace {
 		out.Query = firstNonEmpty(v.Query, existing.Query)
 
-		if out.UseLegacySQL == nil {
-			out.UseLegacySQL = cloneView(existing).UseLegacySQL
+		if out.UseLegacySQLOmitted {
+			out.UseLegacySQL, out.UseLegacySQLOmitted = existing.UseLegacySQL, false
 		}
 	}
 
-	if out.UseLegacySQL == nil {
-		legacy := true
-		out.UseLegacySQL = &legacy
+	if out.UseLegacySQLOmitted {
+		out.UseLegacySQL, out.UseLegacySQLOmitted = true, false
 	}
 
 	return out

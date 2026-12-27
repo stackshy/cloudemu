@@ -241,7 +241,10 @@ type TimePartitioning struct {
 // query is never executed by the control plane.
 type ViewDefinition struct {
 	Query string
-	// UseLegacySQL selects the SQL dialect. Nil means the default, true, on an
-	// insert or update and no change on a patch; a returned view always has it.
-	UseLegacySQL *bool
+	// UseLegacySQL selects the SQL dialect.
+	UseLegacySQL bool
+	// UseLegacySQLOmitted is true when the request left out UseLegacySQL, which is
+	// then ignored: an insert or update takes the default, true, and a patch keeps
+	// the current value. It is false in a returned view.
+	UseLegacySQLOmitted bool
 }

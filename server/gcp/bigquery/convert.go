@@ -244,10 +244,16 @@ func tableToWire(host string, t *driver.Table) wireTable {
 	}
 
 	if t.View != nil {
-		out.View = &wireView{Query: t.View.Query, UseLegacySQL: t.View.UseLegacySQL}
+		out.View = viewToWire(t.View)
 	}
 
 	return out
+}
+
+func viewToWire(v *driver.ViewDefinition) *wireView {
+	legacy := v.UseLegacySQL
+
+	return &wireView{Query: v.Query, UseLegacySQL: &legacy}
 }
 
 func timePartitioningToWire(tp *driver.TimePartitioning) *wireTimePartitioning {

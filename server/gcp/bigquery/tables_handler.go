@@ -147,7 +147,7 @@ func tableListItem(t *driver.Table) tableListEntry {
 	}
 
 	if t.View != nil {
-		e.View = &wireView{Query: t.View.Query, UseLegacySQL: t.View.UseLegacySQL}
+		e.View = viewToWire(t.View)
 	}
 
 	return e
@@ -267,5 +267,10 @@ func viewFromWire(v *wireView) *driver.ViewDefinition {
 		return nil
 	}
 
-	return &driver.ViewDefinition{Query: v.Query, UseLegacySQL: v.UseLegacySQL}
+	view := &driver.ViewDefinition{Query: v.Query, UseLegacySQLOmitted: v.UseLegacySQL == nil}
+	if v.UseLegacySQL != nil {
+		view.UseLegacySQL = *v.UseLegacySQL
+	}
+
+	return view
 }

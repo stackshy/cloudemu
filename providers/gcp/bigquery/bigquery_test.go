@@ -242,7 +242,7 @@ func TestInsertTableViewImpliesType(t *testing.T) {
 
 	created, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{
 		TableID: "v1",
-		View:    &driver.ViewDefinition{Query: "SELECT 1", UseLegacySQL: new(bool)},
+		View:    &driver.ViewDefinition{Query: "SELECT 1", UseLegacySQL: false},
 	})
 	requireNoError(t, err)
 
@@ -288,30 +288,54 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	}
 }
 
-func TestViewUseLegacySQLDefaultAndCopy(t *testing.T) {
+// TestViewUseLegacySQL covers the dialect of a view: a plain bool that is taken
+// as it is, unless UseLegacySQLOmitted says that the request left it out.
+func TestViewUseLegacySQL(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
 
 	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
 	requireNoError(t, err)
 
-	created, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{
-		TableID: "v1", View: &driver.ViewDefinition{Query: "SELECT 1"},
-	})
-	requireNoError(t, err)
+	wantView := func(tbl *driver.Table, err error, query string, legacy bool) {
+		t.Helper()
+		requireNoError(t, err)
 
-	if legacy := created.View.UseLegacySQL; legacy == nil || !*legacy {
-		t.Fatalf("useLegacySql = %v, want the default true", legacy)
+		if want := (driver.ViewDefinition{Query: query, UseLegacySQL: legacy}); *tbl.View != want {
+			t.Fatalf("view = %+v, want %+v", *tbl.View, want)
+		}
 	}
 
+	insert := func(id string, view driver.ViewDefinition) (*driver.Table, error) {
+		return m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: id, View: &view})
+	}
+
+	tbl, err := insert("std", driver.ViewDefinition{Query: "SELECT 1", UseLegacySQL: false})
+	wantView(tbl, err, "SELECT 1", false)
+
+	tbl, err = insert("legacy", driver.ViewDefinition{Query: "SELECT 1", UseLegacySQL: true})
+	wantView(tbl, err, "SELECT 1", true)
+
+	tbl, err = insert("omitted", driver.ViewDefinition{Query: "SELECT 1", UseLegacySQLOmitted: true})
+	wantView(tbl, err, "SELECT 1", true)
+
 	// Changing a returned view must not reach the stored one.
-	*created.View.UseLegacySQL = false
+	tbl.View.UseLegacySQL = false
+	tbl, err = m.GetTable(ctx, testProject, "ds1", "omitted")
+	wantView(tbl, err, "SELECT 1", true)
 
-	got, err := m.GetTable(ctx, testProject, "ds1", "v1")
-	requireNoError(t, err)
+	omitted := &driver.TablePatch{View: &driver.ViewDefinition{Query: "SELECT 2", UseLegacySQLOmitted: true}}
+	explicit := &driver.TablePatch{View: &driver.ViewDefinition{UseLegacySQL: false}}
 
-	if !*got.View.UseLegacySQL {
-		t.Fatal("changing a returned view changed the stored one")
+	for id, legacy := range map[string]bool{"std": false, "legacy": true} {
+		tbl, err = m.PatchTable(ctx, testProject, "ds1", id, omitted)
+		wantView(tbl, err, "SELECT 2", legacy)
+
+		tbl, err = m.PatchTable(ctx, testProject, "ds1", id, explicit)
+		wantView(tbl, err, "SELECT 2", false)
+
+		tbl, err = m.UpdateTable(ctx, testProject, "ds1", id, omitted)
+		wantView(tbl, err, "SELECT 2", true)
 	}
 }
 

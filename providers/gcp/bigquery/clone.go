@@ -126,10 +126,5 @@ func cloneView(v *driver.ViewDefinition) *driver.ViewDefinition {
 
 	out := *v
 
-	if v.UseLegacySQL != nil {
-		legacy := *v.UseLegacySQL
-		out.UseLegacySQL = &legacy
-	}
-
 	return &out
 }
