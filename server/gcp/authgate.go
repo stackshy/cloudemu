@@ -86,7 +86,7 @@ func newAuthGate(auth *oauth.Authenticator) preDispatch {
 			return r, false
 		}
 
-		principal, ok := auth.Authenticate(r.Context(), token)
+		principal, ok := auth.Authenticate(r.Context(), r.Host, token)
 		if !ok {
 			writeInvalidCredential(w, r)
 			return r, false

@@ -13,7 +13,7 @@ import (
 // ones gke-gcloud-auth-plugin hands kubectl.
 func gkeTokenVerifier(auth *oauth.Authenticator) kubeserver.Verifier {
 	return func(r *http.Request, _ k8s.ClusterCredentials, token string) bool {
-		_, ok := auth.Authenticate(r.Context(), token)
+		_, ok := auth.Authenticate(r.Context(), r.Host, token)
 
 		return ok
 	}
