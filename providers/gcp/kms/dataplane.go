@@ -111,8 +111,13 @@ func signInput(alg string, digest *Digest, data []byte) ([]byte, error) {
 	return d, nil
 }
 
-// AsymmetricSign signs digest (or data) with ref's ASYMMETRIC_SIGN version.
+// AsymmetricSign signs digest or data, which are mutually exclusive, with
+// ref's ASYMMETRIC_SIGN version.
 func (m *Mock) AsymmetricSign(ref *Ref, digest *Digest, data []byte) (Result, error) {
+	if digest != nil && len(data) > 0 {
+		return Result{}, cerrors.New(cerrors.InvalidArgument, "only one of digest and data may be supplied")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

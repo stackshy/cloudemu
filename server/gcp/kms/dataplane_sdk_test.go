@@ -287,3 +287,29 @@ func TestKMSAsymmetricDecryptAndMAC(t *testing.T) {
 		t.Fatalf("GenerateRandomBytes = %d bytes, %v", len(rnd.GetData()), err)
 	}
 }
+
+// TestKMSAsymmetricSignDigestAndDataExclusive covers digest and data being
+// mutually exclusive for pre-hashed and raw-data algorithms alike.
+func TestKMSAsymmetricSignDigestAndDataExclusive(t *testing.T) {
+	ctx := context.Background()
+	c := newGapicKMS(t)
+	msg := []byte("sign me")
+	sum := sha256.Sum256(msg)
+	digest := &kmspb.Digest{Digest: &kmspb.Digest_Sha256{Sha256: sum[:]}}
+
+	for id, alg := range map[string]kmspb.CryptoKeyVersion_CryptoKeyVersionAlgorithm{
+		"ec": kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256,
+		"ed": kmspb.CryptoKeyVersion_EC_SIGN_ED25519,
+	} {
+		t.Run(id, func(t *testing.T) {
+			ver := mustGapicKey(t, c, id, kmspb.CryptoKey_ASYMMETRIC_SIGN, alg) + "/cryptoKeyVersions/1"
+
+			_, err := c.AsymmetricSign(ctx, &kmspb.AsymmetricSignRequest{Name: ver, Digest: digest, Data: msg})
+			wantStatus(t, err, "INVALID_ARGUMENT", "digest and data")
+
+			if _, err = c.AsymmetricSign(ctx, &kmspb.AsymmetricSignRequest{Name: ver, Data: msg}); err != nil {
+				t.Fatalf("AsymmetricSign with data only: %v", err)
+			}
+		})
+	}
+}
