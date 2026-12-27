@@ -916,7 +916,7 @@ func TestRGDeleteNeverSnapshotsDeleting(t *testing.T) {
 	on := servetest.Options(servetest.WithLeg(servetest.LegAzure), servetest.WithProviders(servetest.Azure))
 	inst := servetest.Start(t, on)
 
-	servetest.Expect(t, &servetest.Gap{Issues: []string{"B3"}, Symptom: "Deleting|orphan", Flaky: true}, "P18", func() error {
+	servetest.Expect(t, nil, "P18", func() error {
 		ctx, cancel := context.WithTimeout(t.Context(), instantBudget)
 		defer cancel()
 
