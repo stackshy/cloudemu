@@ -1426,7 +1426,7 @@ jobs:
             go test -race -count=1 ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard ./internal/memstore ./internal/pagination ./internal/monitoring/metricstore ./providers/aws/cloudwatch ./providers/azure/monitor ./providers/gcp/monitoring ./providers/azure/virtualmachines ./providers/gcp/compute ./providers/oci/monitoring ./server/azure/virtualmachines ./server/gcp/compute
           fi
           if turn; then
-            go test -race -count=1 ./features/intercept ./features/chaos
+            go test -race -count=1 ./features/intercept ./features/chaos ./features/recorder ./features/metrics ./features/ratelimit ./features/inject ./server/admin
           fi
           if turn; then
             echo "PR: concurrent writers on the migrated AWS stores (A10)"
@@ -1456,7 +1456,7 @@ jobs:
           fi
           if turn; then
             go test -race -count=1 -run 'TestEngineIntercepted' ./providers/kubernetes
-          go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestEnginesKeptOnResetAndRestore' ./server/serverkit
+            go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestEnginesKeptOnResetAndRestore|TestInjectRace|TestBackendRebuildWhileInUse' ./server/serverkit
           fi
           if turn; then
             echo "PR: load rows on a race-built serve"
