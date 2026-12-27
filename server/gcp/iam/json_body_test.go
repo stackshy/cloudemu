@@ -97,6 +97,20 @@ func TestDocumentedBodyFormsAreAccepted(t *testing.T) {
 	requireErrorBody(t, code, out, `Invalid JSON payload received. The field "accountId" is set more than once.`)
 }
 
+// TestTestIamPermissionsMalformedBodyStatus guards the canonical status of a
+// permissions field that is not an array.
+func TestTestIamPermissionsMalformedBodyStatus(t *testing.T) {
+	svc := newSDKService(t)
+	sa := newSA(t, svc, "json-sa")
+
+	for _, body := range []string{`{"permissions":"iam.serviceAccounts.get"}`, `{"permissions":`, `[]`} {
+		code, out := iamCall(t, svc, http.MethodPost, "/v1/"+sa.Name+":testIamPermissions", body, "")
+		if e, _ := out["error"].(map[string]any); code != http.StatusBadRequest || e["status"] != "INVALID_ARGUMENT" {
+			t.Errorf("body %s: HTTP %d %v, want 400 INVALID_ARGUMENT", body, code, out)
+		}
+	}
+}
+
 // TestBodyFieldsAcceptProtoNames guards the ProtoJSON rule that a field may use
 // its original proto name, on the create methods.
 func TestBodyFieldsAcceptProtoNames(t *testing.T) {
