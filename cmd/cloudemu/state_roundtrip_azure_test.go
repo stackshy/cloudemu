@@ -108,6 +108,10 @@ func azureRows() []servetest.Case {
 			Want: azSynapseWant(),
 		},
 		{Name: "azure/synapse/msi-sql-control", Create: azSQLControlCreate, Read: azSQLControlRead, Want: azSQLControlWant()},
+		{
+			Name: "azure/synapse/firewall-rule", Create: azFirewallRuleCreate, Read: azFirewallRuleRead, Want: azFirewallRuleWant(),
+			Gap: &servetest.Gap{Issues: []string{"def-synapse-firewall-rules"}, Symptom: `InvalidResourceType`},
+		},
 		{Name: "azure/deployments/what-if", Create: azWhatIfCreate, Read: azOperationRead, Want: azWhatIfWant()},
 		{Name: "azure/managedcassandra/invoke-command", Create: azInvokeCreate, Read: azOperationRead, Want: azInvokeWant()},
 		{
@@ -2215,6 +2219,79 @@ func azSQLControlRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (s
 		v, err := f.NewWorkspaceManagedIdentitySQLControlSettingsClient().Get(ctx, r["group"], r["workspace"], nil)
 		return v.ManagedIdentitySQLControlSettingsModel, err
 	}}})
+}
+
+const (
+	fwRuleGroup     = "rt-rg-synapse-fw"
+	fwRuleWorkspace = "rtfwrulews"
+	fwRuleName      = "rt-office"
+)
+
+// azFirewallRuleCreate makes a workspace that lets one address range in.
+func azFirewallRuleCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, fwRuleGroup, nil); err != nil {
+		return nil, err
+	}
+
+	f, err := armsynapse.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	ws, err := f.NewWorkspacesClient().BeginCreateOrUpdate(ctx, fwRuleGroup, fwRuleWorkspace,
+		armsynapse.Workspace{Location: to.Ptr(azLocation)}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := ws.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	rule, err := f.NewIPFirewallRulesClient().BeginCreateOrUpdate(ctx, fwRuleGroup, fwRuleWorkspace, fwRuleName,
+		armsynapse.IPFirewallRuleInfo{Properties: &armsynapse.IPFirewallRuleProperties{
+			StartIPAddress: to.Ptr("10.1.0.1"), EndIPAddress: to.Ptr("10.1.0.20"),
+		}}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := rule.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": fwRuleGroup, "workspace": fwRuleWorkspace, "rule": fwRuleName}, nil
+}
+
+// azFirewallRuleWant is what azFirewallRuleCreate wrote, as azFirewallRuleRead
+// reports it.
+func azFirewallRuleWant() servetest.Observed {
+	return servetest.Observed{
+		"list.value.0.name":              `"rt-office"`,
+		"rule.name":                      `"rt-office"`,
+		"rule.properties.endIpAddress":   `"10.1.0.20"`,
+		"rule.properties.startIpAddress": `"10.1.0.1"`,
+	}
+}
+
+func azFirewallRuleRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	f, err := armsynapse.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	c := f.NewIPFirewallRulesClient()
+
+	return observeAll([]modelRead{
+		{"rule", func() (any, error) {
+			v, err := c.Get(ctx, r["group"], r["workspace"], r["rule"], nil)
+			return v.IPFirewallRuleInfo, err
+		}},
+		{"list", func() (any, error) {
+			v, err := c.NewListByWorkspacePager(r["group"], r["workspace"], nil).NextPage(ctx)
+			return v.IPFirewallRuleInfoListResult, err
+		}},
+	})
 }
 
 const (
