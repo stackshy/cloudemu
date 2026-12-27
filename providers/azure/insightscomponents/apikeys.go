@@ -120,9 +120,9 @@ func (m *Mock) DeleteAPIKey(ctx context.Context, ref driver.ComponentRef, keyID 
 	var removed driver.APIKey
 
 	_, err = m.mutate(ref, func(c *driver.Component) error {
-		i, err := keyIndex(c, ref, keyID)
-		if err != nil {
-			return err
+		i, missing := keyIndex(c, ref, keyID)
+		if missing != nil {
+			return missing
 		}
 
 		removed = c.APIKeys[i]
