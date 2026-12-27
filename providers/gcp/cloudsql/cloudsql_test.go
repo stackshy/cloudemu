@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -756,4 +757,41 @@ func TestChildNameRejectsSlash(t *testing.T) {
 	if _, err := m.CreateUser(ctx, rdsdriver.UserConfig{Instance: "inst", Name: "a/b"}); err == nil {
 		t.Error("CreateUser with '/' in name: expected InvalidArgument")
 	}
+}
+
+// TestInstancesAreScopedByProject covers what the wire tests cannot see: the
+// replica link, the AllProjects list and the identifiers of each project.
+func TestInstancesAreScopedByProject(t *testing.T) {
+	m := newTestMock()
+	ctxA := projectctx.WithProject(context.Background(), "proj-a")
+	ctxB := projectctx.WithProject(context.Background(), "proj-b")
+
+	for _, ctx := range []context.Context{ctxA, ctxB} {
+		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "pri", Engine: "POSTGRES_15"})
+		requireNoError(t, err)
+	}
+
+	_, err := m.CreateInstance(ctxA, rdsdriver.InstanceConfig{ID: "rep", Engine: "POSTGRES_15", MasterInstanceName: "pri"})
+	requireNoError(t, err)
+
+	insts, err := m.DescribeInstances(ctxB, []string{"pri"})
+	requireNoError(t, err)
+	assertEqual(t, 0, len(insts[0].ReadReplicaTargets))
+	assertEqual(t, "projects/proj-b/instances/pri", insts[0].ARN)
+	assertEqual(t, "proj-b:us-central1:pri", insts[0].ConnectionName)
+
+	// The replica in proj-a does not block proj-b's delete, only proj-a's.
+	requireNoError(t, m.DeleteInstance(ctxB, "pri"))
+
+	if err := m.DeleteInstance(ctxA, "pri"); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("delete of a primary with a replica: %v, want FailedPrecondition", err)
+	}
+
+	all, err := m.DescribeInstances(projectctx.AllProjects(context.Background()), nil)
+	requireNoError(t, err)
+	assertEqual(t, 2, len(all))
+
+	def, err := m.DescribeInstances(context.Background(), nil)
+	requireNoError(t, err)
+	assertEqual(t, 0, len(def))
 }

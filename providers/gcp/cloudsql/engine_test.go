@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -292,4 +293,45 @@ func lastProvision(t *testing.T, eng *recordingEngine, id string) config.Provisi
 	t.Fatalf("no provision recorded for %q: %+v", id, eng.provisioned)
 
 	return config.ProvisionRequest{}
+}
+
+// TestSameNameInTwoProjectsGetsOwnDatabase proves two instances that share a
+// name in different projects never share a physical database.
+func TestSameNameInTwoProjectsGetsOwnDatabase(t *testing.T) {
+	eng := &recordingEngine{host: "127.0.0.1", port: 55432}
+	m := New(config.NewOptions(config.WithDatabaseEngine(eng)))
+	ctxA := projectctx.WithProject(context.Background(), "proj-a")
+	ctxB := projectctx.WithProject(context.Background(), "proj-b")
+
+	for _, ctx := range []context.Context{ctxA, ctxB} {
+		if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "pg", Engine: "POSTGRES_15"}); err != nil {
+			t.Fatalf("CreateInstance: %v", err)
+		}
+	}
+
+	first, second := eng.provisioned[0], eng.provisioned[1]
+	if first.InstanceID != "pg" || second.InstanceID == first.InstanceID || second.DBName == "" || second.DBName == first.InstanceID {
+		t.Fatalf("instances share a database: %+v and %+v", first, second)
+	}
+
+	inst, err := m.ModifyInstance(ctxB, "pg", rdsdriver.ModifyInstanceInput{MasterUserPassword: "new"})
+	if err != nil {
+		t.Fatalf("ModifyInstance: %v", err)
+	}
+
+	if last := eng.provisioned[len(eng.provisioned)-1]; last.InstanceID != second.InstanceID || last.DBName != second.DBName {
+		t.Fatalf("password rotation went to %+v, want the database of %+v", last, second)
+	}
+
+	if inst.ID != "pg" {
+		t.Fatalf("modified instance id = %q, want pg", inst.ID)
+	}
+
+	if err := m.DeleteInstance(ctxB, "pg"); err != nil {
+		t.Fatalf("DeleteInstance: %v", err)
+	}
+
+	if len(eng.deprovisioned) != 1 || eng.deprovisioned[0] != second.InstanceID {
+		t.Fatalf("deprovisioned %v, want only %q", eng.deprovisioned, second.InstanceID)
+	}
 }

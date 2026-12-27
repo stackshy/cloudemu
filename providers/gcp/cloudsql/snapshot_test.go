@@ -91,3 +91,36 @@ func TestSnapshotEmptyCloudSQL(t *testing.T) {
 		t.Fatalf("Restore: %v", err)
 	}
 }
+
+// TestRestoreAdoptsProjectlessSnapshot proves a snapshot taken before project
+// scoping restores into the default project with its children and password.
+func TestRestoreAdoptsProjectlessSnapshot(t *testing.T) {
+	const legacy = `{
+		"instances":{"old":{"ID":"old","Engine":"MYSQL_8_0","State":"available"}},
+		"snapshots":{"77":{"ID":"77","InstanceID":"old","State":"available"}},
+		"databases":{"old/app":{"Server":"old","Name":"app"}},
+		"users":{"old/bob":{"Instance":"old","Name":"bob","Host":"%"}},
+		"sslCerts":{"old/ff":{"Instance":"old","CommonName":"c","Sha1Fingerprint":"ff"}},
+		"rootPasswords":{"old":"pw"}}`
+
+	ctx := context.Background()
+	m := newTestMock()
+	requireNoError(t, m.Restore(ctx, []byte(legacy)))
+
+	_, err := m.DescribeInstances(ctx, []string{"old"})
+	requireNoError(t, err)
+
+	_, err = m.GetDatabase(ctx, "old", "app")
+	requireNoError(t, err)
+
+	_, err = m.GetUser(ctx, "old", "bob")
+	requireNoError(t, err)
+
+	_, err = m.GetSslCert(ctx, "old", "ff")
+	requireNoError(t, err)
+
+	runs, err := m.DescribeSnapshots(ctx, nil, "old")
+	requireNoError(t, err)
+	assertEqual(t, 1, len(runs))
+	assertEqual(t, "pw", m.rootPasswords["mock-project/old"])
+}

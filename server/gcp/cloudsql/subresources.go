@@ -2,6 +2,7 @@ package cloudsql
 
 import (
 	"net/http"
+	"time"
 
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -48,6 +49,8 @@ type sslCert struct {
 	Cert             string `json:"cert,omitempty"`
 	Instance         string `json:"instance,omitempty"`
 	CreateTime       string `json:"createTime,omitempty"`
+	ExpirationTime   string `json:"expirationTime,omitempty"`
+	SelfLink         string `json:"selfLink,omitempty"`
 }
 
 type sslCertsList struct {
@@ -56,9 +59,10 @@ type sslCertsList struct {
 }
 
 type sslCertInsertResponse struct {
-	Kind       string     `json:"kind"`
-	ClientCert clientCert `json:"clientCert"`
-	Operation  operation  `json:"operation"`
+	Kind         string     `json:"kind"`
+	ServerCaCert *sslCert   `json:"serverCaCert"`
+	ClientCert   clientCert `json:"clientCert"`
+	Operation    operation  `json:"operation"`
 }
 
 type clientCert struct {
@@ -70,6 +74,12 @@ type cloneRequest struct {
 	CloneContext struct {
 		DestinationInstanceName string `json:"destinationInstanceName"`
 	} `json:"cloneContext"`
+}
+
+type failoverRequest struct {
+	FailoverContext struct {
+		SettingsVersion int64String `json:"settingsVersion"`
+	} `json:"failoverContext"`
 }
 
 // ---- capability accessors ----
@@ -217,7 +227,7 @@ func toWireDatabase(d *rdsdriver.Database, project string) database {
 
 // serveUsersRoute handles the Cloud SQL user quirk: Get uses /users/{name}
 // while Delete and Update act on the /users collection with a ?name= query
-// parameter.
+// parameter. All three take ?host=, which selects one of a MySQL user's accounts.
 func (h *Handler) serveUsersRoute(w http.ResponseWriter, r *http.Request, p *sqlPath) {
 	u, ok := h.usersCap()
 	if !ok {
@@ -268,8 +278,26 @@ func (h *Handler) insertUser(w http.ResponseWriter, r *http.Request, p *sqlPath,
 	h.completeOp(w, p.project, "insert-user", "CREATE_USER", "instances", p.name)
 }
 
+// getUserAtHost and deleteUserAtHost act on the user the ?host= parameter
+// selects, on a driver that keeps accounts apart by host.
+func getUserAtHost(r *http.Request, u rdsdriver.Users, instance, name string) (*rdsdriver.User, error) {
+	if hosts, ok := u.(rdsdriver.HostUsers); ok {
+		return hosts.GetUserAtHost(r.Context(), instance, name, r.URL.Query().Get("host"))
+	}
+
+	return u.GetUser(r.Context(), instance, name)
+}
+
+func deleteUserAtHost(r *http.Request, u rdsdriver.Users, instance, name string) error {
+	if hosts, ok := u.(rdsdriver.HostUsers); ok {
+		return hosts.DeleteUserAtHost(r.Context(), instance, name, r.URL.Query().Get("host"))
+	}
+
+	return u.DeleteUser(r.Context(), instance, name)
+}
+
 func (*Handler) getUser(w http.ResponseWriter, r *http.Request, p *sqlPath, u rdsdriver.Users) {
-	out, err := u.GetUser(r.Context(), p.name, p.subName)
+	out, err := getUserAtHost(r, u, p.name, p.subName)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -315,7 +343,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, p *sqlPath,
 func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, p *sqlPath, u rdsdriver.Users) {
 	name := r.URL.Query().Get("name")
 
-	if err := u.DeleteUser(r.Context(), p.name, name); err != nil {
+	if err := deleteUserAtHost(r, u, p.name, name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -373,6 +401,11 @@ func (h *Handler) insertSslCert(w http.ResponseWriter, r *http.Request, p *sqlPa
 		return
 	}
 
+	inst := h.describeOne(w, r, p)
+	if inst == nil {
+		return
+	}
+
 	out, err := sc.CreateSslCert(r.Context(), rdsdriver.SslCertConfig{Instance: p.name, CommonName: body.CommonName})
 	if err != nil {
 		writeErr(w, err)
@@ -380,9 +413,10 @@ func (h *Handler) insertSslCert(w http.ResponseWriter, r *http.Request, p *sqlPa
 	}
 
 	writeJSON(w, http.StatusOK, sslCertInsertResponse{
-		Kind:       "sql#sslCertsInsert",
-		ClientCert: clientCert{CertInfo: toWireSslCert(out), CertPrivateKey: mockKeyPEM},
-		Operation:  h.buildOp(p.project, "insert-cert", "CREATE_SSL_CERT", "instances", p.name),
+		Kind:         "sql#sslCertsInsert",
+		ServerCaCert: serverCaCertFor(inst),
+		ClientCert:   clientCert{CertInfo: toWireSslCert(out, p.project), CertPrivateKey: mockKeyPEM},
+		Operation:    h.buildOp(p.project, "insert-cert", "CREATE_SSL_CERT", "instances", p.name),
 	})
 }
 
@@ -393,7 +427,7 @@ func (*Handler) getSslCert(w http.ResponseWriter, r *http.Request, p *sqlPath, s
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toWireSslCert(out))
+	writeJSON(w, http.StatusOK, toWireSslCert(out, p.project))
 }
 
 func (*Handler) listSslCerts(w http.ResponseWriter, r *http.Request, p *sqlPath, sc rdsdriver.SslCerts) {
@@ -405,13 +439,13 @@ func (*Handler) listSslCerts(w http.ResponseWriter, r *http.Request, p *sqlPath,
 
 	out := make([]sslCert, 0, len(items))
 	for i := range items {
-		out = append(out, toWireSslCert(&items[i]))
+		out = append(out, toWireSslCert(&items[i], p.project))
 	}
 
 	writeJSON(w, http.StatusOK, sslCertsList{Kind: "sql#sslCertsList", Items: out})
 }
 
-func toWireSslCert(c *rdsdriver.SslCert) sslCert {
+func toWireSslCert(c *rdsdriver.SslCert, project string) sslCert {
 	return sslCert{
 		Kind:             "sql#sslCert",
 		CommonName:       c.CommonName,
@@ -419,7 +453,20 @@ func toWireSslCert(c *rdsdriver.SslCert) sslCert {
 		CertSerialNumber: c.SerialNumber,
 		Cert:             c.Cert,
 		Instance:         c.Instance,
+		CreateTime:       certTime(c.CreatedAt),
+		ExpirationTime:   certTime(c.ExpiresAt),
+		SelfLink:         selfLinkBase + project + "/instances/" + c.Instance + "/sslCerts/" + c.Sha1Fingerprint,
 	}
+}
+
+// certTime formats a certificate timestamp. A certificate restored from state
+// that predates the timestamps has none.
+func certTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+
+	return t.UTC().Format(rfc3339Milli)
 }
 
 // ---- instance actions: clone, failover, replicas ----
@@ -451,12 +498,27 @@ func (h *Handler) failoverInstance(w http.ResponseWriter, r *http.Request, p *sq
 		return
 	}
 
-	if err := f.FailoverInstance(r.Context(), p.name); err != nil {
+	var body failoverRequest
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+
+	if err := failoverAtVersion(r, f, p.name, int64(body.FailoverContext.SettingsVersion)); err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	h.completeOp(w, p.project, "failover", "FAILOVER", "instances", p.name)
+}
+
+// failoverAtVersion passes failoverContext.settingsVersion to a driver that
+// checks it.
+func failoverAtVersion(r *http.Request, f rdsdriver.Failover, id string, version int64) error {
+	if versioned, ok := f.(rdsdriver.VersionedFailover); ok {
+		return versioned.FailoverInstanceAtVersion(r.Context(), id, version)
+	}
+
+	return f.FailoverInstance(r.Context(), id)
 }
 
 func (h *Handler) promoteReplica(w http.ResponseWriter, r *http.Request, p *sqlPath) {
