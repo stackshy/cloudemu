@@ -173,6 +173,15 @@ func TestMetricsConfigRequestMetrics(t *testing.T) {
 	_, _ = io.Copy(io.Discard, out.Body)
 	_ = out.Body.Close()
 
+	// A copy into a bucket without a configuration counts for its source.
+	mustCreateBucket(t, c, "unmetered")
+
+	if _, err := c.CopyObject(t.Context(), &awss3.CopyObjectInput{
+		Bucket: aws.String("unmetered"), Key: k, CopySource: aws.String("metered/docs/a"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	// A tagging document that does not parse never reaches the provider.
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, ts.URL+"/metered/docs/a?tagging", strings.NewReader("<Tagging"))
 	if err != nil {
@@ -191,7 +200,7 @@ func TestMetricsConfigRequestMetrics(t *testing.T) {
 	}
 
 	for name, want := range map[string]float64{
-		"AllRequests": 3, "GetRequests": 1, "PutRequests": 2, "4xxErrors": 1, "5xxErrors": 0,
+		"AllRequests": 3, "GetRequests": 2, "PutRequests": 2, "4xxErrors": 1, "5xxErrors": 0,
 		"BytesUploaded": float64(len("12345") + len("<Tagging")),
 	} {
 		res, err := cloud.CloudWatch.GetMetricData(t.Context(), mondriver.GetMetricInput{

@@ -57,6 +57,9 @@ type RequestResult struct {
 	// FirstByte and Total are how long the first response byte and the whole
 	// response took.
 	FirstByte, Total time.Duration
+	// CopySource is the object a CopyObject reads. It is empty for the other
+	// operations.
+	CopySource CopySource
 }
 
 // RequestMetricsRecorder is an OPTIONAL S3-specific capability (discovered by

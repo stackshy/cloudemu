@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -94,6 +96,7 @@ func TestRequestMetricsOfAnOperation(t *testing.T) {
 		op, kind     string
 		status       int
 		is4xx, is5xx float64
+		src          driver.CopySource
 	}{
 		{op: "GetObject", kind: "GetRequests", status: 200},
 		{op: "PutObject", kind: "PutRequests", status: 403, is4xx: 1},
@@ -104,6 +107,9 @@ func TestRequestMetricsOfAnOperation(t *testing.T) {
 		{op: "CreateMultipartUpload", kind: "PostRequests", status: 200},
 		{op: "ListObjects", kind: "ListRequests", status: 503, is5xx: 1},
 		{op: "GetBucketPolicy", status: 304},
+		{op: "ListParts", status: 200},
+		{op: "ListMultipartUploads", status: 200},
+		{op: "CopyObject", kind: "PutRequests GetRequests", status: 200, src: driver.CopySource{Bucket: "bkt", Key: "from"}},
 	}
 
 	for _, tc := range tests {
@@ -113,6 +119,7 @@ func TestRequestMetricsOfAnOperation(t *testing.T) {
 
 			m.RecordRequestMetrics(context.Background(), "bkt", "k", tc.op, driver.RequestResult{
 				Status: tc.status, BytesReceived: 7, BytesSent: 9, FirstByte: 2 * time.Millisecond, Total: 1500 * time.Microsecond,
+				CopySource: tc.src,
 			})
 
 			want := map[string]float64{
@@ -126,11 +133,45 @@ func TestRequestMetricsOfAnOperation(t *testing.T) {
 			}
 
 			for _, kind := range kinds {
-				if got, ok := metricSum(t, cw, fc, kind, "all"); ok != (kind == tc.kind) || (ok && got != 1) {
+				if got, ok := metricSum(t, cw, fc, kind, "all"); ok != slices.Contains(strings.Fields(tc.kind), kind) || (ok && got != 1) {
 					t.Errorf("%s = %v (present %v), want only %q", kind, got, ok, tc.kind)
 				}
 			}
 		})
+	}
+}
+
+// TestRequestMetricsOfACopySource: a copy counts in GetRequests of the bucket
+// it reads, under the configurations whose filter the source passes, and in
+// nothing else there.
+func TestRequestMetricsOfACopySource(t *testing.T) {
+	m, cw, fc := newMetricsMock(t)
+	ctx := context.Background()
+
+	requireNoError(t, m.CreateBucket(ctx, "dst"))
+
+	for _, id := range []string{"docs", "logs"} {
+		prefix := id + "/"
+		f := &driver.MetricsFilter{Prefix: &prefix}
+		requireNoError(t, m.PutBucketMetricsConfiguration(ctx, "bkt", id, driver.MetricsConfiguration{ID: id, Filter: f}))
+	}
+
+	m.RecordRequestMetrics(ctx, "dst", "logs/a", "CopyObject", driver.RequestResult{
+		Status: 200, BytesSent: 9, CopySource: driver.CopySource{Bucket: "bkt", Key: "docs/a"},
+	})
+
+	if got, _ := metricSum(t, cw, fc, "GetRequests", "docs"); got != 1 {
+		t.Errorf("GetRequests of the source = %v, want 1", got)
+	}
+
+	if _, ok := metricSum(t, cw, fc, "GetRequests", "logs"); ok {
+		t.Error("GetRequests counts under a filter the source does not pass")
+	}
+
+	for _, name := range []string{"AllRequests", "PutRequests", "BytesDownloaded", "4xxErrors"} {
+		if _, ok := metricSum(t, cw, fc, name, "docs"); ok {
+			t.Errorf("%s counts for the source of a copy", name)
+		}
 	}
 }
 

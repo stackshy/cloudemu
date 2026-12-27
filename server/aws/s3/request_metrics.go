@@ -25,7 +25,13 @@ func (h *Handler) RecordRequest(r *http.Request, res *server.Result) {
 		received = n
 	}
 
+	var src driver.CopySource
+	if op == opCopyObject {
+		src.Bucket, src.Key, _ = parseCopySource(r.Header.Get("X-Amz-Copy-Source"))
+	}
+
 	rec.RecordRequestMetrics(context.WithoutCancel(r.Context()), a.bucket, a.key, string(op), driver.RequestResult{
 		Status: res.Status, BytesReceived: received, BytesSent: res.BytesSent, FirstByte: res.FirstByte, Total: res.Total,
+		CopySource: src,
 	})
 }
