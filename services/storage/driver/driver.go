@@ -1496,6 +1496,11 @@ type GCSRequestChecks interface {
 	// 1. One with conditions but a version below 3, or with a malformed role or
 	// member, is an InvalidArgument error.
 	PrepareBucketIAMPolicyGCS(ctx context.Context, policyJSON []byte) ([]byte, error)
+	// ValidateLifecycleGCS checks a bucket lifecycle configuration, GCS JSON of
+	// the form {"rule":[...]}. An unknown action or condition, a rule without a
+	// condition or a bad condition value is an InvalidArgument error. A
+	// configuration without rules is valid: it clears the lifecycle.
+	ValidateLifecycleGCS(ctx context.Context, doc []byte) error
 }
 
 // GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type

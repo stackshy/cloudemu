@@ -3985,6 +3985,7 @@ services/storage/driver.GCSExtensions.UpdateObjectGCS(context.Context, string, s
 services/storage/driver.GCSRequestChecks.CheckBucketGCS(context.Context, string, GCSPrecondition) error
 services/storage/driver.GCSRequestChecks.CheckUploadChunkGCS(context.Context, *GCSUploadChunk) error
 services/storage/driver.GCSRequestChecks.PrepareBucketIAMPolicyGCS(context.Context, []byte) ([]byte, error)
+services/storage/driver.GCSRequestChecks.ValidateLifecycleGCS(context.Context, []byte) error
 services/storage/driver.ObjectCopier.CopyObjectV2(context.Context, *CopyObjectRequest) (*CopyObjectResult, error)
 services/storage/driver.ObjectLockBucket embeds VersionedBucket
 services/storage/driver.ObjectLockBucket.DeleteObjectVersionWithBypass(context.Context, string, string, string, bool) (string, bool, error)

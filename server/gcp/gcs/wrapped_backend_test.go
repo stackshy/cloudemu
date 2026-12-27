@@ -122,6 +122,37 @@ func TestWrappedBackendChecksIAMPolicy(t *testing.T) {
 	}
 }
 
+// TestWrappedBackendChecksLifecycle covers the lifecycle checks behind the chaos
+// wrapper, and the decoding on a backend without any checks.
+func TestWrappedBackendChecksLifecycle(t *testing.T) {
+	const rule = `{"lifecycle":{"rule":[{"action":{"type":"Delete"},"condition":`
+
+	wrapped, _ := newWrappedHandler(t)
+
+	backend := cloudemu.NewGCP().GCS
+	require.NoError(t, backend.CreateBucket(context.Background(), "wrapped"))
+
+	plain := gcs.New(plainBucket{backend})
+
+	for name, tc := range map[string]struct {
+		h         http.Handler
+		condition string
+		status    int
+		want      string
+	}{
+		"wrapped, unknown condition": {wrapped, `{"bogusCond":1}`, http.StatusBadRequest, "bogusCond"},
+		"wrapped, valid":             {wrapped, `{"age":30}`, http.StatusOK, `"condition":{"age":30}`},
+		"plain, wrong type":          {plain, `{"age":"old"}`, http.StatusBadRequest, "age"},
+		"plain, valid":               {plain, `{"age":30}`, http.StatusOK, `"condition":{"age":30}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := serveWrapped(tc.h, http.MethodPatch, "/storage/v1/b/wrapped", rule+tc.condition+`}]}}`, "")
+			assert.Equal(t, tc.status, w.Code, w.Body.String())
+			assert.Contains(t, w.Body.String(), tc.want)
+		})
+	}
+}
+
 func TestWrappedBackendChecksUploadChunks(t *testing.T) {
 	h, _ := newWrappedHandler(t)
 

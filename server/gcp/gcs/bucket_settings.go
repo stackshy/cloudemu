@@ -201,10 +201,6 @@ func applyExplicitNulls(method string, raw []byte, body *bucketResource) {
 		body.Versioning = &bucketVersioning{}
 	}
 
-	if isNull("lifecycle") {
-		body.Lifecycle = &bucketLifecycle{}
-	}
-
 	if isNull("cors") {
 		body.Cors = []corsRule{}
 	}

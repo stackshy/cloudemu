@@ -504,6 +504,11 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 	// stays globally unique, so a create in another project still conflicts.
 	r = r.WithContext(projectctx.WithProject(r.Context(), r.URL.Query().Get("project")))
 
+	if err := h.checkLifecycle(r.Context(), body.Lifecycle); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	if err := h.bucket.CreateBucket(r.Context(), body.Name); err != nil {
 		writeErr(w, err)
 		return
@@ -801,10 +806,14 @@ func (h *Handler) patchBucket(w http.ResponseWriter, r *http.Request, name strin
 }
 
 // checkBucketUpdate evaluates the preconditions of a bucket update and rejects
-// a bad storage class or bad encryption settings before any part of the update
-// is applied.
+// a bad lifecycle, storage class or encryption setting before any part of the
+// update is applied.
 func (h *Handler) checkBucketUpdate(r *http.Request, name string, body *bucketResource) error {
 	if err := h.checkBucketMetagenerationPrecondition(r, name); err != nil {
+		return err
+	}
+
+	if err := h.checkLifecycle(r.Context(), body.Lifecycle); err != nil {
 		return err
 	}
 
@@ -844,7 +853,7 @@ func (h *Handler) resetForUpdate(ctx context.Context, name string, body *bucketR
 	}
 
 	if body.Lifecycle == nil {
-		body.Lifecycle = &bucketLifecycle{}
+		body.Lifecycle = json.RawMessage("{}")
 	}
 
 	if body.Cors == nil {
