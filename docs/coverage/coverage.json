@@ -4099,8 +4099,16 @@
         "doc": "ListDatasets returns every dataset in project, ordered by datasetId."
       },
       {
+        "name": "ListDatasetsPage",
+        "doc": "ListDatasetsPage returns one page of the datasets that opts selects, ordered"
+      },
+      {
         "name": "ListTables",
         "doc": "ListTables returns every table in the dataset, ordered by tableId."
+      },
+      {
+        "name": "ListTablesPage",
+        "doc": "ListTablesPage returns one page of the dataset's tables, ordered by tableId."
       },
       {
         "name": "PatchDataset",

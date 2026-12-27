@@ -3,7 +3,7 @@
 
 GCP's `bigquery` service · portable interface `driver.BigQuery` · [GCP index](./README.md)
 
-## Operations (14)
+## Operations (16)
 
 | Operation | Description |
 | --- | --- |
@@ -16,7 +16,9 @@ GCP's `bigquery` service · portable interface `driver.BigQuery` · [GCP index](
 | `InsertDataset` | InsertDataset creates a dataset under project. It returns AlreadyExists |
 | `InsertTable` | InsertTable creates a table under project/datasetID. It returns |
 | `ListDatasets` | ListDatasets returns every dataset in project, ordered by datasetId. |
+| `ListDatasetsPage` | ListDatasetsPage returns one page of the datasets that opts selects, ordered |
 | `ListTables` | ListTables returns every table in the dataset, ordered by tableId. |
+| `ListTablesPage` | ListTablesPage returns one page of the dataset's tables, ordered by tableId. |
 | `PatchDataset` | PatchDataset merges the supplied fields of patch into the dataset (the |
 | `PatchTable` | PatchTable merges the supplied fields of patch into the table (labels are |
 | `UpdateDataset` | UpdateDataset replaces the dataset's mutable fields with the supplied |
