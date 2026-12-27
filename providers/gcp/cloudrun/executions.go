@@ -188,6 +188,7 @@ func (m *Mock) CancelExecutionWithOptions(
 			Type: condCompleted, State: stateFailed, Reason: reasonCancel, Message: msgCanceled,
 		}}
 		exec.CompletionTime = m.opts.Clock.Now()
+		exec.UpdateTime = exec.CompletionTime
 		exec.Etag = executionEtag(exec)
 	}
 

@@ -366,26 +366,37 @@ type ExecutionReference struct {
 // observed outcome of its tasks: a task whose containers all exit 0 succeeds,
 // otherwise it fails.
 type Execution struct {
-	Name           string
-	JobName        string
-	Project        string
-	Location       string
-	UID            string
-	Generation     int64
-	CreateTime     time.Time
-	StartTime      time.Time
-	CompletionTime time.Time
-	TaskCount      int
-	Timeout        string // task timeout in effect for this run ("" = the job's)
-	SucceededCount int
-	FailedCount    int
-	RunningCount   int
-	CancelledCount int
-	Tasks          []Task
-	Containers     []Container
-	Conditions     []Condition
-	LogURI         string
-	Etag           string
+	Name               string
+	JobName            string
+	Project            string
+	Location           string
+	UID                string
+	Generation         int64
+	ObservedGeneration int64
+	CreateTime         time.Time
+	StartTime          time.Time
+	CompletionTime     time.Time
+	UpdateTime         time.Time
+	LaunchStage        string
+	TaskCount          int
+	Parallelism        int    // tasks that may run at once, at most TaskCount
+	Timeout            string // task timeout in effect for this run ("" = the job's)
+	// What the run took from the job's template.
+	MaxRetries           int
+	ServiceAccount       string
+	ExecutionEnvironment string
+	VPCAccess            *VpcAccess
+	Settings             ExecutionSettings
+	Task                 TaskSettings
+	SucceededCount       int
+	FailedCount          int
+	RunningCount         int
+	CancelledCount       int
+	Tasks                []Task
+	Containers           []Container
+	Conditions           []Condition
+	LogURI               string
+	Etag                 string
 	// DeleteTime and ExpireTime are set only on the value a delete returns.
 	DeleteTime time.Time
 	ExpireTime time.Time

@@ -138,24 +138,30 @@ type executionReference struct {
 // executionResource is the google.cloud.run.v2.Execution wire shape inlined in
 // the :run Operation response and returned by executions.get.
 type executionResource struct {
-	Name           string       `json:"name"`
-	UID            string       `json:"uid,omitempty"`
-	Generation     string       `json:"generation,omitempty"`
-	Job            string       `json:"job,omitempty"`
-	CreateTime     string       `json:"createTime,omitempty"`
-	StartTime      string       `json:"startTime,omitempty"`
-	CompletionTime string       `json:"completionTime,omitempty"`
-	DeleteTime     string       `json:"deleteTime,omitempty"`
-	ExpireTime     string       `json:"expireTime,omitempty"`
-	TaskCount      int          `json:"taskCount,omitempty"`
-	SucceededCount int          `json:"succeededCount,omitempty"`
-	FailedCount    int          `json:"failedCount,omitempty"`
-	RunningCount   int          `json:"runningCount,omitempty"`
-	CancelledCount int          `json:"cancelledCount,omitempty"`
-	LogURI         string       `json:"logUri,omitempty"`
-	Template       taskTemplate `json:"template,omitempty"`
-	Conditions     []condition  `json:"conditions,omitempty"`
-	Etag           string       `json:"etag,omitempty"`
+	Name               string       `json:"name"`
+	UID                string       `json:"uid,omitempty"`
+	Generation         string       `json:"generation,omitempty"`
+	ObservedGeneration string       `json:"observedGeneration,omitempty"`
+	Job                string       `json:"job,omitempty"`
+	CreateTime         string       `json:"createTime,omitempty"`
+	StartTime          string       `json:"startTime,omitempty"`
+	CompletionTime     string       `json:"completionTime,omitempty"`
+	UpdateTime         string       `json:"updateTime,omitempty"`
+	DeleteTime         string       `json:"deleteTime,omitempty"`
+	ExpireTime         string       `json:"expireTime,omitempty"`
+	LaunchStage        string       `json:"launchStage,omitempty"`
+	Parallelism        int          `json:"parallelism,omitempty"`
+	TaskCount          int          `json:"taskCount,omitempty"`
+	SucceededCount     int          `json:"succeededCount,omitempty"`
+	FailedCount        int          `json:"failedCount,omitempty"`
+	RunningCount       int          `json:"runningCount,omitempty"`
+	CancelledCount     int          `json:"cancelledCount,omitempty"`
+	LogURI             string       `json:"logUri,omitempty"`
+	Template           taskTemplate `json:"template,omitempty"`
+	Conditions         []condition  `json:"conditions,omitempty"`
+	Etag               string       `json:"etag,omitempty"`
+
+	driver.ExecutionSettings
 }
 
 // listJobsResponse is the {jobs: [...]} envelope from jobs.list.
@@ -224,12 +230,19 @@ type taskResource struct {
 	MaxRetries         int                `json:"maxRetries,omitempty"`
 	Timeout            string             `json:"timeout,omitempty"`
 	ServiceAccount     string             `json:"serviceAccount,omitempty"`
+	ExecutionEnv       string             `json:"executionEnvironment,omitempty"`
+	VPCAccess          *vpcAccess         `json:"vpcAccess,omitempty"`
+	Labels             map[string]string  `json:"labels,omitempty"`
+	Annotations        map[string]string  `json:"annotations,omitempty"`
+	Etag               string             `json:"etag,omitempty"`
 	Conditions         []condition        `json:"conditions,omitempty"`
 	ObservedGeneration string             `json:"observedGeneration,omitempty"`
 	Index              int                `json:"index"`
 	Retried            int                `json:"retried"`
 	LastAttemptResult  *taskAttemptResult `json:"lastAttemptResult,omitempty"`
 	LogURI             string             `json:"logUri,omitempty"`
+
+	driver.TaskSettings
 }
 
 type taskAttemptResult struct {

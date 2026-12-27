@@ -370,3 +370,70 @@ func TestV1SettingsRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+// TestExecutionReportsItsTemplate pins GCP-141: an execution and its tasks report
+// the template they came from, through both API versions.
+func TestExecutionReportsItsTemplate(t *testing.T) {
+	_, url := newRunWithURL(t)
+	base := url + "/v2/" + parent + "/jobs"
+
+	job := `{"launchStage":"BETA","template":{"labels":{"a":"b"},"annotations":{"note":"x"},"taskCount":4,"parallelism":2,
+		"template":{"serviceAccount":"sa@p.iam.gserviceaccount.com","maxRetries":1,"timeout":"60s",
+		"executionEnvironment":"EXECUTION_ENVIRONMENT_GEN2","vpcAccess":{"connector":"c","egress":"ALL_TRAFFIC"},` + fullTask + `}}}`
+	if code, body := rawCall(t, http.MethodPost, base+"?jobId=batch", job); code != http.StatusOK {
+		t.Fatalf("create = %d %s", code, body)
+	}
+
+	op := postJSON(t, base+"/batch:run", map[string]any{})
+	name := op["response"].(map[string]any)["name"].(string)
+
+	template := parseJSON(t, job)["template"].(map[string]any)
+	task := template["template"].(map[string]any)
+	want := map[string]any{
+		"parallelism": 2.0, "taskCount": 4.0, "observedGeneration": "1", "launchStage": "BETA",
+		"labels": template["labels"], "annotations": template["annotations"], "template": task,
+	}
+
+	got, _ := getJSON(t, url+"/v2/"+name)
+	wantFields(t, "execution", want, got)
+	wantFields(t, "run response", want, op["response"])
+
+	for _, field := range []string{"etag", "updateTime"} {
+		if got[field] == nil {
+			t.Errorf("execution has no %s", field)
+		}
+	}
+
+	taskWant := map[string]any{"labels": template["labels"], "annotations": template["annotations"], "etag": got["etag"]}
+	for k, v := range task {
+		taskWant[k] = v
+	}
+
+	tasks, _ := getJSON(t, url+"/v2/"+name+"/tasks")
+	wantFields(t, "listed task", taskWant, tasks["tasks"].([]any)[0])
+
+	one, _ := getJSON(t, url+"/v2/"+name+"/tasks/"+lastSeg(name)+"-0")
+	wantFields(t, "task", taskWant, one)
+
+	spec := map[string]any{
+		"maxRetries": 1.0, "timeoutSeconds": "60", "serviceAccountName": "sa@p.iam.gserviceaccount.com",
+		"nodeSelector": map[string]any{"run.googleapis.com/accelerator": "nvidia-l4"},
+	}
+	metadata := map[string]any{
+		"labels": map[string]any{"a": "b"},
+		"annotations": map[string]any{
+			"note": "x", "run.googleapis.com/execution-environment": "gen2", "run.googleapis.com/vpc-access-connector": "c",
+			"run.googleapis.com/cloudsql-instances": "p:us-central1:db",
+		},
+	}
+	v1 := url + "/apis/run.googleapis.com/v1/namespaces/" + project
+
+	got, _ = getJSON(t, v1+"/executions/"+lastSeg(name))
+	wantFields(t, "v1 execution", map[string]any{
+		"metadata": metadata,
+		"spec":     map[string]any{"parallelism": 2.0, "taskCount": 4.0, "template": map[string]any{"spec": spec}},
+	}, got)
+
+	got, _ = getJSON(t, v1+"/tasks/"+lastSeg(name)+"-0")
+	wantFields(t, "v1 task", map[string]any{"metadata": metadata, "spec": spec}, got)
+}

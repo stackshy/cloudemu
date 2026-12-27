@@ -111,13 +111,12 @@ func executionToV1(k *knRequest, e *driver.Execution) knExecution {
 			Name: e.Name, Namespace: k.project, UID: e.UID, Generation: e.Generation,
 			SelfLink:          runPrefix + k.project + "/executions/" + e.Name,
 			CreationTimestamp: formatTime(e.CreateTime), ResourceVersion: e.UID,
-			Labels: withLabels(nil, labelJob, e.JobName, labelLocation, e.Location),
+			Labels:      withLabels(e.Settings.Labels, labelJob, e.JobName, labelLocation, e.Location),
+			Annotations: executionAnnotationsToV1(e),
 		},
 		Spec: knExecutionSpec{
-			Parallelism: e.TaskCount, TaskCount: e.TaskCount,
-			Template: knTaskTemplate{Spec: knTaskSpec{
-				TimeoutSeconds: quotedInt(timeoutSeconds(e.Timeout)), Containers: containersToV1(e.Containers, nil),
-			}},
+			Parallelism: e.Parallelism, TaskCount: e.TaskCount,
+			Template: knTaskTemplate{Spec: executionTaskToV1(e)},
 		},
 		Status: knExecutionStatus{
 			ObservedGeneration: e.Generation,
@@ -135,6 +134,19 @@ func executionToV1(k *knRequest, e *driver.Execution) knExecution {
 			},
 		},
 	}
+}
+
+// executionTaskToV1 is the task spec of an execution, which its tasks share.
+func executionTaskToV1(e *driver.Execution) knTaskSpec {
+	return knTaskSpec{
+		MaxRetries: &e.MaxRetries, TimeoutSeconds: quotedInt(timeoutSeconds(e.Timeout)), ServiceAccountName: e.ServiceAccount,
+		Containers: containersToV1(e.Containers, e.Task.Volumes),
+		Volumes:    volumesToV1(e.Task.Volumes), NodeSelector: nodeSelectorToV1(e.Task.NodeSelector),
+	}
+}
+
+func executionAnnotationsToV1(e *driver.Execution) map[string]string {
+	return taskAnnotationsToV1(e.Settings.Annotations, e.ExecutionEnvironment, e.VPCAccess, &e.Task, e.Containers)
 }
 
 // taskAnnotationsToV1 rebuilds the v1 annotations of an execution template from
@@ -406,10 +418,11 @@ func taskToV1(k *knRequest, t *driver.Task, e *driver.Execution) knTask {
 			Name: t.Name, Namespace: k.project, UID: v2.UID, Generation: 1,
 			SelfLink:          runPrefix + k.project + "/tasks/" + t.Name,
 			CreationTimestamp: formatTime(e.CreateTime),
-			Labels: withLabels(nil, labelExecution, e.Name, labelJob, e.JobName, labelLocation, e.Location,
+			Annotations:       executionAnnotationsToV1(e),
+			Labels: withLabels(e.Settings.Labels, labelExecution, e.Name, labelJob, e.JobName, labelLocation, e.Location,
 				labelRunningState, runningState(t)),
 		},
-		Spec: knTaskSpec{TimeoutSeconds: quotedInt(timeoutSeconds(e.Timeout)), Containers: containersToV1(e.Containers, nil)},
+		Spec: executionTaskToV1(e),
 		Status: knTaskStatus{
 			Index: t.Index, Retried: t.Retried, StartTime: formatTime(e.StartTime), CompletionTime: v2.CompletionTime,
 			LastAttemptResult: v2.LastAttemptResult,

@@ -273,7 +273,7 @@ func TestRestoreFillsExecutionEtag(t *testing.T) {
 
 	m.mu.Lock()
 	stored, _ := m.executions.Get(executionKey(exec))
-	stored.Etag = ""
+	stored.Etag, stored.UpdateTime, stored.ObservedGeneration, stored.Parallelism = "", time.Time{}, 0, 0
 	m.mu.Unlock()
 
 	data, err := m.Snapshot(ctx, false)
@@ -289,5 +289,51 @@ func TestRestoreFillsExecutionEtag(t *testing.T) {
 	got, err := restored.GetExecution(ctx, exec.Name)
 	if err != nil || got.Etag != exec.Etag {
 		t.Fatalf("restored execution = %+v err=%v, want etag %q", got, err, exec.Etag)
+	}
+
+	if !got.UpdateTime.Equal(exec.CompletionTime) || got.ObservedGeneration != 1 || got.Parallelism != exec.TaskCount {
+		t.Fatalf("restored execution = %+v, want the update time, observed generation and parallelism filled in", got)
+	}
+}
+
+// TestExecutionStatusFields pins GCP-141: an execution reports its own
+// parallelism, which never exceeds its task count, and when it last changed.
+func TestExecutionStatusFields(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	m := New(config.NewOptions(config.WithClock(clock)))
+	ctx := context.Background()
+
+	for _, tt := range []struct{ parallelism, taskCount, override, want int }{
+		{2, 4, 0, 2}, {0, 4, 0, 4}, {5, 3, 0, 3}, {2, 4, 1, 1},
+	} {
+		cfg := driver.JobConfig{
+			Name: "j", Parallelism: tt.parallelism, TaskCount: tt.taskCount, AllowMissing: true,
+			Containers: []driver.Container{{Image: "img"}},
+		}
+		if _, err := m.UpdateJob(ctx, cfg); err != nil {
+			t.Fatal(err)
+		}
+
+		exec, err := m.RunJobWithOptions(ctx, "j", driver.RunOptions{TaskCount: tt.override})
+		if err != nil || exec.Parallelism != tt.want {
+			t.Errorf("parallelism %d of %d tasks (override %d) = %+v err=%v, want %d",
+				tt.parallelism, tt.taskCount, tt.override, exec, err, tt.want)
+		}
+	}
+
+	exec, err := m.RunJob(ctx, "j")
+	if err != nil || !exec.UpdateTime.Equal(exec.CompletionTime) || exec.ObservedGeneration != exec.Generation {
+		t.Fatalf("execution = %+v err=%v, want an update time and an observed generation", exec, err)
+	}
+
+	m.mu.Lock()
+	stored, _ := m.executions.Get(executionKey(exec))
+	stored.Tasks[0].State = taskRunning
+	m.mu.Unlock()
+	clock.Advance(time.Second)
+
+	got, err := m.CancelExecution(ctx, exec.Name)
+	if err != nil || !got.UpdateTime.Equal(clock.Now()) {
+		t.Fatalf("canceled execution = %+v err=%v, want it updated at %v", got, err, clock.Now())
 	}
 }

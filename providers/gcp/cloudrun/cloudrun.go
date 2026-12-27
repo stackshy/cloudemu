@@ -566,6 +566,9 @@ func cloneExecution(e *driver.Execution) *driver.Execution {
 	cp := *e
 	cp.Containers = cloneContainers(e.Containers)
 	cp.Conditions = append([]driver.Condition(nil), e.Conditions...)
+	cp.VPCAccess = cloneVPCAccess(e.VPCAccess)
+	cp.Settings = cloneExecutionSettings(e.Settings)
+	cp.Task = cloneTaskSettings(e.Task)
 	cp.Tasks = make([]driver.Task, len(e.Tasks))
 
 	for i := range e.Tasks {
