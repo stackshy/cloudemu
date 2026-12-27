@@ -70,6 +70,7 @@ GCPExtras is an optional capability for GCP-only IAM operations.
 | `CheckPageToken` | CheckPageToken refuses a page token that another list call returned. |
 | `CheckParent` | CheckParent refuses an invalid project or organization parent. |
 | `CheckRolePermissions` | CheckRolePermissions refuses a permission a custom role of parent cannot include. |
+| `CheckTestedPermissions` | CheckTestedPermissions refuses a permission that testIamPermissions cannot test. |
 | `DeletedRole` |  |
 | `DeletedRoles` |  |
 | `ListPageSize` | ListPageSize returns the page size of a list call that asks for requested items. |

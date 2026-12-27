@@ -11443,6 +11443,10 @@
             "doc": "CheckRolePermissions refuses a permission a custom role of parent cannot include."
           },
           {
+            "name": "CheckTestedPermissions",
+            "doc": "CheckTestedPermissions refuses a permission that testIamPermissions cannot test."
+          },
+          {
             "name": "DeletedRole"
           },
           {
