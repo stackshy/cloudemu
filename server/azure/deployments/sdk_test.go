@@ -555,6 +555,11 @@ func TestInvalidRequestsAreRejected(t *testing.T) {
 			props:    incremental(storageVNetTemplate, map[string]any{"storagePrefix": "cemu", "sku": "Premium_ZRS"}),
 			wantCode: "InvalidTemplateDeployment", wantHTTP: http.StatusBadRequest,
 		},
+		"object as a resource name": {
+			props: incremental(`{"$schema":"s","contentVersion":"1","resources":[
+				{"type":"Microsoft.Storage/storageAccounts","apiVersion":"2023-01-01","name":"[createObject('a','b')]"}]}`, nil),
+			wantCode: "InvalidTemplateDeployment", wantHTTP: http.StatusBadRequest,
+		},
 		"bad expression": {
 			props: incremental(`{"$schema":"s","contentVersion":"1","resources":[],
 				"outputs":{"o":{"type":"string","value":"[nosuchfunction()]"}}}`, nil),

@@ -14,14 +14,14 @@ func TestQuoteEscapesSingleQuote(t *testing.T) {
 	}
 
 	for in, want := range cases {
-		if got := quote(in); got != want {
-			t.Errorf("quote(%q) = %q, want %q", in, got, want)
+		if got := Quote(in); got != want {
+			t.Errorf("Quote(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
 
 func TestErrorMessagesKeepSingleQuoteInValues(t *testing.T) {
-	err := fnError("fn", "bad "+quote("a'b"))
+	err := fnError("fn", "bad "+Quote("a'b"))
 	if !strings.Contains(err.Message, "'a''b'") {
 		t.Errorf("message %q does not escape the embedded quote", err.Message)
 	}

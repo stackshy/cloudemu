@@ -237,7 +237,7 @@ func invalidTemplate(rt *route, err error) *apiError {
 	}
 
 	e := newAPIError(http.StatusBadRequest, "InvalidTemplateDeployment",
-		"The template deployment '"+rt.name+"' is not valid according to the validation procedure. "+
+		"The template deployment "+template.Quote(rt.name)+" is not valid according to the validation procedure. "+
 			"The tracking id is '"+newGUID()+"'. See inner errors for details.")
 	e.details = []driver.ErrorDetail{{Code: code, Message: "Deployment template validation failed: '" + msg + "'."}}
 
@@ -559,8 +559,8 @@ func (h *Handler) deploymentLocation(rt *route, req *deploymentRequest) (string,
 	if prev, ok := h.store.Recorded(rt.sub, rt.rg, rt.name); ok && prev.Location != "" &&
 		subscriptions.NormalizeLocation(prev.Location) != subscriptions.NormalizeLocation(canonical) {
 		return "", newAPIError(http.StatusBadRequest, "InvalidDeploymentLocation",
-			"Invalid deployment location '"+canonical+"'. The deployment '"+rt.name+"' already exists in location '"+
-				prev.Location+"'.")
+			"Invalid deployment location '"+canonical+"'. The deployment "+template.Quote(rt.name)+
+				" already exists in location '"+prev.Location+"'.")
 	}
 
 	return canonical, nil

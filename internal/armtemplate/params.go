@@ -86,7 +86,7 @@ func validateParam(name, typ string, def map[string]any, v any) error {
 	}
 
 	if allowed, ok := def["allowedValues"].([]any); ok && !containsValue(allowed, v) {
-		return paramInvalid(name, "The value "+quote(toStr(v))+" is not part of the allowed values.")
+		return paramInvalid(name, "The value "+Quote(toStr(v))+" is not part of the allowed values.")
 	}
 
 	if i, ok := v.(int64); ok {

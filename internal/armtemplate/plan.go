@@ -205,7 +205,8 @@ func (s *Session) condition(m map[string]any) (bool, error) {
 }
 
 // text evaluates the string property key of a resource object; a missing
-// property is the empty string.
+// property is the empty string. An object or an array is not a string: its JSON
+// must not become a name or a part of a resource id.
 func (s *Session) text(m map[string]any, key string) (string, error) {
 	raw, ok := m[key]
 	if !ok {
@@ -217,7 +218,13 @@ func (s *Session) text(m map[string]any, key string) (string, error) {
 		return "", err
 	}
 
-	return toStr(v), nil
+	text, ok := scalarStr(v)
+	if !ok {
+		return "", invalid("The template resource property " + Quote(key) +
+			" is not valid: expected a value of type 'String', but received an object or an array.")
+	}
+
+	return text, nil
 }
 
 // identify evaluates a resource's type, name, apiVersion and scope and builds
@@ -259,7 +266,7 @@ func (s *Session) place(r *Resource, m map[string]any) error {
 	}
 
 	if r.ResourceGroup == "" && !subscriptionLevelType(r.Type) {
-		return invalid("The resource type " + quote(r.Type) + " cannot be deployed at subscription scope without a resource group. " +
+		return invalid("The resource type " + Quote(r.Type) + " cannot be deployed at subscription scope without a resource group. " +
 			"Add a 'resourceGroup' property to the resource or deploy it with a nested deployment into a resource group.")
 	}
 
@@ -329,7 +336,7 @@ func buildID(sub, rg, typ, name string) (string, error) {
 	nameParts := strings.Split(name, "/")
 
 	if len(typeParts) < pair || len(nameParts) != len(typeParts)-1 {
-		return "", invalid("The template resource " + quote(name) + " for type " + quote(typ) + " has incorrect segment lengths. " +
+		return "", invalid("The template resource " + Quote(name) + " for type " + Quote(typ) + " has incorrect segment lengths. " +
 			"A nested resource type must have identical number of segments as its resource name. A root resource type must have " +
 			"segment length one greater than its resource name.")
 	}
@@ -369,7 +376,7 @@ func resolveDeps(r *Resource, all []*Resource) error {
 				continue // an existing resource outside the template
 			}
 
-			return invalid("The resource " + quote(dep) + " is not defined in the template. " +
+			return invalid("The resource " + Quote(dep) + " is not defined in the template. " +
 				"Please see https://aka.ms/arm-syntax-resources for usage details.")
 		}
 
@@ -430,7 +437,7 @@ func orderResources(all []*Resource) ([]*Resource, error) {
 		}
 
 		if !progressed {
-			return nil, invalid("Circular dependency detected on resource " + quote(next[0].ID) + ". " +
+			return nil, invalid("Circular dependency detected on resource " + Quote(next[0].ID) + ". " +
 				"Please see https://aka.ms/arm-syntax-resources for usage details.")
 		}
 

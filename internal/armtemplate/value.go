@@ -56,28 +56,38 @@ func normalize(v any) any {
 // toStr renders a value the way ARM string functions do: booleans as True and
 // False, objects and arrays as compact JSON.
 func toStr(v any) string {
+	if s, ok := scalarStr(v); ok {
+		return s
+	}
+
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+
+	return string(b)
+}
+
+// scalarStr is toStr for a value that is not an object or an array; ok is
+// false for those.
+func scalarStr(v any) (s string, ok bool) {
 	switch t := v.(type) {
 	case nil:
-		return ""
+		return "", true
 	case string:
-		return t
+		return t, true
 	case bool:
 		if t {
-			return "True"
+			return "True", true
 		}
 
-		return "False"
+		return "False", true
 	case int64:
-		return strconv.FormatInt(t, 10)
+		return strconv.FormatInt(t, 10), true
 	case float64:
-		return strconv.FormatFloat(t, 'f', -1, 64)
+		return strconv.FormatFloat(t, 'f', -1, 64), true
 	default:
-		b, err := json.Marshal(t)
-		if err != nil {
-			return ""
-		}
-
-		return string(b)
+		return "", false
 	}
 }
 
