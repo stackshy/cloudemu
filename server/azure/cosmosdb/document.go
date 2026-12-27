@@ -61,7 +61,7 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, coll st
 		mode = dbdriver.CosmosUpsert
 	}
 
-	stored, created, err := h.db.WriteDocument(r.Context(), coll, item, mode, "")
+	stored, created, err := h.db.WriteDocument(r.Context(), coll, item, mode, ifMatch(r))
 	if err != nil {
 		writeErr(w, err)
 		return

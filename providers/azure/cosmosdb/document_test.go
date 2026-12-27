@@ -67,7 +67,7 @@ func TestWriteDocumentModes(t *testing.T) {
 	require.True(t, cerrors.IsNotFound(err), "missing container: %v", err)
 }
 
-// TestDocumentIfMatch checks that replace, patch and delete refuse an _etag
+// TestDocumentIfMatch checks that replace, upsert, patch and delete refuse an _etag
 // that is not the current one and leave the document alone.
 func TestDocumentIfMatch(t *testing.T) {
 	ctx := context.Background()
@@ -82,10 +82,13 @@ func TestDocumentIfMatch(t *testing.T) {
 	require.NoError(t, err)
 
 	_, _, replaceErr := m.WriteDocument(ctx, docTable, doc("1", "z"), driver.CosmosReplace, stale)
+	_, _, upsertErr := m.WriteDocument(ctx, docTable, doc("1", "z"), driver.CosmosUpsert, stale)
 	_, patchErr := m.PatchDocument(ctx, docTable, doc("1", ""), setPatch("/email", `"z"`), stale)
 	_, deleteErr := m.DeleteDocument(ctx, docTable, doc("1", ""), stale)
 
-	for name, err := range map[string]error{"replace": replaceErr, "patch": patchErr, "delete": deleteErr} {
+	for name, err := range map[string]error{
+		"replace": replaceErr, "upsert": upsertErr, "patch": patchErr, "delete": deleteErr,
+	} {
 		assert.True(t, cerrors.IsFailedPrecondition(err), "%s: %v", name, err)
 		assert.Equal(t, driver.CosmosPreconditionFailed, cerrors.ReasonOf(err), name)
 	}
