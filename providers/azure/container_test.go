@@ -14,52 +14,109 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// asMember returns the member behind a Provider field, or nil.
-func asMember(f reflect.Value) scope.Member {
-	if f.Kind() != reflect.Pointer || f.IsNil() || !f.CanInterface() {
-		return nil
+// notMembers are the services that keep nothing a group delete has to find, by
+// Provider field, each with the reason.
+func notMembers() map[string]string {
+	return map[string]string{
+		"Monitor": "metrics and the activity log are read-only views, and its alerts and action groups are copies of " +
+			"Insights resources, which that member deletes",
+		"CostManagement":    "read-only queries over the inventory",
+		"ManagementLocks":   "a lock at or below the group blocks the delete; the locks on a deleted resource go as an extension",
+		"PredefinedTags":    "tag names of a subscription, not inside a resource group",
+		"RPRegistration":    "resource providers are registered in a subscription",
+		"ResourceGroups":    "owns the groups and runs the delete",
+		"Operations":        "the records of a deleted group still answer its polls",
+		"PropertyOverlay":   "holds properties of other resources, which go as an extension when their resource is deleted",
+		"ResourceDiscovery": "read-only inventory of the other services",
 	}
-
-	m, _ := f.Interface().(scope.Member)
-
-	return m
 }
 
-// TestGuardAzureMembersRegistered: every service of the Provider that keeps
-// resources in resource groups is in the member table. Without it, its
-// resources outlive their group and are missing from the group's list.
+// memberMocks returns the stores behind the member table. A storage account
+// brings its queues and tables.
+func memberMocks(p *Provider) map[any]bool {
+	out := map[any]bool{}
+
+	for _, m := range p.members() {
+		if s, ok := m.Member.(storageMember); ok {
+			out[s.Mock], out[s.queues], out[s.tables] = true, true, true
+			continue
+		}
+
+		out[m.Member] = true
+	}
+
+	return out
+}
+
+// services returns the store of each service of p by its Provider field.
+func services(p *Provider) map[string]any {
+	out := map[string]any{}
+
+	v := reflect.ValueOf(p).Elem()
+	for i := range v.NumField() {
+		f := v.Field(i)
+		if f.Kind() != reflect.Pointer {
+			continue
+		}
+
+		if mock := f.Elem().FieldByName("Mock"); mock.IsValid() {
+			f = mock
+		}
+
+		out[v.Type().Field(i).Name] = f.Interface()
+	}
+
+	return out
+}
+
+// TestGuardAzureMembersRegistered: every service of the Provider is in the
+// member table or in notMembers with a reason. Without it, its resources
+// outlive their group and are missing from the group's list.
 func TestGuardAzureMembersRegistered(t *testing.T) {
 	t.Run("deletes report", checkDeletesReported)
 
 	p := New()
-	inTable := map[reflect.Type]bool{}
+	mocks, all, exempt := memberMocks(p), services(p), notMembers()
 
 	for _, m := range p.members() {
-		inTable[reflect.TypeOf(m.Member)] = true
-
 		if m.list == nil {
 			t.Errorf("%T does not say how its resources are listed", m.Member)
 		}
 	}
 
-	// The storage account goes with its queues and tables, which are the same
-	// types as Service Bus and the table store.
-	inTable[reflect.TypeOf(p.BlobStorage.Mock)] = inTable[reflect.TypeFor[storageMember]()]
+	for name, mock := range all {
+		_, isExempt := exempt[name]
 
-	v := reflect.ValueOf(p).Elem()
-	for i := range v.NumField() {
-		f := v.Field(i)
-		if asMember(f) == nil {
-			continue
+		switch {
+		case !mocks[mock] && !isExempt:
+			t.Errorf("Provider.%s is not in members(): add it, or name in notMembers why a group delete leaves it alone", name)
+		case mocks[mock] && isExempt:
+			t.Errorf("Provider.%s is in members(): delete it from notMembers", name)
 		}
+	}
 
-		mock := f.Elem().FieldByName("Mock")
-		if !mock.IsValid() {
-			mock = f
+	for name := range exempt {
+		if all[name] == nil {
+			t.Errorf("notMembers names %s, which is no service of the Provider", name)
 		}
+	}
+}
 
-		if !inTable[mock.Type()] {
-			t.Errorf("Provider.%s has Holds and Purge and is not in members()", v.Type().Field(i).Name)
+// TestPurgedServicesStayMembers pins services whose resources a group delete has
+// always removed, so that none of them moves to notMembers.
+func TestPurgedServicesStayMembers(t *testing.T) {
+	p := New()
+	mocks, all := memberMocks(p), services(p)
+
+	for _, name := range []string{
+		"VirtualMachines", "VNet", "LB", "AppGateway", "Firewall", "Bastion", "FrontDoor", "PrivateDNS", "BlobStorage",
+		"ManagedIdentity", "LoadTesting", "SignalR", "WebPubSub", "Communication", "DigitalTwins", "ManagedGrafana", "DevCenter",
+		"Purview", "ChaosStudio", "ElasticSan", "ManagedLustre", "AppConfiguration", "RedisEnterprise", "HealthcareApis",
+		"MongoCluster", "Batch", "StreamAnalytics", "RecoveryServices", "IoTHub", "APIManagement", "Logic", "SQLVirtualMachine",
+		"ContainerApps", "Synapse", "AppInsights", "DataFactory",
+	} {
+		if !mocks[all[name]] {
+			t.Errorf("%s is no longer in members()", name)
 		}
 	}
 }
@@ -112,9 +169,15 @@ func notReported() map[string][]string {
 		"data plane: the item has no ARM id": {
 			"acr.DeleteImage", "acr.DeleteRepository", "acr.DeleteTag", "ai.DeleteAssistant", "ai.DeleteThread",
 			"blobstorage.DeleteBlobSnapshots", "blobstorage.DeleteBlobVersion", "blobstorage.DeleteObject",
-			"blobstorage.ReleaseContainerLease", "blobstorage.ReleaseLease", "cache.Delete", "cosmosdb.DeleteItem",
-			"databricks.DeleteCluster", "databricks.DeleteClusterPolicy", "databricks.DeleteInstancePool", "databricks.DeleteJob",
-			"databricks.DeleteRun", "keyvault.DeleteCertificate", "keyvault.DeleteCertificateContacts",
+			"blobstorage.ReleaseContainerLease", "blobstorage.ReleaseLease", "cache.Delete", "cosmosdb.DeleteDocument", "cosmosdb.DeleteItem",
+			"databricks.DeleteCatalog", "databricks.DeleteCluster", "databricks.DeleteClusterPolicy", "databricks.DeleteDBFS",
+			"databricks.DeleteExternalLocation", "databricks.DeleteGitCredential", "databricks.DeleteInstancePool",
+			"databricks.DeleteJob", "databricks.DeleteMetastore", "databricks.DeletePipeline", "databricks.DeletePrincipal",
+			"databricks.DeleteRepo", "databricks.DeleteRun", "databricks.DeleteSQLWarehouse", "databricks.DeleteSchema",
+			"databricks.DeleteSecret", "databricks.DeleteSecretACL", "databricks.DeleteSecretScope",
+			"databricks.DeleteServingEndpoint", "databricks.DeleteStorageCredential", "databricks.DeleteTable",
+			"databricks.DeleteToken", "databricks.DeleteVolume", "databricks.DeleteWorkspaceObject",
+			"keyvault.DeleteCertificate", "keyvault.DeleteCertificateContacts",
 			"keyvault.DeleteCertificateIssuer", "keyvault.DeleteKey", "keyvault.DeleteKeyVaultSecret", "keyvault.DeleteSecret",
 			"loadbalancer.DeregisterTargets", "loganalytics.DeleteLogStream", "notificationhubs.DeleteRegistration",
 			"search.DeleteAlias", "search.DeleteDataSource", "search.DeleteIndex", "search.DeleteIndexer", "search.DeleteSkillset",

@@ -303,12 +303,11 @@ func TestResourceGroupDeleteEvictsOverlay(t *testing.T) {
 	}
 }
 
-// TestResourceGroupDeleteNetworkOrder covers the network phases: an
-// application gateway and a load balancer holding public IPs and a subnet are
-// purged before the virtual network, so everything in the group is gone.
-func TestResourceGroupDeleteNetworkOrder(t *testing.T) {
-	c := newCasClient(t)
-	rg := "net1"
+// seedNetworkFamilies creates an application gateway and a load balancer that
+// hold public IPs and a subnet, and returns the paths, the holders first.
+func seedNetworkFamilies(c *casClient, rg string) []string {
+	c.t.Helper()
+
 	net := "Microsoft.Network"
 
 	c.mustPut(rgPath(rg), `{"location":"eastus"}`)
@@ -333,9 +332,19 @@ func TestResourceGroupDeleteNetworkOrder(t *testing.T) {
 	gw := resPath(rg, net+"/applicationGateways", "gw")
 	c.mustPut(gw, appGatewayBody(gw, subnet, pip))
 
-	c.wantStatus(http.MethodDelete, rgPath(rg), http.StatusAccepted)
+	return []string{gw, lb, pip, lbPIP, subnet, vnet}
+}
 
-	for _, p := range []string{gw, lb, pip, lbPIP, subnet, vnet} {
+// TestResourceGroupDeleteNetworkOrder covers the network phases: an
+// application gateway and a load balancer holding public IPs and a subnet are
+// purged before the virtual network, so everything in the group is gone.
+func TestResourceGroupDeleteNetworkOrder(t *testing.T) {
+	c := newCasClient(t)
+	paths := seedNetworkFamilies(c, "net1")
+
+	c.wantStatus(http.MethodDelete, rgPath("net1"), http.StatusAccepted)
+
+	for _, p := range paths {
 		c.wantStatus(http.MethodGet, p, http.StatusNotFound)
 	}
 }
