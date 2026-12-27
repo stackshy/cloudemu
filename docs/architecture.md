@@ -439,7 +439,54 @@ A pull request may not remove a test to get green. A test function or a CI row t
 | `server/aws:TestMatchesLeaveBodyIntact` | 26: TestRoutesLeaveBodyIntact checks the same bodies through the router (WS3-21) |
 | `server/aws:TestQueryProtocolHandlersWinBeforeEC2` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
 | `server/aws:TestRESTHandlersWinBeforeS3` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/azure/databricks/dbfs:TestExportStateConcurrent` | 26: the provider owns the state; its concurrent tests under -race (WS2-32) |
+| `server/azure/databricks/dbfs:TestHandlerStateRoundTrip` | 26: the provider owns the state; TestSnapshotRoundTripDatabricks and the state round-trip rows (WS2-32) |
+| `server/azure/databricks/dbfs:TestHandlerStateWithoutAssets` | 26: the provider owns the state; its metadata-only snapshot test (WS2-32) |
+| `server/azure/databricks/dbfs:TestImportStateErrors` | 26: the provider owns the state; its restore test of a broken snapshot (WS2-32) |
+| `server/azure/databricks/gitcredentials:TestExportStateConcurrent` | 26: the provider owns the state; its concurrent tests under -race (WS2-31) |
+| `server/azure/databricks/gitcredentials:TestHandlerStateRoundTrip` | 26: the provider owns the state; TestSnapshotRoundTripDatabricks and the state round-trip rows (WS2-31) |
+| `server/azure/databricks/gitcredentials:TestImportStateErrors` | 26: the provider owns the state; its restore test of a broken snapshot (WS2-31) |
+| `server/azure/databricks/pipelines:TestExportStateConcurrent` | 26: the provider owns the state; its concurrent tests under -race (WS2-36) |
+| `server/azure/databricks/pipelines:TestHandlerStateRoundTrip` | 26: the provider owns the state; TestSnapshotRoundTripDatabricks and the state round-trip rows (WS2-36) |
+| `server/azure/databricks/pipelines:TestImportStateErrors` | 26: the provider owns the state; its restore test of a broken snapshot (WS2-36) |
+| `server/azure/databricks/repos:TestExportStateConcurrent` | 26: the provider owns the state; its concurrent tests under -race (WS2-32) |
+| `server/azure/databricks/repos:TestHandlerStateRoundTrip` | 26: the provider owns the state; TestSnapshotRoundTripDatabricks and the state round-trip rows (WS2-32) |
+| `server/azure/databricks/repos:TestImportStateErrors` | 26: the provider owns the state; its restore test of a broken snapshot (WS2-32) |
+| `server/azure/databricks/scim:TestExportStateConcurrent` | 26: the provider owns the state; its concurrent tests under -race (WS2-35) |
+| `server/azure/databricks/scim:TestHandlerStateRoundTrip` | 26: the provider owns the state; TestSnapshotRoundTripDatabricks and the state round-trip rows (WS2-35) |
+| `server/azure/databricks/scim:TestImportStateErrors` | 26: the provider owns the state; its restore test of a broken snapshot (WS2-35) |
+| `server/azure/databricks/secrets:TestExportStateConcurrent` | 26: the provider owns the state; its concurrent tests under -race (WS2-31) |
+| `server/azure/databricks/secrets:TestHandlerStateRoundTrip` | 26: the provider owns the state; TestSnapshotRoundTripDatabricks and the state round-trip rows (WS2-31) |
+| `server/azure/databricks/secrets:TestImportStateErrors` | 26: the provider owns the state; its restore test of a broken snapshot (WS2-31) |
+| `server/azure/databricks/serving:TestExportStateConcurrent` | 26: the provider owns the state; its concurrent tests under -race (WS2-36) |
+| `server/azure/databricks/serving:TestHandlerStateRoundTrip` | 26: the provider owns the state; TestSnapshotRoundTripDatabricks and the state round-trip rows (WS2-36) |
+| `server/azure/databricks/serving:TestImportStateErrors` | 26: the provider owns the state; its restore test of a broken snapshot (WS2-36) |
+| `server/azure/databricks/sqlwarehouses:TestExportStateConcurrent` | 26: the provider owns the state; its concurrent tests under -race (WS2-33) |
+| `server/azure/databricks/sqlwarehouses:TestHandlerStateRoundTrip` | 26: the provider owns the state; TestSnapshotRoundTripDatabricks and the state round-trip rows (WS2-33) |
+| `server/azure/databricks/sqlwarehouses:TestImportStateErrors` | 26: the provider owns the state; its restore test of a broken snapshot (WS2-33) |
+| `server/azure/databricks/token:TestExportStateConcurrent` | 26: the provider owns the state; its concurrent tests under -race (WS2-31) |
+| `server/azure/databricks/token:TestHandlerStateRoundTrip` | 26: the provider owns the state; TestSnapshotRoundTripDatabricks and the state round-trip rows (WS2-31) |
+| `server/azure/databricks/token:TestImportStateErrors` | 26: the provider owns the state; its restore test of a broken snapshot (WS2-31) |
+| `server/azure/databricks/ucstorage:TestExportStateConcurrent` | 26: the provider owns the state; its concurrent tests under -race (WS2-34) |
+| `server/azure/databricks/ucstorage:TestHandlerStateRoundTrip` | 26: the provider owns the state; TestSnapshotRoundTripDatabricks and the state round-trip rows (WS2-34) |
+| `server/azure/databricks/ucstorage:TestImportStateErrors` | 26: the provider owns the state; its restore test of a broken snapshot (WS2-34) |
+| `server/azure/databricks/unitycatalog:TestExportStateConcurrent` | 26: the provider owns the state; its concurrent tests under -race (WS2-34) |
+| `server/azure/databricks/unitycatalog:TestHandlerStateRoundTrip` | 26: the provider owns the state; TestSnapshotRoundTripDatabricks and the state round-trip rows (WS2-34) |
+| `server/azure/databricks/unitycatalog:TestImportStateErrors` | 26: the provider owns the state; its restore test of a broken snapshot (WS2-34) |
+| `server/azure/databricks/wsfs:TestExportStateConcurrent` | 26: the provider owns the state; its concurrent tests under -race (WS2-32) |
+| `server/azure/databricks/wsfs:TestHandlerStateRoundTrip` | 26: the provider owns the state; TestSnapshotRoundTripDatabricks and the state round-trip rows (WS2-32) |
+| `server/azure/databricks/wsfs:TestHandlerStateWithoutAssets` | 26: the provider owns the state; its metadata-only snapshot test (WS2-32) |
+| `server/azure/databricks/wsfs:TestImportStateErrors` | 26: the provider owns the state; its restore test of a broken snapshot (WS2-32) |
+| `server/azure/kusto:TestClusterFromHost` | 26: the host parser moved to the data plane scope; TestDataPlaneKinds (WS2-29) |
+| `server/azure:TestAPIVersionGate` | 26: the gate became a stage; TestVersionAdmitter (WS3-25) |
 | `server/azure:TestDeclaredRoutesMatchGolden` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/azure:TestEveryHandlerPurgesOrIsExempt` | 26: the provider deletes the group; TestGuardAzureMembersRegistered (WS3-35) |
+| `server/azure:TestLockGate` | 26: the gate became a stage; TestLockChecker (WS3-25) |
+| `server/azure:TestLockGateSelfExemption` | 26: the gate became a stage; TestLockCheckerSelfExemption (WS3-25) |
+| `server/azure:TestOperationNoun` | 26: the operation comes from the route; TestARMOperation (WS3-25) |
+| `server/azure:TestPurgeDriversImplementNarrowInterfaces` | 26: the member table takes only members, checked by the compiler (WS3-35) |
+| `server/azure:TestPurgerSetSupersetOfLegacy` | 26: TestPurgedServicesStayMembers and TestMemberPhases (WS3-35) |
+| `server/azure:TestRGScopedTypesRouteToPurger` | 26: TestResourceGroupDeleteCascadesEveryType (WS3-35) |
 | `server/azure:TestSpecificHandlersWinBeforeBlobFallback` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
 | `server/gcp/alloydb:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
 | `server/gcp/artifactregistry:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
@@ -466,7 +513,10 @@ A pull request may not remove a test to get green. A test function or a CI row t
 | `server/oci:TestNewCreatesWorkRequestStoreWhenAbsent` | 26: the providers record work requests, the handler keeps no store; TestNewWithoutOperationsHasNoPoller (WS2-14) |
 | `server/serverkit:TestDeclaredRoutesMatchGolden` | 26: TestKubernetesRoutesMatchGolden checks the same rows (WS3-21) |
 | `server/wire/ocirest:TestWorkRequestOperationMatchesStore` | 26: the providers record work requests, the handler keeps no store; TestWorkRequestOperationGolden (WS2-14) |
+| `server:TestErrorsGolden` | 26: the plain-text answer is gone; TestNewRejectsBadGates and TestPipelineStageOrder (WS3-25) |
+| `server:TestObserversFireAfterHandlerServes` | 26: the observer hooks became stages; TestPipelineStageOrder and TestPipelineResult (WS3-25) |
 | `server:TestRouterDecidesBeforeMatches` | 26: the hook is gone; TestQueryRoutes and TestUnclaimedRequestAnswersNotImplemented (WS3-21, WS3-22) |
+| `server:TestServeHTTPInstallsSlot` | 26: the pipeline installs the slot; TestInternalDispatchGetsOwnSlot and TestPipelineCall (WS3-25) |
 | `services/azureai:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
 | `services/azuresearch:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
 | `services/bedrock:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
