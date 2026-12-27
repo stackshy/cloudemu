@@ -22,7 +22,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// removalSection is the docs/architecture.md section whose table lists the
+// removalSection is the docs/architecture-rules.md section whose table lists the
 // tests and rows the owner agreed to remove.
 const removalSection = "Owner-approved test removals"
 
@@ -81,7 +81,7 @@ func (a approvals) coversPackage(t *testing.T, root, dir string) bool {
 }
 
 // removalRows reads the "Owner-approved test removals" table of doc, a
-// revision of docs/architecture.md. A revision without it approves nothing.
+// revision of docs/architecture-rules.md. A revision without it approves nothing.
 func removalRows(doc string) (approvals, error) {
 	out := approvals{}
 
@@ -89,7 +89,7 @@ func removalRows(doc string) (approvals, error) {
 		return out, nil
 	}
 
-	rows, err := servetest.ParseArchitectureTable(doc, removalSection, "Test", "Owner decision")
+	rows, err := servetest.ParseRulesTable(doc, removalSection, "Test", "Owner decision")
 	if err != nil {
 		return nil, err
 	}
@@ -433,7 +433,7 @@ func rowsWithoutTest(lists, names map[string][]string) []string {
 			if !slices.Contains(names[pkg], test) {
 				out = append(out, fmt.Sprintf("%s%s.txt lists rows of %s:%s, but the package has no such test. If it was renamed or "+
 					"moved, change its rows in every list; if it was removed, that needs the owner's approval (%s, %q)",
-					rowListsDir, key, pkg, test, servetest.ArchitectureDoc, removalSection))
+					rowListsDir, key, pkg, test, servetest.RulesDoc, removalSection))
 			}
 		}
 	}

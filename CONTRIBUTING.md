@@ -50,7 +50,7 @@ CLOUDEMU_IMAGE=cloudemu:local CLOUDEMU_BIN="$BIN" go test -count=1 -run 'TestSer
 go test -count=1 -race ./internal/archguard ./internal/servetest
 ```
 
-`CLOUDEMU_PORT_BASE` and `CLOUDEMU_PORT_COUNT` pin a port range when several runs share a machine. In Docker mode the harness labels every container and volume it creates (`cloudemu.servetest=<run id>`) and removes them when the test ends. The other settings, the row names and the gap rules are in [docs/architecture.md: Testing like a real user](docs/architecture.md#testing-like-a-real-user).
+`CLOUDEMU_PORT_BASE` and `CLOUDEMU_PORT_COUNT` pin a port range when several runs share a machine. In Docker mode the harness labels every container and volume it creates (`cloudemu.servetest=<run id>`) and removes them when the test ends. The other settings, the row names and the gap rules are in [Testing like a real user](docs/real-user-tests.md).
 
 ### CI checks that fail a PR
 

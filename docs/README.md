@@ -4,7 +4,7 @@ CloudEmu is an in-memory emulator for the AWS, Azure, GCP, OCI and Kubernetes AP
 
 ## Table of Contents
 
-- [Architecture](architecture.md): the three layers (driver, interceptors, provider), package map, cross-service wiring
+- [Architecture](architecture.md): how a call travels through CloudEmu, the three layers, and where a change goes
 - [Structure & Naming](STRUCTURE.md): service names, file naming, per-directory layout, and where new code goes
 - [Services](services.md): curated per-provider resource reference for the core service categories
 - [Features](features.md): auto-metrics, alarm evaluation, IAM policy checks, FIFO dedup, cost tracking, and more
@@ -19,6 +19,9 @@ CloudEmu is an in-memory emulator for the AWS, Azure, GCP, OCI and Kubernetes AP
 - [Auth and IAM](auth.md): opt-in request authentication and IAM authorization (`--enforce-auth`)
 - [Real engines](real-engines.md): the `:engines` image and what each engine runs
 - [Getting Started](getting-started.md): installation, creating providers, basic examples, configuration
+- [Testing like a real user](real-user-tests.md): the tests with real SDKs, CLIs and Terraform, for contributors
+- [Architecture rules](architecture-rules.md): the rules the guard tests enforce, open issues and known gaps
+- [Breaking changes](breaking-changes.md): what changes on purpose in the next release
 - [OCI Conventions](oci-conventions.md): the rules every OCI service implementation follows
 - [Capability coverage](coverage/README.md): every service and operation, generated from the code
 

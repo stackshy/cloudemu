@@ -13,14 +13,14 @@ import (
 // clouds are the per-cloud trees under providers/ and server/.
 func clouds() []string { return []string{"aws", "azure", "gcp", "oci", "openshift"} }
 
-// topLevelDirs is the contract's list of top-level directories (contract 2.6).
+// topLevelDirs is the list of top-level directories.
 func topLevelDirs() []string {
 	return []string{"cmd", "compat", "config", "contrib", "docs", "errors", "examples", "features", "internal",
 		"persist", "providers", "seed", "server", "services"}
 }
 
 // layerDirs are the directories allowed directly under providers/ and
-// server/ besides the clouds (decision 4, OD-1).
+// server/ besides the clouds.
 func layerDirs() map[string][]string {
 	return map[string][]string{
 		"providers": {"kubernetes", "operations"},
@@ -29,8 +29,7 @@ func layerDirs() map[string][]string {
 }
 
 // movedPaths maps a package path that moved to where it lives now. Nothing
-// may stay at the old path: no alias package, no shim (decision 4, contract
-// 2.1).
+// may stay at the old path: no alias package, no shim.
 func movedPaths() map[string]string {
 	return map[string]string{"services/kubernetes": "providers/kubernetes"}
 }
@@ -39,8 +38,8 @@ func movedPaths() map[string]string {
 // under providers/<cloud> or server/<cloud> repeats the cloud as a prefix;
 // (b) a directory directly under providers/ or server/ is a cloud or a
 // listed shared package; (c) the repo's top-level directories are the
-// contract's list; (d) no file stays at a moved package path; (e) no file is
-// named misc or common or starts with e2e_ or audit_ (contract 2.5), ratchet
+// listed ones; (d) no file stays at a moved package path; (e) no file is
+// named misc or common or starts with e2e_ or audit_, ratchet
 // testdata/file_names.txt; (f) a provider file has a same-named file in the
 // wire layer of its cloud (section 3), ratchet testdata/same_file_name.txt.
 // Both ratchets hold only drift lines, which only shrink.
@@ -94,8 +93,8 @@ func movedPathProblems(files []string) []string {
 	for _, f := range files {
 		for old, now := range movedPaths() {
 			if strings.HasPrefix(f, old+"/") {
-				out = append(out, f+": "+old+" moved to "+now+"; leave no alias package or file at the old path "+
-					"(decision 4, contract 2.1): delete it and import "+now)
+				out = append(out, f+": "+old+" moved to "+now+"; leave no alias package or file at the old path: "+
+					"delete it and import "+now)
 			}
 		}
 	}
@@ -104,7 +103,7 @@ func movedPathProblems(files []string) []string {
 }
 
 // fileNameSites returns every file named misc or common (any extension,
-// _test included) or starting with e2e_ or audit_ (contract 2.5).
+// _test included) or starting with e2e_ or audit_.
 func fileNameSites(files []string) []site {
 	var out []site
 
@@ -113,7 +112,7 @@ func fileNameSites(files []string) []site {
 		stem := strings.TrimSuffix(strings.TrimSuffix(base, path.Ext(base)), "_test")
 
 		if stem == "misc" || stem == "common" || strings.HasPrefix(base, "e2e_") || strings.HasPrefix(base, "audit_") {
-			out = append(out, site{key: f, pos: f + ": name the file after its feature (contract 2.5, docs/STRUCTURE.md " +
+			out = append(out, site{key: f, pos: f + ": name the file after its feature (docs/STRUCTURE.md " +
 				"section 3), not misc, common, e2e_ or audit_"})
 		}
 	}

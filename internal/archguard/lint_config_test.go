@@ -58,7 +58,7 @@ func TestGuardLintConfigOnlyGrows(t *testing.T) {
 		}
 	}
 
-	doc, _ := gitShow(t, root, base, servetest.ArchitectureDoc)
+	doc := baseRules(t, root, base)
 
 	approved, err := ownerAllowRows(doc)
 	if err != nil {
@@ -68,7 +68,7 @@ func TestGuardLintConfigOnlyGrows(t *testing.T) {
 	for _, change := range got {
 		if !approved[[3]string{lintConfigFile, change, classLint}] {
 			t.Errorf("%s: %s. This makes lint check less. Undo it and fix the code instead, or ask the owner to merge a row "+
-				"with this text as its key and class %s in %q of %s first.", lintConfigFile, change, classLint, ownerAllowSection, servetest.ArchitectureDoc)
+				"with this text as its key and class %s in %q of %s first.", lintConfigFile, change, classLint, ownerAllowSection, servetest.RulesDoc)
 		}
 	}
 }

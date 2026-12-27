@@ -137,7 +137,7 @@ engine.Apply(chaos.Only(
 ))
 ```
 
-Every driver call that can return an error is covered. Calls one service makes on another inside the provider are not: an outage of `kms` fails KMS calls, not an S3 write that encrypts with a KMS key. There is no option to change that yet (`def-chaos-propagate` in the [deferrals](architecture.md#deferrals)).
+Every driver call that can return an error is covered. Calls one service makes on another inside the provider are not: an outage of `kms` fails KMS calls, not an S3 write that encrypts with a KMS key. There is no option to change that yet (it is on the list of [known gaps](architecture-rules.md#deferrals)).
 
 ## Inspecting what happened
 

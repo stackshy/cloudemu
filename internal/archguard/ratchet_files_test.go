@@ -99,7 +99,7 @@ func newRatchetViolations(gone, started []ratchetText, approved map[[3]string]bo
 		out = append(out, fmt.Sprintf("%s: the base branch does not have this ratchet file, so its line %q is a new violation. "+
 			"Fix it in the code, or ask the owner to merge a row with this file, key %s and class %s in %q of %s first. "+
 			"A file you only renamed passes when the old one goes and no line is added.",
-			file, l.text, newRatchetKey, l.class, ownerAllowSection, servetest.ArchitectureDoc))
+			file, l.text, newRatchetKey, l.class, ownerAllowSection, servetest.RulesDoc))
 	}
 
 	return out, nil

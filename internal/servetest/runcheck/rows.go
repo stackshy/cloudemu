@@ -195,7 +195,7 @@ func reportRows(w io.Writer, key string, missing, unlisted []string) []string {
 	if len(missing) > 0 {
 		problems = append(problems, fmt.Sprintf("%d rows listed for %s did not run or were skipped (printed above as \"missing row\"). "+
 			"Make them run again; a row leaves %s only when it moved, or when the owner approved its removal "+
-			"(docs/architecture.md, Owner-approved test removals)", len(missing), key, file))
+			"(docs/architecture-rules.md, Owner-approved test removals)", len(missing), key, file))
 	}
 
 	for _, r := range unlisted {

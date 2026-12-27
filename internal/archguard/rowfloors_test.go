@@ -22,16 +22,16 @@ import (
 //   - tests: every test function still exists, or moved or was renamed
 //     (lostTests).
 //
-// A row or test may go only when the base branch's docs/architecture.md lists
+// A row or test may go only when the base branch's docs/architecture-rules.md lists
 // it under "Owner-approved test removals".
 func TestGuardRowFloorsOnlyRise(t *testing.T) {
 	root, base := baseRevision(t)
 
-	doc, _ := gitShow(t, root, base, servetest.ArchitectureDoc)
+	doc := baseRules(t, root, base)
 
 	approved, err := removalRows(doc)
 	if err != nil {
-		t.Fatalf("%s at %s: %v", servetest.ArchitectureDoc, base, err)
+		t.Fatalf("%s at %s: %v", servetest.RulesDoc, base, err)
 	}
 
 	// The commit this change starts from: a test the base branch gained since is
@@ -43,7 +43,7 @@ func TestGuardRowFloorsOnlyRise(t *testing.T) {
 
 		for _, p := range lost {
 			t.Errorf("%s, compared with %s. Bring it back: a change may not remove a test or row to get green. If it has to go, ask the "+
-				"owner to add it to %q in %s on the base branch first", p, base, removalSection, servetest.ArchitectureDoc)
+				"owner to add it to %q in %s on the base branch first", p, base, removalSection, servetest.RulesDoc)
 		}
 	}
 

@@ -186,7 +186,7 @@ server mounts it, so it is not under one cloud; its engine is `providers/kuberne
 
 ### The `driver/` subpackage rule
 Every service in `services/` puts its interface in a `driver/` subpackage and holds no
-other code: no type there wraps a driver (`TestGuardNoPortableWrappers`). The engine views
+other code: no type there wraps a driver. The engine views
 are the only packages next to a `driver/`: `cache/cacheengine`, `compute/computeengine`,
 `container/containerengine`, `relationaldb/dbengine`, `serverless/funcengine` and
 `storage/storageengine`. These packages are not services, so they have no `driver/`:
@@ -303,4 +303,4 @@ shrink, so a rename removes its line and no line is added.
 | Snapshot key golden | `persist/snapshot_keys_test.go`, `persist/testdata/snapshot_keys.golden` |
 
 How to run them, and the rules for rows and gaps, are in
-[architecture.md: Testing like a real user](architecture.md#testing-like-a-real-user).
+[real-user-tests.md](real-user-tests.md).

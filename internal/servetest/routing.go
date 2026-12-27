@@ -540,7 +540,7 @@ func CheckNoCatchAll(tb testing.TB, cloud string, handlers []server.Handler, pro
 
 			if !known[key] {
 				tb.Errorf("%T claims the probe %s (%s), a request no %s handler owns: its %s route is too wide "+
-					"and an unknown route gets the cloud's not-implemented answer (contract 1, Router). Narrow the route; "+
+					"and an unknown route gets the cloud's not-implemented answer. Narrow the route; "+
 					"%s lists only the catch-alls an open issue owns",
 					h, name, describeProbe(probe()), cloud, route.Service, CatchAllFile)
 			}
