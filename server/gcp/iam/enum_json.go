@@ -20,7 +20,7 @@ type (
 // UnmarshalJSON decodes a google.iam.admin.v1.Role.RoleLaunchStage.
 func (s *roleStage) UnmarshalJSON(raw []byte) error {
 	return decodeEnum(raw, (*string)(s), map[int32]string{
-		0: stageAlpha, 1: "BETA", 2: "GA", 4: "DEPRECATED", 5: stageDisabled, 6: "EAP",
+		0: stageAlpha, 1: stageBeta, 2: stageGA, 4: stageDeprecated, 5: stageDisabled, 6: stageEAP,
 	})
 }
 

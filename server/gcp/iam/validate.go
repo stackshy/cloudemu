@@ -63,7 +63,7 @@ func validateAccountText(displayName, description string) string {
 // validateRoleProps returns the 400 message for a custom role definition that
 // breaks a stage or size rule, or "".
 func validateRoleProps(props *roleProps) string {
-	stages := []string{"", "ALPHA", "BETA", "GA", "DEPRECATED", stageDisabled, "EAP"}
+	stages := []string{"", stageAlpha, stageBeta, stageGA, stageDeprecated, stageDisabled, stageEAP}
 	if !slices.Contains(stages, props.Stage) {
 		return "Invalid value for stage: " + props.Stage
 	}

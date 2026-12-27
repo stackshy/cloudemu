@@ -47,6 +47,10 @@ const (
 	keyAlgRSA2048             = "KEY_ALG_RSA_2048"
 	keyAlgRSA1024             = "KEY_ALG_RSA_1024"
 	stageAlpha                = "ALPHA"
+	stageBeta                 = "BETA"
+	stageGA                   = "GA"
+	stageDeprecated           = "DEPRECATED"
+	stageEAP                  = "EAP"
 
 	pageSizeBits = 32 // page_size is a proto int32
 	listKeyBytes = 9
