@@ -983,7 +983,7 @@ func (r *runner) groupChanges(t *testing.T, g *group) map[string]bool {
 	env := r.start(t, ModeAdminRestore, g).env()
 	ctx := t.Context()
 
-	was := exportSegments(t, env.Inst)
+	was := export(t, env.Inst)
 
 	for _, rw := range g.rows {
 		if _, err := rw.c.Create(ctx, env); err != nil {
@@ -991,25 +991,45 @@ func (r *runner) groupChanges(t *testing.T, g *group) map[string]bool {
 		}
 	}
 
-	now := exportSegments(t, env.Inst)
-	out := map[string]bool{}
-
-	for k, v := range now {
-		if was[k] != v {
-			out[k] = true
-		}
+	changed, err := ChangedSegments(was, export(t, env.Inst))
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	for k := range was {
-		if _, ok := now[k]; !ok {
-			out[k] = true
-		}
-	}
-
-	return out
+	return changed
 }
 
-func exportSegments(t *testing.T, inst *Instance) map[string]string {
+// ChangedSegments returns the snapshot keys whose segment differs between two
+// exports, one that only one of them has included.
+func ChangedSegments(was, now []byte) (map[string]bool, error) {
+	before, err := snapshotSegments(was)
+	if err != nil {
+		return nil, err
+	}
+
+	after, err := snapshotSegments(now)
+	if err != nil {
+		return nil, err
+	}
+
+	out := map[string]bool{}
+
+	for k, v := range after {
+		if old, ok := before[k]; !ok || old != v {
+			out[k] = true
+		}
+	}
+
+	for k := range before {
+		if _, ok := after[k]; !ok {
+			out[k] = true
+		}
+	}
+
+	return out, nil
+}
+
+func export(t *testing.T, inst *Instance) []byte {
 	t.Helper()
 
 	b, err := inst.Admin().Export(t.Context())
@@ -1017,12 +1037,7 @@ func exportSegments(t *testing.T, inst *Instance) map[string]string {
 		t.Fatal(err)
 	}
 
-	segs, err := snapshotSegments(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return segs
+	return b
 }
 
 // snapshotSegments splits an export into its keys, each with a canonical

@@ -427,7 +427,8 @@ type shrinkFile struct {
 
 // shrinkFiles lists every ratchet file: the archguard ratchets, the driver
 // API break list (only the owner adds to it), the snapshot completeness
-// ratchet, the listeners without auth and the known catch-alls.
+// ratchet, the services without a Terraform fixture, the listeners without
+// auth and the known catch-alls.
 func shrinkFiles(t *testing.T, root string) []shrinkFile {
 	t.Helper()
 
@@ -461,6 +462,7 @@ func archguardRatchet(name string) shrinkFile {
 func ratchetsElsewhere() []shrinkFile {
 	return []shrinkFile{
 		{"persist/testdata/completeness.txt", ratchetDebts},
+		{"contrib/terraform/testdata/services_without_fixture.txt", ratchetDebts},
 		{listenerAuthFile, fieldDebts("\t")},
 		{servetest.CatchAllFile, fieldDebts("\t")},
 	}
