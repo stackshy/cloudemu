@@ -375,3 +375,31 @@ func TestSDKMemorystoreCreateRangeRules(t *testing.T) {
 		t.Errorf("range of a deleted instance: %v", err)
 	}
 }
+
+func TestSDKMemorystorePersistenceNeedsRedis5(t *testing.T) {
+	svc := newRedisService(t)
+	ctx := context.Background()
+	instances := svc.Projects.Locations.Instances
+	rdb := &redis.PersistenceConfig{PersistenceMode: "RDB"}
+
+	for version, code := range map[string]int{"REDIS_3_2": 400, "REDIS_4_0": 400, "REDIS_5_0": 200, "": 200} {
+		id := "rdb" + strings.ToLower(strings.ReplaceAll(version, "_", ""))
+
+		_, err := instances.Create(parent(), &redis.Instance{Tier: "BASIC", MemorySizeGb: 1, RedisVersion: version,
+			PersistenceConfig: rdb}).InstanceId(id).Context(ctx).Do()
+		if code == http.StatusOK && err != nil {
+			t.Errorf("RDB on %q: %v", version, err)
+		} else if code != http.StatusOK {
+			assertHTTPCode(t, err, code)
+		}
+	}
+
+	if _, err := instances.Create(parent(), &redis.Instance{Tier: "BASIC", MemorySizeGb: 1, RedisVersion: "REDIS_4_0",
+		PersistenceConfig: &redis.PersistenceConfig{PersistenceMode: "DISABLED"}}).InstanceId("old").Context(ctx).Do(); err != nil {
+		t.Fatalf("Create without RDB: %v", err)
+	}
+
+	_, err := instances.Patch(instanceName("old"), &redis.Instance{PersistenceConfig: rdb}).
+		UpdateMask("persistenceConfig").Context(ctx).Do()
+	assertHTTPCode(t, err, http.StatusBadRequest)
+}

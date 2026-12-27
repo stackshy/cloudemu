@@ -45,9 +45,10 @@ const (
 	secondaryOffset   = 16
 	hostOffset        = 3
 
-	persistenceDisabled  = "DISABLED"
-	persistenceRDB       = "RDB"
-	defaultSnapshotEvery = "TWENTY_FOUR_HOURS"
+	persistenceDisabled   = "DISABLED"
+	persistenceRDB        = "RDB"
+	defaultSnapshotEvery  = "TWENTY_FOUR_HOURS"
+	minPersistenceVersion = redis50
 )
 
 // resolveSpec checks a requested spec against the instance's tier and version
@@ -86,7 +87,7 @@ func resolveSpec(req, old *driver.RedisSpec, tier, version string, now time.Time
 		return nil, err
 	}
 
-	persistence, err := resolvePersistence(spec.Persistence, old, now)
+	persistence, err := resolvePersistence(spec.Persistence, old, version, now)
 	spec.Persistence = persistence
 
 	return spec, err
@@ -570,13 +571,21 @@ func resolveReplicaCount(spec *driver.RedisSpec, create bool, tier string) error
 	return nil
 }
 
-func resolvePersistence(req *driver.RedisPersistence, old *driver.RedisSpec, now time.Time) (*driver.RedisPersistence, error) {
+func resolvePersistence(
+	req *driver.RedisPersistence, old *driver.RedisSpec, version string, now time.Time,
+) (*driver.RedisPersistence, error) {
 	if req == nil || req.Mode == "" || req.Mode == "PERSISTENCE_MODE_UNSPECIFIED" || req.Mode == persistenceDisabled {
 		return &driver.RedisPersistence{Mode: persistenceDisabled}, nil
 	}
 
 	if req.Mode != persistenceRDB {
 		return nil, errors.Newf(errors.InvalidArgument, "invalid persistenceMode %q", req.Mode)
+	}
+
+	// Like every other setting, only turning RDB on is checked.
+	if !savesRDB(old) && !versionAtLeast(version, minPersistenceVersion) {
+		return nil, errors.Newf(errors.InvalidArgument,
+			"persistenceMode %s needs Redis 5.0 or later, the instance runs %s", persistenceRDB, version)
 	}
 
 	out := *req
@@ -595,6 +604,11 @@ func resolvePersistence(req *driver.RedisPersistence, old *driver.RedisSpec, now
 	return &out, err
 }
 
+// savesRDB reports whether a stored instance has RDB persistence.
+func savesRDB(spec *driver.RedisSpec) bool {
+	return spec != nil && spec.Persistence != nil && spec.Persistence.Mode == persistenceRDB
+}
+
 // snapshotStart checks a requested RDB start time. Without one the stored time
 // carries over, or the snapshots start now.
 func snapshotStart(req string, old *driver.RedisSpec, now time.Time) (string, error) {
@@ -606,7 +620,7 @@ func snapshotStart(req string, old *driver.RedisSpec, now time.Time) (string, er
 		return req, nil
 	}
 
-	if old != nil && old.Persistence != nil && old.Persistence.Mode == persistenceRDB {
+	if savesRDB(old) {
 		return old.Persistence.SnapshotStartTime, nil
 	}
 

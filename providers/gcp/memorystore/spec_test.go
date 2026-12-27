@@ -78,26 +78,26 @@ func TestRedisConfigOnlyChangedKeysChecked(t *testing.T) {
 func TestResolvePersistence(t *testing.T) {
 	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	p, err := resolvePersistence(nil, nil, now)
+	p, err := resolvePersistence(nil, nil, redis70, now)
 	require.NoError(t, err)
 	assert.Equal(t, persistenceDisabled, p.Mode)
 
-	p, err = resolvePersistence(&driver.RedisPersistence{Mode: persistenceRDB}, nil, now)
+	p, err = resolvePersistence(&driver.RedisPersistence{Mode: persistenceRDB}, nil, redis70, now)
 	require.NoError(t, err)
 	assert.Equal(t, &driver.RedisPersistence{Mode: persistenceRDB, SnapshotPeriod: defaultSnapshotEvery,
 		SnapshotStartTime: "2025-01-01T00:00:00Z"}, p)
 
 	old := &driver.RedisSpec{Persistence: p}
-	p, err = resolvePersistence(&driver.RedisPersistence{Mode: persistenceRDB, SnapshotPeriod: "ONE_HOUR"}, old, now.Add(time.Hour))
+	p, err = resolvePersistence(&driver.RedisPersistence{Mode: persistenceRDB, SnapshotPeriod: "ONE_HOUR"}, old, redis40, now.Add(time.Hour))
 	require.NoError(t, err)
-	assert.Equal(t, "2025-01-01T00:00:00Z", p.SnapshotStartTime, "start time carries over")
+	assert.Equal(t, "2025-01-01T00:00:00Z", p.SnapshotStartTime, "start time carries over, and stored RDB is not checked again")
 
 	for _, bad := range []driver.RedisPersistence{
 		{Mode: "AOF"},
 		{Mode: persistenceRDB, SnapshotPeriod: "TWO_DAYS"},
 		{Mode: persistenceRDB, SnapshotStartTime: "tomorrow"},
 	} {
-		_, err := resolvePersistence(&bad, nil, now)
+		_, err := resolvePersistence(&bad, nil, redis70, now)
 		assert.True(t, errors.IsInvalidArgument(err), "%+v: %v", bad, err)
 	}
 }
