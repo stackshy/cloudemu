@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 )
 
@@ -108,6 +109,27 @@ func TestJobLifecycle(t *testing.T) {
 	requireNoError(t, m.DeleteJob(ctx, id))
 	_, err = m.GetJob(ctx, id)
 	assertError(t, err, true)
+}
+
+// TestResetJob covers ResetJob: the new settings replace the old ones whole, the
+// job keeps its ID, and an unknown job is NotFound.
+func TestResetJob(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	id, err := m.CreateJob(ctx, driver.JobConfig{Name: "j1", SettingsJSON: []byte(`{"name":"j1","max_concurrent_runs":3}`)})
+	requireNoError(t, err)
+
+	requireNoError(t, m.ResetJob(ctx, id, driver.JobConfig{Name: "j2", SettingsJSON: []byte(`{"name":"j2","timeout_seconds":60}`)}))
+
+	job, err := m.GetJob(ctx, id)
+	requireNoError(t, err)
+	assertEqual(t, id, job.ID)
+	assertEqual(t, "j2", job.Name)
+	assertEqual(t, `{"name":"j2","timeout_seconds":60}`, string(job.SettingsJSON))
+
+	err = m.ResetJob(ctx, id+1, driver.JobConfig{Name: "j3", SettingsJSON: []byte(`{"name":"j3"}`)})
+	assertEqual(t, true, errors.IsNotFound(err))
 }
 
 // TestDataPlaneListOrderDeterministic guards the data-plane list endpoints
