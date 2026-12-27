@@ -557,6 +557,10 @@ A pull request may not remove a test to get green. A test function or a CI row t
 | `providers/azure/handlerstate:TestRestoreBeforeAndAfterRegister` | 26: the package is gone, each provider saves its own state; TestAzureDriverlessHandlerStateSurvivesRestore (WS2-46) |
 | `providers/azure/handlerstate:TestSnapshotPassesIncludeAssets` | 26: the package is gone, each provider saves its own state; TestDBFSMetadataOnlySnapshot, TestWorkspaceFilesMetadataOnlySnapshot (WS2-46) |
 | `providers/aws/secretsmanager:TestRestoreBackfillsPrimaryRegionFromARN` | 26: snapshots of older versions are refused, not converted; TestNewFailsOnOlderBuildStateFile, TestAdminRestoreRefusesOlderBuild |
+| `providers/aws/ec2:TestSetInstanceVPC` | 26: SetInstanceVPC is gone, only tests called it; an instance gets its network from its subnet; TestRunInstancesResolvesVPCFromSubnet (WS4-16) |
+| `providers/azure/virtualmachines:TestSetInstanceVPC` | 26: SetInstanceVPC is gone, only tests called it; an instance gets its network from its network interface; TestNetworkFollowsNIC (WS4-16) |
+| `providers/gcp/compute:TestSetInstanceVPC` | 26: SetInstanceVPC is gone, only tests called it; an instance gets its network from its network interface; TestNetworkDefault (WS4-16) |
+| `server/gcp/resourcemanager:TestUnknownProjectStaysActive` | 1, 26: a project nobody created is refused with 403, as on GCP; TestUnknownProjectIsRefused (WS3-37) |
 
 ## Planned guards
 
