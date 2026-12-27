@@ -297,11 +297,11 @@ func TestNetworkAndMaintenancePolicyEchoed(t *testing.T) {
 
 	op, err := m.SetNetworkPolicy(ctx, "us-central1", "c1", NetworkPolicy{Provider: "CALICO", Enabled: true})
 	requireNoError(t, err)
-	assertDeep(t, "SET_NETWORK_POLICY", op.OperationType)
+	assertDeep(t, opTypeUpdateCluster, op.OperationType)
 
 	op, err = m.SetMaintenancePolicy(ctx, "us-central1", "c1", json.RawMessage(`{}`))
 	requireNoError(t, err)
-	assertDeep(t, "SET_MAINTENANCE_POLICY", op.OperationType)
+	assertDeep(t, opTypeUpdateCluster, op.OperationType)
 }
 
 func TestChannelServerConfig(t *testing.T) {

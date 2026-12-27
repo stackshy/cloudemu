@@ -112,3 +112,51 @@ func wantRefusal(t *testing.T, what string, err error, status, inMessage string)
 		t.Errorf("%s: got %d %s, want 400 %s naming %s", what, gerr.Code, gerr.Body, status, inMessage)
 	}
 }
+
+// TestSDKGKESetVerbsReportUpdateCluster proves the label, master auth, network
+// policy and maintenance policy verbs report UPDATE_CLUSTER: GKE documents their
+// own operation types as unused.
+func TestSDKGKESetVerbsReportUpdateCluster(t *testing.T) {
+	e := newBatchEnv(t)
+	e.create(t, "us-central1", &container.Cluster{Name: "c1"})
+
+	name := clusterName(batchProject, "us-central1", "c1")
+	clusters := e.svc.Projects.Locations.Clusters
+
+	verbs := map[string]func() (*container.Operation, error){
+		"setResourceLabels": func() (*container.Operation, error) {
+			return clusters.SetResourceLabels(name, &container.SetLabelsRequest{
+				ResourceLabels:   map[string]string{"env": "prod"},
+				LabelFingerprint: e.get(t, "us-central1", "c1").LabelFingerprint,
+			}).Context(e.ctx).Do()
+		},
+		"setMasterAuth": func() (*container.Operation, error) {
+			return clusters.SetMasterAuth(name, &container.SetMasterAuthRequest{
+				Action: "SET_USERNAME", Update: &container.MasterAuth{Username: "admin"},
+			}).Context(e.ctx).Do()
+		},
+		"setNetworkPolicy": func() (*container.Operation, error) {
+			return clusters.SetNetworkPolicy(name, &container.SetNetworkPolicyRequest{
+				NetworkPolicy: &container.NetworkPolicy{Provider: "CALICO", Enabled: true},
+			}).Context(e.ctx).Do()
+		},
+		"setMaintenancePolicy": func() (*container.Operation, error) {
+			return clusters.SetMaintenancePolicy(name, &container.SetMaintenancePolicyRequest{
+				MaintenancePolicy: &container.MaintenancePolicy{},
+			}).Context(e.ctx).Do()
+		},
+	}
+
+	for verb, call := range verbs {
+		op, err := call()
+		if err != nil {
+			t.Errorf("%s: %v", verb, err)
+
+			continue
+		}
+
+		if op.OperationType != "UPDATE_CLUSTER" {
+			t.Errorf("%s operationType = %q, want UPDATE_CLUSTER", verb, op.OperationType)
+		}
+	}
+}

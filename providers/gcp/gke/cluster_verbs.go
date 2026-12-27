@@ -122,7 +122,7 @@ func (m *Mock) SetNetworkPolicy(_ context.Context, location, name string, np Net
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid networkPolicy: %v", err)
 	}
 
-	return m.mutateClusterOp("SET_NETWORK_POLICY", location, name, func(c *Cluster) {
+	return m.mutateCluster(location, name, func(c *Cluster) {
 		c.Extra = withExtra(c.Extra, networkPolicyKey, raw)
 	})
 }
@@ -146,7 +146,7 @@ func (m *Mock) SetMaintenancePolicy(
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid maintenancePolicy: %v", err)
 	}
 
-	return m.mutateClusterOp("SET_MAINTENANCE_POLICY", location, name, func(c *Cluster) {
+	return m.mutateCluster(location, name, func(c *Cluster) {
 		c.Extra = withExtra(c.Extra, maintenancePolicyKey, raw)
 	})
 }

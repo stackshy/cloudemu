@@ -45,6 +45,11 @@ const (
 	opStatusAborting = "ABORTING"
 )
 
+// opTypeUpdateCluster is the operation type of every cluster change that is not
+// a version upgrade. GKE documents SET_LABELS, SET_MASTER_AUTH, SET_NETWORK_POLICY
+// and SET_MAINTENANCE_POLICY as unused in its favor.
+const opTypeUpdateCluster = "UPDATE_CLUSTER"
+
 // Default versions reported by clusters/node pools and getServerConfig.
 const (
 	StubMasterVer   = "1.30.0-gke.0"
@@ -904,7 +909,7 @@ func (m *Mock) prepareClusterUpdate(location, name string, input *UpdateClusterI
 	case masterVersion != "":
 		return "UPGRADE_MASTER", nil
 	default:
-		return "UPDATE_CLUSTER", nil
+		return opTypeUpdateCluster, nil
 	}
 }
 
@@ -1128,7 +1133,7 @@ func (m *Mock) SetClusterMonitoring(_ context.Context, location, name, service s
 
 // SetMasterAuth implements :setMasterAuth (basic-auth username/password).
 func (m *Mock) SetMasterAuth(_ context.Context, location, name, username string) (*Operation, error) {
-	return m.mutateClusterOp("SET_MASTER_AUTH", location, name, func(c *Cluster) {
+	return m.mutateCluster(location, name, func(c *Cluster) {
 		c.MasterUsername = username
 	})
 }
@@ -1166,7 +1171,7 @@ func (m *Mock) SetResourceLabels(
 	bumpEtag(&c)
 	m.clusters.Set(key, c)
 
-	op := m.recordOperation("SET_LABELS", location,
+	op := m.recordOperation(opTypeUpdateCluster, location,
 		"locations/"+location+"/clusters/"+name)
 
 	return &op, nil
@@ -1189,7 +1194,7 @@ func (m *Mock) CompleteIPRotation(_ context.Context, location, name string) (*Op
 func (m *Mock) mutateCluster(
 	location, name string, fn func(*Cluster),
 ) (*Operation, error) {
-	return m.mutateClusterOp("UPDATE_CLUSTER", location, name, fn)
+	return m.mutateClusterOp(opTypeUpdateCluster, location, name, fn)
 }
 
 // mutateClusterOp applies fn to a cluster, advances its etag and records an
@@ -1565,7 +1570,7 @@ func (m *Mock) SetNodePoolAutoscaling(
 		return nil, err
 	}
 
-	return m.mutateNodePool(location, clusterName, name, "UPDATE_CLUSTER", func(np *NodePool) {
+	return m.mutateNodePool(location, clusterName, name, opTypeUpdateCluster, func(np *NodePool) {
 		np.AutoscalingOn = on
 		np.AutoscalingMin = minNodes
 		np.AutoscalingMax = maxNodes
