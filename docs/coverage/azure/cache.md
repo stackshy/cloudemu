@@ -59,3 +59,4 @@ RedisChildren is an OPTIONAL capability, discovered by type assertion. Azure
 - AWS: with a real cache engine, a cluster or replication group reports `creating` only while the engine is being started and `deleting` only while it is being stopped. Without one, both are immediate unless `--async-settle` is set.
 - AWS: a persisted snapshot (`--persist`, `/_cloudemu/snapshot`) leaves out ElastiCache clusters and replication groups that are still `creating` or `deleting` with a real engine, so they are not restored.
 - AWS: while a replication group is `deleting` with a real engine, its member clusters (`<groupId>-001`, …) are already gone from DescribeCacheClusters, though the group itself still shows `deleting`.
+- GCP: a Memorystore instance with in-transit encryption reports port 6378 and a server CA certificate, but cloudemu runs no TLS server behind them. With a real cache engine the instance reports the engine's plain host and port instead.
