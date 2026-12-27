@@ -58,6 +58,9 @@ func (a *API) Delete(ctx context.Context, id string, force ...bool) error {
 }
 
 func (a *API) Drop(ctx context.Context, id string) bool {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Drop(ctx, id)
 	}

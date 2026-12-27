@@ -12,7 +12,7 @@ Azure's `armdeployments` service · portable interface `driver.Deployments` · [
 | `GetDeployment` |  |
 | `ListDeployments` | ListDeployments lists the deployments of one scope, newest first. |
 | `PurgeResourceGroup` | PurgeResourceGroup deletes every deployment of a resource group. |
-| `RecordWhatIf` | RecordWhatIf takes the finished preview of the deployment at scope, its |
+| `WhatIf` | WhatIf predicts what a deployment would change, without changing |
 
 ## Optional capabilities
 

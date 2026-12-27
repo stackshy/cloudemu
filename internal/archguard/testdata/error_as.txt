@@ -7,7 +7,6 @@ server/aws/aps/errors.go:writeErr	debt	F3	WS3-12
 server/aws/athena/errors.go:writeErr	debt	F3	WS3-12
 server/aws/backup/errors.go:writeErr	debt	F3	WS3-12
 server/aws/bedrockagentruntime/errors.go:writeErr	debt	F3	WS3-11
-server/aws/cloudformation/errors.go:writeErr	debt	F3	WS3-11
 server/aws/cloudtrail/errors.go:writeErr	debt	F3	WS3-12
 server/aws/codeartifact/errors.go:writeErr	debt	F3	WS3-12
 server/aws/cognito/errors.go:writeErr	debt	F3	WS3-12

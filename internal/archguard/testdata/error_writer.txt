@@ -124,7 +124,6 @@ server/azure/appinsights/handler.go	debt	F1	WS3-07m	4
 server/azure/applicationgateway/handler.go	debt	F1	WS3-07m	2
 server/azure/applicationgateway/subresource.go	debt	F1	WS3-07m	2
 server/azure/aro/handler.go	debt	F1	WS3-07m	2
-server/azure/asyncops.go	debt	F1	WS3-07m
 server/azure/authgate.go	debt	F1	WS3-07m
 server/azure/azure.go	debt	F1	WS3-07m
 server/azure/bastion/bastion_ops.go	debt	F1	WS3-07m
@@ -155,7 +154,6 @@ server/azure/deployments/actions.go	debt	F1	WS3-07m	3
 server/azure/deployments/call.go	debt	F1	WS3-07m
 server/azure/deployments/handler.go	debt	F1	WS3-07m	5
 server/azure/deployments/run.go	debt	F1	WS3-07m	3
-server/azure/deployments/whatif.go	debt	F1	WS3-07m
 server/azure/devcenter/handler.go	debt	F1	WS3-07m	4
 server/azure/digitaltwins/handler.go	debt	F1	WS3-07m	4
 server/azure/disks/handler.go	debt	F1	WS3-07m	9
@@ -163,18 +161,15 @@ server/azure/dns/handler.go	debt	F1	WS3-07m	2
 server/azure/dns/operations.go	debt	F1	WS3-07m	3
 server/azure/dns/record_set_validation.go	debt	F1	WS3-07m
 server/azure/elasticsan/handler.go	debt	F1	WS3-07m	5
-server/azure/eventgrid/domain_topics.go	debt	F1	WS3-07m	4
-server/azure/eventgrid/domains.go	debt	F1	WS3-07m	6
-server/azure/eventgrid/event_subscriptions.go	debt	F1	WS3-07m
+server/azure/eventgrid/domain_topics.go	debt	F1	WS3-07m
+server/azure/eventgrid/domains.go	debt	F1	WS3-07m
 server/azure/eventgrid/handler.go	debt	F1	WS3-07m	4
 server/azure/eventgrid/namespace_dataplane.go	debt	F1	WS3-07m	9
 server/azure/eventgrid/namespace_topics.go	debt	F1	WS3-07m	2
 server/azure/eventgrid/namespaces.go	debt	F1	WS3-07m	7
 server/azure/eventgrid/publish.go	debt	F1	WS3-07m	7
-server/azure/eventgrid/scoped_subscriptions.go	debt	F1	WS3-07m	2
 server/azure/eventgrid/subscription_actions.go	debt	F1	WS3-07m	2
-server/azure/eventgrid/system_topic_subscriptions.go	debt	F1	WS3-07m	4
-server/azure/eventgrid/system_topics.go	debt	F1	WS3-07m	3
+server/azure/eventgrid/system_topics.go	debt	F1	WS3-07m
 server/azure/eventgrid/topic_types.go	debt	F1	WS3-07m
 server/azure/eventhub/authorization_rule.go	debt	F1	WS3-07m	4
 server/azure/eventhub/consumer_group.go	debt	F1	WS3-07m	2
@@ -196,7 +191,7 @@ server/azure/iothub/handler_child.go	debt	F1	WS3-07m	3
 server/azure/keyvault/vault_access_policy.go	debt	F1	WS3-07m	3
 server/azure/keyvault/vault_arm_handler.go	debt	F1	WS3-07m	3
 server/azure/keyvault/vault_arm_operations.go	debt	F1	WS3-07m	5
-server/azure/keyvault/vault_deleted.go	debt	F1	WS3-07m	6
+server/azure/keyvault/vault_deleted.go	debt	F1	WS3-07m	5
 server/azure/keyvault/vault_deleted_hsm.go	debt	F1	WS3-07m	3
 server/azure/keyvault/vault_name_check.go	debt	F1	WS3-07m
 server/azure/kusto/cluster.go	debt	F1	WS3-07m	3
@@ -245,13 +240,12 @@ server/azure/resourcegraph/handler.go	debt	F1	WS3-07m	3
 server/azure/resourcegraph/resources.go	debt	F1	WS3-07m	3
 server/azure/resourcegroups/handler.go	debt	F1	WS3-07m	12
 server/azure/resourcegroups/move.go	debt	F1	WS3-07m	2
-server/azure/resourcegroups/operations.go	debt	F1	WS3-07m	2
 server/azure/rggate.go	debt	F1	WS3-07m
 server/azure/search/handler.go	debt	F1	WS3-07m	2
 server/azure/servicebus/authorization_rule.go	debt	F1	WS3-07m	3
 server/azure/servicebus/dataplane.go	debt	F1	WS3-07m	10
 server/azure/servicebus/handler.go	debt	F1	WS3-07m	4
-server/azure/servicebus/namespace.go	debt	F1	WS3-07m	3
+server/azure/servicebus/namespace.go	debt	F1	WS3-07m	2
 server/azure/servicebus/network_rule_set.go	debt	F1	WS3-07m
 server/azure/servicebus/queue.go	debt	F1	WS3-07m
 server/azure/servicebus/rule.go	debt	F1	WS3-07m
@@ -301,7 +295,7 @@ server/azure/virtualmachines/instances.go	debt	F1	WS3-07m	6
 server/azure/virtualmachines/proximityplacementgroups.go	debt	F1	WS3-07m	2
 server/azure/virtualmachines/scaleset_instances.go	debt	F1	WS3-07m	2
 server/azure/virtualmachines/scalesets.go	debt	F1	WS3-07m
-server/azure/virtualmachines/vmops.go	debt	F1	WS3-07m	6
+server/azure/virtualmachines/vmops.go	debt	F1	WS3-07m	5
 server/azure/vnet/application_security_group.go	debt	F1	WS3-07m	5
 server/azure/vnet/handler.go	debt	F1	WS3-07m	17
 server/azure/vnet/nat_gateway.go	debt	F1	WS3-07m	3
@@ -405,8 +399,7 @@ server/gcp/eventarc/operations.go	debt	F1	WS3-08m	2
 server/gcp/eventarc/resources.go	debt	F1	WS3-08m	7
 server/gcp/fcm/handler.go	debt	F1	WS3-08m	2
 server/gcp/fcm/operations.go	debt	F1	WS3-08m	3
-server/gcp/filestore/handler.go	debt	F1	WS3-08m	3
-server/gcp/filestore/operations.go	debt	F1	WS3-08m	5
+server/gcp/filestore/handler.go	debt	F1	WS3-08m	2
 server/gcp/firestore/admin.go	debt	F1	WS3-08m	4
 server/gcp/firestore/admin_field.go	debt	F1	WS3-08m	2
 server/gcp/firestore/admin_index.go	debt	F1	WS3-08m	2
@@ -508,37 +501,37 @@ server/oci/identity/dynamic_group.go	debt	F1	WS3-14
 server/oci/identity/handler.go	debt	F1	WS3-14	6
 server/oci/identity/membership.go	debt	F1	WS3-14
 server/oci/logging/group.go	debt	F1	WS3-14	3
-server/oci/logging/handler.go	debt	F1	WS3-14	10
+server/oci/logging/handler.go	debt	F1	WS3-14	9
 server/oci/logging/ingestion.go	debt	F1	WS3-14	3
 server/oci/logging/log.go	debt	F1	WS3-14	2
 server/oci/logging/search.go	debt	F1	WS3-14	2
 server/oci/monitoring/alarms.go	debt	F1	WS3-14
 server/oci/monitoring/handler.go	debt	F1	WS3-14	4
 server/oci/monitoring/metrics.go	debt	F1	WS3-14	4
-server/oci/nosql/handler.go	debt	F1	WS3-14	8
+server/oci/nosql/handler.go	debt	F1	WS3-14	7
 server/oci/nosql/index.go	debt	F1	WS3-14
 server/oci/nosql/query.go	debt	F1	WS3-14	3
 server/oci/nosql/row.go	debt	F1	WS3-14	4
 server/oci/nosql/table.go	debt	F1	WS3-14	5
 server/oci/notifications/handler.go	debt	F1	WS3-14	7
 server/oci/notifications/subscriptions.go	debt	F1	WS3-14	4
-server/oci/notifications/topics.go	debt	F1	WS3-14	7
+server/oci/notifications/topics.go	debt	F1	WS3-14	5
 server/oci/objectstorage/bucket.go	debt	F1	WS3-14	3
 server/oci/objectstorage/errors.go	debt	F1	WS3-14
 server/oci/objectstorage/handler.go	debt	F1	WS3-14	8
 server/oci/objectstorage/multipart.go	debt	F1	WS3-14	6
-server/oci/objectstorage/object.go	debt	F1	WS3-14	9
+server/oci/objectstorage/object.go	debt	F1	WS3-14	8
 server/oci/objectstorage/par.go	debt	F1	WS3-14	5
 server/oci/objectstorage/retention.go	debt	F1	WS3-14
 server/oci/vault/bundle.go	debt	F1	WS3-14
 server/oci/vault/crypto.go	debt	F1	WS3-14	3
-server/oci/vault/handler.go	debt	F1	WS3-14	12
+server/oci/vault/handler.go	debt	F1	WS3-14	11
 server/oci/vault/key.go	debt	F1	WS3-14	3
 server/oci/vault/secret.go	debt	F1	WS3-14	5
 server/oci/vault/vault.go	debt	F1	WS3-14
 server/oci/vcn/dhcp.go	debt	F1	WS3-14
 server/oci/vcn/gateway.go	debt	F1	WS3-14
-server/oci/vcn/handler.go	debt	F1	WS3-14	10
+server/oci/vcn/handler.go	debt	F1	WS3-14	8
 server/oci/vcn/local_peering_gateway.go	debt	F1	WS3-14	3
 server/oci/vcn/nsg.go	debt	F1	WS3-14	2
 server/oci/vcn/public_ip.go	debt	F1	WS3-14	2
@@ -546,7 +539,7 @@ server/oci/vcn/route_table.go	debt	F1	WS3-14
 server/oci/vcn/security_list.go	debt	F1	WS3-14
 server/oci/vcn/service_gateway.go	debt	F1	WS3-14	2
 server/oci/vcn/subnet.go	debt	F1	WS3-14	2
-server/oci/vcn/vcn.go	debt	F1	WS3-14	7
+server/oci/vcn/vcn.go	debt	F1	WS3-14	6
 server/oci/vcn/vnic.go	debt	F1	WS3-14	2
 server/oci/workrequest/workrequest.go	debt	F1	WS3-14	2
 server/wire/awsjson/awsjson.go	debt	F1	WS3-05m	3
