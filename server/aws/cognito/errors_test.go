@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/cognito/driver"
 )
 
@@ -141,19 +140,19 @@ func TestErrorsGolden(t *testing.T) {
 		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage), Exception: "UnauthorizedException"})
 	})
 	pair("awsjson.WriteError 400 InvalidParameterException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidParameterException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ResourceNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ResourceNotFoundException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 TooManyRequestsException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "TooManyRequestsException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Throttled, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "UnknownOperationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 500 InternalErrorException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 500, "InternalErrorException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

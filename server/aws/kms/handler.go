@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
@@ -111,8 +112,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
-		"unsupported KMS operation: "+r.Header.Get("X-Amz-Target"))
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unsupported KMS operation: "+r.Header.Get("X-Amz-Target")))
 }
 
 // dispatch decodes a JSON request of type Req, invokes call, and writes the
@@ -143,19 +143,19 @@ func dispatch[Req any](
 func sentinelException(err error) string {
 	switch {
 	case errors.Is(err, kmsdriver.ErrSignatureInvalid):
-		return "KMSInvalidSignatureException"
+		return excKMSInvalidSignature
 	case errors.Is(err, kmsdriver.ErrMacInvalid):
-		return "KMSInvalidMacException"
+		return excKMSInvalidMac
 	case errors.Is(err, kmsdriver.ErrInvalidCiphertext):
-		return "InvalidCiphertextException"
+		return excInvalidCiphertext
 	case errors.Is(err, kmsdriver.ErrIncorrectKey):
-		return "IncorrectKeyException"
+		return excIncorrectKey
 	case errors.Is(err, kmsdriver.ErrKeyDisabled):
-		return "DisabledException"
+		return excDisabled
 	case errors.Is(err, kmsdriver.ErrKeyInvalidState):
 		return "KMSInvalidStateException"
 	case errors.Is(err, kmsdriver.ErrInvalidKeyUsage):
-		return "InvalidKeyUsageException"
+		return excInvalidKeyUsage
 	case errors.Is(err, kmsdriver.ErrUnsupportedOperation):
 		return "UnsupportedOperationException"
 	default:

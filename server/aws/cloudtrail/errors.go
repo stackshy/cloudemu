@@ -17,7 +17,28 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.InvalidArgument:   {Status: http.StatusBadRequest, Type: ctdriver.ExInvalidParameter},
 		cerrors.Internal:          {Status: http.StatusInternalServerError, Type: "InternalFailureException"},
 		cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Type: "ServiceQuotaExceededException"},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			ctdriver.ExChannelARNInvalid,
+			ctdriver.ExChannelAlreadyExists,
+			ctdriver.ExChannelNotFound,
+			ctdriver.ExCloudTrailARNInvalid,
+			ctdriver.ExEventDataStoreARNInvalid,
+			ctdriver.ExEventDataStoreAlreadyEx,
+			ctdriver.ExEventDataStoreNotFound,
+			ctdriver.ExEDSTerminationProtected,
+			ctdriver.ExImportNotFound,
+			ctdriver.ExInvalidEDSStatus,
+			ctdriver.ExInvalidParameter,
+			ctdriver.ExInvalidTrailName,
+			ctdriver.ExQueryIDNotFound,
+			ctdriver.ExResourceNotFound,
+			ctdriver.ExResourcePolicyNotFound,
+			ctdriver.ExS3BucketDoesNotExist,
+			ctdriver.ExTrailAlreadyExists,
+			ctdriver.ExTrailNotFound,
+		},
+	})})
 }
 
 // writeErr maps a driver error to the closest CloudTrail JSON error type. Errors
@@ -26,9 +47,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 func writeErr(w http.ResponseWriter, err error) {
 	var apiErr *ctdriver.APIError
 	if errors.As(err, &apiErr) {
-		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, cerrors.Message(err))
-
-		return
+		err = wire.WithReason(err, apiErr.Exception)
 	}
 
 	awsjson.WriteCErr(w, errorTable(), err)

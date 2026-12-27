@@ -426,46 +426,46 @@ func TestErrorsGolden(t *testing.T) {
 		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LimitExceededException"})
 	})
 	pair("awsjson.WriteError 400 EmptyUploadException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "EmptyUploadException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "EmptyUploadException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ImageNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ImageNotFoundException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ImageNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ImageTagAlreadyExistsException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ImageTagAlreadyExistsException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ImageTagAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 InvalidParameterException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidParameterException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 LayerAlreadyExistsException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "LayerAlreadyExistsException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "LayerAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 LifecyclePolicyNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "LifecyclePolicyNotFoundException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "LifecyclePolicyNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 LimitExceededException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "LimitExceededException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 RepositoryAlreadyExistsException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "RepositoryAlreadyExistsException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 RepositoryNotEmptyException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "RepositoryNotEmptyException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 RepositoryNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "RepositoryNotFoundException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ServerException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ServerException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ServerException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "UnknownOperationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 500 ServerException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 500, "ServerException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteErrorFields 400 InvalidLayerPartException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteErrorFields(w, 400, "InvalidLayerPartException", servetest.ErrorGoldenMessage, nil)
+		awsjson.WriteErrorFields(w, errorTable().Reasons[excInvalidLayerPart], servetest.ErrorGoldenMessage, nil)
 	})
 	pair("distribution.WriteError 400 BLOB_UPLOAD_INVALID", func(w http.ResponseWriter, r *http.Request) {
 		distribution.WriteError(w, 400, "BLOB_UPLOAD_INVALID", servetest.ErrorGoldenMessage)

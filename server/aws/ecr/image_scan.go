@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"sort"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -121,7 +121,7 @@ func (h *Handler) describeImageScanFindings(w http.ResponseWriter, r *http.Reque
 	}
 
 	if err := h.pageFindings(findings, res, req.MaxResults, req.NextToken, resp); err != nil {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 

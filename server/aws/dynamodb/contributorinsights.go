@@ -5,7 +5,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -34,8 +33,7 @@ func (h *Handler) routeContributorInsights(w http.ResponseWriter, r *http.Reques
 func (h *Handler) contributorInsighter(w http.ResponseWriter) (dbdriver.ContributorInsighter, bool) {
 	c, ok := h.db.(dbdriver.ContributorInsighter)
 	if !ok {
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"UnknownOperationException", "contributor insights are not supported by this driver")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "contributor insights are not supported by this driver"))
 
 		return nil, false
 	}
@@ -153,7 +151,7 @@ func (h *Handler) listContributorInsights(w http.ResponseWriter, r *http.Request
 // to ResourceNotFoundException.
 func writeContributorInsightsErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) {
-		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", cerrors.Message(err))
+		writeErr(w, wire.WithReason(err, codeResourceNotFound))
 		return
 	}
 

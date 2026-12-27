@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
@@ -88,22 +87,22 @@ func TestErrorsGolden(t *testing.T) {
 	reason("writeErr driver.ErrSignatureInvalid", func(w http.ResponseWriter, r *http.Request) { writeErr(w, driver.ErrSignatureInvalid) })
 	reason("writeErr driver.ErrUnsupportedOperation", func(w http.ResponseWriter, r *http.Request) { writeErr(w, driver.ErrUnsupportedOperation) })
 	pair("awsjson.WriteError 400 AlreadyExistsException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "AlreadyExistsException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 KMSInvalidStateException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "KMSInvalidStateException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 NotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "NotFoundException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "UnknownOperationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ValidationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 500 KMSInternalException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 500, "KMSInternalException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

@@ -9,7 +9,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 // namedError is a driver error that carries a precise ECS exception name.
@@ -148,16 +147,16 @@ func TestErrorsGolden(t *testing.T) {
 		writeErr(w, &errorsGoldenECSException{code: cerrors.Internal, r0: "ServerException"})
 	})
 	pair("awsjson.WriteError 400 ClientException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ClientException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 InvalidParameterException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidParameterException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 UnsupportedFeatureException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "UnsupportedFeatureException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "UnsupportedFeatureException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 500 ServerException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 500, "ServerException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("unsupportedFeature", func(w http.ResponseWriter, r *http.Request) { unsupportedFeature(w, "op") })
 

@@ -132,8 +132,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	awsjson.WriteError(w, http.StatusBadRequest,
-		"UnknownOperationException", "unknown Secrets Manager operation: "+op)
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown Secrets Manager operation: "+op))
 }
 
 // errNotSupported is returned when the backing driver doesn't implement the

@@ -25,9 +25,9 @@ func TestWriteErrorSetsErrortypeHeader(t *testing.T) {
 		assertTypeInBody(t, rec.Body.Bytes(), errType)
 	})
 
-	t.Run("WriteErrorQueryCompat", func(t *testing.T) {
+	t.Run("writeErrorQueryCompat", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		WriteErrorQueryCompat(rec, 400, errType, "QueueDoesNotExist;Sender", "gone")
+		writeErrorQueryCompat(rec, Entry{Status: 400, Type: errType, QueryCode: "QueueDoesNotExist;Sender"}, "gone")
 
 		if got := rec.Header().Get("X-Amzn-Errortype"); got != errType {
 			t.Fatalf("X-Amzn-Errortype = %q, want %q", got, errType)
@@ -40,7 +40,7 @@ func TestWriteErrorSetsErrortypeHeader(t *testing.T) {
 
 	t.Run("WriteErrorFields", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		WriteErrorFields(rec, 400, errType, "conflict", map[string]any{"Item": map[string]any{}})
+		WriteErrorFields(rec, Entry{Status: 400, Type: errType}, "conflict", map[string]any{"Item": map[string]any{}})
 
 		if got := rec.Header().Get("X-Amzn-Errortype"); got != errType {
 			t.Fatalf("X-Amzn-Errortype = %q, want %q", got, errType)

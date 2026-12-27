@@ -6,7 +6,6 @@ package dynamodb
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"regexp"
 	"sort"
@@ -214,8 +213,7 @@ func writeConditionalCheckFailed(w http.ResponseWriter, conflict map[string]any,
 		extra = map[string]any{"Item": toWireItem(conflict)}
 	}
 
-	awsjson.WriteErrorFields(w, http.StatusBadRequest,
-		"ConditionalCheckFailedException", "The conditional request failed", extra)
+	awsjson.WriteErrorFields(w, errorTable().Reasons[codeConditionalCheckFailed], "The conditional request failed", extra)
 }
 
 // handleConditionalError writes the response for an error returned by a
@@ -265,8 +263,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	awsjson.WriteError(w, http.StatusBadRequest,
-		"UnknownOperationException", "unknown operation: "+op)
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown operation: "+op))
 }
 
 func (h *Handler) routeTables(w http.ResponseWriter, r *http.Request, op string) bool {
@@ -938,15 +935,13 @@ func (h *Handler) listTables(w http.ResponseWriter, r *http.Request) {
 	if req.Limit != nil {
 		switch {
 		case *req.Limit < 1:
-			awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
-				fmt.Sprintf("1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
-					"Member must have value greater than or equal to 1", *req.Limit))
+			writeErr(w, cerrors.Newf(cerrors.InvalidArgument, "1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
+				"Member must have value greater than or equal to 1", *req.Limit))
 
 			return
 		case *req.Limit > listTablesMaxPageSize:
-			awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
-				fmt.Sprintf("1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
-					"Member must have value less than or equal to 100", *req.Limit))
+			writeErr(w, cerrors.Newf(cerrors.InvalidArgument, "1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
+				"Member must have value less than or equal to 100", *req.Limit))
 
 			return
 		default:
@@ -1161,8 +1156,7 @@ func parseKeyCondition(
 func (h *Handler) writeIndexedReadErr(ctx context.Context, w http.ResponseWriter, err error, table, index string) {
 	if index != "" && cerrors.IsNotFound(err) {
 		if cfg, derr := h.db.DescribeTable(ctx, table); derr == nil && !hasIndex(cfg, index) {
-			awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
-				"The table does not have the specified index: "+index)
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "The table does not have the specified index: "+index))
 
 			return
 		}

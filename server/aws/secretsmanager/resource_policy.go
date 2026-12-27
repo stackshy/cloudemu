@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 // effectAllow is the policy Effect that grants (rather than denies) access; only
@@ -62,15 +62,14 @@ func (h *Handler) putResourcePolicy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !isValidPolicyJSON(req.ResourcePolicy) {
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"MalformedPolicyDocumentException", "the resource policy is not valid JSON")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedPolicyDocumentException", "the resource policy is not valid JSON"))
 
 		return
 	}
 
 	if req.BlockPublicPolicy && policyGrantsPublicAccess(req.ResourcePolicy) {
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"PublicPolicyException", "the resource policy grants broad access and BlockPublicPolicy is set")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument,
+			"PublicPolicyException", "the resource policy grants broad access and BlockPublicPolicy is set"))
 
 		return
 	}

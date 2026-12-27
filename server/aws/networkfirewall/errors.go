@@ -20,15 +20,21 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: nfdriver.ExInvalidOperation},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalServerError"},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: nfdriver.ExInvalidToken},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			nfdriver.ExInvalidOperation,
+			nfdriver.ExInvalidResourcePolicy,
+			nfdriver.ExInvalidToken,
+			nfdriver.ExUnsupportedOperation,
+		},
+	})})
 }
 
 // writeErr renders err as the Network Firewall exception it represents: a typed
 // driver error carries its exact exception name; everything else maps by code.
 func writeErr(w http.ResponseWriter, err error) {
 	if ex, ok := nfdriver.ExceptionOf(err); ok {
-		awsjson.WriteError(w, http.StatusBadRequest, ex, cerrors.Message(err))
-		return
+		err = wire.WithReason(err, ex)
 	}
 
 	awsjson.WriteCErr(w, errorTable(), err)
@@ -39,8 +45,8 @@ func writeErr(w http.ResponseWriter, err error) {
 func capability[T any](h *Handler, w http.ResponseWriter) (T, bool) {
 	c, ok := h.db.(T)
 	if !ok {
-		awsjson.WriteError(w, http.StatusBadRequest, nfdriver.ExUnsupportedOperation,
-			"the operation is not supported by this Network Firewall implementation")
+		awsjson.WriteCErr(w, errorTable(), cerrors.NewReason(cerrors.Unimplemented, nfdriver.ExUnsupportedOperation,
+			"the operation is not supported by this Network Firewall implementation"))
 	}
 
 	return c, ok

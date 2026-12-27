@@ -18,7 +18,17 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: ardriver.ExInvalidState},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: ardriver.ExInternalServerError},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: ardriver.ExServiceQuota},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			ardriver.ExInvalidRequest,
+			ardriver.ExInvalidState,
+			ardriver.ExResourceNotFound,
+			ardriver.ExServiceQuota,
+		},
+		http.StatusInternalServerError: {
+			ardriver.ExInternalServerError,
+		},
+	})})
 }
 
 // writeErr maps a driver error to the closest App Runner JSON error type. Errors
@@ -27,9 +37,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 func writeErr(w http.ResponseWriter, err error) {
 	var apiErr *ardriver.APIError
 	if errors.As(err, &apiErr) {
-		awsjson.WriteError(w, statusFor(apiErr.Exception), apiErr.Exception, cerrors.Message(err))
-
-		return
+		err = wire.WithReason(err, apiErr.Exception)
 	}
 
 	awsjson.WriteCErr(w, errorTable(), err)

@@ -30,13 +30,13 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	pair("awsjson.WriteError 400 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "UnknownOperationException", servetest.ErrorGoldenMessage)
+		awsjson.WriteCErr(w, awsjson.Errors(), cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 403 AccessDeniedException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 403, "AccessDeniedException", servetest.ErrorGoldenMessage)
+		awsjson.WriteCErr(w, awsjson.RESTErrors(), cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 404 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 404, "UnknownOperationException", servetest.ErrorGoldenMessage)
+		awsjson.WriteCErr(w, awsjson.RESTErrors(), cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteRequestError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
 		awsquery.WriteRequestCErr(w, r, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))

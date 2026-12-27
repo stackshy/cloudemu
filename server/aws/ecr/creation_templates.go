@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"sort"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -189,7 +189,7 @@ func (h *Handler) describeCreationTemplates(w http.ResponseWriter, r *http.Reque
 	}
 
 	if !validTemplateMaxResults(req.MaxResults) {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", "maxResults must be between 1 and 1000")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "maxResults must be between 1 and 1000"))
 		return
 	}
 
@@ -201,7 +201,7 @@ func (h *Handler) describeCreationTemplates(w http.ResponseWriter, r *http.Reque
 
 	page, err := pagination.Paginate(all, req.NextToken, req.MaxResults)
 	if err != nil {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 

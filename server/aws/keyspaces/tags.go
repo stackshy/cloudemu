@@ -1,14 +1,13 @@
 package keyspaces
 
 import (
-	"fmt"
 	"net/http"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/keyspaces"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request) {
@@ -87,8 +86,7 @@ func rejectTagListTooLong(w http.ResponseWriter, n int) bool {
 		return false
 	}
 
-	awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
-		fmt.Sprintf("tags must contain at most %d items", maxTagListLen))
+	writeErr(w, cerrors.Newf(cerrors.InvalidArgument, "tags must contain at most %d items", maxTagListLen))
 
 	return true
 }

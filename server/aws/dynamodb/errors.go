@@ -12,6 +12,13 @@ import (
 // typeResourceInUse answers more than one error.
 const typeResourceInUse = "ResourceInUseException"
 
+const (
+	codeConditionalCheckFailed = "ConditionalCheckFailedException"
+	codeExpiredIterator        = "ExpiredIteratorException"
+	codeResourceNotFound       = "ResourceNotFoundException"
+	codeTransactionCanceled    = "com.amazonaws.dynamodb.v20120810#TransactionCanceledException"
+)
+
 // errorTable holds the DynamoDB exceptions that differ from the shared ones.
 // https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Programming.Errors.html
 func errorTable() wire.Table[awsjson.Entry] {
@@ -23,6 +30,10 @@ func errorTable() wire.Table[awsjson.Entry] {
 			cerrors.Aborted:            {Status: http.StatusBadRequest, Type: "TransactionConflictException"},
 		},
 		Reasons: map[string]awsjson.Entry{
+			codeConditionalCheckFailed:                 {Status: http.StatusBadRequest, Type: codeConditionalCheckFailed},
+			codeExpiredIterator:                        {Status: http.StatusBadRequest, Type: codeExpiredIterator},
+			codeResourceNotFound:                       {Status: http.StatusBadRequest, Type: codeResourceNotFound},
+			codeTransactionCanceled:                    {Status: http.StatusBadRequest, Type: codeTransactionCanceled},
 			dbdriver.ReasonIdempotentParameterMismatch: {Status: http.StatusBadRequest, Type: "IdempotentParameterMismatchException"},
 		},
 	})

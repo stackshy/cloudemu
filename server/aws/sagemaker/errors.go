@@ -9,6 +9,12 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 )
 
+// Codes of a request refused before the service sees it.
+const (
+	codeMethodNotAllowed = "MethodNotAllowed"
+	codeSerialization    = "SerializationException"
+)
+
 // errorTable holds the SageMaker exceptions that differ from the shared ones.
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.Errors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
@@ -17,7 +23,12 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: driver.ExValidation},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: driver.ExResourceLimitExceeded},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: driver.ExConflict},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			codeSerialization, driver.ExConflict, driver.ExResourceInUse, driver.ExResourceLimitExceeded,
+		},
+		http.StatusMethodNotAllowed: {codeMethodNotAllowed},
+	})})
 }
 
 // runtimeErrorTable holds the exceptions of the runtime endpoint, which
@@ -30,7 +41,11 @@ func runtimeErrorTable() wire.Table[awsjson.Entry] {
 		cerrors.AlreadyExists:      validation,
 		cerrors.InvalidArgument:    validation,
 		cerrors.FailedPrecondition: validation,
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusNotFound:         {driver.ExResourceNotFound},
+		http.StatusMethodNotAllowed: {codeMethodNotAllowed},
+		http.StatusFailedDependency: {driver.ExModelError},
+	})})
 }
 
 // writeDriverError maps a driver error to the closest SageMaker exception and
@@ -43,7 +58,7 @@ func runtimeErrorTable() wire.Table[awsjson.Entry] {
 // deleting or changing a resource that something still depends on.
 func writeDriverError(w http.ResponseWriter, err error) {
 	if ex, ok := driver.ExceptionOf(err); ok {
-		awsjson.WriteError(w, http.StatusBadRequest, ex, cerrors.Message(err))
+		awsjson.WriteCErr(w, errorTable(), wire.WithReason(err, ex))
 
 		return
 	}

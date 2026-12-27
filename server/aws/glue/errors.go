@@ -19,7 +19,20 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: gluedriver.ExConcurrentModification},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: gluedriver.ExInternalService},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: gluedriver.ExResourceNumberLimit},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			gluedriver.ExAlreadyExists,
+			gluedriver.ExConcurrentModification,
+			gluedriver.ExConditionCheckFailure,
+			gluedriver.ExCrawlerNotRunning,
+			gluedriver.ExEntityNotFound,
+			gluedriver.ExInternalService,
+			gluedriver.ExInvalidInput,
+			gluedriver.ExResourceNumberLimit,
+			gluedriver.ExSchemaVersionParseNotFound,
+			gluedriver.ExVersionMismatch,
+		},
+	})})
 }
 
 // writeErr maps a driver error to the closest Glue JSON error type. Errors
@@ -29,9 +42,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 func writeErr(w http.ResponseWriter, err error) {
 	var apiErr *gluedriver.APIError
 	if errors.As(err, &apiErr) {
-		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, cerrors.Message(err))
-
-		return
+		err = wire.WithReason(err, apiErr.Exception)
 	}
 
 	awsjson.WriteCErr(w, errorTable(), err)

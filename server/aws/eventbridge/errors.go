@@ -16,7 +16,12 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: "ResourceAlreadyExistsException"},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: "InvalidStateException"},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalException"},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			"IllegalStatusException",
+			"InvalidEventPatternException",
+		},
+	})})
 }
 
 // writeErr maps canonical cloudemu errors to EventBridge JSON error responses.
@@ -25,9 +30,9 @@ func errorTable() wire.Table[awsjson.Entry] {
 func writeErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ebdriver.ErrInvalidEventPattern):
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidEventPatternException", cerrors.Message(err))
+		awsjson.WriteCErr(w, errorTable(), wire.WithReason(err, "InvalidEventPatternException"))
 	case errors.Is(err, ebdriver.ErrIllegalStatus):
-		awsjson.WriteError(w, http.StatusBadRequest, "IllegalStatusException", cerrors.Message(err))
+		awsjson.WriteCErr(w, errorTable(), wire.WithReason(err, "IllegalStatusException"))
 	default:
 		awsjson.WriteCErr(w, errorTable(), err)
 	}

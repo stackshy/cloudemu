@@ -20,7 +20,14 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: kinesisdriver.ExInvalidArgument},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: typeResourceInUse},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: typeResourceInUse},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			kinesisdriver.ExExpiredIterator,
+			kinesisdriver.ExInvalidArgument,
+			kinesisdriver.ExLimitExceeded,
+			kinesisdriver.ExValidation,
+		},
+	})})
 }
 
 // streamErrorTable holds the exceptions of the SubscribeToShard event stream,
@@ -36,9 +43,7 @@ func streamErrorTable() wire.Table[awsjson.Entry] {
 func writeErr(w http.ResponseWriter, err error) {
 	var apiErr *kinesisdriver.APIError
 	if errors.As(err, &apiErr) {
-		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, cerrors.Message(err))
-
-		return
+		err = wire.WithReason(err, apiErr.Exception)
 	}
 
 	awsjson.WriteCErr(w, errorTable(), err)

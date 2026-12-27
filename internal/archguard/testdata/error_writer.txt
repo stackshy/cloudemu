@@ -1,111 +1,11 @@
-server/aws/acm/errors.go	debt	F1	WS3-03m
-server/aws/acm/handler.go	debt	F1	WS3-03m
-server/aws/aoss/handler.go	debt	F1	WS3-03m
-server/aws/apprunner/handler.go	debt	F1	WS3-03m
-server/aws/athena/errors.go	debt	F1	WS3-03m
-server/aws/athena/handler.go	debt	F1	WS3-03m
-server/aws/cloudtrail/errors.go	debt	F1	WS3-03m
-server/aws/cloudtrail/handler.go	debt	F1	WS3-03m
-server/aws/cloudwatchlogs/export_tasks.go	debt	F1	WS3-03m	2
-server/aws/cloudwatchlogs/handler.go	debt	F1	WS3-03m
-server/aws/cloudwatchlogs/insights.go	debt	F1	WS3-03m	4
-server/aws/cloudwatchlogs/log_group_settings.go	debt	F1	WS3-03m
-server/aws/cloudwatchlogs/metric_filters.go	debt	F1	WS3-03m	2
-server/aws/cloudwatchlogs/operations.go	debt	F1	WS3-03m
-server/aws/cognito/errors.go	debt	F1	WS3-03m
-server/aws/cognito/handler.go	debt	F1	WS3-03m
-server/aws/configservice/errors.go	debt	F1	WS3-03m
-server/aws/configservice/handler.go	debt	F1	WS3-03m
-server/aws/costexplorer/handler.go	debt	F1	WS3-03m	4
-server/aws/dynamodb/advanced.go	debt	F1	WS3-03m	4
-server/aws/dynamodb/backup.go	debt	F1	WS3-03m
-server/aws/dynamodb/contributorinsights.go	debt	F1	WS3-03m	2
-server/aws/dynamodb/globaltable.go	debt	F1	WS3-03m
-server/aws/dynamodb/handler.go	debt	F1	WS3-03m	5
-server/aws/dynamodb/kinesis.go	debt	F1	WS3-03m	2
-server/aws/dynamodb/streams.go	debt	F1	WS3-03m	2
-server/aws/dynamodb/tags.go	debt	F1	WS3-03m
-server/aws/ecr/creation_templates.go	debt	F1	WS3-03m	2
 server/aws/ecr/dataplane.go	debt	F1	WS3-05m	5
 server/aws/ecr/dataplane_blobs.go	debt	F1	WS3-05m	5
 server/aws/ecr/dataplane_manifests.go	debt	F1	WS3-05m	15
-server/aws/ecr/errors.go	debt	F1	WS3-03m
-server/aws/ecr/handler.go	debt	F1	WS3-03m	2
-server/aws/ecr/image_scan.go	debt	F1	WS3-03m
-server/aws/ecr/layer_upload.go	debt	F1	WS3-03m	6
-server/aws/ecr/lifecycle_policy.go	debt	F1	WS3-03m	3
-server/aws/ecr/lifecycle_preview.go	debt	F1	WS3-03m	2
-server/aws/ecr/operations.go	debt	F1	WS3-03m	4
-server/aws/ecr/repository_config.go	debt	F1	WS3-03m	2
-server/aws/ecs/capacity_providers.go	debt	F1	WS3-03m
-server/aws/ecs/handler.go	debt	F1	WS3-03m
-server/aws/ecs/pagination.go	debt	F1	WS3-03m
-server/aws/ecs/task_protection.go	debt	F1	WS3-03m
-server/aws/emr/errors.go	debt	F1	WS3-03m
-server/aws/emr/handler.go	debt	F1	WS3-03m
-server/aws/eventbridge/errors.go	debt	F1	WS3-03m	2
-server/aws/eventbridge/handler.go	debt	F1	WS3-03m
-server/aws/eventbridge/operations.go	debt	F1	WS3-03m	4
-server/aws/eventbridge/permissions.go	debt	F1	WS3-03m
-server/aws/glue/errors.go	debt	F1	WS3-03m
-server/aws/glue/handler.go	debt	F1	WS3-03m
-server/aws/healthlake/handler.go	debt	F1	WS3-03m
-server/aws/kendra/handler.go	debt	F1	WS3-03m
-server/aws/keyspaces/handler.go	debt	F1	WS3-03m
-server/aws/keyspaces/optional.go	debt	F1	WS3-03m
-server/aws/keyspaces/tables.go	debt	F1	WS3-03m	5
-server/aws/keyspaces/tags.go	debt	F1	WS3-03m
-server/aws/keyspaces/wirejson.go	debt	F1	WS3-03m	2
-server/aws/kinesis/errors.go	debt	F1	WS3-03m
-server/aws/kinesis/handler.go	debt	F1	WS3-03m
-server/aws/kinesis/streaming_ops.go	debt	F1	WS3-03m
-server/aws/kms/errors.go	debt	F1	WS3-03m
-server/aws/kms/handler.go	debt	F1	WS3-03m
 server/aws/lambda/authz.go	debt	F1	WS3-05m
 server/aws/lambda/functionurl_invoke.go	debt	F1	WS3-05m	2
-server/aws/memorydb/errors.go	debt	F1	WS3-03m	2
-server/aws/memorydb/handler.go	debt	F1	WS3-03m
-server/aws/memorydb/optional.go	debt	F1	WS3-03m	3
-server/aws/networkfirewall/errors.go	debt	F1	WS3-03m	2
-server/aws/networkfirewall/handler.go	debt	F1	WS3-03m
-server/aws/notimplemented.go	debt	F1	WS3-03m	2
 server/aws/resourceexplorer2/handler.go	debt	F1	WS3-05m
 server/aws/resourceexplorer2/index.go	debt	F1	WS3-05m
 server/aws/resourceexplorer2/view.go	debt	F1	WS3-05m	2
-server/aws/resourcegroupstaggingapi/handler.go	debt	F1	WS3-03m	4
-server/aws/route53resolver/errors.go	debt	F1	WS3-03m
-server/aws/route53resolver/handler.go	debt	F1	WS3-03m
-server/aws/sagemaker/errors.go	debt	F1	WS3-03m
-server/aws/sagemaker/feature_store.go	debt	F1	WS3-03m
-server/aws/sagemaker/handler.go	debt	F1	WS3-03m
-server/aws/sagemaker/jobs.go	debt	F1	WS3-03m
-server/aws/sagemaker/monitoring.go	debt	F1	WS3-03m	2
-server/aws/sagemaker/not_found.go	debt	F1	WS3-03m
-server/aws/sagemaker/runtime.go	debt	F1	WS3-03m	5
-server/aws/savingsplans/handler.go	debt	F1	WS3-03m
-server/aws/secretsmanager/batch.go	debt	F1	WS3-03m
-server/aws/secretsmanager/errors.go	debt	F1	WS3-03m	2
-server/aws/secretsmanager/handler.go	debt	F1	WS3-03m
-server/aws/secretsmanager/list.go	debt	F1	WS3-03m	2
-server/aws/secretsmanager/operations.go	debt	F1	WS3-03m	2
-server/aws/secretsmanager/resource_policy.go	debt	F1	WS3-03m	2
-server/aws/servicequotas/handler.go	debt	F1	WS3-03m
-server/aws/sfn/errors.go	debt	F1	WS3-03m
-server/aws/sfn/handler.go	debt	F1	WS3-03m
-server/aws/sqs/handler.go	debt	F1	WS3-03m	5
-server/aws/sqs/request_validation.go	debt	F1	WS3-03m	6
-server/aws/ssm/documents.go	debt	F1	WS3-03m
-server/aws/ssm/handler.go	debt	F1	WS3-03m
-server/aws/ssm/operations.go	debt	F1	WS3-03m	13
-server/aws/ssm/run_command.go	debt	F1	WS3-03m	4
-server/aws/ssm/service_settings.go	debt	F1	WS3-03m	2
-server/aws/ssm/tags.go	debt	F1	WS3-03m	2
-server/aws/timestreamwrite/errors.go	debt	F1	WS3-03m
-server/aws/timestreamwrite/handler.go	debt	F1	WS3-03m
-server/aws/transfer/errors.go	debt	F1	WS3-03m
-server/aws/transfer/handler.go	debt	F1	WS3-03m
-server/aws/wafv2/errors.go	debt	F1	WS3-03m
-server/aws/wafv2/handler.go	debt	F1	WS3-03m
 server/azure/aad/aad.go	debt	F1	WS3-07m
 server/azure/acr/registry.go	debt	F1	WS3-07m	3
 server/azure/acr/webhook.go	debt	F1	WS3-07m
@@ -531,7 +431,7 @@ server/oci/vcn/subnet.go	debt	F1	WS3-14	2
 server/oci/vcn/vcn.go	debt	F1	WS3-14	6
 server/oci/vcn/vnic.go	debt	F1	WS3-14	2
 server/oci/workrequest/workrequest.go	debt	F1	WS3-14	2
-server/wire/awsjson/awsjson.go	debt	F1	WS3-05m	3
+server/wire/awsjson/awsjson.go	debt	F1	WS3-05m
 server/wire/awsjson/rest.go	debt	F1	WS3-05m
 server/wire/azurearm/azurearm.go	debt	F1	WS3-07m
 server/wire/azurestorage/azurestorage.go	debt	F1	WS3-07m	2

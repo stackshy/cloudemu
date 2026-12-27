@@ -6,7 +6,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 )
 
@@ -132,7 +131,7 @@ func (h *Handler) serveFeatureStoreRuntime(w http.ResponseWriter, r *http.Reques
 	case http.MethodDelete:
 		h.deleteRecord(w, r, group)
 	default:
-		awsjson.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeDriverError(w, cerrors.NewReason(cerrors.Unimplemented, codeMethodNotAllowed, "method not allowed"))
 	}
 }
 

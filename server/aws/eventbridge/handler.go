@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -103,8 +104,7 @@ func (h *Handler) serveExtendedOp(w http.ResponseWriter, r *http.Request, op str
 		return
 	}
 
-	awsjson.WriteError(w, http.StatusBadRequest,
-		"UnknownOperationException", "unknown EventBridge operation: "+op)
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown EventBridge operation: "+op))
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

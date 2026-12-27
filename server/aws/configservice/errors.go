@@ -15,7 +15,36 @@ func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.Errors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: cfgdriver.ExResourceInUse},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: "ResourceConcurrentModificationException"},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			cfgdriver.ExInvalidExpression,
+			cfgdriver.ExInvalidNextToken,
+			cfgdriver.ExInvalidParameterValue,
+			cfgdriver.ExInvalidResultToken,
+			cfgdriver.ExLastDeliveryChannelDeleteFailed,
+			cfgdriver.ExMaxNumberOfConfigRulesExceeded,
+			cfgdriver.ExMaxNumberOfConfigurationRecordersExceeded,
+			cfgdriver.ExMaxNumberOfConformancePacksExceeded,
+			cfgdriver.ExMaxNumberOfDeliveryChannelsExceeded,
+			cfgdriver.ExNoAvailableConfigurationRecorder,
+			cfgdriver.ExNoAvailableDeliveryChannel,
+			cfgdriver.ExNoSuchBucket,
+			cfgdriver.ExNoSuchConfigRule,
+			cfgdriver.ExNoSuchConfigurationAggregator,
+			cfgdriver.ExNoSuchConfigurationRecorder,
+			cfgdriver.ExNoSuchConformancePack,
+			cfgdriver.ExNoSuchDeliveryChannel,
+			cfgdriver.ExNoSuchOrganizationConfigRule,
+			cfgdriver.ExNoSuchOrganizationConformancePack,
+			cfgdriver.ExNoSuchRemediationConfiguration,
+			cfgdriver.ExNoSuchRetentionConfiguration,
+			cfgdriver.ExResourceInUse,
+			cfgdriver.ExResourceNotDiscovered,
+			cfgdriver.ExResourceNotFound,
+			cfgdriver.ExTooManyTags,
+			cfgdriver.ExValidation,
+		},
+	})})
 }
 
 // writeErr maps a driver error to the closest Config JSON error type. Errors
@@ -25,9 +54,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 func writeErr(w http.ResponseWriter, err error) {
 	var apiErr *cfgdriver.APIError
 	if errors.As(err, &apiErr) {
-		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, cerrors.Message(err))
-
-		return
+		err = wire.WithReason(err, apiErr.Exception)
 	}
 
 	awsjson.WriteCErr(w, errorTable(), err)

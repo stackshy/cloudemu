@@ -17,7 +17,19 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.Internal:          {Status: http.StatusInternalServerError, Type: kendradriver.ExInternalServer},
 		cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Type: "ServiceQuotaExceededException"},
 		cerrors.Aborted:           {Status: http.StatusBadRequest, Type: kendradriver.ExConflict},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			kendradriver.ExConflict,
+			kendradriver.ExFeaturedConflict,
+			kendradriver.ExResourceAlreadyExist,
+			kendradriver.ExResourceInUse,
+			kendradriver.ExResourceNotFound,
+			kendradriver.ExValidation,
+		},
+		http.StatusInternalServerError: {
+			kendradriver.ExInternalServer,
+		},
+	})})
 }
 
 // writeErr maps a driver error to the closest Kendra JSON error type. Errors
@@ -27,21 +39,19 @@ func errorTable() wire.Table[awsjson.Entry] {
 func writeErr(w http.ResponseWriter, err error) {
 	var apiErr *kendradriver.APIError
 	if errors.As(err, &apiErr) {
+		err = wire.WithReason(err, apiErr.Exception)
+
 		if len(apiErr.ConflictingItems) > 0 {
 			items := make([]map[string]string, len(apiErr.ConflictingItems))
 			for i, c := range apiErr.ConflictingItems {
 				items[i] = map[string]string{"QueryText": c.QueryText, "SetName": c.SetName, "SetId": c.SetID}
 			}
 
-			awsjson.WriteErrorFields(w, statusFor(apiErr.Exception), apiErr.Exception, cerrors.Message(err),
+			awsjson.WriteErrorFields(w, errorTable().Resolve(err), cerrors.Message(err),
 				map[string]any{"ConflictingItems": items})
 
 			return
 		}
-
-		awsjson.WriteError(w, statusFor(apiErr.Exception), apiErr.Exception, cerrors.Message(err))
-
-		return
 	}
 
 	awsjson.WriteCErr(w, errorTable(), err)

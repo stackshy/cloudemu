@@ -16,7 +16,17 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.Internal:          {Status: http.StatusInternalServerError, Type: aossdriver.ExInternalServer},
 		cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Type: aossdriver.ExServiceQuotaExceeded},
 		cerrors.Aborted:           {Status: http.StatusBadRequest, Type: aossdriver.ExConflict},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			aossdriver.ExConflict,
+			aossdriver.ExResourceNotFound,
+			aossdriver.ExServiceQuotaExceeded,
+			aossdriver.ExValidation,
+		},
+		http.StatusInternalServerError: {
+			aossdriver.ExInternalServer,
+		},
+	})})
 }
 
 // writeErr maps a driver error to the closest OpenSearch Serverless JSON error
@@ -26,9 +36,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 func writeErr(w http.ResponseWriter, err error) {
 	var apiErr *aossdriver.APIError
 	if errors.As(err, &apiErr) {
-		awsjson.WriteError(w, statusFor(apiErr.Exception), apiErr.Exception, cerrors.Message(err))
-
-		return
+		err = wire.WithReason(err, apiErr.Exception)
 	}
 
 	awsjson.WriteCErr(w, errorTable(), err)
