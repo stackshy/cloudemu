@@ -42,8 +42,8 @@ type CancelOptions struct {
 // configured project and us-central1), and on lookup it matches in any scope,
 // preferring that default one.
 type CloudRun interface {
-	// CreateJob stores a job spec. It does not run anything; RunJob does. A
-	// config without a name gets a generated one.
+	// CreateJob stores a job spec. It does not run anything; RunJob does.
+	// A config without a name gets a generated one.
 	CreateJob(ctx context.Context, cfg JobConfig) (*Job, error)
 
 	// GetJob returns a job by name. name may be the bare job id or a fully
@@ -108,8 +108,8 @@ type CloudRun interface {
 	// items per page answers with: 0 means the default.
 	ListPageSize(requested int) (int, error)
 
-	// OperationFilter reads the filter of an operations list call: the done
-	// state the listed operations must have, or nil for any.
+	// OperationFilter reads the filter of an operations list call.
+	// It returns the done state the listed operations must have, nil for any.
 	OperationFilter(filter string) (done *bool, err error)
 
 	// CreateService stores a service spec and materializes its first Revision,

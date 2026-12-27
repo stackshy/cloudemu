@@ -9,7 +9,7 @@ GCP's `cloudrun` service · portable interface `driver.CloudRun` · [GCP index](
 | --- | --- |
 | `CancelExecution` | CancelExecution cancels the tasks of the named execution that have not |
 | `CancelExecutionWithOptions` | CancelExecutionWithOptions is CancelExecution with an etag precondition |
-| `CreateJob` | CreateJob stores a job spec. It does not run anything; RunJob does. A |
+| `CreateJob` | CreateJob stores a job spec. It does not run anything; RunJob does. |
 | `CreateService` | CreateService stores a service spec and materializes its first Revision, |
 | `DeleteExecution` | DeleteExecution removes an execution and returns the removed value. |
 | `DeleteExecutionWithOptions` | DeleteExecutionWithOptions is DeleteExecution with an etag precondition |
@@ -31,7 +31,7 @@ GCP's `cloudrun` service · portable interface `driver.CloudRun` · [GCP index](
 | `ListRevisions` | ListRevisions returns every stored revision of the named service. |
 | `ListServices` | ListServices returns every stored service, across projects and locations. |
 | `ListTasks` | ListTasks returns the tasks of the named execution. |
-| `OperationFilter` | OperationFilter reads the filter of an operations list call: the done |
+| `OperationFilter` | OperationFilter reads the filter of an operations list call. |
 | `RegisterHandler` | RegisterHandler plugs a Go handler in for the named service, standing in for its container image so Invoke actually runs code instead |
 | `RunJob` | RunJob creates and runs one Execution of the named job, blocking until |
 | `RunJobWithOptions` | RunJobWithOptions is RunJob with the per-run overrides (task count, |

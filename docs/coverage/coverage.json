@@ -5099,7 +5099,7 @@
       },
       {
         "name": "CreateJob",
-        "doc": "CreateJob stores a job spec. It does not run anything; RunJob does. A"
+        "doc": "CreateJob stores a job spec. It does not run anything; RunJob does."
       },
       {
         "name": "CreateService",
@@ -5187,7 +5187,7 @@
       },
       {
         "name": "OperationFilter",
-        "doc": "OperationFilter reads the filter of an operations list call: the done"
+        "doc": "OperationFilter reads the filter of an operations list call."
       },
       {
         "name": "RegisterHandler",
