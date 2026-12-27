@@ -3453,6 +3453,12 @@ services/networking/driver.GCPAddressStore.GetGCPAddress(context.Context, string
 services/networking/driver.GCPAddressStore.InsertGCPAddress(context.Context, GCPAddress) error
 services/networking/driver.GCPAddressStore.ListGCPAddresses(context.Context, string, string) ([]GCPAddress, error)
 services/networking/driver.GCPAddressStore.SetGCPAddressLabels(context.Context, string, string, string, map[string]string, string) error
+services/networking/driver.GCPFirewalls.DeleteGCPFirewall(context.Context, string) error
+services/networking/driver.GCPFirewalls.GetGCPFirewall(context.Context, string) (*GCPFirewall, error)
+services/networking/driver.GCPFirewalls.InsertGCPFirewall(context.Context, *GCPFirewallConfig) (*GCPFirewall, error)
+services/networking/driver.GCPFirewalls.ListGCPFirewalls(context.Context) ([]GCPFirewall, error)
+services/networking/driver.GCPFirewalls.PatchGCPFirewall(context.Context, string, *GCPFirewallConfig) (*GCPFirewall, error)
+services/networking/driver.GCPFirewalls.UpdateGCPFirewall(context.Context, string, *GCPFirewallConfig) (*GCPFirewall, error)
 services/networking/driver.GCPNetResourceStore.AddGCPPolicyAssociation(context.Context, GCPNetKey, json.RawMessage, bool) error
 services/networking/driver.GCPNetResourceStore.AddGCPPolicyRule(context.Context, GCPPolicyRuleRef, json.RawMessage) error
 services/networking/driver.GCPNetResourceStore.CloneGCPPolicyRules(context.Context, GCPNetKey, GCPNetKey) error

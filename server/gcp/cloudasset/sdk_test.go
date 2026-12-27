@@ -72,6 +72,13 @@ func TestSDKCloudAsset(t *testing.T) {
 		assert.GreaterOrEqual(t, len(out.Results), 4, "expect 2 buckets + 1 table + 1 vpc")
 	})
 
+	t.Run("searchAllResources finds the firewall rules", func(t *testing.T) {
+		out, err := client.V1.SearchAllResources(scope).AssetTypes("compute.googleapis.com/Firewall").Do()
+		require.NoError(t, err)
+		require.NotEmpty(t, out.Results, "the rules of the default network")
+		assert.Contains(t, out.Results[0].Name, "/firewalls/")
+	})
+
 	t.Run("searchAllResources filters by service", func(t *testing.T) {
 		out, err := client.V1.SearchAllResources(scope).Query("service:storage.googleapis.com").Do()
 		require.NoError(t, err)

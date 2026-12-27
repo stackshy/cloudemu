@@ -2,10 +2,15 @@ package vpc_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"slices"
 	"testing"
 
 	gcpcompute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
+	"google.golang.org/api/googleapi"
+	"google.golang.org/api/iterator"
 )
 
 // waitFwOp fails the test when a firewall mutation or its operation errors.
@@ -133,5 +138,74 @@ func TestSDKFirewallPatchKeepsInsertDescription(t *testing.T) {
 
 	if got := getFw(t, ctx, client, "fw-keep"); got.GetDescription() != "kept" || got.GetPriority() != 10 {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// TestFirewallSDKLifecycle inserts a rule that names no network, lists it next
+// to the rules of the default network and deletes it.
+func TestFirewallSDKLifecycle(t *testing.T) {
+	ts := newGCPNetServer(t)
+	ctx := context.Background()
+	client := newFwClient(t, ts.URL, ts.Client())
+
+	op, err := client.Insert(ctx, &computepb.InsertFirewallRequest{
+		Project: testProject,
+		FirewallResource: &computepb.Firewall{
+			Name: ptrStr("fw-life"), Allowed: []*computepb.Allowed{{IPProtocol: ptrStr("tcp"), Ports: []string{"22"}}},
+		},
+	})
+	waitFwOp(t, ctx, op, err)
+
+	got := getFw(t, ctx, client, "fw-life")
+	if got.GetNetwork() != ts.URL+"/compute/v1/projects/"+testProject+"/global/networks/default" ||
+		!slices.Equal(got.GetSourceRanges(), []string{"0.0.0.0/0"}) || got.GetPriority() != 1000 || got.Disabled != nil {
+		t.Errorf("defaults: %+v", got)
+	}
+
+	if names := listFw(t, ctx, client); !slices.Contains(names, "fw-life") || !slices.Contains(names, "default-allow-ssh") {
+		t.Errorf("list: %v", names)
+	}
+
+	op, err = client.Delete(ctx, &computepb.DeleteFirewallRequest{Project: testProject, Firewall: "fw-life"})
+	waitFwOp(t, ctx, op, err)
+
+	if names := listFw(t, ctx, client); slices.Contains(names, "fw-life") {
+		t.Errorf("list after the delete: %v", names)
+	}
+
+	_, err = client.Get(ctx, &computepb.GetFirewallRequest{Project: testProject, Firewall: "fw-life"})
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusNotFound {
+		t.Errorf("get after the delete: %v, want 404", err)
+	}
+}
+
+// TestFirewallPriorityRange refuses a priority that is not 0 to 65535.
+func TestFirewallPriorityRange(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, b := rawCall(t, ts, "POST", "global/firewalls", `{"name":"fw","priority":65536,"allowed":[{"IPProtocol":"tcp"}]}`)
+	wantCode(t, "priority 65536", st, http.StatusBadRequest, b)
+}
+
+func listFw(t *testing.T, ctx context.Context, c *gcpcompute.FirewallsClient) []string {
+	t.Helper()
+
+	var names []string
+
+	it := c.List(ctx, &computepb.ListFirewallsRequest{Project: testProject})
+
+	for {
+		f, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			return names
+		}
+
+		if err != nil {
+			t.Fatalf("List: %v", err)
+		}
+
+		names = append(names, f.GetName())
 	}
 }

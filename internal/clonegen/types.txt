@@ -401,6 +401,7 @@ github.com/stackshy/cloudemu/v2/services/networking/driver.*DHCPOptions
 github.com/stackshy/cloudemu/v2/services/networking/driver.*EgressOnlyInternetGateway
 github.com/stackshy/cloudemu/v2/services/networking/driver.*EndpointService
 github.com/stackshy/cloudemu/v2/services/networking/driver.*GCPAddress
+github.com/stackshy/cloudemu/v2/services/networking/driver.*GCPFirewall
 github.com/stackshy/cloudemu/v2/services/networking/driver.*Ipam
 github.com/stackshy/cloudemu/v2/services/networking/driver.*IpamExternalResourceVerificationToken
 github.com/stackshy/cloudemu/v2/services/networking/driver.*IpamPolicy

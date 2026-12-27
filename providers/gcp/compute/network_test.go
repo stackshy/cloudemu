@@ -108,13 +108,13 @@ func TestNetworkDefaultDeleted(t *testing.T) {
 	ctx := context.Background()
 	m, network := newDefaultNetCompute(t)
 
-	rules, err := network.DescribeSecurityGroups(ctx, nil)
+	rules, err := network.ListGCPFirewalls(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for i := range rules {
-		if err := network.DeleteSecurityGroup(ctx, rules[i].ID); err != nil {
+		if err := network.DeleteGCPFirewall(ctx, rules[i].Name); err != nil {
 			t.Fatal(err)
 		}
 	}

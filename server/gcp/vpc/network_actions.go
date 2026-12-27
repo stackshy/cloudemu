@@ -59,22 +59,17 @@ func (h *Handler) writeEffectiveFirewalls(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	infos, err := h.net.DescribeSecurityGroups(r.Context(), nil)
+	rules, err := h.firewalls.ListGCPFirewalls(r.Context())
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	host := hostOf(r)
-	out := make([]firewallResponse, 0, len(infos))
+	out := make([]firewallResponse, 0, len(rules))
 
-	for i := range infos {
-		scope := rp
-		scope.ResourceName = tagOr(infos[i].Tags, firewallNameTag, infos[i].ID)
-
-		fw := toFirewallResponse(&infos[i], scope, host)
-		if lastSegment(fw.Network) == rp.ResourceName {
-			out = append(out, fw)
+	for i := range rules {
+		if rules[i].Network == rp.ResourceName {
+			out = append(out, toFirewallResponse(&rules[i], rp.Project, hostOf(r)))
 		}
 	}
 

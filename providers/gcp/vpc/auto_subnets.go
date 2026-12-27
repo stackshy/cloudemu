@@ -2,7 +2,6 @@ package vpc
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
 	"slices"
 
@@ -89,42 +88,30 @@ const autoModeCIDR = "10.128.0.0/9"
 // defaultRulePriority is the priority of the rules of a default network.
 const defaultRulePriority = 65534
 
-const (
-	firewallNameTag = "cloudemu:gcpFwName"
-	firewallSpecTag = "cloudemu:gcpFwSpec"
-	tagTrue         = "true"
-)
-
-type networkRule struct {
-	name, description, source string
-	allowed                   []map[string]any
-}
+const tagTrue = "true"
 
 // defaultNetworkRules are the firewall rules of a new default network
 // (cloud.google.com/firewall/docs/firewalls#more_rules_default_vpc).
-func defaultNetworkRules() []networkRule {
-	allow := func(protocol string, ports ...string) map[string]any {
-		rule := map[string]any{"IPProtocol": protocol}
-		if len(ports) > 0 {
-			rule["ports"] = ports
-		}
+func defaultNetworkRules() []driver.GCPFirewallConfig {
+	const allPorts = "0-65535"
 
-		return rule
+	allow := func(protocol string, ports ...string) driver.GCPFirewallRule {
+		return driver.GCPFirewallRule{Protocol: protocol, Ports: ports}
+	}
+	rule := func(name, description, source string, allowed ...driver.GCPFirewallRule) driver.GCPFirewallConfig {
+		priority := defaultRulePriority
+
+		return driver.GCPFirewallConfig{
+			Name: name, Description: &description, Priority: &priority, Allowed: allowed, SourceRanges: []string{source},
+		}
 	}
 
-	const (
-		allPorts = "0-65535"
-		anywhere = "0.0.0.0/0"
-	)
-
-	return []networkRule{
-		{
-			"default-allow-internal", "Allow internal traffic on the default network", autoModeCIDR,
-			[]map[string]any{allow("tcp", allPorts), allow("udp", allPorts), allow("icmp")},
-		},
-		{"default-allow-ssh", "Allow SSH from anywhere", anywhere, []map[string]any{allow("tcp", "22")}},
-		{"default-allow-rdp", "Allow RDP from anywhere", anywhere, []map[string]any{allow("tcp", "3389")}},
-		{"default-allow-icmp", "Allow ICMP from anywhere", anywhere, []map[string]any{allow("icmp")}},
+	return []driver.GCPFirewallConfig{
+		rule("default-allow-internal", "Allow internal traffic on the default network", autoModeCIDR,
+			allow("tcp", allPorts), allow("udp", allPorts), allow("icmp")),
+		rule("default-allow-ssh", "Allow SSH from anywhere", anySource, allow("tcp", "22")),
+		rule("default-allow-rdp", "Allow RDP from anywhere", anySource, allow("tcp", "3389")),
+		rule("default-allow-icmp", "Allow ICMP from anywhere", anySource, allow("icmp")),
 	}
 }
 
@@ -139,8 +126,8 @@ func (m *Mock) CreateDefaultNetwork(ctx context.Context, project string) {
 
 	ctx = scope.WithProject(ctx, project)
 
-	// Both creates only fail on input that is fixed here.
-	v, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: autoModeCIDR, Tags: map[string]string{
+	// The creates only fail on input that is fixed here.
+	_, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: autoModeCIDR, Tags: map[string]string{
 		NetworkNameTag:                  driver.GCPDefaultNetwork,
 		driver.GCPAutoModeTag:           tagTrue,
 		driver.GCPNetworkDescriptionTag: "Default network for the project",
@@ -149,20 +136,9 @@ func (m *Mock) CreateDefaultNetwork(ctx context.Context, project string) {
 		return
 	}
 
-	m.createDefaultRules(ctx, v.ID)
-}
-
-func (m *Mock) createDefaultRules(ctx context.Context, vpcID string) {
-	for _, r := range defaultNetworkRules() {
-		spec, _ := json.Marshal(map[string]any{
-			"network": "global/networks/" + driver.GCPDefaultNetwork, "priority": defaultRulePriority,
-			"direction": "INGRESS", "allowed": r.allowed, "sourceRanges": []string{r.source},
-		})
-
-		_, _ = m.CreateSecurityGroup(ctx, driver.SecurityGroupConfig{
-			Name: r.name, Description: r.description, VPCID: vpcID,
-			Tags: map[string]string{firewallNameTag: r.name, firewallSpecTag: string(spec)},
-		})
+	rules := defaultNetworkRules()
+	for i := range rules {
+		_, _ = m.InsertGCPFirewall(ctx, &rules[i])
 	}
 }
 
@@ -175,6 +151,6 @@ func (m *Mock) dropDefaultNetwork(project string) {
 	}
 
 	_, _ = m.subnets.DeleteWhere(func(_ string, s *subnetData) (bool, error) { return s.VPCID == v.ID, nil })
-	_, _ = m.securityGroups.DeleteWhere(func(_ string, g *sgData) (bool, error) { return g.VPCID == v.ID, nil })
+	_, _ = m.firewalls.DeleteWhere(func(_ string, f *driver.GCPFirewall) (bool, error) { return f.NetworkID == v.ID, nil })
 	m.vpcs.Delete(v.ID)
 }

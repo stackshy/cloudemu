@@ -144,6 +144,39 @@ func (x *GCPAddress) Clone() *GCPAddress {
 }
 
 // Clone returns a deep copy of x.
+func (x *GCPFirewall) Clone() *GCPFirewall {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Allowed = slices.Clone(c.Allowed)
+	for i1 := range c.Allowed {
+		c.Allowed[i1].Ports = slices.Clone(c.Allowed[i1].Ports)
+	}
+	c.Denied = slices.Clone(c.Denied)
+	for i2 := range c.Denied {
+		c.Denied[i2].Ports = slices.Clone(c.Denied[i2].Ports)
+	}
+	c.SourceRanges = slices.Clone(c.SourceRanges)
+	c.DestinationRanges = slices.Clone(c.DestinationRanges)
+	c.SourceTags = slices.Clone(c.SourceTags)
+	c.TargetTags = slices.Clone(c.TargetTags)
+	c.SourceServiceAccounts = slices.Clone(c.SourceServiceAccounts)
+	c.TargetServiceAccounts = slices.Clone(c.TargetServiceAccounts)
+	if c.Disabled != nil {
+		p3 := *c.Disabled
+		c.Disabled = &p3
+	}
+	if c.LogConfig != nil {
+		p4 := *c.LogConfig
+		c.LogConfig = &p4
+	}
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
 func (x *Ipam) Clone() *Ipam {
 	if x == nil {
 		return nil

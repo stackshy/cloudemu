@@ -175,7 +175,9 @@ func TestComputeInsertOperation(t *testing.T) {
 					return err
 				}
 
-				_, err = p.VPC.CreateSecurityGroup(t.Context(), netdriver.SecurityGroupConfig{Name: "fw", VPCID: vpc.ID})
+				_, err = p.VPC.InsertGCPFirewall(t.Context(), &netdriver.GCPFirewallConfig{
+					Name: "fw", Network: vpc.ID, Allowed: []netdriver.GCPFirewallRule{{Protocol: "tcp"}},
+				})
 
 				return err
 			},

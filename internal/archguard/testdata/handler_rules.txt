@@ -139,7 +139,7 @@ server/gcp/secretmanager	debt	G1	G1-def-server-rules	10
 server/gcp/securesourcemanager	debt	G1	G1-def-server-rules	5
 server/gcp/servicenetworking	debt	G1	G1-def-server-rules
 server/gcp/spanner	debt	G1	G1-def-server-rules	4
-server/gcp/vpc	debt	G1	G1-def-server-rules	70
+server/gcp/vpc	debt	G1	G1-def-server-rules	65
 server/gcp/vpcaccess	debt	G1	G1-def-server-rules
 server/gcp/workflows	debt	G1	G1-def-server-rules
 server/oci/compute	debt	G1	G1-def-server-rules	37

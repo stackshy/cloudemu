@@ -17,7 +17,5 @@ server/gcp/compute/instances.go:putInsertBlocks	debt	G1	G1-def-server-rules
 server/gcp/compute/scheduling.go:Handler.setScheduling	debt	G1	G1-def-server-rules
 server/gcp/compute/scheduling.go:Handler.updateShieldedInstanceConfig	debt	G1	G1-def-server-rules
 server/gcp/loadbalancer/operations.go:encodeJSONTag	debt	G1	G1-def-server-rules
-server/gcp/vpc/handler.go:Handler.insertFirewall	debt	H3	WS4-17
-server/gcp/vpc/handler.go:Handler.writeFirewall	debt	H3	WS4-17
 server/gcp/vpc/handler.go:subnetPatchTags	debt	G1	G1-def-server-rules
 server/gcp/vpc/handler.go:subnetTags	debt	G1	G1-def-server-rules

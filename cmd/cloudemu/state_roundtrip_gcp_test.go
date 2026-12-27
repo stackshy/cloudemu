@@ -84,6 +84,7 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/sql/instance", Create: sqlCreate, Read: sqlRead, Want: sqlWant()},
 		{Name: "gcp/compute/network", Create: networkCreate, Read: networkRead, Want: networkWant()},
 		{Name: "gcp/vpc/default-network", Create: defaultNetCreate, Read: defaultNetRead, Want: defaultNetWant()},
+		{Name: "gcp/vpc/firewall", Create: firewallCreate, Read: firewallRead, Want: firewallWant()},
 		{Name: "gcp/vpc/peering+range", Create: vpcPeeringCreate, Read: vpcPeeringRead, Want: vpcPeeringWant()},
 		{Name: "gcp/clouddns/change", Create: dnsChangeCreate, Read: dnsChangeRead, Check: dnsChangeCheck, Want: dnsChangeWant()},
 		{Name: "gcp/operation/gke", Create: gkeOpCreate, Read: gkeOpRead, Want: gkeOpWant()},
@@ -1323,6 +1324,67 @@ func defaultNetRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (ser
 	obs["firewalls"] = fmt.Sprint(names)
 
 	return obs, nil
+}
+
+const firewallRow = "rt-firewall"
+
+// firewallCreate inserts a rule with every kind of field on the default network
+// and patches it.
+func firewallCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, firewallRow); err != nil {
+		return nil, err
+	}
+
+	svc, err := compute.NewService(ctx, gcpOpts(e.Inst, "/compute/v1/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = svc.Firewalls.Insert(firewallRow, &compute.Firewall{
+		Name: firewallRow, Description: "round trip", Priority: 700, SourceTags: []string{"web"}, TargetTags: []string{"db"},
+		Allowed:   []*compute.FirewallAllowed{{IPProtocol: "tcp", Ports: []string{"5432", "8000-8080"}}},
+		LogConfig: &compute.FirewallLogConfig{Enable: true, Metadata: "INCLUDE_ALL_METADATA"},
+	}).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = svc.Firewalls.Patch(firewallRow, firewallRow, &compute.Firewall{Disabled: true}).Context(ctx).Do()
+
+	return servetest.Ref{}, err
+}
+
+func firewallWant() servetest.Observed {
+	return servetest.Observed{
+		"firewall.name":                 `"rt-firewall"`,
+		"firewall.description":          `"round trip"`,
+		"firewall.priority":             "700",
+		"firewall.direction":            `"INGRESS"`,
+		"firewall.disabled":             "true",
+		"firewall.sourceTags.0":         `"web"`,
+		"firewall.targetTags.0":         `"db"`,
+		"firewall.allowed.0.IPProtocol": `"tcp"`,
+		"firewall.allowed.0.ports.0":    `"5432"`,
+		"firewall.allowed.0.ports.1":    `"8000-8080"`,
+		"firewall.logConfig.enable":     "true",
+		"firewall.logConfig.metadata":   `"INCLUDE_ALL_METADATA"`,
+	}
+}
+
+func firewallRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	svc, err := compute.NewService(ctx, gcpOpts(e.Inst, "/compute/v1/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	rule, err := svc.Firewalls.Get(firewallRow, firewallRow).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "firewall", rule)
 }
 
 const (

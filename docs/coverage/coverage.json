@@ -17488,6 +17488,32 @@
         ]
       },
       {
+        "name": "GCPFirewalls",
+        "doc": "GCPFirewalls is implemented by the GCP networking provider. A rule belongs to",
+        "operations": [
+          {
+            "name": "DeleteGCPFirewall"
+          },
+          {
+            "name": "GetGCPFirewall"
+          },
+          {
+            "name": "InsertGCPFirewall"
+          },
+          {
+            "name": "ListGCPFirewalls"
+          },
+          {
+            "name": "PatchGCPFirewall",
+            "doc": "PatchGCPFirewall changes the fields cfg carries."
+          },
+          {
+            "name": "UpdateGCPFirewall",
+            "doc": "UpdateGCPFirewall replaces the rule; it keeps its network when cfg has none."
+          }
+        ]
+      },
+      {
         "name": "GCPNetResourceStore",
         "doc": "GCPNetResourceStore is the GCP-only networking resource surface.",
         "operations": [

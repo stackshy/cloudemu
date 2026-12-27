@@ -1577,7 +1577,8 @@ func cliGcloudDeleteAttachedDisk(t *testing.T, inst *servetest.Instance) error {
 }
 
 // cliGcloud is CL5: gcloud creates and lists Pub/Sub topics and Cloud Storage
-// buckets in the default project, and updates a custom IAM role.
+// buckets in the default project, changes a firewall rule, and updates a
+// custom IAM role.
 func cliGcloud(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
 
@@ -1617,7 +1618,58 @@ func cliGcloud(t *testing.T, inst *servetest.Instance) error {
 		return err
 	}
 
+	if err := gcloudFirewallRules(ctx, gcloud); err != nil {
+		return err
+	}
+
 	return cliGcloudStorageCp(t, gcloud)
+}
+
+// gcloudFirewallRules creates, updates and deletes a firewall rule on the
+// default network and reads it back between the steps.
+func gcloudFirewallRules(ctx context.Context, gcloud cli) error {
+	rules := func(args ...string) (string, error) {
+		return gcloud.ok(ctx, append([]string{"compute", "firewall-rules"}, args...)...)
+	}
+	show := func(want string) error {
+		got, err := rules("describe", "cl5-rule", "--format=csv[no-heading](direction,priority,allowed[0].ports[0],sourceRanges[0])")
+		if err == nil && strings.TrimSpace(got) != want {
+			err = fmt.Errorf("%w: firewall-rules describe = %q, want %q", errUnexpected, got, want)
+		}
+
+		return err
+	}
+
+	if _, err := rules("create", "cl5-rule", "--allow=tcp:22"); err != nil {
+		return err
+	}
+
+	if err := show("INGRESS,1000,22,0.0.0.0/0"); err != nil {
+		return err
+	}
+
+	if _, err := rules("update", "cl5-rule", "--priority=900", "--allow=tcp:443", "--source-ranges=10.0.0.0/8"); err != nil {
+		return err
+	}
+
+	if err := show("INGRESS,900,443,10.0.0.0/8"); err != nil {
+		return err
+	}
+
+	if _, err := rules("delete", "cl5-rule"); err != nil {
+		return err
+	}
+
+	names, err := rules("list", "--format=value(name)")
+	if err != nil {
+		return err
+	}
+
+	if strings.Contains(names, "cl5-rule") || !strings.Contains(names, "default-allow-ssh") {
+		return fmt.Errorf("%w: firewall-rules list after the delete = %q", errUnexpected, names)
+	}
+
+	return nil
 }
 
 // gcloudUpdatesRole updates a custom role whose etag has + or /. gcloud reads

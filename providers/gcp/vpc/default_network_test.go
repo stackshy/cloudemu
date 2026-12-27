@@ -2,7 +2,6 @@ package vpc_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"testing"
@@ -21,7 +20,7 @@ import (
 func ruleRanges(t *testing.T, m *vpc.Mock, project string) map[string]string {
 	t.Helper()
 
-	rules, err := m.DescribeSecurityGroups(scope.WithProject(context.Background(), project), nil)
+	rules, err := m.ListGCPFirewalls(scope.WithProject(context.Background(), project))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,15 +28,7 @@ func ruleRanges(t *testing.T, m *vpc.Mock, project string) map[string]string {
 	out := map[string]string{}
 
 	for i := range rules {
-		var spec struct {
-			Priority     int      `json:"priority"`
-			SourceRanges []string `json:"sourceRanges"`
-		}
-		if err := json.Unmarshal([]byte(rules[i].Tags["cloudemu:gcpFwSpec"]), &spec); err != nil {
-			t.Fatal(err)
-		}
-
-		out[rules[i].Name] = fmt.Sprint(spec.Priority, spec.SourceRanges)
+		out[rules[i].Name] = fmt.Sprint(rules[i].Priority, rules[i].SourceRanges)
 	}
 
 	return out
@@ -148,13 +139,13 @@ func deleteDefault(t *testing.T, m *vpc.Mock, project string) {
 
 	ctx := scope.WithProject(context.Background(), project)
 
-	rules, err := m.DescribeSecurityGroups(ctx, nil)
+	rules, err := m.ListGCPFirewalls(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for i := range rules {
-		if err := m.DeleteSecurityGroup(ctx, rules[i].ID); err != nil {
+		if err := m.DeleteGCPFirewall(ctx, rules[i].Name); err != nil {
 			t.Fatal(err)
 		}
 	}

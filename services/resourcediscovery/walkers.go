@@ -644,6 +644,13 @@ func (e *Engine) walkNetworking(ctx context.Context) ([]Resource, error) {
 		})
 	}
 
+	firewalls, err := e.walkGCPFirewalls(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("walkNetworking firewalls: %w", err)
+	}
+
+	out = append(out, firewalls...)
+
 	eips, err := e.drivers.Networking.DescribeAddresses(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("walkNetworking addresses: %w", err)
@@ -731,6 +738,31 @@ func (e *Engine) walkNetworking(ctx context.Context) ([]Resource, error) {
 	out = append(out, e.walkApplicationSecurityGroups(ctx)...)
 
 	return append(out, e.walkPublicIPPrefixes(ctx)...), nil
+}
+
+// walkGCPFirewalls lists the GCP firewall rules, which take the place of
+// security groups there. The other clouds have none.
+func (e *Engine) walkGCPFirewalls(ctx context.Context) ([]Resource, error) {
+	svc, ok := netdriver.NetworkingAs[netdriver.GCPFirewalls](e.drivers.Networking)
+	if !ok {
+		return nil, nil
+	}
+
+	rules, err := svc.ListGCPFirewalls(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]Resource, 0, len(rules))
+
+	for i := range rules {
+		out = append(out, Resource{
+			Provider: e.provider, Service: ServiceNetworking, Type: TypeSecurityGroup,
+			ID: rules[i].ID, ARN: e.networkARN(netKindSecurityGroup, rules[i].ID, ""), Region: e.region,
+		})
+	}
+
+	return out, nil
 }
 
 // walkPublicIPPrefixes adds Azure public IP prefixes when the driver models them

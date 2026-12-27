@@ -108,15 +108,3 @@ func checkNetworkFields(w http.ResponseWriter, req *networkRequest) bool {
 
 	return true
 }
-
-// checkFirewallRules requires exactly one of allowed and denied.
-func checkFirewallRules(w http.ResponseWriter, allowed, denied []firewallRule) bool {
-	if (len(allowed) == 0) == (len(denied) == 0) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"Invalid value for field 'resource.allowed': ''. Exactly one of allowed or denied must be specified.")
-
-		return false
-	}
-
-	return true
-}

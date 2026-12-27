@@ -12,7 +12,10 @@ import (
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
-const collNetworks = "networks"
+const (
+	collNetworks  = "networks"
+	collFirewalls = "firewalls"
+)
 
 func (m *Mock) operation(ctx context.Context, c computeop.Change) (opdriver.Start, bool) { //nolint:gocritic // passed on as is
 	return computeop.Describe(ctx, m.opts.Clock.Now(), c)
@@ -45,14 +48,48 @@ func (m *Mock) subnetOperation(ctx context.Context, id, opType string) (opdriver
 	return m.operation(ctx, c)
 }
 
-func (m *Mock) firewallOperation(ctx context.Context, id, opType string) (opdriver.Start, bool) {
-	c := computeop.Change{Scope: computeop.ScopeGlobal, Collection: "firewalls", TargetID: idgen.GCPNumericID(id), Type: opType}
+func (m *Mock) securityGroupOperation(ctx context.Context, id, opType string) (opdriver.Start, bool) {
+	c := computeop.Change{Scope: computeop.ScopeGlobal, Collection: collFirewalls, TargetID: idgen.GCPNumericID(id), Type: opType}
 
 	if sg, ok := m.securityGroups.Get(id); ok {
 		c.Project, c.Name = m.ownerOf(sg.Tags), cmp.Or(sg.Name, path.Base(id))
 	}
 
 	return m.operation(ctx, c)
+}
+
+func (m *Mock) firewallOperation(ctx context.Context, name, opType string) (opdriver.Start, bool) {
+	c := computeop.Change{
+		Project: m.project(ctx), Scope: computeop.ScopeGlobal, Collection: collFirewalls, Name: name, Type: opType,
+	}
+
+	if f, ok := m.firewalls.Get(firewallKey(c.Project, name)); ok {
+		c.TargetID = idgen.GCPNumericID(f.ID)
+	}
+
+	return m.operation(ctx, c)
+}
+
+func (m *Mock) insertGCPFirewallOperation(
+	ctx context.Context, cfg *driver.GCPFirewallConfig, _ *driver.GCPFirewall,
+) (opdriver.Start, bool) {
+	return m.firewallOperation(ctx, cfg.Name, "insert")
+}
+
+func (m *Mock) patchGCPFirewallOperation(
+	ctx context.Context, name string, _ *driver.GCPFirewallConfig, _ *driver.GCPFirewall,
+) (opdriver.Start, bool) {
+	return m.firewallOperation(ctx, name, "patch")
+}
+
+func (m *Mock) updateGCPFirewallOperation(
+	ctx context.Context, name string, _ *driver.GCPFirewallConfig, _ *driver.GCPFirewall,
+) (opdriver.Start, bool) {
+	return m.firewallOperation(ctx, name, "update")
+}
+
+func (m *Mock) deleteGCPFirewallOperation(ctx context.Context, name string) (opdriver.Start, bool) {
+	return m.firewallOperation(ctx, name, "delete")
 }
 
 func (m *Mock) addressOperation(ctx context.Context, project, location, name, opType string) (opdriver.Start, bool) {
@@ -139,19 +176,19 @@ func (m *Mock) patchGCPSubnetOperation(ctx context.Context, id string, _ driver.
 func (m *Mock) createSecurityGroupOperation(
 	ctx context.Context, _ driver.SecurityGroupConfig, out *driver.SecurityGroupInfo,
 ) (opdriver.Start, bool) {
-	return m.firewallOperation(ctx, out.ID, "insert")
+	return m.securityGroupOperation(ctx, out.ID, "insert")
 }
 
 func (m *Mock) deleteSecurityGroupOperation(ctx context.Context, id string) (opdriver.Start, bool) {
-	return m.firewallOperation(ctx, id, "delete")
+	return m.securityGroupOperation(ctx, id, "delete")
 }
 
 func (m *Mock) updateSecurityGroupTagsOperation(ctx context.Context, id string, _ map[string]string) (opdriver.Start, bool) {
-	return m.firewallOperation(ctx, id, "patch")
+	return m.securityGroupOperation(ctx, id, "patch")
 }
 
 func (m *Mock) removeSecurityGroupTagsOperation(ctx context.Context, id string, _ []string) (opdriver.Start, bool) {
-	return m.firewallOperation(ctx, id, "patch")
+	return m.securityGroupOperation(ctx, id, "patch")
 }
 
 func (m *Mock) addGCPPeeringOperation(

@@ -68,8 +68,6 @@ const (
 	subnetPGATag        = "cloudemu:gcpSubnetPGA"
 	subnetDescTag       = "cloudemu:gcpSubnetDesc"
 	subnetSecondaryTag  = "cloudemu:gcpSubnetSecondary"
-	firewallNameTag     = "cloudemu:gcpFwName"
-	firewallSpecTag     = "cloudemu:gcpFwSpec"
 	trueValue           = "true"
 
 	expandAction       = "expandIpCidrRange"
@@ -81,9 +79,6 @@ const (
 	defaultSubnetPurpose = "PRIVATE"
 	defaultStackType     = "IPV4_ONLY"
 	internalNetCIDR      = "10.0.0.0/16"
-
-	defaultFirewallDirection = "INGRESS"
-	defaultFirewallPriority  = 1000
 
 	// A modern (non-legacy) GCP network always reads back a routing mode and an
 	// MTU: a network created without them defaults to REGIONAL dynamic routing
@@ -125,6 +120,8 @@ type Handler struct {
 	// subnetwork change surfaces; nil when the driver has neither.
 	peerings netdriver.GCPPeerings
 	subnets  netdriver.GCPSubnetPatcher
+	// firewalls serves the firewall rules.
+	firewalls netdriver.GCPFirewalls
 }
 
 // New returns a networks handler. compute is optional (may be nil): when
@@ -133,11 +130,13 @@ func New(n netdriver.Networking, compute instanceLister) *Handler {
 	netRes, _ := netdriver.NetworkingAs[netdriver.GCPNetResourceStore](n)
 	peerings, _ := netdriver.NetworkingAs[netdriver.GCPPeerings](n)
 	subnets, _ := netdriver.NetworkingAs[netdriver.GCPSubnetPatcher](n)
+	firewalls, _ := netdriver.NetworkingAs[netdriver.GCPFirewalls](n)
 
 	return &Handler{
 		netRes:    netRes,
 		peerings:  peerings,
 		subnets:   subnets,
+		firewalls: firewalls,
 		net:       n,
 		compute:   compute,
 		routers:   newBodyStore(n, resourceRouters),
@@ -1043,319 +1042,6 @@ func (h *Handler) aggregatedListSubnetworks(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// Firewall operations.
-
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) insertFirewall(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if rp.Scope != gcprest.ScopeGlobal {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "firewalls are global")
-		return
-	}
-
-	var req firewallRequest
-
-	if !gcprest.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if !checkResourceName(w, req.Name) || !checkFirewallRules(w, req.Allowed, req.Denied) {
-		return
-	}
-
-	// A firewall name is unique per project; a duplicate insert must 409 rather
-	// than silently shadow the existing rule (get/delete would only ever resolve
-	// the first match, leaking the shadow).
-	if _, err := findFirewallByName(r.Context(), h.net, req.Name); err == nil {
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
-			"firewall "+req.Name+" already exists")
-
-		return
-	}
-
-	applyFirewallDefaults(&req)
-
-	// Firewalls map onto driver SecurityGroups; the driver requires a VPC ID.
-	// A supplied network must exist. Real GCP rejects a firewall insert that
-	// references an unknown network. Propagate the resolve error (404) rather
-	// than fabricating a phantom VPC that would then leak into networks.list.
-	vpcID, err := h.firewallVPC(r.Context(), req.Network)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	// The driver's SecurityGroup model can't express GCP's firewall shape
-	// (allowed/denied/direction/priority/targetTags), so persist the rule spec
-	// verbatim in a reserved tag and reconstruct it on read. Without this a
-	// created firewall reads back with no rules.
-	tags := map[string]string{firewallNameTag: req.Name}
-	if spec := marshalFirewallSpec(&req); spec != "" {
-		tags[firewallSpecTag] = spec
-	}
-
-	cfg := netdriver.SecurityGroupConfig{
-		Name:        req.Name,
-		Description: derefStr(req.Description),
-		VPCID:       vpcID,
-		Tags:        tags,
-	}
-
-	if _, err := h.net.CreateSecurityGroup(r.Context(), cfg); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	gcprest.WriteComputeOperation(w, r, hostOf(r))
-}
-
-// firewallVPC resolves the network a firewall attaches to. With no network
-// supplied GCP defaults to the project's network, so any existing one is used,
-// or the default is created.
-func (h *Handler) firewallVPC(ctx context.Context, ref string) (string, error) {
-	vpcID, err := resolveNetwork(ctx, h.net, ref)
-	if err != nil || vpcID != "" {
-		return vpcID, err
-	}
-
-	vpcs, _ := h.net.DescribeVPCs(ctx, nil)
-	if len(vpcs) > 0 {
-		return vpcs[0].ID, nil
-	}
-
-	v, err := h.net.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
-	if err != nil {
-		return "", err
-	}
-
-	return v.ID, nil
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) getFirewall(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	f, err := findFirewallByName(r.Context(), h.net, rp.ResourceName)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, toFirewallResponse(f, rp, hostOf(r)))
-}
-
-//nolint:gocritic,dupl // rp is a request-scoped value; list-shape duplicates by-design across resources
-func (h *Handler) listFirewalls(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	infos, err := h.net.DescribeSecurityGroups(r.Context(), nil)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	host := hostOf(r)
-	items := make([]firewallResponse, 0, len(infos))
-
-	for i := range infos {
-		scope := rp
-		scope.ResourceName = tagOr(infos[i].Tags, firewallNameTag, infos[i].ID)
-
-		items = append(items, toFirewallResponse(&infos[i], scope, host))
-	}
-
-	page, next, ok := gcplist.FilterPage(w, r, items, func(f firewallResponse) string { return f.Name })
-	if !ok {
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, firewallListResponse{
-		Kind:          "compute#firewallList",
-		ID:            "projects/" + rp.Project + "/global/firewalls",
-		Items:         page,
-		NextPageToken: next,
-		SelfLink:      gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "firewalls", ""),
-	})
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) deleteFirewall(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	f, err := findFirewallByName(r.Context(), h.net, rp.ResourceName)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	if err := h.net.DeleteSecurityGroup(r.Context(), f.ID); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	gcprest.WriteComputeOperation(w, r, hostOf(r))
-}
-
-// applyFirewallDefaults stamps the defaults GCP fills in when a firewall body
-// omits them, so the resource reads back with a concrete direction/priority.
-// Priority 0 is a valid GCP value (highest precedence), so only an omitted
-// priority (nil) defaults to 1000; forcing 0 to 1000 would alter rule
-// precedence and drive a perpetual terraform diff.
-func applyFirewallDefaults(req *firewallRequest) {
-	if req.Direction == "" {
-		req.Direction = defaultFirewallDirection
-	}
-
-	if req.Priority == nil {
-		p := defaultFirewallPriority
-		req.Priority = &p
-	}
-}
-
-// patchFirewall applies GCP merge-patch semantics to the stored firewall spec:
-// only fields present in the patch body overwrite the existing rule, so a
-// caller adjusting one field (e.g. allowed) keeps everything else intact.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) patchFirewall(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	h.writeFirewall(w, r, rp, "patch", mergeFirewallPatch)
-}
-
-// updateFirewall implements firewalls.update (PUT): the body replaces the whole
-// rule, so fields it omits fall back to their GCP defaults rather than keeping
-// the old values. The network is immutable and is kept when the body omits it.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) updateFirewall(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	h.writeFirewall(w, r, rp, "update", replaceFirewallSpec)
-}
-
-// replaceFirewallSpec overwrites spec with the full PUT body.
-func replaceFirewallSpec(spec *firewallSpec, req *firewallRequest) {
-	network := spec.Network
-
-	applyFirewallDefaults(req)
-
-	*spec = specFromFirewallRequest(req)
-	if spec.Network == "" {
-		spec.Network = network
-	}
-
-	desc := derefStr(req.Description)
-	spec.Description = &desc
-}
-
-// writeFirewall loads the named firewall's stored spec, lets apply rewrite it
-// from the request body, and persists the result.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) writeFirewall(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
-	opType string, apply func(spec *firewallSpec, req *firewallRequest)) {
-	f, err := findFirewallByName(r.Context(), h.net, rp.ResourceName)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	var req firewallRequest
-
-	if !gcprest.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	spec, _ := unmarshalFirewallSpec(f.Tags[firewallSpecTag])
-	if spec.Description == nil {
-		// Rules stored before the description moved into the spec keep it on
-		// the security group; seed the spec so a merge patch preserves it.
-		desc := f.Description
-		spec.Description = &desc
-	}
-
-	apply(&spec, &req)
-
-	if !checkFirewallRules(w, spec.Allowed, spec.Denied) {
-		return
-	}
-
-	b, mErr := json.Marshal(spec)
-	if mErr != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed firewall body")
-		return
-	}
-
-	if err := h.net.UpdateSecurityGroupTags(r.Context(), f.ID,
-		map[string]string{firewallSpecTag: string(b)}); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	gcprest.WriteComputeOperation(w, r, hostOf(r))
-}
-
-// mergeFirewallPatch overwrites only the spec fields the patch actually
-// carries. Scalars merge when non-empty; slices and pointers merge when
-// present (non-nil), matching GCP's JSON merge-patch handling.
-func mergeFirewallPatch(spec *firewallSpec, req *firewallRequest) {
-	mergeFirewallScalars(spec, req)
-	mergeFirewallCollections(spec, req)
-}
-
-// mergeFirewallScalars merges the scalar and single-value firewall fields.
-func mergeFirewallScalars(spec *firewallSpec, req *firewallRequest) {
-	if req.Description != nil {
-		desc := *req.Description
-		spec.Description = &desc
-	}
-
-	if req.Network != "" {
-		spec.Network = req.Network
-	}
-
-	if req.Direction != "" {
-		spec.Direction = req.Direction
-	}
-
-	if req.Priority != nil {
-		spec.Priority = *req.Priority
-	}
-
-	if req.LogConfig != nil {
-		spec.LogConfig = req.LogConfig
-	}
-
-	if req.Disabled != nil {
-		spec.Disabled = req.Disabled
-	}
-}
-
-// mergeFirewallCollections merges the rule and list-valued firewall fields.
-func mergeFirewallCollections(spec *firewallSpec, req *firewallRequest) {
-	if req.Allowed != nil {
-		spec.Allowed = req.Allowed
-	}
-
-	if req.Denied != nil {
-		spec.Denied = req.Denied
-	}
-
-	if req.SourceRanges != nil {
-		spec.SourceRanges = req.SourceRanges
-	}
-
-	if req.DestinationRanges != nil {
-		spec.DestinationRanges = req.DestinationRanges
-	}
-
-	if req.SourceTags != nil {
-		spec.SourceTags = req.SourceTags
-	}
-
-	if req.TargetTags != nil {
-		spec.TargetTags = req.TargetTags
-	}
-
-	if req.SourceServiceAccounts != nil {
-		spec.SourceServiceAccounts = req.SourceServiceAccounts
-	}
-
-	if req.TargetServiceAccounts != nil {
-		spec.TargetServiceAccounts = req.TargetServiceAccounts
-	}
-}
-
 // Lookup helpers.
 
 func findNetByName(ctx context.Context, n netdriver.Networking, name string) (*netdriver.VPCInfo, error) {
@@ -1418,15 +1104,10 @@ func (h *Handler) networkInUseMessage(ctx context.Context, vpcID, netName string
 		}
 	}
 
-	if fws, err := h.net.DescribeSecurityGroups(ctx, nil); err == nil {
+	if fws, err := h.firewalls.ListGCPFirewalls(ctx); err == nil {
 		for i := range fws {
-			if fws[i].VPCID == vpcID {
-				name := fws[i].Name
-				if name == "" {
-					name = tagOr(fws[i].Tags, firewallNameTag, fws[i].ID)
-				}
-
-				return usedBy(name)
+			if fws[i].NetworkID == vpcID {
+				return usedBy(fws[i].Name)
 			}
 		}
 	}
@@ -1441,21 +1122,6 @@ const (
 	instNameTag = "cloudemu:gcpName"
 	instZoneTag = "cloudemu:gcp:zone"
 )
-
-func findFirewallByName(ctx context.Context, n netdriver.Networking, name string) (*netdriver.SecurityGroupInfo, error) {
-	infos, err := n.DescribeSecurityGroups(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range infos {
-		if tagOr(infos[i].Tags, firewallNameTag, "") == name {
-			return &infos[i], nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "firewall %s not found", name)
-}
 
 // resolveNetwork translates a GCP network self-link or relative path into the
 // driver-internal VPC ID. The SDK passes paths like
@@ -1656,127 +1322,6 @@ func fingerprintOf(parts ...string) string {
 	binary.BigEndian.PutUint64(b[:], h.Sum64())
 
 	return base64.StdEncoding.EncodeToString(b[:])
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func toFirewallResponse(info *netdriver.SecurityGroupInfo, rp gcprest.ResourcePath, host string) firewallResponse {
-	name := tagOr(info.Tags, firewallNameTag, info.ID)
-
-	resp := firewallResponse{
-		Kind:              "compute#firewall",
-		ID:                numericID(info.ID),
-		Name:              name,
-		Description:       info.Description,
-		CreationTimestamp: createdStamp(info.CreatedAt),
-		SelfLink:          gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "firewalls", name),
-	}
-
-	if spec, ok := unmarshalFirewallSpec(info.Tags[firewallSpecTag]); ok {
-		if spec.Description != nil {
-			resp.Description = *spec.Description
-		}
-
-		if spec.Network != "" {
-			resp.Network = gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", resourceNetworks, lastSegment(spec.Network))
-		}
-
-		resp.Priority = spec.Priority
-		resp.Direction = spec.Direction
-		resp.Allowed = spec.Allowed
-		resp.Denied = spec.Denied
-		resp.SourceRanges = spec.SourceRanges
-		resp.DestinationRanges = spec.DestinationRanges
-		resp.SourceTags = spec.SourceTags
-		resp.TargetTags = spec.TargetTags
-		resp.SourceServiceAccounts = spec.SourceServiceAccounts
-		resp.TargetServiceAccounts = spec.TargetServiceAccounts
-		resp.LogConfig = spec.LogConfig
-		resp.Disabled = spec.Disabled
-	}
-
-	return resp
-}
-
-// firewallSpec is the GCP firewall rule shape persisted verbatim (as JSON in a
-// reserved tag) because the driver's SecurityGroup model can't express it.
-type firewallSpec struct {
-	Network               string             `json:"network,omitempty"`
-	Priority              int                `json:"priority,omitempty"`
-	Direction             string             `json:"direction,omitempty"`
-	Allowed               []firewallRule     `json:"allowed,omitempty"`
-	Denied                []firewallRule     `json:"denied,omitempty"`
-	SourceRanges          []string           `json:"sourceRanges,omitempty"`
-	DestinationRanges     []string           `json:"destinationRanges,omitempty"`
-	SourceTags            []string           `json:"sourceTags,omitempty"`
-	TargetTags            []string           `json:"targetTags,omitempty"`
-	SourceServiceAccounts []string           `json:"sourceServiceAccounts,omitempty"`
-	TargetServiceAccounts []string           `json:"targetServiceAccounts,omitempty"`
-	LogConfig             *firewallLogConfig `json:"logConfig,omitempty"`
-	Disabled              *bool              `json:"disabled,omitempty"`
-	// Description is set once a patch or update has written it; nil means the
-	// rule's insert-time description on the security group is current.
-	Description *string `json:"description,omitempty"`
-}
-
-func marshalFirewallSpec(req *firewallRequest) string {
-	spec := specFromFirewallRequest(req)
-
-	b, err := json.Marshal(spec)
-	if err != nil {
-		return ""
-	}
-
-	return string(b)
-}
-
-// specFromFirewallRequest projects a wire request onto the stored spec shape.
-func specFromFirewallRequest(req *firewallRequest) firewallSpec {
-	return firewallSpec{
-		Network:               req.Network,
-		Priority:              derefInt(req.Priority),
-		Direction:             req.Direction,
-		Allowed:               req.Allowed,
-		Denied:                req.Denied,
-		SourceRanges:          req.SourceRanges,
-		DestinationRanges:     req.DestinationRanges,
-		SourceTags:            req.SourceTags,
-		TargetTags:            req.TargetTags,
-		SourceServiceAccounts: req.SourceServiceAccounts,
-		TargetServiceAccounts: req.TargetServiceAccounts,
-		LogConfig:             req.LogConfig,
-		Disabled:              req.Disabled,
-	}
-}
-
-func unmarshalFirewallSpec(s string) (firewallSpec, bool) {
-	if s == "" {
-		return firewallSpec{}, false
-	}
-
-	var spec firewallSpec
-	if err := json.Unmarshal([]byte(s), &spec); err != nil {
-		return firewallSpec{}, false
-	}
-
-	return spec, true
-}
-
-// derefStr returns the pointed-to string, or "" when the pointer is nil.
-func derefStr(p *string) string {
-	if p == nil {
-		return ""
-	}
-
-	return *p
-}
-
-// derefInt returns the pointed-to int, or 0 when the pointer is nil.
-func derefInt(p *int) int {
-	if p == nil {
-		return 0
-	}
-
-	return *p
 }
 
 func tagOr(m map[string]string, key, fallback string) string {

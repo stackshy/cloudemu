@@ -422,6 +422,20 @@ func (a *API) DeleteGCPAddress(ctx context.Context, project string, addrScope st
 		})
 }
 
+func (a *API) DeleteGCPFirewall(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteGCPFirewall(ctx, name)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteGCPFirewall", CanFail: true, OpKind: "compute"},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteGCPFirewall(ctx, name) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteGCPFirewallOperation(ctx, name) })
+}
+
 func (a *API) DeleteGCPNetResource(ctx context.Context, key driver.GCPNetKey) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -832,6 +846,19 @@ func (a *API) GetGCPAddress(ctx context.Context, project string, addrScope strin
 		})
 }
 
+func (a *API) GetGCPFirewall(ctx context.Context, name string) (*driver.GCPFirewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetGCPFirewall(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetGCPFirewall", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.GCPFirewall, error) { return a.Mock.GetGCPFirewall(ctx, name) })
+}
+
 func (a *API) GetGCPNetResource(ctx context.Context, key driver.GCPNetKey) (*driver.GCPNetResource, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -887,6 +914,22 @@ func (a *API) InsertGCPAddress(ctx context.Context, addr driver.GCPAddress) erro
 		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.insertGCPAddressOperation(ctx, addr) })
 }
 
+func (a *API) InsertGCPFirewall(ctx context.Context, cfg *driver.GCPFirewallConfig) (*driver.GCPFirewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.InsertGCPFirewall(ctx, cfg)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "InsertGCPFirewall", CanFail: true, OpKind: "compute"},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*driver.GCPFirewall, error) { return a.Mock.InsertGCPFirewall(ctx, cfg) },
+		func(ctx context.Context, out *driver.GCPFirewall) (opdriver.Start, bool) {
+			return a.Mock.insertGCPFirewallOperation(ctx, cfg, out)
+		})
+}
+
 func (a *API) ListGCPAddresses(ctx context.Context, project string, addrScope string) ([]driver.GCPAddress, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -900,6 +943,19 @@ func (a *API) ListGCPAddresses(ctx context.Context, project string, addrScope st
 		func(ctx context.Context) ([]driver.GCPAddress, error) {
 			return a.Mock.ListGCPAddresses(ctx, project, addrScope)
 		})
+}
+
+func (a *API) ListGCPFirewalls(ctx context.Context) ([]driver.GCPFirewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListGCPFirewalls(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ListGCPFirewalls", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.GCPFirewall, error) { return a.Mock.ListGCPFirewalls(ctx) })
 }
 
 func (a *API) ListGCPNetResources(ctx context.Context, collection string, project string, scope string) ([]driver.GCPNetResource, error) {
@@ -975,6 +1031,22 @@ func (a *API) MoveGCPFirewallPolicy(ctx context.Context, key driver.GCPNetKey, p
 		func(ctx context.Context) error { return a.Mock.MoveGCPFirewallPolicy(ctx, key, parent) },
 		func(ctx context.Context) (opdriver.Start, bool) {
 			return a.Mock.moveGCPFirewallPolicyOperation(ctx, key, parent)
+		})
+}
+
+func (a *API) PatchGCPFirewall(ctx context.Context, name string, cfg *driver.GCPFirewallConfig) (*driver.GCPFirewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PatchGCPFirewall(ctx, name, cfg)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PatchGCPFirewall", CanFail: true, OpKind: "compute"},
+		func() map[string]any { return map[string]any{"name": name, "cfg": cfg} },
+		func(ctx context.Context) (*driver.GCPFirewall, error) { return a.Mock.PatchGCPFirewall(ctx, name, cfg) },
+		func(ctx context.Context, out *driver.GCPFirewall) (opdriver.Start, bool) {
+			return a.Mock.patchGCPFirewallOperation(ctx, name, cfg, out)
 		})
 }
 
@@ -1262,6 +1334,24 @@ func (a *API) SetGCPNetResourceLabels(ctx context.Context, key driver.GCPNetKey,
 		func(ctx context.Context) error { return a.Mock.SetGCPNetResourceLabels(ctx, key, labels, fingerprint) },
 		func(ctx context.Context) (opdriver.Start, bool) {
 			return a.Mock.setGCPNetResourceLabelsOperation(ctx, key, labels, fingerprint)
+		})
+}
+
+func (a *API) UpdateGCPFirewall(ctx context.Context, name string, cfg *driver.GCPFirewallConfig) (*driver.GCPFirewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateGCPFirewall(ctx, name, cfg)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateGCPFirewall", CanFail: true, OpKind: "compute"},
+		func() map[string]any { return map[string]any{"name": name, "cfg": cfg} },
+		func(ctx context.Context) (*driver.GCPFirewall, error) {
+			return a.Mock.UpdateGCPFirewall(ctx, name, cfg)
+		},
+		func(ctx context.Context, out *driver.GCPFirewall) (opdriver.Start, bool) {
+			return a.Mock.updateGCPFirewallOperation(ctx, name, cfg, out)
 		})
 }
 
