@@ -395,3 +395,31 @@ func TestSnapshotRestore(t *testing.T) {
 		t.Errorf("restored consumer groups = %d, want 2", len(groups))
 	}
 }
+
+func TestCheckNameAvailability(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	check := func(want driver.NameAvailability) {
+		t.Helper()
+
+		got, err := m.CheckNameAvailability(ctx, "HUB1")
+		if err != nil || got.Available != want.Available || got.Reason != want.Reason {
+			t.Errorf("got %+v, %v; want %+v", got, err, want)
+		}
+	}
+
+	check(driver.NameAvailability{Available: true})
+	createHub(t, m)
+	check(driver.NameAvailability{Reason: "AlreadyExists"})
+
+	if _, err := m.DeleteHub(ctx, "sub", "rg", "hub1"); err != nil {
+		t.Fatal(err)
+	}
+
+	check(driver.NameAvailability{Available: true})
+
+	if _, err := m.CheckNameAvailability(ctx, ""); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("no name: err = %v, want InvalidArgument", err)
+	}
+}

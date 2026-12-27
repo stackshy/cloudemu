@@ -249,6 +249,18 @@ func toConsumerGroupResponse(c *driver.ConsumerGroup) consumerGroupResponse {
 	}
 }
 
+// nameRequest is the checkNameAvailability body.
+type nameRequest struct {
+	Name string `json:"name"`
+}
+
+// nameResponse is the checkNameAvailability answer.
+type nameResponse struct {
+	NameAvailable bool   `json:"nameAvailable"`
+	Reason        string `json:"reason,omitempty"`
+	Message       string `json:"message,omitempty"`
+}
+
 // ptrInt64 returns a pointer to v, so a capacity of 0 still round-trips.
 func ptrInt64(v int64) *int64 {
 	return &v

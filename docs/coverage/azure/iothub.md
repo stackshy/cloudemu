@@ -3,10 +3,11 @@
 
 Azure's `iothub` service · portable interface `driver.IoTHubs` · [Azure index](./README.md)
 
-## Operations (11)
+## Operations (12)
 
 | Operation | Description |
 | --- | --- |
+| `CheckNameAvailability` | CheckNameAvailability reports whether a new hub can take the name, over all subscriptions. |
 | `CreateOrUpdateConsumerGroup` | CreateOrUpdateConsumerGroup creates a consumer group under a hub. |
 | `CreateOrUpdateHub` | CreateOrUpdateHub creates a new hub or updates an existing one. |
 | `DeleteConsumerGroup` | DeleteConsumerGroup removes the named consumer group, reporting whether it existed. |

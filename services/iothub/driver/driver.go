@@ -37,6 +37,8 @@ type IoTHubs interface {
 	CreateOrUpdateHub(
 		ctx context.Context, sub, rg, name, location string, in *HubInput,
 	) (Hub, bool, error)
+	// CheckNameAvailability reports whether a new hub can take the name, over all subscriptions.
+	CheckNameAvailability(ctx context.Context, name string) (NameAvailability, error)
 	// GetHub returns the hub, or a NotFound error.
 	GetHub(ctx context.Context, sub, rg, name string) (Hub, error)
 	// DeleteHub removes the hub and cascades to every consumer group under it, reporting whether the hub existed.
@@ -61,6 +63,14 @@ type IoTHubs interface {
 	// ListConsumerGroups returns every consumer group under a hub, sorted by name.
 	// The parent hub must exist: otherwise it returns a NotFound error.
 	ListConsumerGroups(ctx context.Context, sub, rg, hub string) ([]ConsumerGroup, error)
+}
+
+// NameAvailability is the answer of CheckNameAvailability. Reason and Message
+// are set when the name cannot be used.
+type NameAvailability struct {
+	Available bool
+	Reason    string
+	Message   string
 }
 
 // Sku is the hub's billing SKU: name (F1/B1/S1/S2/S3), computed tier and unit

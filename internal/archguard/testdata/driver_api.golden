@@ -2497,6 +2497,7 @@ services/insightscomponents/driver.Components.ListAPIKeys(context.Context, Compo
 services/insightscomponents/driver.Components.ListComponents(context.Context, string, string) ([]Component, error)
 services/insightscomponents/driver.Components.UpdateBillingFeatures(context.Context, ComponentRef, *BillingFeaturesInput) (map[string]any, error)
 services/insightscomponents/driver.Components.UpdateComponent(context.Context, ComponentRef, *ComponentInput) (*Component, error)
+services/iothub/driver.IoTHubs.CheckNameAvailability(context.Context, string) (NameAvailability, error)
 services/iothub/driver.IoTHubs.CreateOrUpdateConsumerGroup(context.Context, string, string, string, string) (ConsumerGroup, bool, error)
 services/iothub/driver.IoTHubs.CreateOrUpdateHub(context.Context, string, string, string, string, *HubInput) (Hub, bool, error)
 services/iothub/driver.IoTHubs.DeleteConsumerGroup(context.Context, string, string, string, string) (bool, error)

@@ -107,6 +107,7 @@ PUT - /subscriptions/00000000-0000-0000-0000-000000000000/tagNames/env?api-versi
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DocumentDB/databaseAccounts/n1/sqlDatabases/d1?api-version=2023-01-01 -> *cosmosdb.ARMHandler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DocumentDB/databaseAccounts/n1/mongodbDatabases/d1?api-version=2023-01-01 -> *cosmosdb.MongoARMHandler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Devices/IotHubs/n1?api-version=2023-01-01 -> *iothub.Handler
+POST - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Devices/checkNameAvailability?api-version=2023-01-01 -> *iothub.Handler
 POST ns1.eastus-1.eventgrid.azure.net /topics/t1:publish?api-version=2023-11-01 -> *eventgrid.NamespaceDataPlaneHandler
 GET ns1.servicebus.windows.net /hub1/registrations -> *notificationhubs.RegistrationHandler
 GET search1.search.windows.net /indexes -> *search.DataPlaneHandler

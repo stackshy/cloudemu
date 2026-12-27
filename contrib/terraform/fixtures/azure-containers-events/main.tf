@@ -53,3 +53,15 @@ resource "azurerm_servicebus_queue" "q" {
   namespace_id       = azurerm_servicebus_namespace.sb.id
   max_delivery_count = 5
 }
+
+resource "azurerm_iothub" "devices" {
+  name                = "cloudemu-tf-iothub"
+  resource_group_name = azurerm_resource_group.rg.name
+  location            = azurerm_resource_group.rg.location
+  tags                = { env = var.tag_value }
+
+  sku {
+    name     = "S1"
+    capacity = 1
+  }
+}

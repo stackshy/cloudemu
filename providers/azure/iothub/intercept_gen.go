@@ -26,6 +26,21 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) CheckNameAvailability(ctx context.Context, name string) (driver.NameAvailability, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckNameAvailability(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iothub", Native: a.native, Operation: "CheckNameAvailability", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (driver.NameAvailability, error) {
+			return a.Mock.CheckNameAvailability(ctx, name)
+		})
+}
+
 func (a *API) CreateOrUpdateConsumerGroup(ctx context.Context, sub string, rg string, hub string, name string) (driver.ConsumerGroup, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

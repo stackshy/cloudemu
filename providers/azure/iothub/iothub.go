@@ -154,6 +154,26 @@ func (m *Mock) checkGlobalName(sub, rg, name string) error {
 	return nil
 }
 
+// CheckNameAvailability reports whether a new hub can take the name. Every
+// subscription counts, as in checkGlobalName.
+// https://learn.microsoft.com/rest/api/iothub/iot-hub-resource/check-name-availability
+func (m *Mock) CheckNameAvailability(_ context.Context, name string) (driver.NameAvailability, error) {
+	if name == "" {
+		return driver.NameAvailability{}, cerrors.New(cerrors.InvalidArgument, "hub name is required")
+	}
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if m.hubs.Any(func(_ string, h *driver.Hub) bool { return strings.EqualFold(h.Name, name) }) {
+		return driver.NameAvailability{
+			Reason: "AlreadyExists", Message: "IotHub name '" + name + "' is not available",
+		}, nil
+	}
+
+	return driver.NameAvailability{Available: true}, nil
+}
+
 // newHub seeds a fresh hub with its immutable identity, ARM defaults and its
 // computed, stable fields: the default shared-access policies with minted keys
 // and the built-in event-hub endpoint.

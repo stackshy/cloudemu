@@ -13034,6 +13034,10 @@
     "interface": "IoTHubs",
     "operations": [
       {
+        "name": "CheckNameAvailability",
+        "doc": "CheckNameAvailability reports whether a new hub can take the name, over all subscriptions."
+      },
+      {
         "name": "CreateOrUpdateConsumerGroup",
         "doc": "CreateOrUpdateConsumerGroup creates a consumer group under a hub."
       },
