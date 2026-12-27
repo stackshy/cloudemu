@@ -3,8 +3,10 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +20,22 @@ func TestServeAPIVersion(t *testing.T) {
 		{Name: "azure/api-version/too-old", Run: azureTooOldVNetAPIVersion},
 		{Name: "azure/api-version/resources-missing", Run: azureResourcesMissingAPIVersion},
 		{Name: "azure/api-version/newer-vnet", Run: azureNewerVNetAPIVersion},
+		{
+			Name: "azure/api-version/resources-newer", Run: azureNewerResourcesAPIVersion,
+			Gap: &servetest.Gap{Issues: []string{"D4"}, Symptom: "InvalidApiVersionParameter"},
+		},
+		{
+			Name: "azure/api-version/never-existed", Run: azureNeverExistedAPIVersion,
+			Gap: &servetest.Gap{Issues: []string{"D4"}, Symptom: "status 201"},
+		},
+		{
+			Name: "azure/api-version/provider-lists-real-versions", Run: azureProviderListsRealVersions,
+			Gap: &servetest.Gap{Issues: []string{"D4"}, Symptom: "2021-04-01"},
+		},
+		{
+			Name: "azure/api-version/eventhub-provider", Run: azureEventHubProvider,
+			Gap: &servetest.Gap{Issues: []string{"D4"}, Symptom: "InvalidResourceNamespace"},
+		},
 		{Name: "azure/operations/api-version-location", Run: azurePollURLsCarryAPIVersion},
 	})
 }
@@ -125,6 +143,122 @@ func azureNewerVNetAPIVersion(t *testing.T, inst *servetest.Instance) error {
 	}
 
 	return resp.want("VNet PUT with api-version 2099-01-01", http.StatusOK, http.StatusCreated)
+}
+
+// azureNewerResourcesAPIVersion is G43b: a resource group PUT with a version
+// newer than any known one is served, and logged once.
+func azureNewerResourcesAPIVersion(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
+		return err
+	}
+
+	const version = "2099-01-01"
+
+	for range 2 {
+		resp, err := rawCall(ctx, inst, http.MethodPut, armURL(inst, "/subscriptions/"+azureSub+"/resourcegroups/rg-g43b", version),
+			`{"location":"eastus"}`, armHeaders())
+		if err != nil {
+			return err
+		}
+
+		if err := resp.want("resource group PUT with api-version "+version, http.StatusOK, http.StatusCreated); err != nil {
+			return err
+		}
+	}
+
+	if n := strings.Count(inst.Log(), "api-version="+version); n != 1 {
+		return fmt.Errorf("%w: %d log lines name api-version %s, want 1", errUnexpected, n, version)
+	}
+
+	return nil
+}
+
+// azureNeverExistedAPIVersion: ARM refuses a version its resource type never
+// had, although other types of the namespace may have it.
+func azureNeverExistedAPIVersion(t *testing.T, inst *servetest.Instance) error {
+	return refusedAPIVersion(t, inst, "rg-never", "/providers/Microsoft.Network/virtualNetworks/never-vnet?api-version=2021-04-02",
+		`{"location":"eastus","properties":{"addressSpace":{"addressPrefixes":["10.62.0.0/16"]}}}`, "NoRegisteredProviderFound")
+}
+
+// azureProviderListsRealVersions: the providers API lists the versions a type
+// really has, the newest first.
+func azureProviderListsRealVersions(t *testing.T, inst *servetest.Instance) error {
+	versions, err := providerVersions(t, inst, "Microsoft.Network")
+	if err != nil {
+		return err
+	}
+
+	got := versions["virtualNetworks"]
+	if !slices.Contains(got, "2023-09-01") || !slices.Contains(got, "2015-06-15") || slices.Contains(got, "2021-04-01") {
+		return fmt.Errorf("%w: api-versions of virtualNetworks: %v", errUnexpected, got)
+	}
+
+	if !slices.IsSortedFunc(got, func(a, b string) int { return strings.Compare(b, a) }) {
+		return fmt.Errorf("%w: api-versions of virtualNetworks are not newest first: %v", errUnexpected, got)
+	}
+
+	return nil
+}
+
+// azureEventHubProvider: every namespace cloudemu serves is listed with its
+// types. The Azure CLI reads the api-version of "az resource show" from there.
+func azureEventHubProvider(t *testing.T, inst *servetest.Instance) error {
+	versions, err := providerVersions(t, inst, "Microsoft.EventHub")
+	if err != nil {
+		return err
+	}
+
+	for _, typ := range []string{"namespaces", "namespaces/eventhubs", "namespaces/eventhubs/consumergroups"} {
+		if !slices.Contains(versions[typ], "2024-01-01") {
+			return fmt.Errorf("%w: api-versions of %s: %v", errUnexpected, typ, versions[typ])
+		}
+	}
+
+	return nil
+}
+
+// providerVersions reads the api-versions of the types of a resource provider.
+func providerVersions(t *testing.T, inst *servetest.Instance, namespace string) (map[string][]string, error) {
+	t.Helper()
+
+	ctx := t.Context()
+	if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
+		return nil, err
+	}
+
+	resp, err := rawCall(ctx, inst, http.MethodGet, armURL(inst, "/subscriptions/"+azureSub+"/providers/"+namespace, "2021-04-01"),
+		"", armHeaders())
+	if err != nil {
+		return nil, err
+	}
+
+	if err := resp.want("GET "+namespace, http.StatusOK); err != nil {
+		return nil, err
+	}
+
+	var body struct {
+		Namespace         string `json:"namespace"`
+		RegistrationState string `json:"registrationState"`
+		ResourceTypes     []struct {
+			ResourceType string   `json:"resourceType"`
+			APIVersions  []string `json:"apiVersions"`
+		} `json:"resourceTypes"`
+	}
+	if err := json.Unmarshal(resp.Body, &body); err != nil {
+		return nil, err
+	}
+
+	if body.Namespace != namespace || body.RegistrationState == "" {
+		return nil, fmt.Errorf("%w: provider %q in state %q", errUnexpected, body.Namespace, body.RegistrationState)
+	}
+
+	versions := map[string][]string{}
+	for _, rt := range body.ResourceTypes {
+		versions[rt.ResourceType] = rt.APIVersions
+	}
+
+	return versions, nil
 }
 
 // azurePollURLsCarryAPIVersion: the operation URLs of a disk create and a
