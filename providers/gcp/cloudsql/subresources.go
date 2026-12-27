@@ -20,6 +20,7 @@ var (
 	_ rdsdriver.Databases        = (*Mock)(nil)
 	_ rdsdriver.DatabaseUpdater  = (*Mock)(nil)
 	_ rdsdriver.Users            = (*Mock)(nil)
+	_ rdsdriver.HostUsers        = (*Mock)(nil)
 	_ rdsdriver.SslCerts         = (*Mock)(nil)
 	_ rdsdriver.Failover         = (*Mock)(nil)
 	_ rdsdriver.Clonable         = (*Mock)(nil)
@@ -178,6 +179,55 @@ func (m *Mock) DeleteDatabase(ctx context.Context, instance, name string) error 
 
 // ---- Users ----
 
+// userKey builds the store key of a user of inst, stored at instanceKey. MySQL
+// identifies an account by name and host, so its key holds both and an empty
+// host means any host. Other engines have one account per name.
+func userKey(instanceKey string, inst *rdsdriver.Instance, name, host string) string {
+	key := childKey(instanceKey, name)
+	if !dbengine.IsMySQLFamily(inst.Engine) {
+		return key
+	}
+
+	return childKey(key, hostOrAny(host))
+}
+
+func hostOrAny(host string) string {
+	if host == "" {
+		return defaultUserHost
+	}
+
+	return host
+}
+
+// findUserLocked returns a user and its store key, or NotFound when the
+// instance or the user does not exist. The caller holds the lock.
+func (m *Mock) findUserLocked(ctx context.Context, instance, name, host string) (string, rdsdriver.User, error) {
+	instanceKey := m.key(ctx, instance)
+
+	inst, ok := m.instances.Get(instanceKey)
+	if !ok {
+		return "", rdsdriver.User{}, cerrors.Newf(cerrors.NotFound, "instance %q not found", instance)
+	}
+
+	key := userKey(instanceKey, &inst, name, host)
+
+	user, ok := m.users.Get(key)
+	if !ok {
+		return "", rdsdriver.User{}, cerrors.Newf(cerrors.NotFound, "user %q not found", userLabel(&inst, name, host))
+	}
+
+	return key, user, nil
+}
+
+// userLabel names a user in an error message the way its engine does.
+func userLabel(inst *rdsdriver.Instance, name, host string) string {
+	if !dbengine.IsMySQLFamily(inst.Engine) {
+		return name
+	}
+
+	return name + "@" + hostOrAny(host)
+}
+
 // CreateUser adds a database user to an instance.
 func (m *Mock) CreateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
 	if cfg.Name == "" {
@@ -191,21 +241,19 @@ func (m *Mock) CreateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdr
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.requireInstance(ctx, cfg.Instance); err != nil {
-		return nil, err
+	instanceKey := m.key(ctx, cfg.Instance)
+
+	inst, ok := m.instances.Get(instanceKey)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", cfg.Instance)
 	}
 
-	key := childKey(m.key(ctx, cfg.Instance), cfg.Name)
+	key := userKey(instanceKey, &inst, cfg.Name, cfg.Host)
 	if _, ok := m.users.Get(key); ok {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "user %q already exists", cfg.Name)
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "user %q already exists", userLabel(&inst, cfg.Name, cfg.Host))
 	}
 
-	host := cfg.Host
-	if host == "" {
-		host = defaultUserHost
-	}
-
-	user := rdsdriver.User{Instance: cfg.Instance, Name: cfg.Name, Host: host, Password: cfg.Password}
+	user := rdsdriver.User{Instance: cfg.Instance, Name: cfg.Name, Host: hostOrAny(cfg.Host), Password: cfg.Password}
 	m.users.Set(key, user)
 
 	out := user
@@ -213,19 +261,22 @@ func (m *Mock) CreateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdr
 	return &out, nil
 }
 
-// GetUser returns a single database user.
+// GetUser returns a single database user; on MySQL, the one for any host.
 func (m *Mock) GetUser(ctx context.Context, instance, name string) (*rdsdriver.User, error) {
+	return m.GetUserAtHost(ctx, instance, name, "")
+}
+
+// GetUserAtHost returns the database user of that name and, on MySQL, host.
+func (m *Mock) GetUserAtHost(ctx context.Context, instance, name, host string) (*rdsdriver.User, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	user, ok := m.users.Get(childKey(m.key(ctx, instance), name))
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "user %q not found", name)
+	_, user, err := m.findUserLocked(ctx, instance, name, host)
+	if err != nil {
+		return nil, err
 	}
 
-	out := user
-
-	return &out, nil
+	return &user, nil
 }
 
 // ListUsers returns all users in an instance.
@@ -240,27 +291,18 @@ func (m *Mock) ListUsers(ctx context.Context, instance string) ([]rdsdriver.User
 	return valuesWithPrefix(m.users, childKey(m.key(ctx, instance), "")), nil
 }
 
-// UpdateUser updates an existing user's host and/or password and returns
-// NotFound when the user does not exist. A non-empty password is applied so the
+// UpdateUser updates an existing user's password and returns NotFound when the
+// user does not exist. cfg.Host selects the account on MySQL; Cloud SQL never
+// changes the host of an existing user. A non-empty password is applied so the
 // change is actually reflected in state (users.update on a real Cloud SQL
 // rotates the login credential rather than returning a silent no-op).
 func (m *Mock) UpdateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.requireInstance(ctx, cfg.Instance); err != nil {
+	key, user, err := m.findUserLocked(ctx, cfg.Instance, cfg.Name, cfg.Host)
+	if err != nil {
 		return nil, err
-	}
-
-	key := childKey(m.key(ctx, cfg.Instance), cfg.Name)
-
-	user, ok := m.users.Get(key)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "user %q not found", cfg.Name)
-	}
-
-	if cfg.Host != "" {
-		user.Host = cfg.Host
 	}
 
 	if cfg.Password != "" {
@@ -274,14 +316,22 @@ func (m *Mock) UpdateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdr
 	return &out, nil
 }
 
-// DeleteUser removes a database user.
+// DeleteUser removes a database user; on MySQL, the one for any host.
 func (m *Mock) DeleteUser(ctx context.Context, instance, name string) error {
+	return m.DeleteUserAtHost(ctx, instance, name, "")
+}
+
+// DeleteUserAtHost removes the database user of that name and, on MySQL, host.
+func (m *Mock) DeleteUserAtHost(ctx context.Context, instance, name, host string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.users.Delete(childKey(m.key(ctx, instance), name)) {
-		return cerrors.Newf(cerrors.NotFound, "user %q not found", name)
+	key, _, err := m.findUserLocked(ctx, instance, name, host)
+	if err != nil {
+		return err
 	}
+
+	m.users.Delete(key)
 
 	return nil
 }

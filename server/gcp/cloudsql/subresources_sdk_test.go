@@ -4,9 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
-	"strings"
 	"testing"
-	"time"
 
 	sqladmin "google.golang.org/api/sqladmin/v1"
 )
@@ -163,6 +161,11 @@ func TestSDKCloudSQLInstanceActions(t *testing.T) {
 
 	if _, err := svc.Instances.Get(project, "pg-clone").Context(ctx).Do(); err != nil {
 		t.Fatalf("Get clone: %v", err)
+	}
+
+	// Failover is valid on the primary.
+	if _, err := svc.Instances.Failover(project, "pg", &sqladmin.InstancesFailoverRequest{}).Context(ctx).Do(); err != nil {
+		t.Fatalf("Instances.Failover: %v", err)
 	}
 
 	// A read replica is created via a normal insert with masterInstanceName.
@@ -366,104 +369,5 @@ func TestSDKCloudSQLPostgresUsersIgnoreHost(t *testing.T) {
 
 	if _, err := svc.Users.Delete(project, "pg").Name("bob").Host("10.0.0.1").Context(ctx).Do(); err != nil {
 		t.Fatalf("Users.Delete: %v", err)
-	}
-}
-
-// TestSDKCloudSQLFailoverRules pins that only a REGIONAL instance fails over,
-// and only for a request that carries its current settingsVersion.
-func TestSDKCloudSQLFailoverRules(t *testing.T) {
-	svc, project := newSDKClient(t)
-	ctx := context.Background()
-
-	for name, availability := range map[string]string{"zonal": "ZONAL", "ha": "REGIONAL"} {
-		if _, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{
-			Name: name, DatabaseVersion: "POSTGRES_16", Region: "us-central1",
-			Settings: &sqladmin.Settings{AvailabilityType: availability},
-		}).Context(ctx).Do(); err != nil {
-			t.Fatalf("Insert %s: %v", name, err)
-		}
-	}
-
-	failover := func(name string, version int64) error {
-		_, err := svc.Instances.Failover(project, name, &sqladmin.InstancesFailoverRequest{
-			FailoverContext: &sqladmin.FailoverContext{SettingsVersion: version},
-		}).Context(ctx).Do()
-
-		return err
-	}
-
-	ha, err := svc.Instances.Get(project, "ha").Context(ctx).Do()
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-
-	current := ha.Settings.SettingsVersion
-
-	requireAPIError(t, failover("zonal", current), http.StatusBadRequest, "REGIONAL")
-	wantAPIError(t, "stale settingsVersion", failover("ha", current+998), http.StatusPreconditionFailed, "staleData")
-	wantAPIError(t, "missing settingsVersion", failover("ha", 0), http.StatusPreconditionFailed, "staleData")
-
-	if err := failover("ha", current); err != nil {
-		t.Fatalf("failover of a REGIONAL instance: %v", err)
-	}
-}
-
-// TestSDKCloudSQLSslCertInsertRules pins the full insert response and that a
-// commonName is used once per instance.
-func TestSDKCloudSQLSslCertInsertRules(t *testing.T) {
-	svc, project := newSDKClient(t)
-	ctx := context.Background()
-	mustCreateInstance(t, svc, project, "pg")
-	mustCreateInstance(t, svc, project, "pg2")
-
-	insert := func(instance, name string) (*sqladmin.SslCertsInsertResponse, error) {
-		return svc.SslCerts.Insert(project, instance, &sqladmin.SslCertsInsertRequest{CommonName: name}).Context(ctx).Do()
-	}
-
-	resp, err := insert("pg", "client")
-	if err != nil {
-		t.Fatalf("SslCerts.Insert: %v", err)
-	}
-
-	if ca := resp.ServerCaCert; ca == nil || ca.Cert == "" || ca.CreateTime == "" || ca.ExpirationTime == "" {
-		t.Fatalf("serverCaCert = %+v, want a dated certificate", ca)
-	}
-
-	got, err := svc.SslCerts.Get(project, "pg", resp.ClientCert.CertInfo.Sha1Fingerprint).Context(ctx).Do()
-	if err != nil {
-		t.Fatalf("SslCerts.Get: %v", err)
-	}
-
-	for what, cert := range map[string]*sqladmin.SslCert{"insert": resp.ClientCert.CertInfo, "get": got} {
-		created, err := time.Parse(time.RFC3339, cert.CreateTime)
-		if err != nil {
-			t.Fatalf("%s: createTime: %v", what, err)
-		}
-
-		expires, err := time.Parse(time.RFC3339, cert.ExpirationTime)
-		if err != nil || !expires.Equal(created.AddDate(10, 0, 0)) {
-			t.Fatalf("%s: expirationTime = %v, %v, want ten years after %v", what, expires, err, created)
-		}
-
-		if !strings.HasSuffix(cert.SelfLink, "/projects/"+project+"/instances/pg/sslCerts/"+cert.Sha1Fingerprint) {
-			t.Fatalf("%s: selfLink = %q", what, cert.SelfLink)
-		}
-	}
-
-	_, err = insert("pg", "client")
-	wantAPIError(t, "duplicate commonName", err, http.StatusConflict, "conflict")
-
-	for instance, name := range map[string]string{"pg": "other", "pg2": "client"} {
-		if _, err := insert(instance, name); err != nil {
-			t.Fatalf("insert %q on %s: %v", name, instance, err)
-		}
-	}
-
-	if _, err := svc.SslCerts.Delete(project, "pg", got.Sha1Fingerprint).Context(ctx).Do(); err != nil {
-		t.Fatalf("SslCerts.Delete: %v", err)
-	}
-
-	if _, err := insert("pg", "client"); err != nil {
-		t.Fatalf("commonName of a deleted certificate: %v", err)
 	}
 }

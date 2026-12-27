@@ -106,7 +106,7 @@ func (m *Mock) adoptLegacyRecordsLocked() {
 	n := adoptLegacy(m.instances, m.opts.ProjectID)
 	n += adoptLegacy(m.snapshots, m.opts.ProjectID)
 	n += adoptLegacy(m.databases, m.opts.ProjectID)
-	n += adoptLegacy(m.users, m.opts.ProjectID)
+	n += m.adoptLegacyUsersLocked()
 	n += adoptLegacy(m.sslCerts, m.opts.ProjectID)
 
 	passwords := make(map[string]string, len(m.rootPasswords))
@@ -117,6 +117,24 @@ func (m *Mock) adoptLegacyRecordsLocked() {
 	m.rootPasswords = passwords
 
 	projectctx.WarnAdopted("cloudsql", n, m.opts.ProjectID)
+}
+
+// adoptLegacyUsersLocked re-keys restored users, whose old keys held neither the
+// project nor the host, and returns how many it moved. It runs after the
+// instances were adopted. The caller holds the lock.
+func (m *Mock) adoptLegacyUsersLocked() int {
+	all := m.users.All()
+	for key := range all {
+		m.users.Delete(key)
+	}
+
+	for _, user := range all {
+		instanceKey := projectctx.Key(m.opts.ProjectID, user.Instance)
+		inst, _ := m.instances.Get(instanceKey)
+		m.users.Set(userKey(instanceKey, &inst, user.Name, user.Host), user)
+	}
+
+	return len(all)
 }
 
 // adoptLegacy prefixes every key of store with project and returns how many

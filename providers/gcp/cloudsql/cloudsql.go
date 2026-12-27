@@ -59,7 +59,7 @@ type Mock struct {
 	snapshots *memstore.Store[rdsdriver.Snapshot]
 
 	// child resources keyed "project/instance/name" (sslCerts keyed
-	// "project/instance/sha1")
+	// "project/instance/sha1", users as described on userKey)
 	databases *memstore.Store[rdsdriver.Database]
 	users     *memstore.Store[rdsdriver.User]
 	sslCerts  *memstore.Store[rdsdriver.SslCert]
