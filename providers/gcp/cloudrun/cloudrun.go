@@ -181,11 +181,6 @@ func (m *Mock) UpdateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job
 		return nil, err
 	}
 
-	taskCount := cfg.TaskCount
-	if taskCount <= 0 {
-		taskCount = defaultTaskCount
-	}
-
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -206,19 +201,29 @@ func (m *Mock) UpdateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job
 		return nil, err
 	}
 
-	applyJobDefaults(&cfg)
+	return m.updateJobLocked(job, &cfg)
+}
+
+// updateJobLocked applies cfg to a copy of stored, so a rejected or
+// validate-only update persists nothing.
+func (m *Mock) updateJobLocked(stored *driver.Job, cfg *driver.JobConfig) (*driver.Job, error) {
+	applyJobDefaults(cfg)
 	cfg.Containers = configContainers(cfg.Containers)
 
-	if err := validateJobConfig(&cfg); err != nil {
+	if err := validateJobConfig(cfg); err != nil {
 		return nil, err
 	}
 
-	if err := validateJobMetadata(&cfg, job); err != nil {
+	if err := validateJobMetadata(cfg, stored); err != nil {
 		return nil, err
 	}
 
-	// Work on a copy so a validate-only update persists nothing.
-	job = cloneJob(job)
+	taskCount := cfg.TaskCount
+	if taskCount <= 0 {
+		taskCount = defaultTaskCount
+	}
+
+	job := cloneJob(stored)
 
 	now := m.opts.Clock.Now()
 	job.Generation++
