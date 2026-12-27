@@ -301,7 +301,6 @@ func (*DataPlane) Routes() []server.Route {
 	}
 
 	return routes
-
 }
 
 // claimsRequest reports whether r is a request this handler serves.

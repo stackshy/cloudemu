@@ -86,7 +86,7 @@ func (ld *layerData) publish(lv *driver.LayerVersion, content memstore.Body, reg
 }
 
 // GetLayerVersion retrieves a specific version of a layer.
-func (m *Mock) GetLayerVersion(ctx context.Context, name string, version int) (*driver.LayerVersion, error) {
+func (m *Mock) GetLayerVersion(_ context.Context, name string, version int) (*driver.LayerVersion, error) {
 	lv, _, err := m.layerVersion(name, version)
 	if err != nil {
 		return nil, err

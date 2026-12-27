@@ -53,7 +53,7 @@ const routeService = "kubernetes"
 // Routes declares /k8s/, /openapi/ and a catch-all: a Kubernetes server serves
 // nothing else, so any other path gets the Kubernetes 404 Status from this
 // handler.
-func (h *Handler) Routes() []server.Route {
+func (*Handler) Routes() []server.Route {
 	return server.WithCodec(k8sstatus.Codec{}, []server.Route{
 		{Service: routeService, Match: server.Match{PathPrefix: k8s.PathPrefix}},
 		{Service: routeService, Match: server.Match{PathPrefix: openAPIPrefix}},

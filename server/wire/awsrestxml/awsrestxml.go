@@ -39,8 +39,6 @@ func commonErrors() wire.Table[Entry] {
 
 // S3Errors holds the S3 answers. S3 Control starts from them too.
 // https://docs.aws.amazon.com/AmazonS3/latest/API/ErrorResponses.html
-//
-//nolint:dupl // a data table; its answers differ from ErrorResponseErrors
 func S3Errors() wire.Table[Entry] {
 	return commonErrors().With(wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
 		cerrors.NotFound:           {http.StatusNotFound, "NoSuchKey"},
@@ -57,8 +55,6 @@ func S3Errors() wire.Table[Entry] {
 // ErrorResponseErrors holds the answers Route 53 and CloudFront share. Each
 // replaces the codes its own API reference documents.
 // https://docs.aws.amazon.com/Route53/latest/APIReference/CommonErrors.html
-//
-//nolint:dupl // a data table; its answers differ from S3Errors
 func ErrorResponseErrors() wire.Table[Entry] {
 	return commonErrors().With(wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
 		cerrors.NotFound:           {http.StatusNotFound, "NoSuchResource"},

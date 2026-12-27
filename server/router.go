@@ -329,14 +329,24 @@ func validRoute(r *Route) error {
 		return fmt.Errorf("%w: route %s names no service", ErrBadRoute, m.describe())
 	case m.Template != "" && m.PathPrefix != "":
 		return fmt.Errorf("%w: %s sets both a template and a path prefix", ErrBadRoute, r.Service)
+	case r.Mount != nil && !r.mountsPrefix():
+		return fmt.Errorf("%w: %s mount %s takes a path prefix and nothing else", ErrBadRoute, r.Service, m.describe())
+	case m.ARM != nil:
+		if err := validARMType(r.Service, m.ARM); err != nil {
+			return err
+		}
+	}
+
+	return validOwner(r)
+}
+
+// validOwner rejects a catch-all or a probe that lacks the field it works with.
+func validOwner(r *Route) error {
+	switch {
 	case r.Catchall && r.Owns == nil:
 		return fmt.Errorf("%w: %s catch-all has no Owns", ErrBadRoute, r.Service)
 	case r.Probe != nil && r.Group == "":
 		return fmt.Errorf("%w: %s route has a probe but no group", ErrBadRoute, r.Service)
-	case r.Mount != nil && !r.mountsPrefix():
-		return fmt.Errorf("%w: %s mount %s takes a path prefix and nothing else", ErrBadRoute, r.Service, m.describe())
-	case m.ARM != nil:
-		return validARMType(r.Service, m.ARM)
 	default:
 		return nil
 	}
