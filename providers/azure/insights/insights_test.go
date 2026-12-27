@@ -114,14 +114,14 @@ func TestValidationRejects(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := New(nil).CreateOrUpdateResource(t.Context(), tc.res, "2023-01-01")
+			_, _, err := New(config.NewOptions()).CreateOrUpdateResource(t.Context(), tc.res, "2023-01-01")
 			wantBadRequest(t, err, tc.code, tc.contains)
 		})
 	}
 }
 
 func TestSolutionRequiresPlanAndWorkspace(t *testing.T) {
-	m := New(nil)
+	m := New(config.NewOptions())
 
 	r := res(driver.TypeSolutions, "ContainerInsights(ws1)", map[string]any{"workspaceResourceId": ws})
 	if _, _, err := m.CreateOrUpdateResource(t.Context(), r, ""); !cerrors.IsInvalidArgument(err) {
@@ -137,7 +137,7 @@ func TestSolutionRequiresPlanAndWorkspace(t *testing.T) {
 }
 
 func TestComputedFieldsFixedAtCreate(t *testing.T) {
-	m := New(nil)
+	m := New(config.NewOptions())
 	props := func() map[string]any {
 		return map[string]any{
 			"destinations": map[string]any{"azureMonitorMetrics": map[string]any{"name": "m"}},
@@ -177,14 +177,14 @@ func TestComputedFieldsFixedAtCreate(t *testing.T) {
 }
 
 func TestMetricAlertDefaults(t *testing.T) {
-	got, _, err := New(nil).CreateOrUpdateResource(t.Context(), res(driver.TypeMetricAlerts, "ma", map[string]any{"severity": float64(3)}), "")
+	got, _, err := New(config.NewOptions()).CreateOrUpdateResource(t.Context(), res(driver.TypeMetricAlerts, "ma", map[string]any{"severity": float64(3)}), "")
 	if err != nil || got.Properties["autoMitigate"] != true || got.Properties["provisioningState"] != "Succeeded" {
 		t.Fatalf("Put = %v %v", err, got.Properties)
 	}
 }
 
 func TestListAndPurge(t *testing.T) {
-	m := New(nil)
+	m := New(config.NewOptions())
 
 	for _, r := range []*driver.Resource{
 		res(driver.TypeActionGroups, "b", map[string]any{"groupShortName": "b"}),
@@ -219,7 +219,7 @@ func TestListAndPurge(t *testing.T) {
 }
 
 func TestDiagnosticSettingRules(t *testing.T) {
-	m := New(nil)
+	m := New(config.NewOptions())
 	sa := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Storage/storageAccounts/sa1"
 	logs := func(entries ...map[string]any) []any {
 		out := make([]any, 0, len(entries))
@@ -273,7 +273,7 @@ func TestDiagnosticSettingRules(t *testing.T) {
 }
 
 func TestDiagnosticSettingsMoveAndPurge(t *testing.T) {
-	m := New(nil)
+	m := New(config.NewOptions())
 	vm := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm1"
 
 	if _, _, err := m.CreateOrUpdateDiagnosticSetting(t.Context(), vm, "d", map[string]any{"workspaceId": ws}); err != nil {
@@ -317,7 +317,7 @@ func TestCategories(t *testing.T) {
 }
 
 func TestTestNotifications(t *testing.T) {
-	m, ag := newWithActionGroup(t, nil)
+	m, ag := newWithActionGroup(t, config.NewOptions())
 
 	if _, err := m.CreateTestNotification(t.Context(), ag, map[string]any{"emailReceivers": []any{map[string]any{"name": "e"}}}); err == nil {
 		t.Fatal("missing alertType accepted")
@@ -343,7 +343,7 @@ func TestTestNotifications(t *testing.T) {
 
 func TestSnapshotRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	src, ag := newWithActionGroup(t, nil)
+	src, ag := newWithActionGroup(t, config.NewOptions())
 
 	if _, _, err := src.CreateOrUpdateDiagnosticSetting(t.Context(), ws, "d", map[string]any{"workspaceId": ws}); err != nil {
 		t.Fatal(err)
@@ -359,7 +359,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	dst := New(nil)
+	dst := New(config.NewOptions())
 	if err := dst.Restore(ctx, snap); err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +406,7 @@ func TestParseDuration(t *testing.T) {
 func TestPurgeTree(t *testing.T) {
 	const vm = "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm1"
 
-	m := New(nil)
+	m := New(config.NewOptions())
 
 	for _, id := range []string{vm, vm + "0"} {
 		if _, _, err := m.CreateOrUpdateDiagnosticSetting(t.Context(), id, "d", map[string]any{"workspaceId": ws}); err != nil {

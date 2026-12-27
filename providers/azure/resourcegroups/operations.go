@@ -47,9 +47,9 @@ func operation(sub, verb, group, id string) opdriver.Start {
 const defaultRecords = 1000
 
 // NewDefault returns the store of a server that was wired without one. Its
-// calls start operations as the provider's do.
-func NewDefault() *API {
-	o := config.NewOptions()
+// calls start operations as the provider's do. opts set its clock.
+func NewDefault(opts ...config.Option) *API {
+	o := config.NewOptions(opts...)
 	records := operations.New(o.Clock, operations.Limits{Total: defaultRecords})
 
 	return NewAPI(New(o), intercept.New(o, "azure", intercept.WithOperations(records)), "resourcegroups")

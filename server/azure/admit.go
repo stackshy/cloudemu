@@ -55,12 +55,7 @@ func (a versionAdmitter) checkDated(version string, route *server.Route) error {
 			"The api-version query parameter (?api-version=) is required for all requests.")
 	}
 
-	service := ""
-	if route != nil {
-		service = route.Service
-	}
-
-	first, last := apiVersionRange(service, a.clock.Now())
+	first, last := apiVersionRange(route, a.clock.Now())
 	if date, ok := apiVersionDate(version); ok && date >= first && (last == "" || date <= last) {
 		return nil
 	}
