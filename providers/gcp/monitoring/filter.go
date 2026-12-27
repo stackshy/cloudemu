@@ -25,6 +25,10 @@ const (
 	fnRegex        = "monitoring.regex.full_match"
 
 	maxOneOf = 100
+
+	// maxFilterDepth bounds the nesting of parentheses. A filter of the 2048
+	// characters the API allows cannot nest deeper.
+	maxFilterDepth = 1024
 )
 
 // clause is one "key op value" term of a Cloud Monitoring filter. fn names the
@@ -64,30 +68,151 @@ func badFilter(raw string) error {
 	return cerrors.Newf(cerrors.InvalidArgument, "Field filter had an invalid value of %q: could not parse the filter.", raw)
 }
 
-// parseFilter parses the AND-joined subset of the monitoring filter language.
-func parseFilter(raw string) ([]clause, error) {
+// filterExpr is a parsed filter: one clause, or terms of which all, or with
+// anyOf at least one, must match. The zero value matches everything.
+type filterExpr struct {
+	clause *clause
+	anyOf  bool
+	terms  []filterExpr
+}
+
+// matches evaluates the filter, with hit deciding each clause.
+func (e *filterExpr) matches(hit func(*clause) bool) bool {
+	if e.clause != nil {
+		return hit(e.clause)
+	}
+
+	for i := range e.terms {
+		if e.terms[i].matches(hit) == e.anyOf {
+			return e.anyOf
+		}
+	}
+
+	return !e.anyOf
+}
+
+// restricts reports whether every way to match the filter has a clause on key.
+func (e *filterExpr) restricts(key string) bool {
+	if e.clause != nil {
+		return e.clause.key == key
+	}
+
+	for i := range e.terms {
+		if e.terms[i].restricts(key) != e.anyOf {
+			return !e.anyOf
+		}
+	}
+
+	return e.anyOf
+}
+
+// clauses lists the filter's clauses in the order written.
+func (e *filterExpr) clauses() []*clause {
+	if e.clause != nil {
+		return []*clause{e.clause}
+	}
+
+	var out []*clause
+	for i := range e.terms {
+		out = append(out, e.terms[i].clauses()...)
+	}
+
+	return out
+}
+
+// parseFilter parses the monitoring filter language: clauses joined by AND, OR
+// and parentheses. OR binds tighter than AND, and AND may be left out. The
+// top-level terms are the ones that must all match.
+func parseFilter(raw string) (*filterExpr, error) {
 	toks, ok := lexFilter(raw)
 	if !ok {
 		return nil, badFilter(raw)
 	}
 
-	var out []clause
-
-	for i := 0; i < len(toks); {
-		if strings.EqualFold(toks[i].text, "AND") && !toks[i].quoted && len(out) > 0 {
-			i++
-		}
-
-		c, next, ok := parseClause(toks, i)
-		if !ok {
-			return nil, badFilter(raw)
-		}
-
-		out = append(out, c)
-		i = next
+	if len(toks) == 0 {
+		return &filterExpr{}, nil
 	}
 
-	return out, nil
+	p := filterParser{toks: toks}
+
+	e, ok := p.conjunction()
+	if !ok || p.pos < len(toks) {
+		return nil, badFilter(raw)
+	}
+
+	return &e, nil
+}
+
+type filterParser struct {
+	toks  []token
+	pos   int
+	depth int
+}
+
+// accept consumes the next token if it is the given operator or punctuation.
+func (p *filterParser) accept(s string) bool {
+	if p.pos == len(p.toks) || !p.toks[p.pos].is(s) {
+		return false
+	}
+
+	p.pos++
+
+	return true
+}
+
+// conjunction reads terms up to the end of the filter or a closing parenthesis.
+func (p *filterParser) conjunction() (filterExpr, bool) {
+	var e filterExpr
+
+	for {
+		t, ok := p.disjunction()
+		if !ok {
+			return e, false
+		}
+
+		e.terms = append(e.terms, t)
+
+		if !p.accept("AND") && (p.pos == len(p.toks) || p.toks[p.pos].is(")")) {
+			return e, true
+		}
+	}
+}
+
+func (p *filterParser) disjunction() (filterExpr, bool) {
+	e, ok := p.term()
+	if !ok || p.pos == len(p.toks) || !p.toks[p.pos].is("OR") {
+		return e, ok
+	}
+
+	e = filterExpr{anyOf: true, terms: []filterExpr{e}}
+
+	for ok && p.accept("OR") {
+		var t filterExpr
+
+		t, ok = p.term()
+		e.terms = append(e.terms, t)
+	}
+
+	return e, ok
+}
+
+// term reads one clause or a parenthesized filter.
+func (p *filterParser) term() (filterExpr, bool) {
+	if !p.accept("(") {
+		c, next, ok := parseClause(p.toks, p.pos)
+		p.pos = next
+
+		return filterExpr{clause: &c}, ok
+	}
+
+	if p.depth++; p.depth > maxFilterDepth {
+		return filterExpr{}, false
+	}
+
+	e, ok := p.conjunction()
+	p.depth--
+
+	return e, ok && p.accept(")")
 }
 
 type token struct {
@@ -95,7 +220,7 @@ type token struct {
 	quoted bool
 }
 
-// is reports whether the token is the given punctuation.
+// is reports whether the token is the given operator or punctuation.
 func (t token) is(s string) bool {
 	return !t.quoted && t.text == s
 }
@@ -252,25 +377,29 @@ func lexString(s string) (val string, n int, ok bool) {
 	return "", 0, false
 }
 
-// matchDoc applies list-filter clauses to a resource document.
-func matchDoc(doc map[string]any, clauses []clause) (bool, error) {
-	for _, c := range clauses {
-		var v string
-
-		key := camelCase(c.key)
-
-		if label, ok := strings.CutPrefix(c.key, "user_labels."); ok {
-			v = strMap(doc, fieldUserLabels)[label]
-		} else if key == fieldName || key == fieldDisplayName || key == fieldType {
-			v = str(doc, key)
-		} else {
+// matchDoc applies a list filter to a resource document.
+func matchDoc(doc map[string]any, filter *filterExpr) (bool, error) {
+	for _, c := range filter.clauses() {
+		if _, ok := docValue(doc, c.key); !ok {
 			return false, unsupportedFilterField(c.key)
-		}
-
-		if !c.matches(v) {
-			return false, nil
 		}
 	}
 
-	return true, nil
+	return filter.matches(func(c *clause) bool {
+		v, _ := docValue(doc, c.key)
+
+		return c.matches(v)
+	}), nil
+}
+
+// docValue is the value of a filter field in a resource document, or false for
+// a field that list filters do not support.
+func docValue(doc map[string]any, field string) (string, bool) {
+	if label, ok := strings.CutPrefix(field, "user_labels."); ok {
+		return strMap(doc, fieldUserLabels)[label], true
+	}
+
+	key := camelCase(field)
+
+	return str(doc, key), key == fieldName || key == fieldDisplayName || key == fieldType
 }

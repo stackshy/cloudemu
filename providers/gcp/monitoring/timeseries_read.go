@@ -77,7 +77,7 @@ func (m *Mock) seriesOf(mtype string, d *driver.MetricDatum) seriesID {
 
 // GCPListTimeSeries returns the series matching the query, newest point first.
 func (m *Mock) GCPListTimeSeries(_ context.Context, q *driver.GCPTimeSeriesQuery) ([]driver.GCPTimeSeries, error) {
-	clauses, err := checkSeriesQuery(q)
+	filter, err := checkSeriesQuery(q)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +90,7 @@ func (m *Mock) GCPListTimeSeries(_ context.Context, q *driver.GCPTimeSeriesQuery
 	// Alignment windows reach one period before the interval.
 	from := firstPoint(q.Aggregation, start)
 
-	groups, types := m.collectSeries(q, clauses, from)
+	groups, types := m.collectSeries(q, filter, from)
 	if types > 1 {
 		return nil, invalidField(fieldFilter, "the filter must select a single metric type.")
 	}
@@ -122,7 +122,7 @@ func firstPoint(agg *driver.GCPAggregation, start time.Time) time.Time {
 // collectSeries groups the matching points by series and counts the metric
 // types the filter selected.
 func (m *Mock) collectSeries(
-	q *driver.GCPTimeSeriesQuery, clauses []clause, from time.Time,
+	q *driver.GCPTimeSeriesQuery, filter *filterExpr, from time.Time,
 ) (groups map[string]*driver.GCPTimeSeries, types int) {
 	groups = map[string]*driver.GCPTimeSeries{}
 	matched := map[string]bool{}
@@ -135,7 +135,7 @@ func (m *Mock) collectSeries(
 
 		for i := range data {
 			s := m.seriesOf(mtype, &data[i])
-			if s.project != q.Project || !matchSeries(&s, clauses) {
+			if s.project != q.Project || !matchSeries(&s, filter) {
 				continue
 			}
 
@@ -150,36 +150,32 @@ func (m *Mock) collectSeries(
 	return groups, len(matched)
 }
 
-func checkSeriesQuery(q *driver.GCPTimeSeriesQuery) ([]clause, error) {
+func checkSeriesQuery(q *driver.GCPTimeSeriesQuery) (*filterExpr, error) {
 	if q.Filter == "" {
 		return nil, invalidField(fieldFilter, "a filter naming a metric type is required.")
 	}
 
-	clauses, err := parseFilter(q.Filter)
+	filter, err := parseFilter(q.Filter)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := checkSeriesClauses(clauses); err != nil {
+	if err := checkSeriesFilter(filter); err != nil {
 		return nil, err
 	}
 
-	return clauses, checkQueryInterval(q)
+	return filter, checkQueryInterval(q)
 }
 
-func checkSeriesClauses(clauses []clause) error {
-	named := false
-
-	for _, c := range clauses {
+func checkSeriesFilter(filter *filterExpr) error {
+	for _, c := range filter.clauses() {
 		if c.key != keyMetricType && c.key != keyResourceType && !strings.HasPrefix(c.key, keyMetricLabels) &&
 			!strings.HasPrefix(c.key, keyResourceLabels) {
 			return unsupportedFilterField(c.key)
 		}
-
-		named = named || c.key == keyMetricType
 	}
 
-	if !named {
+	if !filter.restricts(keyMetricType) {
 		return invalidField(fieldFilter, "the filter must specify a metric type.")
 	}
 
@@ -199,8 +195,8 @@ func checkQueryInterval(q *driver.GCPTimeSeriesQuery) error {
 	}
 }
 
-func matchSeries(s *seriesID, clauses []clause) bool {
-	for _, c := range clauses {
+func matchSeries(s *seriesID, filter *filterExpr) bool {
+	return filter.matches(func(c *clause) bool {
 		var v string
 
 		if k, ok := strings.CutPrefix(c.key, keyMetricLabels); ok {
@@ -213,12 +209,8 @@ func matchSeries(s *seriesID, clauses []clause) bool {
 			v = s.metricType
 		}
 
-		if !c.matches(v) {
-			return false
-		}
-	}
-
-	return true
+		return c.matches(v)
+	})
 }
 
 func addPoint(groups map[string]*driver.GCPTimeSeries, s *seriesID, d *driver.MetricDatum) {

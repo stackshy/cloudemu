@@ -160,7 +160,7 @@ func (m *Mock) GCPGet(_ context.Context, kind, name string) (map[string]any, err
 
 // GCPList returns the resources of kind under parent in creation order.
 func (m *Mock) GCPList(_ context.Context, kind, parent, filter string) ([]map[string]any, error) {
-	clauses, err := parseFilter(filter)
+	expr, err := parseFilter(filter)
 	if err != nil {
 		return nil, err
 	}
@@ -176,9 +176,9 @@ func (m *Mock) GCPList(_ context.Context, kind, parent, filter string) ([]map[st
 	case driver.GCPNotificationChannels:
 		docs = m.listChannelsLocked(parent)
 	case driver.GCPMetricDescriptors:
-		return m.listDescriptorsLocked(parent, clauses)
+		return m.listDescriptorsLocked(parent, expr)
 	case driver.GCPGroups:
-		if docs, clauses, err = m.listGroupsLocked(parent, clauses); err != nil {
+		if docs, expr, err = m.listGroupsLocked(parent, expr); err != nil {
 			return nil, err
 		}
 	default:
@@ -188,7 +188,7 @@ func (m *Mock) GCPList(_ context.Context, kind, parent, filter string) ([]map[st
 	out := make([]map[string]any, 0, len(docs))
 
 	for _, d := range docs {
-		ok, err := matchDoc(d, clauses)
+		ok, err := matchDoc(d, expr)
 		if err != nil {
 			return nil, err
 		}

@@ -102,7 +102,7 @@ func descriptorType(name string) string {
 	return mtype
 }
 
-func (m *Mock) listDescriptorsLocked(parent string, clauses []clause) ([]map[string]any, error) {
+func (m *Mock) listDescriptorsLocked(parent string, filter *filterExpr) ([]map[string]any, error) {
 	project := projectOf(parent)
 	byType := m.builtinDescriptors(project)
 
@@ -113,17 +113,13 @@ func (m *Mock) listDescriptorsLocked(parent string, clauses []clause) ([]map[str
 	var out []map[string]any
 
 	for _, t := range slices.Sorted(maps.Keys(byType)) {
-		keep := true
-
-		for _, c := range clauses {
+		for _, c := range filter.clauses() {
 			if c.key != keyMetricType {
 				return nil, unsupportedFilterField(c.key)
 			}
-
-			keep = keep && c.matches(t)
 		}
 
-		if keep {
+		if filter.matches(func(c *clause) bool { return c.matches(t) }) {
 			out = append(out, byType[t])
 		}
 	}

@@ -255,13 +255,13 @@ func checkAbsence(field string, c map[string]any) error {
 // checkMetricCondition validates the filter and aggregations shared by
 // threshold and absence conditions.
 func checkMetricCondition(field string, c map[string]any) error {
-	clauses, err := parseFilter(str(c, fieldFilter))
+	filter, err := parseFilter(str(c, fieldFilter))
 	if err != nil {
 		return err
 	}
 
-	for _, need := range []string{"metric.type", "resource.type"} {
-		if !slices.ContainsFunc(clauses, func(cl clause) bool { return cl.key == need }) {
+	for _, need := range []string{keyMetricType, keyResourceType} {
+		if !filter.restricts(need) {
 			return invalidField(field+".filter", "must specify a restriction on %q.", need)
 		}
 	}

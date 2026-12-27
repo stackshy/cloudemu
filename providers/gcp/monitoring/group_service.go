@@ -124,18 +124,25 @@ func (m *Mock) deleteChildGroupsLocked(name string, recursive bool) error {
 }
 
 // listGroupsLocked applies the childrenOfGroup, ancestorsOfGroup and
-// descendantsOfGroup selectors of groups.list.
-func (m *Mock) listGroupsLocked(parent string, clauses []clause) ([]map[string]any, []clause, error) {
+// descendantsOfGroup selectors of groups.list, and returns the rest of the
+// filter.
+func (m *Mock) listGroupsLocked(parent string, filter *filterExpr) ([]map[string]any, *filterExpr, error) {
 	docs := m.listLocked(driver.GCPGroups, parent)
 
-	var rest []clause
+	rest := &filterExpr{}
 
-	for _, c := range clauses {
+	for _, term := range filter.terms {
+		if term.clause == nil {
+			rest.terms = append(rest.terms, term)
+
+			continue
+		}
+
 		var keep []string
 
-		of := c.values[0]
+		of := term.clause.values[0]
 
-		switch c.key {
+		switch term.clause.key {
 		case selectChildren:
 			keep = m.childrenLocked()[of]
 		case selectAncestors:
@@ -143,7 +150,7 @@ func (m *Mock) listGroupsLocked(parent string, clauses []clause) ([]map[string]a
 		case selectDescendants:
 			keep = m.descendantsLocked(of)
 		default:
-			rest = append(rest, c)
+			rest.terms = append(rest.terms, term)
 
 			continue
 		}

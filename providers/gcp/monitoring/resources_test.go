@@ -47,12 +47,12 @@ func TestFilterLanguage(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		clauses, err := parseFilter(tc.filter)
+		filter, err := parseFilter(tc.filter)
 		assertEqual(t, tc.ok, err == nil)
 
 		if tc.ok {
-			assertEqual(t, "metric.labels.a", clauses[0].key)
-			assertEqual(t, tc.match, clauses[0].matches(tc.value))
+			assertEqual(t, "metric.labels.a", filter.clauses()[0].key)
+			assertEqual(t, tc.match, filter.matches(func(c *clause) bool { return c.matches(tc.value) }))
 		}
 	}
 }

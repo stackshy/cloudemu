@@ -371,3 +371,77 @@ func TestResourcesSurviveSnapshot(t *testing.T) {
 		t.Fatalf("series lost: %+v, %v", series, err)
 	}
 }
+
+// TestFilterOrAndParentheses checks the OR operator and parentheses, that OR
+// binds tighter than AND, and that operators must be uppercase.
+func TestFilterOrAndParentheses(t *testing.T) {
+	svc := newScopedClient(t)
+	now := time.Now()
+
+	if err := write(svc, intSeries(now, 1, "a"), intSeries(now, 1, "b"), intSeries(now, 1, "c")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"a", "b", "c"} {
+		_, err := svc.Projects.AlertPolicies.Create(parent, &monitoring.AlertPolicy{
+			DisplayName: name, Combiner: "OR", Conditions: []*monitoring.Condition{testCondition()},
+		}).Do()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const metric = `metric.type="` + custom + `"`
+
+	for filter, want := range map[string]string{
+		metric + ` AND (metric.labels.a="a" OR metric.labels.a="b")`:                                "ab",
+		metric + ` AND metric.labels.a="a" OR metric.labels.a="b"`:                                  "ab",
+		metric + ` metric.labels.a="a" OR metric.labels.a="b"`:                                      "ab",
+		metric + ` AND ((metric.labels.a="a") OR (metric.labels.a="b" AND resource.type="global"))`: "a",
+		`(` + metric + `) AND metric.labels.a = one_of("b", "c")`:                                   "bc",
+	} {
+		got := ""
+		for _, s := range listSeries(t, svc, "p1", filter) {
+			got += s.Metric.Labels["a"]
+		}
+
+		if got != want {
+			t.Errorf("%s: series %q, want %q", filter, got, want)
+		}
+	}
+
+	policies, err := svc.Projects.AlertPolicies.List(parent).Filter(`display_name="a" OR display_name="b"`).Do()
+	if err != nil || len(policies.AlertPolicies) != 2 {
+		t.Fatalf("policies = %+v, %v", policies, err)
+	}
+
+	for filter, contains := range map[string]string{
+		metric + ` and metric.labels.a="a"`:                          "could not parse",
+		metric + ` AND (metric.labels.a="a" or metric.labels.a="b")`: "could not parse",
+		metric + ` AND (metric.labels.a="a"`:                         "could not parse",
+		metric + ` AND metric.labels.a="a")`:                         "could not parse",
+		metric + ` AND ()`:                                           "could not parse",
+		metric + ` OR`:                                               "could not parse",
+		strings.Repeat("(", 5000) + metric:                           "could not parse",
+		metric + ` OR metric.labels.a="a"`:                           "must specify a metric type",
+		metric + ` AND (metric.labels.a="a" OR bogus="b")`:           "unsupported field",
+	} {
+		_, err := svc.Projects.TimeSeries.List(parent).Filter(filter).IntervalEndTime(rfc(now)).Do()
+		wantCode(t, err, http.StatusBadRequest, contains)
+	}
+
+	// A condition must restrict both types whichever alternative matches.
+	cond := testCondition()
+	cond.ConditionThreshold.Filter = metric + ` AND (resource.type="global" OR metric.labels.a="a")`
+	_, err = svc.Projects.AlertPolicies.Create(parent, &monitoring.AlertPolicy{
+		DisplayName: "p", Combiner: "OR", Conditions: []*monitoring.Condition{cond},
+	}).Do()
+	wantCode(t, err, http.StatusBadRequest, "resource.type")
+
+	cond.ConditionThreshold.Filter = metric + ` AND (resource.type="global" OR resource.type="gce_instance")`
+	if _, err = svc.Projects.AlertPolicies.Create(parent, &monitoring.AlertPolicy{
+		DisplayName: "p", Combiner: "OR", Conditions: []*monitoring.Condition{cond},
+	}).Do(); err != nil {
+		t.Fatalf("OR of resource types refused: %v", err)
+	}
+}
