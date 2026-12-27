@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/storage"
 
@@ -107,4 +108,44 @@ func restoredGCP(t *testing.T, src *gcpprovider.Provider, opts persist.Options) 
 	}
 
 	return dst
+}
+
+// TestSDKNoncurrentTimeSurvivesProviderRestore: the noncurrent generation of a
+// versioned bucket keeps its timeDeleted over a restore.
+func TestSDKNoncurrentTimeSurvivesProviderRestore(t *testing.T) {
+	ctx := context.Background()
+	src := cloudemu.NewGCP()
+	b := mustCreateBucket(t, ctx, clientFor(t, src), "versioned")
+
+	if _, err := b.Update(ctx, storage.BucketAttrsToUpdate{VersioningEnabled: true}); err != nil {
+		t.Fatalf("enable versioning: %v", err)
+	}
+
+	putObject(t, ctx, b, "k", "text/plain", []byte("one"), nil)
+
+	old, err := b.Object("k").Attrs(ctx)
+	if err != nil {
+		t.Fatalf("Attrs: %v", err)
+	}
+
+	putObject(t, ctx, b, "k", "text/plain", []byte("two"), nil)
+
+	deleted := func(b *storage.BucketHandle) time.Time {
+		a, err := b.Object("k").Generation(old.Generation).Attrs(ctx)
+		if err != nil {
+			t.Fatalf("Attrs of generation %d: %v", old.Generation, err)
+		}
+
+		return a.Deleted
+	}
+
+	want := deleted(b)
+	if want.IsZero() {
+		t.Fatal("the noncurrent generation has no timeDeleted")
+	}
+
+	restored := clientFor(t, restoredGCP(t, src, persist.Options{IncludeBodies: true})).Bucket("versioned")
+	if got := deleted(restored); !got.Equal(want) {
+		t.Errorf("timeDeleted after the restore = %v, want %v", got, want)
+	}
 }

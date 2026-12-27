@@ -103,6 +103,7 @@ type objectSnapshot struct {
 	RetainUntil        string            `json:"retainUntil,omitempty"`
 	SoftDeleteTime     string            `json:"softDeleteTime,omitempty"`
 	HardDeleteTime     string            `json:"hardDeleteTime,omitempty"`
+	Deleted            string            `json:"deleted,omitempty"`
 }
 
 // Snapshot captures every bucket's state. When IncludeBodies is false the
@@ -233,6 +234,7 @@ func objectToSnapshot(obj *gcsObject, bodies *snapshot.Bodies) *objectSnapshot {
 		ComponentCount: obj.ComponentCount, CustomerKeySHA256: obj.CustomerKeySHA256,
 		RetentionMode: obj.RetentionMode, RetainUntil: obj.RetainUntil,
 		SoftDeleteTime: obj.SoftDeleteTime, HardDeleteTime: obj.HardDeleteTime,
+		Deleted: obj.Deleted,
 	}
 }
 
@@ -354,6 +356,7 @@ func snapshotToObject(seg snapshot.Segment, os *objectSnapshot) (*gcsObject, err
 		ComponentCount: os.ComponentCount, CustomerKeySHA256: os.CustomerKeySHA256,
 		RetentionMode: os.RetentionMode, RetainUntil: os.RetainUntil,
 		SoftDeleteTime: os.SoftDeleteTime, HardDeleteTime: os.HardDeleteTime,
+		Deleted: os.Deleted,
 	}
 
 	if os.Body == nil {

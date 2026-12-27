@@ -61,6 +61,12 @@ func TestSnapshotRestoreNotificationsVersionsAndCounters(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, versioned.Objects, 2)
 
+	// The replaced generation keeps the time it became noncurrent.
+	before, err := src.ListObjectGenerations(ctx, bucket, driver.ListOptions{})
+	require.NoError(t, err)
+	require.NotEmpty(t, before.Objects[0].Deleted)
+	assert.Equal(t, before.Objects[0].Deleted, versioned.Objects[0].Deleted)
+
 	archived, err := dst.GetObjectGCS(ctx, bucket, "obj", ptrInt64(maxGen-1))
 	require.NoError(t, err)
 	assert.Equal(t, []byte("v1"), archived.Data)
