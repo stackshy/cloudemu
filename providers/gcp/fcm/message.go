@@ -26,11 +26,14 @@ func checkMessage(msg *driver.FCMMessage) error {
 		return err
 	}
 
-	if msg.Topic != "" {
+	switch {
+	case msg.Topic != "":
 		return checkTopicName("message.topic", msg.Topic)
+	case msg.Condition != "":
+		return checkCondition(msg.Condition)
+	default:
+		return nil
 	}
-
-	return nil
 }
 
 // checkTarget enforces that a message names exactly one target.

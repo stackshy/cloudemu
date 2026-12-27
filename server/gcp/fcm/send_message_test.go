@@ -126,3 +126,35 @@ func TestSendTopicName(t *testing.T) {
 		wantInvalid(t, url, `{"validateOnly":true,"message":{"topic":"`+name+`"}}`, "message.topic")
 	}
 }
+
+// TestSendCondition: a condition is a boolean expression over at most five
+// topics.
+func TestSendCondition(t *testing.T) {
+	url, _ := newFCMServer(t)
+
+	for _, cond := range []string{
+		"'TopicA' in topics",
+		"'TopicA' in topics && ('TopicB' in topics || 'TopicC' in topics)",
+		"'a' in topics||'b' in topics||'c' in topics||'d' in topics||'e' in topics",
+		"(('a' in topics))",
+		"!('a' in topics)",
+	} {
+		wantSent(t, url, `{"message":{"condition":"`+cond+`"}}`)
+	}
+
+	for _, cond := range []string{
+		"garbage (((",
+		"'a' in topics && ('b' in topics",
+		"'a' in topics)",
+		"'a' in topics &&",
+		"'a' in topics 'b' in topics",
+		"()",
+		" ",
+		"'a in topics",
+		"'a' in topicsx",
+		"'bad topic!' in topics",
+		"'a' in topics || 'b' in topics || 'c' in topics || 'd' in topics || 'e' in topics || 'f' in topics",
+	} {
+		wantInvalid(t, url, `{"message":{"condition":"`+cond+`"}}`, "message.condition")
+	}
+}
