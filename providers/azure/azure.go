@@ -41,7 +41,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/firewall"
 	"github.com/stackshy/cloudemu/v2/providers/azure/frontdoor"
 	"github.com/stackshy/cloudemu/v2/providers/azure/functions"
-	"github.com/stackshy/cloudemu/v2/providers/azure/handlerstate"
 	"github.com/stackshy/cloudemu/v2/providers/azure/healthcareapis"
 	"github.com/stackshy/cloudemu/v2/providers/azure/iam"
 	"github.com/stackshy/cloudemu/v2/providers/azure/insights"
@@ -235,7 +234,6 @@ type Provider struct {
 	ScopeTags          *tagsatscope.API        `snapshot:"scopetags"`
 	PredefinedTags     *predefinedtags.API     `snapshot:"predefinedtags"`
 	RPRegistration     *rpregistration.API     `snapshot:"rpregistration"`
-	HandlerState       *handlerstate.Mock      `snapshot:"handlerstate"`
 	DevCenter          *devcenter.API          `snapshot:"devcenter"`
 	Purview            *purview.API            `snapshot:"purview"`
 	ChaosStudio        *chaosstudio.API        `snapshot:"chaosstudio"`
@@ -342,7 +340,6 @@ func New(opts ...config.Option) *Provider {
 		ScopeTags:          tagsatscope.NewAPI(tagsatscope.New(), chain, "tagsatscope"),
 		PredefinedTags:     predefinedtags.NewAPI(predefinedtags.New(), chain, "predefinedtags"),
 		RPRegistration:     rpregistration.NewAPI(rpregistration.New(), chain, "rpregistration"),
-		HandlerState:       handlerstate.New(),
 		DevCenter:          devcenter.NewAPI(devcenter.New(o), chain, "devcenter"),
 		Purview:            purview.NewAPI(purview.New(o), chain, "purview"),
 		ChaosStudio:        chaosstudio.NewAPI(chaosstudio.New(o), chain, "chaosstudio"),

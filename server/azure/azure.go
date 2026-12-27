@@ -11,7 +11,6 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/aad"
 	"github.com/stackshy/cloudemu/v2/server/azure/acr"
@@ -238,10 +237,6 @@ type Drivers struct {
 	// RPRegistration serves the resource providers of a subscription and the
 	// registration check on every other write.
 	RPRegistration providerssrv.Backend
-	// HandlerState persists the state of the handlers with no driver of their own
-	// (diagnostic settings, Event Grid system topics and domains, alerts).
-	// Nil leaves that state in memory only.
-	HandlerState HandlerStateStore
 	// ARMDeployments serves Microsoft.Resources/deployments.
 	ARMDeployments deploymentssrv.Backend
 	// Operations are the records of the long-running operations the drivers
@@ -415,12 +410,6 @@ type Drivers struct {
 // defaultTenantID is reported when Drivers.TenantID is unset, so a caller
 // verifying an account always sees a well-formed tenant GUID.
 const defaultTenantID = "11111111-1111-1111-1111-111111111111"
-
-// HandlerStateStore keeps the state of the wire handlers in the provider's
-// snapshot. The provider's *handlerstate.Mock satisfies it.
-type HandlerStateStore interface {
-	Register(name string, p snapshot.Persister) error
-}
 
 // New returns a server that speaks the Azure ARM JSON wire protocol for every
 // non-nil driver in d. Routing is path-based on
@@ -1460,15 +1449,4 @@ func databricksCapabilities(hs []server.Handler, dp dbxdriver.DataPlane) []serve
 	}
 
 	return hs
-}
-
-// persistHandlerState registers h with the handler-state store so a snapshot
-// carries its state. A nil store leaves h in memory only; a restore that cannot
-// be applied leaves h empty rather than failing server construction.
-func persistHandlerState(store HandlerStateStore, name string, h snapshot.Persister) {
-	if store == nil {
-		return
-	}
-
-	_ = store.Register(name, h)
 }

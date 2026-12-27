@@ -44,7 +44,11 @@ import (
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	dsdriver "github.com/stackshy/cloudemu/v2/services/datastream/driver"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	insightsdriver "github.com/stackshy/cloudemu/v2/services/insights/driver"
+	aidriver "github.com/stackshy/cloudemu/v2/services/insightscomponents/driver"
 	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
+	kustodriver "github.com/stackshy/cloudemu/v2/services/kusto/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -232,11 +236,13 @@ func pubSubState(t *testing.T, p *gcp.Provider) []any {
 // TestAzureHandlerStateSurvivesRestore covers AZOBS-N5 and the tags/locks
 // handler maps: Application Insights components (with billing features),
 // management locks and tags-at-scope used to live only in the wire handlers.
+// The restored provider has them before any server is built on it.
 // Resource groups are not persisted yet, so the test recreates the group on the
 // restored server before reading.
 func TestAzureHandlerStateSurvivesRestore(t *testing.T) {
 	const (
-		sub    = "/subscriptions/00000000-0000-0000-0000-0000000000ab"
+		subID  = "00000000-0000-0000-0000-0000000000ab"
+		sub    = "/subscriptions/" + subID
 		rg     = sub + "/resourceGroups/rg1"
 		comp   = rg + "/providers/Microsoft.Insights/components/ai1"
 		lock   = rg + "/providers/Microsoft.Authorization/locks/lk1"
@@ -260,8 +266,21 @@ func TestAzureHandlerStateSurvivesRestore(t *testing.T) {
 	})
 
 	dst := cloudemu.NewAzure()
-	dstSrv := azureserver.NewFromProvider(dst)
 	roundTrip(t, "azure", snapServices(t, src), snapServices(t, dst))
+
+	ref := aidriver.ComponentRef{Subscription: subID, ResourceGroup: "rg1", Name: "ai1"}
+
+	assertProviderReads(t, src, dst, map[string]providerRead{
+		"component": func(ctx context.Context, p *azure.Provider) (any, error) { return p.AppInsights.GetComponent(ctx, ref) },
+		"billing features": func(ctx context.Context, p *azure.Provider) (any, error) {
+			return p.AppInsights.GetBillingFeatures(ctx, ref)
+		},
+		"lock": func(ctx context.Context, p *azure.Provider) (any, error) {
+			return p.ManagementLocks.GetLock(ctx, rg, "lk1")
+		},
+	})
+
+	dstSrv := azureserver.NewFromProvider(dst)
 	mustWire(t, dstSrv, []wireCall{putRG})
 
 	assertSameReads(t, srcSrv, dstSrv, []string{
@@ -348,14 +367,16 @@ func TestAzureDeploymentSnapshotHoldsNoSecureParameter(t *testing.T) {
 	}
 }
 
-// TestAzureDriverlessHandlerStateSurvivesRestore covers the handlers that keep
-// their state with no driver behind them, and Kusto clusters and databases,
-// which used to be one of them: diagnostic settings, Event Grid system topics, domains and scope-bound event
-// subscriptions, and Azure Monitor action groups. Both restore orders run: into
-// a server that already exists and into one built afterwards.
+// TestAzureDriverlessHandlerStateSurvivesRestore covers the state that wire
+// handlers used to keep with no driver behind them: Kusto clusters and
+// databases, diagnostic settings, Event Grid system topics, domains and
+// scope-bound event subscriptions, and Azure Monitor action groups. It is read
+// from the restored provider and over the wire, from a server that existed
+// before the restore and from one built afterwards.
 func TestAzureDriverlessHandlerStateSurvivesRestore(t *testing.T) {
 	const (
-		sub    = "/subscriptions/00000000-0000-0000-0000-0000000000ae"
+		subID  = "00000000-0000-0000-0000-0000000000ae"
+		sub    = "/subscriptions/" + subID
 		rg     = sub + "/resourceGroups/rg1"
 		apiVer = "?api-version=2023-05-01"
 		prov   = rg + "/providers/"
@@ -402,6 +423,12 @@ func TestAzureDriverlessHandlerStateSurvivesRestore(t *testing.T) {
 		}
 	}
 
+	t.Run("provider", func(t *testing.T) {
+		dst := cloudemu.NewAzure()
+		roundTrip(t, "azure", snapServices(t, src), snapServices(t, dst))
+		assertProviderReads(t, src, dst, driverlessReads(subID, "rg1"))
+	})
+
 	t.Run("server before restore", func(t *testing.T) {
 		dst := cloudemu.NewAzure()
 		dstSrv := azureserver.NewFromProvider(dst)
@@ -418,6 +445,74 @@ func TestAzureDriverlessHandlerStateSurvivesRestore(t *testing.T) {
 		mustWire(t, dstSrv, []wireCall{putRG})
 		assertSameReads(t, srcSrv, dstSrv, reads)
 	})
+}
+
+// providerRead reads one resource straight from a provider.
+type providerRead func(ctx context.Context, p *azure.Provider) (any, error)
+
+// assertProviderReads checks that dst answers every read as src does, without a
+// server in between. The answers are compared as JSON: a number in an untyped
+// property map is an int before a restore and a float64 after it.
+func assertProviderReads(t *testing.T, src, dst *azure.Provider, reads map[string]providerRead) {
+	t.Helper()
+
+	for name, read := range reads {
+		want, err := read(t.Context(), src)
+		if err != nil {
+			t.Fatalf("%s before restore: %v", name, err)
+		}
+
+		got, err := read(t.Context(), dst)
+		if err != nil {
+			t.Errorf("%s after restore: %v", name, err)
+			continue
+		}
+
+		if g, w := asJSON(t, got), asJSON(t, want); g != w {
+			t.Errorf("%s after restore = %s, want %s", name, g, w)
+		}
+	}
+}
+
+func asJSON(t *testing.T, v any) string {
+	t.Helper()
+
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(raw)
+}
+
+// driverlessReads reads the resources TestAzureDriverlessHandlerStateSurvivesRestore
+// creates in the group rg of the subscription sub.
+func driverlessReads(sub, rg string) map[string]providerRead {
+	var (
+		cluster = kustodriver.ClusterRef{Subscription: sub, ResourceGroup: rg, Name: "kc1"}
+		account = "/subscriptions/" + sub + "/resourceGroups/" + rg + "/providers/Microsoft.Storage/storageAccounts/sa1"
+		group   = insightsdriver.ResourceRef{Subscription: sub, ResourceGroup: rg, Type: "actionGroups", Name: "ag1"}
+	)
+
+	return map[string]providerRead{
+		"cluster": func(ctx context.Context, p *azure.Provider) (any, error) { return p.Kusto.GetCluster(ctx, cluster) },
+		"database": func(ctx context.Context, p *azure.Provider) (any, error) {
+			return p.Kusto.GetDatabase(ctx, cluster, "db1")
+		},
+		"diagnostic setting": func(ctx context.Context, p *azure.Provider) (any, error) {
+			return p.Insights.GetDiagnosticSetting(ctx, account, "ds1")
+		},
+		"action group": func(ctx context.Context, p *azure.Provider) (any, error) { return p.Insights.GetResource(ctx, group) },
+		"system topic": func(ctx context.Context, p *azure.Provider) (any, error) {
+			return p.EventGrid.GetSystemTopic(ctx, ebdriver.EventGridRef{Subscription: sub, ResourceGroup: rg, Name: "st1"})
+		},
+		"domain": func(ctx context.Context, p *azure.Provider) (any, error) {
+			return p.EventGrid.GetDomain(ctx, ebdriver.EventGridRef{Subscription: sub, ResourceGroup: rg, Name: "dom1"})
+		},
+		"scoped subscription": func(ctx context.Context, p *azure.Provider) (any, error) {
+			return p.EventGrid.GetScopedSubscription(ctx, "/subscriptions/"+sub, "scoped1")
+		},
+	}
 }
 
 // TestAzureOperationPollSurvivesRestore: an operation issued before a snapshot

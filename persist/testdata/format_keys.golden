@@ -7122,7 +7122,6 @@ formatVersion: 6
 /providers/azure/services/functions/sites/*/State string
 /providers/azure/services/functions/sites/*/Subscription string
 /providers/azure/services/functions/sites/*/SystemKeys object
-/providers/azure/services/handlerstate object
 /providers/azure/services/healthcareapis object
 /providers/azure/services/healthcareapis/dicom object
 /providers/azure/services/healthcareapis/dicom/* object

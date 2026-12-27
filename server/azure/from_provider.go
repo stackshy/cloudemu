@@ -53,7 +53,6 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		ScopeTags:          p.ScopeTags,
 		PredefinedTags:     p.PredefinedTags,
 		RPRegistration:     p.RPRegistration,
-		HandlerState:       p.HandlerState,
 		DevCenter:          p.DevCenter,
 		Purview:            p.Purview,
 		ChaosStudio:        p.ChaosStudio,
