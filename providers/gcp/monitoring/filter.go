@@ -205,7 +205,8 @@ func (p *filterParser) term() (filterExpr, bool) {
 		return filterExpr{clause: &c}, ok
 	}
 
-	if p.depth++; p.depth > maxFilterDepth {
+	p.depth++
+	if p.depth > maxFilterDepth {
 		return filterExpr{}, false
 	}
 
