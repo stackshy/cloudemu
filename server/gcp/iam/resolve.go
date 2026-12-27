@@ -81,7 +81,7 @@ func accountPermission(httpMethod string, rt *route) string {
 	switch httpMethod {
 	case http.MethodDelete:
 		return accountPermissions + "delete"
-	case http.MethodPatch:
+	case http.MethodPatch, http.MethodPut:
 		return accountPermissions + "update"
 	default:
 		return accountPermissions + "get"

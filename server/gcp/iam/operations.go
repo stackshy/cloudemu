@@ -210,6 +210,35 @@ func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 
+	h.editAccountText(w, r, project, email, func(sa *serviceAccount) {
+		if mask.has("displayName") {
+			sa.DisplayName = in.ServiceAccount.DisplayName
+		}
+
+		if mask.has("description") {
+			sa.Description = in.ServiceAccount.Description
+		}
+	})
+}
+
+// putServiceAccount handles PUT .../serviceAccounts/{email}, which Google is
+// deprecating in favor of PATCH. The body is a bare ServiceAccount, and only its
+// displayName is updated; the other fields are ignored.
+// https://cloud.google.com/iam/docs/reference/rest/v1/projects.serviceAccounts/update
+func (h *Handler) putServiceAccount(w http.ResponseWriter, r *http.Request, project, email string) {
+	var in serviceAccount
+	if !decodeJSONBody(w, r, &in) {
+		return
+	}
+
+	h.editAccountText(w, r, project, email, func(sa *serviceAccount) {
+		sa.DisplayName = in.DisplayName
+	})
+}
+
+// editAccountText stores the displayName and description that edit sets on the
+// account, and writes the updated account.
+func (h *Handler) editAccountText(w http.ResponseWriter, r *http.Request, project, email string, edit func(*serviceAccount)) {
 	// Taken after the body is read, so a slow client does not block the others.
 	h.replaceMu.Lock()
 	defer h.replaceMu.Unlock()
@@ -226,13 +255,7 @@ func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, p
 	}
 
 	merged := saFromUser(existing)
-	if mask.has("displayName") {
-		merged.DisplayName = in.ServiceAccount.DisplayName
-	}
-
-	if mask.has("description") {
-		merged.Description = in.ServiceAccount.Description
-	}
+	edit(&merged)
 
 	if msg := validateAccountText(merged.DisplayName, merged.Description); msg != "" {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)

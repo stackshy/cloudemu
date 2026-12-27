@@ -26,6 +26,7 @@ func TestUnknownBodyFieldsAreRejected(t *testing.T) {
 		{"account id", http.MethodPost, project + "/serviceAccounts", `{"acountId":"typo-sa"}`, unknown("acountId")},
 		{"letter case", http.MethodPost, project + "/serviceAccounts", `{"accountid":"typo-sa"}`, unknown("accountid")},
 		{"patch account", http.MethodPatch, "/v1/" + sa.Name, `{"updateMsk":"description"}`, unknown("updateMsk")},
+		{"update account", http.MethodPut, "/v1/" + sa.Name, `{"displayNmae":"x"}`, unknown("displayNmae")},
 		{"role", http.MethodPost, project + "/roles", `{"roleId":"typoRole","role":{"includedPermisions":[]}}`,
 			`Invalid JSON payload received. Unknown name "includedPermisions" at 'role': Cannot find field.`},
 		{"patch role", http.MethodPatch, "/v1/" + role, `{"titel":"x"}`, unknown("titel")},

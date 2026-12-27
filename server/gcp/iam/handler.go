@@ -9,7 +9,8 @@
 //	GET    /v1/projects/{p}/serviceAccounts/{email}                               : Get SA
 //	GET    /v1/projects/{p}/serviceAccounts                                       : List SAs
 //	DELETE /v1/projects/{p}/serviceAccounts/{email}                               : Delete SA
-//	PATCH  /v1/projects/{p}/serviceAccounts/{email}                               : Update SA
+//	PATCH  /v1/projects/{p}/serviceAccounts/{email}                               : Patch SA
+//	PUT    /v1/projects/{p}/serviceAccounts/{email}                               : Update SA display name
 //	POST   /v1/projects/{p}/serviceAccounts/{email}/keys                          : Create key
 //	GET    /v1/projects/{p}/serviceAccounts/{email}/keys/{keyId}                  : Get key
 //	GET    /v1/projects/{p}/serviceAccounts/{email}/keys                          : List keys
@@ -297,7 +298,7 @@ func (h *Handler) routeServiceAccounts(w http.ResponseWriter, r *http.Request, r
 	// Collection: POST create, GET list.
 	case rt.name == "":
 		h.routeServiceAccountsCollection(w, r, rt.project)
-	// Single SA: GET / DELETE / PATCH.
+	// Single SA: GET / DELETE / PATCH / PUT.
 	case rt.subKind == "":
 		h.routeSingleServiceAccount(w, r, rt)
 	// SA keys sub-resource.
@@ -323,7 +324,7 @@ func (h *Handler) routeServiceAccountsCollection(w http.ResponseWriter, r *http.
 	}
 }
 
-// routeSingleServiceAccount dispatches GET / DELETE / PATCH on one SA.
+// routeSingleServiceAccount dispatches GET / DELETE / PATCH / PUT on one SA.
 func (h *Handler) routeSingleServiceAccount(w http.ResponseWriter, r *http.Request, rt *route) {
 	switch r.Method {
 	case http.MethodGet:
@@ -332,6 +333,8 @@ func (h *Handler) routeSingleServiceAccount(w http.ResponseWriter, r *http.Reque
 		h.deleteServiceAccount(w, r, rt.name)
 	case http.MethodPatch:
 		h.updateServiceAccount(w, r, rt.project, rt.name)
+	case http.MethodPut:
+		h.putServiceAccount(w, r, rt.project, rt.name)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed",
 			"unsupported verb on serviceAccount: "+r.Method)

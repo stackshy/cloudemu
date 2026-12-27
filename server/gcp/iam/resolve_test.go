@@ -17,6 +17,7 @@ func TestWildcardMissNamesThePermission(t *testing.T) {
 	for _, tc := range []struct{ method, path, want string }{
 		{http.MethodGet, "", "iam.serviceAccounts.get"},
 		{http.MethodPatch, "", "iam.serviceAccounts.update"},
+		{http.MethodPut, "", "iam.serviceAccounts.update"},
 		{http.MethodDelete, "", "iam.serviceAccounts.delete"},
 		{http.MethodPost, ":disable", "iam.serviceAccounts.disable"},
 		{http.MethodPost, ":enable", "iam.serviceAccounts.enable"},
