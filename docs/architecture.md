@@ -218,7 +218,7 @@ The architecture audit found the issues below. `internal/servetest` parses this 
 |---|---|---|---|---|
 | A1 | open | - | WS2-53 | No single rule for where data lives |
 | A2 | open | - | WS2-36 | Data lost on restore, restart and rewind |
-| A3 | open | - | WS2-37 | Counters restart after restore |
+| A3 | fixed | - | WS2-37 | Counters restart after restore |
 | A4 | fixed | - | WS2-38 | Cosmos TTL never expires after restore |
 | A5 | open | - | WS2-36 | Databricks data shared by every workspace |
 | A6 | fixed | - | WS2-42 | Uploads in progress dropped |
