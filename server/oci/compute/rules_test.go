@@ -1,11 +1,14 @@
 package compute_test
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 func TestUpdateInstanceValidatesShapeConfigAgainstTheTargetShape(t *testing.T) {
@@ -251,7 +254,13 @@ func (h *harness) instanceConfig(compartmentID string, extra map[string]any) str
 
 func TestLaunchFromConfigurationLandsInTheLaunchCompartment(t *testing.T) {
 	h := newHarness(t)
-	h.handler.SetCompartmentChecker(func(id string) bool { return id == compartment || id == otherCompartment })
+	h.handler.SetCompartmentChecker(func(_ context.Context, id string) error {
+		if id == compartment || id == otherCompartment {
+			return nil
+		}
+
+		return cerrors.New(cerrors.NotFound, "no such compartment")
+	})
 
 	listed := func(collection, instanceID, compartmentID string) int {
 		var items []idOnly

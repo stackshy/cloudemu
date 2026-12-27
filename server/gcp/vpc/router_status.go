@@ -61,9 +61,9 @@ func (h *Handler) routerReadAction(w http.ResponseWriter, r *http.Request, rp gc
 		return
 	}
 
-	body, ok := h.routers.get(rp.Project, rp.ScopeName, rp.ResourceName)
-	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "router "+rp.ResourceName+" not found")
+	body, err := h.routers.get(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName)
+	if err != nil {
+		writeLookupError(w, err, kindRouter, rp.ResourceName)
 		return
 	}
 
@@ -162,7 +162,12 @@ type routerAggregatedListResponse struct {
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) aggregatedListRouters(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	bodies := h.routers.list(rp.Project, "")
+	bodies, err := h.routers.list(r.Context(), rp.Project, "")
+	if err != nil {
+		writeNetError(w, err)
+		return
+	}
+
 	all := make([]gcplist.Scoped[json.RawMessage], 0, len(bodies))
 
 	for _, body := range bodies {

@@ -88,6 +88,13 @@ func newSQLEnvWith(t *testing.T, cosmos cosmosdb.Backend) sqlEnv {
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
+	return newSQLEnvAt(t, ts)
+}
+
+// newSQLEnvAt returns the ARM clients of a server that already runs.
+func newSQLEnvAt(t *testing.T, ts *httptest.Server) sqlEnv {
+	t.Helper()
+
 	myCloud := cloud.Configuration{
 		ActiveDirectoryAuthorityHost: "https://login.microsoftonline.com/",
 		Services: map[cloud.ServiceName]cloud.ServiceConfiguration{

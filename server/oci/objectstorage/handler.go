@@ -159,10 +159,10 @@ type Handler struct {
 	extras    Extras
 	versioned driver.VersionedBucket
 
-	// compartmentExists reports whether a compartment OCID exists. It is nil
+	// checkCompartment fails when a compartment OCID does not exist. It is nil
 	// unless SetCompartmentChecker wires it from Identity; a nil checker skips
 	// the check so handlers built without identity keep working.
-	compartmentExists func(id string) bool
+	checkCompartment ocirest.CompartmentLookup
 }
 
 // New returns an Object Storage handler. work records the asynchronous copy;
@@ -178,19 +178,13 @@ func New(b driver.Bucket) *Handler {
 // in, or moved to, a compartment that does not exist is rejected with
 // 404 NotAuthorizedOrNotFound, as real OCI does. When unset (nil) the check is
 // skipped, so handlers constructed without identity keep working.
-func (h *Handler) SetCompartmentChecker(fn func(id string) bool) { h.compartmentExists = fn }
+func (h *Handler) SetCompartmentChecker(fn ocirest.CompartmentLookup) { h.checkCompartment = fn }
 
-// requireCompartment reports whether compartmentID exists; if not it writes
-// the OCI 404 NotAuthorizedOrNotFound and returns false. A nil checker (no
-// identity wired) is a no-op that allows the request.
+// requireCompartment reports whether compartmentID exists; if not, or if the
+// check itself fails, it writes the error and returns false. A nil checker
+// allows the request.
 func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	if h.compartmentExists == nil || compartmentID == "" || h.compartmentExists(compartmentID) {
-		return true
-	}
-
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, compartmentID+" not found")
-
-	return false
+	return ocirest.RequireCompartment(w, r, h.checkCompartment, compartmentID)
 }
 
 // route is a parsed Object Storage path.

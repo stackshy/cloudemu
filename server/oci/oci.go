@@ -22,6 +22,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/oci/vault"
 	"github.com/stackshy/cloudemu/v2/server/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -197,19 +198,18 @@ func handlers(d Drivers) []server.Handler {
 	return hs
 }
 
-// compartmentChecker reports whether a compartment exists in the wired
-// Identity service, or is nil when there is none to ask, which handlers take
-// as "skip the check".
-func compartmentChecker(id iamdriver.IAM) func(string) bool {
+// compartmentChecker looks a compartment up in the wired Identity service, or
+// is nil when there is none to ask, which handlers take as "skip the check".
+func compartmentChecker(id iamdriver.IAM) ocirest.CompartmentLookup {
 	comps, ok := id.(identity.Compartments)
 	if !ok {
 		return nil
 	}
 
-	return func(compartmentID string) bool {
-		_, err := comps.GetCompartment(context.Background(), compartmentID)
+	return func(ctx context.Context, compartmentID string) error {
+		_, err := comps.GetCompartment(ctx, compartmentID)
 
-		return err == nil
+		return err
 	}
 }
 

@@ -54,7 +54,7 @@ server/azure/blobstorage	debt	G1	G1-def-server-rules	20
 server/azure/cache	debt	G1	G1-def-server-rules	12
 server/azure/containerinstances	debt	G1	G1-def-server-rules
 server/azure/cosmosaccount	debt	G1	G1-def-server-rules	11
-server/azure/cosmosdb	debt	G1	G1-def-server-rules	38
+server/azure/cosmosdb	debt	G1	G1-def-server-rules	37
 server/azure/cosmospostgresql	debt	G1	G1-def-server-rules
 server/azure/databricks/dbfs	debt	G1	G1-def-server-rules
 server/azure/databricks/scim	debt	G1	G1-def-server-rules
@@ -139,17 +139,17 @@ server/gcp/secretmanager	debt	G1	G1-def-server-rules	10
 server/gcp/securesourcemanager	debt	G1	G1-def-server-rules	5
 server/gcp/servicenetworking	debt	G1	G1-def-server-rules
 server/gcp/spanner	debt	G1	G1-def-server-rules	4
-server/gcp/vpc	debt	G1	G1-def-server-rules	65
+server/gcp/vpc	debt	G1	G1-def-server-rules	59
 server/gcp/vpcaccess	debt	G1	G1-def-server-rules
 server/gcp/workflows	debt	G1	G1-def-server-rules
-server/oci/compute	debt	G1	G1-def-server-rules	37
+server/oci/compute	debt	G1	G1-def-server-rules	36
 server/oci/identity	debt	G1	G1-def-server-rules	10
-server/oci/logging	debt	G1	G1-def-server-rules	6
+server/oci/logging	debt	G1	G1-def-server-rules	5
 server/oci/monitoring	debt	G1	G1-def-server-rules	5
-server/oci/nosql	debt	G1	G1-def-server-rules	16
-server/oci/notifications	debt	G1	G1-def-server-rules	11
-server/oci/objectstorage	debt	G1	G1-def-server-rules	23
-server/oci/vault	debt	G1	G1-def-server-rules	32
-server/oci/vcn	debt	G1	G1-def-server-rules	42
+server/oci/nosql	debt	G1	G1-def-server-rules	15
+server/oci/notifications	debt	G1	G1-def-server-rules	10
+server/oci/objectstorage	debt	G1	G1-def-server-rules	22
+server/oci/vault	debt	G1	G1-def-server-rules	31
+server/oci/vcn	debt	G1	G1-def-server-rules	41
 server/oci/workrequest	debt	G1	G1-def-server-rules
 server/openshift/ocm	debt	G1	G1-def-server-rules	2
