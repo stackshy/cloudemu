@@ -92,7 +92,7 @@ const (
 )
 
 // matrixServer is the full AWS wire server under --enforce-auth, plus the
-// shared Kubernetes data plane so the authn-only plan is reachable.
+// shared Kubernetes data plane.
 func matrixServer(t *testing.T, mutate func(*Drivers)) (*httptest.Server, *awsprovider.Provider) {
 	t.Helper()
 
@@ -480,9 +480,11 @@ func TestAuthzMatrixREST(t *testing.T) {
 		}
 	})
 
-	t.Run("kubernetes data plane is authn-only", func(t *testing.T) {
+	t.Run("kubernetes data plane answers for itself", func(t *testing.T) {
 		status, body := doSigned(t, ts, dyn, sreq{method: http.MethodGet, path: "/k8s/none/api", service: "eks"})
-		wantNotDenied(t, status, body)
+		if status != http.StatusUnauthorized || !strings.Contains(body, `"kind":"Status"`) {
+			t.Fatalf("status %d %s, want the Kubernetes 401 for a signature, which is no cluster token", status, body)
+		}
 	})
 }
 
@@ -723,7 +725,6 @@ func TestAuthzMatrixBootstrap(t *testing.T) {
 				form("ec2", "Action=DescribeInstances&Version=2016-11-15"),
 				form("sts", "Action=GetCallerIdentity&Version=2011-06-15"),
 				{path: lambdaPath, ctype: "application/json", body: strings.Replace(lambdaCreate, "f1", "fn-"+name, 1), service: "lambda"},
-				{method: http.MethodGet, path: "/k8s/none/api", service: "eks"},
 			} {
 				if status, body := doSigned(t, ts, creds, rq); status == http.StatusForbidden {
 					t.Fatalf("%s %s denied: %s", rq.method, rq.path, body)

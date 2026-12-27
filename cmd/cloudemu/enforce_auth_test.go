@@ -134,6 +134,12 @@ func enforceAuthRows() []serveRow {
 			Opts: append(auth, servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.OCI, servetest.K8s)),
 			Run:  k8sSameOnEveryCloudPort,
 		},
+		{
+			Name: "k8s/auth/after-restore",
+			Opts: append(auth, servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.K8s),
+				servetest.WithPersist("on-shutdown")),
+			Run: k8sTokensAfterRestore,
+		},
 	}
 }
 
@@ -1671,9 +1677,21 @@ func aksCluster(ctx context.Context, inst *servetest.Instance, rg, name string) 
 		return nil, err
 	}
 
-	resp, err = rawCall(ctx, inst, http.MethodPost, armURL(inst, cluster+"/listClusterAdminCredential", aksAPIVersion), "", armHeaders())
+	return aksAdminCredential(ctx, inst, rg, name)
+}
+
+// aksAdminCredential returns the admin kubeconfig listClusterAdminCredential
+// gives for AKS cluster name, or servetest.ErrNotFound when there is none.
+func aksAdminCredential(ctx context.Context, inst *servetest.Instance, rg, name string) (*issuedCluster, error) {
+	cluster := "/subscriptions/" + azureSub + "/resourcegroups/" + rg + "/providers/Microsoft.ContainerService/managedClusters/" + name
+
+	resp, err := rawCall(ctx, inst, http.MethodPost, armURL(inst, cluster+"/listClusterAdminCredential", aksAPIVersion), "", armHeaders())
 	if err != nil {
 		return nil, err
+	}
+
+	if resp.Status == http.StatusNotFound {
+		return nil, fmt.Errorf("%w: %s", servetest.ErrNotFound, resp.Body)
 	}
 
 	if err := resp.want("listClusterAdminCredential", http.StatusOK); err != nil {

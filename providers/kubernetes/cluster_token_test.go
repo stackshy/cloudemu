@@ -43,13 +43,20 @@ func TestSetClusterOwner(t *testing.T) {
 
 	creds, ok := api.Credentials(uid)
 	require.True(t, ok)
-	assert.Equal(t, kubernetes.ClusterCredentials{Distribution: kubernetes.DistributionUpstream, Flavor: kubernetes.FlavorKubernetes}, creds)
+	assert.Equal(t, kubernetes.ClusterCredentials{
+		Distribution: kubernetes.DistributionUpstream, Name: uid, Minor: 31, Flavor: kubernetes.FlavorKubernetes,
+	}, creds, "a cluster no cloud created")
 
 	require.True(t, api.SetClusterOwner(uid, kubernetes.DistributionEKS, "prod"))
 
 	creds, _ = api.Credentials(uid)
 	assert.Equal(t, kubernetes.DistributionEKS, creds.Distribution)
 	assert.Equal(t, "prod", creds.Name)
+
+	require.True(t, api.SetClusterVersion(uid, kubernetes.DistributionEKS, "1.33.2"))
+
+	creds, _ = api.Credentials(uid)
+	assert.Equal(t, 33, creds.Minor)
 
 	assert.False(t, api.SetClusterOwner("missing", kubernetes.DistributionEKS, "x"))
 
@@ -77,6 +84,34 @@ func TestClusterTokenSurvivesSnapshot(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, kubernetes.DistributionGKE, creds.Distribution)
 	assert.Equal(t, "gke-1", creds.Name)
+}
+
+// TestRestoreNeedsClusterOwner: a snapshot always says who created a cluster,
+// under which name and with which token. Without them the authenticate stage
+// could not tell which credentials the cluster takes, so the restore fails.
+func TestRestoreNeedsClusterOwner(t *testing.T) {
+	api := kubernetes.NewAPIServer()
+	uid, _ := api.RegisterCluster()
+
+	snap, err := snapshottest.Take(t.Context(), api, snapshot.Options{})
+	require.NoError(t, err)
+	require.NoError(t, kubernetes.NewAPIServer().Restore(t.Context(), snap))
+
+	for _, field := range []string{"distribution", "name", "token"} {
+		var state struct {
+			Clusters map[string]map[string]json.RawMessage `json:"clusters"`
+		}
+
+		require.NoError(t, json.Unmarshal(snap.State, &state))
+		require.Contains(t, state.Clusters[uid], field)
+		delete(state.Clusters[uid], field)
+
+		broken := snap
+		broken.State, err = json.Marshal(state)
+		require.NoError(t, err)
+
+		assert.ErrorContains(t, kubernetes.NewAPIServer().Restore(t.Context(), broken), "incomplete cluster snapshot", "without %s", field)
+	}
 }
 
 func TestOpenShiftOAuthTokenVerifies(t *testing.T) {

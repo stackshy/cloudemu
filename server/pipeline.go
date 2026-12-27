@@ -221,6 +221,10 @@ func (p *Pipeline) codec(c *Call) Codec {
 
 // serve is the HTTP transport of the pipeline.
 func (p *Pipeline) serve(w http.ResponseWriter, r *http.Request) {
+	if p.serveMounted(w, r) {
+		return
+	}
+
 	rw := newResultWriter(w, p.gates.Clock)
 	r = rw.countBody(r)
 

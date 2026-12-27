@@ -123,6 +123,7 @@ func (s *APIServer) RegisterClusterWithFlavor(flavor Flavor) (string, *ClusterSt
 
 	s.mu.Lock()
 	state := newClusterState(s.clock, s.admissionEnabled, s.admissionClient, s.lifecycleProgression, s.nodeCount, flavor)
+	state.name = uid // until SetClusterOwner names it
 	s.clusters[uid] = state
 	s.mu.Unlock()
 

@@ -56,6 +56,10 @@ type Route struct {
 	Auth AuthScheme
 	// APIVersion says which api-version an Azure route asks for.
 	APIVersion APIVersionRule
+	// Mount hands the requests under Match.PathPrefix to another server. They
+	// go through that server's stages, and through none of this one: neither
+	// its normalizers nor its gates see them. See Mounted.
+	Mount *Server
 }
 
 // APIVersionRule says what the api-version query parameter of a request must

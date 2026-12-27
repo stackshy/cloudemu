@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,6 +38,10 @@ func k8sRows() []servetest.Case {
 	return append(clusterCARows(), []servetest.Case{
 		{Name: "aws/eks/cluster+configmap", Clouds: awsK8s, Create: eksConfigMapCreate, Read: eksConfigMapRead, Want: eksConfigMapWant()},
 		{Name: "k8s/deployment", Clouds: awsK8s, Create: deploymentCreate, Read: deploymentRead, Want: deploymentWant()},
+		{
+			Name: "k8s/cluster-token", Clouds: []servetest.Cloud{servetest.Azure, servetest.K8s}, Create: clusterTokenCreate,
+			Read: clusterTokenRead, Want: servetest.Observed{"token.issued": "true"},
+		},
 		{Name: "openshift/rosa-dataplane", Clouds: awsK8s, Create: rosaCreate, Read: openshiftRead, Want: openshiftWant()},
 		{
 			Name: "openshift/aro-dataplane", Clouds: []servetest.Cloud{servetest.Azure, servetest.K8s}, Create: aroCreate, Read: openshiftRead,
@@ -85,6 +90,31 @@ func eksDescribe(ctx context.Context, inst *servetest.Instance, name string) (*e
 	}
 
 	return out.Cluster, nil
+}
+
+const (
+	tokenGroup   = "rt-token-rg"
+	tokenCluster = "rt-token-aks"
+)
+
+func clusterTokenCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c, err := aksCluster(ctx, e.Inst, tokenGroup, tokenCluster)
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"token": c.token}, nil
+}
+
+// clusterTokenRead fetches the admin kubeconfig again: a kubeconfig handed out
+// before the round trip must carry the token the cluster still has.
+func clusterTokenRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c, err := aksAdminCredential(ctx, e.Inst, tokenGroup, tokenCluster)
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Observed{"token.issued": strconv.FormatBool(c.token != "" && c.token == r["token"])}, nil
 }
 
 const (

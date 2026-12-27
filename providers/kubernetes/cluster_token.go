@@ -14,11 +14,12 @@ func newClusterToken() string {
 }
 
 // ClusterCredentials is what the authenticate stage knows about a cluster: the
-// managed control plane that created it, the cluster's name there and the API
-// surface it serves.
+// managed control plane that created it, the cluster's name there, the
+// Kubernetes minor version it runs and the API surface it serves.
 type ClusterCredentials struct {
 	Distribution Distribution
 	Name         string
+	Minor        int
 	Flavor       Flavor
 }
 
@@ -65,7 +66,9 @@ func (s *APIServer) Credentials(uid string) (ClusterCredentials, bool) {
 	state.mu.RLock()
 	defer state.mu.RUnlock()
 
-	return ClusterCredentials{Distribution: state.distribution, Name: state.name, Flavor: state.flavor}, true
+	return ClusterCredentials{
+		Distribution: state.distribution, Name: state.name, Flavor: state.flavor, Minor: minorOf(state.serverVersionLocked()),
+	}, true
 }
 
 // VerifyToken reports whether cluster uid issued token: the token of its

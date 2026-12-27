@@ -57,9 +57,9 @@ func newProbeServer(d Drivers) *server.Server {
 		d.Clock = config.RealClock{}
 	}
 
-	hs, authnOnly := handlers(d)
+	hs := handlers(d)
 
-	return newServer(d, append(hs, principalProbe{}), authnOnly)
+	return newServer(d, append(hs, principalProbe{}))
 }
 
 // TestAuthGatePropagatesPrincipal signs a request with the real aws-sdk-go-v2

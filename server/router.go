@@ -26,10 +26,11 @@ var (
 )
 
 // Tiers in the order Resolve consults them. A route sits in the tier of the
-// strongest key it sets. Mounts and gRPC services get their own tiers when
-// they are declared.
+// strongest key it sets. gRPC services get their own tier when they are
+// declared.
 const (
-	tierHosts    = iota // Match.Hosts
+	tierMount    = iota // Route.Mount, before the normalizers run
+	tierHosts           // Match.Hosts
 	tierSigning         // Match.SigningName, TargetPrefix or QueryVersion
 	tierARM             // Match.ARM
 	tierPath            // Match.Template or PathPrefix
@@ -117,6 +118,10 @@ func NewRouter(hs []Handler, ns ...Normalizer) (*Router, error) {
 // route that claims it and that route's handler. Both are nil when no route
 // claims the request.
 func (rt *Router) Resolve(r *http.Request) (*http.Request, *Route, Handler) {
+	if m := rt.mountOf(r); m != nil {
+		return m.Resolve(r)
+	}
+
 	r = rt.normalize(r)
 	route, h, _ := rt.pick(r)
 
@@ -138,7 +143,7 @@ func (rt *Router) normalize(r *http.Request) *http.Request {
 func (rt *Router) pick(r *http.Request) (route *Route, h Handler, probed bool) {
 	k := newRequestKeys(r)
 
-	for t := range rt.tiers {
+	for t := tierMount + 1; t < tierCount; t++ {
 		if e := rt.resolveTier(t, k); e != nil {
 			return &e.route, e.handler, k.probed
 		}
@@ -279,6 +284,10 @@ func tierOf(r *Route) (int, error) {
 		return 0, err
 	}
 
+	if r.Mount != nil {
+		return tierMount, nil
+	}
+
 	if r.Catchall {
 		return tierCatchall, nil
 	}
@@ -324,6 +333,8 @@ func validRoute(r *Route) error {
 		return fmt.Errorf("%w: %s catch-all has no Owns", ErrBadRoute, r.Service)
 	case r.Probe != nil && r.Group == "":
 		return fmt.Errorf("%w: %s route has a probe but no group", ErrBadRoute, r.Service)
+	case r.Mount != nil && !r.mountsPrefix():
+		return fmt.Errorf("%w: %s mount %s takes a path prefix and nothing else", ErrBadRoute, r.Service, m.describe())
 	case m.ARM != nil:
 		return validARMType(r.Service, m.ARM)
 	default:

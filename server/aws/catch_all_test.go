@@ -27,7 +27,7 @@ func TestGuardNoCatchAllAWS(t *testing.T) {
 	d.K8sAPI = kubernetes.NewAPIServer()
 	d.OCM = ocmserver.New(p.OCM)
 
-	hs, _ := handlers(d)
+	hs := handlers(d)
 
 	signed := func(method, target, contentType, body string, header ...string) func() *http.Request {
 		return func() *http.Request {

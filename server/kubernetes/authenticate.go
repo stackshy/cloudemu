@@ -2,9 +2,10 @@ package kubernetes
 
 // The authenticate stage of the shared Kubernetes data plane. Under
 // --enforce-auth a request to a cluster must carry a bearer token that cluster
-// accepts: the token of the kubeconfig its control plane issued, a token its
-// OpenShift OAuth server minted, a token the cloud that created it verifies
-// (registered per distribution as that cloud's adapter), or the admin token.
+// accepts: a token the cloud that created it verifies (EKS and GKE, registered
+// per distribution as that cloud's adapter), the token of the kubeconfig its
+// control plane issued or one its OpenShift OAuth server minted (the others),
+// or the admin token.
 // Health endpoints stay open.
 
 import (
@@ -52,39 +53,33 @@ func (v *Verifiers) get(d k8s.Distribution) Verifier {
 	return v.m[d]
 }
 
-// Gate authenticates requests to the clusters of one data plane.
-type Gate struct {
-	api        *k8s.APIServer
+// authenticator checks the callers of the clusters of one data plane.
+type authenticator struct {
+	api        API
 	adminToken string
 	verifiers  *Verifiers
 }
 
-// NewGate builds the stage for api. adminToken may be empty.
-func NewGate(api *k8s.APIServer, adminToken string, verifiers *Verifiers) *Gate {
-	return &Gate{api: api, adminToken: adminToken, verifiers: verifiers}
-}
-
-// Server returns the data plane behind the stage, for the Kubernetes listener.
-// Paths outside /k8s/ reach the data plane too, which answers them itself.
-func (g *Gate) Server() *server.Server {
-	return server.MustNew(newGates(g), NewListener(g.api))
+func newAuthenticator(api API, a Access) *authenticator {
+	return &authenticator{api: api, adminToken: a.AdminToken, verifiers: a.Verifiers}
 }
 
 // Scope implements server.Authenticator: a cluster token carries no limits of
 // its own.
-func (*Gate) Scope(*http.Request, *server.Call) error { return nil }
+func (*authenticator) Scope(*http.Request, *server.Call) error { return nil }
 
 // Authenticate implements server.Authenticator. It lets the request through, or
 // refuses it with the Kubernetes Status a real apiserver answers: 401
 // Unauthorized for a token the cluster does not accept, and for an anonymous
-// request 401 on EKS (anonymous access is limited to health endpoints there)
-// and 403 Forbidden elsewhere, where system:anonymous may read only the health
-// endpoints and /version. For an unknown cluster an anonymous request gets
-// 401, and one with a token the data plane's 404.
-func (g *Gate) Authenticate(r *http.Request, _ *server.Call) (context.Context, error) {
+// request 401 on EKS from Kubernetes 1.32 on (anonymous access is limited to
+// the health endpoints there) and 403 Forbidden elsewhere, where
+// system:anonymous may read only the health endpoints and /version. For an
+// unknown cluster an anonymous request gets 401, and one with a token the data
+// plane's 404.
+func (a *authenticator) Authenticate(r *http.Request, _ *server.Call) (context.Context, error) {
 	token, present := bearerToken(r)
 
-	if present && g.isAdmin(token) {
+	if present && a.isAdmin(token) {
 		return r.Context(), nil
 	}
 
@@ -93,50 +88,64 @@ func (g *Gate) Authenticate(r *http.Request, _ *server.Call) (context.Context, e
 		return nil, errUnauthorized()
 	}
 
-	cluster, known := g.api.Credentials(uid)
+	cluster, known := a.api.Credentials(uid)
 
 	switch {
-	case !known && !present:
-		// Refused as on any cluster: no path is open just because its cluster is gone.
-		return nil, errUnauthorized()
-	case !known, publicPath(r.Method, rest, cluster):
-		// An unknown cluster is answered 404 by the data plane.
+	case !known:
+		return r.Context(), unknownCluster(present)
+	case publicPath(r.Method, rest, cluster):
 		return r.Context(), nil
 	case !present:
 		return r.Context(), anonymous(r, rest, cluster)
-	}
-
-	if g.accepts(r, uid, cluster, token) {
+	case a.accepts(r, uid, cluster, token):
 		return r.Context(), nil
 	}
 
 	return nil, errUnauthorized()
 }
 
+// unknownCluster answers a request for a cluster that is gone. An anonymous one
+// is refused as on any cluster: no path is open just because its cluster is
+// gone. One with a token goes on to the 404 of the data plane.
+func unknownCluster(present bool) error {
+	if present {
+		return nil
+	}
+
+	return errUnauthorized()
+}
+
 func errUnauthorized() error { return cerrors.New(cerrors.Unauthenticated, "Unauthorized") }
 
 // isAdmin reports whether token is the serve admin token.
-func (g *Gate) isAdmin(token string) bool {
-	return g.adminToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(g.adminToken)) == 1
+func (a *authenticator) isAdmin(token string) bool {
+	return a.adminToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(a.adminToken)) == 1
 }
 
-// accepts reports whether cluster uid takes token: the token its kubeconfig
-// carries, one its OpenShift OAuth server minted, or one its cloud's adapter
-// verifies.
-func (g *Gate) accepts(r *http.Request, uid string, cluster k8s.ClusterCredentials, token string) bool {
-	if g.api.VerifyToken(uid, token) {
-		return true
+// accepts reports whether cluster uid takes token. An EKS or a GKE cluster has
+// no static token: it takes only what its cloud's adapter verifies. The others
+// take the token of the kubeconfig their control plane issued and one their
+// OpenShift OAuth server minted.
+func (a *authenticator) accepts(r *http.Request, uid string, cluster k8s.ClusterCredentials, token string) bool {
+	switch cluster.Distribution {
+	case k8s.DistributionEKS, k8s.DistributionGKE:
+		verify := a.verifiers.get(cluster.Distribution)
+
+		return verify != nil && verify(r, cluster, token)
+	case k8s.DistributionUpstream, k8s.DistributionAKS:
 	}
 
-	verify := g.verifiers.get(cluster.Distribution)
-
-	return verify != nil && verify(r, cluster, token)
+	return a.api.VerifyToken(uid, token)
 }
+
+// eksAnonymousMinor is the Kubernetes minor from which an EKS cluster refuses
+// anonymous requests to anything but the health endpoints.
+const eksAnonymousMinor = 32
 
 // anonymous answers a request without credentials for a path that is not
 // public: nil when the request may go on.
 func anonymous(r *http.Request, rest string, cluster k8s.ClusterCredentials) error {
-	if cluster.Distribution == k8s.DistributionEKS {
+	if cluster.Distribution == k8s.DistributionEKS && cluster.Minor >= eksAnonymousMinor {
 		return errUnauthorized()
 	}
 

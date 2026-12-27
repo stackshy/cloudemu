@@ -11,7 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server"
-	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/oci/compute"
 	"github.com/stackshy/cloudemu/v2/server/oci/identity"
 	ocilogging "github.com/stackshy/cloudemu/v2/server/oci/logging"
@@ -65,7 +65,11 @@ type Drivers struct {
 	// K8sAPI is the shared in-memory Kubernetes data-plane API server, shared
 	// with the AWS, Azure and GCP bundles so a kubeconfig issued by any
 	// control plane reaches the same backend. Leave nil to disable it.
-	K8sAPI k8sserver.API
+	K8sAPI kubeserver.API
+	// K8sServer is the Kubernetes server mounted at /k8s/, with its own gates
+	// (kubeserver.NewServer). serve gives every cloud the same one. Leave nil to
+	// get one over K8sAPI that follows EnforceAuth and AdminToken.
+	K8sServer *server.Server
 	// ResourceDiscovery backs OCI Resource Search. Leave nil to omit it.
 	ResourceDiscovery *resourcediscovery.Engine
 	// Operations backs the shared work request poller. Leave nil to omit it.
@@ -109,7 +113,11 @@ func assemble(d Drivers) *server.Server {
 	opts := config.NewOptions(d.options()...)
 	d.Clock = opts.Clock
 
-	return server.MustNew(newGates(&d), handlers(d)...)
+	hs := append(handlers(d), kubeserver.Mounted(d.K8sServer, d.K8sAPI, kubeserver.Access{
+		EnforceAuth: d.EnforceAuth, AdminToken: d.AdminToken,
+	})...)
+
+	return server.MustNew(newGates(&d), hs...)
 }
 
 // handlers returns the OCI handlers for every non-nil driver in d, in
@@ -184,12 +192,6 @@ func handlers(d Drivers) []server.Handler {
 		vaultHandler.SetCompartmentChecker(checker)
 
 		hs = append(hs, vaultHandler)
-	}
-
-	// Kubernetes data-plane API. It serves /k8s/{uid}/..., disjoint from every
-	// other OCI path, as on the AWS, Azure and GCP ports.
-	if d.K8sAPI != nil {
-		hs = append(hs, k8sserver.New(d.K8sAPI))
 	}
 
 	return hs

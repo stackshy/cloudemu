@@ -28,19 +28,15 @@ type Entry struct {
 	// router routes to the region's handlers. The default region has none: its
 	// handlers are the ones the server was built with.
 	router *server.Router
-	// authnOnly holds the handlers IAM does not govern (the Kubernetes data
-	// plane, which has its own RBAC). Signed requests to them are only
-	// authenticated.
-	authnOnly map[server.Handler]bool
-	scope     awsauthz.Scope
-	events    cloudtraildriver.EventRecorder
+	scope  awsauthz.Scope
+	events cloudtraildriver.EventRecorder
 }
 
 // newEntry returns the region d serves.
-func newEntry(p *awsprovider.Provider, d *Drivers, authnOnly map[server.Handler]bool) *Entry {
+func newEntry(p *awsprovider.Provider, d *Drivers) *Entry {
 	recorder, _ := d.CloudTrail.(cloudtraildriver.EventRecorder)
 
-	return &Entry{Provider: p, authnOnly: authnOnly, scope: serverScope(d), events: recorder}
+	return &Entry{Provider: p, scope: serverScope(d), events: recorder}
 }
 
 // regionHolder guards a single region's lazy construction. once ensures the
@@ -87,9 +83,9 @@ func NewRegionSet(base *awsprovider.Provider, wire func(*awsprovider.Provider) D
 	home.CostExplorer, home.ResourceExplorerLister = inventory, inventory
 	home.assemble()
 
-	hs, authnOnly := handlers(home)
+	hs := handlers(home)
 
-	s = newRegionSet(&home, newEntry(base, &home, authnOnly), hs)
+	s = newRegionSet(&home, newEntry(base, &home), hs)
 
 	s.build = func(region string) *Entry {
 		p := base.Sibling(region)
@@ -97,8 +93,8 @@ func NewRegionSet(base *awsprovider.Provider, wire func(*awsprovider.Provider) D
 		d.CostExplorer, d.ResourceExplorerLister = inventory, inventory
 		d.Clock = home.Clock
 
-		hs, authnOnly := handlers(d)
-		e := newEntry(p, &d, authnOnly)
+		hs := handlers(d)
+		e := newEntry(p, &d)
 
 		rt, err := server.NewRouter(hs)
 		if err != nil {
@@ -131,7 +127,7 @@ func newRegionSet(d *Drivers, home *Entry, hs []server.Handler) *RegionSet {
 	s.holders[s.home] = h
 	s.built[s.home] = home
 
-	s.server = server.MustNew(newGates(d, s), hs...)
+	s.server = server.MustNew(newGates(d, s), append(hs, kubernetesMount(d)...)...)
 
 	return s
 }

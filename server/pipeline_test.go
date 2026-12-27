@@ -473,6 +473,76 @@ func TestInnerAudit(t *testing.T) {
 	}
 }
 
+// TestMountRunsItsOwnStages: a request under a mount runs every stage of the
+// mounted server and none of the outer one, a sub-request of the outer server
+// included, which the mounted server authenticates like any other.
+func TestMountRunsItsOwnStages(t *testing.T) {
+	outer, inner := &recorder{}, &recorder{}
+	serve := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }
+
+	in := MustNew(inner.gates(), &routed{routes: []Route{{Service: "in", Match: Match{PathPrefix: "/m/"}}}, serve: serve})
+
+	g := outer.gates()
+	g.Normalizers = append(g.Normalizers, func(r *http.Request) *http.Request {
+		if r.URL.Path != "/alias" {
+			return r
+		}
+
+		out := r.Clone(r.Context())
+		out.URL.Path = "/m/x"
+
+		return out
+	})
+
+	out := MustNew(g, Mounted("in", "/m/", inner, in))
+
+	for name, h := range map[string]http.Handler{"outside": out, "sub-request": out.Internal()} {
+		outer.steps, inner.steps = nil, nil
+
+		if rec := do(h, t.Context(), http.MethodGet, "/m/x"); rec.Code != http.StatusTeapot {
+			t.Errorf("%s: status %d, want the mounted handler's", name, rec.Code)
+		}
+
+		if len(outer.steps) != 0 {
+			t.Errorf("%s: the outer server ran %v", name, outer.steps)
+		}
+
+		if !slices.Contains(inner.steps, "authenticate") {
+			t.Errorf("%s: the mounted server ran %v, want authenticate among them", name, inner.steps)
+		}
+	}
+
+	inner.steps = nil
+
+	if rec := do(out, t.Context(), http.MethodGet, "/alias"); rec.Code != http.StatusNotImplemented || len(inner.steps) != 0 {
+		t.Errorf("a path a normalizer moved under the mount: status %d, mounted stages %v, want 501 and none", rec.Code, inner.steps)
+	}
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/m/x", http.NoBody)
+	if _, route, h := out.Resolve(req); route == nil || route.Mount != nil || h == nil {
+		t.Errorf("Resolve gives route %+v and handler %T, want the mounted server's", route, h)
+	}
+}
+
+// TestMountTakesOnlyAPrefix: what a mount would ignore is an error.
+func TestMountTakesOnlyAPrefix(t *testing.T) {
+	in := MustNew(testGates(), &routed{routes: []Route{{Service: "in", Match: Match{PathPrefix: "/m/"}}}})
+
+	for name, r := range map[string]Route{
+		"no prefix": {Match: Match{Template: "/m/**"}},
+		"host":      {Match: Match{PathPrefix: "/m/", Hosts: []string{"a"}}},
+		"method":    {Match: Match{PathPrefix: "/m/", Methods: []string{http.MethodGet}}},
+		"owns":      {Match: Match{PathPrefix: "/m/"}, Owns: onPath("/m/x")},
+		"public":    {Match: Match{PathPrefix: "/m/"}, Public: Always},
+	} {
+		r.Service, r.Mount = "in", in
+
+		if _, err := New(testGates(), &routed{routes: []Route{r}}); !errors.Is(err, ErrBadRoute) {
+			t.Errorf("%s: error %v, want ErrBadRoute", name, err)
+		}
+	}
+}
+
 func TestInternalRefBeforeSet(t *testing.T) {
 	defer func() {
 		if recover() == nil {

@@ -64,7 +64,7 @@ func TestUnknownQueryActionHasNoSideEffect(t *testing.T) {
 
 	// The same handlers the server serves, built from the same drivers, to
 	// call each default branch directly.
-	hs, _ := handlers(d)
+	hs := handlers(d)
 
 	byType := map[string]server.Handler{}
 	for _, h := range hs {

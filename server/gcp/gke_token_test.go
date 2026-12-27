@@ -19,9 +19,14 @@ func TestGKEClusterTakesIssuedAccessToken(t *testing.T) {
 	cloud := cloudemu.NewGCP(config.WithProjectID(authProject), config.WithEnforceAuth())
 	verifiers := &kubeserver.Verifiers{}
 
+	api := k8s.NewAPIServer()
+	uid, _ := api.RegisterCluster()
+	api.SetClusterOwner(uid, k8s.DistributionGKE, "gke-1")
+
 	d := gcpserver.DriversFrom(cloud)
 	d.AdminToken = adminBearer
 	d.K8sVerifiers = verifiers
+	d.K8sAPI = api
 
 	env := &authEnv{t: t, cloud: cloud, ts: httptest.NewServer(gcpserver.New(d))}
 	t.Cleanup(env.ts.Close)
@@ -33,11 +38,7 @@ func TestGKEClusterTakesIssuedAccessToken(t *testing.T) {
 		t.Fatalf("sign-in: %v", err)
 	}
 
-	api := k8s.NewAPIServer()
-	uid, _ := api.RegisterCluster()
-	api.SetClusterOwner(uid, k8s.DistributionGKE, "gke-1")
-
-	kube := httptest.NewServer(kubeserver.NewGate(api, "", verifiers).Server())
+	kube := httptest.NewServer(kubeserver.NewServer(api, kubeserver.Access{EnforceAuth: true, Verifiers: verifiers}))
 	t.Cleanup(kube.Close)
 
 	for _, c := range []struct {
@@ -49,18 +50,21 @@ func TestGKEClusterTakesIssuedAccessToken(t *testing.T) {
 		// The GCP authenticator takes the serve admin token, as every GCP API does.
 		{adminBearer, http.StatusOK},
 	} {
-		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, kube.URL+"/k8s/"+uid+"/api/v1/namespaces", http.NoBody)
-		req.Header.Set("Authorization", "Bearer "+c.token)
+		// A Kubernetes server with the same verifiers, and the GCP port itself.
+		for _, base := range []string{kube.URL, env.ts.URL} {
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/k8s/"+uid+"/api/v1/namespaces", http.NoBody)
+			req.Header.Set("Authorization", "Bearer "+c.token)
 
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-		_ = resp.Body.Close()
+			_ = resp.Body.Close()
 
-		if resp.StatusCode != c.want {
-			t.Fatalf("token %.12s: status %d, want %d", c.token, resp.StatusCode, c.want)
+			if resp.StatusCode != c.want {
+				t.Fatalf("token %.12s: status %d, want %d", c.token, resp.StatusCode, c.want)
+			}
 		}
 	}
 }

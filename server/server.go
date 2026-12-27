@@ -79,6 +79,10 @@ func (s *Server) Pipeline() *Pipeline { return s.pipeline }
 // nothing serves the request. The body of r stays readable from its first
 // byte.
 func (s *Server) Resolve(r *http.Request) (*http.Request, *Route, Handler) {
+	if m := s.pipeline.router.mountOf(r); m != nil {
+		return m.Resolve(r)
+	}
+
 	r = s.pipeline.router.normalize(r)
 	route, h, _ := s.pipeline.routerOf(r).pick(r)
 

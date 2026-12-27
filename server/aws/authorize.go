@@ -52,10 +52,7 @@ func (a *authorizer) Authorize(r *http.Request, c *server.Call) (context.Context
 	region := a.regions.entryOf(ctx)
 	plan := region.resolvePlan(probe(r), c.Route, c.Handler, !unreadable(ctx))
 
-	switch plan.kind { //nolint:exhaustive // the other plans need the policies.
-	case planAuthnOnly:
-		return ctx, nil
-	case planJSONDeny:
+	if plan.kind == planJSONDeny {
 		return nil, errAccessDenied(denyMessage(&p, plan.action, "", false))
 	}
 
@@ -108,7 +105,7 @@ func (a *authorizer) decide(r *http.Request, p *authctx.Principal, plan authzPla
 		if !shortcut {
 			msg = denyMessage(p, plan.action, "", false)
 		}
-	case planAuthnOnly, planJSONDeny: // decided before the policies are read
+	case planJSONDeny: // decided before the policies are read
 	}
 
 	return msg

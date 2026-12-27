@@ -88,7 +88,7 @@ import (
 	transfersrv "github.com/stackshy/cloudemu/v2/server/aws/transfer"
 	vpclatticesrv "github.com/stackshy/cloudemu/v2/server/aws/vpclattice"
 	wafv2srv "github.com/stackshy/cloudemu/v2/server/aws/wafv2"
-	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/acm/driver"
@@ -402,7 +402,11 @@ type Drivers struct {
 	// shared with azureserver.Drivers.K8sAPI and gcpserver.Drivers.K8sAPI so a
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
 	// the same backend. Leave nil to disable Kubernetes data-plane support.
-	K8sAPI *kubernetes.APIServer
+	K8sAPI kubeserver.API
+	// K8sServer is the Kubernetes server mounted at /k8s/, with its own gates
+	// (kubeserver.NewServer). serve gives every cloud the same one. Leave nil to
+	// get one over K8sAPI that follows EnforceAuth and takes `aws eks get-token` tokens.
+	K8sServer *server.Server
 	// OCM is the Red Hat OpenShift Cluster Manager (ROSA) REST handler. Its
 	// paths (/api/clusters_mgmt/, /auth/realms/) are disjoint from every AWS SDK
 	// path, so it registers on the AWS server the same way K8sAPI does. Leave
@@ -606,25 +610,16 @@ func NewFromProvider(p *awsprovider.Provider) *server.Server {
 //
 //nolint:gocritic // by-value Drivers for ergonomics.
 func New(d Drivers) *server.Server {
-	return assemble(d)
-}
-
-// assemble builds the AWS server for d.
-//
-//nolint:gocritic // by-value Drivers for ergonomics.
-func assemble(d Drivers) *server.Server {
 	d.assemble()
 
-	hs, authnOnly := handlers(d)
-
-	return newServer(d, hs, authnOnly)
+	return newServer(d, handlers(d))
 }
 
 // newServer builds the AWS server over hs, in that order, for one region.
 //
 //nolint:gocritic // by-value Drivers for ergonomics.
-func newServer(d Drivers, hs []server.Handler, authnOnly map[server.Handler]bool) *server.Server {
-	return newRegionSet(&d, newEntry(nil, &d, authnOnly), hs).server
+func newServer(d Drivers, hs []server.Handler) *server.Server {
+	return newRegionSet(&d, newEntry(nil, &d), hs).server
 }
 
 // authorizer is the IAM backend identity lookups and the gates read.
@@ -636,14 +631,28 @@ func (d *Drivers) authorizer() iamdriver.IAM {
 	return d.IAM
 }
 
+// kubernetesMount returns the Kubernetes data plane under /k8s/, or nothing when
+// it is off. It has its own gates: IAM does not govern a cluster's API.
+func kubernetesMount(d *Drivers) []server.Handler {
+	access := kubeserver.Access{EnforceAuth: d.EnforceAuth, Verifiers: &kubeserver.Verifiers{}}
+
+	if d.EnforceAuth {
+		access.Verifiers.Register(kubernetes.DistributionEKS, EKSTokenVerifier(d.authorizer(), d.STS, d.AccountID, d.Clock))
+	}
+
+	return kubeserver.Mounted(d.K8sServer, d.K8sAPI, access)
+}
+
 // handlers returns the AWS handlers for every non-nil driver in d, in
-// dispatch order, and the ones IAM does not govern.
+// dispatch order.
 //
 //nolint:gocritic,gocyclo,funlen,gocognit // by-value Drivers for ergonomics; one if-per-driver dispatch grows with the bundle.
-func handlers(d Drivers) (hs []server.Handler, authnOnly map[server.Handler]bool) {
+func handlers(d Drivers) []server.Handler {
 	// STS, EKS (the cluster creator) and SQS (the message SenderId) see the
 	// caller the same way.
 	identities := awsidentity.New(d.AccountID, d.authorizer(), d.STS)
+
+	var hs []server.Handler
 
 	if d.OCM != nil {
 		hs = append(hs, d.OCM)
@@ -1056,16 +1065,6 @@ func handlers(d Drivers) (hs []server.Handler, authnOnly map[server.Handler]bool
 		hs = append(hs, sagemakersrv.New(d.SageMaker))
 	}
 
-	authnOnly = map[server.Handler]bool{}
-
-	if d.K8sAPI != nil {
-		// The Kubernetes data plane is governed by Kubernetes RBAC, not IAM.
-		k8sHandler := k8sserver.New(d.K8sAPI)
-		hs = append(hs, k8sHandler)
-
-		authnOnly[k8sHandler] = true
-	}
-
 	if d.Route53 != nil {
 		hs = append(hs, route53.New(d.Route53))
 	}
@@ -1080,7 +1079,7 @@ func handlers(d Drivers) (hs []server.Handler, authnOnly map[server.Handler]bool
 		hs = append(hs, s3.New(d.S3))
 	}
 
-	return hs, authnOnly
+	return hs
 }
 
 // serverScope is the account, region and partition the gate authorizes in.

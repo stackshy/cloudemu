@@ -12,7 +12,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
-	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 // clusterCAService is the snapshot name of kubernetes.Targets.PKI.
@@ -98,11 +97,10 @@ func (a *App) buildSet(sel []string, kube kubernetes.Targets, engines *Engines) 
 
 	opts := append(slices.Clone(a.baseOpts), set.engineSet.options()...)
 	opts = append(opts, config.WithClusterCA(set.pki))
-	// Each cloud registers how it verifies the Kubernetes tokens it issues.
-	k8sVerifiers := &kubeserver.Verifiers{}
+	k8s := a.newKubeFront(set.k8s)
 
 	for _, p := range sel {
-		b, err := a.buildProvider(p, set, k8sVerifiers, opts)
+		b, err := a.buildProvider(p, set, k8s, opts)
 		// Kept on an error too, so the caller closes what was built.
 		b.backend.Name = p
 		set.running = append(set.running, &b.backend)
@@ -122,8 +120,8 @@ func (a *App) buildSet(sel []string, kube kubernetes.Targets, engines *Engines) 
 		}
 	}
 
-	if k8s := set.k8s; k8s != nil {
-		set.running = append(set.running, a.k8sBackendFor(k8s, a.k8sHandler(k8s, k8sVerifiers)))
+	if k8s.api != nil {
+		set.running = append(set.running, a.k8sBackendFor(k8s))
 	}
 
 	return set, nil

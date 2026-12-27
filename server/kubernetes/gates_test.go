@@ -10,10 +10,10 @@ import (
 
 // TestGuardStagesPerCloudKubernetes pins the adapter behind every stage of the pipeline.
 func TestGuardStagesPerCloudKubernetes(t *testing.T) {
-	g := newGates(NewGate(k8s.NewAPIServer(), "", nil))
+	g := newGates(k8s.NewAPIServer(), Access{EnforceAuth: true})
 
 	servetest.CheckStages(t, &g, "server/kubernetes", map[server.Stage]string{
-		server.StageAuthenticate: "*kubernetes.Gate",
+		server.StageAuthenticate: "*kubernetes.authenticator",
 		server.StageAdmit:        "server.NoAdmission",
 		server.StageScope:        "kubernetes.scopeResolver",
 		server.StageAuthorize:    "server.AuthorizationNotModeled",

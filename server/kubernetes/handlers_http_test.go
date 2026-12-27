@@ -57,7 +57,7 @@ func newFixture(t *testing.T) (string, func()) {
 }
 
 func TestHandler_Matches(t *testing.T) {
-	h := k8sserver.New(k8s.NewAPIServer())
+	h := k8sserver.Mounted(nil, k8s.NewAPIServer(), k8sserver.Access{})[0]
 
 	cases := map[string]bool{
 		"/k8s/abc/api/v1/pods": true,

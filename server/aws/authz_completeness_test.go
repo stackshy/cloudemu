@@ -8,23 +8,21 @@ import (
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 )
 
-// fullServer builds every AWS handler with the ones IAM does not govern,
-// and a server over them for the routing checks.
-func fullServer(t *testing.T) (*server.Server, []server.Handler, map[server.Handler]bool) {
+// fullServer builds every AWS handler and a server over them for the routing checks.
+func fullServer(t *testing.T) (*server.Server, []server.Handler) {
 	t.Helper()
 
 	d := DriversFrom(cloudemu.NewAWS())
 	d.EnforceAuth = true
-	d.K8sAPI = kubernetes.NewAPIServer()
 
-	hs, authnOnly := handlers(d)
+	hs := handlers(d)
 
-	return server.MustNew(server.Gates{Cloud: "aws"}, hs...), hs, authnOnly
+	return server.MustNew(servetest.OpenGates("aws"), hs...), hs
 }
 
 // targetServices is the IAM service of every X-Amz-Target prefix the server
@@ -86,10 +84,10 @@ func targetPrefixes(h server.Handler) []string {
 
 // TestEveryHandlerDeclaresAuthorization fails when a handler is registered
 // without telling the gate how IAM authorizes it. Every handler must name its
-// IAM service; a JSON-RPC route must name an operation prefix of targetServices; only
-// the Kubernetes data plane is left to authentication alone.
+// IAM service; a JSON-RPC route must name an operation prefix of targetServices.
+// The Kubernetes data plane is not one of them: it is mounted with its own gates.
 func TestEveryHandlerDeclaresAuthorization(t *testing.T) {
-	_, hs, authnOnly := fullServer(t)
+	_, hs := fullServer(t)
 
 	if len(hs) < 70 {
 		t.Fatalf("only %d handlers registered; the full server should have every service", len(hs))
@@ -99,10 +97,6 @@ func TestEveryHandlerDeclaresAuthorization(t *testing.T) {
 		name := fmt.Sprintf("%T", h)
 		svc := iamService(h)
 		switch {
-		case authnOnly[h]:
-			if name != "*kubernetes.Handler" {
-				t.Errorf("%s is authn-only; only the Kubernetes data plane may be", name)
-			}
 		case !servicePrefix.MatchString(svc):
 			t.Errorf("%s declares no valid IAM service (%q)", name, svc)
 		}
@@ -112,10 +106,6 @@ func TestEveryHandlerDeclaresAuthorization(t *testing.T) {
 				t.Errorf("target prefix %s of %s: IAM service %q in the table, %q on the handler", prefix, name, got, svc)
 			}
 		}
-	}
-
-	if len(authnOnly) != 1 {
-		t.Errorf("authn-only handlers = %d, want 1 (Kubernetes)", len(authnOnly))
 	}
 }
 
@@ -152,11 +142,9 @@ func TestHandlerIAMServicesMatchTable(t *testing.T) {
 		"*resourcegroupstaggingapi.Handler": "tag", "*transfer.Handler": "transfer", "*timestreamwrite.Handler": "timestream",
 		"*healthlake.Handler": "healthlake", "*apprunner.Handler": "apprunner", "*globalaccelerator.Handler": "globalaccelerator",
 		"*costexplorer.Handler": "ce", "*servicequotas.Handler": "servicequotas", "*emr.Handler": "elasticmapreduce",
-		// Kubernetes RBAC, not IAM.
-		"*kubernetes.Handler": "",
 	}
 
-	srv, hs, _ := fullServer(t)
+	srv, hs := fullServer(t)
 
 	for _, h := range hs {
 		name := fmt.Sprintf("%T", h)
@@ -205,7 +193,7 @@ func TestOpLevelRESTHandlersAreResolvers(t *testing.T) {
 		"*s3.Handler": true, "*lambda.Handler": true, "*route53.Handler": true, "*cloudfront.Handler": true,
 	}
 
-	_, hs, _ := fullServer(t)
+	_, hs := fullServer(t)
 
 	for _, h := range hs {
 		name := fmt.Sprintf("%T", h)

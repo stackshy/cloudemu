@@ -71,9 +71,9 @@ type clusterSnapshot struct {
 	OAuthTokens map[string]string `json:"oauthTokens,omitempty"`
 	// Token is the bearer token of the cluster's kubeconfigs; Distribution and
 	// Name the control plane that created it and its name there.
-	Token        string       `json:"token,omitempty"`
-	Distribution Distribution `json:"distribution,omitempty"`
-	Name         string       `json:"name,omitempty"`
+	Token        string       `json:"token"`
+	Distribution Distribution `json:"distribution"`
+	Name         string       `json:"name"`
 
 	// ManagedNodes and NextNodeOrdinal carry the managed node pool state: that
 	// the bootstrap nodes were retired (strict scheduling) and the node IP
@@ -379,6 +379,11 @@ func (cs *clusterSnapshot) validate() error {
 		if cs.Namespaces[ns] == nil {
 			return fmt.Errorf("%w: system namespace %q", errIncompleteSnapshot, ns)
 		}
+	}
+
+	// The authenticate stage picks by them which tokens the cluster takes.
+	if cs.Token == "" || cs.Distribution == "" || cs.Name == "" {
+		return fmt.Errorf("%w: token, distribution or name of the cluster", errIncompleteSnapshot)
 	}
 
 	return nil

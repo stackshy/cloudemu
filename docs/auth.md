@@ -26,7 +26,7 @@ Access key IDs must be `AKIA` followed by 16 uppercase letters or digits. Then u
 | Azure | `Authorization: Bearer` token with an accepted audience, unexpired `exp` and a principal claim. Returns `401`. | Not enforced (no RBAC). |
 | GCP | `Authorization: Bearer` token: an access token from the emulator's `/token` endpoint or `generateAccessToken`, a self-signed service-account JWT, or the admin token. Returns `401` with Google's `UNAUTHENTICATED` body. | Not enforced yet (no IAM role checks). |
 | OCI | An OCI request signature (`Authorization: Signature ...`, RSA-SHA256) made with an API key a user holds, covering the request target, host and date; a POST, PUT or PATCH also covers `x-content-sha256`, `content-type` and `content-length`, except Object Storage PutObject and UploadPart. The body must match its signed hash and the date must be within 5 minutes. The admin token is also accepted as a bearer token. Returns `401` `NotAuthenticated`. Pre-authenticated request URLs (`/p/...`) need no signature. A bucket with `publicAccessType` `ObjectRead` serves GetObject, HeadObject and ListObjects without credentials, and `ObjectReadWithoutList` the first two; an unsigned read of any other bucket answers `404` `BucketNotFound` as if it did not exist. | Not enforced. |
-| Kubernetes | `Authorization: Bearer` with the token in the kubeconfig the cloud issued for that cluster, a token the cluster's OpenShift OAuth server minted, an `aws eks get-token` token signed by an IAM key or STS session (EKS), a GCP access token from the emulator (GKE), or the admin token. A wrong token gets `401`. A request with no token gets `401` on EKS and `403` (`system:anonymous`) elsewhere, where `/version` stays open. For a cluster that does not exist it gets `401`, and `404` with a token. `/healthz`, `/livez` and `/readyz` are open on every cluster. | Not enforced (no RBAC). |
+| Kubernetes | `Authorization: Bearer` with the token in the kubeconfig the cloud issued for that cluster, a token the cluster's OpenShift OAuth server minted, an `aws eks get-token` token signed by an IAM key or STS session (EKS), a GCP access token from the emulator (GKE), or the admin token. A wrong token gets `401`. A request with no token gets `401` on EKS from Kubernetes 1.32 on, and `403` (`system:anonymous`) elsewhere, where `/version` stays open. For a cluster that does not exist it gets `401`, and `404` with a token. `/healthz`, `/livez` and `/readyz` are open on every cluster. | Not enforced (no RBAC). |
 
 ## Stages per cloud
 
@@ -62,7 +62,18 @@ The answer carries the key's `fingerprint`. Put the tenancy OCID, the user OCID,
 
 ## Kubernetes cluster tokens
 
-Each cluster gets its own bearer token when it is created, and the kubeconfig its cloud returns (`az aks get-credentials`, and the ARO and ROSA kubeconfigs) carries it. The token survives snapshots and restarts. EKS and GKE kubeconfigs use the cloud's own exec plugins, so those clusters also accept `aws eks get-token` tokens (EKS takes one for 15 minutes after it is signed) and GCP access tokens.
+Each kind of cluster takes the credentials its cloud hands out, the same ones on the Kubernetes listener and under `/k8s/` of every cloud port:
+
+| Cluster | Accepted token |
+|---|---|
+| EKS | what `aws eks get-token` prints: a presigned STS URL signed for the cluster's name, valid for 15 minutes |
+| GKE | a Google access token from the emulator, as `gke-gcloud-auth-plugin` gets one |
+| AKS | the token in the kubeconfig of `az aks get-credentials` (local accounts) |
+| ARO, ROSA | the token in the admin kubeconfig, or one the cluster's OAuth server minted |
+
+The kubeconfig token of AKS, ARO and ROSA is minted for each cluster when it is created and survives snapshots and restarts. Real ARO and ROSA admin kubeconfigs carry a client certificate instead; the emulator uses the bearer token on purpose.
+
+An in-process server (`awsserver.New` and the others) with `K8sAPI` and `EnforceAuth` checks the same credentials. It knows only its own cloud's tokens. To serve one data plane on several clouds, build one server with `server/kubernetes.NewServer` and set it as `K8sServer` in the `Drivers` of each.
 
 ## GCP service-account keys
 
@@ -102,5 +113,5 @@ curl http://localhost:4569/service_accounts/v1/jwk/app-account@my-proj.iam.gserv
 - GCP token endpoint (POST), API discovery, service-account public keys and `/_cloudemu` are reachable without a token. GCS signed URLs are not verified, so under `--enforce-auth` they need a bearer token too. Deleting or disabling a service account stops its issued tokens at once. Undelete restores its keys. Creating a new account with the same email revokes old access tokens and starts with no keys. User credentials (`authorized_user`), workload identity federation and ID tokens are not emulated. Google-managed keys are not rotated, and `signJwt` never adds a missing `exp` claim (the deprecated `iam.googleapis.com` method does).
 - The GCP gRPC transport (the Bigtable emulator port) does not check credentials, as real `*_EMULATOR_HOST` clients send none.
 - OCI checks authentication only: IAM policies are not evaluated. Instance, resource and security-token principals are not emulated.
-- Kubernetes checks authentication only: there is no RBAC. AKS clusters do not take Entra ID tokens from `kubelogin`. The OpenShift OAuth server takes any username and password. In `serve` the `/k8s` routes on the cloud ports take the same cluster credentials as the Kubernetes listener; an in-process server (`awsserver.New` and the others) still checks that cloud's own credentials there.
+- Kubernetes checks authentication only: there is no RBAC. AKS clusters do not take Entra ID tokens from `kubelogin`. The OpenShift OAuth server takes any username and password.
 - `--enforce-auth` is for testing auth behavior locally. It is not a security boundary.

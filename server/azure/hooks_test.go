@@ -9,6 +9,7 @@ import (
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
+	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 const modPath = "github.com/stackshy/cloudemu/v2/"
@@ -20,6 +21,7 @@ func driversWithEverything(t *testing.T) Drivers {
 
 	d := DriversFrom(azureprovider.New())
 	d.K8sAPI = kubernetes.NewAPIServer()
+	d.K8sServer = kubeserver.NewServer(d.K8sAPI, kubeserver.Access{})
 
 	v := reflect.ValueOf(d)
 	for i := range v.NumField() {
@@ -43,6 +45,7 @@ func assembledServer(t *testing.T, d Drivers) (*server.Server, []server.Handler)
 	t.Helper()
 
 	hs, _ := handlers(d)
+	hs = append(hs, kubeserver.Mounted(d.K8sServer, d.K8sAPI, kubeserver.Access{})...)
 
 	return serverOf(t, New(d)), hs
 }

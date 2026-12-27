@@ -372,11 +372,14 @@ type Drivers struct {
 	// shared with awsserver.Drivers.K8sAPI and azureserver.Drivers.K8sAPI so a
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
 	// the same backend. Leave nil to disable Kubernetes data-plane support.
-	K8sAPI *kubernetes.APIServer
-	// K8sVerifiers is the Kubernetes authenticate stage's adapter registry.
-	// Under EnforceAuth the server registers the GKE token verifier in it, so
-	// the Kubernetes listener accepts the tokens this server issues. Leave nil
-	// when no Kubernetes listener is gated.
+	K8sAPI kubeserver.API
+	// K8sServer is the Kubernetes server mounted at /k8s/, with its own gates
+	// (kubeserver.NewServer). serve gives every cloud the same one. Leave nil to
+	// get one over K8sAPI that follows EnforceAuth, AdminToken and K8sVerifiers.
+	K8sServer *server.Server
+	// K8sVerifiers holds the clouds' adapters of the Kubernetes authenticate
+	// stage. Under EnforceAuth the server registers the GKE token verifier in it,
+	// so a K8sServer built with the same one takes the tokens this server issues.
 	K8sVerifiers *kubeserver.Verifiers
 	// ResourceDiscovery is the cross-service inventory engine. Required to
 	// serve Cloud Asset Inventory (cloudasset/v1) requests. Leave nil to
@@ -436,9 +439,17 @@ func assemble(d Drivers) *server.Server {
 	hs, iamH := handlers(d)
 	auth := newAuthenticator(&d, iamH)
 
-	if d.EnforceAuth && d.K8sVerifiers != nil {
+	if d.K8sVerifiers == nil {
+		d.K8sVerifiers = &kubeserver.Verifiers{}
+	}
+
+	if d.EnforceAuth {
 		d.K8sVerifiers.Register(kubernetes.DistributionGKE, gkeTokenVerifier(auth))
 	}
+
+	hs = append(hs, kubeserver.Mounted(d.K8sServer, d.K8sAPI, kubeserver.Access{
+		EnforceAuth: d.EnforceAuth, AdminToken: d.AdminToken, Verifiers: d.K8sVerifiers,
+	})...)
 
 	return server.MustNew(newGates(&d, auth), hs...)
 }
@@ -1015,10 +1026,6 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 
 	if d.Monitoring != nil {
 		hs = append(hs, monitoring.New(d.Monitoring))
-	}
-
-	if d.K8sAPI != nil {
-		hs = append(hs, kubeserver.New(d.K8sAPI))
 	}
 
 	if d.Storage != nil {

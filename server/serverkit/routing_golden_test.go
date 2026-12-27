@@ -31,7 +31,7 @@ func TestRoutingGolden(t *testing.T) {
 	k8s := kubernetes.NewAPIServer()
 	uid, _ := k8s.RegisterCluster()
 
-	awsPort := (&App{}).buildAWSMux(k8s, nil, nil).Server()
+	awsPort := (&App{}).buildAWSMux(kubeFront{api: k8s, server: k8sserver.NewServer(k8s, k8sserver.Access{})}, nil).Server()
 	apiID := seedHTTPAPI(t, awsPort)
 
 	servetest.CheckRoutingGolden(t, "testdata/routing_golden.txt", *updateRoutingGolden, func(row servetest.RoutingRow) string {
@@ -109,7 +109,7 @@ func TestKubernetesRoutesMatchGolden(t *testing.T) {
 	k8s := kubernetes.NewAPIServer()
 	uid, _ := k8s.RegisterCluster()
 
-	listener := k8sserver.NewListener(k8s)
+	listener := k8sserver.New(k8s)
 
 	k8sRouter, err := server.NewRouter([]server.Handler{listener})
 	if err != nil {

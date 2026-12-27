@@ -517,22 +517,24 @@ func declaredServers(t *testing.T) map[string][]server.Handler {
 	oci.K8sAPI = k8s
 
 	return map[string][]server.Handler{
-		"aws":                 server.HandlersOf(awsserver.New(aws)),
-		"gcp":                 server.HandlersOf(gcpserver.New(gcp)),
-		"oci":                 server.HandlersOf(ociserver.New(oci)),
-		"ocm":                 {ocmserver.New(ocmprovider.New(config.NewOptions()))},
-		"kubernetes":          {k8sserver.New(k8s)},
-		"kubernetes-listener": {k8sserver.NewListener(k8s)},
+		"aws":        server.HandlersOf(awsserver.New(aws)),
+		"gcp":        server.HandlersOf(gcpserver.New(gcp)),
+		"oci":        server.HandlersOf(ociserver.New(oci)),
+		"ocm":        {ocmserver.New(ocmprovider.New(config.NewOptions()))},
+		"kubernetes": {k8sserver.New(k8s)},
 	}
 }
 
 // TestGuardRoutesDeclared builds the server of every cloud: each handler
 // declares routes, every route names its service and the codec of its errors, and
-// no two routes overlap. server/azure checks the Azure codecs.
+// no two routes overlap. server/azure checks the Azure codecs. Every cloud mounts
+// the one Kubernetes server at /k8s/.
 //
 // API Gateway supplies its own codec: the body of a refused invocation is the
 // gateway response the user configured.
 func TestGuardRoutesDeclared(t *testing.T) {
+	t.Run("kubernetes mounts", checkKubernetesMounts)
+
 	own := map[string][]string{"aws": {"apigateway.invocationCodec", "apigatewayv2.invocationCodec"}}
 
 	for name, hs := range declaredServers(t) {
@@ -543,6 +545,35 @@ func TestGuardRoutesDeclared(t *testing.T) {
 			_, err := server.NewRouter(hs)
 			require.NoError(t, err)
 		})
+	}
+}
+
+// checkKubernetesMounts fails when a cloud's server serves /k8s/ itself rather
+// than mounting the Kubernetes server it is given.
+func checkKubernetesMounts(t *testing.T) {
+	t.Helper()
+
+	shared := k8sserver.NewServer(kubernetes.NewAPIServer(), k8sserver.Access{EnforceAuth: true})
+
+	for name, h := range sharedMounts(shared) {
+		srv, ok := h.(*server.Server)
+		require.True(t, ok, "%s: %T", name, h)
+
+		mounts := 0
+
+		for _, h := range server.HandlersOf(srv) {
+			for _, r := range h.Routes() {
+				if r.Match.PathPrefix != kubernetes.PathPrefix {
+					continue
+				}
+
+				mounts++
+
+				assert.Same(t, shared, r.Mount, "%s: %T serves /k8s/ itself", name, h)
+			}
+		}
+
+		assert.Equal(t, 1, mounts, "%s: routes for /k8s/", name)
 	}
 }
 
@@ -647,15 +678,15 @@ func createAdmin(t *testing.T, iam iamdriver.IAM) error {
 	return iam.AttachUserPolicy(t.Context(), "admin", policy.ARN)
 }
 
-// TestKubernetesListenerRoutesEveryPath checks that the Kubernetes listener,
-// with and without the authenticate stage, declares the paths outside /k8s/
-// it answers: the OpenAPI documents and the Kubernetes 404 for the rest.
+// TestKubernetesListenerRoutesEveryPath checks that the Kubernetes server
+// declares the paths outside /k8s/ it answers on its own listener: the OpenAPI
+// documents and the Kubernetes 404 for the rest.
 func TestKubernetesListenerRoutesEveryPath(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 
 	for name, hs := range map[string][]server.Handler{
-		"open":  {k8sserver.NewListener(api)},
-		"gated": server.HandlersOf(k8sserver.NewGate(api, "", nil).Server()),
+		"open":  server.HandlersOf(k8sserver.NewServer(api, k8sserver.Access{})),
+		"gated": server.HandlersOf(k8sserver.NewServer(api, k8sserver.Access{EnforceAuth: true})),
 	} {
 		rt, err := server.NewRouter(hs)
 		require.NoError(t, err)

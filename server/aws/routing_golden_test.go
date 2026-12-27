@@ -29,6 +29,6 @@ func TestRoutingGoldenReachesEveryHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hs, _ := handlers(d)
+	hs := handlers(d)
 	servetest.CheckRoutingCoverage(t, rows, hs)
 }
