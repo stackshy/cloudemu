@@ -69,14 +69,14 @@ func (h *Handler) insertSnapshot(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	if v, ok := h.compute.(computedriver.GCPLabelValidator); ok {
+	if v, ok := computedriver.ComputeAs[computedriver.GCPLabelValidator](h.compute); ok {
 		if err := v.ValidateLabelsGCP(fieldResourceLabels, req.Labels); err != nil {
 			gcprest.WriteCErr(w, err)
 			return
 		}
 	}
 
-	resolver, ok := h.compute.(computedriver.GCPSourceDiskResolver)
+	resolver, ok := computedriver.ComputeAs[computedriver.GCPSourceDiskResolver](h.compute)
 	if !ok {
 		writeNotImplemented(w, "snapshot sourceDisk")
 		return
@@ -215,7 +215,7 @@ func findSnapshotByName(ctx context.Context, c computedriver.Compute, name strin
 // checkSnapshotName writes the driver's error for a missing or malformed name of a
 // new snapshot.
 func (h *Handler) checkSnapshotName(w http.ResponseWriter, name string) bool {
-	if v, ok := h.compute.(computedriver.GCPSnapshotValidator); ok {
+	if v, ok := computedriver.ComputeAs[computedriver.GCPSnapshotValidator](h.compute); ok {
 		return writeIfErr(w, v.ValidateSnapshotNameGCP(name))
 	}
 

@@ -98,7 +98,7 @@ func isScopeList(urlPath string) (project, scope string, ok bool) {
 
 // locations returns the compute capability that knows the regions and zones.
 func (h *Handler) locations() (computedriver.GCPLocationCatalog, bool) {
-	c, ok := h.compute.(computedriver.GCPLocationCatalog)
+	c, ok := computedriver.ComputeAs[computedriver.GCPLocationCatalog](h.compute)
 
 	return c, ok
 }

@@ -1279,6 +1279,7 @@ services/compute/driver.Compute.StartInstances(context.Context, []string) error
 services/compute/driver.Compute.StopInstances(context.Context, []string) error
 services/compute/driver.Compute.TerminateInstances(context.Context, []string) error
 services/compute/driver.Compute.UpdateAutoScalingGroup(context.Context, string, int, int, int) error
+services/compute/driver.ComputeUnwrapper.UnwrapCompute() Compute
 services/compute/driver.ConsoleReader.GetConsoleOutput(context.Context, string) ([]byte, error)
 services/compute/driver.GCPAccessConfigAdder.AddAccessConfigGCP(string, string, json.RawMessage) error
 services/compute/driver.GCPImageFinder.FindImageGCP(context.Context, string, string, bool) (*ImageInfo, error)

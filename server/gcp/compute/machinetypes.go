@@ -43,7 +43,7 @@ func (h *Handler) serveMachineTypesRoute(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	catalog, ok := h.compute.(computedriver.GCPMachineTypeCatalog)
+	catalog, ok := computedriver.ComputeAs[computedriver.GCPMachineTypeCatalog](h.compute)
 	if !ok {
 		writeNotImplemented(w, "machineTypes")
 		return

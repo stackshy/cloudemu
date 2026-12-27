@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/chaos"
 	awsdynamo "github.com/stackshy/cloudemu/v2/providers/aws/dynamodb"
@@ -226,6 +227,32 @@ func TestWrapComputeRunInstancesChaos(t *testing.T) {
 
 	if _, err := c.RunInstances(ctx, cfg, 1); err == nil {
 		t.Error("expected chaos error on RunInstances")
+	}
+}
+
+// TestWrapComputeKeepsGCERules guards that the rules of a wrapped GCE backend stay
+// reachable, and that a wrapped AWS or Azure backend gains none.
+func TestWrapComputeKeepsGCERules(t *testing.T) {
+	e := chaos.New(config.RealClock{})
+	defer e.Stop()
+
+	wrapped := chaos.WrapCompute(chaos.WrapCompute(cloudemu.NewGCP().GCE, e), e)
+
+	zones, ok := computedriver.ComputeAs[computedriver.GCPLocationCatalog](wrapped)
+	if !ok {
+		t.Fatal("wrapped GCE backend lost its zones")
+	}
+
+	if err := zones.CheckZoneGCP("p", "nope-a"); err == nil {
+		t.Error("an unknown zone passed through the wrapper")
+	}
+
+	for name, other := range map[string]computedriver.Compute{
+		"EC2": cloudemu.NewAWS().EC2, "Azure VM": cloudemu.NewAzure().VirtualMachines,
+	} {
+		if _, ok := computedriver.ComputeAs[computedriver.GCPLocationCatalog](chaos.WrapCompute(other, e)); ok {
+			t.Errorf("wrapped %s backend claims the GCE zones", name)
+		}
 	}
 }
 

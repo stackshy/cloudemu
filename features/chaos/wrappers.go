@@ -135,6 +135,10 @@ func WrapCompute(inner computedriver.Compute, engine *Engine) computedriver.Comp
 	return &chaosCompute{Compute: inner, engine: engine}
 }
 
+// UnwrapCompute returns the wrapped driver, so callers can reach the optional
+// capabilities it implements.
+func (c *chaosCompute) UnwrapCompute() computedriver.Compute { return c.Compute }
+
 //nolint:gocritic // cfg is a value type by interface contract; mirroring keeps signatures identical
 func (c *chaosCompute) RunInstances(
 	ctx context.Context, cfg computedriver.InstanceConfig, count int,

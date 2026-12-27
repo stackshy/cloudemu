@@ -65,7 +65,7 @@ func (h *Handler) sourceSnapshotID(ctx context.Context, project, ref string) str
 // when there is none.
 func (h *Handler) sourceImageID(ctx context.Context, project, ref string) string {
 	owner := projectctx.FromPath(ref)
-	if public, ok := h.compute.(computedriver.GCPPublicImageCatalog); ok && public.IsPublicImageProjectGCP(owner) {
+	if public, ok := computedriver.ComputeAs[computedriver.GCPPublicImageCatalog](h.compute); ok && public.IsPublicImageProjectGCP(owner) {
 		return publicImageID(owner, lastSegment(canonicalSourceImage(ref)))
 	}
 

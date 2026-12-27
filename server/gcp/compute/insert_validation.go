@@ -87,7 +87,7 @@ func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, proj
 // checkAccessConfigs applies the driver's rule for access configs to each network
 // interface.
 func (h *Handler) checkAccessConfigs(nics []networkInterface) error {
-	rules, ok := h.compute.(computedriver.GCPInstanceValidator)
+	rules, ok := computedriver.ComputeAs[computedriver.GCPInstanceValidator](h.compute)
 	if !ok {
 		return nil
 	}
@@ -109,7 +109,7 @@ func (h *Handler) checkAccessConfigs(nics []networkInterface) error {
 
 // checkMachineType applies the driver's rules for the machine type of an instance.
 func (h *Handler) checkMachineType(machineType, project, zone string) error {
-	if v, ok := h.compute.(computedriver.GCPInstanceValidator); ok {
+	if v, ok := computedriver.ComputeAs[computedriver.GCPInstanceValidator](h.compute); ok {
 		return v.ValidateMachineTypeGCP(project, zone, machineType)
 	}
 
@@ -284,7 +284,7 @@ func (h *Handler) ownImageSizeGb(ctx context.Context, project, name string, fami
 // ownImage finds a stored image by name, or the newest one of a family. It
 // returns nil when the driver cannot look images up.
 func (h *Handler) ownImage(ctx context.Context, project, name string, family bool) (*computedriver.ImageInfo, error) {
-	finder, ok := h.compute.(computedriver.GCPImageFinder)
+	finder, ok := computedriver.ComputeAs[computedriver.GCPImageFinder](h.compute)
 	if !ok {
 		return nil, nil
 	}

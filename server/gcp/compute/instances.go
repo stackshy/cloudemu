@@ -311,7 +311,7 @@ func (h *Handler) diskVolumeID(
 // checkDiskSourceZone returns the driver's error for a zonal disk source URL whose
 // zone does not match the instance's zone.
 func (h *Handler) checkDiskSourceZone(field, source, instanceZone string) error {
-	if v, ok := h.compute.(computedriver.GCPInstanceValidator); ok {
+	if v, ok := computedriver.ComputeAs[computedriver.GCPInstanceValidator](h.compute); ok {
 		return v.ValidateDiskSourceZoneGCP(field, source, instanceZone)
 	}
 
@@ -550,7 +550,8 @@ func (h *Handler) action(
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getSerialPortOutput(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if v, ok := h.compute.(computedriver.GCPInstanceValidator); ok && !writeIfErr(w, v.ValidateSerialPortGCP(r.URL.Query().Get("port"))) {
+	rules, ok := computedriver.ComputeAs[computedriver.GCPInstanceValidator](h.compute)
+	if ok && !writeIfErr(w, rules.ValidateSerialPortGCP(r.URL.Query().Get("port"))) {
 		return
 	}
 
