@@ -917,7 +917,7 @@ func (h *Handler) applyLabelPatch(ctx context.Context, name string, raw []byte) 
 func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPutBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid", "could not read body")
+		writeError(w, http.StatusBadRequest, "invalid", "could not read body: "+err.Error())
 		return nil, false
 	}
 
@@ -1241,6 +1241,8 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request, rest string) {
 		return
 	}
 
+	decodeUploadBody(r)
+
 	bucket := parts[1]
 	q := r.URL.Query()
 
@@ -1373,7 +1375,7 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, s
 
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPutBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid", "could not read chunk body")
+		writeError(w, http.StatusBadRequest, "invalid", "could not read chunk body: "+err.Error())
 		return
 	}
 
@@ -1682,7 +1684,7 @@ func (h *Handler) uploadMedia(
 
 	data, err := io.ReadAll(limited)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid", "could not read body")
+		writeError(w, http.StatusBadRequest, "invalid", "could not read body: "+err.Error())
 		return
 	}
 
@@ -1718,7 +1720,7 @@ func (h *Handler) uploadMultipart(w http.ResponseWriter, r *http.Request, bucket
 
 	raw, err := io.ReadAll(limited)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid", "could not read body")
+		writeError(w, http.StatusBadRequest, "invalid", "could not read body: "+err.Error())
 		return
 	}
 

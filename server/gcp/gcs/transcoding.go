@@ -3,6 +3,8 @@ package gcs
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -73,4 +75,37 @@ func writeDecompressed(w http.ResponseWriter, obj *storagedriver.Object) bool {
 	_, _ = io.Copy(w, zr) //nolint:gosec // G110: streamed to the client, never held in memory
 
 	return true
+}
+
+// decodeUploadBody unwraps an upload sent with gzip transport encoding, as
+// gcloud storage cp --gzip-in-flight does: the header describes the request
+// body only, and the object is stored uncompressed. gcloud counts uncompressed
+// bytes in Content-Range, so this comes before any check of the body's length.
+func decodeUploadBody(r *http.Request) {
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Content-Encoding")), encodingGzip) {
+		r.Body = &gzipBody{ReadCloser: r.Body}
+	}
+}
+
+// gzipBody opens the gzip stream on the first Read, so that a bad stream shows
+// up as a read error where the body is read. An empty body reads as empty.
+type gzipBody struct {
+	io.ReadCloser
+	zr *gzip.Reader
+}
+
+func (b *gzipBody) Read(p []byte) (n int, err error) {
+	if b.zr == nil {
+		b.zr, err = gzip.NewReader(b.ReadCloser)
+	}
+
+	if err == nil {
+		n, err = b.zr.Read(p)
+	}
+
+	if err != nil && !errors.Is(err, io.EOF) {
+		err = fmt.Errorf("decompressing the Content-Encoding: gzip body: %w", err)
+	}
+
+	return n, err
 }
