@@ -43,7 +43,8 @@ const (
 var errCatFile = errors.New("git cat-file: unexpected output")
 
 // approvals are the tests and rows the owner agreed to remove, as
-// <package>:<test>. An approved test covers its subtests.
+// <package>:<test>. An approved test covers its subtests. <package>:* covers
+// the tests of a deleted package (coversPackage) and never a CI row.
 type approvals map[string]bool
 
 func (a approvals) covers(name string) bool {
@@ -59,6 +60,24 @@ func (a approvals) covers(name string) bool {
 
 		name = name[:i]
 	}
+}
+
+// coversPackage reports whether a <dir>:* row covers the tests of dir: only
+// while the checkout under root has no Go file directly in dir. Directories
+// below it, such as driver, do not count.
+func (a approvals) coversPackage(t *testing.T, root, dir string) bool {
+	t.Helper()
+
+	if !a[dir+":*"] {
+		return false
+	}
+
+	files, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(dir), "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return len(files) == 0
 }
 
 // removalRows reads the "Owner-approved test removals" table of doc, a
@@ -208,6 +227,8 @@ func checkTestFuncs(t *testing.T, root, base string, approved approvals) []strin
 
 		after = append(after, testDecls(t, f, src)...)
 	}
+
+	before = slices.DeleteFunc(before, func(d testDecl) bool { return approved.coversPackage(t, root, d.dir) })
 
 	return lostTests(before, after, approved)
 }
@@ -579,5 +600,44 @@ func TestRemovalRows(t *testing.T) {
 		if got.covers("providers/aws/s3:TestCopy/sub") != tc.want {
 			t.Errorf("%s: approvals %v, want covered %v", name, got, tc.want)
 		}
+	}
+}
+
+// TestRemovalOfWholePackage proves what a <package>:* row covers: the tests of
+// that directory once it has no Go file left, no other directory and no CI row.
+func TestRemovalOfWholePackage(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+
+	for _, f := range []string{"services/gone/driver/driver.go", "services/gone/README.md", "services/left/doc.go", "services/other/driver/driver.go"} {
+		file := filepath.Join(root, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(file, []byte("package p\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	approved := approvals{"services/gone:*": true, "services/deleted:*": true, "services/left:*": true}
+
+	for dir, want := range map[string]bool{
+		"services/gone":        true,
+		"services/deleted":     true,
+		"services/left":        false,
+		"services/other":       false,
+		"services/gone/driver": false,
+		"services":             false,
+	} {
+		if got := approved.coversPackage(t, root, dir); got != want {
+			t.Errorf("%s: covered = %v, want %v", dir, got, want)
+		}
+	}
+
+	lists := map[string][]string{"realuser-image/aws": {"services/gone:TestState/aws"}}
+	if got := lostRows(lists, map[string][]string{"realuser-image/aws": nil}, approved); len(got) != 1 {
+		t.Errorf("a CI row of a deleted package: lost = %q, want one row", got)
 	}
 }
