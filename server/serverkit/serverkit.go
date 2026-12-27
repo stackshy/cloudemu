@@ -1047,12 +1047,10 @@ func (a *App) handlerFor(b *admin.Backend, seedFn func(context.Context, []byte) 
 		if seedFn != nil {
 			inner := seedFn
 			seedFn = func(ctx context.Context, fixture []byte) (int, error) {
-				n, err := inner(ctx, fixture)
-				if err == nil {
-					a.markDirty()
-				}
+				// Also after an error: what a seed made before it stays.
+				defer a.markDirty()
 
-				return n, err
+				return inner(ctx, fixture)
 			}
 		}
 	}
