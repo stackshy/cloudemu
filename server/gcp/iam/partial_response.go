@@ -61,20 +61,22 @@ func (p *partialWriter) WriteHeader(status int) { p.status = status }
 func (p *partialWriter) Write(b []byte) (int, error) { return p.body.Write(b) }
 
 // finish sends the held response, reduced to expr when the call succeeded.
-// Errors are sent whole.
+// Errors are sent whole. The body is always JSON and says so, because it can
+// repeat values of the request that a browser must not read as HTML.
 func (p *partialWriter) finish(expr string) {
-	body := p.body.Bytes()
+	w, body := p.ResponseWriter, p.body.Bytes()
 
 	if p.status == http.StatusOK {
 		filtered, err := gcprest.FilterFields(json.RawMessage(body), expr)
 		if err != nil {
-			writeError(p.ResponseWriter, http.StatusInternalServerError, "INTERNAL", "could not filter the response: "+err.Error())
+			writeError(w, http.StatusInternalServerError, "INTERNAL", "could not filter the response: "+err.Error())
 			return
 		}
 
 		body = filtered
 	}
 
-	p.ResponseWriter.WriteHeader(p.status)
-	_, _ = p.ResponseWriter.Write(body) //nolint:gosec // JSON-encoded API resource, not HTML
+	w.Header().Set("Content-Type", contentTypeJSON)
+	w.WriteHeader(p.status)
+	_, _ = w.Write(body)
 }
