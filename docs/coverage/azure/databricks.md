@@ -205,6 +205,20 @@ Repos is the Git folders of a workspace.
 | `ListRepos` | ListRepos lists the repos in path order. |
 | `UpdateRepo` | UpdateRepo checks out a branch or a tag and returns the repo. |
 
+### SQLWarehouses
+
+SQLWarehouses is the SQL warehouses of a workspace.
+
+| Operation | Description |
+| --- | --- |
+| `CreateSQLWarehouse` | CreateSQLWarehouse creates a warehouse that runs at once. |
+| `DeleteSQLWarehouse` |  |
+| `EditSQLWarehouse` |  |
+| `GetSQLWarehouse` |  |
+| `ListSQLWarehouses` |  |
+| `StartSQLWarehouse` |  |
+| `StopSQLWarehouse` |  |
+
 ### Secrets
 
 Secrets is the secret scopes of a workspace with their secrets and ACLs.

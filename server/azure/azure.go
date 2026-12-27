@@ -1392,12 +1392,8 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 }
 
 // databricksDataPlane returns the Databricks workspace data-plane handlers
-// when the data plane is enabled. The core handler is driver-backed; the rest
-// are self-contained handlers that own their in-memory state and claim
-// disjoint /api path prefixes (so their order is unconstrained).
-// The stateful ones register with the handler-state store so a snapshot
-// carries their data until it moves into the provider. They sit before the
-// blob fallback so their REST URLs aren't swallowed.
+// when the data plane is enabled: one per optional capability of the driver.
+// They claim disjoint /api path prefixes, so their order is unconstrained.
 func databricksDataPlane(d *Drivers) []server.Handler {
 	if d.DatabricksDataPlane == nil {
 		return nil
@@ -1405,12 +1401,8 @@ func databricksDataPlane(d *Drivers) []server.Handler {
 
 	callers, _ := d.DatabricksDataPlane.(dbxdriver.CurrentUsers)
 
-	warehousesHandler := sqlwarehouses.New()
-	persistHandlerState(d.HandlerState, "azure/databricks/sqlwarehouses", warehousesHandler)
-
 	hs := []server.Handler{
 		databricks.NewDataPlane(d.DatabricksDataPlane), hostmeta.New(callers), queryhistory.New(),
-		warehousesHandler,
 	}
 
 	if p, ok := d.DatabricksDataPlane.(dbxdriver.Pipelines); ok {
@@ -1461,6 +1453,10 @@ func databricksCapabilities(hs []server.Handler, dp dbxdriver.DataPlane) []serve
 
 	if c, ok := dp.(dbxdriver.WorkspaceFiles); ok {
 		hs = append(hs, wsfs.New(c))
+	}
+
+	if c, ok := dp.(dbxdriver.SQLWarehouses); ok {
+		hs = append(hs, sqlwarehouses.New(c))
 	}
 
 	return hs

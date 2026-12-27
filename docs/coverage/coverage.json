@@ -8541,6 +8541,34 @@
         ]
       },
       {
+        "name": "SQLWarehouses",
+        "doc": "SQLWarehouses is the SQL warehouses of a workspace.",
+        "operations": [
+          {
+            "name": "CreateSQLWarehouse",
+            "doc": "CreateSQLWarehouse creates a warehouse that runs at once."
+          },
+          {
+            "name": "DeleteSQLWarehouse"
+          },
+          {
+            "name": "EditSQLWarehouse"
+          },
+          {
+            "name": "GetSQLWarehouse"
+          },
+          {
+            "name": "ListSQLWarehouses"
+          },
+          {
+            "name": "StartSQLWarehouse"
+          },
+          {
+            "name": "StopSQLWarehouse"
+          }
+        ]
+      },
+      {
         "name": "Secrets",
         "doc": "Secrets is the secret scopes of a workspace with their secrets and ACLs.",
         "operations": [

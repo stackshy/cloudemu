@@ -18,3 +18,10 @@ func (x *secretScope) Clone() *secretScope {
 
 	return &c
 }
+
+// Clone returns a deep copy of x.
+func (x sqlWarehouse) Clone() sqlWarehouse {
+	x.SQLWarehouse.Tags = maps.Clone(x.SQLWarehouse.Tags)
+
+	return x
+}

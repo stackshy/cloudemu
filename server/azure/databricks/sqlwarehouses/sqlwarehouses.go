@@ -1,8 +1,7 @@
 // Package sqlwarehouses implements the Databricks SQL Warehouses data-plane
 // REST API (the /api/2.0/sql/warehouses surface) as a server.Handler. Point the
 // real github.com/databricks/databricks-sdk-go WorkspaceClient at a server
-// registered with a Handler from New and w.Warehouses works end-to-end against
-// an in-memory backend.
+// registered with a Handler from New and w.Warehouses works end-to-end.
 //
 // Covered endpoints:
 //
@@ -17,33 +16,22 @@ package sqlwarehouses
 
 import (
 	"encoding/json"
-	"fmt"
+	"net"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
+	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const maxBodyBytes = 5 << 20
 
-// Warehouse lifecycle states, mirroring sql.State. Create/Start drive a
-// warehouse to RUNNING and Stop to STOPPED; the STARTING/STOPPING/DELETING/
-// DELETED intermediate states are not emitted by this in-memory backend.
-const (
-	stateRunning = "RUNNING"
-	stateStopped = "STOPPED"
-)
-
-// Defaults applied when a create request omits the field.
-const (
-	defaultAutoStopMins   = 120
-	defaultClusterSize    = "X-Small"
-	defaultMaxNumClusters = 1
-	defaultMinNumClusters = 1
-)
+// connectPort is the port ODBC and JDBC clients connect to.
+const connectPort = 443
 
 // Path segment positions after splitting on "/".
 const (
@@ -56,24 +44,6 @@ const (
 
 // minMatchSegs is the [api, ver, sql, warehouses] segment count routing needs.
 const minMatchSegs = 4
-
-// warehouse is the in-memory state for a single SQL warehouse.
-type warehouse struct {
-	ID                      string
-	Name                    string
-	ClusterSize             string
-	State                   string
-	AutoStopMins            int
-	MaxNumClusters          int
-	MinNumClusters          int
-	NumClusters             int
-	EnablePhoton            bool
-	EnableServerlessCompute bool
-	CreatorName             string
-	WarehouseType           string
-	SpotInstancePolicy      string
-	Tags                    map[string]string
-}
 
 // endpointTagPair / endpointTags mirror sql.EndpointTagPair / sql.EndpointTags,
 // the wire shape of a warehouse's "tags" object.
@@ -123,15 +93,11 @@ func tagsToWire(tags map[string]string) *endpointTags {
 
 // Handler serves the Databricks SQL Warehouses data-plane REST API.
 type Handler struct {
-	mu     sync.RWMutex
-	items  map[string]*warehouse
-	nextID int
+	dp driver.SQLWarehouses
 }
 
-// New returns a SQL Warehouses handler backed by an empty in-memory store.
-func New() *Handler {
-	return &Handler{items: make(map[string]*warehouse)}
-}
+// New returns a SQL Warehouses handler backed by dp.
+func New(dp driver.SQLWarehouses) *Handler { return &Handler{dp: dp} }
 
 // claims accepts /api/{ver}/sql/warehouses/... paths.
 func (*Handler) claims(r *http.Request) bool {
@@ -176,7 +142,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		h.create(w, r)
 	case http.MethodGet:
-		h.list(w)
+		h.list(w, r)
 	default:
 		methodNotAllowed(w)
 	}
@@ -194,9 +160,9 @@ func (h *Handler) serveItem(w http.ResponseWriter, r *http.Request, parts []stri
 
 	switch r.Method {
 	case http.MethodGet:
-		h.get(w, id)
+		h.get(w, r, id)
 	case http.MethodDelete:
-		h.delete(w, id)
+		answer(w, h.dp.DeleteSQLWarehouse(r.Context(), scope.DataPlaneID(r.Context()), id))
 	default:
 		methodNotAllowed(w)
 	}
@@ -214,131 +180,15 @@ func (h *Handler) serveItemAction(w http.ResponseWriter, r *http.Request, id, ac
 	case "edit":
 		h.edit(w, r, id)
 	case "start":
-		h.start(w, id)
+		answer(w, h.dp.StartSQLWarehouse(r.Context(), scope.DataPlaneID(r.Context()), id))
 	case "stop":
-		h.stop(w, id)
+		answer(w, h.dp.StopSQLWarehouse(r.Context(), scope.DataPlaneID(r.Context()), id))
 	default:
 		writeErr(w, http.StatusNotFound, "RESOURCE_DOES_NOT_EXIST", "unknown action: "+action)
 	}
 }
 
-// createRequest is the subset of CreateWarehouseRequest fields we honor.
-// AutoStopMins is a pointer so an explicit 0 (disable auto-stop) is
-// distinguishable from an omitted field (which gets the default).
-type createRequest struct {
-	Name                    string        `json:"name"`
-	ClusterSize             string        `json:"cluster_size"`
-	AutoStopMins            *int          `json:"auto_stop_mins"`
-	MaxNumClusters          int           `json:"max_num_clusters"`
-	MinNumClusters          int           `json:"min_num_clusters"`
-	EnablePhoton            bool          `json:"enable_photon"`
-	EnableServerlessCompute bool          `json:"enable_serverless_compute"`
-	CreatorName             string        `json:"creator_name"`
-	WarehouseType           string        `json:"warehouse_type"`
-	SpotInstancePolicy      string        `json:"spot_instance_policy"`
-	Tags                    *endpointTags `json:"tags"`
-}
-
-func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
-	var req createRequest
-	if !decode(w, r, &req) {
-		return
-	}
-
-	if strings.TrimSpace(req.Name) == "" {
-		writeErr(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "name is required")
-
-		return
-	}
-
-	wh := newWarehouse(&req)
-
-	h.mu.Lock()
-	h.nextID++
-	wh.ID = fmt.Sprintf("%d", h.nextID)
-	h.items[wh.ID] = wh
-	h.mu.Unlock()
-
-	writeJSON(w, map[string]string{"id": wh.ID})
-}
-
-// newWarehouse builds a warehouse from a create request, applying defaults. The
-// Create SDK call returns an LRO waiter that polls Get until RUNNING, so a fresh
-// warehouse starts RUNNING for the waiter to resolve immediately.
-func newWarehouse(req *createRequest) *warehouse {
-	wh := &warehouse{
-		Name:                    req.Name,
-		ClusterSize:             req.ClusterSize,
-		State:                   stateRunning,
-		MaxNumClusters:          req.MaxNumClusters,
-		MinNumClusters:          req.MinNumClusters,
-		EnablePhoton:            req.EnablePhoton,
-		EnableServerlessCompute: req.EnableServerlessCompute,
-		CreatorName:             req.CreatorName,
-		WarehouseType:           req.WarehouseType,
-		SpotInstancePolicy:      req.SpotInstancePolicy,
-		Tags:                    req.Tags.toMap(),
-	}
-
-	if wh.ClusterSize == "" {
-		wh.ClusterSize = defaultClusterSize
-	}
-
-	// A nil AutoStopMins means the field was omitted; apply the default. An
-	// explicit value (including 0, which disables auto-stop) is honored as-is.
-	if req.AutoStopMins == nil {
-		wh.AutoStopMins = defaultAutoStopMins
-	} else {
-		wh.AutoStopMins = *req.AutoStopMins
-	}
-
-	if wh.MaxNumClusters == 0 {
-		wh.MaxNumClusters = defaultMaxNumClusters
-	}
-
-	if wh.MinNumClusters == 0 {
-		wh.MinNumClusters = defaultMinNumClusters
-	}
-
-	wh.NumClusters = wh.MinNumClusters
-
-	return wh
-}
-
-func (h *Handler) get(w http.ResponseWriter, id string) {
-	var snapshot warehouse
-
-	h.mu.RLock()
-	wh, ok := h.items[id]
-
-	if ok {
-		snapshot = *wh
-	}
-	h.mu.RUnlock()
-
-	if !ok {
-		notFound(w, id)
-
-		return
-	}
-
-	writeJSON(w, toResponse(&snapshot))
-}
-
-func (h *Handler) list(w http.ResponseWriter) {
-	h.mu.RLock()
-	out := make([]map[string]any, 0, len(h.items))
-
-	for _, wh := range h.items {
-		out = append(out, toResponse(wh))
-	}
-	h.mu.RUnlock()
-
-	writeJSON(w, map[string]any{"warehouses": out})
-}
-
 // editRequest is the subset of EditWarehouseRequest fields we honor.
-// AutoStopMins is a pointer for the same explicit-0 reason as createRequest.
 type editRequest struct {
 	Name           string        `json:"name"`
 	ClusterSize    string        `json:"cluster_size"`
@@ -348,95 +198,91 @@ type editRequest struct {
 	Tags           *endpointTags `json:"tags"`
 }
 
+func (e *editRequest) toDriver() driver.SQLWarehouseEdit {
+	return driver.SQLWarehouseEdit{
+		Name: e.Name, ClusterSize: e.ClusterSize, AutoStopMins: e.AutoStopMins,
+		MaxNumClusters: e.MaxNumClusters, MinNumClusters: e.MinNumClusters, Tags: e.Tags.toMap(),
+	}
+}
+
+// createRequest is the subset of CreateWarehouseRequest fields we honor.
+type createRequest struct {
+	editRequest
+
+	EnablePhoton            bool   `json:"enable_photon"`
+	EnableServerlessCompute bool   `json:"enable_serverless_compute"`
+	CreatorName             string `json:"creator_name"`
+	WarehouseType           string `json:"warehouse_type"`
+	SpotInstancePolicy      string `json:"spot_instance_policy"`
+}
+
+type createResponse struct {
+	ID string `json:"id"`
+}
+
+func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
+	var req createRequest
+	if !decode(w, r, &req) {
+		return
+	}
+
+	wh, err := h.dp.CreateSQLWarehouse(r.Context(), scope.DataPlaneID(r.Context()), &driver.SQLWarehouseConfig{
+		SQLWarehouseEdit:        req.toDriver(),
+		EnablePhoton:            req.EnablePhoton,
+		EnableServerlessCompute: req.EnableServerlessCompute,
+		CreatorName:             req.CreatorName,
+		WarehouseType:           req.WarehouseType,
+		SpotInstancePolicy:      req.SpotInstancePolicy,
+	})
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
+
+		return
+	}
+
+	writeJSON(w, createResponse{ID: wh.ID})
+}
+
+func (h *Handler) get(w http.ResponseWriter, r *http.Request, id string) {
+	wh, err := h.dp.GetSQLWarehouse(r.Context(), scope.DataPlaneID(r.Context()), id)
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
+
+		return
+	}
+
+	writeJSON(w, toResponse(wh))
+}
+
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+	warehouses, err := h.dp.ListSQLWarehouses(r.Context(), scope.DataPlaneID(r.Context()))
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
+
+		return
+	}
+
+	out := make([]map[string]any, 0, len(warehouses))
+	for i := range warehouses {
+		out = append(out, toResponse(&warehouses[i]))
+	}
+
+	writeJSON(w, map[string]any{"warehouses": out})
+}
+
 func (h *Handler) edit(w http.ResponseWriter, r *http.Request, id string) {
 	var req editRequest
 	if !decode(w, r, &req) {
 		return
 	}
 
-	h.mu.Lock()
-	wh, ok := h.items[id]
-
-	if ok {
-		applyEdit(wh, req)
-	}
-	h.mu.Unlock()
-
-	if !ok {
-		notFound(w, id)
-
-		return
-	}
-
-	writeJSON(w, struct{}{})
+	answer(w, h.dp.EditSQLWarehouse(r.Context(), scope.DataPlaneID(r.Context()), id, req.toDriver()))
 }
 
-func applyEdit(wh *warehouse, req editRequest) {
-	if req.Name != "" {
-		wh.Name = req.Name
-	}
-
-	if req.ClusterSize != "" {
-		wh.ClusterSize = req.ClusterSize
-	}
-
-	if req.AutoStopMins != nil {
-		wh.AutoStopMins = *req.AutoStopMins
-	}
-
-	if req.MaxNumClusters != 0 {
-		wh.MaxNumClusters = req.MaxNumClusters
-	}
-
-	if req.MinNumClusters != 0 {
-		wh.MinNumClusters = req.MinNumClusters
-	}
-
-	if tags := req.Tags.toMap(); tags != nil {
-		wh.Tags = tags
-	}
-}
-
-func (h *Handler) delete(w http.ResponseWriter, id string) {
-	h.mu.Lock()
-	_, ok := h.items[id]
-
-	if ok {
-		delete(h.items, id)
-	}
-	h.mu.Unlock()
-
-	if !ok {
-		notFound(w, id)
-
-		return
-	}
-
-	writeJSON(w, struct{}{})
-}
-
-func (h *Handler) start(w http.ResponseWriter, id string) {
-	h.transition(w, id, stateRunning)
-}
-
-func (h *Handler) stop(w http.ResponseWriter, id string) {
-	h.transition(w, id, stateStopped)
-}
-
-// transition sets a warehouse to the given terminal state. The Start/Stop SDK
-// calls return LRO waiters that poll Get until RUNNING/STOPPED respectively, so
-// setting the terminal state directly lets those waiters resolve.
-func (h *Handler) transition(w http.ResponseWriter, id, state string) {
-	h.mu.Lock()
-	wh, ok := h.items[id]
-
-	if ok {
-		wh.State = state
-	}
-	h.mu.Unlock()
-
-	if !ok {
-		notFound(w, id)
+// answer writes an empty object, or err.
+func answer(w http.ResponseWriter, err error) {
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
 
 		return
 	}
@@ -446,7 +292,9 @@ func (h *Handler) transition(w http.ResponseWriter, id, state string) {
 
 // toResponse renders a warehouse as the GetWarehouseResponse / EndpointInfo JSON
 // shape shared by Get and List.
-func toResponse(wh *warehouse) map[string]any {
+func toResponse(wh *driver.SQLWarehouse) map[string]any {
+	path := "/sql/1.0/warehouses/" + wh.ID
+
 	out := map[string]any{
 		"id":                        wh.ID,
 		"name":                      wh.Name,
@@ -461,6 +309,12 @@ func toResponse(wh *warehouse) map[string]any {
 		"creator_name":              wh.CreatorName,
 		"warehouse_type":            wh.WarehouseType,
 		"spot_instance_policy":      wh.SpotInstancePolicy,
+		"odbc_params":               map[string]any{"hostname": wh.Host, "path": path, "port": connectPort, "protocol": "https"},
+	}
+
+	if wh.Host != "" {
+		out["jdbc_url"] = "jdbc:spark://" + net.JoinHostPort(wh.Host, strconv.Itoa(connectPort)) +
+			"/default;transportMode=http;ssl=1;AuthMech=3;httpPath=" + path + ";"
 	}
 
 	if tags := tagsToWire(wh.Tags); tags != nil {
@@ -508,10 +362,6 @@ func writeErr(w http.ResponseWriter, status int, code, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(errorBody{ErrorCode: code, Message: msg})
-}
-
-func notFound(w http.ResponseWriter, id string) {
-	writeErr(w, http.StatusNotFound, "RESOURCE_DOES_NOT_EXIST", "warehouse not found: "+id)
 }
 
 func methodNotAllowed(w http.ResponseWriter) {

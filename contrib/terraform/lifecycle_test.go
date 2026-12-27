@@ -152,6 +152,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "databricks-pipelines", Leg: legAzure, Backends: serve},
 		{Name: "databricks-scim", Leg: legAzure, Backends: serve},
 		{Name: "databricks-secrets", Leg: legAzure, Backends: serve, Steps: stepsWithoutImport()},
+		{Name: "databricks-sql", Leg: legAzure, Backends: serve},
 		{Name: "databricks-uc", Leg: legAzure, Backends: serve},
 		{Name: "ecr", Leg: legAWS, Backends: both},
 		{Name: "gcp-cloudbilling", Leg: legGCP, Backends: serve},

@@ -8,15 +8,6 @@ Content-Type: application/json
   "message": "method not allowed"
 }
 
-## notFound
-status: 404
-Content-Type: application/json
-
-{
-  "error_code": "RESOURCE_DOES_NOT_EXIST",
-  "message": "warehouse not found: id"
-}
-
 ## writeErr 400 INVALID_PARAMETER_VALUE
 status: 400
 Content-Type: application/json

@@ -71,6 +71,22 @@ func (m *Mock) openWorkspace(id string) (ws workspaceKey, done func(), err error
 	return workspaceKey(id), m.dataPlaneMu.RUnlock, nil
 }
 
+// workspaceHost returns the host of a workspace, or "" for the default
+// workspace.
+func (m *Mock) workspaceHost(ws workspaceKey) (host string) {
+	m.workspaces.Any(func(_ string, w *driver.Workspace) bool {
+		if w.WorkspaceID != string(ws) {
+			return false
+		}
+
+		host = w.WorkspaceURL
+
+		return true
+	})
+
+	return host
+}
+
 // dropWorkspace deletes the workspace stored under k with everything in it.
 func (m *Mock) dropWorkspace(k string) bool {
 	m.dataPlaneMu.Lock()
@@ -100,6 +116,7 @@ func (m *Mock) dropWorkspace(k string) bool {
 	deletePrefix(m.dbfs, data)
 	deletePrefix(m.dbfsStreams, data)
 	deletePrefix(m.repos, data)
+	deletePrefix(m.warehouses, data)
 	deletePrefix(m.principals, data)
 	deletePrefix(m.pipelines, data)
 	deletePrefix(m.serving, data)

@@ -1,1 +1,0 @@
-server/azure/databricks/sqlwarehouses.warehouse	debt	A5	WS2-33	14

@@ -9,6 +9,7 @@ import (
 	"github.com/databricks/databricks-sdk-go/config"
 	"github.com/databricks/databricks-sdk-go/service/sql"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks/sqlwarehouses"
 )
@@ -16,7 +17,7 @@ import (
 func newWarehouseClient(t *testing.T) *databricks.WorkspaceClient {
 	t.Helper()
 
-	srv := server.MustNew(server.Gates{Cloud: "azure"}, sqlwarehouses.New())
+	srv := server.MustNew(server.Gates{Cloud: "azure"}, sqlwarehouses.New(cloudemu.NewAzure().Databricks))
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

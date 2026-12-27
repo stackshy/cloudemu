@@ -305,6 +305,21 @@ func (a *API) CreateRepo(ctx context.Context, arg1 string, cfg driver.RepoConfig
 		func(ctx context.Context) (*driver.Repo, error) { return a.Mock.CreateRepo(ctx, arg1, cfg) })
 }
 
+func (a *API) CreateSQLWarehouse(ctx context.Context, arg1 string, cfg *driver.SQLWarehouseConfig) (*driver.SQLWarehouse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateSQLWarehouse(ctx, arg1, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "CreateSQLWarehouse", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "cfg": cfg} },
+		func(ctx context.Context) (*driver.SQLWarehouse, error) {
+			return a.Mock.CreateSQLWarehouse(ctx, arg1, cfg)
+		})
+}
+
 func (a *API) CreateSchema(ctx context.Context, arg1 string, cfg driver.SchemaConfig) (*driver.Schema, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -644,6 +659,19 @@ func (a *API) DeleteRun(ctx context.Context, arg1 string, runID int64) error {
 		func(ctx context.Context) error { return a.Mock.DeleteRun(ctx, arg1, runID) })
 }
 
+func (a *API) DeleteSQLWarehouse(ctx context.Context, arg1 string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteSQLWarehouse(ctx, arg1, id)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "DeleteSQLWarehouse", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "id": id} },
+		func(ctx context.Context) error { return a.Mock.DeleteSQLWarehouse(ctx, arg1, id) })
+}
+
 func (a *API) DeleteSchema(ctx context.Context, arg1 string, fullName string, force bool) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -856,6 +884,19 @@ func (a *API) EditPipeline(ctx context.Context, arg1 string, id string, spec dri
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "EditPipeline", CanFail: true},
 		func() map[string]any { return map[string]any{"workspaceID": arg1, "id": id, "spec": spec} },
 		func(ctx context.Context) error { return a.Mock.EditPipeline(ctx, arg1, id, spec) })
+}
+
+func (a *API) EditSQLWarehouse(ctx context.Context, arg1 string, id string, edit driver.SQLWarehouseEdit) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.EditSQLWarehouse(ctx, arg1, id, edit)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "EditSQLWarehouse", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "id": id, "edit": edit} },
+		func(ctx context.Context) error { return a.Mock.EditSQLWarehouse(ctx, arg1, id, edit) })
 }
 
 func (a *API) ExportWorkspaceObject(ctx context.Context, arg1 string, p string) ([]byte, error) {
@@ -1123,6 +1164,19 @@ func (a *API) GetRunOutput(ctx context.Context, arg1 string, runID int64) (*driv
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "GetRunOutput", CanFail: true},
 		func() map[string]any { return map[string]any{"workspaceID": arg1, "runID": runID} },
 		func(ctx context.Context) (*driver.RunOutput, error) { return a.Mock.GetRunOutput(ctx, arg1, runID) })
+}
+
+func (a *API) GetSQLWarehouse(ctx context.Context, arg1 string, id string) (*driver.SQLWarehouse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetSQLWarehouse(ctx, arg1, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "GetSQLWarehouse", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "id": id} },
+		func(ctx context.Context) (*driver.SQLWarehouse, error) { return a.Mock.GetSQLWarehouse(ctx, arg1, id) })
 }
 
 func (a *API) GetSchema(ctx context.Context, arg1 string, fullName string) (*driver.Schema, error) {
@@ -1569,6 +1623,19 @@ func (a *API) ListRuns(ctx context.Context, arg1 string, jobID int64) ([]driver.
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "ListRuns", CanFail: true},
 		func() map[string]any { return map[string]any{"workspaceID": arg1, "jobID": jobID} },
 		func(ctx context.Context) ([]driver.Run, error) { return a.Mock.ListRuns(ctx, arg1, jobID) })
+}
+
+func (a *API) ListSQLWarehouses(ctx context.Context, arg1 string) ([]driver.SQLWarehouse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListSQLWarehouses(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "ListSQLWarehouses", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1} },
+		func(ctx context.Context) ([]driver.SQLWarehouse, error) { return a.Mock.ListSQLWarehouses(ctx, arg1) })
 }
 
 func (a *API) ListSchemas(ctx context.Context, arg1 string, catalog string) ([]driver.Schema, error) {
@@ -2115,6 +2182,19 @@ func (a *API) StartPipelineUpdate(ctx context.Context, arg1 string, id string) (
 		})
 }
 
+func (a *API) StartSQLWarehouse(ctx context.Context, arg1 string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.StartSQLWarehouse(ctx, arg1, id)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "StartSQLWarehouse", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "id": id} },
+		func(ctx context.Context) error { return a.Mock.StartSQLWarehouse(ctx, arg1, id) })
+}
+
 func (a *API) StopPipeline(ctx context.Context, arg1 string, id string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -2126,6 +2206,19 @@ func (a *API) StopPipeline(ctx context.Context, arg1 string, id string) error {
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "StopPipeline", CanFail: true},
 		func() map[string]any { return map[string]any{"workspaceID": arg1, "id": id} },
 		func(ctx context.Context) error { return a.Mock.StopPipeline(ctx, arg1, id) })
+}
+
+func (a *API) StopSQLWarehouse(ctx context.Context, arg1 string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.StopSQLWarehouse(ctx, arg1, id)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "StopSQLWarehouse", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "id": id} },
+		func(ctx context.Context) error { return a.Mock.StopSQLWarehouse(ctx, arg1, id) })
 }
 
 func (a *API) SubmitRun(ctx context.Context, arg1 string, runName string) (int64, error) {

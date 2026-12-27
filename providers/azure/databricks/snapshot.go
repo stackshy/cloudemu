@@ -40,13 +40,15 @@ type databricksSnapshot struct {
 	GitCredentialSeq int64           `json:"gitCredentialSeq,omitempty"`
 	Repos            json.RawMessage `json:"repos,omitempty"`
 	RepoSeq          int64           `json:"repoSeq,omitempty"`
+	SQLWarehouses    json.RawMessage `json:"sqlWarehouses,omitempty"`
+	SQLWarehouseSeq  int64           `json:"sqlWarehouseSeq,omitempty"`
 
 	WorkspaceFiles   map[string]workspaceEntrySnapshot `json:"workspaceFiles,omitempty"`
 	WorkspaceFileSeq int64                             `json:"workspaceFileSeq,omitempty"`
 	DBFS             map[string]dbfsEntrySnapshot      `json:"dbfs,omitempty"`
 	DBFSStreams      map[string]dbfsStreamSnapshot     `json:"dbfsStreams,omitempty"`
 	DBFSHandleSeq    int64                             `json:"dbfsHandleSeq,omitempty"`
-	ScimSeq          int64           `json:"scimSeq,omitempty"`
+	ScimSeq          int64                             `json:"scimSeq,omitempty"`
 }
 
 // Snapshot captures the mock's entire state. Without IncludeBodies the
@@ -63,6 +65,7 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 	snap.TokenSeq = m.tokenSeq.Load()
 	snap.GitCredentialSeq = m.gitCredentialSeq.Load()
 	snap.RepoSeq = m.repoSeq.Load()
+	snap.SQLWarehouseSeq = m.warehouseSeq.Load()
 	snap.ScimSeq = m.scimSeq.Load()
 
 	bodies := &snapshot.Bodies{Options: o}
@@ -91,6 +94,7 @@ func (m *Mock) snapshotStores(snap *databricksSnapshot) error {
 		{&snap.Tokens, m.tokens.Snapshot},
 		{&snap.GitCredentials, m.gitCredentials.Snapshot},
 		{&snap.Repos, m.repos.Snapshot},
+		{&snap.SQLWarehouses, m.warehouses.Snapshot},
 		{&snap.UnityCatalog, m.uc.snapshot},
 		{&snap.Principals, m.principals.Snapshot},
 		{&snap.Pipelines, m.pipelines.Snapshot},
@@ -110,18 +114,28 @@ func (m *Mock) snapshotStores(snap *databricksSnapshot) error {
 }
 
 // Restore rebuilds the mock's state under the original identities: every
-// workspace/cluster/job id is preserved so cross-references still resolve.
+// workspace/cluster/job id is preserved so cross-references still resolve. A
+// snapshot that does not load leaves the state as it was: a scratch mock takes
+// it first.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap databricksSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("databricks: parse snapshot: %w", err)
 	}
 
-	if err := m.restoreStores(&snap); err != nil {
+	if err := New(m.opts).load(&snap, seg); err != nil {
 		return err
 	}
 
-	if err := m.restoreFiles(&snap, seg); err != nil {
+	return m.load(&snap, seg)
+}
+
+func (m *Mock) load(snap *databricksSnapshot, seg snapshot.Segment) error {
+	if err := m.restoreStores(snap); err != nil {
+		return err
+	}
+
+	if err := m.restoreFiles(snap, seg); err != nil {
 		return fmt.Errorf("databricks: restore files: %w", err)
 	}
 
@@ -130,6 +144,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.tokenSeq.Store(snap.TokenSeq)
 	m.gitCredentialSeq.Store(snap.GitCredentialSeq)
 	m.repoSeq.Store(snap.RepoSeq)
+	m.warehouseSeq.Store(snap.SQLWarehouseSeq)
 	m.scimSeq.Store(snap.ScimSeq)
 
 	return nil
@@ -155,6 +170,7 @@ func (m *Mock) restoreStores(snap *databricksSnapshot) error {
 		{snap.Tokens, m.tokens.LoadSnapshot},
 		{snap.GitCredentials, m.gitCredentials.LoadSnapshot},
 		{snap.Repos, m.repos.LoadSnapshot},
+		{snap.SQLWarehouses, m.warehouses.LoadSnapshot},
 		{snap.UnityCatalog, m.uc.restore},
 		{snap.Principals, m.principals.LoadSnapshot},
 		{snap.Pipelines, m.pipelines.LoadSnapshot},

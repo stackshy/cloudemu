@@ -1768,6 +1768,13 @@ services/databricks/driver.Repos.DeleteRepo(context.Context, string, int64) erro
 services/databricks/driver.Repos.GetRepo(context.Context, string, int64) (*Repo, error)
 services/databricks/driver.Repos.ListRepos(context.Context, string) ([]Repo, error)
 services/databricks/driver.Repos.UpdateRepo(context.Context, string, int64, RepoRef) (*Repo, error)
+services/databricks/driver.SQLWarehouses.CreateSQLWarehouse(context.Context, string, *SQLWarehouseConfig) (*SQLWarehouse, error)
+services/databricks/driver.SQLWarehouses.DeleteSQLWarehouse(context.Context, string, string) error
+services/databricks/driver.SQLWarehouses.EditSQLWarehouse(context.Context, string, string, SQLWarehouseEdit) error
+services/databricks/driver.SQLWarehouses.GetSQLWarehouse(context.Context, string, string) (*SQLWarehouse, error)
+services/databricks/driver.SQLWarehouses.ListSQLWarehouses(context.Context, string) ([]SQLWarehouse, error)
+services/databricks/driver.SQLWarehouses.StartSQLWarehouse(context.Context, string, string) error
+services/databricks/driver.SQLWarehouses.StopSQLWarehouse(context.Context, string, string) error
 services/databricks/driver.Secrets.CreateSecretScope(context.Context, string, SecretScope) error
 services/databricks/driver.Secrets.DeleteSecret(context.Context, string, string, string) error
 services/databricks/driver.Secrets.DeleteSecretACL(context.Context, string, string, string) error
