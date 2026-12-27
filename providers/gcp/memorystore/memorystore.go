@@ -436,6 +436,8 @@ func (m *Mock) updatedSpec(
 // UpdateCache replaces the mutable fields of an existing cache, using ARM
 // CreateOrUpdate-on-existing semantics (node type and tags come from the
 // request; identity, endpoint, and CreatedAt are preserved).
+//
+//nolint:gocritic // cfg is passed by value in the driver.Cache interface.
 func (m *Mock) UpdateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
 	subnets, err := m.updateSubnets(ctx, &cfg)
 	if err != nil {
