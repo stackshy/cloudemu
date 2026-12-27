@@ -141,6 +141,8 @@ How saving works:
   serve keeps trying for up to 3 seconds.
 - Reads can lead to a save too, because some APIs change state on a GET. If nothing
   changed, nothing is written.
+- Background work, such as a webhook delivery, leads to a save when it ends, also when
+  its request was over long before.
 - Every save includes object bodies, as with LocalStack. With `--persist-metadata-only`
   no new bodies are written, and an object without a saved body comes back empty.
 
