@@ -186,12 +186,9 @@ func (m *Mock) beginTransition(cd *cacheData, state string) {
 // operation that started them was already reported done, so a client is
 // entitled to act on the instance.
 func (m *Mock) instanceCache(name string) (*cacheData, error) {
-	cd, ok := m.caches.Get(name)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
-	}
+	_, cd, err := m.find(name)
 
-	return cd, nil
+	return cd, err
 }
 
 // UpgradeRedisVersion moves an instance to a newer Redis version.
@@ -263,8 +260,8 @@ func (m *Mock) RescheduleMaintenance(_ context.Context, name, rescheduleType, sc
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if !m.caches.Has(name) {
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
+	if _, err := m.instanceCache(name); err != nil {
+		return nil, err
 	}
 
 	return nil, errors.Newf(errors.FailedPrecondition, "instance %q has no scheduled maintenance", name)
@@ -275,9 +272,9 @@ func (m *Mock) AuthString(_ context.Context, name string) (string, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	cd, ok := m.caches.Get(name)
-	if !ok {
-		return "", errors.Newf(errors.NotFound, "cache %q not found", name)
+	cd, err := m.instanceCache(name)
+	if err != nil {
+		return "", err
 	}
 
 	return cd.info.PrimaryKey, nil

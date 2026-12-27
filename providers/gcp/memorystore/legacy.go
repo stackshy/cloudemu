@@ -19,6 +19,23 @@ const (
 	legacyAuthTag         = "cloudemu:gcpAuthEnabled"
 )
 
+// locationTag is the reserved tag the wire layer records an instance's region in.
+const locationTag = "cloudemu:gcpLocation"
+
+// migrateKey is the store key of an instance from a snapshot. Older snapshots
+// keyed every instance by its short id; one that records its project and
+// location moves to its full resource name.
+func migrateKey(key string, info *driver.CacheInfo) string {
+	project, location := info.Scope.Project, info.Tags[locationTag]
+	if _, _, _, full := splitName(key); full || project == "" || location == "" {
+		return key
+	}
+
+	info.Name = resourceName(project, location, key)
+
+	return info.Name
+}
+
 // migrateLegacy moves an instance from an older snapshot onto the fields the
 // backend checks today, keeping what the instance reported. Settings the old
 // build accepted but the API does not, such as two replicas without read

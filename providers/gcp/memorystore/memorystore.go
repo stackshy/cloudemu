@@ -8,6 +8,7 @@ import (
 	"maps"
 	"path"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -75,6 +76,8 @@ type Mock struct {
 	// rewrite in place.
 	mu sync.RWMutex
 
+	// caches is keyed by full resource name, or by short id for a cache created
+	// under one. See find.
 	caches *memstore.Store[*cacheData]
 
 	// instSettle overlays a transient CREATING / UPDATING window (keyed by the
@@ -132,12 +135,89 @@ func (m *Mock) settleStatus(selfLink, final string) string {
 	return m.instSettle.State(selfLink, m.opts.Clock.Now(), final)
 }
 
+// splitName splits a full instance name, projects/{p}/locations/{l}/instances/{i}.
+// ok is false for any other name, such as the short id a portable caller uses.
+func splitName(name string) (project, location, id string, ok bool) {
+	rest, isProject := strings.CutPrefix(name, "projects/")
+	project, rest, hasLocation := strings.Cut(rest, "/locations/")
+	location, id, hasID := strings.Cut(rest, "/instances/")
+
+	return project, location, id, isProject && hasLocation && hasID
+}
+
+// resourceName is the full name of an instance.
+func resourceName(project, location, id string) string {
+	return "projects/" + project + "/locations/" + location + "/instances/" + id
+}
+
+// find returns the cache a name addresses and its store key. An instance id is
+// unique per project and location, so an instance created through the API is
+// keyed by its full resource name. A portable caller may use a short id: a full
+// name also finds a cache stored under its short id when the project and
+// location do not contradict it, and a short id finds the one instance that has
+// it. The caller holds mu.
+func (m *Mock) find(name string) (string, *cacheData, error) {
+	if cd, ok := m.caches.Get(name); ok {
+		return name, cd, nil
+	}
+
+	if project, location, id, full := splitName(name); full {
+		if cd, ok := m.caches.Get(id); ok && inScope(&cd.info, project, location) {
+			return id, cd, nil
+		}
+
+		return "", nil, errors.Newf(errors.NotFound, "cache %q not found", name)
+	}
+
+	var matches []string
+
+	for _, key := range m.caches.Keys() {
+		if _, _, id, full := splitName(key); full && id == name {
+			matches = append(matches, key)
+		}
+	}
+
+	switch len(matches) {
+	case 0:
+		return "", nil, errors.Newf(errors.NotFound, "cache %q not found", name)
+	case 1:
+		cd, _ := m.caches.Get(matches[0])
+
+		return matches[0], cd, nil
+	default:
+		return "", nil, errors.Newf(errors.FailedPrecondition,
+			"cache name %q matches %d instances: use the full resource name", name, len(matches))
+	}
+}
+
+// inScope reports whether a cache stored under a short id can be the instance
+// of that id in a project and location. A cache that does not record one of them
+// matches any.
+func inScope(info *driver.CacheInfo, project, location string) bool {
+	if p := info.Scope.Project; p != "" && p != project {
+		return false
+	}
+
+	l := info.Tags[locationTag]
+
+	return l == "" || l == location
+}
+
+// dataCache is find for the data plane, which does not hold mu.
+func (m *Mock) dataCache(name string) (*cacheData, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.instanceCache(name)
+}
+
 // reserve claims a name for a create in flight.
 func (m *Mock) reserve(name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, busy := m.creating[name]; busy || m.caches.Has(name) {
+	_, busy := m.creating[name]
+	if _, _, err := m.find(name); busy || !errors.IsNotFound(err) {
 		return errors.Newf(errors.AlreadyExists, "cache %q already exists", name)
 	}
 
@@ -201,7 +281,11 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		allocateSecondaryRange(spec, cfg.Name)
 	}
 
-	selfLink := idgen.GCPID(m.opts.ProjectID, "instances", cfg.Name)
+	selfLink := cfg.Name
+	if _, _, _, full := splitName(cfg.Name); !full {
+		selfLink = idgen.GCPID(m.opts.ProjectID, "instances", cfg.Name)
+	}
+
 	endpoint := fmt.Sprintf("%s:%d", privateHostIP(cfg.Name), defaultRedisPort)
 
 	tags := make(map[string]string, len(cfg.Tags))
@@ -257,9 +341,9 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cd, ok := m.caches.Get(name)
-	if !ok {
-		return errors.Newf(errors.NotFound, "cache %q not found", name)
+	key, cd, err := m.find(name)
+	if err != nil {
+		return err
 	}
 
 	// Tear down the real cache server backing the instance, if any.
@@ -267,7 +351,7 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 		return err
 	}
 
-	m.caches.Delete(name)
+	m.caches.Delete(key)
 	m.instSettle.Clear(cd.info.Name)
 
 	return nil
@@ -278,9 +362,9 @@ func (m *Mock) GetCache(_ context.Context, name string) (*driver.CacheInfo, erro
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	cd, ok := m.caches.Get(name)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
+	cd, err := m.instanceCache(name)
+	if err != nil {
+		return nil, err
 	}
 
 	return m.view(cd), nil
@@ -323,7 +407,7 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cd, err := m.instanceCache(cfg.Name)
+	key, cd, err := m.find(cfg.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -341,7 +425,7 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 			return nil, err
 		}
 
-		allocateSecondaryRange(spec, cfg.Name)
+		allocateSecondaryRange(spec, key)
 	}
 
 	if cfg.MaintenancePolicy != nil {
@@ -375,9 +459,9 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 
 // Set stores a value in the cache with an optional TTL.
 func (m *Mock) Set(ctx context.Context, cacheName, key string, value []byte, ttl time.Duration) error {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return err
 	}
 
 	data := make([]byte, len(value))
@@ -401,9 +485,9 @@ func (m *Mock) Set(ctx context.Context, cacheName, key string, value []byte, ttl
 
 // Get retrieves a value from the cache.
 func (m *Mock) Get(ctx context.Context, cacheName, key string) (*driver.Item, error) {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return nil, err
 	}
 
 	item, ok := cd.items.Get(key)
@@ -451,9 +535,9 @@ func (m *Mock) Get(ctx context.Context, cacheName, key string) (*driver.Item, er
 
 // Delete removes a value from the cache.
 func (m *Mock) Delete(ctx context.Context, cacheName, key string) error {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return err
 	}
 
 	if !cd.items.Delete(key) {
@@ -467,9 +551,9 @@ func (m *Mock) Delete(ctx context.Context, cacheName, key string) error {
 
 // Keys returns all keys matching the given pattern in the cache.
 func (m *Mock) Keys(_ context.Context, cacheName, pattern string) ([]string, error) {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return nil, err
 	}
 
 	now := m.opts.Clock.Now()
@@ -503,9 +587,9 @@ func (m *Mock) Keys(_ context.Context, cacheName, pattern string) ([]string, err
 
 // FlushAll removes all items from the cache.
 func (m *Mock) FlushAll(_ context.Context, cacheName string) error {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return err
 	}
 
 	cd.items.Clear()
@@ -515,9 +599,9 @@ func (m *Mock) FlushAll(_ context.Context, cacheName string) error {
 
 // Expire sets a TTL on an existing key.
 func (m *Mock) Expire(_ context.Context, cacheName, key string, ttl time.Duration) error {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return err
 	}
 
 	item, ok := cd.items.Get(key)
@@ -534,9 +618,9 @@ func (m *Mock) Expire(_ context.Context, cacheName, key string, ttl time.Duratio
 
 // GetTTL returns the remaining TTL for a key. Returns -1 if the key has no TTL.
 func (m *Mock) GetTTL(_ context.Context, cacheName, key string) (time.Duration, error) {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return 0, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return 0, err
 	}
 
 	item, ok := cd.items.Get(key)
@@ -553,9 +637,9 @@ func (m *Mock) GetTTL(_ context.Context, cacheName, key string) (time.Duration, 
 
 // Persist removes the TTL from a key, making it persistent.
 func (m *Mock) Persist(_ context.Context, cacheName, key string) error {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return err
 	}
 
 	item, ok := cd.items.Get(key)
@@ -577,9 +661,9 @@ func (m *Mock) Incr(ctx context.Context, cacheName, key string) (int64, error) {
 
 // IncrBy atomically increments the integer value of a key by delta.
 func (m *Mock) IncrBy(ctx context.Context, cacheName, key string, delta int64) (int64, error) {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return 0, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return 0, err
 	}
 
 	newVal, err := applyDelta(cd, key, delta, m.opts.Clock.Now())
@@ -599,9 +683,9 @@ func (m *Mock) Decr(ctx context.Context, cacheName, key string) (int64, error) {
 
 // DecrBy atomically decrements the integer value of a key by delta.
 func (m *Mock) DecrBy(ctx context.Context, cacheName, key string, delta int64) (int64, error) {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return 0, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return 0, err
 	}
 
 	newVal, err := applyDelta(cd, key, -delta, m.opts.Clock.Now())

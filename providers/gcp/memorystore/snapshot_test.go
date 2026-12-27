@@ -2,9 +2,13 @@ package memorystore
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestSnapshotRoundTripMemorystore proves the mock serializes every cache and
@@ -66,4 +70,24 @@ func TestSnapshotEmptyMemorystore(t *testing.T) {
 	if err := dst.Restore(ctx, data); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
+}
+
+// TestRestoreShortKeys checks that an instance from a snapshot that keyed it by
+// its short id moves to its full resource name, so the id is free elsewhere.
+func TestRestoreShortKeys(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := context.Background()
+
+	snap, err := json.Marshal(map[string]any{"caches": map[string]any{"c": map[string]any{"info": driver.CacheInfo{
+		Name: "projects/test-project/instances/c", NodeType: tierBasic, Engine: engineRedis, Status: stateReady,
+		Scope: scope.Scope{Project: "p1"}, Tags: map[string]string{locationTag: "us-east1"},
+	}}}})
+	require.NoError(t, err)
+	require.NoError(t, m.Restore(ctx, snap))
+
+	info, err := m.GetCache(ctx, "projects/p1/locations/us-east1/instances/c")
+	require.NoError(t, err)
+	assert.Equal(t, "projects/p1/locations/us-east1/instances/c", info.Name)
+
+	createTestCache(t, m, "projects/p1/locations/us-west1/instances/c")
 }

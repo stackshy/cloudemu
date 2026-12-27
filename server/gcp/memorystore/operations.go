@@ -31,7 +31,7 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt rout
 	tags[locationTag] = rt.location
 
 	info, err := h.cache.CreateCache(r.Context(), cachedriver.CacheConfig{
-		Name:          instanceID,
+		Name:          instanceResourceName(rt.project, rt.location, instanceID),
 		Engine:        engineRedis,
 		NodeType:      body.Tier,
 		EngineVersion: body.RedisVersion,
@@ -67,7 +67,7 @@ func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, rt route) 
 // the addressed location.
 func writeInstanceNotFound(w http.ResponseWriter, rt route) {
 	gcprest.WriteError(w, http.StatusNotFound, "notFound",
-		"instance "+instanceResourceName(rt.project, rt.location, rt.name)+" not found")
+		"instance "+rt.instanceName()+" not found")
 }
 
 // listInstances handles GET .../instances: List, scoped to the request's
@@ -87,8 +87,7 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rt route
 	for i := range infos {
 		// List is per-location: a specific location returns only that region's
 		// instances, while the "-" wildcard aggregates every region (each reported
-		// under its actual location). CacheInfo.Name carries the driver's own
-		// resource id; the short instance id (the map key) is its trailing segment.
+		// under its actual location).
 		loc := resolveLocation(rt.location, infos[i].Tags)
 		if rt.location != allLocations && rt.location != loc {
 			continue
@@ -223,7 +222,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route
 	}
 
 	updated, err := h.cache.UpdateCache(r.Context(), cachedriver.CacheConfig{
-		Name:        rt.name,
+		Name:        rt.instanceName(),
 		Engine:      engineRedis,
 		NodeType:    nodeType,
 		AuthEnabled: patchedAuth(&body, mask),
@@ -248,7 +247,7 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	if err := h.cache.DeleteCache(r.Context(), rt.name); err != nil {
+	if err := h.cache.DeleteCache(r.Context(), rt.instanceName()); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}

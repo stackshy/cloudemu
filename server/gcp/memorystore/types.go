@@ -95,6 +95,12 @@ func instanceResourceName(project, location, instanceID string) string {
 	return "projects/" + project + "/locations/" + location + "/instances/" + instanceID
 }
 
+// instanceName is the full resource name of the instance a request addresses,
+// which is also its name in the cache driver.
+func (rt *route) instanceName() string {
+	return instanceResourceName(rt.project, rt.location, rt.name)
+}
+
 // operationResourceName builds the full API resource name for an operation.
 func operationResourceName(project, location, operationID string) string {
 	return "projects/" + project + "/locations/" + location + "/operations/" + operationID
@@ -111,29 +117,8 @@ func resolveLocation(fallback string, tags map[string]string) string {
 	return fallback
 }
 
-// instanceInScope reports whether an instance addressed by a project- and
-// location-qualified name actually lives in that project and location. Real
-// Memorystore names are unique per (project, location); the shared cache store is
-// keyed on the bare instance id, so a Get/Patch/Delete for the right id but the
-// wrong location or project must not resolve. A missing tag/scope (legacy or
-// snapshot-restored) is treated as in-scope so old state stays reachable.
-func instanceInScope(info *cachedriver.CacheInfo, project, location string) bool {
-	if loc := info.Tags[locationTag]; loc != "" && loc != location {
-		return false
-	}
-
-	if p := info.Scope.Project; p != "" && p != project {
-		return false
-	}
-
-	return true
-}
-
-// shortInstanceID recovers the driver's map key (the short instance id) from a
-// CacheInfo.Name. The Memorystore driver stamps info.Name as
-// "projects/{p}/instances/{id}" (its own resource id, without a location
-// segment) but keys the store on the bare {id}; that trailing segment is the
-// key. Names without a "/" are returned unchanged.
+// shortInstanceID is the instance id in a CacheInfo.Name: its last segment.
+// Names without a "/" are returned unchanged.
 func shortInstanceID(name string) string {
 	if i := strings.LastIndex(name, "/"); i >= 0 {
 		return name[i+1:]
@@ -163,9 +148,9 @@ func hostAndPort(endpoint string) (string, int64) {
 }
 
 // toInstanceJSON converts a driver CacheInfo into its redis/v1 Instance shape.
-// The wire `name` must be the full locations-scoped resource path, which the
-// driver's CacheInfo.Name (which lacks the location segment) does not carry, so
-// it is rebuilt from the request scope and the short instance id.
+// The wire `name` must be the full locations-scoped resource path. CacheInfo.Name
+// lacks the location when a portable caller created the cache, so it is rebuilt
+// from the request scope and the short instance id.
 func toInstanceJSON(project, location, instanceID string, info *cachedriver.CacheInfo) instanceJSON {
 	host, port := hostAndPort(info.Endpoint)
 
@@ -604,8 +589,8 @@ func (h *Handler) writeInstanceOperation(
 // lookup fetches the addressed instance, answering a miss in this project and
 // location with the full resource name.
 func (h *Handler) lookup(w http.ResponseWriter, r *http.Request, rt *route) (*cachedriver.CacheInfo, bool) {
-	info, err := h.cache.GetCache(r.Context(), rt.name)
-	if cerrors.IsNotFound(err) || (err == nil && !instanceInScope(info, rt.project, rt.location)) {
+	info, err := h.cache.GetCache(r.Context(), rt.instanceName())
+	if cerrors.IsNotFound(err) {
 		writeInstanceNotFound(w, *rt)
 		return nil, false
 	}

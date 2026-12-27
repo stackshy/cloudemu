@@ -3,6 +3,7 @@ package memorystore_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"google.golang.org/api/googleapi"
@@ -23,9 +24,6 @@ func TestSDKLocationScoping(t *testing.T) {
 	loc := func(region string) string { return "projects/" + project + "/locations/" + region }
 	name := func(region, id string) string { return loc(region) + "/instances/" + id }
 
-	// Two instances with the same short id in different regions must coexist? The
-	// shared store keys on the id, so use distinct ids per region to model a
-	// realistic multi-region deployment.
 	create := func(region, id string) {
 		t.Helper()
 
@@ -87,6 +85,60 @@ func TestSDKLocationScoping(t *testing.T) {
 	if after.MemorySizeGb != 1 {
 		t.Errorf("memorySizeGb changed by wrong-location patch: got %d want 1", after.MemorySizeGb)
 	}
+}
+
+// TestSDKSameInstanceIDPerLocationAndProject guards that an instance id only has
+// to be unique within a project and location: the same id in another region or
+// project is a separate instance.
+func TestSDKSameInstanceIDPerLocationAndProject(t *testing.T) {
+	svc := newRedisService(t)
+	ctx := context.Background()
+	instances := svc.Projects.Locations.Instances
+
+	parents := []string{
+		"projects/demo/locations/us-central1",
+		"projects/demo/locations/europe-west1",
+		"projects/other/locations/us-central1",
+	}
+
+	for i, p := range parents {
+		if _, err := instances.Create(p, &redis.Instance{Tier: "BASIC", MemorySizeGb: int64(i + 1)}).
+			InstanceId("same").Context(ctx).Do(); err != nil {
+			t.Fatalf("Create in %s: %v", p, err)
+		}
+	}
+
+	_, err := instances.Create(parents[0], &redis.Instance{Tier: "BASIC", MemorySizeGb: 1}).
+		InstanceId("same").Context(ctx).Do()
+	assertHTTPCode(t, err, http.StatusConflict)
+
+	if _, err := instances.Patch(parents[1]+"/instances/same", &redis.Instance{MemorySizeGb: 9}).
+		UpdateMask("memorySizeGb").Context(ctx).Do(); err != nil {
+		t.Fatalf("Patch: %v", err)
+	}
+
+	if _, err := instances.Delete(parents[2] + "/instances/same").Context(ctx).Do(); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+
+	for i, want := range []int64{1, 9} {
+		name := parents[i] + "/instances/same"
+
+		got, err := instances.Get(name).Context(ctx).Do()
+		if err != nil {
+			t.Fatalf("Get %s: %v", name, err)
+		}
+
+		if got.Name != name || got.MemorySizeGb != want {
+			t.Errorf("got %s with %d GB, want %s with %d GB", got.Name, got.MemorySizeGb, name, want)
+		}
+	}
+
+	_, err = instances.Get(parents[2] + "/instances/same").Context(ctx).Do()
+	assertNotFound(t, err, "Get after delete")
+	assertListNames(t, svc, "projects/demo/locations/-", []string{
+		parents[1] + "/instances/same", parents[0] + "/instances/same",
+	})
 }
 
 // TestSDKReservedLabelCannotOverrideScoping guards that user-supplied labels

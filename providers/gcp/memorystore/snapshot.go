@@ -49,7 +49,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	return json.Marshal(snap)
 }
 
-// Restore rebuilds every cache under its original name with its items intact.
+// Restore rebuilds every cache under its name with its items intact.
 func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	var snap memorystoreSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
@@ -61,6 +61,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	for name, cs := range snap.Caches {
 		migrateLegacy(&cs.Info)
+		key := migrateKey(name, &cs.Info)
 
 		cd := &cacheData{info: cs.Info, items: memstore.New[cacheItem]()}
 		if len(cs.Items) > 0 {
@@ -69,7 +70,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 			}
 		}
 
-		m.caches.Set(name, cd)
+		m.caches.Set(key, cd)
 	}
 
 	return nil
