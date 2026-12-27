@@ -2,6 +2,8 @@ package vpcaccess_test
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -122,12 +124,12 @@ func TestSDKConnectorLifecycle(t *testing.T) {
 
 	// The classic drift point: computed numeric fields the client omitted must
 	// come back filled with the real API defaults, identically on every read.
-	if got.MinInstances != 2 || got.MaxInstances != 3 {
-		t.Fatalf("instance defaults not filled: min=%d max=%d (want 2/3)", got.MinInstances, got.MaxInstances)
+	if got.MinInstances != 2 || got.MaxInstances != 10 {
+		t.Fatalf("instance defaults not filled: min=%d max=%d (want 2/10)", got.MinInstances, got.MaxInstances)
 	}
 
-	if got.MinThroughput != 200 || got.MaxThroughput != 300 {
-		t.Fatalf("throughput defaults not filled: min=%d max=%d (want 200/300)", got.MinThroughput, got.MaxThroughput)
+	if got.MinThroughput != 200 || got.MaxThroughput != 1000 {
+		t.Fatalf("throughput defaults not filled: min=%d max=%d (want 200/1000)", got.MinThroughput, got.MaxThroughput)
 	}
 
 	if got.MachineType != "e2-micro" {
@@ -221,7 +223,7 @@ func TestSDKConnectorSubnetForm(t *testing.T) {
 	}
 
 	// A subnet-form connector still fills the computed autoscaling defaults.
-	if got.MinInstances != 2 || got.MaxInstances != 3 {
+	if got.MinInstances != 2 || got.MaxInstances != 10 {
 		t.Fatalf("instance defaults not filled on subnet form: %+v", got)
 	}
 }
@@ -293,5 +295,78 @@ func TestSDKConnectorRangeOverlapsSubnetwork(t *testing.T) {
 	c := &vpcaccess.Connector{Network: "default", IpCidrRange: "10.20.0.0/28"}
 	if _, err := svc.Projects.Locations.Connectors.Create(parent, c).ConnectorId("conn-x").Do(); err == nil {
 		t.Fatal("a connector range inside a subnetwork range was accepted")
+	}
+}
+
+// send makes one raw JSON request against the emulator of svc and returns the
+// status and the body. It covers what the typed client cannot send.
+func send(t *testing.T, svc *vpcaccess.Service, method, path, body string) (int, string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(context.Background(), method, endpoints[svc]+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+
+	return resp.StatusCode, string(raw)
+}
+
+// wantScaling reads a connector back and compares its instance counts and
+// throughput.
+func wantScaling(t *testing.T, svc *vpcaccess.Service, name string, minI, maxI, minT, maxT int64) {
+	t.Helper()
+
+	c, err := svc.Projects.Locations.Connectors.Get(name).Do()
+	if err != nil {
+		t.Fatalf("Get %s: %v", name, err)
+	}
+
+	if c.MinInstances != minI || c.MaxInstances != maxI || c.MinThroughput != minT || c.MaxThroughput != maxT {
+		t.Fatalf("scaling = %d..%d instances, %d..%d Mbps, want %d..%d and %d..%d",
+			c.MinInstances, c.MaxInstances, c.MinThroughput, c.MaxThroughput, minI, maxI, minT, maxT)
+	}
+}
+
+// TestSDKConnectorScalingDefaults checks the documented defaults (2 to 10
+// instances) and that instances and throughput always describe the same size.
+func TestSDKConnectorScalingDefaults(t *testing.T) {
+	svc, project := newSDKClient(t)
+	parent := "projects/" + project + "/locations/us-central1"
+
+	tests := []struct {
+		id                     string
+		c                      vpcaccess.Connector
+		minI, maxI, minT, maxT int64
+	}{
+		{"omitted", vpcaccess.Connector{}, 2, 10, 200, 1000},
+		{"instances", vpcaccess.Connector{MinInstances: 3, MaxInstances: 7}, 3, 7, 300, 700},
+		{"throughput", vpcaccess.Connector{MinThroughput: 400, MaxThroughput: 800}, 4, 8, 400, 800},
+		{"both", vpcaccess.Connector{MinInstances: 2, MaxInstances: 10, MinThroughput: 300, MaxThroughput: 500}, 2, 10, 200, 1000},
+		{"one-side", vpcaccess.Connector{MaxInstances: 3}, 2, 3, 200, 300},
+	}
+
+	for i, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			c := tt.c
+			c.Network, c.IpCidrRange = "default", fmt.Sprintf("10.8.%d.0/28", i)
+
+			if _, err := svc.Projects.Locations.Connectors.Create(parent, &c).ConnectorId(tt.id).Do(); err != nil {
+				t.Fatalf("Create: %v", err)
+			}
+
+			wantScaling(t, svc, parent+"/connectors/"+tt.id, tt.minI, tt.maxI, tt.minT, tt.maxT)
+		})
 	}
 }

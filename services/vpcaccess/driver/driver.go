@@ -20,7 +20,7 @@
 // across reads so a Terraform refresh does not drift. The output-only state
 // (seeded READY), connectedProjects, and the API-defaulted numeric fields
 // (minInstances, maxInstances, minThroughput, maxThroughput, and the machineType
-// default) are minted once at create and stored, so a client that omits them
+// default) are filled in by the provider at create and stored, so a client that omits them
 // reads the same values the real API fills: the classic connector drift point.
 // Every other caller-supplied body key (network, ipCidrRange, subnet, labels, …)
 // is carried as Fields verbatim, matching the datastream/certificatemanager
@@ -51,9 +51,8 @@ type Resource struct {
 }
 
 // Config is the input to a create or patch. Fields carries the caller-supplied
-// body keys (the computed name/createTime/updateTime keys already stripped by
-// the wire layer; the state/connectedProjects/defaulted numerics already
-// seeded).
+// body keys, without the computed name; the provider fills in state,
+// connectedProjects and the defaulted fields.
 type Config struct {
 	Project  string
 	Location string

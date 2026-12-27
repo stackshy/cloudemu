@@ -17,10 +17,8 @@ const (
 )
 
 // createConnector handles POST .../connectors?connectorId=. The id is the query
-// param, falling back to the trailing segment of the body name. The seed hook
-// mints the output-only state (READY), connectedProjects, and the API-defaulted
-// numeric fields so a later GET is stable (the classic connector drift point).
-// The operation completes inline.
+// param, falling back to the trailing segment of the body name. The operation
+// completes inline.
 func (h *Handler) createConnector(w http.ResponseWriter, r *http.Request, rt route) {
 	fields, bodyName, ok := decodeBody(w, r)
 	if !ok {
@@ -40,8 +38,6 @@ func (h *Handler) createConnector(w http.ResponseWriter, r *http.Request, rt rou
 	if !h.checkConnectorNetwork(w, r, rt, fields) {
 		return
 	}
-
-	seedConnector(fields)
 
 	res, op, err := h.db.CreateConnector(r.Context(), &vpcdriver.Config{
 		Project: rt.project, Location: rt.location, ID: id, Fields: fields,

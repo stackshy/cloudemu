@@ -14,11 +14,10 @@ const maxBodyBytes = 8 << 20
 
 // outputKeys are the computed / output-only body keys CloudEmu populates itself.
 // They are stripped from an incoming request body so a caller cannot pin them,
-// and re-injected from the stored connector on every read. state,
-// connectedProjects, and the API-defaulted numeric fields are deliberately
-// absent. They are seeded once at create (see seedConnector) and thereafter
-// round-trip as stable stored passthrough values. The real Connector resource
-// carries no timestamps, so only `name` is injected/stripped.
+// and re-injected from the stored connector on every read. The
+// driver owns state, connectedProjects and the defaulted fields, which
+// round-trip as stored values. The real Connector resource carries no
+// timestamps, so only `name` is injected/stripped.
 //
 //nolint:gochecknoglobals // immutable lookup set
 var outputKeys = map[string]bool{

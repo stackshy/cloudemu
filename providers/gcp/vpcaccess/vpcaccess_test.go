@@ -276,3 +276,22 @@ func TestConnectorRangeOverlap(t *testing.T) {
 		t.Fatalf("disjoint range: %v", err)
 	}
 }
+
+func TestConnectorDefaults(t *testing.T) {
+	res, _, err := newMock(t).CreateConnector(context.Background(), &vpcdriver.Config{
+		Project: "p", Location: "us-central1", ID: "conn",
+		Fields: rawFields(map[string]string{"network": "default", "ipCidrRange": "10.8.0.0/28"}),
+	})
+	if err != nil {
+		t.Fatalf("CreateConnector: %v", err)
+	}
+
+	for field, want := range map[string]string{
+		"minInstances": `2`, "maxInstances": `10`, "minThroughput": `200`, "maxThroughput": `1000`,
+		"machineType": `"e2-micro"`, "state": `"READY"`, "connectedProjects": `[]`,
+	} {
+		if got := string(res.Fields[field]); got != want {
+			t.Errorf("%s = %s, want %s", field, got, want)
+		}
+	}
+}

@@ -64,8 +64,8 @@ func (m *Mock) newOp(project, location, opType, target string) *vpcdriver.Operat
 	return &op
 }
 
-// CreateConnector provisions a new connector with computed output fields carried
-// verbatim (already seeded by the wire layer) and returns the completed LRO.
+// CreateConnector provisions a new connector, filling in the output-only and
+// defaulted fields, and returns the completed LRO.
 func (m *Mock) CreateConnector(_ context.Context, cfg *vpcdriver.Config) (
 	*vpcdriver.Resource, *vpcdriver.Operation, error,
 ) {
@@ -94,6 +94,9 @@ func (m *Mock) CreateConnector(_ context.Context, cfg *vpcdriver.Config) (
 		return nil, nil, err
 	}
 
+	fields := cloneRawMap(cfg.Fields)
+	setDefaults(fields)
+
 	now := m.opts.Clock.Now().UTC()
 	res := vpcdriver.Resource{
 		Project:    cfg.Project,
@@ -101,7 +104,7 @@ func (m *Mock) CreateConnector(_ context.Context, cfg *vpcdriver.Config) (
 		ID:         cfg.ID,
 		CreateTime: now,
 		UpdateTime: now,
-		Fields:     cloneRawMap(cfg.Fields),
+		Fields:     fields,
 	}
 	m.connectors.Set(key, res)
 
