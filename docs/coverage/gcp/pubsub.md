@@ -36,6 +36,7 @@ GCPExtras is the optional Pub/Sub surface beyond the cross-cloud
 | `CheckLabels` | CheckLabels refuses labels that break the count, key or value limits. |
 | `CheckPull` | CheckPull refuses a pull from the subscription called name. sub is nil |
 | `CheckSchemaSettings` | CheckSchemaSettings refuses topic settings that name an unknown schema, |
+| `CheckSubscriptionUpdate` | CheckSubscriptionUpdate refuses to change a field that is fixed once the |
 | `CheckTopicMessages` | CheckTopicMessages refuses messages that conform to none of the |
 | `CommitSchema` |  |
 | `CreateSchema` |  |
@@ -55,6 +56,7 @@ GCPExtras is the optional Pub/Sub surface beyond the cross-cloud
 | `ParseUpdateMask` | ParseUpdateMask splits a comma-separated field mask into lowerCamelCase |
 | `ReleaseMessages` | ReleaseMessages drops messages [from, to) of a topic's log from its |
 | `ResolveSeek` | ResolveSeek returns where a seek moves the cursor of a subscription. |
+| `ResolveSeekTime` | ResolveSeekTime returns where a seek to a time moves the cursor of a |
 | `RollbackSchema` | RollbackSchema commits a copy of an earlier revision. |
 | `SetSchemaPolicy` |  |
 | `SetSnapshotPolicy` |  |
@@ -63,6 +65,19 @@ GCPExtras is the optional Pub/Sub surface beyond the cross-cloud
 | `UpdateSnapshot` |  |
 | `ValidateSchema` | ValidateSchema refuses a schema whose type or definition is invalid. |
 | `ValidateSchemaMessage` | ValidateSchemaMessage refuses a message that does not conform. |
+
+### GCPRules
+
+GCPRules is the part of GCPExtras that needs no stored state: the rules of
+
+| Operation | Description |
+| --- | --- |
+| `CheckDelivery` | CheckDelivery refuses a subscription with more than one delivery config. |
+| `CheckLabels` | CheckLabels refuses labels that break the count, key or value limits. |
+| `CheckPull` | CheckPull refuses a pull from the subscription called name. sub is nil |
+| `CheckSubscriptionUpdate` | CheckSubscriptionUpdate refuses to change a field that is fixed once the |
+| `ParseUpdateMask` | ParseUpdateMask splits a comma-separated field mask into lowerCamelCase |
+| `ResolveSeekTime` | ResolveSeekTime returns where a seek to a time moves the cursor of a |
 
 ### GCPSchemas
 

@@ -14208,6 +14208,10 @@
             "doc": "CheckSchemaSettings refuses topic settings that name an unknown schema,"
           },
           {
+            "name": "CheckSubscriptionUpdate",
+            "doc": "CheckSubscriptionUpdate refuses to change a field that is fixed once the"
+          },
+          {
             "name": "CheckTopicMessages",
             "doc": "CheckTopicMessages refuses messages that conform to none of the"
           },
@@ -14278,6 +14282,10 @@
             "doc": "ResolveSeek returns where a seek moves the cursor of a subscription."
           },
           {
+            "name": "ResolveSeekTime",
+            "doc": "ResolveSeekTime returns where a seek to a time moves the cursor of a"
+          },
+          {
             "name": "RollbackSchema",
             "doc": "RollbackSchema commits a copy of an earlier revision."
           },
@@ -14305,6 +14313,36 @@
           {
             "name": "ValidateSchemaMessage",
             "doc": "ValidateSchemaMessage refuses a message that does not conform."
+          }
+        ]
+      },
+      {
+        "name": "GCPRules",
+        "doc": "GCPRules is the part of GCPExtras that needs no stored state: the rules of",
+        "operations": [
+          {
+            "name": "CheckDelivery",
+            "doc": "CheckDelivery refuses a subscription with more than one delivery config."
+          },
+          {
+            "name": "CheckLabels",
+            "doc": "CheckLabels refuses labels that break the count, key or value limits."
+          },
+          {
+            "name": "CheckPull",
+            "doc": "CheckPull refuses a pull from the subscription called name. sub is nil"
+          },
+          {
+            "name": "CheckSubscriptionUpdate",
+            "doc": "CheckSubscriptionUpdate refuses to change a field that is fixed once the"
+          },
+          {
+            "name": "ParseUpdateMask",
+            "doc": "ParseUpdateMask splits a comma-separated field mask into lowerCamelCase"
+          },
+          {
+            "name": "ResolveSeekTime",
+            "doc": "ResolveSeekTime returns where a seek to a time moves the cursor of a"
           }
         ]
       },
