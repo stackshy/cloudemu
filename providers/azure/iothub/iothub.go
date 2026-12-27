@@ -31,6 +31,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -70,6 +71,10 @@ const (
 	// keyLen is the length of a base64-shaped shared-access-policy key.
 	keyLen = 44
 )
+
+// hubName is a name an IoT hub can have.
+// https://learn.microsoft.com/azure/azure-resource-manager/management/resource-name-rules#microsoftdevices
+var hubName = regexp.MustCompile(`^[A-Za-z0-9-]{2,49}[A-Za-z0-9]$`)
 
 // Mock is the in-memory backend for IoT hubs and their consumer groups.
 type Mock struct {
@@ -166,6 +171,14 @@ func (m *Mock) checkGlobalName(sub, rg, name string) error {
 func (m *Mock) CheckNameAvailability(_ context.Context, name string) (driver.NameAvailability, error) {
 	if name == "" {
 		return driver.NameAvailability{}, cerrors.New(cerrors.InvalidArgument, "hub name is required")
+	}
+
+	if !hubName.MatchString(name) {
+		return driver.NameAvailability{
+			Reason: "Invalid",
+			Message: "IotHub name '" + name + "' is not valid: use 3 to 50 letters, digits and hyphens, " +
+				"and no hyphen at the end",
+		}, nil
 	}
 
 	m.mu.RLock()
