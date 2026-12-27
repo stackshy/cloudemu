@@ -159,6 +159,7 @@ cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/sqs/active-queues
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/sqs/queue
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/ssm/parameter
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/sts/session
+cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/sts/two-roles
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/timestreamwrite/table
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/transfer/server
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/vpclattice/service
@@ -238,6 +239,7 @@ cmd/cloudemu:TestServeEnginesImage/state/crash/aws/sqs/active-queues
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/sqs/queue
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/ssm/parameter
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/sts/session
+cmd/cloudemu:TestServeEnginesImage/state/crash/aws/sts/two-roles
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/timestreamwrite/table
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/transfer/server
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/vpclattice/service
@@ -317,6 +319,7 @@ cmd/cloudemu:TestServeEnginesImage/state/volume/aws/sqs/active-queues
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/sqs/queue
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/ssm/parameter
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/sts/session
+cmd/cloudemu:TestServeEnginesImage/state/volume/aws/sts/two-roles
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/timestreamwrite/table
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/transfer/server
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/vpclattice/service
@@ -443,6 +446,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/sqs/active-queues
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/sqs/queue
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/ssm/parameter
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/sts/session
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/sts/two-roles
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/timestreamwrite/table
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/transfer/server
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/vpclattice/service
@@ -522,6 +526,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/aws/sqs/active-queues
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/sqs/queue
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/ssm/parameter
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/sts/session
+cmd/cloudemu:TestServeStateRoundTrip/crash/aws/sts/two-roles
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/timestreamwrite/table
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/transfer/server
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/vpclattice/service
@@ -601,6 +606,7 @@ cmd/cloudemu:TestServeStateRoundTrip/volume/aws/sqs/active-queues
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/sqs/queue
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/ssm/parameter
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/sts/session
+cmd/cloudemu:TestServeStateRoundTrip/volume/aws/sts/two-roles
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/timestreamwrite/table
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/transfer/server
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/vpclattice/service

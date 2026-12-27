@@ -73,6 +73,7 @@ cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/sqs/active-qu
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/sqs/queue
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/ssm/parameter
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/sts/session
+cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/sts/two-roles
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/timestreamwrite/table
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/transfer/server
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/vpclattice/service
@@ -152,6 +153,7 @@ cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/sqs/active-queues
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/sqs/queue
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/ssm/parameter
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/sts/session
+cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/sts/two-roles
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/timestreamwrite/table
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/transfer/server
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/vpclattice/service
@@ -231,6 +233,7 @@ cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/sqs/active-queues
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/sqs/queue
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/ssm/parameter
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/sts/session
+cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/sts/two-roles
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/timestreamwrite/table
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/transfer/server
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/vpclattice/service
@@ -310,6 +313,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/sqs/active-queues
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/sqs/queue
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/ssm/parameter
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/sts/session
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/sts/two-roles
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/timestreamwrite/table
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/transfer/server
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/vpclattice/service
@@ -389,6 +393,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/sqs/active-queues
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/sqs/queue
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/ssm/parameter
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/sts/session
+cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/sts/two-roles
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/timestreamwrite/table
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/transfer/server
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/vpclattice/service
@@ -468,6 +473,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/sqs/active-queues
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/sqs/queue
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/ssm/parameter
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/sts/session
+cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/sts/two-roles
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/timestreamwrite/table
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/transfer/server
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/vpclattice/service

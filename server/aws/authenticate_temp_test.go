@@ -16,10 +16,14 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	awssts "github.com/aws/aws-sdk-go-v2/service/sts"
+	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	stsprovider "github.com/stackshy/cloudemu/v2/providers/aws/sts"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -230,34 +234,62 @@ func TestAuthGateVerifiesAssumedRoleCredential(t *testing.T) {
 	}
 }
 
-// TestSTSCredentialsGatedByEnforceAuth proves that unique, verifiable
-// credentials are issued only under EnforceAuth. With it off,
-// AssumeRole returns the fixed synthetic credential the emulator always has, so
-// the default behavior is unchanged.
+// TestSTSCredentialsGatedByEnforceAuth: EnforceAuth gates the check of the
+// credentials, not how they are issued. With it off, two assumed roles still
+// have their own credentials, and GetCallerIdentity answers each with its own
+// role, also on a server that restored the sessions.
 func TestSTSCredentialsGatedByEnforceAuth(t *testing.T) {
-	srv := New(Drivers{STS: cloudemu.NewAWS().STS, AccountID: tempTestAccount})
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
+	src, dst := cloudemu.NewAWS(), cloudemu.NewAWS()
+	client := func(p *awsprovider.Provider, id, secret, token string) *awssts.Client {
+		ts := httptest.NewServer(New(Drivers{STS: p.STS, AccountID: tempTestAccount}))
+		t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
+		return awssts.New(awssts.Options{
+			Region: "us-east-1", BaseEndpoint: aws.String(ts.URL),
+			Credentials: credentials.NewStaticCredentialsProvider(id, secret, token),
+		})
 	}
 
-	stsc := awssts.NewFromConfig(cfg, func(o *awssts.Options) { o.BaseEndpoint = aws.String(ts.URL) })
+	sessions := map[string]*ststypes.Credentials{}
+	keys := map[string]bool{}
 
-	out, err := stsc.AssumeRole(context.Background(), &awssts.AssumeRoleInput{
-		RoleArn:         aws.String("arn:aws:iam::123456789012:role/AppRole"),
-		RoleSessionName: aws.String("off"),
-	})
-	if err != nil {
-		t.Fatalf("AssumeRole: %v", err)
+	for _, role := range []string{"ra", "rb"} {
+		out, err := client(src, "test", "test", "").AssumeRole(t.Context(), &awssts.AssumeRoleInput{
+			RoleArn:         aws.String("arn:aws:iam::" + tempTestAccount + ":role/" + role),
+			RoleSessionName: aws.String("s-" + role),
+		})
+		if err != nil {
+			t.Fatalf("AssumeRole %s: %v", role, err)
+		}
+
+		sessions[aws.ToString(out.AssumedRoleUser.Arn)] = out.Credentials
+		keys[aws.ToString(out.Credentials.AccessKeyId)] = true
 	}
 
-	if got := aws.ToString(out.Credentials.AccessKeyId); got != "ASIACLOUDEMU000000000" {
-		t.Fatalf("EnforceAuth off: AccessKeyId = %q, want fixed synthetic value", got)
+	if len(sessions) != 2 || len(keys) != 2 {
+		t.Fatalf("two assumed roles gave %d identities and %d access key ids, want 2 and 2", len(sessions), len(keys))
+	}
+
+	seg, err := snapshottest.Take(t.Context(), src.STS, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	if err := dst.STS.Restore(t.Context(), seg); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	for name, p := range map[string]*awsprovider.Provider{"issuing": src, "restored": dst} {
+		for want, c := range sessions {
+			out, err := client(p, *c.AccessKeyId, *c.SecretAccessKey, *c.SessionToken).
+				GetCallerIdentity(t.Context(), &awssts.GetCallerIdentityInput{})
+			if err != nil {
+				t.Fatalf("%s server: GetCallerIdentity: %v", name, err)
+			}
+
+			if got := aws.ToString(out.Arn); got != want {
+				t.Errorf("%s server: caller = %s, want %s", name, got, want)
+			}
+		}
 	}
 }

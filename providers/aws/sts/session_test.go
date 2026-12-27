@@ -119,31 +119,36 @@ func TestIssueSessionDefaultLifetime(t *testing.T) {
 	}
 }
 
-// TestFixedSessionNeverAuthenticates: without --enforce-auth every session has
-// the same well-known credentials. They name their latest owner, but never pass
-// the auth gate, also not after a restore into an STS that enforces auth.
+// TestFixedSessionNeverAuthenticates: no session has fixed credentials, also
+// without --enforce-auth. Each one names its own owner, however many are issued
+// after it, and the token of one session never passes for another. That holds
+// after a restore into an STS that enforces auth too.
 func TestFixedSessionNeverAuthenticates(t *testing.T) {
 	ctx := t.Context()
-	open, clock := newSTS(t)
-	owner := testOwner()
+	open, _ := newSTS(t)
+	first := driver.SessionOwner{ARN: "arn:aws:sts::123456789012:assumed-role/ra/sa", Kind: driver.SessionRole}
+	a, b := issue(t, open, time.Hour, first), issue(t, open, time.Hour, testOwner())
 
-	issue(t, open, time.Hour, driver.SessionOwner{ARN: "first"})
-
-	s := issue(t, open, time.Hour, owner)
-	if s.AccessKeyID != fixedAccessKeyID || !s.Expiration.Equal(clock.Now().Add(time.Hour)) {
-		t.Fatalf("session without auth = %+v, want the fixed key and the clock's expiry", s)
+	if a.AccessKeyID == b.AccessKeyID || a.SecretAccessKey == b.SecretAccessKey || a.SessionToken == b.SessionToken {
+		t.Fatalf("two sessions share credentials: %+v and %+v", a, b)
 	}
 
 	enforced, _ := newSTS(t, config.WithEnforceAuth())
 	copySTS(t, open, enforced)
 
 	for name, m := range map[string]*Mock{"open": open, "enforced": enforced} {
-		_, err := m.AuthenticateSession(ctx, s.AccessKeyID, s.SessionToken)
-		wantCode(t, name, err, cerrors.NotFound)
+		for _, s := range []*driver.Session{a, b} {
+			if got, ok := m.SessionOwner(ctx, s.AccessKeyID); !ok || got != s.Owner {
+				t.Errorf("%s: SessionOwner = %+v, %v, want %+v", name, got, ok, s.Owner)
+			}
 
-		if got, ok := m.SessionOwner(ctx, s.AccessKeyID); !ok || got != owner {
-			t.Errorf("%s: SessionOwner = %+v, %v, want %+v", name, got, ok, owner)
+			if _, err := m.AuthenticateSession(ctx, s.AccessKeyID, s.SessionToken); err != nil {
+				t.Errorf("%s: AuthenticateSession: %v", name, err)
+			}
 		}
+
+		_, err := m.AuthenticateSession(ctx, a.AccessKeyID, b.SessionToken)
+		wantCode(t, name, err, cerrors.NotFound)
 	}
 }
 

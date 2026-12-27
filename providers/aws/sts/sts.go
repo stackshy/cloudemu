@@ -14,18 +14,11 @@ var _ driver.Sessions = (*Mock)(nil)
 type Mock struct {
 	opts *config.Options
 
-	// sessions holds the credentials the auth gate can verify, by access key id.
+	// sessions holds the issued credentials, by access key id.
 	sessions *memstore.Store[driver.Session]
-	// identities holds who a temporary access key id stands for when requests
-	// are not authenticated, by access key id.
-	identities *memstore.Store[driver.SessionOwner]
 }
 
 // New returns an STS with no sessions.
 func New(opts *config.Options) *Mock {
-	return &Mock{
-		opts:       opts,
-		sessions:   memstore.New[driver.Session](),
-		identities: memstore.New[driver.SessionOwner](),
-	}
+	return &Mock{opts: opts, sessions: memstore.New[driver.Session]()}
 }
