@@ -26,7 +26,13 @@ func (s scopeResolver) Resolve(r *http.Request, c *server.Call) (context.Context
 	c.Resource = r.URL.Path
 
 	req, _ := scope.FromContext(r.Context())
-	req.Project = s.projectOf(r)
+
+	if call, ok := server.GRPCCallOf(r); ok {
+		c.Resource, c.Operation = call.Resource, call.Method
+		req.Project = scope.FromPath(call.Resource)
+	} else {
+		req.Project = s.projectOf(r)
+	}
 
 	return r.Context(), req, nil
 }

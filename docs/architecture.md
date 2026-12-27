@@ -830,6 +830,7 @@ Behaviour this PR changes on purpose, for the release notes. The commit that mak
 - GCP: firewall rules are typed (`driver.GCPFirewalls`) and no longer security groups. Go code that called `CreateSecurityGroup`, `DescribeSecurityGroups` or `DeleteSecurityGroup` on `cloud.VPC` for rules of the Compute API uses `InsertGCPFirewall`, `ListGCPFirewalls` and `DeleteGCPFirewall`. A rule that names no network belongs to `default`, an ingress rule without a source reads back `0.0.0.0/0`, and a priority outside 0 to 65535 answers 400 (WS4-17, H3).
 - Azure: a VM whose `networkProfile` names a network interface that does not exist is refused by the provider, so a Go library call gets the error too, and a VM reports no subnet or virtual network of its own (WS4-16, H3).
 - Go library: `SetInstanceVPC` of the EC2, Azure VM and Compute Engine mocks is gone; use `SetSubnetResolver` or `SetNetworkLookup`. The network tags, service account, network and subnetwork of a Compute Engine instance are fields of `Instance` and `InstanceConfig`, not `cloudemu:` tags (WS4-16, H3).
+- Wire: the GCP gRPC port runs the gates of the GCP port. Under `--enforce-auth` a Bigtable admin call without an emulator token gets `UNAUTHENTICATED`, a call in a project that does not exist gets `PERMISSION_DENIED`, and admin writes appear in Cloud Audit Logs under their gRPC method name (WS3-28, D1, D2).
 
 ## Testing like a real user
 

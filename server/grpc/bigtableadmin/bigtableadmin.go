@@ -63,6 +63,11 @@ func Register(reg Registrar, resolve AdminFunc) []string {
 	adminpb.RegisterBigtableTableAdminServer(sr, &tableAdminServer{resolve: resolve})
 	longrunningpb.RegisterOperationsServer(sr, &operationsServer{resolve: resolve})
 
+	return serviceNames()
+}
+
+// serviceNames are the full names of the gRPC services Register attaches.
+func serviceNames() []string {
 	return []string{
 		adminpb.BigtableInstanceAdmin_ServiceDesc.ServiceName,
 		adminpb.BigtableTableAdmin_ServiceDesc.ServiceName,

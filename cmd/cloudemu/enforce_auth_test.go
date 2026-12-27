@@ -85,11 +85,10 @@ func enforceAuthRows() []serveRow {
 		{Name: "gcp/auth/unknown-route-unauthenticated", Opts: auth, Run: gcpUnknownRouteUnauthenticated},
 		{
 			Name: "gcp/auth/grpc", Opts: append(auth, servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)), Run: grpcNeedsToken,
-			Gap: &servetest.Gap{Issues: []string{"D2"}, Symptom: "CreateTable succeeded"},
 		},
 		{
 			Name: "gcp/auth/grpc-token-after-reset", Opts: append(auth, servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)),
-			Run: grpcTokenAfterReset, Gap: &servetest.Gap{Issues: []string{"D2"}, Symptom: "old token accepted"},
+			Run: grpcTokenAfterReset,
 		},
 		{
 			Name: "openshift/auth/oauth",

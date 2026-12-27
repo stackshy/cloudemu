@@ -48,7 +48,7 @@ func TestServeManagementEvents(t *testing.T) {
 		{Name: "gcp/audit/status", Run: gcpAuditStatus},
 		{
 			Name: "gcp/audit/grpc-create-table", Opts: []servetest.Option{servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)},
-			Run: gcpAuditGRPCCreateTable, Gap: &servetest.Gap{Issues: []string{"D1"}, Symptom: "no entry"},
+			Run: gcpAuditGRPCCreateTable,
 		},
 	})
 }

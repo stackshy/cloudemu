@@ -197,6 +197,29 @@ func TestRouterResolveTiers(t *testing.T) {
 	checkProbes(t, rt, []probe{{name: "unknown", target: "/b", want: "<nil>"}})
 }
 
+// TestRouterGRPCService checks that a gRPC call reaches only the route of its
+// service, and an HTTP request to the same path never does.
+func TestRouterGRPCService(t *testing.T) {
+	rt := newRouter(t,
+		&routed{name: "path", routes: []server.Route{route("path", server.Match{PathPrefix: "/"})}},
+		&routed{name: "grpc", routes: []server.Route{route("grpc", server.Match{GRPCService: "a.v1.Tables"})}},
+	)
+
+	for _, tt := range []struct{ service, want string }{{"a.v1.Tables", "grpc"}, {"a.v1.Other", "<nil>"}, {"", "path"}} {
+		r := httptest.NewRequest(http.MethodPost, "/a.v1.Tables/Create", http.NoBody)
+		if tt.service != "" {
+			r = r.WithContext(server.WithGRPCCall(r.Context(), server.GRPCCall{Service: tt.service, Method: "Create"}))
+		}
+
+		got := "<nil>"
+		if _, _, h := rt.Resolve(r); h != nil {
+			got = nameOf(h)
+		}
+
+		assert.Equal(t, tt.want, got, "service %q", tt.service)
+	}
+}
+
 // TestRouterARMNestedTypes checks that a nested ARM type matches the type
 // segments between resource names, case-insensitively, and beats its parent
 // type.
@@ -392,6 +415,7 @@ func TestRouterRejectsBadRoutes(t *testing.T) {
 		"relative template":      {Service: "s", Match: server.Match{Template: "a/b"}},
 		"segment after optional": {Service: "s", Match: server.Match{Template: "/a/{b?}/c"}},
 		"optional and rest":      {Service: "s", Match: server.Match{Template: "/a/**/{b?}"}},
+		"grpc and path":          {Service: "s", Match: server.Match{GRPCService: "a.B", PathPrefix: "/"}},
 		"bad segment":            {Service: "s", Match: server.Match{Template: "/a/b*"}},
 		"empty segment":          {Service: "s", Match: server.Match{Template: "/a//b"}},
 	}

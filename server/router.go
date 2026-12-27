@@ -26,10 +26,11 @@ var (
 )
 
 // Tiers in the order Resolve consults them. A route sits in the tier of the
-// strongest key it sets. gRPC services get their own tier when they are
-// declared.
+// strongest key it sets. A gRPC call sees only the gRPC tier, and an HTTP
+// request every other one.
 const (
 	tierMount    = iota // Route.Mount, before the normalizers run
+	tierGRPC            // Match.GRPCService
 	tierHosts           // Match.Hosts
 	tierSigning         // Match.SigningName, TargetPrefix or QueryVersion
 	tierARM             // Match.ARM
@@ -143,7 +144,15 @@ func (rt *Router) normalize(r *http.Request) *http.Request {
 func (rt *Router) pick(r *http.Request) (route *Route, h Handler, probed bool) {
 	k := newRequestKeys(r)
 
-	for t := tierMount + 1; t < tierCount; t++ {
+	if _, ok := GRPCCallOf(r); ok {
+		if e := rt.resolveTier(tierGRPC, k); e != nil {
+			return &e.route, e.handler, k.probed
+		}
+
+		return nil, nil, k.probed
+	}
+
+	for t := tierGRPC + 1; t < tierCount; t++ {
 		if e := rt.resolveTier(t, k); e != nil {
 			return &e.route, e.handler, k.probed
 		}
@@ -306,6 +315,8 @@ func tierOf(r *Route) (int, error) {
 // keyTier is the tier of the most specific key m sets.
 func keyTier(m *Match) (int, bool) {
 	switch {
+	case m.GRPCService != "":
+		return tierGRPC, true
 	case len(m.Hosts) > 0:
 		return tierHosts, true
 	case m.SigningName != "" || m.TargetPrefix != "" || m.QueryVersion != "":
@@ -331,6 +342,8 @@ func validRoute(r *Route) error {
 		return fmt.Errorf("%w: %s sets both a template and a path prefix", ErrBadRoute, r.Service)
 	case r.Mount != nil && !r.mountsPrefix():
 		return fmt.Errorf("%w: %s mount %s takes a path prefix and nothing else", ErrBadRoute, r.Service, m.describe())
+	case m.GRPCService != "" && m.key() != (&Match{GRPCService: m.GRPCService}).key():
+		return fmt.Errorf("%w: %s names a gRPC service and other keys", ErrBadRoute, r.Service)
 	case m.ARM != nil:
 		if err := validARMType(r.Service, m.ARM); err != nil {
 			return err
@@ -441,6 +454,12 @@ func (e *entry) probe(k *requestKeys) bool {
 // keysMatch reports whether every key of the route matches k.
 func (e *entry) keysMatch(k *requestKeys) bool {
 	m := &e.route.Match
+
+	if m.GRPCService != "" {
+		c, _ := GRPCCallOf(k.r)
+
+		return c.Service == m.GRPCService
+	}
 
 	if len(m.Methods) > 0 && !slices.Contains(m.Methods, k.r.Method) {
 		return false
@@ -690,7 +709,7 @@ func (m *Match) key() string {
 
 	return strings.Join([]string{
 		strings.Join(hosts, ","), m.SigningName, m.TargetPrefix, m.QueryVersion,
-		arm, m.PathPrefix, m.Template, strings.Join(query, "&"),
+		arm, m.PathPrefix, m.Template, strings.Join(query, "&"), m.GRPCService,
 	}, "\x00")
 }
 
@@ -704,6 +723,7 @@ func (m *Match) describe() string {
 		}
 	}
 
+	add("grpc", m.GRPCService)
 	add("hosts", strings.Join(m.Hosts, ","))
 	add("signing", m.SigningName)
 	add("target", m.TargetPrefix)

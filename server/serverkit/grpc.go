@@ -7,10 +7,11 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	cgrpc "github.com/stackshy/cloudemu/v2/server/grpc"
 )
 
 // grpcOptions is the chain of every gRPC call, outermost first like
-// wrapListener: latency, then the state scope.
+// wrapListener: latency, the state scope, then the gates of the GCP port.
 func (a *App) grpcOptions() []grpc.ServerOption {
 	unary := []grpc.UnaryServerInterceptor{a.scopeUnary}
 	stream := []grpc.StreamServerInterceptor{a.scopeStream}
@@ -19,6 +20,10 @@ func (a *App) grpcOptions() []grpc.ServerOption {
 		unary = append([]grpc.UnaryServerInterceptor{a.latencyUnary}, unary...)
 		stream = append([]grpc.StreamServerInterceptor{a.latencyStream}, stream...)
 	}
+
+	gates := cgrpc.NewPipeline(a.currentGCPServer)
+	unary = append(unary, gates.Unary)
+	stream = append(stream, gates.Stream)
 
 	return []grpc.ServerOption{grpc.ChainUnaryInterceptor(unary...), grpc.ChainStreamInterceptor(stream...)}
 }

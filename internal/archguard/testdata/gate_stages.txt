@@ -16,12 +16,12 @@ gcp:authorize	debt	D1	WS3-31
 gcp:lock	debt	D1	WS3-31
 gcp:parent	debt	D3	WS3-39
 gcp:scope	stage	-	server/gcp.newScopeResolver
-gcp_grpc:audit	debt	D1	WS3-31
-gcp_grpc:authenticate	debt	D2	WS3-28
-gcp_grpc:authorize	debt	D1	WS3-31
-gcp_grpc:lock	debt	D1	WS3-31
+gcp_grpc:audit	stage	-	server/grpc.Pipeline.run
+gcp_grpc:authenticate	stage	-	server/grpc.Pipeline.run
+gcp_grpc:authorize	stage	-	server/grpc.Pipeline.run
+gcp_grpc:lock	stage	-	server/grpc.Pipeline.run
 gcp_grpc:parent	debt	D3	WS3-39
-gcp_grpc:scope	debt	D1	WS3-31
+gcp_grpc:scope	stage	-	server/grpc.Pipeline.run
 kubernetes:audit	debt	D1	WS3-31
 kubernetes:authenticate	stage	-	server/kubernetes.newGates
 kubernetes:authorize	debt	D1	WS3-31

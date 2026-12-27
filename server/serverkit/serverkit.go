@@ -285,6 +285,9 @@ type providerSet struct {
 	awsMux *awsserver.RegionSet
 	// engineSet is the set's view of the engines, closed with the set.
 	engineSet *engineSet
+	// gcpServer is the server behind the GCP port, whose gates the gRPC calls
+	// run too (see currentGCPServer). Nil when GCP is not selected.
+	gcpServer *server.Server
 	// gcpBigtable is the GCP bigtable Admin store. The gRPC BigtableAdmin servers
 	// resolve it per-RPC through currentBigtableAdmin so they always target the
 	// live store, exactly as the REST handler reads the current handler from its
@@ -664,9 +667,10 @@ func (a *App) buildProvider(
 	case providerGCP:
 		cloud, d := a.newGCP(k8s, opts)
 		set.gcpBigtable = d.Bigtable
+		set.gcpServer = gcpserver.New(d)
 
 		return a.wholeCloud(cloud, &Backend{
-			Handler:   gcpserver.New(d),
+			Handler:   set.gcpServer,
 			Topology:  topology.New(cloud.GCE, cloud.VPC, cloud.CloudDNS),
 			Inventory: oneInventory(cloud.ResourceDiscovery),
 			Seed: &seed.Target{
@@ -1225,9 +1229,8 @@ func (a *App) buildServers() ([]listenerServer, endpointSet, error) {
 	}
 
 	// Optional GCP gRPC transport on its own TCP port (off unless the port is
-	// set), served beside the REST endpoints. It carries only the health and
-	// reflection services for now; the foundation the emulator-env-var gRPC
-	// services (BIGTABLE_EMULATOR_HOST etc.) are layered on next.
+	// set), served beside the REST endpoints: the Bigtable admin API, health and
+	// reflection.
 	if a.cfg.GCPGRPCPort != "" {
 		addr := net.JoinHostPort(a.cfg.Host, a.cfg.GCPGRPCPort)
 		gs := cgrpc.New(a.grpcOptions()...)
@@ -1263,6 +1266,15 @@ func (a *App) currentBigtableAdmin() btdriver.Admin {
 	defer a.rebuildMu.Unlock()
 
 	return a.gcpBigtable
+}
+
+// currentGCPServer returns the live server of the GCP port, like
+// currentBigtableAdmin, so a call after a reset meets the new gates.
+func (a *App) currentGCPServer() *server.Server {
+	a.rebuildMu.Lock()
+	defer a.rebuildMu.Unlock()
+
+	return a.gcpServer
 }
 
 // shutdown gracefully stops the servers, writes the persistence snapshot after
