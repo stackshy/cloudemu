@@ -250,14 +250,6 @@ func (m *Mock) CreateCryptoKey(ref *Ref, cfg *KeyConfig, skipInitial bool) (Cryp
 		CryptoKeyBackend:         cfg.CryptoKeyBackend, NextVersion: 1,
 	}
 
-	// nextRotationTime is derived from the rotation period when a rotation is
-	// configured but the caller left the timestamp unset.
-	if ck.RotationPeriod != "" && ck.NextRotationTime == "" {
-		if d, ok := ParseDurationSeconds(ck.RotationPeriod); ok {
-			ck.NextRotationTime = RFC3339(now.Add(d))
-		}
-	}
-
 	if !skipInitial && !cfg.ImportOnly {
 		v := m.newVersion(&ck, now, StateEnabled)
 		if ck.Purpose == PurposeEncryptDecrypt {
@@ -336,7 +328,15 @@ func checkRotation(purpose, period, next string) error {
 		return nil
 	}
 
-	return checkDurationRange("rotationPeriod", period, minRotationPeriod, maxRotationPeriod)
+	if err := checkDurationRange("rotationPeriod", period, minRotationPeriod, maxRotationPeriod); err != nil {
+		return err
+	}
+
+	if next == "" {
+		return invalid("nextRotationTime must be set when rotationPeriod is set")
+	}
+
+	return nil
 }
 
 func checkDurationRange(field, value string, low, high time.Duration) error {

@@ -242,36 +242,6 @@ func TestKMSListVersionsToleratesDoubledV1Prefix(t *testing.T) {
 	}
 }
 
-func TestKMSCryptoKeyComputesNextRotationTime(t *testing.T) {
-	svc, base := newKMSService(t)
-	mustKeyRing(t, svc)
-
-	// No nextRotationTime supplied. The handler derives it from createTime +
-	// rotationPeriod.
-	ck, err := svc.Projects.Locations.KeyRings.CryptoKeys.
-		Create(testKeyRingName, &cloudkms.CryptoKey{
-			Purpose:        "ENCRYPT_DECRYPT",
-			RotationPeriod: "86400s",
-			VersionTemplate: &cloudkms.CryptoKeyVersionTemplate{
-				Algorithm: "GOOGLE_SYMMETRIC_ENCRYPTION",
-			},
-		}).CryptoKeyId("rot-key").Do()
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-
-	want := base.Add(24 * time.Hour)
-
-	got, err := time.Parse(time.RFC3339, ck.NextRotationTime)
-	if err != nil {
-		t.Fatalf("parse nextRotationTime %q: %v", ck.NextRotationTime, err)
-	}
-
-	if !got.Equal(want) {
-		t.Fatalf("nextRotationTime = %v, want %v", got, want)
-	}
-}
-
 func TestKMSSkipInitialVersionCreation(t *testing.T) {
 	svc, _ := newKMSService(t)
 	mustKeyRing(t, svc)
@@ -404,16 +374,17 @@ func TestKMSVersionPatchEnableDisable(t *testing.T) {
 }
 
 func TestKMSCryptoKeyPatchLabelsAndRotation(t *testing.T) {
-	svc, _ := newKMSService(t)
+	svc, base := newKMSService(t)
 	mustKeyRing(t, svc)
 
 	ckName := testKeyRingName + "/cryptoKeys/patchme"
 
 	_, err := svc.Projects.Locations.KeyRings.CryptoKeys.
 		Create(testKeyRingName, &cloudkms.CryptoKey{
-			Purpose:         "ENCRYPT_DECRYPT",
-			RotationPeriod:  "7776000s",
-			VersionTemplate: &cloudkms.CryptoKeyVersionTemplate{Algorithm: "GOOGLE_SYMMETRIC_ENCRYPTION"},
+			Purpose:          "ENCRYPT_DECRYPT",
+			RotationPeriod:   "7776000s",
+			NextRotationTime: base.Add(90 * 24 * time.Hour).Format(time.RFC3339),
+			VersionTemplate:  &cloudkms.CryptoKeyVersionTemplate{Algorithm: "GOOGLE_SYMMETRIC_ENCRYPTION"},
 		}).CryptoKeyId("patchme").Do()
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -713,4 +684,40 @@ func TestKMSCryptoKeyPatchValidation(t *testing.T) {
 	if got.RotationPeriod != "" || got.NextRotationTime != "" {
 		t.Fatalf("rotation schedule still set: %+v", got)
 	}
+}
+
+// TestKMSRotationPeriodRequiresNextRotationTime covers create and patch: a
+// rotationPeriod without a nextRotationTime is refused.
+func TestKMSRotationPeriodRequiresNextRotationTime(t *testing.T) {
+	svc, base := newKMSService(t)
+	mustKeyRing(t, svc)
+
+	keys := svc.Projects.Locations.KeyRings.CryptoKeys
+	ckName := testKeyRingName + "/cryptoKeys/rot-key"
+	next := base.Add(24 * time.Hour).Format(time.RFC3339)
+
+	_, err := keys.Create(testKeyRingName, &cloudkms.CryptoKey{
+		Purpose: "ENCRYPT_DECRYPT", RotationPeriod: "86400s",
+	}).CryptoKeyId("rot-key").Do()
+	wantStatus(t, err, "INVALID_ARGUMENT", "nextRotationTime")
+
+	if _, err = keys.Create(testKeyRingName, &cloudkms.CryptoKey{Purpose: "ENCRYPT_DECRYPT"}).CryptoKeyId("rot-key").Do(); err != nil {
+		t.Fatalf("Create without a rotation schedule: %v", err)
+	}
+
+	_, err = keys.Patch(ckName, &cloudkms.CryptoKey{RotationPeriod: "86400s"}).UpdateMask("rotationPeriod").Do()
+	wantStatus(t, err, "INVALID_ARGUMENT", "nextRotationTime")
+
+	got, err := keys.Patch(ckName, &cloudkms.CryptoKey{RotationPeriod: "86400s", NextRotationTime: next}).
+		UpdateMask("rotationPeriod,nextRotationTime").Do()
+	if err != nil {
+		t.Fatalf("Patch setting both fields: %v", err)
+	}
+
+	if got.RotationPeriod != "86400s" || got.NextRotationTime != next {
+		t.Fatalf("rotation = %q next %q, want 86400s next %q", got.RotationPeriod, got.NextRotationTime, next)
+	}
+
+	_, err = keys.Patch(ckName, &cloudkms.CryptoKey{}).UpdateMask("nextRotationTime").Do()
+	wantStatus(t, err, "INVALID_ARGUMENT", "nextRotationTime")
 }
