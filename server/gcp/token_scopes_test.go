@@ -20,10 +20,13 @@ func TestTokenEndpointScopes(t *testing.T) {
 		{"cloud-platform", cloudScope, true},
 		{"several", "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/devstorage.read_only", true},
 		{"outside auth/", "https://www.google.com/m8/feeds/", true},
+		{"earth engine", "https://www.googleapis.com/auth/earthengine https://www.googleapis.com/auth/earthengine.readonly", true},
+		{"gemini retriever", "https://www.googleapis.com/auth/generative-language.retriever", true},
 		{"missing", nil, false},
 		{"empty", "", false},
 		{"blank", " ", false},
 		{"unknown", "https://www.googleapis.com/auth/not-a-real-scope", false},
+		{"placeholder", "https://www.googleapis.com/auth/somescope", false},
 		{"one unknown", cloudScope + " https://www.googleapis.com/auth/not-a-real-scope", false},
 		{"comma-separated", cloudScope + ",https://www.googleapis.com/auth/compute", false},
 	} {

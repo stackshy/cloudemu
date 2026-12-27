@@ -139,10 +139,13 @@ func buildServices() map[string]bool {
 const googleScopePrefix = "https://www.googleapis.com/auth/"
 
 // googleScopeNames are the scopes under googleScopePrefix that Google's API
-// discovery documents, client libraries, gcloud and the published scope list
-// (developers.google.com/identity/protocols/oauth2/scopes) name.
-const googleScopeNames = `accounts.reauth activity adexchange.buyer adexchange.seller adexchange.seller.readonly admin.chrome.printers
-admin.chrome.printers.readonly admin.datatransfer admin.datatransfer.readonly admin.directory.customer
+// discovery documents, client libraries, gcloud, the published scope list
+// (developers.google.com/identity/protocols/oauth2/scopes) and the guides of
+// single products name. The published list does not cover every product.
+const googleScopeNames = `accounts.reauth activity adexchange.buyer adexchange.seller adexchange.seller.readonly
+admanager admanager.readonly admin.chrome.printers
+admin.chrome.printers.readonly admin.contact.delegation admin.contact.delegation.readonly admin.datatransfer
+admin.datatransfer.readonly admin.directory.customer
 admin.directory.customer.readonly admin.directory.device.chromeos admin.directory.device.chromeos.readonly
 admin.directory.device.mobile admin.directory.device.mobile.action admin.directory.device.mobile.readonly
 admin.directory.domain admin.directory.domain.readonly admin.directory.group admin.directory.group.member
@@ -151,16 +154,21 @@ admin.directory.orgunit admin.directory.orgunit.readonly admin.directory.resourc
 admin.directory.resource.calendar.readonly admin.directory.rolemanagement admin.directory.rolemanagement.readonly
 admin.directory.user admin.directory.user.alias admin.directory.user.alias.readonly admin.directory.user.readonly
 admin.directory.user.security admin.directory.userschema admin.directory.userschema.readonly
-admin.reports.audit.readonly admin.reports.usage.readonly admob.readonly admob.report adsense adsense.readonly
-adsensehost adwords agentregistry.read-only agentregistry.read-write aiplatform analytics analytics.edit
+admin.reports.audit.readonly admin.reports.usage.readonly admob.readonly admob.report adsdatahub adsense
+adsense.readonly
+adsensehost adwords agentregistry.read-only agentregistry.read-write aiplatform alloydb.login analytics analytics.edit
 analytics.manage.users analytics.manage.users.readonly analytics.provision analytics.readonly analytics.user.deletion
-androidenterprise androidmanagement androidpublisher apigateway apigateway.readonly apihub.readonly apihub.readwrite
+androidenterprise androidmanagement androidpublisher androidworkprovisioning androidworkzerotouchemm apigateway
+apigateway.readonly apihub.readonly apihub.readwrite
 apikeys apikeys.readonly appengine.admin appengine.apis apps.alerts apps.groups.migration apps.groups.settings
 apps.licensing apps.order apps.order.readonly apps.reports.usage.readonly appsmarketplace.license appstate
-apptopology.read-only apptopology.read-write assuredworkloads assuredworkloads.readonly authorized-buyers-marketplace
-bigquery bigquery.insertdata bigquerymigration bigquerymigration.readonly bigtable.admin bigtable.admin.cluster
+apptopology.read-only apptopology.read-write assistant-sdk-prototype assuredworkloads assuredworkloads.readonly
+authorized-buyers-marketplace
+bigquery bigquery.insertdata bigquery.readonly bigquerymigration bigquerymigration.readonly bigtable.admin
+bigtable.admin.cluster
 bigtable.admin.instance bigtable.admin.table bigtable.data bigtable.data.readonly bigtable.readonly blogger
-blogger.readonly books business.manage calendar calendar.acls calendar.acls.readonly calendar.app.created
+blogger.readonly books business.manage calendar calendar.acls calendar.acls.readonly
+calendar.addons.current.event.read calendar.addons.current.event.write calendar.addons.execute calendar.app.created
 calendar.calendarlist calendar.calendarlist.readonly calendar.calendars calendar.calendars.readonly calendar.events
 calendar.events.freebusy calendar.events.owned calendar.events.owned.readonly calendar.events.public.readonly
 calendar.events.readonly calendar.freebusy calendar.readonly calendar.settings.readonly ces chat.admin.delete
@@ -176,7 +184,8 @@ chat.users.sections chat.users.sections.readonly chat.users.spacesettings chrome
 chrome.management.policy chrome.management.policy.readonly chrome.management.profiles
 chrome.management.profiles.readonly chrome.management.reports.readonly chrome.management.securityinsights
 chrome.management.securityinsights.readonly chrome.management.telemetry.readonly chromewebstore
-chromewebstore.readonly classroom.addons.student classroom.addons.teacher classroom.announcements
+chromewebstore.readonly chronicle chronicle-backstory classroom.addons.student classroom.addons.teacher
+classroom.announcements
 classroom.announcements.readonly classroom.courses classroom.courses.readonly classroom.coursework.me
 classroom.coursework.me.readonly classroom.coursework.students classroom.coursework.students.readonly
 classroom.courseworkmaterials classroom.courseworkmaterials.readonly classroom.guardianlinks.me.readonly
@@ -193,12 +202,15 @@ cloud-platform.read-only cloud-policytroubleshooter.readonly cloud-translation c
 cloud.useraccounts.readonly cloud_debugger cloud_search cloud_search.debug cloud_search.indexing cloud_search.query
 cloud_search.settings cloud_search.settings.indexing cloud_search.settings.query cloud_search.stats
 cloud_search.stats.indexing cloudasset cloudcomposer cloudcomposer.readonly cloudiot cloudkms cloudruntimeconfig
+cloudsupport
 compute compute.readonly consumersurveys consumersurveys.readonly contacts contacts.other.readonly contacts.readonly
 container container.read-only content datalineage.read-write datalineage.readonly datamanager datamanager.partnerlink
-dataplex.read-write dataplex.readonly dataportability.alerts.subscriptions dataportability.chrome.autofill
+dataplex.read-write dataplex.readonly dataportability.alerts.subscriptions
+dataportability.businessmessaging.conversations dataportability.chrome.autofill
 dataportability.chrome.bookmarks dataportability.chrome.dictionary dataportability.chrome.extensions
 dataportability.chrome.history dataportability.chrome.reading_list dataportability.chrome.settings
 dataportability.discover.follows dataportability.discover.likes dataportability.discover.not_interested
+dataportability.fitbit.device_events
 dataportability.maps.aliased_places dataportability.maps.commute_routes dataportability.maps.commute_settings
 dataportability.maps.ev_profile dataportability.maps.factual_contributions dataportability.maps.offering_contributions
 dataportability.maps.photos_videos dataportability.maps.questions_answers dataportability.maps.reviews
@@ -221,22 +233,28 @@ dataportability.youtube.music dataportability.youtube.playable dataportability.y
 dataportability.youtube.private_playlists dataportability.youtube.private_videos
 dataportability.youtube.public_playlists dataportability.youtube.public_videos dataportability.youtube.shopping
 dataportability.youtube.subscriptions dataportability.youtube.unlisted_playlists
-dataportability.youtube.unlisted_videos dataproc dataproc.read-only datastore ddmconversions
+dataportability.youtube.unlisted_videos dataproc dataproc.read-only datastore datastudio datastudio.readonly
+ddmconversions
 developerconnect.read-only developerconnect.read-write developerprofiles developerprofiles.award
 devprofiles.full_control.firstparty devstorage.full_control devstorage.read_only devstorage.read_write dfareporting
 dfatrafficking dialogflow directory.readonly discoveryengine.assist.readwrite discoveryengine.readwrite
 discoveryengine.serving.readwrite display-video display-video-mediaplanning display-video-user-management documents
+documents.currentonly
 documents.readonly doubleclickbidmanager doubleclicksearch drive drive.activity drive.activity.readonly
-drive.admin.labels drive.admin.labels.readonly drive.appdata drive.apps.readonly drive.file drive.labels
+drive.addons.metadata.readonly
+drive.admin.labels drive.admin.labels.readonly drive.appdata drive.appfolder drive.apps.readonly drive.file
+drive.install drive.labels
 drive.labels.readonly drive.meet.readonly drive.metadata drive.metadata.readonly drive.photos.readonly drive.readonly
-drive.scripts ediscovery ediscovery.readonly factchecktools firebase firebase.database firebase.messaging
+drive.scripts earthengine earthengine.readonly ediscovery ediscovery.readonly factchecktools firebase
+firebase.database firebase.messaging
 firebase.readonly fitness.activity.read fitness.activity.write fitness.blood_glucose.read fitness.blood_glucose.write
 fitness.blood_pressure.read fitness.blood_pressure.write fitness.body.read fitness.body.write
 fitness.body_temperature.read fitness.body_temperature.write fitness.heart_rate.read fitness.heart_rate.write
 fitness.location.read fitness.location.write fitness.nutrition.read fitness.nutrition.write
 fitness.oxygen_saturation.read fitness.oxygen_saturation.write fitness.reproductive_health.read
 fitness.reproductive_health.write fitness.sleep.read fitness.sleep.write forms forms.body forms.body.readonly
-forms.currentonly forms.responses.readonly fusiontables fusiontables.readonly games genomics gerritcodereview
+forms.currentonly forms.responses.readonly fusiontables fusiontables.readonly games generative-language.retriever
+genomics gerritcodereview
 glass.location glass.timeline gmail.addons.current.action.compose gmail.addons.current.message.action
 gmail.addons.current.message.metadata gmail.addons.current.message.readonly gmail.compose gmail.insert gmail.labels
 gmail.metadata gmail.modify gmail.readonly gmail.send gmail.settings.basic gmail.settings.sharing
@@ -247,28 +265,38 @@ googlehealth.logged_symptoms.writeonly googlehealth.mindfulness.writeonly google
 googlehealth.profile.readonly googlehealth.profile.writeonly googlehealth.reproductive_health.writeonly
 googlehealth.settings.readonly googlehealth.settings.writeonly googlehealth.sleep.readonly
 googlehealth.sleep.writeonly groups homegraph iam identitytoolkit indexing jobs keep keep.readonly logging.admin
-logging.read logging.write manufacturercenter maps-platform.addressvalidation maps-platform.places
+logging.read logging.write malachite-ingestion manufacturercenter maps-platform.addressvalidation
+maps-platform.destinations maps-platform.geocode maps-platform.geocode.address maps-platform.geocode.location
+maps-platform.geocode.place maps-platform.places
 maps-platform.places.autocomplete maps-platform.places.details maps-platform.places.getphotomedia
 maps-platform.places.nearbysearch maps-platform.places.textsearch marketingplatformadmin.analytics.read
 marketingplatformadmin.analytics.update meetings.space.created meetings.space.readonly meetings.space.settings
 memorystore.read-only memorystore.read-write monitoring monitoring.read monitoring.write ndev.clouddns.readonly
 ndev.clouddns.readwrite ndev.cloudman ndev.cloudman.readonly notebooks notebooks.readonly organizationpolicy
-organizationpolicy.readonly playdeveloperreporting playintegrity playmovies_partner.readonly plus plus.circles.read
+organizationpolicy.readonly photoslibrary photoslibrary.appendonly photoslibrary.edit.appcreateddata
+photoslibrary.readonly photoslibrary.readonly.appcreateddata photoslibrary.sharing photospicker.mediaitems.readonly
+playdeveloperreporting playintegrity playmovies_partner.readonly plus plus.business.manage plus.circles.read
 plus.login plus.me plus.media.upload plus.profiles.read plus.stream.read policyassist postmaster postmaster.domain
-postmaster.readonly postmaster.traffic.readonly postmaster.user presentations presentations.readonly projecthosting
-pubsub realtime-bidding redis.read-only redis.read-write replicapool replicapool.readonly run run.readonly
-saasservicemgmt.read-write saasservicemgmt.readonly sasportal script.deployments script.deployments.readonly
-script.metrics script.processes script.projects script.projects.readonly sdm.service securesourcemanager.read-write
+postmaster.readonly postmaster.traffic.readonly postmaster.user prediction presentations presentations.currentonly
+presentations.readonly profile.agerange.read profile.emails.read profile.language.read projecthosting
+pubsub rcsbusinessmessaging realtime-bidding redis.read-only redis.read-write replicapool replicapool.readonly run
+run.readonly
+saasservicemgmt.read-write saasservicemgmt.readonly sasportal script.container.ui script.deployments
+script.deployments.readonly script.external_request script.locale
+script.metrics script.processes script.projects script.projects.readonly script.scriptapp script.send_mail sdm.service
+securesourcemanager.read-write
 securitycenter service.management service.management.readonly servicecontrol servicehealth servicehealth.readonly
 siteverification siteverification.verify_only source.full_control source.read_only source.read_write
-spanner.admin spanner.data spreadsheets spreadsheets.readonly sqlservice sqlservice.admin sqlservice.login
+spanner.admin spanner.data spreadsheets spreadsheets.currentonly spreadsheets.readonly sqlservice sqlservice.admin
+sqlservice.login
 streetviewpublish subscribewithgoogle.publications.entitlements.manage
 subscribewithgoogle.publications.entitlements.readonly surveys surveys.readonly tables tagmanager.delete.containers
 tagmanager.edit.containers tagmanager.edit.containerversions tagmanager.manage.accounts tagmanager.manage.users
 tagmanager.publish tagmanager.readonly taskqueue taskqueue.consumer tasks tasks.readonly trace.append trace.readonly
 urlshortener user.addresses.read user.birthday.read user.emails.read user.gender.read user.organization.read
 user.phonenumbers.read userinfo.email userinfo.profile userlocation.beacon.registry vectorsearch vectorsearch.readonly
-verifiedaccess wallet_object.issuer webmasters webmasters.readonly youtube youtube.channel-memberships.creator
+verifiedaccess wallet_object.issuer webmasters webmasters.readonly workspace.linkcreate workspace.linkpreview youtube
+youtube.channel-memberships.creator
 youtube.force-ssl youtube.readonly youtube.upload youtubepartner youtubepartner-channel-audit
 yt-analytics-monetary.readonly yt-analytics.readonly`
 
