@@ -49,6 +49,7 @@ cmd/cloudemu:TestServeContainers/azure/container/missing-parent
 cmd/cloudemu:TestServeContainers/azure/container/missing-rg
 cmd/cloudemu:TestServeContainers/azure/container/rg-cascade
 cmd/cloudemu:TestServeContainers/azure/container/rg-lists
+cmd/cloudemu:TestServeContainers/azure/container/vm-missing-nic
 cmd/cloudemu:TestServeEnforceAuth/azure/auth/bearer
 cmd/cloudemu:TestServeEnforceAuth/azure/auth/poll-url
 cmd/cloudemu:TestServeEnforceAuth/azure/auth/unknown-route-unauthenticated

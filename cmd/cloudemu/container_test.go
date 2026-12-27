@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventgrid/armeventgrid/v2"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventhub/armeventhub"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/kusto/armkusto"
@@ -40,6 +41,7 @@ func TestServeContainers(t *testing.T) {
 		{Name: "aws/container/dependency-errors", Run: awsDependencyErrors},
 		{Name: "azure/container/missing-parent", Run: azureMissingParent},
 		{Name: "azure/container/rg-lists", Run: azureResourceGroupLists},
+		{Name: "azure/container/vm-missing-nic", Run: azureVMMissingNIC},
 		{Name: "gcp/container/never-created-project", Run: gcpNeverCreatedProject},
 		{Name: "gcp/container/pending-deletion", Run: gcpPendingDeletion},
 	})
@@ -444,6 +446,54 @@ func graphRowsInGroup(ctx context.Context, inst *servetest.Instance, rg string) 
 	}
 
 	return out, nil
+}
+
+// azureVMMissingNIC creates a VM whose network interface does not exist.
+func azureVMMissingNIC(t *testing.T, inst *servetest.Instance) error {
+	const rg = "missing-nic-rg"
+
+	ctx := t.Context()
+
+	c, err := newAzureClients(ctx, inst)
+	if err != nil {
+		return err
+	}
+
+	if err := c.group(ctx, rg); err != nil {
+		return err
+	}
+
+	vms, err := armcompute.NewVirtualMachinesClient(azureSub, sdkconfig.AzureCredential(), azureOpts(inst))
+	if err != nil {
+		return err
+	}
+
+	nic := "/subscriptions/" + azureSub + "/resourceGroups/" + rg + "/providers/Microsoft.Network/networkInterfaces/nope"
+
+	_, err = vms.BeginCreateOrUpdate(ctx, rg, "vm", armcompute.VirtualMachine{
+		Location: to.Ptr("eastus"),
+		Properties: &armcompute.VirtualMachineProperties{
+			HardwareProfile: &armcompute.HardwareProfile{VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardB1S)},
+			OSProfile:       &armcompute.OSProfile{ComputerName: to.Ptr("vm"), AdminUsername: to.Ptr("azureuser")},
+			NetworkProfile:  &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{ID: to.Ptr(nic)}}},
+			StorageProfile: &armcompute.StorageProfile{
+				ImageReference: &armcompute.ImageReference{
+					Publisher: to.Ptr("Canonical"), Offer: to.Ptr("0001-com-ubuntu-server-jammy"),
+					SKU: to.Ptr("22_04-lts"), Version: to.Ptr("latest"),
+				},
+				OSDisk: &armcompute.OSDisk{CreateOption: to.Ptr(armcompute.DiskCreateOptionTypesFromImage)},
+			},
+		},
+	}, nil)
+	if err := wantAPIError("VM with a missing NIC", err, http.StatusBadRequest, "NetworkInterfaceNotFound"); err != nil {
+		return err
+	}
+
+	if _, err = vms.Get(ctx, rg, "vm", nil); err == nil {
+		return fmt.Errorf("%w: the refused VM exists", errUnexpected)
+	}
+
+	return nil
 }
 
 // gcpCreateTopic creates a topic and returns the status of the answer.

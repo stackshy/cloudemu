@@ -298,6 +298,8 @@ cmd/cloudemu:TestServeRouter/gcp/router/gcs-json-and-xml
 cmd/cloudemu:TestServeRouter/gcp/router/storage-namespace
 cmd/cloudemu:TestServeRouter/gcp/router/unknown-api
 cmd/cloudemu:TestServeScale/J04-gcs
+cmd/cloudemu:TestServeScope/gcp/compute/default-network
+cmd/cloudemu:TestServeScope/gcp/compute/explicit-network
 cmd/cloudemu:TestServeScope/gcp/scope/project
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/accesscontextmanager/policy+level+perimeter
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/alloydb/cluster+instance+user+backup

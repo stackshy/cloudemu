@@ -49,6 +49,7 @@ cmd/cloudemu:TestServeContainers/azure/container/missing-parent
 cmd/cloudemu:TestServeContainers/azure/container/missing-rg
 cmd/cloudemu:TestServeContainers/azure/container/rg-cascade
 cmd/cloudemu:TestServeContainers/azure/container/rg-lists
+cmd/cloudemu:TestServeContainers/azure/container/vm-missing-nic
 cmd/cloudemu:TestServeDelivery/serve/eventgrid-publish-not-blocked
 cmd/cloudemu:TestServeDelivery/serve/eventgrid-webhook-delivers
 cmd/cloudemu:TestServeEnforceAuth/azure/auth/bearer

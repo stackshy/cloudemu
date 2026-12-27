@@ -390,27 +390,33 @@ func gcsLabelMutation(ctx context.Context, inst *servetest.Instance) (*mutation,
 // gcpInsertInstance creates an instance in gcpZone on network and waits for
 // its zone operation.
 func gcpInsertInstance(ctx context.Context, svc *compute.Service, project, name, network string) error {
-	op, err := svc.Instances.Insert(project, gcpZone, &compute.Instance{
-		Name:        name,
-		MachineType: "zones/" + gcpZone + "/machineTypes/e2-micro",
-		Disks: []*compute.AttachedDisk{{
-			Boot: true, AutoDelete: true,
-			InitializeParams: &compute.AttachedDiskInitializeParams{SourceImage: "projects/debian-cloud/global/images/family/debian-12"},
-		}},
-		NetworkInterfaces: []*compute.NetworkInterface{{Network: "global/networks/" + network}},
-	}).Context(ctx).Do()
+	return gcpInsertVM(ctx, svc, project, &compute.Instance{
+		Name: name, NetworkInterfaces: []*compute.NetworkInterface{{Network: "global/networks/" + network}},
+	})
+}
+
+// gcpInsertVM creates vm, with a machine type and boot disk, in gcpZone and
+// waits for its zone operation.
+func gcpInsertVM(ctx context.Context, svc *compute.Service, project string, vm *compute.Instance) error {
+	vm.MachineType = "zones/" + gcpZone + "/machineTypes/e2-micro"
+	vm.Disks = []*compute.AttachedDisk{{
+		Boot: true, AutoDelete: true,
+		InitializeParams: &compute.AttachedDiskInitializeParams{SourceImage: "projects/debian-cloud/global/images/family/debian-12"},
+	}}
+
+	op, err := svc.Instances.Insert(project, gcpZone, vm).Context(ctx).Do()
 	if err != nil {
-		return fmt.Errorf("insert instance %s: %w", name, err)
+		return fmt.Errorf("insert instance %s: %w", vm.Name, err)
 	}
 
 	for op.Status != "DONE" {
 		if op, err = svc.ZoneOperations.Wait(project, gcpZone, op.Name).Context(ctx).Do(); err != nil {
-			return fmt.Errorf("wait for %s: %w", name, err)
+			return fmt.Errorf("wait for %s: %w", vm.Name, err)
 		}
 	}
 
 	if op.Error != nil && len(op.Error.Errors) > 0 {
-		return fmt.Errorf("%w: insert instance %s: %s", errUnexpected, name, op.Error.Errors[0].Message)
+		return fmt.Errorf("%w: insert instance %s: %s", errUnexpected, vm.Name, op.Error.Errors[0].Message)
 	}
 
 	return nil

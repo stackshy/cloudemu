@@ -75,6 +75,11 @@ func TestServeScope(t *testing.T) {
 		},
 		{Name: "azure/scope/unknown-subscription", Run: azureUnknownSubscription},
 		{Name: "gcp/scope/project", Run: gcpProjectScope},
+		{
+			Name: "gcp/compute/default-network", Run: gcpDefaultNetwork,
+			Gap: &servetest.Gap{Issues: []string{"H3"}, Symptom: `network "default" not found`},
+		},
+		{Name: "gcp/compute/explicit-network", Run: gcpExplicitNetwork},
 		{Name: "oci/scope/compartment", Opts: []servetest.Option{servetest.WithProviders(servetest.OCI)}, Run: ociCompartmentScope},
 		{Name: "azure/scope/rg-move-with-extensions", Run: azureMoveWithExtensions},
 		{Name: "azure/scope/delete-removes-extensions", Run: azureDeleteRemovesExtensions},
@@ -588,6 +593,189 @@ func gcpProjectScope(t *testing.T, inst *servetest.Instance) error {
 		if n.Name == "g23-net" {
 			return fmt.Errorf("%w: project p2 lists g23-net", errUnexpected)
 		}
+	}
+
+	return nil
+}
+
+// gcpDefaultRules are the firewall rules of a new default network, as
+// "priority sources rules" (cloud.google.com/firewall/docs/firewalls#more_rules_default_vpc).
+func gcpDefaultRules() map[string]string {
+	return map[string]string{
+		"default-allow-internal": "65534 10.128.0.0/9 icmp tcp:0-65535 udp:0-65535",
+		"default-allow-ssh":      "65534 0.0.0.0/0 tcp:22",
+		"default-allow-rdp":      "65534 0.0.0.0/0 tcp:3389",
+		"default-allow-icmp":     "65534 0.0.0.0/0 icmp",
+	}
+}
+
+// gcpDefaultNetwork is W11: a new project has the auto mode network "default"
+// with a subnetwork per region and four firewall rules, and an instance that
+// names no network attaches to it.
+func gcpDefaultNetwork(t *testing.T, inst *servetest.Instance) error {
+	const project = "w11-project"
+
+	ctx := t.Context()
+
+	if err := gcpEnsureProject(ctx, inst, project); err != nil {
+		return err
+	}
+
+	svc, err := gcpcompute.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/compute/v1/", nil, "")...)
+	if err != nil {
+		return err
+	}
+
+	nets, err := svc.Networks.List(project).Context(ctx).Do()
+	if err != nil {
+		return fmt.Errorf("list networks: %w", err)
+	}
+
+	if len(nets.Items) != 1 || nets.Items[0].Name != "default" || !nets.Items[0].AutoCreateSubnetworks {
+		return fmt.Errorf(`%w: network "default" not found in a new project, networks = %+v`, errUnexpected, nets.Items)
+	}
+
+	if err := gcpCheckDefaultSubnets(ctx, svc, project); err != nil {
+		return err
+	}
+
+	if err := gcpCheckDefaultRules(ctx, svc, project); err != nil {
+		return err
+	}
+
+	if err := gcpInsertVM(ctx, svc, project, &gcpcompute.Instance{Name: "w11-vm"}); err != nil {
+		return err
+	}
+
+	vm, err := svc.Instances.Get(project, gcpZone, "w11-vm").Context(ctx).Do()
+	if err != nil {
+		return fmt.Errorf("get instance: %w", err)
+	}
+
+	if len(vm.NetworkInterfaces) != 1 || !strings.HasSuffix(vm.NetworkInterfaces[0].Network, project+"/global/networks/default") ||
+		!strings.HasSuffix(vm.NetworkInterfaces[0].Subnetwork, "/regions/us-central1/subnetworks/default") {
+		return fmt.Errorf("%w: interfaces of an instance with no network = %+v", errUnexpected, vm.NetworkInterfaces)
+	}
+
+	return nil
+}
+
+// gcpCheckDefaultSubnets wants one subnetwork "default" in each region, two of
+// them with the documented range.
+func gcpCheckDefaultSubnets(ctx context.Context, svc *gcpcompute.Service, project string) error {
+	list, err := svc.Subnetworks.AggregatedList(project).Context(ctx).Do()
+	if err != nil {
+		return fmt.Errorf("list subnetworks: %w", err)
+	}
+
+	ranges := map[string]string{}
+
+	for scope, items := range list.Items {
+		for _, s := range items.Subnetworks {
+			if s.Name != "default" {
+				return fmt.Errorf("%w: subnetwork %s in %s of a new project", errUnexpected, s.Name, scope)
+			}
+
+			ranges[scope] = s.IpCidrRange
+		}
+	}
+
+	if len(ranges) < 40 || ranges["regions/us-central1"] != "10.128.0.0/20" || ranges["regions/europe-west1"] != "10.132.0.0/20" {
+		return fmt.Errorf("%w: default subnetworks = %v", errUnexpected, ranges)
+	}
+
+	return nil
+}
+
+func gcpCheckDefaultRules(ctx context.Context, svc *gcpcompute.Service, project string) error {
+	list, err := svc.Firewalls.List(project).Context(ctx).Do()
+	if err != nil {
+		return fmt.Errorf("list firewalls: %w", err)
+	}
+
+	got := map[string]string{}
+
+	for _, f := range list.Items {
+		if f.Direction != "INGRESS" || !strings.HasSuffix(f.Network, project+"/global/networks/default") {
+			return fmt.Errorf("%w: rule %s = %s on %s", errUnexpected, f.Name, f.Direction, f.Network)
+		}
+
+		allowed := make([]string, 0, len(f.Allowed))
+		for _, a := range f.Allowed {
+			allowed = append(allowed, strings.TrimSuffix(a.IPProtocol+":"+strings.Join(a.Ports, ","), ":"))
+		}
+
+		slices.Sort(allowed)
+		got[f.Name] = fmt.Sprintf("%d %s %s", f.Priority, strings.Join(f.SourceRanges, ","), strings.Join(allowed, " "))
+	}
+
+	if want := gcpDefaultRules(); !maps.Equal(got, want) {
+		return fmt.Errorf("%w: default firewall rules = %v, want %v", errUnexpected, got, want)
+	}
+
+	return nil
+}
+
+// gcpExplicitNetwork reads back the network, tags and service account an
+// instance was created with.
+func gcpExplicitNetwork(t *testing.T, inst *servetest.Instance) error {
+	const project, email = "w11-explicit", "app@w11-explicit.iam.gserviceaccount.com"
+
+	ctx := t.Context()
+
+	if err := gcpEnsureProject(ctx, inst, project); err != nil {
+		return err
+	}
+
+	svc, err := gcpcompute.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/compute/v1/", nil, "")...)
+	if err != nil {
+		return err
+	}
+
+	if err := gcpInsertNetwork(ctx, svc, project, "w11-net"); err != nil {
+		return err
+	}
+
+	op, err := svc.Subnetworks.Insert(project, gcpRegion, &gcpcompute.Subnetwork{
+		Name: "w11-subnet", Network: "global/networks/w11-net", IpCidrRange: "10.7.0.0/24",
+	}).Context(ctx).Do()
+	if err != nil {
+		return fmt.Errorf("insert subnetwork: %w", err)
+	}
+
+	if _, err := svc.RegionOperations.Wait(project, gcpRegion, op.Name).Context(ctx).Do(); err != nil {
+		return fmt.Errorf("wait for the subnetwork: %w", err)
+	}
+
+	scope := "https://www.googleapis.com/auth/cloud-platform"
+
+	if err := gcpInsertVM(ctx, svc, project, &gcpcompute.Instance{
+		Name: "w11-vm",
+		NetworkInterfaces: []*gcpcompute.NetworkInterface{{
+			Network: "global/networks/w11-net", Subnetwork: "regions/" + gcpRegion + "/subnetworks/w11-subnet",
+		}},
+		Tags:            &gcpcompute.Tags{Items: []string{"web", "db"}},
+		ServiceAccounts: []*gcpcompute.ServiceAccount{{Email: email, Scopes: []string{scope}}},
+	}); err != nil {
+		return err
+	}
+
+	vm, err := svc.Instances.Get(project, gcpZone, "w11-vm").Context(ctx).Do()
+	if err != nil {
+		return fmt.Errorf("get instance: %w", err)
+	}
+
+	if len(vm.NetworkInterfaces) != 1 || !strings.HasSuffix(vm.NetworkInterfaces[0].Network, project+"/global/networks/w11-net") ||
+		!strings.HasPrefix(vm.NetworkInterfaces[0].NetworkIP, "10.7.0.") {
+		return fmt.Errorf("%w: interfaces = %+v", errUnexpected, vm.NetworkInterfaces)
+	}
+
+	if vm.Tags == nil || !slices.Equal(vm.Tags.Items, []string{"web", "db"}) {
+		return fmt.Errorf("%w: tags = %+v", errUnexpected, vm.Tags)
+	}
+
+	if len(vm.ServiceAccounts) != 1 || vm.ServiceAccounts[0].Email != email || !slices.Equal(vm.ServiceAccounts[0].Scopes, []string{scope}) {
+		return fmt.Errorf("%w: service accounts = %+v", errUnexpected, vm.ServiceAccounts)
 	}
 
 	return nil
