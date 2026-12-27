@@ -47,32 +47,37 @@ func signedJSONTarget(t *testing.T, endpoint string, c aws.Credentials, service,
 // Firewall parity work are authorised per IAM action under --enforce-auth: a
 // user allowed only network-firewall:DescribeFirewall passes the gate on that
 // operation (the handler then answers its own 400 for the unknown firewall) and
-// is refused on the new ones, while an administrator is allowed everywhere.
+// is refused on the new ones with the 400 of a JSON-RPC service, while an
+// administrator is allowed everywhere.
 func TestEnforceAuthNetworkFirewall(t *testing.T) {
 	endpoint, stop := enforceAuthServer(t)
 	defer stop()
 
 	boot := clientsFor(t, endpoint, seedBootUser(t, endpoint))
 	reader := boot.newUser(t, "fw-reader", allowDoc("network-firewall:DescribeFirewall"))
-	const prefix = "NetworkFirewall_20201112."
+
+	const (
+		prefix = "NetworkFirewall_20201112."
+		denied = `"__type":"AccessDeniedException"`
+	)
 
 	for _, op := range []string{
 		"UpdateFirewallDescription", "UpdateSubnetChangeProtection", "CreateTLSInspectionConfiguration",
 		"CreateVpcEndpointAssociation", "PutResourcePolicy", "StartFlowCapture", "StartAnalysisReport",
 	} {
 		status, body := signedJSONTarget(t, endpoint, reader, "network-firewall", prefix+op, `{}`)
-		if status != http.StatusForbidden || !strings.Contains(body, "AccessDenied") {
-			t.Fatalf("%s as a describe-only user: %d %s, want 403 AccessDenied", op, status, body)
+		if status != http.StatusBadRequest || !strings.Contains(body, denied) || !strings.Contains(body, "network-firewall:"+op) {
+			t.Fatalf("%s as a describe-only user: %d %s, want 400 AccessDeniedException naming the action", op, status, body)
 		}
 
 		status, body = signedJSONTarget(t, endpoint, boot.cred, "network-firewall", prefix+op, `{}`)
-		if status == http.StatusForbidden {
+		if status == http.StatusForbidden || strings.Contains(body, denied) {
 			t.Fatalf("%s as the administrator: %d %s, want the handler's own answer", op, status, body)
 		}
 	}
 
 	status, body := signedJSONTarget(t, endpoint, reader, "network-firewall", prefix+"DescribeFirewall", `{"FirewallName":"ghost"}`)
-	if status == http.StatusForbidden || !strings.Contains(body, "ResourceNotFoundException") {
+	if status == http.StatusForbidden || strings.Contains(body, denied) || !strings.Contains(body, "ResourceNotFoundException") {
 		t.Fatalf("DescribeFirewall as the allowed user: %d %s, want the handler's ResourceNotFoundException", status, body)
 	}
 }
