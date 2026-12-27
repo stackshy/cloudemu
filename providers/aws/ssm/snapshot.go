@@ -54,6 +54,8 @@ type versionSnapshot struct {
 	Value          string           `json:"value,omitempty"`
 	Typ            string           `json:"typ,omitempty"`
 	DataType       string           `json:"dataType,omitempty"`
+	Description    string           `json:"description,omitempty"`
+	Tier           string           `json:"tier,omitempty"`
 	Version        int64            `json:"version,omitempty"`
 	LastModified   string           `json:"lastModified,omitempty"`
 	Labels         []string         `json:"labels,omitempty"`
@@ -98,6 +100,7 @@ func (m *Mock) snapshotParams() map[string]*paramSnapshot {
 		for _, v := range p.versions {
 			ps.Versions = append(ps.Versions, &versionSnapshot{
 				Value: v.value, Typ: v.typ, DataType: v.dataType, Version: v.version,
+				Description: v.description, Tier: v.tier,
 				LastModified: v.lastModified, Labels: v.labels, KeyID: v.keyID,
 				AllowedPattern: v.allowedPattern, Policies: snapshotPolicies(v.policies),
 			})
@@ -131,6 +134,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 			p.versions = append(p.versions, &version{
 				value: v.Value, typ: v.Typ, dataType: v.DataType, version: v.Version,
+				description: v.Description, tier: v.Tier,
 				lastModified: v.LastModified, labels: v.Labels, keyID: v.KeyID,
 				allowedPattern: v.AllowedPattern, policies: policies,
 			})

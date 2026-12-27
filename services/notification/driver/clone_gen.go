@@ -32,6 +32,11 @@ func (x *OCISubscription) Clone() *OCISubscription {
 		c.DeliveryPolicy = c.DeliveryPolicy.Clone()
 	}
 	c.FreeformTags = maps.Clone(c.FreeformTags)
+	c.DefinedTags = maps.Clone(c.DefinedTags)
+	for k1, v2 := range c.DefinedTags {
+		v2 = maps.Clone(v2)
+		c.DefinedTags[k1] = v2
+	}
 
 	return &c
 }

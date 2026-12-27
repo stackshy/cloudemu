@@ -86,7 +86,7 @@ type Extras interface {
 		ctx context.Context, cfg notifdriver.TopicConfig, ifMatch string,
 	) (*notifdriver.TopicInfo, error)
 	UpdateTopicAttributes(
-		ctx context.Context, id string, description *string, tags map[string]string, ifMatch string,
+		ctx context.Context, id string, description *string, tags map[string]string, definedTags map[string]map[string]string, ifMatch string,
 	) (*notifdriver.TopicInfo, error)
 	DeleteTopicIfMatch(ctx context.Context, id, ifMatch string) (*notifdriver.TopicInfo, error)
 
@@ -223,20 +223,6 @@ func apiEndpoint(r *http.Request) string {
 	}
 
 	return scheme + "://" + r.Host
-}
-
-// refuseDefinedTags rejects a body carrying defined tags, which CloudEmu does
-// not model. Echoing them back empty would leave a caller's tags looking
-// applied.
-func refuseDefinedTags(w http.ResponseWriter, r *http.Request, tags definedTags) bool {
-	if len(tags) == 0 {
-		return true
-	}
-
-	ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-		"definedTags are not modeled by this emulator; use freeformTags")
-
-	return false
 }
 
 // writeError renders a driver error, turning a failed if-match precondition

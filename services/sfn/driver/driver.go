@@ -85,12 +85,15 @@ type StateMachine struct {
 
 // Version is a published, immutable snapshot of a state machine.
 type Version struct {
-	ARN          string
-	Description  string
-	Definition   string
-	RoleArn      string
-	RevisionID   string
-	CreationDate time.Time
+	ARN               string
+	Description       string
+	Definition        string
+	RoleArn           string
+	RevisionID        string
+	CreationDate      time.Time
+	LoggingConfigJSON string
+	TracingConfigJSON string
+	EncryptionCfgJSON string
 }
 
 // Alias is a named pointer to one or more state machine versions.

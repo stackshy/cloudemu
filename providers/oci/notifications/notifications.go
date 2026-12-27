@@ -69,6 +69,7 @@ type topicData struct {
 	Etag           string
 	Scope          scope.Scope
 	FreeformTags   map[string]string
+	DefinedTags    map[string]map[string]string
 }
 
 // Mock is an in-memory mock implementation of OCI Notifications.
@@ -151,6 +152,7 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 		Etag:           idgen.GenerateID("etag-"),
 		Scope:          place,
 		FreeformTags:   maps.Clone(cfg.Tags),
+		DefinedTags:    cloneDefinedTags(cfg.DefinedTags),
 	}
 
 	m.topics.Set(id, td)
@@ -221,12 +223,13 @@ func (m *Mock) UpdateTopicIfMatch(
 // so a non-nil one replaces the stored text even when it is empty. Portable
 // UpdateTopic keeps "empty leaves it alone".
 func (m *Mock) UpdateTopicAttributes(
-	_ context.Context, id string, description *string, tags map[string]string, ifMatch string,
+	_ context.Context, id string, description *string, tags map[string]string,
+	definedTags map[string]map[string]string, ifMatch string,
 ) (*driver.TopicInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.updateTopic(&driver.TopicConfig{Name: id, Tags: tags}, description, ifMatch)
+	return m.updateTopic(&driver.TopicConfig{Name: id, Tags: tags, DefinedTags: definedTags}, description, ifMatch)
 }
 
 // updateTopic applies a topic update. The caller holds mu.
@@ -252,6 +255,10 @@ func (m *Mock) updateTopic(cfg *driver.TopicConfig, description *string, ifMatch
 
 		if cfg.Tags != nil {
 			td.FreeformTags = maps.Clone(cfg.Tags)
+		}
+
+		if cfg.DefinedTags != nil {
+			td.DefinedTags = cloneDefinedTags(cfg.DefinedTags)
 		}
 
 		if !cfg.Scope.IsZero() {
@@ -328,7 +335,17 @@ func (m *Mock) TopicDetails(id string) (driver.OCITopicDetails, bool) {
 		LifecycleState: td.LifecycleState,
 		TimeCreated:    td.TimeCreated,
 		Etag:           td.Etag,
+		DefinedTags:    cloneDefinedTags(td.DefinedTags),
 	}, true
+}
+
+func cloneDefinedTags(in map[string]map[string]string) map[string]map[string]string {
+	out := maps.Clone(in)
+	for namespace, tags := range out {
+		out[namespace] = maps.Clone(tags)
+	}
+
+	return out
 }
 
 // topicInfo projects stored state onto the portable shape. The caller holds mu.

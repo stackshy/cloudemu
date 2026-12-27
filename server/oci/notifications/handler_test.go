@@ -258,14 +258,6 @@ func TestTopicRequestErrors(t *testing.T) {
 			body: map[string]any{"name": "alerts"}, expectCode: http.StatusBadRequest, expectErr: "InvalidParameter",
 		},
 		{
-			name: "create with defined tags", method: http.MethodPost, target: "/20181201/topics",
-			body: map[string]any{
-				"name": "alerts", "compartmentId": compartment,
-				"definedTags": map[string]any{"ns": map[string]any{"k": "v"}},
-			},
-			expectCode: http.StatusBadRequest, expectErr: "InvalidParameter",
-		},
-		{
 			name: "create with an illegal name", method: http.MethodPost, target: "/20181201/topics",
 			body:       map[string]any{"name": "bad name!", "compartmentId": compartment},
 			expectCode: http.StatusBadRequest, expectErr: "InvalidParameter",

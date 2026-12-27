@@ -84,10 +84,6 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !refuseDefinedTags(w, r, req.DefinedTags) {
-		return
-	}
-
 	if req.CompartmentID == "" {
 		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
 		return
@@ -109,6 +105,7 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request) {
 		Endpoint:      req.Endpoint,
 		Metadata:      req.Metadata,
 		FreeformTags:  req.FreeformTags,
+		DefinedTags:   req.DefinedTags,
 	})
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
@@ -170,13 +167,10 @@ func (h *Handler) updateSubscription(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 
-	if !refuseDefinedTags(w, r, req.DefinedTags) {
-		return
-	}
-
 	sub, err := h.extras.UpdateSubscription(r.Context(), id, notifdriver.OCISubscriptionPatch{
 		DeliveryPolicy: toDriverPolicy(req.DeliveryPolicy),
 		FreeformTags:   req.FreeformTags,
+		DefinedTags:    req.DefinedTags,
 		IfMatch:        ifMatch(r),
 	})
 	if err != nil {
@@ -360,11 +354,15 @@ func subscriptionBase(sub *notifdriver.OCISubscription) subscriptionFields {
 		Metadata:       sub.Metadata,
 		Etag:           sub.Etag,
 		FreeformTags:   sub.FreeformTags,
-		DefinedTags:    definedTags{},
+		DefinedTags:    sub.DefinedTags,
 	}
 
 	if out.FreeformTags == nil {
 		out.FreeformTags = map[string]string{}
+	}
+
+	if out.DefinedTags == nil {
+		out.DefinedTags = definedTags{}
 	}
 
 	if sub.LifecycleState == notifdriver.OCIStatePending {

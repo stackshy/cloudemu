@@ -68,10 +68,6 @@ func (h *Handler) createTopic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !refuseDefinedTags(w, r, req.DefinedTags) {
-		return
-	}
-
 	if req.CompartmentID == "" {
 		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
 		return
@@ -85,6 +81,7 @@ func (h *Handler) createTopic(w http.ResponseWriter, r *http.Request) {
 		Name:        req.Name,
 		DisplayName: req.Description,
 		Tags:        req.FreeformTags,
+		DefinedTags: req.DefinedTags,
 		Scope:       scope.Scope{Compartment: req.CompartmentID},
 	})
 	if err != nil {
@@ -162,11 +159,7 @@ func (h *Handler) updateTopic(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 
-	if !refuseDefinedTags(w, r, req.DefinedTags) {
-		return
-	}
-
-	info, err := h.extras.UpdateTopicAttributes(r.Context(), id, req.Description, req.FreeformTags, ifMatch(r))
+	info, err := h.extras.UpdateTopicAttributes(r.Context(), id, req.Description, req.FreeformTags, req.DefinedTags, ifMatch(r))
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -233,7 +226,6 @@ func (h *Handler) topicWire(r *http.Request, info *notifdriver.TopicInfo) topicR
 		LifecycleState: notifdriver.OCIStateActive,
 		Description:    info.DisplayName,
 		FreeformTags:   info.Tags,
-		DefinedTags:    definedTags{},
 	}
 
 	if out.FreeformTags == nil {
@@ -245,6 +237,11 @@ func (h *Handler) topicWire(r *http.Request, info *notifdriver.TopicInfo) topicR
 		out.TimeCreated = details.TimeCreated
 		out.Etag = details.Etag
 		out.ShortTopicID = details.ShortTopicID
+		out.DefinedTags = details.DefinedTags
+	}
+
+	if out.DefinedTags == nil {
+		out.DefinedTags = definedTags{}
 	}
 
 	return out

@@ -151,6 +151,7 @@ func (h *Handler) putRule(w http.ResponseWriter, r *http.Request) {
 		ScheduleExpression: req.ScheduleExpression,
 		RoleARN:            req.RoleArn,
 		State:              req.State,
+		Tags:               tagsToMap(req.Tags),
 	})
 	if err != nil {
 		writeErr(w, err)

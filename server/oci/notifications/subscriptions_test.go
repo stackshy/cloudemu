@@ -52,34 +52,10 @@ func TestSubscriptionUnknownPaths(t *testing.T) {
 	}
 }
 
-func TestCreateSubscriptionRefusesDefinedTags(t *testing.T) {
-	t.Parallel()
-
-	f := newFixture(t)
-	topicID := f.newTopic("alpha", compartment)
-
-	w := f.do(http.MethodPost, "/20181201/subscriptions", map[string]any{
-		"topicId":       topicID,
-		"compartmentId": compartment,
-		"protocol":      "EMAIL",
-		"endpoint":      "ops@example.com",
-		"definedTags":   map[string]any{"ops": map[string]any{"tier": "gold"}},
-	})
-	assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
-}
-
 func TestUpdateSubscriptionErrors(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t)
-	topicID := f.newTopic("alpha", compartment)
-	id, _ := f.newSubscription(topicID, "ops@example.com")
-
-	defined := f.do(http.MethodPut, "/20181201/subscriptions/"+id, map[string]any{
-		"definedTags": map[string]any{"ops": map[string]any{"tier": "gold"}},
-	})
-	assert.Equal(t, http.StatusBadRequest, defined.Code, defined.Body.String())
-
 	missing := f.do(http.MethodPut, "/20181201/subscriptions/"+missingSubscription, map[string]any{
 		"freeformTags": map[string]string{"team": "ops"},
 	})

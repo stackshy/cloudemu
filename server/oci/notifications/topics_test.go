@@ -132,13 +132,6 @@ func TestUpdateTopicErrors(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t)
-	id := f.newTopic("alpha", compartment)
-
-	defined := f.do(http.MethodPut, "/20181201/topics/"+id, map[string]any{
-		"definedTags": map[string]any{"ops": map[string]any{"tier": "gold"}},
-	})
-	assert.Equal(t, http.StatusBadRequest, defined.Code, defined.Body.String())
-
 	missing := f.do(http.MethodPut, "/20181201/topics/ocid1.onstopic.oc1..missing", map[string]any{
 		"description": "x",
 	})

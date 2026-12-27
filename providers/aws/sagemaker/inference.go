@@ -2,6 +2,7 @@ package sagemaker
 
 import (
 	"context"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
@@ -21,13 +22,15 @@ func (m *Mock) CreateModel(_ context.Context, cfg driver.ModelConfig) (*driver.M
 
 	arn := m.arn("model/" + cfg.ModelName)
 	model := &driver.Model{
-		ModelName:    cfg.ModelName,
-		ModelARN:     arn,
-		RoleARN:      cfg.RoleARN,
-		Containers:   copyContainers(cfg.Containers),
-		Pipeline:     cfg.Pipeline,
-		CreationTime: m.now(),
-		Tags:         copyTags(cfg.Tags),
+		ModelName:        cfg.ModelName,
+		ModelARN:         arn,
+		RoleARN:          cfg.RoleARN,
+		Containers:       copyContainers(cfg.Containers),
+		Pipeline:         cfg.Pipeline,
+		NetworkIsolation: cfg.NetworkIsolation,
+		VPC:              cloneVPCConfig(cfg.VPC),
+		CreationTime:     m.now(),
+		Tags:             copyTags(cfg.Tags),
 	}
 
 	if !m.models.SetIfAbsent(cfg.ModelName, model) {
@@ -42,9 +45,18 @@ func (m *Mock) CreateModel(_ context.Context, cfg driver.ModelConfig) (*driver.M
 func cloneModel(in *driver.Model) *driver.Model {
 	out := *in
 	out.Containers = copyContainers(in.Containers)
+	out.VPC = cloneVPCConfig(in.VPC)
 	out.Tags = copyTags(in.Tags)
 
 	return &out
+}
+
+func cloneVPCConfig(in *driver.VPCConfig) *driver.VPCConfig {
+	if in == nil {
+		return nil
+	}
+
+	return &driver.VPCConfig{SecurityGroupIDs: slices.Clone(in.SecurityGroupIDs), Subnets: slices.Clone(in.Subnets)}
 }
 
 func (m *Mock) DescribeModel(_ context.Context, name string) (*driver.Model, error) {
@@ -101,6 +113,8 @@ func (m *Mock) CreateEndpointConfig(_ context.Context, cfg driver.EndpointConfig
 		ProductionVariants: withDefaultWeights(cfg.ProductionVariants),
 		Serverless:         cfg.Serverless,
 		AsyncOutputS3URI:   cfg.AsyncOutputS3URI,
+		KMSKeyID:           cfg.KMSKeyID,
+		DataCapture:        cloneDataCapture(cfg.DataCapture),
 		CreationTime:       m.now(),
 		Tags:               copyTags(cfg.Tags),
 	}
@@ -136,7 +150,21 @@ func withDefaultWeights(in []driver.ProductionVariant) []driver.ProductionVarian
 func cloneEndpointConfig(in *driver.EndpointConfig) *driver.EndpointConfig {
 	out := *in
 	out.ProductionVariants = copyVariants(in.ProductionVariants)
+	out.DataCapture = cloneDataCapture(in.DataCapture)
 	out.Tags = copyTags(in.Tags)
+
+	return &out
+}
+
+func cloneDataCapture(in *driver.DataCaptureConfig) *driver.DataCaptureConfig {
+	if in == nil {
+		return nil
+	}
+
+	out := *in
+	out.CaptureModes = slices.Clone(in.CaptureModes)
+	out.CSVContentTypes = slices.Clone(in.CSVContentTypes)
+	out.JSONContentTypes = slices.Clone(in.JSONContentTypes)
 
 	return &out
 }

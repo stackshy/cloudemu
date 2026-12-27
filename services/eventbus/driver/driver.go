@@ -110,6 +110,8 @@ type RuleConfig struct {
 	ScheduleExpression string
 	RoleARN            string
 	State              string
+	// Tags apply only when the rule is new; an update leaves its tags alone.
+	Tags map[string]string
 }
 
 // Target is a destination for matched events. The structured fields

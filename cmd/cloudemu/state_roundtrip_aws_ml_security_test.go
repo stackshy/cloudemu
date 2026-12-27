@@ -337,13 +337,20 @@ func sageMakerCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, erro
 			Image: aws.String("000000000000.dkr.ecr.us-east-1.amazonaws.com/rt:1"), ModelDataUrl: aws.String("s3://rt-models/model.tar.gz"),
 			Environment: map[string]string{"MODE": "prod"},
 		},
-		Tags: tags,
+		EnableNetworkIsolation: aws.Bool(true),
+		VpcConfig:              &smtypes.VpcConfig{SecurityGroupIds: []string{"sg-rt"}, Subnets: []string{"subnet-rt"}},
+		Tags:                   tags,
 	}); err != nil {
 		return nil, err
 	}
 
 	if _, err := c.CreateEndpointConfig(ctx, &sagemaker.CreateEndpointConfigInput{
-		EndpointConfigName: aws.String("rt-endpoint-config"), Tags: tags,
+		EndpointConfigName: aws.String("rt-endpoint-config"), Tags: tags, KmsKeyId: aws.String(rowKMSARN),
+		DataCaptureConfig: &smtypes.DataCaptureConfig{
+			EnableCapture: aws.Bool(true), InitialSamplingPercentage: aws.Int32(25), DestinationS3Uri: aws.String("s3://rt-models/capture"),
+			CaptureOptions:           []smtypes.CaptureOption{{CaptureMode: smtypes.CaptureModeInput}},
+			CaptureContentTypeHeader: &smtypes.CaptureContentTypeHeader{JsonContentTypes: []string{"application/json"}},
+		},
 		ProductionVariants: []smtypes.ProductionVariant{{
 			VariantName: aws.String("main"), ModelName: aws.String("rt-model"), InstanceType: smtypes.ProductionVariantInstanceTypeMlM5Large,
 			InitialInstanceCount: aws.Int32(2), InitialVariantWeight: aws.Float32(0.5),
@@ -365,11 +372,17 @@ func sageMakerCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, erro
 
 func sageMakerWant() servetest.Observed {
 	return servetest.Observed{
+		"config.DataCaptureConfig.CaptureContentTypeHeader.JsonContentTypes.0": `"application/json"`,
+		"config.DataCaptureConfig.CaptureOptions.0.CaptureMode":                `"Input"`,
+		"config.DataCaptureConfig.InitialSamplingPercentage":                   `25`,
+		"config.KmsKeyId": quoted(rowKMSARN),
 		"config.ProductionVariants.0.InitialVariantWeight":   `0.5`,
 		"endpoint.EndpointConfigName":                        `"rt-endpoint-config"`,
 		"endpoint.EndpointStatus":                            `"InService"`,
 		"endpoint.ProductionVariants.0.CurrentInstanceCount": `2`,
+		"model.EnableNetworkIsolation":                       `true`,
 		"model.PrimaryContainer.Environment.MODE":            `"prod"`,
+		"model.VpcConfig.Subnets.0":                          `"subnet-rt"`,
 		"tags.Tags.0.Value":                                  `"prod"`,
 	}
 }
@@ -798,6 +811,7 @@ func logsWant() servetest.Observed {
 	return servetest.Observed{
 		"events.Events.0.Message":                             `"ERROR for **************"`,
 		"events.Events.1.Message":                             `"second"`,
+		"group.LogGroups.0.MetricFilterCount":                 `1`,
 		"group.LogGroups.0.RetentionInDays":                   `14`,
 		"metric.MetricFilters.0.FilterPattern":                `"ERROR"`,
 		"metric.MetricFilters.0.MetricTransformations.0.Unit": `"Count"`,
@@ -1037,6 +1051,8 @@ func awsSSMWant() servetest.Observed {
 		"document.Document.TargetType":        `"/AWS::EC2::Instance"`,
 		"document.Document.VersionName":       `"v1"`,
 		"history.Parameters.0.AllowedPattern": `"^[a-z]+$"`,
+		"history.Parameters.0.Description":    `"first"`,
+		"history.Parameters.0.Tier":           `"Standard"`,
 		"history.Parameters.1.Description":    `"second"`,
 		"history.Parameters.0.Labels.0":       `"stable"`,
 		"history.Parameters.0.Value":          `"one"`,
