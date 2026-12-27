@@ -142,7 +142,7 @@ func TestServeWireErrors(t *testing.T) {
 			Call: computeInstanceNotFound},
 		{Label: "disk-in-use", Name: "gcp/error/disk-in-use", Code: "resourceInUseByAnotherResource", Status: http.StatusBadRequest,
 			Call: computeDiskInUse},
-		{Label: "bigquery-stale-etag", Name: "gcp/error/bigquery-stale-etag", Code: "aborted", Status: http.StatusConflict,
+		{Label: "bigquery-stale-etag", Name: "gcp/error/bigquery-stale-etag", Code: "conditionNotMet", Status: http.StatusPreconditionFailed,
 			Call: bigQueryStaleEtag},
 		{Label: "injected-grpc-unauthenticated", Name: "gcp/error/grpc-unauthenticated", Code: "Unauthenticated",
 			Opts: []servetest.Option{servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)}, Call: bigtableInjectedUnauthenticated},

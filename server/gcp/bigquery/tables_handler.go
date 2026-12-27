@@ -78,6 +78,8 @@ func (h *Handler) patchTable(w http.ResponseWriter, r *http.Request, rt route, r
 		return
 	}
 
+	patch.Etag = expectedEtag(r, patch.Etag)
+
 	var (
 		tbl *driver.Table
 		err error

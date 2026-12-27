@@ -108,8 +108,8 @@ func (m *Mock) applyTable(
 	found, err := entry.tables.Mutate(tableID, func(p **driver.Table) error {
 		tbl := *p
 
-		if patch.Etag != "" && patch.Etag != tbl.Etag {
-			return cerrors.Newf(cerrors.Aborted, "etag mismatch for table %s:%s.%s", project, datasetID, tableID)
+		if err := checkEtag(patch.Etag, tbl.Etag); err != nil {
+			return err
 		}
 
 		applyTableFields(tbl, patch, replace)

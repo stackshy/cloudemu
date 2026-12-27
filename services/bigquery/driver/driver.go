@@ -23,6 +23,10 @@ import (
 // https://cloud.google.com/bigquery/docs/error-messages
 const ReasonDatasetInUse = "resourceInUse"
 
+// ReasonConditionNotMet is a FailedPrecondition for a patch or update whose etag
+// is not the current one.
+const ReasonConditionNotMet = "conditionNotMet"
+
 // BigQuery is the metadata control plane for datasets and tables.
 //
 //cloudemu:primary
@@ -94,9 +98,8 @@ type DatasetPatch struct {
 	LabelsSet                bool // true when the request supplied a labels object
 	Access                   []AccessEntry
 	AccessSet                bool // true when the request supplied an access array
-	// Etag, when non-empty, is an optimistic-concurrency precondition: the
-	// request is rejected with Aborted when it does not match the
-	// dataset's current etag.
+	// Etag, when neither empty nor "*", must be the dataset's current etag;
+	// otherwise the request fails with ReasonConditionNotMet.
 	Etag string
 }
 

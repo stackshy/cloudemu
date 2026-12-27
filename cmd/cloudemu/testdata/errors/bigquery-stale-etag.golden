@@ -1,16 +1,16 @@
-status: 409
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": 409,
+    "code": 412,
     "errors": [
       {
-        "message": "etag mismatch for dataset cloudemu-local:stale_etag",
-        "reason": "aborted"
+        "message": "Precondition check failed.",
+        "reason": "conditionNotMet"
       }
     ],
-    "message": "etag mismatch for dataset cloudemu-local:stale_etag",
-    "status": "ABORTED"
+    "message": "Precondition check failed.",
+    "status": "FAILED_PRECONDITION"
   }
 }

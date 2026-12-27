@@ -152,17 +152,47 @@ func TestPatchDatasetEtagPrecondition(t *testing.T) {
 	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
 	requireNoError(t, err)
 
-	_, err = m.PatchDataset(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: "wrong"})
-	if cerrors.GetCode(err) != cerrors.Aborted {
-		t.Fatalf("want Aborted on etag mismatch, got %v", err)
+	for _, edit := range []func(context.Context, string, string, *driver.DatasetPatch) (*driver.Dataset, error){
+		m.PatchDataset, m.UpdateDataset,
+	} {
+		_, err = edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: "wrong"})
+		requireConditionNotMet(t, err)
+
+		ds, err := edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: "*"})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: ds.Etag})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: ds.Etag})
+		requireConditionNotMet(t, err)
 	}
 
 	_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t"})
 	requireNoError(t, err)
 
-	_, err = m.PatchTable(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: "wrong"})
-	if cerrors.GetCode(err) != cerrors.Aborted {
-		t.Fatalf("want Aborted on table etag mismatch, got %v", err)
+	for _, edit := range []func(context.Context, string, string, string, *driver.TablePatch) (*driver.Table, error){
+		m.PatchTable, m.UpdateTable,
+	} {
+		_, err = edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: "wrong"})
+		requireConditionNotMet(t, err)
+
+		tbl, err := edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: "*"})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: tbl.Etag})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: tbl.Etag})
+		requireConditionNotMet(t, err)
+	}
+}
+
+func requireConditionNotMet(t *testing.T, err error) {
+	t.Helper()
+
+	if cerrors.GetCode(err) != cerrors.FailedPrecondition || cerrors.ReasonOf(err) != driver.ReasonConditionNotMet {
+		t.Fatalf("stale etag: got %v (reason %q), want FailedPrecondition %q", err, cerrors.ReasonOf(err), driver.ReasonConditionNotMet)
 	}
 }
 

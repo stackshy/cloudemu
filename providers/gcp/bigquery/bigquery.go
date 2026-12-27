@@ -67,6 +67,16 @@ func newEtag() string {
 	return idgen.GenerateID("etag-")
 }
 
+// checkEtag refuses an edit based on an etag that is not the current one. No
+// etag, or "*", means the edit does not depend on one.
+func checkEtag(want, current string) error {
+	if want == "" || want == "*" || want == current {
+		return nil
+	}
+
+	return cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonConditionNotMet, "Precondition check failed.")
+}
+
 // dsKey scopes a dataset by project so two projects can share a dataset id.
 func dsKey(project, datasetID string) string {
 	return project + "\x00" + datasetID
@@ -147,8 +157,8 @@ func (m *Mock) applyDataset(
 	found, err := m.datasets.Mutate(dsKey(project, datasetID), func(p **datasetEntry) error {
 		info := &(*p).info
 
-		if patch.Etag != "" && patch.Etag != info.Etag {
-			return cerrors.Newf(cerrors.Aborted, "etag mismatch for dataset %s:%s", project, datasetID)
+		if err := checkEtag(patch.Etag, info.Etag); err != nil {
+			return err
 		}
 
 		applyDatasetFields(info, patch, replace)

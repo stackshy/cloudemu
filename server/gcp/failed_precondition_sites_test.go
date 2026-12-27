@@ -35,7 +35,7 @@ const (
 
 // preconditionSite is a refused call of one API and the answer Google
 // documents for it: 400 for a state that forbids the call, 409 for a stale
-// etag, 412 for a stale Compute fingerprint.
+// etag, 412 for a stale Compute fingerprint or BigQuery etag.
 type preconditionSite struct {
 	name   string
 	http   int
@@ -54,8 +54,8 @@ func TestFailedPreconditionSites(t *testing.T) {
 
 	for _, site := range []preconditionSite{
 		{"bigquery/dataset-in-use", http.StatusBadRequest, failed, "resourceInUse", bigQueryDatasetInUse},
-		{"bigquery/stale-dataset-etag", http.StatusConflict, "ABORTED", "aborted", bigQueryStaleDataset},
-		{"bigquery/stale-table-etag", http.StatusConflict, "ABORTED", "aborted", bigQueryStaleTable},
+		{"bigquery/stale-dataset-etag", http.StatusPreconditionFailed, failed, "conditionNotMet", bigQueryStaleDataset},
+		{"bigquery/stale-table-etag", http.StatusPreconditionFailed, failed, "conditionNotMet", bigQueryStaleTable},
 		{"bigtable/last-cluster", http.StatusBadRequest, failed, camel, bigtableLastCluster},
 		{"compute/disk-attached-twice", http.StatusBadRequest, "", "resourceInUseByAnotherResource", computeDiskAttachedTwice},
 		{"compute/stale-metadata", http.StatusPreconditionFailed, "", "conditionNotMet", computeStaleMetadata},

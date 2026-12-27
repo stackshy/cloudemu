@@ -1,9 +1,11 @@
 package bigquery
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
@@ -60,6 +62,12 @@ func presentKeys(body []byte) map[string]bool {
 	}
 
 	return out
+}
+
+// expectedEtag returns the etag an edit is based on: the If-Match header, which
+// clients send with or without quotes, or else the etag in the body.
+func expectedEtag(r *http.Request, bodyEtag string) string {
+	return cmp.Or(strings.Trim(r.Header.Get("If-Match"), `"`), bodyEtag)
 }
 
 // datasetPatchFromBody builds a DatasetPatch from a PATCH/PUT body, using the

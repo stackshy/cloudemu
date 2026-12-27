@@ -21,8 +21,7 @@ providers/gcp/backupdr checkLock | FailedPrecondition |  | 400 failedPreconditio
 providers/gcp/backupdr checkLock | FailedPrecondition |  | 400 failedPrecondition | backup vault %q is locked since %s; effectiveTime cannot be changed
 providers/gcp/backupdr staleEtagErr | Aborted | (Reason) | 409 aborted | backup vault %q: %s
 providers/gcp/bigquery DeleteDataset | FailedPrecondition | resourceInUse | 400 resourceInUse | dataset %s:%s is still in use; set deleteContents to delete it with its tables
-providers/gcp/bigquery applyDataset | Aborted |  | 409 aborted | etag mismatch for dataset %s:%s
-providers/gcp/bigquery applyTable | Aborted |  | 409 aborted | etag mismatch for table %s:%s.%s
+providers/gcp/bigquery checkEtag | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Precondition check failed.
 providers/gcp/bigtable DeleteCluster | FailedPrecondition |  | 400 failedPrecondition | cannot delete the last cluster of instance %q
 providers/gcp/bigtable DeleteTable | FailedPrecondition |  | 400 failedPrecondition | table %q has deletion protection enabled
 providers/gcp/certificatemanager DeleteCertificate | FailedPrecondition |  | 400 failedPrecondition | certificate %q is referenced by a certificate map entry

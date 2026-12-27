@@ -85,6 +85,8 @@ func (h *Handler) patchDataset(w http.ResponseWriter, r *http.Request, rt route,
 		return
 	}
 
+	patch.Etag = expectedEtag(r, patch.Etag)
+
 	var (
 		ds  *driver.Dataset
 		err error
