@@ -3649,6 +3649,7 @@ services/serverless/driver.CloudFunctionRules.CheckFunctionRevision(string, stri
 services/serverless/driver.CloudFunctionRules.CheckFunctionSource(string, string, []string, []string) error
 services/serverless/driver.CloudFunctionRules.CheckGen1Limits(Gen1Limits) error
 services/serverless/driver.CloudFunctionRules.CheckRunServiceName(string, bool) error
+services/serverless/driver.CloudFunctionRules.FunctionEntryPoint(string, string) string
 services/serverless/driver.CloudFunctionRules.FunctionID(string, string, string) (string, error)
 services/serverless/driver.CloudFunctionRules.FunctionOrderDescending(string, string, bool) (bool, error)
 services/serverless/driver.Serverless.CreateAlias(context.Context, AliasConfig) (*Alias, error)

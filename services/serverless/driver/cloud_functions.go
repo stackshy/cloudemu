@@ -32,6 +32,9 @@ type CloudFunctionRules interface {
 	// CheckRunServiceName returns AlreadyExists when another owner has the Cloud Run service name of a v2 deploy.
 	CheckRunServiceName(service string, taken bool) error
 
+	// FunctionEntryPoint returns the entry point of a deploy: the function ID when the request sets none.
+	FunctionEntryPoint(functionID, entryPoint string) string
+
 	// FunctionID returns the id of a function to create under parent from its resource name or the functionId parameter.
 	// It returns InvalidArgument when neither is set, the id is malformed or the name has another parent.
 	FunctionID(parent, name, functionID string) (string, error)

@@ -183,7 +183,10 @@ func TestUploadDoubleConsumeRejected(t *testing.T) {
 	}
 }
 
-func TestUploadMissingEntryPointRejected(t *testing.T) {
+// TestEntryPointDefaultsToFunctionID checks that a deploy without an entryPoint
+// runs the function named after its id, in both APIs and also after a patch that
+// clears the field.
+func TestEntryPointDefaultsToFunctionID(t *testing.T) {
 	ts, _ := newUploadServer(t)
 
 	uploadURL := genUploadURL(t, ts)
@@ -191,8 +194,43 @@ func TestUploadMissingEntryPointRejected(t *testing.T) {
 		t.Fatalf("PUT status = %d", code)
 	}
 
-	if code := createFn(t, ts, "fn1", "", uploadURL); code != http.StatusBadRequest {
-		t.Fatalf("create without entryPoint = %d, want 400", code)
+	if code := createFn(t, ts, "uploaded", "", uploadURL); code != http.StatusOK {
+		t.Fatalf("v1 create without entryPoint = %d, want 200", code)
+	}
+
+	code, reply := send(t, http.MethodPost, ts.URL+v2Functions+"?functionId=second",
+		`{"buildConfig":{"runtime":"nodejs22","source":{"repoSource":{"repoName":"r"}}}}`)
+	if code != http.StatusOK {
+		t.Fatalf("v2 create without entryPoint = %d %s", code, reply)
+	}
+
+	first, err := v1Client(t, ts.URL).Projects.Locations.Functions.Get(functionName("uploaded")).Do()
+	if err != nil || first.EntryPoint != "uploaded" {
+		t.Fatalf("v1 get = %+v, %v, want entryPoint uploaded", first, err)
+	}
+
+	wantEntryPoint := func(want string) {
+		t.Helper()
+
+		var got struct{ BuildConfig struct{ EntryPoint string } }
+		getJSON(t, ts.URL+v2Functions+"/second", &got)
+
+		if got.BuildConfig.EntryPoint != want {
+			t.Errorf("v2 entryPoint = %q, want %q", got.BuildConfig.EntryPoint, want)
+		}
+	}
+
+	wantEntryPoint("second")
+
+	for _, tc := range []struct{ body, want string }{
+		{`{"buildConfig":{"entryPoint":"other"}}`, "other"}, {`{}`, "second"},
+	} {
+		if code, reply := send(t, http.MethodPatch, ts.URL+v2Functions+"/second?updateMask=buildConfig.entryPoint",
+			tc.body); code != http.StatusOK {
+			t.Fatalf("patch %s = %d %s", tc.body, code, reply)
+		}
+
+		wantEntryPoint(tc.want)
 	}
 }
 

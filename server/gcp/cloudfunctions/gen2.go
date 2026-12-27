@@ -13,6 +13,7 @@ import (
 
 	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 // gen2Function is the GCP Cloud Functions gen2 (v2 API) resource shape. gen2 is
@@ -408,7 +409,7 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 
 	fn := body
 	fn.revisionSeq = 1
-	computeGen2Outputs(&fn, p, true)
+	computeGen2Outputs(&fn, p, true, h.functionRules())
 
 	// Register the gen2 function in the shared serverless driver so :call and
 	// event delivery resolve it like gen1. The driver is the authority on name
@@ -567,7 +568,7 @@ func (h *Handler) redeployGen2(
 		return nil, sourcePatch{}, err
 	}
 
-	computeGen2Outputs(fn, p, false)
+	computeGen2Outputs(fn, p, false, h.functionRules())
 
 	if err := h.deployRunService(ctx, p, fn); err != nil {
 		return nil, sourcePatch{}, err
@@ -787,7 +788,7 @@ func memoryBytes(v string) (float64, bool) {
 // computeGen2Outputs fills the output-only fields real gen2 GCP reconciles a
 // function to: identity, ACTIVE state, the Cloud Run-backed serviceConfig (uri,
 // service, revision) and buildConfig.build, plus the defaults for unset config.
-func computeGen2Outputs(fn *gen2Function, p v2Path, create bool) {
+func computeGen2Outputs(fn *gen2Function, p v2Path, create bool, rules sdrv.CloudFunctionRules) {
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	fn.Name = p.fullName()
@@ -802,6 +803,8 @@ func computeGen2Outputs(fn *gen2Function, p v2Path, create bool) {
 	if fn.BuildConfig == nil {
 		fn.BuildConfig = &gen2BuildConfig{}
 	}
+
+	fn.BuildConfig.EntryPoint = rules.FunctionEntryPoint(p.name, fn.BuildConfig.EntryPoint)
 
 	if fn.BuildConfig.DockerRegistry == "" {
 		fn.BuildConfig.DockerRegistry = defaultDockerRegistry

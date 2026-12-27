@@ -593,10 +593,10 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	h.applyGen1Defaults(&body, p)
-
 	scope := p
 	scope.name = name
+
+	h.applyGen1Defaults(&body, scope)
 
 	cfg := sdrv.FunctionConfig{
 		Name:        scope.fullName(),
@@ -608,15 +608,8 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		Timeout:     timeoutSeconds(body.Timeout),
 	}
 
-	// A source deploy carries the code out-of-band. gen1 functions run under the
-	// functions-framework request/response contract with a bare entrypoint, which
-	// real Cloud Functions requires. Reject a code deploy that omits it.
+	// A source deploy carries the code out-of-band.
 	if body.SourceUploadURL != "" || body.SourceArchiveURL != "" {
-		if body.EntryPoint == "" {
-			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "entryPoint is required")
-			return
-		}
-
 		if !h.loadSource(w, r, &body, &cfg) {
 			return
 		}

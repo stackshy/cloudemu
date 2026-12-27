@@ -299,16 +299,19 @@ func (Rules) CheckRunServiceName(service string, taken bool) error {
 	return nil
 }
 
-// ApplyGen1Defaults fills unset deployment settings. A patch that clears the
-// entry point uses the function ID. A create passes an empty ID so a source
-// deployment still requires an explicit entry point.
-func (Rules) ApplyGen1Defaults(project, functionID string, settings *driver.Gen1Settings) {
+// FunctionEntryPoint defaults the entry point of a function to its ID.
+func (Rules) FunctionEntryPoint(functionID, entryPoint string) string {
+	return cmp.Or(entryPoint, functionID)
+}
+
+// ApplyGen1Defaults fills unset deployment settings.
+func (r Rules) ApplyGen1Defaults(project, functionID string, settings *driver.Gen1Settings) {
 	const (
 		defaultMemoryMB       = 256
 		defaultTimeoutSeconds = 60
 	)
 
-	settings.EntryPoint = cmp.Or(settings.EntryPoint, functionID)
+	settings.EntryPoint = r.FunctionEntryPoint(functionID, settings.EntryPoint)
 	settings.MemoryMB = cmp.Or(settings.MemoryMB, defaultMemoryMB)
 	settings.TimeoutSeconds = cmp.Or(settings.TimeoutSeconds, defaultTimeoutSeconds)
 	settings.ServiceAccountEmail = cmp.Or(settings.ServiceAccountEmail, project+"@appspot.gserviceaccount.com")
