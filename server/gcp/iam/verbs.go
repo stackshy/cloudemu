@@ -17,6 +17,8 @@ const (
 	enableVerb  = "enable"
 
 	generateTokenVerb = "generateAccessToken"
+	signBlobVerb      = "signBlob"
+	signJwtVerb       = "signJwt"
 
 	stageDisabled = "DISABLED"
 
@@ -72,9 +74,9 @@ func (h *Handler) dispatchSAVerb(w http.ResponseWriter, r *http.Request, rt *rou
 		gcpiam.Serve(w, r, rt.verb, resource, h.policies)
 	case gcpiam.VerbTest:
 		h.testSAIamPermissions(w, r, resource)
-	case "signBlob":
+	case signBlobVerb:
 		h.signBlob(w, r, rt.name)
-	case "signJwt":
+	case signJwtVerb:
 		h.signJwt(w, r, rt.name)
 	case enableVerb:
 		h.setDisabled(w, r, rt.name, false)
