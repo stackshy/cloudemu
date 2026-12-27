@@ -75,8 +75,10 @@ GCPExtras is an optional capability for GCP-only IAM operations.
 | `UndeleteUser` |  |
 | `UpdateRole` |  |
 | `UpdateUser` |  |
+| `UploadAccessKey` | UploadAccessKey adds the public key in a PEM certificate to the account. |
 | `UserByUniqueID` |  |
 | `UserDisabled` |  |
+| `ValidateTokenScopes` | ValidateTokenScopes checks the space-separated scopes of a token request. |
 
 ## Not in scope
 

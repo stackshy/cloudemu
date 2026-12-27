@@ -11455,10 +11455,18 @@
             "name": "UpdateUser"
           },
           {
+            "name": "UploadAccessKey",
+            "doc": "UploadAccessKey adds the public key in a PEM certificate to the account."
+          },
+          {
             "name": "UserByUniqueID"
           },
           {
             "name": "UserDisabled"
+          },
+          {
+            "name": "ValidateTokenScopes",
+            "doc": "ValidateTokenScopes checks the space-separated scopes of a token request."
           }
         ]
       },
