@@ -123,7 +123,7 @@ func TestK8sTicksIndependent(t *testing.T) {
 		// The data plane has a clock of its own.
 		app.k8s.SetClock(clock)
 
-		uid := seedK8sCluster(t, app)
+		uid, _ := seedK8sCluster(t, app)
 		pods := "/k8s/" + uid + "/api/v1/namespaces/default/pods"
 
 		k8sCall(t, app, http.MethodPost, pods,

@@ -11,6 +11,14 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	k8sclient "k8s.io/client-go/kubernetes"
+	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
+	"k8s.io/client-go/rest"
+
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
@@ -34,40 +42,60 @@ func newK8sPersistApp(t *testing.T, stateFile string) *App {
 	})
 }
 
-const parityPodBody = `{"apiVersion":"v1","kind":"Pod",` +
-	`"metadata":{"name":"parity-pod","namespace":"default"},` +
-	`"spec":{"containers":[{"name":"c","image":"nginx"}]}}`
+const parityPod = "parity-pod"
 
-// seedK8sCluster registers a cluster on the app's data plane and creates one Pod
-// in it through the real HTTP surface (public API only), returning the UID.
-func seedK8sCluster(t *testing.T, app *App) string {
+// k8sPods returns a client-go Pod client for a cluster, connected to the
+// handler the app puts on its Kubernetes listener.
+func k8sPods(t *testing.T, listener *httptest.Server, uid string) corev1client.PodInterface {
 	t.Helper()
 
-	if app.k8s == nil {
+	cs, err := k8sclient.NewForConfig(&rest.Config{Host: listener.URL + "/k8s/" + uid, QPS: -1})
+	if err != nil {
+		t.Fatalf("client-go: %v", err)
+	}
+
+	return cs.CoreV1().Pods("default")
+}
+
+func k8sListener(t *testing.T, app *App) *httptest.Server {
+	t.Helper()
+
+	if app.k8sBackend == nil {
 		t.Fatal("precondition: k8s data plane not wired")
 	}
 
-	uid, _ := app.k8s.RegisterCluster()
+	srv := httptest.NewServer(app.handlerFor(app.k8sBackend, nil))
+	t.Cleanup(srv.Close)
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost,
-		"/k8s/"+uid+"/api/v1/namespaces/default/pods", strings.NewReader(parityPodBody))
-	k8sserver.New(app.k8s).ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create pod via data plane = %d, want 201: %s", rec.Code, rec.Body.String())
-	}
-
-	return uid
+	return srv
 }
 
-// TestK8sRestoreRoundTripThroughApp proves the full serverkit wiring: a snapshot
-// captured from one App's data plane, restored into a fresh App via the admin
-// restore path, reinstates the cluster under the SAME UID with its Pod intact,
-// so a restored kubeconfig's /k8s/<uid> endpoint still answers.
+// seedK8sCluster registers a cluster on the app's data plane and creates one
+// Pod in it with client-go, returning the cluster's UID and the Pod's.
+func seedK8sCluster(t *testing.T, app *App) (cluster string, pod types.UID) {
+	t.Helper()
+
+	listener := k8sListener(t, app)
+	cluster, _ = app.k8s.RegisterCluster()
+
+	created, err := k8sPods(t, listener, cluster).Create(t.Context(), &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: parityPod},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "c", Image: "nginx"}}},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatalf("create pod: %v", err)
+	}
+
+	return cluster, created.UID
+}
+
+// TestK8sRestoreRoundTripThroughApp restores the snapshot of one App into
+// another whose Kubernetes listener already runs. A client-go client of that
+// listener finds the cluster under the same UID, with its Pod, so a restored
+// kubeconfig still works.
 func TestK8sRestoreRoundTripThroughApp(t *testing.T) {
 	src := newK8sPersistApp(t, filepath.Join(t.TempDir(), "src.json"))
-	uid := seedK8sCluster(t, src)
+	cluster, podUID := seedK8sCluster(t, src)
 
 	snapBytes, err := bundleOf(src)
 	if err != nil {
@@ -75,19 +103,23 @@ func TestK8sRestoreRoundTripThroughApp(t *testing.T) {
 	}
 
 	dst := newK8sPersistApp(t, filepath.Join(t.TempDir(), "dst.json"))
+	pods := k8sPods(t, k8sListener(t, dst), cluster)
+
+	if _, err := pods.Get(t.Context(), parityPod, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("pod before the restore: %v, want not found", err)
+	}
+
 	if _, err := dst.restore(bytes.NewReader(snapBytes)); err != nil {
 		t.Fatalf("dst.restore: %v", err)
 	}
 
-	// The restored /k8s/<uid> endpoint must still serve the persisted pod.
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet,
-		"/k8s/"+uid+"/api/v1/namespaces/default/pods/parity-pod", nil)
-	k8sserver.New(dst.k8s).ServeHTTP(rec, req)
+	pod, err := pods.Get(t.Context(), parityPod, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("get the restored pod: %v", err)
+	}
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET restored pod = %d, want 200 (restored kubeconfig endpoint broke): %s",
-			rec.Code, rec.Body.String())
+	if pod.UID != podUID {
+		t.Fatalf("restored pod UID = %s, want %s", pod.UID, podUID)
 	}
 }
 
