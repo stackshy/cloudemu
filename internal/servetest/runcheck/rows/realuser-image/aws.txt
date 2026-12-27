@@ -67,6 +67,8 @@ cmd/cloudemu:TestServeEnforceAuth/aws/auth/dynamodb-shape
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/eks-shape
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/lambda-layer-download
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/lambda-shape
+cmd/cloudemu:TestServeEnforceAuth/aws/auth/ocm-shape
+cmd/cloudemu:TestServeEnforceAuth/aws/auth/ocm-tokens
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/query-forms
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/s3-shape
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/seeded-key
@@ -82,6 +84,8 @@ cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/dynamodb-shape
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/eks-shape
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/lambda-layer-download
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/lambda-shape
+cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/ocm-shape
+cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/ocm-tokens
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/query-forms
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/s3-shape
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/seeded-key
