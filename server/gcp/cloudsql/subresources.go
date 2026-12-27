@@ -2,6 +2,7 @@ package cloudsql
 
 import (
 	"net/http"
+	"time"
 
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -48,6 +49,8 @@ type sslCert struct {
 	Cert             string `json:"cert,omitempty"`
 	Instance         string `json:"instance,omitempty"`
 	CreateTime       string `json:"createTime,omitempty"`
+	ExpirationTime   string `json:"expirationTime,omitempty"`
+	SelfLink         string `json:"selfLink,omitempty"`
 }
 
 type sslCertsList struct {
@@ -56,9 +59,10 @@ type sslCertsList struct {
 }
 
 type sslCertInsertResponse struct {
-	Kind       string     `json:"kind"`
-	ClientCert clientCert `json:"clientCert"`
-	Operation  operation  `json:"operation"`
+	Kind         string     `json:"kind"`
+	ServerCaCert *sslCert   `json:"serverCaCert"`
+	ClientCert   clientCert `json:"clientCert"`
+	Operation    operation  `json:"operation"`
 }
 
 type clientCert struct {
@@ -397,6 +401,11 @@ func (h *Handler) insertSslCert(w http.ResponseWriter, r *http.Request, p *sqlPa
 		return
 	}
 
+	inst := h.describeOne(w, r, p)
+	if inst == nil {
+		return
+	}
+
 	out, err := sc.CreateSslCert(r.Context(), rdsdriver.SslCertConfig{Instance: p.name, CommonName: body.CommonName})
 	if err != nil {
 		writeErr(w, err)
@@ -404,9 +413,10 @@ func (h *Handler) insertSslCert(w http.ResponseWriter, r *http.Request, p *sqlPa
 	}
 
 	writeJSON(w, http.StatusOK, sslCertInsertResponse{
-		Kind:       "sql#sslCertsInsert",
-		ClientCert: clientCert{CertInfo: toWireSslCert(out), CertPrivateKey: mockKeyPEM},
-		Operation:  h.buildOp(p.project, "insert-cert", "CREATE_SSL_CERT", "instances", p.name),
+		Kind:         "sql#sslCertsInsert",
+		ServerCaCert: serverCaCertFor(inst),
+		ClientCert:   clientCert{CertInfo: toWireSslCert(out, p.project), CertPrivateKey: mockKeyPEM},
+		Operation:    h.buildOp(p.project, "insert-cert", "CREATE_SSL_CERT", "instances", p.name),
 	})
 }
 
@@ -417,7 +427,7 @@ func (*Handler) getSslCert(w http.ResponseWriter, r *http.Request, p *sqlPath, s
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toWireSslCert(out))
+	writeJSON(w, http.StatusOK, toWireSslCert(out, p.project))
 }
 
 func (*Handler) listSslCerts(w http.ResponseWriter, r *http.Request, p *sqlPath, sc rdsdriver.SslCerts) {
@@ -429,13 +439,13 @@ func (*Handler) listSslCerts(w http.ResponseWriter, r *http.Request, p *sqlPath,
 
 	out := make([]sslCert, 0, len(items))
 	for i := range items {
-		out = append(out, toWireSslCert(&items[i]))
+		out = append(out, toWireSslCert(&items[i], p.project))
 	}
 
 	writeJSON(w, http.StatusOK, sslCertsList{Kind: "sql#sslCertsList", Items: out})
 }
 
-func toWireSslCert(c *rdsdriver.SslCert) sslCert {
+func toWireSslCert(c *rdsdriver.SslCert, project string) sslCert {
 	return sslCert{
 		Kind:             "sql#sslCert",
 		CommonName:       c.CommonName,
@@ -443,7 +453,20 @@ func toWireSslCert(c *rdsdriver.SslCert) sslCert {
 		CertSerialNumber: c.SerialNumber,
 		Cert:             c.Cert,
 		Instance:         c.Instance,
+		CreateTime:       certTime(c.CreatedAt),
+		ExpirationTime:   certTime(c.ExpiresAt),
+		SelfLink:         selfLinkBase + project + "/instances/" + c.Instance + "/sslCerts/" + c.Sha1Fingerprint,
 	}
+}
+
+// certTime formats a certificate timestamp. A certificate restored from state
+// that predates the timestamps has none.
+func certTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+
+	return t.UTC().Format(rfc3339Milli)
 }
 
 // ---- instance actions: clone, failover, replicas ----

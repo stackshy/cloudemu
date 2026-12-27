@@ -32,6 +32,9 @@ const (
 	defaultCharset   = "UTF8"
 	defaultCollation = "en_US.UTF8"
 	defaultUserHost  = "%"
+
+	// clientCertValidityYears is how long a client certificate is valid.
+	clientCertValidityYears = 10
 )
 
 // childKey builds the store key of a child of the instance stored at instanceKey.
@@ -340,7 +343,7 @@ func (m *Mock) DeleteUserAtHost(ctx context.Context, instance, name, host string
 // ---- SSL certs ----
 
 // CreateSslCert issues a client SSL certificate for an instance. The
-// fingerprint is derived from the common name so it is stable across calls.
+// fingerprint is derived from the common name, which is unique per instance.
 func (m *Mock) CreateSslCert(ctx context.Context, cfg rdsdriver.SslCertConfig) (*rdsdriver.SslCert, error) {
 	if cfg.CommonName == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "commonName is required")
@@ -356,15 +359,25 @@ func (m *Mock) CreateSslCert(ctx context.Context, cfg rdsdriver.SslCertConfig) (
 	sum := sha1.Sum([]byte(cfg.Instance + "/" + cfg.CommonName)) //nolint:gosec // fingerprint, not a security control.
 	fingerprint := hex.EncodeToString(sum[:])
 
+	key := childKey(m.key(ctx, cfg.Instance), fingerprint)
+	if _, ok := m.sslCerts.Get(key); ok {
+		return nil, cerrors.Newf(cerrors.AlreadyExists,
+			"SSL certificate with commonName %q already exists for instance %q", cfg.CommonName, cfg.Instance)
+	}
+
+	now := m.opts.Clock.Now().UTC()
+
 	cert := rdsdriver.SslCert{
 		Instance:        cfg.Instance,
 		CommonName:      cfg.CommonName,
 		Sha1Fingerprint: fingerprint,
 		Cert:            "-----BEGIN CERTIFICATE-----\nMOCK\n-----END CERTIFICATE-----",
 		SerialNumber:    fingerprint[:16],
+		CreatedAt:       now,
+		ExpiresAt:       now.AddDate(clientCertValidityYears, 0, 0),
 	}
 
-	m.sslCerts.Set(childKey(m.key(ctx, cfg.Instance), fingerprint), cert)
+	m.sslCerts.Set(key, cert)
 
 	out := cert
 

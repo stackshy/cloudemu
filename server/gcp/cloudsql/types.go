@@ -50,6 +50,9 @@ const (
 	// serverCaCert. It is a well-formed shape for SDK round-trips, not a real CA.
 	serverCaCertPEM = "-----BEGIN CERTIFICATE-----\nMOCK\n-----END CERTIFICATE-----"
 
+	// serverCaValidityYears is how long a per-instance server CA is valid.
+	serverCaValidityYears = 10
+
 	// selfLinkBase is the resource URI prefix Cloud SQL stamps on every
 	// selfLink/targetLink. Even the v1 client is answered with sql/v1beta4
 	// selfLinks. That is the version the real service returns.
@@ -474,7 +477,8 @@ func serverCaCertFor(inst *rdsdriver.Instance) *sslCert {
 		CertSerialNumber: fp[:16],
 		Cert:             serverCaCertPEM,
 		Instance:         inst.ID,
-		CreateTime:       inst.CreatedAt.UTC().Format(rfc3339Milli),
+		CreateTime:       certTime(inst.CreatedAt),
+		ExpirationTime:   certTime(inst.CreatedAt.AddDate(serverCaValidityYears, 0, 0)),
 	}
 }
 
