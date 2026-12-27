@@ -59,7 +59,9 @@ func (a *App) saveState(ctx context.Context, includeBodies bool) error {
 
 	frozen.Meta = a.captureMeta("")
 
-	_, err = a.state.Save(ctx, frozen)
+	// ctx limits the wait for the capture. A write that began is not cut off:
+	// on a stop there is no later save.
+	_, err = a.state.Save(context.WithoutCancel(ctx), frozen)
 
 	return err
 }

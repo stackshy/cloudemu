@@ -29,3 +29,29 @@ func TestShutdown(t *testing.T) {
 		t.Fatal("the shutdown canceled the request context")
 	}
 }
+
+func TestUntilShutdown(t *testing.T) {
+	shutdown, begin := context.WithCancel(context.Background())
+	req := wire.WithShutdown(context.Background(), shutdown)
+
+	waiting, cancel := wire.UntilShutdown(req)
+	defer cancel()
+
+	if waiting.Err() != nil {
+		t.Fatal("the wait ended before the shutdown began")
+	}
+
+	begin()
+	<-waiting.Done()
+
+	if req.Err() != nil {
+		t.Fatal("the shutdown canceled the request context")
+	}
+
+	plain, end := wire.UntilShutdown(context.Background())
+	end()
+
+	if plain.Err() == nil {
+		t.Fatal("cancel did not end the wait")
+	}
+}

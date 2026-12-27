@@ -522,7 +522,7 @@ generated cert's SANs with `--tls-host <name>` and trust that cert in your clien
 | `--vcr-strict` | `true` | in `replay`, return `501` for a request with no recorded match (rather than passing through) |
 | `--log-requests` | `false` | log every request |
 | `--quiet` | `false` | suppress the startup banner |
-| `--shutdown-timeout` | `10s` | grace period for in-flight requests on Ctrl-C |
+| `--shutdown-timeout` | `10s` | time a stop (Ctrl-C, SIGTERM, `docker stop`) has for open requests; with `--persist` the last 4 s of it (at most half) are kept for the [final save](persistence.md#what-happens-on-stop) |
 
 `--endpoints-file cloudemu.json` writes the endpoints as JSON, which is handy for
 configuring an app against all providers at once:

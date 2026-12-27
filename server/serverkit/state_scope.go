@@ -33,7 +33,7 @@ func (a *App) wrapStateScope(h http.Handler, label string) http.Handler {
 
 		req := r.WithContext(ctx)
 		if r.Body != nil && r.Body != http.NoBody {
-			req.Body = &scopeBody{ReadCloser: r.Body, ctx: ctx}
+			req.Body = &scopeBody{ReadCloser: r.Body, ctx: ctx, setDeadline: http.NewResponseController(w).SetReadDeadline}
 		}
 
 		h.ServeHTTP(&scopeWriter{ResponseWriter: w, ctx: ctx}, req)
@@ -85,20 +85,6 @@ func (s *scopeServerStream) SendMsg(m any) error {
 	_ = snapshot.Park(s.ctx) // stays parked until the call ends
 
 	return s.ServerStream.SendMsg(m)
-}
-
-// scopeBody parks the write scope while the handler waits for request bytes.
-type scopeBody struct {
-	io.ReadCloser
-
-	ctx context.Context
-}
-
-func (b *scopeBody) Read(p []byte) (int, error) {
-	resume := snapshot.Park(b.ctx)
-	defer resume()
-
-	return b.ReadCloser.Read(p)
 }
 
 // scopeWriter parks the write scope for good once the response passes

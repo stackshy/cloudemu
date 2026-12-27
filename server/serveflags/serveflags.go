@@ -28,7 +28,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/serverkit"
 )
 
-// defaultShutdownTimeout is the grace period for in-flight requests on shutdown.
+// defaultShutdownTimeout is the time a stop has for open requests and the start
+// of the final save.
 const defaultShutdownTimeout = 10 * time.Second
 
 // defaultK8sProgressionInterval is the Pod-lifecycle ticker cadence when
@@ -228,7 +229,8 @@ func RegisterCommon(fs *flag.FlagSet, c *CommonConfig, getenv func(string) strin
 			"under --enforce-auth it needs --admin-token")
 	fs.BoolVar(&c.LogRequests, "log-requests", false, "log every HTTP request (method, path, status, duration)")
 	fs.BoolVar(&c.Quiet, "quiet", false, "suppress the startup banner")
-	fs.DurationVar(&c.ShutdownTimeout, "shutdown-timeout", defaultShutdownTimeout, "grace period for in-flight requests on shutdown")
+	fs.DurationVar(&c.ShutdownTimeout, "shutdown-timeout", defaultShutdownTimeout,
+		"time a stop has for open requests; with --persist up to 4s of it are kept for the final save")
 	fs.StringVar(&c.InitDir, "init-dir", "", "apply every *.json seed fixture in this directory on startup")
 	fs.BoolVar(&c.AsyncSettle, "async-settle", envBoolOr(getenv, "CLOUDEMU_ASYNC_SETTLE", false),
 		"resources report a realistic transient state (pending/creating/initiating/...) for a short settle window "+

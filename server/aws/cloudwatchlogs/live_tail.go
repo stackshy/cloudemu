@@ -1,7 +1,6 @@
 package cloudwatchlogs
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 
@@ -72,11 +71,8 @@ func (h *Handler) startLiveTail(w http.ResponseWriter, r *http.Request) {
 
 	// The session ends with the request or when the server begins shutting
 	// down, so an open one does not hold a graceful shutdown until its timeout.
-	ctx, cancel := context.WithCancel(r.Context())
+	ctx, cancel := wire.UntilShutdown(r.Context())
 	defer cancel()
-
-	stop := context.AfterFunc(wire.Shutdown(r.Context()), cancel)
-	defer stop()
 
 	sess, err := ext.StartLiveTail(ctx, &logdriver.StartLiveTailInput{
 		LogGroupIdentifiers:   req.LogGroupIdentifiers,
