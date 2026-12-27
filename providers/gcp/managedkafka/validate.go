@@ -31,6 +31,13 @@ const (
 	// minBrokerDiskGib is brokerCapacityConfig.diskSizeGib's documented minimum.
 	minBrokerDiskGib = 100
 
+	// maxLabels is Google Cloud's limit of labels on one resource.
+	maxLabels = 64
+
+	// kafkaVersion43 is the second version a cluster can run; the first is
+	// defaultKafkaVersion.
+	kafkaVersion43 = "4.3.x"
+
 	// maxTopicIDLen is Apache Kafka's own topic-name length limit.
 	maxTopicIDLen = 249
 
@@ -65,6 +72,15 @@ var (
 	// caPoolPattern is a CA Service pool name; it need not share the cluster's
 	// project or location.
 	caPoolPattern = regexp.MustCompile(`^projects/[^/]+/locations/[^/]+/caPools/[^/]+$`)
+
+	// kmsKeyPattern is a Cloud KMS key name; it captures the location.
+	kmsKeyPattern = regexp.MustCompile(`^projects/[^/]+/locations/([^/]+)/keyRings/[^/]+/cryptoKeys/[^/]+$`)
+
+	// labelKeyPattern and labelValuePattern are Google Cloud's label rules:
+	// lowercase and international letters, digits, underscores and dashes, at
+	// most 63 characters, and a key starts with a letter.
+	labelKeyPattern   = regexp.MustCompile(`^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`)
+	labelValuePattern = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
 )
 
 // applyClusterDefaults fills the fields the real API defaults when a create (or
@@ -106,8 +122,9 @@ func validateTopicID(id string) error {
 }
 
 // validateCluster checks the cluster configuration: capacity, network access
-// (subnets in the cluster's region), the rebalance mode enum, TLS trust config
-// and per-broker disk.
+// (subnets in the cluster's region), the rebalance mode enum, TLS trust config,
+// per-broker disk, Kafka version and labels. The immutable kmsKey is checked on
+// create only (validateKmsKey).
 func validateCluster(c *mkdriver.Cluster) error {
 	if err := validateCapacity(c.VcpuCount, c.MemoryBytes); err != nil {
 		return err
@@ -118,6 +135,14 @@ func validateCluster(c *mkdriver.Cluster) error {
 	}
 
 	if err := validateTLS(c.TLS); err != nil {
+		return err
+	}
+
+	if err := validateKafkaVersion(c.KafkaVersion); err != nil {
+		return err
+	}
+
+	if err := validateLabels(c.Labels); err != nil {
 		return err
 	}
 
@@ -132,6 +157,59 @@ func validateCluster(c *mkdriver.Cluster) error {
 	default:
 		return cerrors.Newf(cerrors.InvalidArgument, "rebalance_config.mode %q is not a valid mode", c.RebalanceMode)
 	}
+}
+
+// validateKafkaVersion requires a version the service runs.
+func validateKafkaVersion(version string) error {
+	switch version {
+	case defaultKafkaVersion, kafkaVersion43:
+		return nil
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"kafka_version %q is not supported; supported values: %s, %s", version, defaultKafkaVersion, kafkaVersion43)
+	}
+}
+
+// validateKmsKey requires an optional kmsKey to be a Cloud KMS key name in the
+// cluster's region (the project may differ).
+func validateKmsKey(key, location string) error {
+	if key == "" {
+		return nil
+	}
+
+	m := kmsKeyPattern.FindStringSubmatch(key)
+	if m == nil {
+		return cerrors.Newf(cerrors.InvalidArgument, "gcp_config.kms_key %q must be "+
+			"projects/{project}/locations/{location}/keyRings/{key_ring}/cryptoKeys/{crypto_key}", key)
+	}
+
+	if m[1] != location {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"gcp_config.kms_key %q is in location %q; it must be in the cluster's region %q", key, m[1], location)
+	}
+
+	return nil
+}
+
+// validateLabels enforces Google Cloud's label count, key and value rules.
+func validateLabels(labels map[string]string) error {
+	if len(labels) > maxLabels {
+		return cerrors.Newf(cerrors.InvalidArgument, "labels must contain at most %d entries, got %d", maxLabels, len(labels))
+	}
+
+	for k, v := range labels {
+		if !labelKeyPattern.MatchString(k) {
+			return cerrors.Newf(cerrors.InvalidArgument, "label key %q must be 1-63 characters, start with a lowercase letter "+
+				"and contain only lowercase letters, digits, underscores and dashes", k)
+		}
+
+		if !labelValuePattern.MatchString(v) {
+			return cerrors.Newf(cerrors.InvalidArgument, "value %q of label %q must be at most 63 characters "+
+				"and contain only lowercase letters, digits, underscores and dashes", v, k)
+		}
+	}
+
+	return nil
 }
 
 // validateTLS requires at most maxCAPools trust-config CA pools, each a CA

@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ const (
 	proj   = "p"
 	region = "us-central1"
 	subnet = "projects/p/regions/us-central1/subnetworks/s"
+	kmsKey = "projects/p/locations/us-central1/keyRings/r/cryptoKeys/k"
 )
 
 func newMock(t *testing.T) (*Mock, *config.FakeClock) {
@@ -30,7 +32,7 @@ func cluster(id string) *mkdriver.Cluster {
 	return &mkdriver.Cluster{
 		Project: proj, Location: region, ID: id,
 		VcpuCount: 3, MemoryBytes: 3 * gib, Subnets: []string{subnet},
-		KmsKey: "k1", Labels: map[string]string{"a": "b"},
+		KmsKey: kmsKey, Labels: map[string]string{"a": "b"},
 	}
 }
 
@@ -128,11 +130,11 @@ func TestClusterMask(t *testing.T) {
 	}
 
 	if op.Type != opUpdate || got.VcpuCount != 4 || got.MemoryBytes != 32*gib || len(got.Subnets) != 2 ||
-		got.RebalanceMode != "" || got.Labels["a"] != "b" || got.KmsKey != "k1" {
+		got.RebalanceMode != "" || got.Labels["a"] != "b" || got.KmsKey != kmsKey {
 		t.Fatalf("masked update = %+v", got)
 	}
 
-	desired.KmsKey = "k1"
+	desired.KmsKey = kmsKey
 
 	all, _, err := m.UpdateCluster(ctx, desired, []string{"*"})
 	if err != nil || all.RebalanceMode != rebalanceNone || all.Labels["x"] != "y" {
@@ -284,6 +286,62 @@ func TestMaskMapKeys(t *testing.T) {
 	for _, bad := range []string{"configs.", `configs[""]`, `configs["x`, "configsX", "configs.``"} {
 		if _, err := m.UpdateTopic(ctx, topic(nil), []string{bad}); !cerrors.IsInvalidArgument(err) {
 			t.Fatalf("mask %s: want INVALID_ARGUMENT, got %v", bad, err)
+		}
+	}
+}
+
+// TestClusterKeyVersionLabelRules covers the kmsKey, kafkaVersion and labels
+// rules, on create and (for the mutable fields) on update.
+func TestClusterKeyVersionLabelRules(t *testing.T) {
+	m, _ := newMock(t)
+	ctx := context.Background()
+
+	long := strings.Repeat("a", 64)
+	many := map[string]string{}
+
+	for i := range 65 {
+		many["k"+strconv.Itoa(i)] = "v"
+	}
+
+	for name, mutate := range map[string]func(c *mkdriver.Cluster){
+		"kms not a name":      func(c *mkdriver.Cluster) { c.KmsKey = "not-a-valid-kms-key" },
+		"kms key version":     func(c *mkdriver.Cluster) { c.KmsKey = kmsKey + "/cryptoKeyVersions/1" },
+		"kms other region":    func(c *mkdriver.Cluster) { c.KmsKey = strings.Replace(kmsKey, region, "europe-west1", 1) },
+		"version":             func(c *mkdriver.Cluster) { c.KafkaVersion = "not-a-real-version" },
+		"version patch":       func(c *mkdriver.Cluster) { c.KafkaVersion = "3.7.1" },
+		"label key uppercase": func(c *mkdriver.Cluster) { c.Labels = map[string]string{"BAD_KEY": "v"} },
+		"label key digit":     func(c *mkdriver.Cluster) { c.Labels = map[string]string{"1digit": "v"} },
+		"label key long":      func(c *mkdriver.Cluster) { c.Labels = map[string]string{long: "v"} },
+		"label value long":    func(c *mkdriver.Cluster) { c.Labels = map[string]string{"k": long} },
+		"label value upper":   func(c *mkdriver.Cluster) { c.Labels = map[string]string{"k": "Prod"} },
+		"65 labels":           func(c *mkdriver.Cluster) { c.Labels = many },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := cluster("bad")
+			mutate(c)
+
+			if _, _, err := m.CreateCluster(ctx, c); !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("want INVALID_ARGUMENT, got %v", err)
+			}
+		})
+	}
+
+	ok := cluster("ok")
+	ok.KmsKey = strings.Replace(kmsKey, "projects/p/", "projects/example.com:keys/", 1)
+	ok.KafkaVersion = "4.3.x"
+	ok.Labels = map[string]string{"env": "", "cost_center-1": "42", long[:63]: long[:63]}
+
+	if _, _, err := m.CreateCluster(ctx, ok); err != nil {
+		t.Fatalf("valid cluster: %v", err)
+	}
+
+	bad := cluster("ok")
+	bad.KafkaVersion = "9.9.x"
+	bad.Labels = map[string]string{"BAD_KEY": "v"}
+
+	for _, path := range []string{"kafkaVersion", "labels", "labels.BAD_KEY"} {
+		if _, _, err := m.UpdateCluster(ctx, bad, []string{path}); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("update %s: want INVALID_ARGUMENT, got %v", path, err)
 		}
 	}
 }

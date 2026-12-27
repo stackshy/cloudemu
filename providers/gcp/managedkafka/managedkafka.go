@@ -164,6 +164,10 @@ func (m *Mock) CreateCluster(_ context.Context, c *mkdriver.Cluster) (*mkdriver.
 		return nil, nil, err
 	}
 
+	if err := validateKmsKey(c.KmsKey, c.Location); err != nil {
+		return nil, nil, err
+	}
+
 	stored := cloneCluster(c)
 	applyClusterDefaults(&stored)
 
