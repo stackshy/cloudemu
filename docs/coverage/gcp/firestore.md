@@ -65,6 +65,7 @@ DocumentValidator is an OPTIONAL capability, discovered by type assertion
 | `ValidateAggregations` | ValidateAggregations checks the aggregations of a query before it runs. |
 | `ValidateDocument` | ValidateDocument checks the field names and values of a document to store. |
 | `ValidateFieldTransforms` | ValidateFieldTransforms checks field transforms before they are applied. |
+| `ValidateResourceID` | ValidateResourceID checks one collection or document id of a path. |
 
 ## Not in scope
 

@@ -7808,6 +7808,10 @@
           {
             "name": "ValidateFieldTransforms",
             "doc": "ValidateFieldTransforms checks field transforms before they are applied."
+          },
+          {
+            "name": "ValidateResourceID",
+            "doc": "ValidateResourceID checks one collection or document id of a path."
           }
         ]
       },
