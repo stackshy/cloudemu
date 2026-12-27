@@ -1377,7 +1377,7 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 
-	chunk, ok := uploadChunk(r.Header, int64(len(data)))
+	chunk, ok := parseUploadChunk(r.Header, int64(len(data)))
 	if !ok {
 		writeError(w, http.StatusBadRequest, "invalid", fmt.Sprintf("malformed Content-Range %q", chunk.ContentRange))
 		return
@@ -1400,10 +1400,10 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, s
 	h.commitResumable(w, r, sessionID, sess)
 }
 
-// uploadChunk reads the byte range of a resumable upload request whose body is
+// parseUploadChunk reads the byte range of a resumable upload request whose body is
 // size bytes long. A request without a Content-Range header carries the whole
 // object. ok is false when the header is there but malformed.
-func uploadChunk(header http.Header, size int64) (chunk *storagedriver.GCSUploadChunk, ok bool) {
+func parseUploadChunk(header http.Header, size int64) (chunk *storagedriver.GCSUploadChunk, ok bool) {
 	if len(header.Values("Content-Range")) == 0 {
 		return &storagedriver.GCSUploadChunk{End: size - 1, Total: size, Size: size}, true
 	}
