@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // metastoreSnapshot is the full serialized state of the Dataproc Metastore
 // mock. Every store holds fully-exported msdriver value types keyed by their
@@ -19,6 +19,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type metastoreSnapshot struct {
 	Services json.RawMessage `json:"services,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every service as JSON. IncludeBodies is unused: Dataproc
 // Metastore admin is control-plane only and holds no bulk object bodies.

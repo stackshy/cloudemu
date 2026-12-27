@@ -50,12 +50,18 @@ func resolveAlias(sd *secretData, versionID string) string {
 type Mock struct {
 	secrets *memstore.Store[*secretData]
 	opts    *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Secret Manager mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		secrets: memstore.New[*secretData](),
+		writes:  writes,
+		secrets: memstore.New[*secretData](counted),
 		opts:    opts,
 	}
 }

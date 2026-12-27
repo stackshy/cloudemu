@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // dataformSnapshot is the full serialized state of the Dataform mock. The store
 // holds fully-exported driver value types keyed by their full GCP resource name,
@@ -18,6 +18,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type dataformSnapshot struct {
 	Repositories json.RawMessage `json:"repositories,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every repository as JSON. IncludeBodies is unused: Dataform
 // is control-plane only and holds no bulk object bodies.

@@ -9,7 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/eventbridgescheduler/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // schedulerSnapshot is the full serialized state of the Scheduler mock. The
 // stores hold exported driver types, so they serialize directly, keyed by
@@ -19,6 +19,9 @@ type schedulerSnapshot struct {
 	Schedules map[string]driver.Schedule      `json:"schedules,omitempty"`
 	Groups    map[string]driver.ScheduleGroup `json:"groups,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Scheduler is
 // control-plane only and holds no bulk object bodies.

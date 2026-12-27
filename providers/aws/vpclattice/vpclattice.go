@@ -63,27 +63,33 @@ type Mock struct {
 	networking      VPCDescriber // optional; nil skips VPC existence checks
 	statusSettle    *settle.Set  // resource id (targets: groupID|target) -> CREATE_IN_PROGRESS/INITIAL window
 	mu              sync.Mutex   // serializes read-modify-write on stored records
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns a VPC Lattice mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		serviceNetworks: memstore.New[*driver.ServiceNetwork](),
-		services:        memstore.New[*driver.Service](),
-		listeners:       memstore.New[*driver.Listener](),
-		rules:           memstore.New[*driver.Rule](),
-		targetGroups:    memstore.New[*driver.TargetGroup](),
-		targets:         memstore.New[targetList](),
-		snVpcAssocs:     memstore.New[*driver.SNVpcAssociation](),
-		snSvcAssocs:     memstore.New[*driver.SNServiceAssociation](),
-		snResAssocs:     memstore.New[*driver.SNResourceAssociation](),
-		resourceConfigs: memstore.New[*driver.ResourceConfiguration](),
-		resourceGws:     memstore.New[*driver.ResourceGateway](),
-		accessLogSubs:   memstore.New[*driver.AccessLogSubscription](),
-		authPolicies:    memstore.New[*driver.AuthPolicy](),
-		resourcePolics:  memstore.New[string](),
-		domainVerifs:    memstore.New[*driver.DomainVerification](),
-		tags:            memstore.New[tagMap](),
+		writes:          writes,
+		serviceNetworks: memstore.New[*driver.ServiceNetwork](counted),
+		services:        memstore.New[*driver.Service](counted),
+		listeners:       memstore.New[*driver.Listener](counted),
+		rules:           memstore.New[*driver.Rule](counted),
+		targetGroups:    memstore.New[*driver.TargetGroup](counted),
+		targets:         memstore.New[targetList](counted),
+		snVpcAssocs:     memstore.New[*driver.SNVpcAssociation](counted),
+		snSvcAssocs:     memstore.New[*driver.SNServiceAssociation](counted),
+		snResAssocs:     memstore.New[*driver.SNResourceAssociation](counted),
+		resourceConfigs: memstore.New[*driver.ResourceConfiguration](counted),
+		resourceGws:     memstore.New[*driver.ResourceGateway](counted),
+		accessLogSubs:   memstore.New[*driver.AccessLogSubscription](counted),
+		authPolicies:    memstore.New[*driver.AuthPolicy](counted),
+		resourcePolics:  memstore.New[string](counted),
+		domainVerifs:    memstore.New[*driver.DomainVerification](counted),
+		tags:            memstore.New[tagMap](counted),
 		opts:            opts,
 		statusSettle:    settle.NewSet(),
 	}

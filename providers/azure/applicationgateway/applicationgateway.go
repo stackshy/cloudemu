@@ -24,13 +24,19 @@ type Mock struct {
 
 	gws  *memstore.Store[driver.AzureAppGateway]
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Application Gateway mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		gws:  memstore.New[driver.AzureAppGateway](),
-		opts: opts,
+		writes: writes,
+		gws:    memstore.New[driver.AzureAppGateway](counted),
+		opts:   opts,
 	}
 }
 

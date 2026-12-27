@@ -9,7 +9,7 @@ import (
 )
 
 // Compile-time check that Mock is persistable.
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // dfSnapshot is the full serialized state of the Data Factory mock. The store
 // holds fully-exported driver value types (identity, generic-JSON maps included)
@@ -18,6 +18,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type dfSnapshot struct {
 	Factories json.RawMessage `json:"factories,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the factory mock holds no bulk object bodies.

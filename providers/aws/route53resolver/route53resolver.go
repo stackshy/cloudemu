@@ -61,30 +61,36 @@ type Mock struct {
 	objects      objstore.Reader // S3 reader for ImportFirewallDomains; nil until SetObjectStore
 	fwDomSettle  *settle.Set     // IMPORTING overlay per domain-list ID
 	mu           sync.Mutex      // serializes read-modify-write on stored records
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns a Route 53 Resolver mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		endpoints:    memstore.New[*driver.ResolverEndpoint](),
-		rules:        memstore.New[*driver.ResolverRule](),
-		ruleAssocs:   memstore.New[*driver.ResolverRuleAssociation](),
-		rulePolicies: memstore.New[string](),
-		qlcs:         memstore.New[*driver.QueryLogConfig](),
-		qlcAssocs:    memstore.New[*driver.QueryLogConfigAssociation](),
-		qlcPolicies:  memstore.New[string](),
-		rslvrConfigs: memstore.New[*driver.ResolverConfig](),
-		dnssecCfgs:   memstore.New[*driver.ResolverDnssecConfig](),
-		fwDomLists:   memstore.New[*driver.FirewallDomainList](),
-		fwDomains:    memstore.New[domainSet](),
-		fwRuleGroups: memstore.New[*driver.FirewallRuleGroup](),
-		fwRules:      memstore.New[*driver.FirewallRule](),
-		fwAssocs:     memstore.New[*driver.FirewallRuleGroupAssociation](),
-		fwConfigs:    memstore.New[*driver.FirewallConfig](),
-		fwPolicies:   memstore.New[string](),
-		outposts:     memstore.New[*driver.OutpostResolver](),
-		tags:         memstore.New[tagList](),
-		idem:         memstore.New[string](),
+		writes:       writes,
+		endpoints:    memstore.New[*driver.ResolverEndpoint](counted),
+		rules:        memstore.New[*driver.ResolverRule](counted),
+		ruleAssocs:   memstore.New[*driver.ResolverRuleAssociation](counted),
+		rulePolicies: memstore.New[string](counted),
+		qlcs:         memstore.New[*driver.QueryLogConfig](counted),
+		qlcAssocs:    memstore.New[*driver.QueryLogConfigAssociation](counted),
+		qlcPolicies:  memstore.New[string](counted),
+		rslvrConfigs: memstore.New[*driver.ResolverConfig](counted),
+		dnssecCfgs:   memstore.New[*driver.ResolverDnssecConfig](counted),
+		fwDomLists:   memstore.New[*driver.FirewallDomainList](counted),
+		fwDomains:    memstore.New[domainSet](counted),
+		fwRuleGroups: memstore.New[*driver.FirewallRuleGroup](counted),
+		fwRules:      memstore.New[*driver.FirewallRule](counted),
+		fwAssocs:     memstore.New[*driver.FirewallRuleGroupAssociation](counted),
+		fwConfigs:    memstore.New[*driver.FirewallConfig](counted),
+		fwPolicies:   memstore.New[string](counted),
+		outposts:     memstore.New[*driver.OutpostResolver](counted),
+		tags:         memstore.New[tagList](counted),
+		idem:         memstore.New[string](counted),
 		fwDomSettle:  settle.NewSet(),
 		opts:         opts,
 	}

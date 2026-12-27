@@ -140,6 +140,8 @@ type Mock struct {
 	sqs        SQSDeliverer
 	lambda     LambdaInvoker
 	httpState
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -171,8 +173,12 @@ func (m *Mock) emitMetric(metricName string, value float64, unit string, dims ma
 
 // New creates a new SNS mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		topics:    memstore.New[*topicData](),
+		writes:    writes,
+		topics:    memstore.New[*topicData](counted),
 		opts:      opts,
 		httpState: newHTTPState(opts),
 	}
@@ -254,7 +260,7 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 
 	td := &topicData{
 		info:          info,
-		subscriptions: memstore.New[driver.SubscriptionInfo](),
+		subscriptions: memstore.New[driver.SubscriptionInfo](memstore.WithCounter(m.writes)),
 	}
 
 	m.topics.Set(cfg.Name, td)

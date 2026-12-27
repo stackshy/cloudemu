@@ -32,8 +32,8 @@ type ARMState struct {
 }
 
 // NewARMState returns empty ARM state.
-func NewARMState() *ARMState {
-	return &ARMState{meta: memstore.New[*driver.WorkspaceMeta](), children: memstore.New[*driver.ChildResource]()}
+func NewARMState(opts ...memstore.Option) *ARMState {
+	return &ARMState{meta: memstore.New[*driver.WorkspaceMeta](opts...), children: memstore.New[*driver.ChildResource](opts...)}
 }
 
 // ValidateWorkspace checks a workspace's retention against its SKU. retention 0

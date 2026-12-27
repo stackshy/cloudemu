@@ -9,7 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/mq/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // mqSnapshot is the full serialized state of the Amazon MQ mock. The stores hold
 // exported driver types, so they serialize directly, keyed by broker id and
@@ -18,6 +18,9 @@ type mqSnapshot struct {
 	Brokers        map[string]driver.Broker        `json:"brokers,omitempty"`
 	Configurations map[string]driver.Configuration `json:"configurations,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. MQ is control-plane
 // only and holds no bulk object bodies.

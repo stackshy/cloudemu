@@ -9,7 +9,7 @@ import (
 )
 
 // Compile-time check that Mock is persistable.
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // gwSnapshot is the full serialized state of the Application Gateway mock. The
 // single store holds a fully-exported driver value type (generic-JSON maps
@@ -18,6 +18,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type gwSnapshot struct {
 	Gateways json.RawMessage `json:"gateways,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the gateway mock holds no bulk object bodies.

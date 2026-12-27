@@ -11,7 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // keyvaultSnapshot is the full serialized state of the Key Vault mock: every
 // vault keyed by name, each with its secrets and keys. The defaultVault's
@@ -149,6 +149,9 @@ type keyVersionSnapshot struct {
 	Current   bool              `json:"current,omitempty"`
 	Managed   bool              `json:"managed,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every vault's secrets and keys as JSON. IncludeBodies is
 // unused: a secret or key without its material cannot be restored usefully, so

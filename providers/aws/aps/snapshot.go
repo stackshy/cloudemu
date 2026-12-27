@@ -9,7 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // apsSnapshot is the full serialized state of the APS mock. The store holds
 // exported driver types, so it serializes directly, keyed by workspace id. The
@@ -17,6 +17,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type apsSnapshot struct {
 	Workspaces map[string]driver.Workspace `json:"workspaces,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. APS is control-plane
 // only and holds no bulk object bodies.

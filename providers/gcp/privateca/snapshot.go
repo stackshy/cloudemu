@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // privatecaSnapshot is the full serialized state of the Certificate Authority
 // Service mock. Every store holds fully-exported pcadriver value types keyed
@@ -22,6 +22,9 @@ type privatecaSnapshot struct {
 	Templates    json.RawMessage `json:"templates,omitempty"`
 	Certificates json.RawMessage `json:"certificates,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every CA pool, certificate authority, certificate template
 // and certificate as JSON. IncludeBodies is unused: CA Service admin is

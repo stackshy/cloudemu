@@ -27,14 +27,20 @@ type Mock struct {
 	policies  *memstore.Store[driver.FirewallPolicy]
 	groups    *memstore.Store[driver.RuleCollectionGroup]
 	opts      *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Azure Firewall mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		firewalls: memstore.New[driver.AzureFirewall](),
-		policies:  memstore.New[driver.FirewallPolicy](),
-		groups:    memstore.New[driver.RuleCollectionGroup](),
+		writes:    writes,
+		firewalls: memstore.New[driver.AzureFirewall](counted),
+		policies:  memstore.New[driver.FirewallPolicy](counted),
+		groups:    memstore.New[driver.RuleCollectionGroup](counted),
 		opts:      opts,
 	}
 }

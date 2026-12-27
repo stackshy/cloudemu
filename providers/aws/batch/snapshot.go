@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // batchSnapshot is the full serialized state of the Batch mock. Every store
 // holds a plain JSON-serializable value, so each round-trips through the generic
@@ -26,6 +26,9 @@ type batchSnapshot struct {
 	Jobs          json.RawMessage `json:"jobs,omitempty"`
 	JobSeq        json.RawMessage `json:"jobSeq,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Batch holds no bulk
 // object bodies.

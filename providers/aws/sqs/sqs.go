@@ -111,8 +111,8 @@ type queueRuntime struct {
 }
 
 // newQueueRuntime returns the runtime state of a queue last used at now.
-func newQueueRuntime(now time.Time) *memstore.Cell[queueRuntime] {
-	return memstore.NewCell(queueRuntime{deduplicationIndex: map[string]time.Time{}, lastAccessed: now.UTC()})
+func newQueueRuntime(now time.Time, counted memstore.Option) *memstore.Cell[queueRuntime] {
+	return memstore.NewCell(queueRuntime{deduplicationIndex: map[string]time.Time{}, lastAccessed: now.UTC()}, counted)
 }
 
 // ownMessages gives r a private message slice, so the caller may reorder or
@@ -170,6 +170,8 @@ type Mock struct {
 	esmInvoker EventSourceInvoker
 	monitoring mondriver.Monitoring
 	policyEval atomic.Pointer[PolicyEvaluator]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // accountARNPart is the 1-based index of the account id in a colon-split ARN
@@ -209,10 +211,14 @@ func (m *Mock) emitMetric(metricName string, value float64, unit string, dims ma
 
 // New creates a new SQS mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		queues:    memstore.New[*queueData](),
-		active:    memstore.New[struct{}](),
-		moveTasks: memstore.New[*moveTask](),
+		writes:    writes,
+		queues:    memstore.New[*queueData](counted),
+		active:    memstore.New[struct{}](), // not saved, so it does not count
+		moveTasks: memstore.New[*moveTask](counted),
 		opts:      opts,
 	}
 }
@@ -365,7 +371,7 @@ func (m *Mock) CreateQueue(_ context.Context, cfg driver.QueueConfig) (*driver.Q
 
 	qd := &queueData{
 		info:               info,
-		rt:                 newQueueRuntime(now),
+		rt:                 newQueueRuntime(now, memstore.WithCounter(m.writes)),
 		delaySeconds:       cfg.DelaySeconds,
 		visibilityTimeout:  visibilityTimeout,
 		maxMessageSize:     maxMessageSize,

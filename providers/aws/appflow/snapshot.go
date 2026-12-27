@@ -9,7 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/appflow/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // appflowSnapshot is the full serialized state of the AppFlow mock, keyed by flow
 // name, connector-profile name and connector label. The wired opts and
@@ -22,6 +22,9 @@ type appflowSnapshot struct {
 	// Connectors is keyed by connector label.
 	Connectors map[string]connectorRecord `json:"connectors,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. AppFlow is
 // control-plane only and holds no bulk object bodies.

@@ -43,12 +43,18 @@ type Mock struct {
 
 	factories *memstore.Store[driver.Factory]
 	opts      *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Data Factory mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		factories: memstore.New[driver.Factory](),
+		writes:    writes,
+		factories: memstore.New[driver.Factory](counted),
 		opts:      opts,
 	}
 }

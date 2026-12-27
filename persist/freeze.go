@@ -21,10 +21,35 @@ type Frozen struct {
 	Meta *Meta
 
 	providers map[string]map[string]snapshot.Frozen
+	versions  map[string]map[string]version
 	// idCounter is the shared id counter (internal/idgen) read after the
 	// services were frozen, so it is at least the suffix of every id in them.
 	idCounter uint64
 }
+
+// version says which state of a service was frozen. The zero version is not
+// known to be the same as any.
+type version struct {
+	// service is the instance: a reset or a restore builds a new one, whose
+	// generations start again.
+	service    snapshot.Versioned
+	generation uint64
+}
+
+// versionOf returns the version of s, read before s is frozen: a write in
+// between is in the state and still counts as a later change. Without bodies
+// there is none, because what is left out depends on what is saved already.
+func versionOf(s snapshot.Snapshottable, opts Options) version {
+	v, ok := s.(snapshot.Versioned)
+	if !ok || !opts.IncludeBodies {
+		return version{}
+	}
+
+	return version{service: v, generation: v.Generation()}
+}
+
+// same reports whether v and w are versions of one state.
+func (v version) same(w version) bool { return v.service != nil && v == w }
 
 // StuckError means a service's Snapshot did not return in time, which is a bug
 // of the service: Snapshot only copies references.
@@ -96,10 +121,13 @@ func Freeze(ctx context.Context, targets map[string]Services, opts Options, cloc
 
 // freeze is Freeze without a limit. It keeps the service it is at in at.
 func freeze(ctx context.Context, targets map[string]Services, opts Options, at *atomic.Pointer[string]) (*Frozen, error) {
-	f := &Frozen{providers: make(map[string]map[string]snapshot.Frozen, len(targets))}
+	f := &Frozen{
+		providers: make(map[string]map[string]snapshot.Frozen, len(targets)),
+		versions:  make(map[string]map[string]version, len(targets)),
+	}
 
 	for _, provider := range sortedKeys(targets) {
-		f.providers[provider] = map[string]snapshot.Frozen{}
+		f.providers[provider], f.versions[provider] = map[string]snapshot.Frozen{}, map[string]version{}
 
 		for _, name := range sortedKeys(targets[provider]) {
 			s := targets[provider][name]
@@ -112,12 +140,20 @@ func freeze(ctx context.Context, targets map[string]Services, opts Options, at *
 				at.Store(&service)
 			}
 
+			ver := versionOf(s, opts)
+
+			if ver.service != nil && opts.Unchanged != nil && opts.Unchanged(service, ver.service, ver.generation) {
+				f.versions[provider][name] = ver
+
+				continue
+			}
+
 			state, err := s.Snapshot(ctx, opts)
 			if err != nil {
 				return nil, fmt.Errorf("snapshot %s: %w", service, err)
 			}
 
-			f.providers[provider][name] = state
+			f.providers[provider][name], f.versions[provider][name] = state, ver
 		}
 	}
 

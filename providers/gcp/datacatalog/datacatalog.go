@@ -51,15 +51,21 @@ type Mock struct {
 	tags         *memstore.Store[dcdriver.Tag]
 
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Data Catalog mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		entryGroups:  memstore.New[dcdriver.EntryGroup](),
-		entries:      memstore.New[dcdriver.Entry](),
-		tagTemplates: memstore.New[dcdriver.TagTemplate](),
-		tags:         memstore.New[dcdriver.Tag](),
+		writes:       writes,
+		entryGroups:  memstore.New[dcdriver.EntryGroup](counted),
+		entries:      memstore.New[dcdriver.Entry](counted),
+		tagTemplates: memstore.New[dcdriver.TagTemplate](counted),
+		tags:         memstore.New[dcdriver.Tag](counted),
 		opts:         opts,
 	}
 }

@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // securesourcemanagerSnapshot is the full serialized state of the Secure
 // Source Manager mock. Every store holds fully-exported ssmdriver value types
@@ -21,6 +21,9 @@ type securesourcemanagerSnapshot struct {
 	Repositories json.RawMessage `json:"repositories,omitempty"`
 	BranchRules  json.RawMessage `json:"branchRules,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every instance and repository as JSON. IncludeBodies is
 // unused: Secure Source Manager admin is control-plane only and holds no bulk

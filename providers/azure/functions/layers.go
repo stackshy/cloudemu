@@ -19,7 +19,7 @@ import (
 func (m *Mock) PublishLayerVersion(_ context.Context, cfg driver.LayerConfig) (*driver.LayerVersion, error) {
 	if !m.layers.Has(cfg.Name) {
 		m.layers.SetIfAbsent(cfg.Name, &layerData{
-			versions: memstore.New[*driver.LayerVersion](),
+			versions: memstore.New[*driver.LayerVersion](memstore.WithCounter(m.writes)),
 			nextVer:  initialVersion,
 		})
 	}

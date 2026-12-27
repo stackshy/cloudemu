@@ -6,12 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // nosqlSnapshot is the full serialized state of the OCI NoSQL mock. tables is
 // dumped keyed by compartment and name, which is how it is addressed, and
@@ -23,6 +24,9 @@ type nosqlSnapshot struct {
 	Tables json.RawMessage `json:"tables,omitempty"`
 	Names  json.RawMessage `json:"names,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused —
 // NoSQL holds no bulk object bodies.
@@ -62,6 +66,29 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 		if err := d.load(*d.dst); err != nil {
 			return fmt.Errorf("nosql: restore store: %w", err)
+		}
+	}
+
+	return m.countRows()
+}
+
+// countRows moves the rows of every restored table to a store that counts its
+// writes. UnmarshalJSON makes the store, and does not know the mock.
+func (m *Mock) countRows() error {
+	for _, key := range m.tables.Keys() {
+		_, err := m.tables.Mutate(key, func(p **tableData) error {
+			t := *p
+			rows := t.items
+			t.items = newItems(t, memstore.WithCounter(m.writes))
+
+			for k, row := range rows.All() {
+				t.items.Set(k, row)
+			}
+
+			return nil
+		})
+		if err != nil {
+			return err
 		}
 	}
 

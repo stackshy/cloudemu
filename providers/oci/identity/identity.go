@@ -94,19 +94,25 @@ type Mock struct {
 	apiKeys       *memstore.Store[*apiKey]
 
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new OCI Identity mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		users:         memstore.New[*principal](),
-		groups:        memstore.New[*principal](),
-		memberships:   memstore.New[*membership](),
-		policies:      memstore.New[*policy](),
-		compartments:  memstore.New[*compartment](),
-		dynamicGroups: memstore.New[*dynamicGroup](),
-		authTokens:    memstore.New[*authToken](),
-		apiKeys:       memstore.New[*apiKey](),
+		writes:        writes,
+		users:         memstore.New[*principal](counted),
+		groups:        memstore.New[*principal](counted),
+		memberships:   memstore.New[*membership](counted),
+		policies:      memstore.New[*policy](counted),
+		compartments:  memstore.New[*compartment](counted),
+		dynamicGroups: memstore.New[*dynamicGroup](counted),
+		authTokens:    memstore.New[*authToken](counted),
+		apiKeys:       memstore.New[*apiKey](counted),
 		opts:          opts,
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // storageSnapshot is the full serialized state of the Object Storage mock:
 // every bucket keyed by name. The namespace is derived from the tenancy rather
@@ -119,6 +120,9 @@ type retentionSnapshot struct {
 	ETag           string                       `json:"etag,omitempty"`
 }
 
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
 // Snapshot captures every bucket's state. When IncludeBodies is false the
 // object and version bytes are left out, mirroring the persist default that
 // keeps snapshot files small.
@@ -221,7 +225,7 @@ func snapshotPARs(bkt *bucketData, bs *bucketSnapshot) {
 
 	bs.PARs = make([]*parSnapshot, 0, bkt.pars.Len())
 
-	for _, id := range bkt.pars.Keys() {
+	for _, id := range slices.Sorted(slices.Values(bkt.pars.Keys())) {
 		par, ok := bkt.pars.Get(id)
 		if !ok {
 			continue
@@ -248,7 +252,7 @@ func snapshotRetention(bkt *bucketData, bs *bucketSnapshot) {
 
 	bs.Retention = make([]*retentionSnapshot, 0, bkt.retention.Len())
 
-	for _, id := range bkt.retention.Keys() {
+	for _, id := range slices.Sorted(slices.Values(bkt.retention.Keys())) {
 		rule, ok := bkt.retention.Get(id)
 		if !ok {
 			continue
@@ -285,7 +289,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	defer m.mu.Unlock()
 
 	for name, bs := range snap.Buckets {
-		bkt, err := restoreBucket(seg, bs, m.namespace)
+		bkt, err := restoreBucket(seg, bs, m.namespace, memstore.WithCounter(m.writes))
 		if err != nil {
 			return fmt.Errorf("objectstorage: bucket %s: %w", name, err)
 		}
@@ -296,7 +300,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	return nil
 }
 
-func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot, namespace string) (*bucketData, error) {
+func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot, namespace string, counted memstore.Option) (*bucketData, error) {
 	bkt := &bucketData{
 		ID: bs.ID, Name: bs.Name, Namespace: namespace, CompartmentID: bs.CompartmentID,
 		CreatedBy: bs.CreatedBy, TimeCreated: bs.TimeCreated, ETag: bs.ETag,
@@ -304,11 +308,11 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot, namespace string) (
 		Versioning: bs.Versioning, KMSKeyID: bs.KMSKeyID, AutoTiering: bs.AutoTiering,
 		ObjectEventsEnabled: bs.ObjectEventsEnabled, Metadata: bs.Metadata,
 		FreeformTags: bs.FreeformTags, DefinedTags: bs.DefinedTags,
-		objects:    memstore.New[*objectData](),
-		multiparts: memstore.New[*multipartUpload](),
-		pars:       memstore.New[*parData](),
-		retention:  memstore.New[*retentionRuleData](),
-		versions:   memstore.New[[]*objectVersion](),
+		objects:    memstore.New[*objectData](counted),
+		multiparts: memstore.New[*multipartUpload](counted),
+		pars:       memstore.New[*parData](counted),
+		retention:  memstore.New[*retentionRuleData](counted),
+		versions:   memstore.New[[]*objectVersion](counted),
 		lifecycle:  bs.Lifecycle,
 	}
 
@@ -333,14 +337,14 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot, namespace string) (
 	restorePARs(bkt, bs)
 	restoreRetention(bkt, bs)
 
-	return bkt, restoreMultiparts(seg, bkt, bs)
+	return bkt, restoreMultiparts(seg, bkt, bs, counted)
 }
 
-func restoreMultiparts(seg snapshot.Segment, bkt *bucketData, bs *bucketSnapshot) error {
+func restoreMultiparts(seg snapshot.Segment, bkt *bucketData, bs *bucketSnapshot, counted memstore.Option) error {
 	for id, ms := range bs.Multiparts {
 		mp := &multipartUpload{
 			id: id, object: ms.Object, contentType: ms.ContentType, metadata: ms.Metadata,
-			storageTier: ms.StorageTier, parts: memstore.New[[]byte](), timeCreated: ms.TimeCreated,
+			storageTier: ms.StorageTier, parts: memstore.New[[]byte](counted), timeCreated: ms.TimeCreated,
 		}
 
 		for n, ref := range ms.Parts {

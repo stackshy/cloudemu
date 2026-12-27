@@ -190,11 +190,11 @@ func (m *Mock) CreateBucketWith(ctx context.Context, spec driver.OCIBucketSpec) 
 		Metadata:            spec.Metadata,
 		FreeformTags:        spec.FreeformTags,
 		DefinedTags:         spec.DefinedTags,
-		objects:             memstore.New[*objectData](),
-		multiparts:          memstore.New[*multipartUpload](),
-		pars:                memstore.New[*parData](),
-		retention:           memstore.New[*retentionRuleData](),
-		versions:            memstore.New[[]*objectVersion](),
+		objects:             memstore.New[*objectData](memstore.WithCounter(m.writes)),
+		multiparts:          memstore.New[*multipartUpload](memstore.WithCounter(m.writes)),
+		pars:                memstore.New[*parData](memstore.WithCounter(m.writes)),
+		retention:           memstore.New[*retentionRuleData](memstore.WithCounter(m.writes)),
+		versions:            memstore.New[[]*objectVersion](memstore.WithCounter(m.writes)),
 	}
 
 	// The clone keeps nothing of the caller's maps.

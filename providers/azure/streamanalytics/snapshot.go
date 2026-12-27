@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // snapshotState is the on-disk shape: both the job and child stores keyed by
 // their (lowercased) resource ids.
@@ -16,6 +16,9 @@ type snapshotState struct {
 	Jobs     json.RawMessage `json:"jobs,omitempty"`
 	Children json.RawMessage `json:"children,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every streaming job and its child resources. IncludeBodies
 // is unused: these resources hold no bulk object bodies.

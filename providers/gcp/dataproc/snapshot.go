@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // dataprocSnapshot is the full serialized state of the Dataproc mock. The
 // clusters are fully-exported dpdriver values keyed by their full GCP resource
@@ -19,6 +19,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type dataprocSnapshot struct {
 	Clusters json.RawMessage `json:"clusters,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every cluster as JSON. IncludeBodies is unused:
 // Dataproc admin is control-plane only and holds no bulk object bodies.

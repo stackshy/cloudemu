@@ -78,14 +78,20 @@ type Mock struct {
 	mu             sync.RWMutex
 	hubs           *memstore.Store[*driver.Hub]
 	consumerGroups *memstore.Store[*driver.ConsumerGroup]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty IoT Hub mock. opts is accepted for signature parity with
 // the other Azure services; the hub surface stamps no clock-derived fields.
 func New(_ *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		hubs:           memstore.New[*driver.Hub](),
-		consumerGroups: memstore.New[*driver.ConsumerGroup](),
+		writes:         writes,
+		hubs:           memstore.New[*driver.Hub](counted),
+		consumerGroups: memstore.New[*driver.ConsumerGroup](counted),
 	}
 }
 

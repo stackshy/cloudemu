@@ -89,7 +89,10 @@ The two belong together: move, copy or delete both. A symbolic link as
 
 - A save writes the services that changed and the bodies that are new, and then
   replaces the manifest. Files no longer in use are removed after that. When
-  nothing changed, it writes nothing, so reads leave the disk alone.
+  nothing changed, it writes nothing, so reads leave the disk alone. Many
+  services count their writes. A save does not encode one whose count stands
+  still, so a large one that nobody uses costs nothing. Without bodies
+  (`--persist-metadata-only`) every service is encoded.
 - One server uses a state at a time. A second one refuses to start. On a file
   system without locks serve warns and starts.
 - When something else changes or removes the state file while serve runs, saves

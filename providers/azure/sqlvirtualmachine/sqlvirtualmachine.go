@@ -47,11 +47,16 @@ type Mock struct {
 
 	mu    sync.RWMutex
 	store *memstore.Store[driver.Record]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty SQL-virtual-machine mock.
 func New(_ *config.Options) *Mock {
-	return &Mock{store: memstore.New[driver.Record]()}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, store: memstore.New[driver.Record](counted)}
 }
 
 // key is the case-insensitive store key for a record.

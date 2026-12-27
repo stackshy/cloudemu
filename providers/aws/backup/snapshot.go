@@ -9,7 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // backupSnapshot is the full serialized state of the AWS Backup mock. The stores
 // hold exported driver types, so they serialize directly, keyed by vault name,
@@ -19,6 +19,9 @@ type backupSnapshot struct {
 	Plans      map[string]driver.Plan      `json:"plans,omitempty"`
 	Selections map[string]driver.Selection `json:"selections,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. AWS Backup is
 // control-plane only and holds no bulk assets.

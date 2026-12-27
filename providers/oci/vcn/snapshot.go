@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // vcnSnapshot is the full serialized state of the OCI VCN mock. Every memstore
 // store is dumped keyed by its resource OCID so cross-references (a subnet's
@@ -37,6 +37,9 @@ type vcnSnapshot struct {
 	Scopes        json.RawMessage `json:"scopes,omitempty"`
 	Created       json.RawMessage `json:"created,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // VCN holds no bulk object bodies.

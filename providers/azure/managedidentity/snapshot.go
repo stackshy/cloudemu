@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // miSnapshot is the full serialized state of the managed-identity mock: every
 // identity keyed by its (lowercased) resource id, plus the estate tenant id.
@@ -20,6 +20,9 @@ type miSnapshot struct {
 	FICs       json.RawMessage `json:"federatedIdentityCredentials,omitempty"`
 	TenantID   string          `json:"tenantId,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // managed identities hold no bulk object bodies.

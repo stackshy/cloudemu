@@ -30,9 +30,9 @@ import (
 )
 
 var (
-	_ snapshot.Snapshottable = (*Mock)(nil)
-	_ driver.ResourceGroups  = (*Mock)(nil)
-	_ driver.Membership      = (*Mock)(nil)
+	_ snapshot.Versioned    = (*Mock)(nil)
+	_ driver.ResourceGroups = (*Mock)(nil)
+	_ driver.Membership     = (*Mock)(nil)
 )
 
 // stateDeleting is the provisioningState of a group whose delete is running.
@@ -57,12 +57,18 @@ type Mock struct {
 	// locks and inventory are what a move reads of other services.
 	locks     Locks
 	inventory func(ctx context.Context) ([]string, error)
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an empty resource-group store.
 func New(_ *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	m := &Mock{
-		store:    memstore.New[map[string]any](),
+		writes:   writes,
+		store:    memstore.New[map[string]any](counted),
 		members:  containers.NewRegistry(containers.Cascade),
 		deleting: make(map[string]bool),
 		failures: make(map[string]*opdriver.Error),
@@ -272,6 +278,9 @@ func (m *Mock) List(sub string) []map[string]any {
 
 	return out
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every resource group keyed by lowercased subscription and
 // name. IncludeBodies is unused: groups hold no bulk object bodies.

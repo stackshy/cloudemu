@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // dnsSnapshot is the full serialized state of the Cloud DNS mock: every store
 // keyed by its resource identity (managed zone ids, record keys, health check
@@ -26,6 +26,9 @@ type dnsSnapshot struct {
 	Rules            json.RawMessage `json:"responsePolicyRules,omitempty"`
 	Changes          json.RawMessage `json:"changes,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Cloud DNS holds no bulk object bodies.

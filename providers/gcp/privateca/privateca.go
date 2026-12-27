@@ -54,16 +54,22 @@ type Mock struct {
 	opts *config.Options
 	// ops holds the operations the mutating calls return.
 	ops opdriver.Store
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Certificate Authority Service mock.
 // The operations it returns are recorded in ops and read back from it.
 func New(opts *config.Options, ops opdriver.Store) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		pools:        memstore.New[pcadriver.Resource](),
-		authorities:  memstore.New[pcadriver.Resource](),
-		templates:    memstore.New[pcadriver.Resource](),
-		certificates: memstore.New[pcadriver.Resource](),
+		writes:       writes,
+		pools:        memstore.New[pcadriver.Resource](counted),
+		authorities:  memstore.New[pcadriver.Resource](counted),
+		templates:    memstore.New[pcadriver.Resource](counted),
+		certificates: memstore.New[pcadriver.Resource](counted),
 		opts:         opts,
 		ops:          ops,
 	}

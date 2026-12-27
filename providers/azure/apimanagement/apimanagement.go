@@ -76,21 +76,27 @@ type Mock struct {
 	services *memstore.Store[*driver.Service]
 	children *memstore.Store[*driver.Children]
 	deleted  *memstore.Store[*driver.DeletedService]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty API Management mock. It falls back to the real clock
 // when opts (or its clock) is nil so the mock stays usable standalone.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	clock := config.Clock(config.RealClock{})
 	if opts != nil && opts.Clock != nil {
 		clock = opts.Clock
 	}
 
 	return &Mock{
+		writes:   writes,
 		clock:    clock,
-		services: memstore.New[*driver.Service](),
-		children: memstore.New[*driver.Children](),
-		deleted:  memstore.New[*driver.DeletedService](),
+		services: memstore.New[*driver.Service](counted),
+		children: memstore.New[*driver.Children](counted),
+		deleted:  memstore.New[*driver.DeletedService](counted),
 	}
 }
 

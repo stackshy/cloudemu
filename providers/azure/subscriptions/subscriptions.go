@@ -31,9 +31,9 @@ const (
 )
 
 var (
-	_ snapshot.Snapshottable = (*Mock)(nil)
-	_ driver.Subscriptions   = (*Mock)(nil)
-	_ driver.Directory       = (*Mock)(nil)
+	_ snapshot.Versioned   = (*Mock)(nil)
+	_ driver.Subscriptions = (*Mock)(nil)
+	_ driver.Directory     = (*Mock)(nil)
 )
 
 // Mock stores the subscriptions by lowercased id.
@@ -41,12 +41,17 @@ type Mock struct {
 	mu    sync.RWMutex
 	store *memstore.Store[driver.Subscription]
 	opts  *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns a store with the subscriptions of o: AccountID, then
 // AzureSubscriptions.
 func New(o *config.Options) *Mock {
-	m := &Mock{store: memstore.New[driver.Subscription](), opts: o}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	m := &Mock{writes: writes, store: memstore.New[driver.Subscription](counted), opts: o}
 	m.addConfigured()
 
 	return m
@@ -158,6 +163,9 @@ func (m *Mock) State(_ context.Context, s scope.Scope) (scope.State, bool) {
 
 	return scope.StateActive, true
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every subscription. IncludeBodies is unused.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {

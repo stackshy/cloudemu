@@ -381,6 +381,23 @@ func TestGenerationMovesOnPut(t *testing.T) {
 	}
 }
 
+// Query rolls the last data of a series out, and the series goes away with the
+// next Match. Both change what a snapshot holds.
+func TestGenerationMovesWhenSeriesGoes(t *testing.T) {
+	s, fc := newTestStore(CloudWatchPolicy())
+	s.Put(value(testStart(), 1), OriginAPI)
+	fc.Advance(456 * day)
+
+	s.Query(testKey(), testStart(), fc.Now(), time.Minute)
+
+	gen := s.Generation()
+	s.Match("", "", nil)
+
+	if len(s.series) != 0 || s.Generation() == gen {
+		t.Errorf("%d series, and the generation moved from %d to %d", len(s.series), gen, s.Generation())
+	}
+}
+
 // A restored store answers every query like the one it was taken from, encodes
 // to the same bytes, and applies the retention of its own time.
 // encode returns the store as a service saves it.

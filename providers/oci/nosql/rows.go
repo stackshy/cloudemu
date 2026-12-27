@@ -297,7 +297,7 @@ func indexView(t *tableData, idx *driver.OCIIndex) itemindex.View {
 
 // newItems returns the empty row store of a table, with a view for the table
 // and each index.
-func newItems(t *tableData) *memstore.Store[map[string]any] {
+func newItems(t *tableData, opts ...memstore.Option) *memstore.Store[map[string]any] {
 	views := make([]itemindex.View, 0, 1+len(t.Indexes))
 	views = append(views, tableView(&t.Schema))
 
@@ -305,7 +305,7 @@ func newItems(t *tableData) *memstore.Store[map[string]any] {
 		views = append(views, indexView(t, idx))
 	}
 
-	return itemindex.NewItems[map[string]any](views)
+	return itemindex.NewItems[map[string]any](views, opts...)
 }
 
 func matchesKeyCondition(item map[string]any, pkField, skField string, cond *driver.KeyCondition) bool {

@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // loggingSnapshot is the full serialized state of the OCI Logging mock. Groups
 // are keyed by log group OCID and log records by log OCID, so a log's
@@ -19,6 +19,9 @@ type loggingSnapshot struct {
 	Groups json.RawMessage `json:"groups,omitempty"`
 	Logs   json.RawMessage `json:"logs,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused —
 // an ingested log entry is part of the state, not a bulk object body.

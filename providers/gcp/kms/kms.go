@@ -46,20 +46,26 @@ type Mock struct {
 	keyRings *memstore.Store[driver.GCPKeyRing]
 	keys     *memstore.Store[cryptoKey]
 	versions *memstore.Store[keyVersion]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an empty Cloud KMS mock using opts.Clock (real clock when nil).
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	var clock config.Clock = config.RealClock{}
 	if opts != nil && opts.Clock != nil {
 		clock = opts.Clock
 	}
 
 	return &Mock{
+		writes:   writes,
 		clock:    clock,
-		keyRings: memstore.New[driver.GCPKeyRing](),
-		keys:     memstore.New[cryptoKey](),
-		versions: memstore.New[keyVersion](),
+		keyRings: memstore.New[driver.GCPKeyRing](counted),
+		keys:     memstore.New[cryptoKey](counted),
+		versions: memstore.New[keyVersion](counted),
 	}
 }
 

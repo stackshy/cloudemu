@@ -90,17 +90,23 @@ type Mock struct {
 	// uniqueness, connection-state transitions) and the placement of new keys
 	// into a store, so a check-then-act can't race.
 	cksMu sync.Mutex
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new KMS mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		keys:    memstore.New[*keyData](),
-		aliases: memstore.New[*aliasData](),
-		grants:  memstore.New[*driver.Grant](),
+		writes:  writes,
+		keys:    memstore.New[*keyData](counted),
+		aliases: memstore.New[*aliasData](counted),
+		grants:  memstore.New[*driver.Grant](counted),
 		opts:    opts,
 
-		customKeyStores: memstore.New[*driver.CustomKeyStore](),
+		customKeyStores: memstore.New[*driver.CustomKeyStore](counted),
 	}
 }
 

@@ -183,6 +183,8 @@ type Mock struct {
 	// declares a triggerBinding-typed binding for the queue. Both are guarded by mu.
 	funcSink       FunctionTriggerSink
 	triggerBinding string
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -224,9 +226,13 @@ func metricUnit(name string) string {
 
 // New creates a new Service Bus mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		queues:     memstore.New[*queueData](),
-		namespaces: memstore.New[*namespaceState](),
+		writes:     writes,
+		queues:     memstore.New[*queueData](counted),
+		namespaces: memstore.New[*namespaceState](counted),
 		opts:       opts,
 		triggers:   make(map[string]FunctionTrigger),
 	}
@@ -353,7 +359,7 @@ func (m *Mock) CreateQueue(_ context.Context, cfg driver.QueueConfig) (*driver.Q
 		metadata:               metadata,
 		requiresSession:        cfg.RequiresSession,
 		peekLock:               cfg.DeadLetterQueue != nil,
-		rt:                     memstore.NewCell(queueRuntime{}),
+		rt:                     memstore.NewCell(queueRuntime{}, memstore.WithCounter(m.writes)),
 	}
 
 	if !m.queues.SetIfAbsent(url, qd) {

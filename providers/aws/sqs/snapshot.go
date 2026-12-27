@@ -11,7 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // sqsSnapshot is the full serialized state of the SQS mock: every queue keyed by
 // its URL and every in-flight message-move task keyed by its handle. Both stored
@@ -90,6 +90,9 @@ type moveTaskSnapshot struct {
 	FailureReason string    `json:"failureReason,omitempty"`
 	StartedAt     time.Time `json:"startedAt"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused —
 // SQS message bodies are always captured (they are the queue state, not bulk
@@ -171,7 +174,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for url, qs := range snap.Queues {
-		m.queues.Set(url, restoreQueue(qs))
+		m.queues.Set(url, restoreQueue(qs, memstore.WithCounter(m.writes)))
 		m.markActive(url) // Tick drops the ones that are not
 	}
 
@@ -187,7 +190,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	return nil
 }
 
-func restoreQueue(qs *queueSnapshot) *queueData {
+func restoreQueue(qs *queueSnapshot, counted memstore.Option) *queueData {
 	qd := &queueData{
 		info: qs.Info, delaySeconds: qs.DelaySeconds, visibilityTimeout: qs.VisibilityTimeout,
 		maxMessageSize: qs.MaxMessageSize, messageRetention: qs.MessageRetention,
@@ -224,7 +227,7 @@ func restoreQueue(qs *queueSnapshot) *queueData {
 		}
 	}
 
-	qd.rt = memstore.NewCell(rt)
+	qd.rt = memstore.NewCell(rt, counted)
 
 	return qd
 }

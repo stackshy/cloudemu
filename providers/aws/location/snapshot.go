@@ -9,7 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/location/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // locationSnapshot is the full serialized state of the Location mock. The stores
 // hold exported driver types, so they serialize directly, keyed by resource
@@ -21,6 +21,9 @@ type locationSnapshot struct {
 	Collections map[string]driver.GeofenceCollectionInfo `json:"collections,omitempty"`
 	Trackers    map[string]driver.TrackerInfo            `json:"trackers,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Location is
 // control-plane only and holds no bulk object bodies.

@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // apigatewaySnapshot is the full serialized state of the API Gateway mock.
 // Every store holds fully-exported agdriver value types keyed by their full
@@ -21,6 +21,9 @@ type apigatewaySnapshot struct {
 	Configs  json.RawMessage `json:"configs,omitempty"`
 	Gateways json.RawMessage `json:"gateways,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every api, api config and gateway as JSON. IncludeBodies
 // is unused: API Gateway admin is control-plane only and holds no bulk

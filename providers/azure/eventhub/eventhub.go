@@ -21,8 +21,8 @@ import (
 )
 
 var (
-	_ driver.EventHub        = (*Mock)(nil)
-	_ snapshot.Snapshottable = (*Mock)(nil)
+	_ driver.EventHub    = (*Mock)(nil)
+	_ snapshot.Versioned = (*Mock)(nil)
 )
 
 const (
@@ -46,11 +46,16 @@ type Mock struct {
 
 	opts       *config.Options
 	namespaces *memstore.Store[*namespaceData] // by lower-case name, which is global
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an empty Event Hubs mock.
 func New(opts *config.Options) *Mock {
-	return &Mock{opts: opts, namespaces: memstore.New[*namespaceData]()}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, opts: opts, namespaces: memstore.New[*namespaceData](counted)}
 }
 
 // hubData is a stored event hub with its children.
@@ -253,6 +258,9 @@ func valueOr(v *int64, fallback int64) int64 {
 
 	return *v
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot saves every namespace with its event hubs, consumer groups, rules,
 // keys and network rule set.

@@ -37,13 +37,19 @@ type Mock struct {
 	// reports it, matching real Azure where all identities in a subscription
 	// share one tenant. Minted once and persisted so it survives a restart.
 	tenantID string
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty managed-identity mock.
 func New(_ *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		store:    memstore.New[driver.Identity](),
-		fics:     memstore.New[driver.FederatedCredential](),
+		writes:   writes,
+		store:    memstore.New[driver.Identity](counted),
+		fics:     memstore.New[driver.FederatedCredential](counted),
 		tenantID: idgen.UUID(),
 	}
 }

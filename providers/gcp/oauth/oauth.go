@@ -20,9 +20,14 @@ type Mock struct {
 	issueMu sync.Mutex
 	// tokens is keyed by the token itself.
 	tokens *memstore.Store[driver.AccessToken]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns a Mock with no tokens.
 func New(opts *config.Options) *Mock {
-	return &Mock{opts: opts, tokens: memstore.New[driver.AccessToken]()}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, opts: opts, tokens: memstore.New[driver.AccessToken](counted)}
 }

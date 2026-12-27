@@ -9,7 +9,7 @@ import (
 )
 
 // Compile-time check that Mock is persistable.
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // fdSnapshot is the full serialized state of the Front Door mock. All three
 // stores hold fully-exported driver value types (generic-JSON maps included) and
@@ -20,6 +20,9 @@ type fdSnapshot struct {
 	Endpoints    json.RawMessage `json:"endpoints,omitempty"`
 	OriginGroups json.RawMessage `json:"originGroups,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the Front Door mock holds no bulk object bodies.

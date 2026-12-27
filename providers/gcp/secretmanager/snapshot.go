@@ -9,7 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // secretsSnapshot is the full serialized state of the GCP Secret Manager mock:
 // every secret keyed by name, each with its metadata and version history, so
@@ -24,6 +24,9 @@ type secretSnapshot struct {
 	VerCounter int                    `json:"verCounter,omitempty"`
 	IAM        *driver.GCPIAMPolicy   `json:"iam,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every secret's full state as JSON. IncludeBodies is unused:
 // a secret without its value cannot be restored usefully, so values are always

@@ -9,7 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/kinesisvideo/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // kinesisVideoSnapshot is the full serialized state of the Kinesis Video mock.
 // The stores hold exported driver types, so they serialize directly, keyed by
@@ -18,6 +18,9 @@ type kinesisVideoSnapshot struct {
 	Streams  map[string]driver.StreamInfo  `json:"streams,omitempty"`
 	Channels map[string]driver.ChannelInfo `json:"channels,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Kinesis Video is
 // control-plane only and holds no bulk object bodies.

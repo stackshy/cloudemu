@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // dataCatalogSnapshot is the full serialized state of the Data Catalog mock.
 // Each store holds fully-exported driver value types keyed by their full GCP
@@ -21,6 +21,9 @@ type dataCatalogSnapshot struct {
 	TagTemplates json.RawMessage `json:"tagTemplates,omitempty"`
 	Tags         json.RawMessage `json:"tags,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every entry group, entry, tag template, and tag as JSON.
 // IncludeBodies is unused: Data Catalog is control-plane only and holds no bulk

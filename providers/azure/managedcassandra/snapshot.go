@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // mcSnapshot is the full serialized state of the Azure Managed Cassandra mock.
 // Both stores hold fully-exported mcdriver value types, so each round-trips
@@ -19,6 +19,9 @@ type mcSnapshot struct {
 	Clusters    json.RawMessage `json:"clusters,omitempty"`
 	DataCenters json.RawMessage `json:"dataCenters,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Managed Cassandra holds resource metadata, not bulk object bodies.

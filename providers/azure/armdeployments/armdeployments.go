@@ -30,11 +30,16 @@ type Mock struct {
 
 	mu    sync.Mutex
 	store *memstore.Store[driver.Deployment]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an empty deployment store.
 func New() *Mock {
-	return &Mock{store: memstore.New[driver.Deployment]()}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, store: memstore.New[driver.Deployment](counted)}
 }
 
 func key(sub, rg, name string) string {

@@ -84,20 +84,26 @@ type Mock struct {
 	// ids don't accumulate. Guarded by turnLocksMu.
 	turnLocks   map[string]*turnLock
 	turnLocksMu sync.Mutex
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Bedrock Agent runtime mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
+		writes:        writes,
 		opts:          opts,
-		sessions:      memstore.New[*driver.Session](),
-		sessionTags:   memstore.New[map[string]string](),
-		invocations:   memstore.New[*driver.Invocation](),
-		steps:         memstore.New[*driver.InvocationStep](),
-		conversations: memstore.New[*conversation](),
-		memories:      memstore.New[*driver.MemorySummary](),
-		executions:    memstore.New[*execution](),
-		docTokens:     memstore.New[*docToken](),
+		sessions:      memstore.New[*driver.Session](counted),
+		sessionTags:   memstore.New[map[string]string](counted),
+		invocations:   memstore.New[*driver.Invocation](counted),
+		steps:         memstore.New[*driver.InvocationStep](counted),
+		conversations: memstore.New[*conversation](counted),
+		memories:      memstore.New[*driver.MemorySummary](counted),
+		executions:    memstore.New[*execution](counted),
+		docTokens:     memstore.New[*docToken](counted),
 		execSettle:    settle.NewSet(),
 	}
 }

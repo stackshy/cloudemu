@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // clouddeploySnapshot is the full serialized state of the Cloud Deploy mock.
 // Both stores hold fully-exported cdriver value types keyed by their full
@@ -20,6 +20,9 @@ type clouddeploySnapshot struct {
 	Pipelines json.RawMessage `json:"pipelines,omitempty"`
 	Targets   json.RawMessage `json:"targets,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every pipeline and target as JSON. IncludeBodies is
 // unused: Cloud Deploy admin is control-plane only and holds no bulk object

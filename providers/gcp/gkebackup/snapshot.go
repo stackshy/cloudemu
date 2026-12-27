@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // gkebackupSnapshot is the full serialized state of the Backup for GKE mock.
 // Every store holds fully-exported gkbdriver value types keyed by their full
@@ -20,6 +20,9 @@ type gkebackupSnapshot struct {
 	BackupPlans  json.RawMessage `json:"backupPlans,omitempty"`
 	RestorePlans json.RawMessage `json:"restorePlans,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every backup plan and restore plan as JSON. IncludeBodies
 // is unused: Backup for GKE admin is control-plane only and holds no bulk

@@ -52,11 +52,16 @@ type Mock struct {
 	mu   sync.Mutex
 	jobs *memstore.Store[*driver.Job]
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a Cloud Scheduler mock with the given options.
 func New(opts *config.Options) *Mock {
-	return &Mock{jobs: memstore.New[*driver.Job](), opts: opts}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, jobs: memstore.New[*driver.Job](counted), opts: opts}
 }
 
 // CreateJob stores a new job, ENABLED, with retry/attemptDeadline defaults.

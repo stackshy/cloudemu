@@ -74,8 +74,8 @@ func Named(cfg *driver.TableConfig, name string) (View, bool) {
 }
 
 // NewItems returns an empty item store with a view for each of views.
-func NewItems[V ~map[string]any](views []View) *memstore.Store[V] {
-	s := memstore.New[V]()
+func NewItems[V ~map[string]any](views []View, opts ...memstore.Option) *memstore.Store[V] {
+	s := memstore.New[V](opts...)
 	for _, v := range views {
 		Add(s, v)
 	}

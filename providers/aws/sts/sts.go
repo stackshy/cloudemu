@@ -16,9 +16,13 @@ type Mock struct {
 
 	// sessions holds the issued credentials, by access key id.
 	sessions *memstore.Store[driver.Session]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an STS with no sessions.
 func New(opts *config.Options) *Mock {
-	return &Mock{opts: opts, sessions: memstore.New[driver.Session]()}
+	writes := memstore.NewCounter()
+
+	return &Mock{writes: writes, opts: opts, sessions: memstore.New[driver.Session](memstore.WithCounter(writes))}
 }

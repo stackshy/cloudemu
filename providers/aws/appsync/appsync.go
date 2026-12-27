@@ -71,15 +71,21 @@ type Mock struct {
 	domains     *memstore.Store[*domainData]
 	assocSettle *settle.Set
 	certs       CertificateResolver
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new AppSync mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		apis:        memstore.New[*apiData](),
+		writes:      writes,
+		apis:        memstore.New[*apiData](counted),
 		opts:        opts,
 		cacheSettle: settle.NewSet(),
-		domains:     memstore.New[*domainData](),
+		domains:     memstore.New[*domainData](counted),
 		assocSettle: settle.NewSet(),
 	}
 }

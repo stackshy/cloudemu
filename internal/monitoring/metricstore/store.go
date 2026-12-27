@@ -283,6 +283,9 @@ func (s *Store) settle(k SeriesKey, now time.Time) bool {
 	if ser.empty() {
 		delete(s.series, k)
 
+		// A Query may have rolled its last data away before.
+		s.gen++
+
 		return false
 	}
 

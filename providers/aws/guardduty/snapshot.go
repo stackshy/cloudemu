@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/guardduty/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // guarddutySnapshot is the full serialized state of the Amazon GuardDuty mock.
 // The detectors store holds an unexported *detectorData whose entire payload
@@ -134,6 +134,9 @@ type malwareScanSnapshot struct {
 	StartedAt    time.Time `json:"startedAt,omitempty"`
 	CompletedAt  time.Time `json:"completedAt,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. GuardDuty holds
 // resource metadata, not bulk object bodies.

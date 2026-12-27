@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // gkehubSnapshot is the full serialized state of the GKE Hub mock. All three
 // stores hold fully-exported gdriver value types keyed by their full GCP
@@ -21,6 +21,9 @@ type gkehubSnapshot struct {
 	Features    json.RawMessage `json:"features,omitempty"`
 	Fleets      json.RawMessage `json:"fleets,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every membership, feature and fleet as JSON. IncludeBodies
 // is unused: GKE Hub admin is control-plane only and holds no bulk object

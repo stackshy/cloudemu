@@ -9,7 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/fis/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // fisSnapshot is the full serialized state of the FIS mock. The stores hold
 // exported driver types, so they serialize directly, keyed by template id and by
@@ -18,6 +18,9 @@ type fisSnapshot struct {
 	Templates   map[string]driver.ExperimentTemplate `json:"templates,omitempty"`
 	Experiments map[string]driver.Experiment         `json:"experiments,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. FIS is control-plane
 // only and holds no bulk assets.

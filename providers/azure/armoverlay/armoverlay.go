@@ -25,11 +25,16 @@ var _ scope.ExtensionMember = (*Mock)(nil)
 type Mock struct {
 	mu    sync.RWMutex
 	store *memstore.Store[map[string]any]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an empty overlay store.
 func New(_ *config.Options) *Mock {
-	return &Mock{store: memstore.New[map[string]any]()}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, store: memstore.New[map[string]any](counted)}
 }
 
 // Capture records props for id, replacing any previous entry. An empty set

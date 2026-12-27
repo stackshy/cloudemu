@@ -67,17 +67,23 @@ type Mock struct {
 	// system-assigned identity reports it. Deterministic, so it survives a
 	// restart without being persisted.
 	tenantID string
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty Logic Apps mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	var clock config.Clock = config.RealClock{}
 	if opts != nil && opts.Clock != nil {
 		clock = opts.Clock
 	}
 
 	return &Mock{
-		store:    memstore.New[*driver.Workflow](),
+		writes:   writes,
+		store:    memstore.New[*driver.Workflow](counted),
 		clock:    clock,
 		tenantID: idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}

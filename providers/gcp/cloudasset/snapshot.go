@@ -13,6 +13,9 @@ type cloudAssetSnapshot struct {
 	Feeds map[string]driver.Feed `json:"feeds,omitempty"`
 }
 
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
 // Snapshot captures every feed. The export operations are in the snapshot of
 // the operation registry. IncludeBodies is unused.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {

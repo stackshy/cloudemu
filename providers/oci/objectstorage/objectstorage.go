@@ -191,12 +191,18 @@ type Mock struct {
 	namespace  string
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new OCI Object Storage mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		buckets:   memstore.New[*bucketData](),
+		writes:    writes,
+		buckets:   memstore.New[*bucketData](counted),
 		namespace: namespaceFor(opts.TenancyOCID),
 		opts:      opts,
 	}

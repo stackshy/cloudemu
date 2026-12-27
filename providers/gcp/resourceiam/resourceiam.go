@@ -34,11 +34,16 @@ type Mock struct {
 	// mu makes SetIamPolicy's etag compare and write one atomic step.
 	mu       sync.Mutex
 	policies *memstore.Store[driver.Policy]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an empty policy store.
 func New() *Mock {
-	return &Mock{policies: memstore.New[driver.Policy]()}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, policies: memstore.New[driver.Policy](counted)}
 }
 
 // GetIamPolicy returns the policy of name, or version 1 with the initial etag
@@ -145,6 +150,9 @@ func (m *Mock) DeleteIamPolicies(_ context.Context, name string) {
 		}
 	}
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot serializes every stored policy.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {

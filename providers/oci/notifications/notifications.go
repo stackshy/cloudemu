@@ -86,14 +86,20 @@ type Mock struct {
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new OCI Notifications mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		topics:     memstore.New[*topicData](),
-		subs:       memstore.New[*driver.OCISubscription](),
-		deliveries: memstore.New[[]driver.OCIMessage](),
+		writes:     writes,
+		topics:     memstore.New[*topicData](counted),
+		subs:       memstore.New[*driver.OCISubscription](counted),
+		deliveries: memstore.New[[]driver.OCIMessage](counted),
 		opts:       opts,
 	}
 }

@@ -79,14 +79,20 @@ type Mock struct {
 	// system-assigned identity and default authority reports it. Deterministic,
 	// so it survives a restart without being persisted.
 	tenantID string
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty healthcareapis mock.
 func New(_ *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		workspaces: memstore.New[*driver.Workspace](),
-		fhir:       memstore.New[*driver.FhirService](),
-		dicom:      memstore.New[*driver.DicomService](),
+		writes:     writes,
+		workspaces: memstore.New[*driver.Workspace](counted),
+		fhir:       memstore.New[*driver.FhirService](counted),
+		dicom:      memstore.New[*driver.DicomService](counted),
 		tenantID:   idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}
 }

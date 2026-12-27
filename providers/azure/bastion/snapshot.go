@@ -9,7 +9,7 @@ import (
 )
 
 // Compile-time check that Mock is persistable.
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // bastionSnapshot is the full serialized state of the Azure Bastion mock. The
 // store holds fully-exported driver value types (generic-JSON maps included) and
@@ -18,6 +18,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type bastionSnapshot struct {
 	Hosts json.RawMessage `json:"hosts,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the bastion mock holds no bulk object bodies.

@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // snapshotState is the on-disk shape: the live services and their child
 // resources keyed by the (lowercased) service resource id, and the
@@ -18,6 +18,9 @@ type snapshotState struct {
 	Children json.RawMessage `json:"children,omitempty"`
 	Deleted  json.RawMessage `json:"deleted,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every API Management service, its child resources and the
 // soft-deleted services. IncludeBodies is unused: these resources hold no bulk

@@ -63,17 +63,23 @@ type Mock struct {
 	secrets SecretSource
 	// functions runs function-backed services; nil leaves them on the stub.
 	functions FunctionInvoker
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a Cloud Run mock with the given options. opts.ContainerEngine,
 // when set, backs job executions with real containers.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		jobs:          memstore.New[*driver.Job](),
-		executions:    memstore.New[*driver.Execution](),
-		services:      memstore.New[*driver.Service](),
-		revisions:     memstore.New[*driver.Revision](),
-		engineHandles: memstore.New[[]string](),
+		writes:        writes,
+		jobs:          memstore.New[*driver.Job](counted),
+		executions:    memstore.New[*driver.Execution](counted),
+		services:      memstore.New[*driver.Service](counted),
+		revisions:     memstore.New[*driver.Revision](counted),
+		engineHandles: memstore.New[[]string](counted),
 		handlers:      make(map[string]driver.HandlerFunc),
 		opts:          opts,
 	}

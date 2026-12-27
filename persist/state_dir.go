@@ -68,6 +68,7 @@ type StateDir struct {
 type entry struct {
 	ref    segmentRef
 	bodies []string // the digests it refers to
+	ver    version  // of the state in it, when this StateDir saved it
 }
 
 // entries are saved services by provider key and service.
@@ -318,6 +319,14 @@ func (d *StateDir) load(ref segmentRef, table snapshot.BodyTable, keep bool) (se
 // It is Options.Saved for a Freeze whose Frozen goes to Save.
 func (d *StateDir) Saved(digest string) bool { return isDigest(digest) && d.files[bodyFile(digest)] }
 
+// Unchanged reports whether the last save has this generation of s. It is
+// Options.Unchanged for a Freeze whose Frozen goes to Save.
+func (d *StateDir) Unchanged(service string, s snapshot.Versioned, generation uint64) bool {
+	provider, name := path.Split(service)
+
+	return version{service: s, generation: generation}.same(d.entries[path.Clean(provider)][name].ver)
+}
+
 // Save makes f, with the services this server does not run, the saved state.
 // It writes nothing and returns false when that is what is saved already. After
 // an error the state of the last save is still the saved one.
@@ -339,6 +348,8 @@ func (d *StateDir) Save(ctx context.Context, f *Frozen) (changed bool, err error
 	}
 
 	if d.manifest != nil && sameServices(next, d.entries) {
+		d.entries = next // with the newer versions
+
 		return false, nil
 	}
 
@@ -361,16 +372,24 @@ func (d *StateDir) checkUnchanged() error {
 }
 
 // writeSegments writes the services of f that are not saved yet, one at a time.
+// It keeps the file of a service that did not change since the last save.
 func (d *StateDir) writeSegments(ctx context.Context, f *Frozen) (entries, error) {
 	next := entries{}
 	bodies := snapshot.BodyTable{}
 
-	for _, provider := range sortedKeys(f.providers) {
-		for _, service := range sortedKeys(f.providers[provider]) {
+	for _, provider := range sortedKeys(f.versions) {
+		for _, service := range sortedKeys(f.versions[provider]) {
 			name := path.Join(provider, service)
 
 			if err := ctx.Err(); err != nil {
 				return nil, err
+			}
+
+			ver := f.versions[provider][service]
+			if saved, ok := d.entries[provider][service]; ok && ver.same(saved.ver) {
+				next.set(provider, service, saved)
+
+				continue
 			}
 
 			seg, err := snapshot.Encode(ctx, f.providers[provider][service], bodies)
@@ -383,7 +402,7 @@ func (d *StateDir) writeSegments(ctx context.Context, f *Frozen) (entries, error
 				return nil, fmt.Errorf("write %s: %w", name, err)
 			}
 
-			next.set(provider, service, entry{ref: ref, bodies: seg.Digests})
+			next.set(provider, service, entry{ref: ref, bodies: seg.Digests, ver: ver})
 		}
 	}
 

@@ -37,13 +37,19 @@ type Mock struct {
 	dataCenters *memstore.Store[mcdriver.DataCenter] // key = "rg/cluster/name"
 
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Managed Cassandra mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		clusters:    memstore.New[mcdriver.Cluster](),
-		dataCenters: memstore.New[mcdriver.DataCenter](),
+		writes:      writes,
+		clusters:    memstore.New[mcdriver.Cluster](counted),
+		dataCenters: memstore.New[mcdriver.DataCenter](counted),
 		opts:        opts,
 	}
 }

@@ -26,13 +26,19 @@ type Mock struct {
 	inventory Inventory
 	projectID func(number string) (string, bool)
 	opts      *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an empty Cloud Asset backend. Without SetInventory an export
 // finds no asset.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		feeds:     memstore.New[driver.Feed](),
+		writes:    writes,
+		feeds:     memstore.New[driver.Feed](counted),
 		projectID: func(string) (string, bool) { return "", false },
 		opts:      opts,
 	}

@@ -25,6 +25,10 @@ type Options struct {
 	// chunk with this digest already. A body whose chunks all do is kept also
 	// without IncludeBodies: that costs nothing.
 	Saved func(digest string) bool
+	// Unchanged, when not nil, reports whether the destination holds this
+	// generation of a service, named <provider key>/<service>, already. It is
+	// not frozen then.
+	Unchanged func(service string, s Versioned, generation uint64) bool
 }
 
 // Snapshottable is implemented by every service that owns durable state.
@@ -37,6 +41,17 @@ type Snapshottable interface {
 	// Restore loads seg into a freshly built service. It must not call an
 	// engine, make a network call, start a goroutine or call another service.
 	Restore(ctx context.Context, seg Segment) error
+}
+
+// Versioned is a Snapshottable that can tell whether its state changed. A save
+// does not encode it again while Generation returns what it did before, so a
+// change that does not move it is lost: only a service whose whole state is in
+// memstore stores and cells of one memstore.Counter, and in metric stores, has
+// the method. A pointer type implements it.
+type Versioned interface {
+	Snapshottable
+	// Generation returns a number that every change of the state raises.
+	Generation() uint64
 }
 
 // Segment is the encoded state of one service.

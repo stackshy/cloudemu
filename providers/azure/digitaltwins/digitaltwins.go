@@ -64,18 +64,24 @@ type Mock struct {
 	// system-assigned identity reports it. Deterministic, so it survives a
 	// restart without being persisted.
 	tenantID string
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty Digital Twins mock. The clock stamps the instance
 // timestamps; it falls back to the real clock when opts (or its clock) is nil.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	clock := config.Clock(config.RealClock{})
 	if opts != nil && opts.Clock != nil {
 		clock = opts.Clock
 	}
 
 	return &Mock{
-		store:    memstore.New[*driver.Instance](),
+		writes:   writes,
+		store:    memstore.New[*driver.Instance](counted),
 		clock:    clock,
 		tenantID: idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}

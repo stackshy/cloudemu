@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // datafusionSnapshot is the full serialized state of the Data Fusion mock.
 // Every store holds fully-exported dfdriver value types keyed by their full
@@ -19,6 +19,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type datafusionSnapshot struct {
 	Instances json.RawMessage `json:"instances,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every instance as JSON. IncludeBodies is unused: Data
 // Fusion admin is control-plane only and holds no bulk bodies.

@@ -73,12 +73,18 @@ type Mock struct {
 	// identity reports it. Deterministic, so it survives a restart unpersisted.
 	tenantID string
 	opts     *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty Managed Lustre mock.
 func New(o *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		store:    memstore.New[*driver.AmlFilesystem](),
+		writes:   writes,
+		store:    memstore.New[*driver.AmlFilesystem](counted),
 		tenantID: idgen.SyntheticGUID("cloudemu/azure/tenant"),
 		opts:     o,
 	}

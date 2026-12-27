@@ -41,15 +41,21 @@ type Mock struct {
 	opts *config.Options
 	// ops holds the operations the mutating calls return.
 	ops opdriver.Store
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new GKE Hub mock.
 // The operations it returns are recorded in ops and read back from it.
 func New(opts *config.Options, ops opdriver.Store) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		memberships: memstore.New[gdriver.Resource](),
-		features:    memstore.New[gdriver.Resource](),
-		fleets:      memstore.New[gdriver.Resource](),
+		writes:      writes,
+		memberships: memstore.New[gdriver.Resource](counted),
+		features:    memstore.New[gdriver.Resource](counted),
+		fleets:      memstore.New[gdriver.Resource](counted),
 		opts:        opts,
 		ops:         ops,
 	}

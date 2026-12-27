@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // serviceBusSnapshot is the full serialized state of the Service Bus mock: every
 // message store keyed by its URL, and every namespace keyed by its name.
@@ -46,6 +46,9 @@ type queueSnapshot struct {
 	Sessions               map[string]*sessionState `json:"sessions,omitempty"`
 	LastSequence           int64                    `json:"lastSequence,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Service Bus message bodies are the queue state, not bulk object assets.
@@ -93,7 +96,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	restored := make(map[string]*queueData, len(snap.Queues))
 	for url, qs := range snap.Queues {
-		restored[url] = restoreQueue(qs)
+		restored[url] = restoreQueue(qs, memstore.WithCounter(m.writes))
 		m.queues.Set(url, restored[url])
 	}
 
@@ -112,7 +115,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	return nil
 }
 
-func restoreQueue(qs *queueSnapshot) *queueData {
+func restoreQueue(qs *queueSnapshot, counted memstore.Option) *queueData {
 	return &queueData{
 		info: qs.Info, delaySeconds: qs.DelaySeconds, visibilityTimeout: qs.VisibilityTimeout,
 		maxMessageSize: qs.MaxMessageSize, messageRetention: qs.MessageRetention,
@@ -123,7 +126,7 @@ func restoreQueue(qs *queueSnapshot) *queueData {
 		rt: memstore.NewCell(queueRuntime{
 			messages: qs.Messages, deduplicationIndex: qs.DeduplicationIndex,
 			dedupByMessageID: qs.DedupByMessageID, sessions: qs.Sessions, lastSequence: qs.LastSequence,
-		}),
+		}, counted),
 	}
 }
 

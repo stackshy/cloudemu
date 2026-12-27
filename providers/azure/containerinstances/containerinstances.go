@@ -73,12 +73,18 @@ type Mock struct {
 	// engineOps holds a group while a container engine starts or stops its
 	// containers, so no engine call runs under mu.
 	engineOps idempotency.Keys
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Azure Container Instances mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		groups: memstore.New[*groupData](),
+		writes: writes,
+		groups: memstore.New[*groupData](counted),
 		opts:   opts,
 	}
 }

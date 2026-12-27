@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // secretsSnapshot is the full serialized state of the Secrets Manager mock:
 // every secret keyed by name, each with its metadata, version history, and
@@ -38,6 +38,9 @@ type secretSnapshot struct {
 	RotationConfiguredAt time.Time                  `json:"rotationConfiguredAt,omitempty"`
 	LastRotatedDate      time.Time                  `json:"lastRotatedDate,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every secret's full state as JSON. IncludeBodies is unused.
 // A secret without its value cannot be restored usefully, so values are always

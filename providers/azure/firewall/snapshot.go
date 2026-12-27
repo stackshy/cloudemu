@@ -9,7 +9,7 @@ import (
 )
 
 // Compile-time check that Mock is persistable.
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // fwSnapshot is the full serialized state of the Azure Firewall mock. Both stores
 // hold fully-exported driver value types (generic-JSON maps included) and
@@ -20,6 +20,9 @@ type fwSnapshot struct {
 	Policies  json.RawMessage `json:"policies,omitempty"`
 	Groups    json.RawMessage `json:"ruleCollectionGroups,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the firewall mock holds no bulk object bodies.

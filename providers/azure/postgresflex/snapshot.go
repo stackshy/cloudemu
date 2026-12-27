@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // pgFlexSnapshot is the full serialized state of the Postgres Flexible Server
 // mock. Every store holds a fully-exported rdsdriver value, so each round-trips
@@ -25,6 +25,9 @@ type pgFlexSnapshot struct {
 	Configurations json.RawMessage `json:"configurations,omitempty"`
 	AdminPasswords json.RawMessage `json:"adminPasswords,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Postgres Flex holds no bulk object bodies.

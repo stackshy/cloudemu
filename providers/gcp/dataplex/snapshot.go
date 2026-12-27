@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // dataplexSnapshot is the full serialized state of the Dataplex mock. Every
 // store holds fully-exported dpdriver value types keyed by their full GCP
@@ -21,6 +21,9 @@ type dataplexSnapshot struct {
 	Zones  json.RawMessage `json:"zones,omitempty"`
 	Assets json.RawMessage `json:"assets,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every lake, zone and asset as JSON. IncludeBodies is
 // unused: Dataplex admin is control-plane only and holds no bulk object

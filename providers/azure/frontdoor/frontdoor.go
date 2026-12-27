@@ -29,14 +29,20 @@ type Mock struct {
 	endpoints    *memstore.Store[driver.AzureFrontDoorEndpoint]
 	originGroups *memstore.Store[driver.AzureFrontDoorOriginGroup]
 	opts         *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Front Door mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		profiles:     memstore.New[driver.AzureFrontDoorProfile](),
-		endpoints:    memstore.New[driver.AzureFrontDoorEndpoint](),
-		originGroups: memstore.New[driver.AzureFrontDoorOriginGroup](),
+		writes:       writes,
+		profiles:     memstore.New[driver.AzureFrontDoorProfile](counted),
+		endpoints:    memstore.New[driver.AzureFrontDoorEndpoint](counted),
+		originGroups: memstore.New[driver.AzureFrontDoorOriginGroup](counted),
 		opts:         opts,
 	}
 }

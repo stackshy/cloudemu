@@ -48,6 +48,8 @@ type Mock struct {
 	arm        *ARMState
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -89,9 +91,13 @@ func metricUnit(name string) string {
 
 // New creates a new Log Analytics mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		groups: memstore.New[*logGroup](),
-		arm:    NewARMState(),
+		writes: writes,
+		groups: memstore.New[*logGroup](counted),
+		arm:    NewARMState(counted),
 		opts:   opts,
 	}
 }
@@ -139,9 +145,9 @@ func (m *Mock) CreateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*dr
 
 	g := &logGroup{
 		info:          info,
-		streams:       memstore.New[*logStream](),
-		metricFilters: memstore.New[*driver.MetricFilterInfo](),
-		subFilters:    memstore.New[*driver.SubscriptionFilterInfo](),
+		streams:       memstore.New[*logStream](memstore.WithCounter(m.writes)),
+		metricFilters: memstore.New[*driver.MetricFilterInfo](memstore.WithCounter(m.writes)),
+		subFilters:    memstore.New[*driver.SubscriptionFilterInfo](memstore.WithCounter(m.writes)),
 	}
 
 	m.groups.Set(key, g)

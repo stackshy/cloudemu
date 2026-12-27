@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // snapshotState is the on-disk shape: the workspace, FHIR and DICOM stores keyed
 // by their (lowercased) resource ids. The estate tenant id is deterministic
@@ -18,6 +18,9 @@ type snapshotState struct {
 	Fhir       json.RawMessage `json:"fhir,omitempty"`
 	Dicom      json.RawMessage `json:"dicom,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every healthcareapis workspace, FHIR service and DICOM
 // service. IncludeBodies is unused: these resources hold no bulk object bodies.

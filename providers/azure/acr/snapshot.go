@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // acrSnapshot is the full serialized state of the ACR mock: the data-plane repo
 // catalog (repos, keyed by name, each with its images/layers, scan results,
@@ -83,6 +83,9 @@ type registryDataSnapshot struct {
 	Password  string               `json:"password,omitempty"`
 	Password2 string               `json:"password2,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // ACR stores image metadata/layers, not bulk blobs.
@@ -169,7 +172,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for name, rs := range snap.Repos {
-		rd, err := restoreRepo(rs)
+		rd, err := restoreRepo(rs, memstore.WithCounter(m.writes))
 		if err != nil {
 			return err
 		}
@@ -184,11 +187,11 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	return m.restoreStores(&snap)
 }
 
-func restoreRepo(rs *repoDataSnapshot) (*repoData, error) {
+func restoreRepo(rs *repoDataSnapshot, counted memstore.Option) (*repoData, error) {
 	rd := &repoData{
 		info:          rs.Info,
-		images:        memstore.New[*imageData](),
-		scans:         memstore.New[*driver.ScanResult](),
+		images:        memstore.New[*imageData](counted),
+		scans:         memstore.New[*driver.ScanResult](counted),
 		policy:        rs.Policy,
 		scanOnPush:    rs.ScanOnPush,
 		tagMutability: rs.TagMutability,

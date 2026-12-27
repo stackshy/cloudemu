@@ -81,6 +81,8 @@ type Mock struct {
 	// engineOps holds a function while its code is deployed to or removed from a
 	// function engine, so no engine call runs under sitesMu.
 	engineOps idempotency.Keys
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -119,12 +121,16 @@ func (m *Mock) emitMetric(functionName string, metrics map[string]float64) {
 
 // New creates a new Azure Functions mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		funcs:    memstore.New[funcData](),
-		layers:   memstore.New[*layerData](),
-		mappings: memstore.New[*driver.EventSourceMappingInfo](),
-		plans:    memstore.New[*driver.AppServicePlan](),
-		sites:    memstore.New[*driver.SiteMeta](),
+		writes:   writes,
+		funcs:    memstore.New[funcData](counted),
+		layers:   memstore.New[*layerData](counted),
+		mappings: memstore.New[*driver.EventSourceMappingInfo](counted),
+		plans:    memstore.New[*driver.AppServicePlan](counted),
+		sites:    memstore.New[*driver.SiteMeta](counted),
 		opts:     opts,
 		handlers: make(map[string]driver.HandlerFunc),
 	}
@@ -157,7 +163,7 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 	fd := funcData{
 		info: info, engineBacked: engineBacked,
 		nextVersion: initialVersion,
-		aliases:     memstore.New[*aliasData](),
+		aliases:     memstore.New[*aliasData](memstore.WithCounter(m.writes)),
 	}
 	if engineBacked {
 		fd.code = memstore.NewBody(cfg.Code)

@@ -13,7 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/serverless/funcengine"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // functionsSnapshot is the full serialized state of the Azure Functions mock.
 // The funcs store holds an unexported funcData whose payload (function info,
@@ -59,6 +59,9 @@ type layerSnapshot struct {
 	Versions json.RawMessage `json:"versions,omitempty"`
 	NextVer  int             `json:"nextVer,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. The deployed packages are
 // bodies; the configuration of a function is always captured.
@@ -178,7 +181,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for name, fs := range snap.Funcs {
-		fd := restoreFunc(fs)
+		fd := restoreFunc(fs, memstore.WithCounter(m.writes))
 
 		if fs.Code != nil {
 			code, _, err := seg.Body(*fs.Code)
@@ -193,7 +196,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for name, ls := range snap.Layers {
-		ld := &layerData{versions: memstore.New[*driver.LayerVersion](), nextVer: ls.NextVer}
+		ld := &layerData{versions: memstore.New[*driver.LayerVersion](memstore.WithCounter(m.writes)), nextVer: ls.NextVer}
 		if len(ls.Versions) > 0 {
 			if err := ld.versions.LoadSnapshot(ls.Versions); err != nil {
 				return fmt.Errorf("functions: restore layer versions: %w", err)
@@ -229,10 +232,10 @@ func (m *Mock) restoreGenericStores(snap *functionsSnapshot) error {
 	return nil
 }
 
-func restoreFunc(fs *funcSnapshot) funcData {
+func restoreFunc(fs *funcSnapshot, counted memstore.Option) funcData {
 	fd := funcData{
 		info: fs.Info, engineBacked: fs.EngineBacked, nextVersion: fs.NextVersion,
-		aliases: memstore.New[*aliasData](), concurrency: fs.Concurrency,
+		aliases: memstore.New[*aliasData](counted), concurrency: fs.Concurrency,
 	}
 
 	for _, v := range fs.Versions {

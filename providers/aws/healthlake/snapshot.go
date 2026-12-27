@@ -9,7 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/healthlake/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // healthlakeSnapshot is the full serialized state of the HealthLake mock. The
 // store holds exported driver types, so it serializes directly, keyed by
@@ -17,6 +17,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type healthlakeSnapshot struct {
 	Datastores map[string]driver.Datastore `json:"datastores,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. HealthLake is
 // control-plane only and holds no bulk object bodies.

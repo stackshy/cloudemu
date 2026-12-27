@@ -63,11 +63,16 @@ type Mock struct {
 
 	mu    sync.RWMutex
 	store *memstore.Store[*driver.ElasticSan]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty Elastic SAN mock.
 func New(_ *config.Options) *Mock {
-	return &Mock{store: memstore.New[*driver.ElasticSan]()}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, store: memstore.New[*driver.ElasticSan](counted)}
 }
 
 // key is the case-insensitive store key for a resource.

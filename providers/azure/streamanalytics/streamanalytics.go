@@ -77,21 +77,27 @@ type Mock struct {
 	clock    config.Clock
 	jobs     *memstore.Store[*driver.StreamingJob]
 	children *memstore.Store[*driver.Child]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty Stream Analytics mock. The clock stamps a job's stable
 // createdDate; it falls back to the real clock when opts (or its clock) is nil
 // so the mock stays usable standalone (e.g. New(nil) in tests).
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	clock := config.Clock(config.RealClock{})
 	if opts != nil && opts.Clock != nil {
 		clock = opts.Clock
 	}
 
 	return &Mock{
+		writes:   writes,
 		clock:    clock,
-		jobs:     memstore.New[*driver.StreamingJob](),
-		children: memstore.New[*driver.Child](),
+		jobs:     memstore.New[*driver.StreamingJob](counted),
+		children: memstore.New[*driver.Child](counted),
 	}
 }
 

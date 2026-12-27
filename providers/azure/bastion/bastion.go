@@ -37,13 +37,19 @@ type Mock struct {
 
 	hosts *memstore.Store[driver.BastionHost]
 	opts  *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Azure Bastion mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		hosts: memstore.New[driver.BastionHost](),
-		opts:  opts,
+		writes: writes,
+		hosts:  memstore.New[driver.BastionHost](counted),
+		opts:   opts,
 	}
 }
 

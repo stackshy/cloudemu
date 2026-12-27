@@ -96,15 +96,21 @@ type Mock struct {
 	// because each detector gets a distinct server-minted ID.
 	createMu sync.Mutex
 	opts     *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new GuardDuty mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		detectors:    memstore.New[*detectorData](),
-		orgAdmins:    memstore.New[bool](),
-		malwarePlans: memstore.New[malwarePlanData](),
-		malwareScans: memstore.New[malwareScanData](),
+		writes:       writes,
+		detectors:    memstore.New[*detectorData](counted),
+		orgAdmins:    memstore.New[bool](counted),
+		malwarePlans: memstore.New[malwarePlanData](counted),
+		malwareScans: memstore.New[malwareScanData](counted),
 		opts:         opts,
 	}
 }

@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // fcmSnapshot is the full serialized state of the FCM mock: every topic keyed by
 // name. topicData holds a nested subscriptions store (fully-exported
@@ -28,6 +28,9 @@ type topicSnapshot struct {
 	Subscriptions json.RawMessage    `json:"subscriptions,omitempty"`
 	Messages      []publishedMessage `json:"messages,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // FCM holds no bulk object bodies.
@@ -75,7 +78,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for name, ts := range snap.Topics {
-		td, err := restoreTopic(ts)
+		td, err := restoreTopic(ts, memstore.WithCounter(m.writes))
 		if err != nil {
 			return err
 		}
@@ -86,10 +89,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	return nil
 }
 
-func restoreTopic(ts *topicSnapshot) (*topicData, error) {
+func restoreTopic(ts *topicSnapshot, counted memstore.Option) (*topicData, error) {
 	td := &topicData{
 		info:          ts.Info,
-		subscriptions: memstore.New[driver.SubscriptionInfo](),
+		subscriptions: memstore.New[driver.SubscriptionInfo](counted),
 	}
 
 	if len(ts.Subscriptions) > 0 {

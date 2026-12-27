@@ -42,14 +42,20 @@ type Mock struct {
 	links   *memstore.Store[driver.VirtualNetworkLink]
 	records *memstore.Store[driver.RecordSet]
 	opts    *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Private DNS mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		zones:   memstore.New[driver.PrivateZone](),
-		links:   memstore.New[driver.VirtualNetworkLink](),
-		records: memstore.New[driver.RecordSet](),
+		writes:  writes,
+		zones:   memstore.New[driver.PrivateZone](counted),
+		links:   memstore.New[driver.VirtualNetworkLink](counted),
+		records: memstore.New[driver.RecordSet](counted),
 		opts:    opts,
 	}
 }

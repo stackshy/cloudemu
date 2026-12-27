@@ -99,13 +99,19 @@ type Mock struct {
 	names      *memstore.Store[string]
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new OCI NoSQL mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		tables: memstore.New[*tableData](),
-		names:  memstore.New[string](),
+		writes: writes,
+		tables: memstore.New[*tableData](counted),
+		names:  memstore.New[string](counted),
 		opts:   opts,
 	}
 }
@@ -403,7 +409,7 @@ func (m *Mock) newTable(
 		TimeUpdated:    now,
 		Scope:          scope.Scope{Compartment: compartmentID},
 	}
-	t.items = newItems(t)
+	t.items = newItems(t, memstore.WithCounter(m.writes))
 
 	return t, nil
 }

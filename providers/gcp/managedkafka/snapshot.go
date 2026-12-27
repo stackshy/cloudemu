@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // managedkafkaSnapshot is the full serialized state of the Managed Kafka mock.
 // Every store holds fully-exported mkdriver value types keyed by their full
@@ -19,6 +19,9 @@ type managedkafkaSnapshot struct {
 	Clusters json.RawMessage `json:"clusters,omitempty"`
 	Topics   json.RawMessage `json:"topics,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every cluster and topic as JSON. IncludeBodies is unused:
 // Managed Kafka is control-plane only and holds no bulk object bodies.

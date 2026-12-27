@@ -268,26 +268,36 @@ func (c *coverage) stateFields(typ string) []field {
 	return out
 }
 
-// snapshotReads returns the selector names read in the Snapshot call graph:
-// Snapshot, every function or method of the package it calls or names, and
-// every MarshalJSON and every Encode of a snapshot.Frozen of the package
-// (encoding/json and the export call them).
+// snapshotReads returns the selector names read in the Snapshot call graph.
 func snapshotReads(p *goPkg, snap *ast.FuncDecl) map[string]bool {
-	byName := map[string][]*ast.FuncDecl{}
+	read := map[string]bool{}
 
-	for name, fn := range p.funcs {
-		byName[name] = append(byName[name], fn)
+	for fn := range snapshotCalls(p, snap) {
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				read[sel.Sel.Name] = true
+			}
+
+			return true
+		})
 	}
 
-	for _, ms := range p.methods {
-		for name, fn := range ms {
-			byName[name] = append(byName[name], fn)
-		}
+	return read
+}
+
+// snapshotCalls returns the Snapshot call graph: Snapshot, every function or
+// method of the package it calls or names, and every MarshalJSON and every
+// Encode of a snapshot.Frozen of the package (encoding/json and the export
+// call them).
+func snapshotCalls(p *goPkg, snap *ast.FuncDecl) map[*ast.FuncDecl]bool {
+	byName := map[string][]*ast.FuncDecl{}
+
+	for _, fn := range allFuncs(p) {
+		byName[fn.Name.Name] = append(byName[fn.Name.Name], fn)
 	}
 
 	queue := slices.Concat([]*ast.FuncDecl{snap}, byName["MarshalJSON"], byName["Encode"])
 	seen := map[*ast.FuncDecl]bool{}
-	read := map[string]bool{}
 
 	for len(queue) > 0 {
 		fn := queue[0]
@@ -302,7 +312,6 @@ func snapshotReads(p *goPkg, snap *ast.FuncDecl) map[string]bool {
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.SelectorExpr:
-				read[n.Sel.Name] = true
 				queue = append(queue, byName[n.Sel.Name]...)
 			case *ast.Ident:
 				queue = append(queue, byName[n.Name]...)
@@ -312,7 +321,7 @@ func snapshotReads(p *goPkg, snap *ast.FuncDecl) map[string]bool {
 		})
 	}
 
-	return read
+	return seen
 }
 
 // isState reports whether a field type in file f holds data rather than
@@ -377,6 +386,8 @@ func (c *coverage) isStateSelector(f *ast.File, sel *ast.SelectorExpr) bool {
 	}
 
 	switch {
+	case ip == modulePath+"/internal/memstore" && sel.Sel.Name == "Counter":
+		return false // counts the writes of the state, see versioned_state_test.go
 	case ip == "context" || ip == "log/slog" || ip == "log" || ip == "io" || ip == "net/http":
 		return false
 	case ip == modulePath+"/config":

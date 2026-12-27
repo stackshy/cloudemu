@@ -85,17 +85,23 @@ type Mock struct {
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Postgres Flex mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		instances:      memstore.New[rdsdriver.Instance](),
-		snapshots:      memstore.New[rdsdriver.Snapshot](),
-		databases:      memstore.New[rdsdriver.Database](),
-		firewallRules:  memstore.New[rdsdriver.FirewallRule](),
-		configurations: memstore.New[rdsdriver.Configuration](),
-		adminPasswords: memstore.New[string](),
+		writes:         writes,
+		instances:      memstore.New[rdsdriver.Instance](counted),
+		snapshots:      memstore.New[rdsdriver.Snapshot](counted),
+		databases:      memstore.New[rdsdriver.Database](counted),
+		firewallRules:  memstore.New[rdsdriver.FirewallRule](counted),
+		configurations: memstore.New[rdsdriver.Configuration](counted),
+		adminPasswords: memstore.New[string](counted),
 		instSettle:     settle.NewSet(),
 		opts:           opts,
 	}

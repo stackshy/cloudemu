@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // vpcaccessSnapshot is the full serialized state of the Serverless VPC Access
 // mock. Every store holds fully-exported vpcdriver value types keyed by their
@@ -19,6 +19,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type vpcaccessSnapshot struct {
 	Connectors json.RawMessage `json:"connectors,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every connector as JSON. IncludeBodies is unused:
 // Serverless VPC Access admin is control-plane only and holds no bulk object

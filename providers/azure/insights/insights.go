@@ -35,18 +35,24 @@ type Mock struct {
 	notifications *memstore.Store[driver.TestNotification]
 	opts          *config.Options
 	alarms        alarmEngine
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an empty store. A nil opts uses the real clock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	if opts == nil {
 		opts = config.NewOptions()
 	}
 
 	return &Mock{
-		resources:     memstore.New[driver.Resource](),
-		diagnostics:   memstore.New[driver.DiagnosticSetting](),
-		notifications: memstore.New[driver.TestNotification](),
+		writes:        writes,
+		resources:     memstore.New[driver.Resource](counted),
+		diagnostics:   memstore.New[driver.DiagnosticSetting](counted),
+		notifications: memstore.New[driver.TestNotification](counted),
 		opts:          opts,
 	}
 }

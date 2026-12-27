@@ -49,6 +49,8 @@ type Mock struct {
 	repos      *memstore.Store[*repoData]
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -75,9 +77,13 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 
 // New creates a new Artifact Registry mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		repos: memstore.New[*repoData](),
-		opts:  opts,
+		writes: writes,
+		repos:  memstore.New[*repoData](counted),
+		opts:   opts,
 	}
 }
 
@@ -117,8 +123,8 @@ func (m *Mock) CreateRepository(_ context.Context, cfg driver.RepositoryConfig) 
 
 	rd := &repoData{
 		info:          info,
-		images:        memstore.New[*imageData](),
-		scans:         memstore.New[*driver.ScanResult](),
+		images:        memstore.New[*imageData](memstore.WithCounter(m.writes)),
+		scans:         memstore.New[*driver.ScanResult](memstore.WithCounter(m.writes)),
 		scanOnPush:    cfg.ImageScanOnPush,
 		tagMutability: mutability,
 	}

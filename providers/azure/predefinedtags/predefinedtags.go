@@ -31,11 +31,16 @@ var _ driver.PredefinedTags = (*Mock)(nil)
 type Mock struct {
 	mu    sync.Mutex
 	store *memstore.Store[driver.Name]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an empty store.
 func New() *Mock {
-	return &Mock{store: memstore.New[driver.Name]()}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, store: memstore.New[driver.Name](counted)}
 }
 
 func key(sub, name string) string {

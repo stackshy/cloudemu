@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // artifactregistrySnapshot is the full serialized state of the GCP Artifact
 // Registry mock: every repository keyed by name, each carrying its metadata,
@@ -40,6 +40,9 @@ type imageSnapshot struct {
 	Detail driver.ImageDetail `json:"detail"`
 	Layers []driver.LayerInfo `json:"layers,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every repository and its images as JSON. IncludeBodies is
 // unused: image records carry no bulk blob bodies.
@@ -96,7 +99,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	defer m.mu.Unlock()
 
 	for name, rs := range snap.Repos {
-		rd, err := restoreRepo(rs)
+		rd, err := restoreRepo(rs, memstore.WithCounter(m.writes))
 		if err != nil {
 			return err
 		}
@@ -107,11 +110,11 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	return nil
 }
 
-func restoreRepo(rs *repoSnapshot) (*repoData, error) {
+func restoreRepo(rs *repoSnapshot, counted memstore.Option) (*repoData, error) {
 	rd := &repoData{
 		info:          rs.Info,
-		images:        memstore.New[*imageData](),
-		scans:         memstore.New[*driver.ScanResult](),
+		images:        memstore.New[*imageData](counted),
+		scans:         memstore.New[*driver.ScanResult](counted),
 		policy:        rs.Policy,
 		scanOnPush:    rs.ScanOnPush,
 		tagMutability: rs.TagMutability,

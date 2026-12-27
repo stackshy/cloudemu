@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // datastreamSnapshot is the full serialized state of the Datastream mock.
 // Both stores hold fully-exported dsdriver value types keyed by their full
@@ -20,6 +20,9 @@ type datastreamSnapshot struct {
 	Profiles json.RawMessage `json:"profiles,omitempty"`
 	Streams  json.RawMessage `json:"streams,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every connection profile and stream as JSON.
 // IncludeBodies is unused: Datastream admin is control-plane only and holds

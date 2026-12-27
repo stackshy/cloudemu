@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // crSnapshot is the full serialized state of the Cloud Run mock. Every store
 // holds a fully-exported driver value type (Job, Execution, Service, Revision),
@@ -27,6 +27,9 @@ type crSnapshot struct {
 	Revisions     json.RawMessage `json:"revisions,omitempty"`
 	EngineHandles json.RawMessage `json:"engineHandles,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every job, execution, service, and revision as JSON.
 // IncludeBodies is unused: Cloud Run holds container references, not object

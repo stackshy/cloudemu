@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // codeartifactSnapshot is the full serialized state of the CodeArtifact mock.
 // The wired opts and event publisher are not serialized. Asset bytes are
@@ -24,6 +24,9 @@ type codeartifactSnapshot struct {
 	Packages       map[string]*packageSnapshot      `json:"packages,omitempty"`
 	Groups         map[string]*groupRecord          `json:"groups,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state. IncludeBodies selects
 // whether asset bytes are part of it.

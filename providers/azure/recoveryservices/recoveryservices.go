@@ -67,22 +67,28 @@ type Mock struct {
 	vaults   *memstore.Store[*driver.Vault]
 	policies *memstore.Store[*driver.BackupPolicy]
 	configs  *memstore.Store[*driver.Config]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty Recovery Services mock. The clock is retained for parity
 // with the other Azure mocks; it falls back to the real clock when opts (or its
 // clock) is nil so the mock stays usable standalone (e.g. New(nil) in tests).
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	clock := config.Clock(config.RealClock{})
 	if opts != nil && opts.Clock != nil {
 		clock = opts.Clock
 	}
 
 	return &Mock{
+		writes:   writes,
 		clock:    clock,
-		vaults:   memstore.New[*driver.Vault](),
-		policies: memstore.New[*driver.BackupPolicy](),
-		configs:  memstore.New[*driver.Config](),
+		vaults:   memstore.New[*driver.Vault](counted),
+		policies: memstore.New[*driver.BackupPolicy](counted),
+		configs:  memstore.New[*driver.Config](counted),
 	}
 }
 

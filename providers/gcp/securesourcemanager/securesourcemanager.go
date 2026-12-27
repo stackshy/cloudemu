@@ -41,15 +41,21 @@ type Mock struct {
 	opts *config.Options
 	// ops holds the operations the mutating calls return.
 	ops opdriver.Store
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Secure Source Manager mock.
 // The operations it returns are recorded in ops and read back from it.
 func New(opts *config.Options, ops opdriver.Store) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		instances:    memstore.New[ssmdriver.Resource](),
-		repositories: memstore.New[ssmdriver.Resource](),
-		branchRules:  memstore.New[ssmdriver.Resource](),
+		writes:       writes,
+		instances:    memstore.New[ssmdriver.Resource](counted),
+		repositories: memstore.New[ssmdriver.Resource](counted),
+		branchRules:  memstore.New[ssmdriver.Resource](counted),
 		opts:         opts,
 		ops:          ops,
 	}

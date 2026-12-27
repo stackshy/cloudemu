@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // runtimeSnapshot is the serialized state of the runtime mock. Document-content
 // handles are kept until they expire, so a presigned URL survives a restart.
@@ -24,6 +24,9 @@ type runtimeSnapshot struct {
 	Executions    json.RawMessage `json:"flowExecutions,omitempty"`
 	DocTokens     json.RawMessage `json:"documentContentTokens,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's state as JSON. IncludeBodies is unused.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {

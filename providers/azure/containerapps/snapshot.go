@@ -11,7 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // caSnapshot is the full serialized state of the Container Apps mock: every
 // managed environment and container app keyed by its (lowercased) ARM id. Both
@@ -26,6 +26,9 @@ type caSnapshot struct {
 	Jobs           json.RawMessage `json:"jobs,omitempty"`
 	Executions     json.RawMessage `json:"executions,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Container Apps hold no bulk object bodies.
@@ -76,12 +79,12 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("containerapps: parse snapshot: %w", err)
 	}
 
-	envs, envsErr := decodeStore[driver.Environment](snap.Environments, "environments")
-	apps, appsErr := decodeStore[driver.ContainerApp](snap.Apps, "apps")
-	dapr, daprErr := decodeStore[envChildRecord[driver.DaprComponent]](snap.DaprComponents, "dapr components")
-	storages, storagesErr := decodeStore[envChildRecord[driver.EnvStorage]](snap.Storages, "storages")
-	jobs, jobsErr := decodeStore[driver.Job](snap.Jobs, "jobs")
-	executions, executionsErr := decodeStore[executionRecord](snap.Executions, "executions")
+	envs, envsErr := decodeStore[driver.Environment](snap.Environments, "environments", memstore.WithCounter(m.writes))
+	apps, appsErr := decodeStore[driver.ContainerApp](snap.Apps, "apps", memstore.WithCounter(m.writes))
+	dapr, daprErr := decodeStore[envChildRecord[driver.DaprComponent]](snap.DaprComponents, "dapr components", memstore.WithCounter(m.writes))
+	storages, storagesErr := decodeStore[envChildRecord[driver.EnvStorage]](snap.Storages, "storages", memstore.WithCounter(m.writes))
+	jobs, jobsErr := decodeStore[driver.Job](snap.Jobs, "jobs", memstore.WithCounter(m.writes))
+	executions, executionsErr := decodeStore[executionRecord](snap.Executions, "executions", memstore.WithCounter(m.writes))
 
 	if err := errors.Join(envsErr, appsErr, daprErr, storagesErr, jobsErr, executionsErr); err != nil {
 		return err
@@ -108,8 +111,8 @@ func replaceStore[V any](dst, src *memstore.Store[V]) {
 	}
 }
 
-func decodeStore[V any](data json.RawMessage, what string) (*memstore.Store[V], error) {
-	s := memstore.New[V]()
+func decodeStore[V any](data json.RawMessage, what string, counted memstore.Option) (*memstore.Store[V], error) {
+	s := memstore.New[V](counted)
 
 	if len(data) == 0 {
 		return s, nil

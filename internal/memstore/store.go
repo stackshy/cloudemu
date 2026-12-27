@@ -19,16 +19,17 @@ type Cloner[V any] interface{ Clone() V }
 // V implements Cloner[V], Update, UpdateOrDelete and Mutate give fn a clone,
 // so a reader never sees a value change under it.
 type Store[V any] struct {
-	mu    sync.RWMutex
-	items map[string]V
-	clone func(V) V // nil when V is not a Cloner
-	idx   indexes[V]
+	mu      sync.RWMutex
+	items   map[string]V
+	clone   func(V) V // nil when V is not a Cloner
+	idx     indexes[V]
+	counter *Counter // nil unless WithCounter
 }
 
 // New creates a new empty Store. It checks once whether V implements
 // Cloner[V].
-func New[V any]() *Store[V] {
-	return &Store[V]{items: make(map[string]V), clone: clonerOf[V]()}
+func New[V any](opts ...Option) *Store[V] {
+	return &Store[V]{items: make(map[string]V), clone: clonerOf[V](), counter: optionsOf(opts).counter}
 }
 
 // clonerOf returns V's Clone as a function, or nil when V has none.
@@ -69,18 +70,20 @@ func (s *Store[V]) Set(key string, value V) {
 	s.put(key, value)
 }
 
-// put stores v under key and keeps the key index and the views in step. The
-// caller holds the write lock.
+// put stores v under key, keeps the key index and the views in step and counts
+// the change. The caller holds the write lock.
 func (s *Store[V]) put(key string, v V) {
 	s.items[key] = v
 	s.idx.put(key, v)
+	s.counter.add()
 }
 
-// remove deletes key from the store, the key index and the views. The caller
-// holds the write lock.
+// remove deletes key from the store, the key index and the views, and counts
+// the change. The caller holds the write lock.
 func (s *Store[V]) remove(key string) {
 	delete(s.items, key)
 	s.idx.remove(key)
+	s.counter.add()
 }
 
 // Delete removes a value by key. Returns true if the key was present.
@@ -174,6 +177,8 @@ func (s *Store[V]) Mutate(key string, fn func(*V) error) (found bool, err error)
 
 	c := copyOf(s.clone, v)
 	if err := fn(&c); err != nil {
+		s.counter.addShared(s.clone == nil)
+
 		return true, err
 	}
 
@@ -270,6 +275,10 @@ func (s *Store[V]) SetIfAbsent(key string, value V) bool {
 func (s *Store[V]) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if len(s.items) > 0 {
+		s.counter.add()
+	}
 
 	s.items = make(map[string]V)
 	s.idx.clear()

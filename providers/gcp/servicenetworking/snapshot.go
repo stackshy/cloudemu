@@ -13,6 +13,9 @@ type serviceNetworkingSnapshot struct {
 	Connections map[string]driver.Connection `json:"connections,omitempty"`
 }
 
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
 // Snapshot captures every connection. IncludeBodies is unused.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	return snapshot.Encoded(serviceNetworkingSnapshot{Connections: m.connections.All()})

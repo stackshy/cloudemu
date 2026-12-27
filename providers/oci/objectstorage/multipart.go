@@ -58,7 +58,7 @@ func (m *Mock) CreateMultipartUploadWith(
 		contentType: orDefault(spec.ContentType, "application/octet-stream"),
 		metadata:    maps.Clone(spec.Metadata),
 		storageTier: orDefault(spec.StorageTier, bkt.StorageTier),
-		parts:       memstore.New[[]byte](),
+		parts:       memstore.New[[]byte](memstore.WithCounter(m.writes)),
 		timeCreated: now,
 	})
 

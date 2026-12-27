@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/containerinstances/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // ciSnapshot is the full serialized state of the Azure Container Instances mock.
 // The groups store holds an unexported *groupData whose fields (the container
@@ -28,6 +28,9 @@ type groupSnapshot struct {
 	Group        driver.ContainerGroup `json:"group"`
 	EngineBacked bool                  `json:"engineBacked,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // ACI holds container-group metadata, not bulk object bodies.

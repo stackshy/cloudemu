@@ -87,25 +87,31 @@ type Mock struct {
 	// executions holds the jobs' executions, keyed by the job key plus "/" and
 	// the execution name.
 	executions *memstore.Store[executionRecord]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty Container Apps mock. The clock stamps revision createdTime
 // values; it falls back to the real clock when opts (or its clock) is nil so the
 // mock stays usable standalone (e.g. New(nil) in tests).
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	clock := config.Clock(config.RealClock{})
 	if opts != nil && opts.Clock != nil {
 		clock = opts.Clock
 	}
 
 	return &Mock{
+		writes:     writes,
 		clock:      clock,
-		envs:       memstore.New[driver.Environment](),
-		apps:       memstore.New[driver.ContainerApp](),
-		dapr:       memstore.New[envChildRecord[driver.DaprComponent]](),
-		storages:   memstore.New[envChildRecord[driver.EnvStorage]](),
-		jobs:       memstore.New[driver.Job](),
-		executions: memstore.New[executionRecord](),
+		envs:       memstore.New[driver.Environment](counted),
+		apps:       memstore.New[driver.ContainerApp](counted),
+		dapr:       memstore.New[envChildRecord[driver.DaprComponent]](counted),
+		storages:   memstore.New[envChildRecord[driver.EnvStorage]](counted),
+		jobs:       memstore.New[driver.Job](counted),
+		executions: memstore.New[executionRecord](counted),
 	}
 }
 

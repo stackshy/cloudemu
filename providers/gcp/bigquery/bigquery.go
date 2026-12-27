@@ -37,12 +37,18 @@ type datasetEntry struct {
 type Mock struct {
 	datasets *memstore.Store[*datasetEntry]
 	opts     *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an empty BigQuery mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		datasets: memstore.New[*datasetEntry](),
+		writes:   writes,
+		datasets: memstore.New[*datasetEntry](counted),
 		opts:     opts,
 	}
 }
@@ -80,7 +86,7 @@ func (m *Mock) InsertDataset(_ context.Context, project string, ds *driver.Datas
 	stored.CreationTime = now
 	stored.LastModifiedTime = now
 
-	entry := &datasetEntry{info: *stored.Clone(), tables: memstore.New[*driver.Table]()}
+	entry := &datasetEntry{info: *stored.Clone(), tables: memstore.New[*driver.Table](memstore.WithCounter(m.writes))}
 
 	if !m.datasets.SetIfAbsent(dsKey(project, ds.DatasetID), entry) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "dataset %s:%s already exists", project, ds.DatasetID)

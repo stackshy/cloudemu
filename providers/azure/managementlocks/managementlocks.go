@@ -28,11 +28,16 @@ type Mock struct {
 
 	mu    sync.Mutex // makes a create-or-replace report atomic
 	store *memstore.Store[driver.Lock]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an empty lock store.
 func New() *Mock {
-	return &Mock{store: memstore.New[driver.Lock]()}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, store: memstore.New[driver.Lock](counted)}
 }
 
 // key builds the case-insensitive key for a (scope, name) pair. The NUL

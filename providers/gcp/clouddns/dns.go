@@ -47,21 +47,27 @@ type Mock struct {
 	ops opdriver.Store
 	// zoneLogs lets one caller at a time change a zone's operation log.
 	zoneLogs idempotency.Keys
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Cloud DNS mock with the given configuration options. The
 // managed zone operations are recorded in ops and read back from it.
 func New(opts *config.Options, ops opdriver.Store) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		zones:        memstore.New[driver.ZoneInfo](),
-		records:      memstore.New[driver.RecordInfo](),
-		healthChecks: memstore.New[driver.HealthCheckInfo](),
+		writes:       writes,
+		zones:        memstore.New[driver.ZoneInfo](counted),
+		records:      memstore.New[driver.RecordInfo](counted),
+		healthChecks: memstore.New[driver.HealthCheckInfo](counted),
 		opts:         opts,
 
-		policies:         memstore.New[driver.GCPPolicy](),
-		responsePolicies: memstore.New[driver.GCPResponsePolicy](),
-		rules:            memstore.New[driver.GCPResponsePolicyRule](),
-		changes:          memstore.New[[]driver.GCPChange](),
+		policies:         memstore.New[driver.GCPPolicy](counted),
+		responsePolicies: memstore.New[driver.GCPResponsePolicy](counted),
+		rules:            memstore.New[driver.GCPResponsePolicyRule](counted),
+		changes:          memstore.New[[]driver.GCPChange](counted),
 
 		ops: ops,
 	}

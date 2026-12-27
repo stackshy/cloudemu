@@ -45,11 +45,16 @@ type Mock struct {
 
 	store *memstore.Store[driver.Component]
 	clock config.Clock
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an empty component store whose create times come from clock.
 func New(clock config.Clock) *Mock {
-	return &Mock{store: memstore.New[driver.Component](), clock: clock}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, store: memstore.New[driver.Component](counted), clock: clock}
 }
 
 func (m *Mock) now() string { return m.clock.Now().UTC().Format(creationDateFormat) }

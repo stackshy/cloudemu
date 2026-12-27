@@ -54,14 +54,20 @@ type Mock struct {
 	endpoints  *memstore.Store[sddriver.Endpoint]
 
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Service Directory mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		namespaces: memstore.New[sddriver.Namespace](),
-		services:   memstore.New[sddriver.Service](),
-		endpoints:  memstore.New[sddriver.Endpoint](),
+		writes:     writes,
+		namespaces: memstore.New[sddriver.Namespace](counted),
+		services:   memstore.New[sddriver.Service](counted),
+		endpoints:  memstore.New[sddriver.Endpoint](counted),
 		opts:       opts,
 	}
 }

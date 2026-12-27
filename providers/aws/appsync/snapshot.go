@@ -9,7 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/appsync/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // appsyncSnapshot is the full serialized state of the AppSync mock. The apis
 // store holds an unexported *apiData (whose fields are unexported and invisible
@@ -39,6 +39,9 @@ type apiSnapshot struct {
 	Functions    map[string]driver.Function `json:"functions,omitempty"`
 	Cache        *driver.APICache           `json:"cache,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. AppSync is
 // control-plane only and holds no bulk object bodies.

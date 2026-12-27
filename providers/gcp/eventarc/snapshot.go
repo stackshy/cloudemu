@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // eventarcSnapshot is the full serialized state of the Eventarc mock: every
 // channel (event bus) keyed by name, each with its triggers (rules), per-rule
@@ -38,6 +38,9 @@ type ruleSnapshot struct {
 	Rule    driver.Rule     `json:"rule"`
 	Targets json.RawMessage `json:"targets,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Eventarc holds no bulk object bodies.
@@ -111,7 +114,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for name, bs := range snap.Buses {
-		bd, err := restoreBus(bs)
+		bd, err := restoreBus(bs, memstore.WithCounter(m.writes))
 		if err != nil {
 			return err
 		}
@@ -122,10 +125,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	return nil
 }
 
-func restoreBus(bs *busSnapshot) (*busData, error) {
+func restoreBus(bs *busSnapshot, counted memstore.Option) (*busData, error) {
 	bd := &busData{
 		info:  bs.Info,
-		rules: memstore.New[*ruleData](),
+		rules: memstore.New[*ruleData](counted),
 	}
 
 	if len(bs.Events) > 0 {
@@ -134,7 +137,7 @@ func restoreBus(bs *busSnapshot) (*busData, error) {
 	}
 
 	for name, rs := range bs.Rules {
-		rd := &ruleData{rule: rs.Rule, targets: memstore.New[driver.Target]()}
+		rd := &ruleData{rule: rs.Rule, targets: memstore.New[driver.Target](counted)}
 		if len(rs.Targets) > 0 {
 			if err := rd.targets.LoadSnapshot(rs.Targets); err != nil {
 				return nil, fmt.Errorf("eventarc: restore targets: %w", err)

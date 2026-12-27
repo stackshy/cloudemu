@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // spannerSnapshot is the full serialized state of the Spanner admin mock. Every
 // store holds a fully-exported spdriver value type keyed by its full GCP resource
@@ -21,6 +21,9 @@ type spannerSnapshot struct {
 	Databases json.RawMessage `json:"databases,omitempty"`
 	Backups   json.RawMessage `json:"backups,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every instance, database and backup as JSON.
 // IncludeBodies is unused: Spanner admin is control-plane only and holds no bulk

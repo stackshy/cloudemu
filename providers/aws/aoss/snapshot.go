@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/aoss/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // aossSnapshot is the full serialized state of the OpenSearch Serverless mock.
 // The stores hold exported driver types, so they serialize directly, keyed by
@@ -20,6 +20,9 @@ type aossSnapshot struct {
 	LifecyclePolicies map[string]driver.Policy      `json:"lifecyclePolicies,omitempty"`
 	VpcEndpoints      map[string]driver.VpcEndpoint `json:"vpcEndpoints,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. OpenSearch
 // Serverless is control-plane only and holds no bulk object bodies.

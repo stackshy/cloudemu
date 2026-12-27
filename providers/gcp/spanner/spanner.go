@@ -37,15 +37,21 @@ type Mock struct {
 	ops opdriver.Store
 	// ddl runs the DDL updates of a database one at a time.
 	ddl idempotency.Keys
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Spanner admin mock. The operations it returns are recorded
 // in ops and read back from it.
 func New(opts *config.Options, ops opdriver.Store) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		instances: memstore.New[spdriver.Instance](),
-		databases: memstore.New[spdriver.Database](),
-		backups:   memstore.New[spdriver.Backup](),
+		writes:    writes,
+		instances: memstore.New[spdriver.Instance](counted),
+		databases: memstore.New[spdriver.Database](counted),
+		backups:   memstore.New[spdriver.Backup](counted),
 		opts:      opts,
 		ops:       ops,
 	}

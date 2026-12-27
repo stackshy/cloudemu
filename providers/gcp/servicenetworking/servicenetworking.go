@@ -16,9 +16,14 @@ var _ driver.ServiceNetworking = (*Mock)(nil)
 type Mock struct {
 	connections *memstore.Store[driver.Connection]
 	opts        *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an empty Service Networking backend.
 func New(opts *config.Options) *Mock {
-	return &Mock{connections: memstore.New[driver.Connection](), opts: opts}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, connections: memstore.New[driver.Connection](counted), opts: opts}
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // memorystoreSnapshot is the full serialized state of the GCP Memorystore mock:
 // every cache instance keyed by name, each carrying its metadata and its stored
@@ -30,6 +30,9 @@ type cacheSnapshot struct {
 	Info  driver.CacheInfo `json:"info"`
 	Items json.RawMessage  `json:"items,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every cache and its items as JSON. Cache values are the
 // service's whole state, so they are always captured regardless of IncludeBodies.
@@ -62,7 +65,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	defer m.mu.Unlock()
 
 	for name, cs := range snap.Caches {
-		cd := &cacheData{info: cs.Info, items: memstore.New[cacheItem]()}
+		cd := &cacheData{info: cs.Info, items: memstore.New[cacheItem](memstore.WithCounter(m.writes))}
 		if len(cs.Items) > 0 {
 			if err := cd.items.LoadSnapshot(cs.Items); err != nil {
 				return fmt.Errorf("memorystore: restore items: %w", err)

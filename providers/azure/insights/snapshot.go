@@ -8,13 +8,16 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 type insightsSnapshot struct {
 	Resources     json.RawMessage `json:"resources,omitempty"`
 	Diagnostics   json.RawMessage `json:"diagnostics,omitempty"`
 	Notifications json.RawMessage `json:"notifications,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every resource, diagnostic setting and test notification.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {

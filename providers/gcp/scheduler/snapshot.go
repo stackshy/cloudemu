@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // schedulerSnapshot is the full serialized state of the Cloud Scheduler mock.
 // The jobs store holds fully-exported driver.Job value types keyed by resource
@@ -17,6 +17,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type schedulerSnapshot struct {
 	Jobs json.RawMessage `json:"jobs,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every job as JSON. IncludeBodies is unused: Cloud
 // Scheduler holds no object bodies.

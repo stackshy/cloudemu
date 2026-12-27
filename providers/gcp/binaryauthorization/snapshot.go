@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // binaryAuthorizationSnapshot is the full serialized state of the Binary
 // Authorization mock. Both stores hold fully-exported driver value types (a
@@ -19,6 +19,9 @@ type binaryAuthorizationSnapshot struct {
 	Policies  json.RawMessage `json:"policies,omitempty"`
 	Attestors json.RawMessage `json:"attestors,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every policy and attestor as JSON. IncludeBodies is unused:
 // Binary Authorization holds no object bodies.

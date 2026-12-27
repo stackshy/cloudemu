@@ -19,8 +19,8 @@ import (
 )
 
 var (
-	_ driver.Kusto           = (*Mock)(nil)
-	_ snapshot.Snapshottable = (*Mock)(nil)
+	_ driver.Kusto       = (*Mock)(nil)
+	_ snapshot.Versioned = (*Mock)(nil)
 )
 
 // Mock is the Azure Data Explorer of one subscription set.
@@ -35,6 +35,8 @@ type Mock struct {
 	mu       sync.RWMutex
 	clusters *memstore.Store[clusterData] // by clusterKey
 	tables   *memstore.Store[tableData]   // by tableKey
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // clusterData is a cluster with its databases by lower-cased name.
@@ -45,7 +47,10 @@ type clusterData struct {
 
 // New returns a Mock with no clusters.
 func New(o *config.Options) *Mock {
-	return &Mock{clock: o.Clock, clusters: memstore.New[clusterData](), tables: memstore.New[tableData]()}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, clock: o.Clock, clusters: memstore.New[clusterData](counted), tables: memstore.New[tableData](counted)}
 }
 
 func (m *Mock) now() time.Time { return m.clock.Now().UTC() }
@@ -62,6 +67,9 @@ type kustoSnapshot struct {
 	Clusters json.RawMessage `json:"clusters"`
 	Tables   json.RawMessage `json:"tables"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot saves the clusters, databases and tables.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {

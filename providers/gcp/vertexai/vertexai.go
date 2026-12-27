@@ -66,38 +66,44 @@ type Mock struct {
 	ops opdriver.Store
 
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Vertex AI mock. The operations it returns are recorded in
 // ops and read back from it.
 func New(opts *config.Options, ops opdriver.Store) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
+		writes:         writes,
 		opts:           opts,
-		datasets:       memstore.New[*driver.Dataset](),
-		models:         memstore.New[*driver.Model](),
-		evaluations:    memstore.New[*driver.ModelEvaluation](),
-		endpoints:      memstore.New[*driver.Endpoint](),
-		customJobs:     memstore.New[*driver.CustomJob](),
-		batchJobs:      memstore.New[*driver.BatchPredictionJob](),
-		hpoJobs:        memstore.New[*driver.HyperparameterTuningJob](),
-		trainPipes:     memstore.New[*driver.TrainingPipeline](),
-		pipelineJobs:   memstore.New[*driver.PipelineJob](),
-		tuningJobs:     memstore.New[*driver.TuningJob](),
-		cachedContent:  memstore.New[*driver.CachedContent](),
-		featurestores:  memstore.New[*driver.Featurestore](),
-		entityTypes:    memstore.New[*driver.EntityType](),
-		entityRecords:  memstore.New[[]driver.FeatureNameValue](),
-		featureGroups:  memstore.New[*driver.FeatureGroup](),
-		features:       memstore.New[*driver.Feature](),
-		onlineStores:   memstore.New[*driver.FeatureOnlineStore](),
-		featureViews:   memstore.New[*driver.FeatureView](),
-		indexes:        memstore.New[*driver.Index](),
-		indexEndpoints: memstore.New[*driver.IndexEndpoint](),
-		metadataStores: memstore.New[*driver.MetadataStore](),
-		tensorboards:   memstore.New[*driver.Tensorboard](),
-		schedules:      memstore.New[*driver.Schedule](),
-		nbTemplates:    memstore.New[*driver.NotebookRuntimeTemplate](),
-		nbRuntimes:     memstore.New[*driver.NotebookRuntime](),
+		datasets:       memstore.New[*driver.Dataset](counted),
+		models:         memstore.New[*driver.Model](counted),
+		evaluations:    memstore.New[*driver.ModelEvaluation](counted),
+		endpoints:      memstore.New[*driver.Endpoint](counted),
+		customJobs:     memstore.New[*driver.CustomJob](counted),
+		batchJobs:      memstore.New[*driver.BatchPredictionJob](counted),
+		hpoJobs:        memstore.New[*driver.HyperparameterTuningJob](counted),
+		trainPipes:     memstore.New[*driver.TrainingPipeline](counted),
+		pipelineJobs:   memstore.New[*driver.PipelineJob](counted),
+		tuningJobs:     memstore.New[*driver.TuningJob](counted),
+		cachedContent:  memstore.New[*driver.CachedContent](counted),
+		featurestores:  memstore.New[*driver.Featurestore](counted),
+		entityTypes:    memstore.New[*driver.EntityType](counted),
+		entityRecords:  memstore.New[[]driver.FeatureNameValue](counted),
+		featureGroups:  memstore.New[*driver.FeatureGroup](counted),
+		features:       memstore.New[*driver.Feature](counted),
+		onlineStores:   memstore.New[*driver.FeatureOnlineStore](counted),
+		featureViews:   memstore.New[*driver.FeatureView](counted),
+		indexes:        memstore.New[*driver.Index](counted),
+		indexEndpoints: memstore.New[*driver.IndexEndpoint](counted),
+		metadataStores: memstore.New[*driver.MetadataStore](counted),
+		tensorboards:   memstore.New[*driver.Tensorboard](counted),
+		schedules:      memstore.New[*driver.Schedule](counted),
+		nbTemplates:    memstore.New[*driver.NotebookRuntimeTemplate](counted),
+		nbRuntimes:     memstore.New[*driver.NotebookRuntime](counted),
 		ops:            ops,
 	}
 }

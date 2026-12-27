@@ -65,14 +65,14 @@ type vaultData struct {
 	contacts *memstore.Store[*[]driver.KVCertificateContact]
 }
 
-func newVaultData() *vaultData {
+func newVaultData(counted memstore.Option) *vaultData {
 	return &vaultData{
-		secrets: memstore.New[*secretData](),
-		keys:    memstore.New[*keyData](),
-		certs:   memstore.New[*certData](),
+		secrets: memstore.New[*secretData](counted),
+		keys:    memstore.New[*keyData](counted),
+		certs:   memstore.New[*certData](counted),
 
-		issuers:  memstore.New[*driver.KVCertificateIssuer](),
-		contacts: memstore.New[*[]driver.KVCertificateContact](),
+		issuers:  memstore.New[*driver.KVCertificateIssuer](counted),
+		contacts: memstore.New[*[]driver.KVCertificateContact](counted),
 	}
 }
 
@@ -112,24 +112,30 @@ type Mock struct {
 	// and a name is never taken by two owners. It is taken before any store lock.
 	certMu sync.Mutex
 	opts   *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Key Vault mock with the given configuration options.
 func New(opts *config.Options) *Mock {
-	secrets := memstore.New[*secretData]()
-	keys := memstore.New[*keyData]()
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
 
-	vaults := memstore.New[*vaultData]()
-	dv := newVaultData()
+	secrets := memstore.New[*secretData](counted)
+	keys := memstore.New[*keyData](counted)
+
+	vaults := memstore.New[*vaultData](counted)
+	dv := newVaultData(counted)
 	dv.secrets, dv.keys = secrets, keys
 	vaults.Set(defaultVault, dv)
 
 	return &Mock{
+		writes:        writes,
 		secrets:       secrets,
 		keys:          keys,
 		vaults:        vaults,
-		armVaults:     memstore.New[*driver.KVVaultInfo](),
-		deletedVaults: memstore.New[*deletedVault](),
+		armVaults:     memstore.New[*driver.KVVaultInfo](counted),
+		deletedVaults: memstore.New[*deletedVault](counted),
 		opts:          opts,
 	}
 }
@@ -143,7 +149,7 @@ func (m *Mock) vault(name string) *vaultData {
 		return vd
 	}
 
-	vd := newVaultData()
+	vd := newVaultData(memstore.WithCounter(m.writes))
 	if m.vaults.SetIfAbsent(name, vd) {
 		return vd
 	}

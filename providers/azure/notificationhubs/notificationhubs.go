@@ -53,6 +53,8 @@ type Mock struct {
 	sasRules      *memstore.Store[driver.AzureSASRule]
 	registrations *memstore.Store[driver.AzureRegistration]
 	pnsCreds      *memstore.Store[string]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -84,13 +86,17 @@ func (m *Mock) emitMetric(topicName string, metrics map[string]float64) {
 
 // New creates a new Notification Hubs mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		topics:        memstore.New[*topicData](),
+		writes:        writes,
+		topics:        memstore.New[*topicData](counted),
 		opts:          opts,
-		nsMeta:        memstore.New[driver.AzureNamespaceMeta](),
-		sasRules:      memstore.New[driver.AzureSASRule](),
-		registrations: memstore.New[driver.AzureRegistration](),
-		pnsCreds:      memstore.New[string](),
+		nsMeta:        memstore.New[driver.AzureNamespaceMeta](counted),
+		sasRules:      memstore.New[driver.AzureSASRule](counted),
+		registrations: memstore.New[driver.AzureRegistration](counted),
+		pnsCreds:      memstore.New[string](counted),
 	}
 }
 
@@ -127,7 +133,7 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 			Tags:        cloneTags(cfg.Tags),
 			Region:      cfg.Region,
 		},
-		subscriptions: memstore.New[driver.SubscriptionInfo](),
+		subscriptions: memstore.New[driver.SubscriptionInfo](memstore.WithCounter(m.writes)),
 	}
 
 	m.topics.Set(topicKey(cfg.Name), td)

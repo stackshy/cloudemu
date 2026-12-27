@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // bqSnapshot is the full serialized state of the BigQuery mock: every dataset
 // keyed by "{project}\x00{datasetId}", each with its metadata and tables, so
@@ -23,6 +23,9 @@ type datasetSnapshot struct {
 	Info   driver.Dataset           `json:"info"`
 	Tables map[string]*driver.Table `json:"tables,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every dataset and its tables as JSON.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
@@ -43,7 +46,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for key, ds := range snap.Datasets {
-		tables := memstore.New[*driver.Table]()
+		tables := memstore.New[*driver.Table](memstore.WithCounter(m.writes))
 		for id, tbl := range ds.Tables {
 			tables.Set(id, tbl)
 		}

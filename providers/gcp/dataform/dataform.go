@@ -49,12 +49,18 @@ type Mock struct {
 	repositories *memstore.Store[dfdriver.Repository]
 
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Dataform mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		repositories: memstore.New[dfdriver.Repository](),
+		writes:       writes,
+		repositories: memstore.New[dfdriver.Repository](counted),
 		opts:         opts,
 	}
 }

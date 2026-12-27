@@ -9,7 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/globalaccelerator/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // gaSnapshot is the full serialized state of the Global Accelerator mock. The
 // stores hold exported driver types, so they serialize directly: accelerators,
@@ -21,6 +21,9 @@ type gaSnapshot struct {
 	EndpointGroups map[string]driver.EndpointGroup         `json:"endpointGroups,omitempty"`
 	Attributes     map[string]driver.AcceleratorAttributes `json:"attributes,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Global Accelerator
 // is control-plane only and holds no bulk assets.

@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // vertexaiSnapshot is the full serialized state of the Vertex AI mock. Every
 // store's value type is fully exported (driver.*), so each round-trips through
@@ -41,6 +41,9 @@ type vertexaiSnapshot struct {
 	NBTemplates    json.RawMessage `json:"nbTemplates,omitempty"`
 	NBRuntimes     json.RawMessage `json:"nbRuntimes,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Vertex AI holds no bulk object bodies.

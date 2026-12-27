@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // cloudidsSnapshot is the full serialized state of the Cloud IDS mock. Every
 // store holds fully-exported idsdriver value types keyed by their full GCP
@@ -19,6 +19,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type cloudidsSnapshot struct {
 	Endpoints json.RawMessage `json:"endpoints,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every endpoint as JSON. IncludeBodies is unused: Cloud
 // IDS admin is control-plane only and holds no bulk object bodies.

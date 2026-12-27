@@ -50,7 +50,9 @@ func (a *App) stateError(err error) error {
 
 // saveState writes what changed since the last save to the state directory.
 func (a *App) saveState(ctx context.Context, includeBodies bool) error {
-	frozen, err := a.takeCapture(ctx, persist.Options{IncludeBodies: includeBodies, Saved: a.state.Saved})
+	frozen, err := a.takeCapture(ctx, persist.Options{
+		IncludeBodies: includeBodies, Saved: a.state.Saved, Unchanged: a.state.Unchanged,
+	})
 	if err != nil {
 		return err
 	}

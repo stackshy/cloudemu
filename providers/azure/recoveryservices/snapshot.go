@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // snapshotState is the on-disk shape: every store keyed by its (lowercased)
 // resource id.
@@ -17,6 +17,9 @@ type snapshotState struct {
 	Policies json.RawMessage `json:"policies,omitempty"`
 	Configs  json.RawMessage `json:"configs,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every vault, backup policy and backup vault/storage config.
 // IncludeBodies is unused: these resources hold no bulk object bodies.

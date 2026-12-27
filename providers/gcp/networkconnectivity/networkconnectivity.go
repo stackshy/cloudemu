@@ -52,6 +52,8 @@ type Mock struct {
 	opts *config.Options
 	// ops holds the operations the mutating calls return.
 	ops opdriver.Store
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetProjectNumberResolver lets a spoke's hub reference name its project by the
@@ -66,9 +68,13 @@ func (m *Mock) SetProjectNumberResolver(fn func(number string) (string, bool)) {
 // New creates a new Network Connectivity Center mock.
 // The operations it returns are recorded in ops and read back from it.
 func New(opts *config.Options, ops opdriver.Store) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		hubs:   memstore.New[nccdriver.Resource](),
-		spokes: memstore.New[nccdriver.Resource](),
+		writes: writes,
+		hubs:   memstore.New[nccdriver.Resource](counted),
+		spokes: memstore.New[nccdriver.Resource](counted),
 		opts:   opts,
 		ops:    ops,
 	}

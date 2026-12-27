@@ -99,29 +99,35 @@ type Mock struct {
 	scopes  *memstore.Store[scope.Scope]
 	created *memstore.Store[string]
 	opts    *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new OCI VCN mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		vcns:          memstore.New[*vcnData](),
-		subnets:       memstore.New[*subnetData](),
-		nsgs:          memstore.New[*nsgData](),
-		securityLists: memstore.New[*securityListData](),
-		routeTables:   memstore.New[*routeTableData](),
-		rtAssocs:      memstore.New[*rtAssocData](),
-		igws:          memstore.New[*igwData](),
-		natGateways:   memstore.New[*natGatewayData](),
-		serviceGWs:    memstore.New[*serviceGatewayData](),
-		publicIPs:     memstore.New[*publicIPData](),
-		vnics:         memstore.New[*vnicData](),
-		privateIPs:    memstore.New[*privateIPData](),
-		dhcpOptions:   memstore.New[*dhcpOptionsData](),
-		peerings:      memstore.New[*peeringData](),
-		lpgs:          memstore.New[*lpgData](),
-		flowLogs:      memstore.New[*flowLogData](),
-		scopes:        memstore.New[scope.Scope](),
-		created:       memstore.New[string](),
+		writes:        writes,
+		vcns:          memstore.New[*vcnData](counted),
+		subnets:       memstore.New[*subnetData](counted),
+		nsgs:          memstore.New[*nsgData](counted),
+		securityLists: memstore.New[*securityListData](counted),
+		routeTables:   memstore.New[*routeTableData](counted),
+		rtAssocs:      memstore.New[*rtAssocData](counted),
+		igws:          memstore.New[*igwData](counted),
+		natGateways:   memstore.New[*natGatewayData](counted),
+		serviceGWs:    memstore.New[*serviceGatewayData](counted),
+		publicIPs:     memstore.New[*publicIPData](counted),
+		vnics:         memstore.New[*vnicData](counted),
+		privateIPs:    memstore.New[*privateIPData](counted),
+		dhcpOptions:   memstore.New[*dhcpOptionsData](counted),
+		peerings:      memstore.New[*peeringData](counted),
+		lpgs:          memstore.New[*lpgData](counted),
+		flowLogs:      memstore.New[*flowLogData](counted),
+		scopes:        memstore.New[scope.Scope](counted),
+		created:       memstore.New[string](counted),
 		opts:          opts,
 	}
 }
@@ -213,12 +219,13 @@ func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPC
 		DNSSupport: true,
 	}
 
-	m.vcns.Set(id, v)
 	m.record(ctx, id)
 
 	v.DefaultRouteTableID = m.newDefaultRouteTable(ctx, v)
 	v.DefaultSecurityListID = m.newDefaultSecurityList(ctx, v)
 	v.DefaultDHCPOptionsID = m.newDefaultDHCPOptions(ctx, v)
+
+	m.vcns.Set(id, v)
 
 	info := toVPCInfo(v)
 

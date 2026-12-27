@@ -9,7 +9,7 @@ import (
 )
 
 // Compile-time check that Mock is persistable.
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // pdnsSnapshot is the full serialized state of the Private DNS mock. All three
 // stores hold fully-exported driver value types (generic-JSON maps and pointer
@@ -20,6 +20,9 @@ type pdnsSnapshot struct {
 	Links   json.RawMessage `json:"links,omitempty"`
 	Records json.RawMessage `json:"records,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the Private DNS mock holds no bulk object bodies.

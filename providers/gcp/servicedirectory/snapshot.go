@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // serviceDirectorySnapshot is the full serialized state of the Service Directory
 // mock. Each store holds fully-exported driver value types keyed by their full
@@ -20,6 +20,9 @@ type serviceDirectorySnapshot struct {
 	Services   json.RawMessage `json:"services,omitempty"`
 	Endpoints  json.RawMessage `json:"endpoints,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every namespace, service, and endpoint as JSON.
 // IncludeBodies is unused: Service Directory is control-plane only and holds no

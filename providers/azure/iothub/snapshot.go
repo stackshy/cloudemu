@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // snapshotState is the on-disk shape: both the hub and consumer-group stores,
 // keyed by their (lowercased) resource ids. A hub's shared-access-policy keys and
@@ -18,6 +18,9 @@ type snapshotState struct {
 	Hubs           json.RawMessage `json:"hubs,omitempty"`
 	ConsumerGroups json.RawMessage `json:"consumerGroups,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every IoT hub (with its keys and endpoint) and consumer
 // group. IncludeBodies is unused: these resources hold no bulk object bodies.

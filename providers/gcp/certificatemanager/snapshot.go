@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // certificatemanagerSnapshot is the full serialized state of the Certificate
 // Manager mock. Every store holds fully-exported cmdriver value types keyed
@@ -22,6 +22,9 @@ type certificatemanagerSnapshot struct {
 	DNSAuths     json.RawMessage `json:"dnsAuths,omitempty"`
 	Entries      json.RawMessage `json:"entries,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every certificate, certificate map and DNS authorization
 // as JSON. IncludeBodies is unused: Certificate Manager admin is

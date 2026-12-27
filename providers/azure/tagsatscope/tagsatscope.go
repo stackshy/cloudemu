@@ -28,11 +28,16 @@ type Mock struct {
 	// never held while a change runs.
 	turnsMu sync.Mutex
 	turns   map[string]chan struct{}
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an empty tag-set store.
 func New() *Mock {
-	return &Mock{store: memstore.New[map[string]string](), turns: map[string]chan struct{}{}}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, store: memstore.New[map[string]string](counted), turns: map[string]chan struct{}{}}
 }
 
 // Get returns a copy of the tag set at scope. An unknown scope has an empty set.

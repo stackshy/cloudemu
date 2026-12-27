@@ -72,6 +72,8 @@ type Mock struct {
 	caches     *memstore.Store[*cacheData]
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -103,8 +105,12 @@ func (m *Mock) emitMetric(cacheName string, metrics map[string]float64) {
 
 // New creates a new Azure Cache mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		caches: memstore.New[*cacheData](),
+		writes: writes,
+		caches: memstore.New[*cacheData](counted),
 		opts:   opts,
 	}
 }
@@ -183,7 +189,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 
 	cd := &cacheData{
 		info:  info,
-		items: memstore.New[cacheItem](),
+		items: memstore.New[cacheItem](memstore.WithCounter(m.writes)),
 	}
 
 	m.caches.Set(cfg.Name, cd)

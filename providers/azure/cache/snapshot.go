@@ -12,7 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // cacheSnapshot is the full serialized state of the Azure Cache mock: every
 // cache instance keyed by name, each carrying its info and its key/value items.
@@ -30,6 +30,9 @@ type cacheDataSnapshot struct {
 	PatchSchedule []driver.PatchScheduleEntry    `json:"patchSchedule,omitempty"`
 	FirewallRules map[string]driver.FirewallRule `json:"firewallRules,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every cache instance's state as JSON. IncludeBodies is unused:
 // the cached items are the resource, so they are always captured.
@@ -60,7 +63,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	for name, cs := range snap.Caches {
 		cd := &cacheData{
-			info: cs.Info, items: memstore.New[cacheItem](), patch: cs.PatchSchedule, fw: cs.FirewallRules,
+			info: cs.Info, items: memstore.New[cacheItem](memstore.WithCounter(m.writes)), patch: cs.PatchSchedule, fw: cs.FirewallRules,
 		}
 		if len(cs.Items) > 0 {
 			if err := cd.items.LoadSnapshot(cs.Items); err != nil {

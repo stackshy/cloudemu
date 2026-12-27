@@ -107,26 +107,32 @@ type Mock struct {
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Azure SQL mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		clusters:         memstore.New[rdsdriver.Cluster](),
-		instances:        memstore.New[rdsdriver.Instance](),
-		snapshots:        memstore.New[rdsdriver.Snapshot](),
-		firewallRules:    memstore.New[rdsdriver.FirewallRule](),
-		vnetRules:        memstore.New[rdsdriver.VNetRule](),
-		elasticPools:     memstore.New[rdsdriver.ElasticPool](),
-		failoverGroups:   memstore.New[rdsdriver.FailoverGroup](),
-		aadAdmins:        memstore.New[rdsdriver.AADAdmin](),
-		databases:        memstore.New[rdsdriver.Database](),
-		tde:              memstore.New[rdsdriver.TransparentDataEncryption](),
-		str:              memstore.New[rdsdriver.ShortTermRetentionPolicy](),
-		ltr:              memstore.New[rdsdriver.LongTermRetentionPolicy](),
-		connPolicies:     memstore.New[string](),
-		managedInstances: memstore.New[rdsdriver.ManagedInstance](),
-		managedDatabases: memstore.New[rdsdriver.ManagedDatabase](),
+		writes:           writes,
+		clusters:         memstore.New[rdsdriver.Cluster](counted),
+		instances:        memstore.New[rdsdriver.Instance](counted),
+		snapshots:        memstore.New[rdsdriver.Snapshot](counted),
+		firewallRules:    memstore.New[rdsdriver.FirewallRule](counted),
+		vnetRules:        memstore.New[rdsdriver.VNetRule](counted),
+		elasticPools:     memstore.New[rdsdriver.ElasticPool](counted),
+		failoverGroups:   memstore.New[rdsdriver.FailoverGroup](counted),
+		aadAdmins:        memstore.New[rdsdriver.AADAdmin](counted),
+		databases:        memstore.New[rdsdriver.Database](counted),
+		tde:              memstore.New[rdsdriver.TransparentDataEncryption](counted),
+		str:              memstore.New[rdsdriver.ShortTermRetentionPolicy](counted),
+		ltr:              memstore.New[rdsdriver.LongTermRetentionPolicy](counted),
+		connPolicies:     memstore.New[string](counted),
+		managedInstances: memstore.New[rdsdriver.ManagedInstance](counted),
+		managedDatabases: memstore.New[rdsdriver.ManagedDatabase](counted),
 		instSettle:       settle.NewSet(),
 		dbSettle:         settle.NewSet(),
 		opts:             opts,

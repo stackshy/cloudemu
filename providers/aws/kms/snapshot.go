@@ -12,7 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // kmsSnapshot is the full serialized state of the AWS KMS mock. keys and aliases
 // hold unexported value types (with unexported fields, and, for a key, an
@@ -57,6 +57,9 @@ type aliasSnapshot struct {
 	Created     time.Time `json:"created,omitempty"`
 	Updated     time.Time `json:"updated,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Key material is
 // always captured (a metadata-only key could not decrypt).

@@ -83,13 +83,19 @@ type Mock struct {
 	mu       sync.RWMutex
 	accounts *memstore.Store[*driver.Account]
 	pools    *memstore.Store[*driver.Pool]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty batch mock.
 func New(_ *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		accounts: memstore.New[*driver.Account](),
-		pools:    memstore.New[*driver.Pool](),
+		writes:   writes,
+		accounts: memstore.New[*driver.Account](counted),
+		pools:    memstore.New[*driver.Pool](counted),
 	}
 }
 

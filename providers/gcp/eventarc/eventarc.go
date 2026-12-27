@@ -57,6 +57,8 @@ type Mock struct {
 	// resMu makes the check-then-write of a resource atomic.
 	resMu     sync.Mutex
 	resources *memstore.Store[*driver.EventarcResource]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -97,9 +99,13 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 
 // New creates a new Eventarc mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		buses:      memstore.New[*busData](),
-		resources:  memstore.New[*driver.EventarcResource](),
+		writes:     writes,
+		buses:      memstore.New[*busData](counted),
+		resources:  memstore.New[*driver.EventarcResource](counted),
 		opts:       opts,
 		httpClient: outbound.New(deliveryTimeout),
 		deliveries: lifecycle.NewPool(opts, "eventarc delivery", maxDeliveries, lifecycle.DefaultQueue),
@@ -133,7 +139,7 @@ func (m *Mock) CreateEventBus(_ context.Context, cfg driver.EventBusConfig) (*dr
 
 	bd := &busData{
 		info:   info,
-		rules:  memstore.New[*ruleData](),
+		rules:  memstore.New[*ruleData](memstore.WithCounter(m.writes)),
 		events: []driver.Event{},
 	}
 
@@ -220,7 +226,7 @@ func (m *Mock) PutRule(_ context.Context, cfg *driver.RuleConfig) (*driver.Rule,
 
 	rd := &ruleData{
 		rule:    rule,
-		targets: memstore.New[driver.Target](),
+		targets: memstore.New[driver.Target](memstore.WithCounter(m.writes)),
 	}
 
 	for _, t := range rule.Targets {
@@ -262,7 +268,7 @@ func (m *Mock) CreateEventarcTrigger(ctx context.Context, cfg *driver.EventarcTr
 			State:        state,
 			CreatedAt:    m.opts.Clock.Now().UTC().Format(time.RFC3339),
 		},
-		targets: memstore.New[driver.Target](),
+		targets: memstore.New[driver.Target](memstore.WithCounter(m.writes)),
 	}
 
 	for i := range cfg.Targets {

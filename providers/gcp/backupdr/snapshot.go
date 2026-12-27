@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // backupdrSnapshot is the full serialized state of the Backup and DR mock.
 // Every store holds fully-exported bdrdriver value types keyed by their full
@@ -19,6 +19,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type backupdrSnapshot struct {
 	Vaults json.RawMessage `json:"backupVaults,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every backup vault as JSON. IncludeBodies is unused:
 // Backup and DR admin is control-plane only and holds no bulk object bodies.

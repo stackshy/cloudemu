@@ -75,12 +75,18 @@ type Mock struct {
 	// system-assigned identity reports it. Deterministic, so it survives a
 	// restart without being persisted.
 	tenantID string
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty Purview mock.
 func New(_ *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		store:    memstore.New[*driver.Account](),
+		writes:   writes,
+		store:    memstore.New[*driver.Account](counted),
 		tenantID: idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}
 }

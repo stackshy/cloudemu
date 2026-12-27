@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // logAnalyticsSnapshot is the full serialized state of the Log Analytics mock:
 // every workspace (log group) keyed by subscription, resource group and name, each carrying its info, its log
@@ -40,6 +40,9 @@ type logStreamSnapshot struct {
 	Info   driver.LogStreamInfo `json:"info"`
 	Events []driver.LogEvent    `json:"events,omitempty"`
 }
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every workspace's full state as JSON. IncludeBodies is unused:
 // the log events are the resource, so they are always captured.
@@ -103,7 +106,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for key, gs := range snap.Groups {
-		g, err := restoreGroup(gs)
+		g, err := restoreGroup(gs, memstore.WithCounter(m.writes))
 		if err != nil {
 			return err
 		}
@@ -130,12 +133,12 @@ func (m *Mock) restoreARM(snap *logAnalyticsSnapshot) error {
 	return nil
 }
 
-func restoreGroup(gs *logGroupSnapshot) (*logGroup, error) {
+func restoreGroup(gs *logGroupSnapshot, counted memstore.Option) (*logGroup, error) {
 	g := &logGroup{
 		info:          gs.Info,
-		streams:       memstore.New[*logStream](),
-		metricFilters: memstore.New[*driver.MetricFilterInfo](),
-		subFilters:    memstore.New[*driver.SubscriptionFilterInfo](),
+		streams:       memstore.New[*logStream](counted),
+		metricFilters: memstore.New[*driver.MetricFilterInfo](counted),
+		subFilters:    memstore.New[*driver.SubscriptionFilterInfo](counted),
 	}
 
 	for name, ss := range gs.Streams {

@@ -56,12 +56,18 @@ type Mock struct {
 	// system-assigned identity reports it. Deterministic, so it survives a
 	// restart without being persisted.
 	tenantID string
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty load-testing mock.
 func New(_ *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		store:    memstore.New[*driver.LoadTest](),
+		writes:   writes,
+		store:    memstore.New[*driver.LoadTest](counted),
 		tenantID: idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}
 }

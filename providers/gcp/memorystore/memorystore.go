@@ -95,6 +95,8 @@ type Mock struct {
 	opts       *config.Options
 	monitoring mondriver.Monitoring
 	storage    objectStore
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -122,8 +124,12 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 
 // New creates a new Memorystore mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		caches:     memstore.New[*cacheData](),
+		writes:     writes,
+		caches:     memstore.New[*cacheData](counted),
 		instSettle: settle.NewSet(),
 		creating:   map[string]struct{}{},
 		opts:       opts,
@@ -241,7 +247,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 
 	cd := &cacheData{
 		info:  info,
-		items: memstore.New[cacheItem](),
+		items: memstore.New[cacheItem](memstore.WithCounter(m.writes)),
 	}
 
 	m.mu.Lock()

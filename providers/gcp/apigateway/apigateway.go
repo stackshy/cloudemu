@@ -44,15 +44,21 @@ type Mock struct {
 	opts *config.Options
 	// ops holds the operations the mutating calls return.
 	ops opdriver.Store
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new API Gateway mock.
 // The operations it returns are recorded in ops and read back from it.
 func New(opts *config.Options, ops opdriver.Store) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		apis:     memstore.New[agdriver.Resource](),
-		configs:  memstore.New[agdriver.Resource](),
-		gateways: memstore.New[agdriver.Resource](),
+		writes:   writes,
+		apis:     memstore.New[agdriver.Resource](counted),
+		configs:  memstore.New[agdriver.Resource](counted),
+		gateways: memstore.New[agdriver.Resource](counted),
 		opts:     opts,
 		ops:      ops,
 	}
