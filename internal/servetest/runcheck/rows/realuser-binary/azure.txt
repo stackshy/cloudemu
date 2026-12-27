@@ -2,6 +2,7 @@ cmd/cloudemu:TestAdminEndpointOnEveryListener/azure_only,_no_certificate
 cmd/cloudemu:TestAdminEndpointOnEveryListener/azure_only,_with_its_certificate
 cmd/cloudemu:TestAdminEndpointOnEveryListener/kubernetes_only
 cmd/cloudemu:TestAdminEndpointOnEveryListener/oci_only
+cmd/cloudemu:TestCLI/CL4/keyvault-secret-missing
 cmd/cloudemu:TestCLI/CL4/vnet-show-unavailable
 cmd/cloudemu:TestCLIAdminCommandsUnderEnforceAuth
 cmd/cloudemu:TestCLIRestart/CLP2
@@ -40,6 +41,8 @@ cmd/cloudemu:TestServeAccountIDValueIsNotAnEngineFlag
 cmd/cloudemu:TestServeContainers/azure/container/missing-parent
 cmd/cloudemu:TestServeContainers/azure/container/missing-rg
 cmd/cloudemu:TestServeContainers/azure/container/rg-cascade
+cmd/cloudemu:TestServeDelivery/serve/eventgrid-publish-not-blocked
+cmd/cloudemu:TestServeDelivery/serve/eventgrid-webhook-delivers
 cmd/cloudemu:TestServeEnforceAuth/azure/auth/bearer
 cmd/cloudemu:TestServeEngineFlagSyntaxes
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/all-real
@@ -499,9 +502,11 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/webpubsub/service
 cmd/cloudemu:TestServeWireErrors/azure/error/arm-conflict
 cmd/cloudemu:TestServeWireErrors/azure/error/arm-not-found
 cmd/cloudemu:TestServeWireErrors/azure/error/blob-not-found
+cmd/cloudemu:TestServeWireErrors/azure/error/blob-throttled
 cmd/cloudemu:TestServeWireErrors/azure/error/cosmos-not-found
 cmd/cloudemu:TestServeWireErrors/azure/error/injected-unavailable
 cmd/cloudemu:TestServeWireErrors/azure/error/keyvault-secret-not-found
+cmd/cloudemu:TestServeWireErrors/azure/error/keyvault-throttled
 cmd/cloudemu:TestServeWireErrors/x16/azure-arm/reached
 cmd/cloudemu:TestServeWireErrors/x16/azure-arm/shape
 cmd/cloudemu:TestServeWireErrors/x17/azure-arm/reached
@@ -575,6 +580,7 @@ internal/servetest:TestExpect/strict-pass
 internal/servetest:TestExpect/unknown-id
 internal/servetest:TestGapIn
 internal/servetest:TestGapNamesDeferral
+internal/servetest:TestGcloudProxyEnv
 internal/servetest:TestGuardCLIEnvHasNoRealCloudSettings
 internal/servetest:TestIssuesParse/docs/architecture.md
 internal/servetest:TestIssuesParse/issues-bad-github.md
