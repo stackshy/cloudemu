@@ -2,6 +2,7 @@ package iam_test
 
 import (
 	"net/http"
+	"reflect"
 	"testing"
 )
 
@@ -94,4 +95,30 @@ func TestDocumentedBodyFormsAreAccepted(t *testing.T) {
 
 	code, out = iamCall(t, svc, http.MethodPost, project+"/serviceAccounts", `{"accountId":"both-a","account_id":"both-b"}`, "")
 	requireErrorBody(t, code, out, `Invalid JSON payload received. The field "accountId" is set more than once.`)
+}
+
+// TestBodyFieldsAcceptProtoNames guards the ProtoJSON rule that a field may use
+// its original proto name, on the create methods.
+func TestBodyFieldsAcceptProtoNames(t *testing.T) {
+	svc := newSDKService(t)
+
+	const project = "/v1/projects/" + testProject
+
+	code, out := iamCall(t, svc, http.MethodPost, project+"/roles",
+		`{"role_id":"protoNames","role":{"title":"Reader","included_permissions":["storage.objects.get"]}}`, "")
+	if code != http.StatusOK || !reflect.DeepEqual(out["includedPermissions"], []any{"storage.objects.get"}) {
+		t.Errorf("create role: HTTP %d %v, want its permission", code, out)
+	}
+
+	code, out = iamCall(t, svc, http.MethodPost, project+"/serviceAccounts",
+		`{"account_id":"proto-sa","service_account":{"display_name":"Worker"}}`, "")
+	if code != http.StatusOK || out["displayName"] != "Worker" {
+		t.Fatalf("create account: HTTP %d %v", code, out)
+	}
+
+	// Honoring key_algorithm means refusing the 1024-bit keys cloudemu does not issue.
+	code, out = iamCall(t, svc, http.MethodPost, "/v1/"+out["name"].(string)+"/keys", `{"key_algorithm":"KEY_ALG_RSA_1024"}`, "")
+	if code != http.StatusNotImplemented {
+		t.Errorf("create key: HTTP %d %v, want 501", code, out)
+	}
 }
