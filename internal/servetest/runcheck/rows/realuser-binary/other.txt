@@ -83,6 +83,10 @@ cmd/cloudemu:TestSecondServerRefusesStateInUse
 cmd/cloudemu:TestServeAccountIDValueIsNotAnEngineFlag
 cmd/cloudemu:TestServeEnforceAuth/admin/auth
 cmd/cloudemu:TestServeEnforceAuth/k8s/auth/after-restore
+cmd/cloudemu:TestServeEnforceAuth/k8s/auth/aks-aad-token
+cmd/cloudemu:TestServeEnforceAuth/k8s/auth/aks-aad-token-on-local-cluster
+cmd/cloudemu:TestServeEnforceAuth/k8s/auth/aks-aad-token-wrong-audience
+cmd/cloudemu:TestServeEnforceAuth/k8s/auth/aks-local-accounts-off
 cmd/cloudemu:TestServeEnforceAuth/k8s/auth/anonymous
 cmd/cloudemu:TestServeEnforceAuth/k8s/auth/cloud-port
 cmd/cloudemu:TestServeEnforceAuth/k8s/auth/eks-get-token

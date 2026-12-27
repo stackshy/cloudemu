@@ -168,7 +168,6 @@ func enforceAuthRows() []serveRow {
 		{
 			Name: "k8s/auth/aks-aad-token", Run: aksEntraToken,
 			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
-			Gap:  aksEntraGap("Unauthorized"),
 		},
 		{
 			Name: "k8s/auth/aks-aad-token-wrong-audience", Run: aksEntraWrongAudience,
@@ -181,7 +180,6 @@ func enforceAuthRows() []serveRow {
 		{
 			Name: "k8s/auth/aks-local-accounts-off", Run: aksLocalAccountsOff,
 			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
-			Gap:  aksEntraGap("want \\[400\\]"),
 		},
 	}
 }

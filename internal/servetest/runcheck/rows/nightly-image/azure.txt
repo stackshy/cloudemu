@@ -1,5 +1,6 @@
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/azure/ai/account+deployment
+cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/azure/aks/aad-cluster
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/azure/aks/cluster+agent-pool+maintenance
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/azure/apimanagement/service+api+product
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/azure/appconfiguration/store
@@ -89,6 +90,7 @@ cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/azure/vnet/networ
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/azure/webpubsub/service
 cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/ai/account+deployment
+cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/aks/aad-cluster
 cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/aks/cluster+agent-pool+maintenance
 cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/apimanagement/service+api+product
 cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/appconfiguration/store
@@ -178,6 +180,7 @@ cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/vnet/network+subnet
 cmd/cloudemu:TestServeEnginesImage/state/graceful/azure/webpubsub/service
 cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/ai/account+deployment
+cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/aks/aad-cluster
 cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/aks/cluster+agent-pool+maintenance
 cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/apimanagement/service+api+product
 cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/appconfiguration/store
@@ -267,6 +270,7 @@ cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/vnet/network+subnet
 cmd/cloudemu:TestServeEnginesImage/state/rewind/azure/webpubsub/service
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/ai/account+deployment
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/aks/aad-cluster
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/aks/cluster+agent-pool+maintenance
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/apimanagement/service+api+product
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/appconfiguration/store
@@ -356,6 +360,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/vnet/network+su
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/webpubsub/service
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/ai/account+deployment
+cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/aks/aad-cluster
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/aks/cluster+agent-pool+maintenance
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/apimanagement/service+api+product
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/appconfiguration/store
@@ -445,6 +450,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/webpubsub/service
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/ai/account+deployment
+cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/aks/aad-cluster
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/aks/cluster+agent-pool+maintenance
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/apimanagement/service+api+product
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/appconfiguration/store

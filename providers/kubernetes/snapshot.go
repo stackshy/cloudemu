@@ -75,6 +75,7 @@ type clusterSnapshot struct {
 	Token        string                 `json:"token"`
 	Distribution k8sdriver.Distribution `json:"distribution"`
 	Name         string                 `json:"name"`
+	SignIn       k8sdriver.SignIn       `json:"signIn,omitzero"`
 
 	// ManagedNodes and NextNodeOrdinal carry the managed node pool state: that
 	// the bootstrap nodes were retired (strict scheduling) and the node IP
@@ -147,6 +148,7 @@ func (s *ClusterState) snapshot() clusterSnapshot {
 		Token:         s.token,
 		Distribution:  s.distribution,
 		Name:          s.name,
+		SignIn:        s.signIn,
 
 		ManagedNodes:    s.managedNodes,
 		NextNodeOrdinal: s.nextNodeOrdinal,
@@ -291,6 +293,7 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 	st.token = cs.Token
 	st.distribution = cs.Distribution
 	st.name = cs.Name
+	st.signIn = cs.SignIn
 
 	if cs.ServerVersion != nil {
 		st.serverVersion = *cs.ServerVersion

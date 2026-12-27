@@ -49,3 +49,35 @@ resource "azurerm_key_vault" "kv" {
   sku_name            = "standard"
   tags                = { env = var.tag_value }
 }
+
+# Users sign in with Microsoft Entra ID. The update step turns the local
+# accounts off, and with them the admin kubeconfig.
+resource "azurerm_kubernetes_cluster" "entra" {
+  name                              = "cloudemu-tf-entra"
+  resource_group_name               = azurerm_resource_group.rg.name
+  location                          = azurerm_resource_group.rg.location
+  dns_prefix                        = "cloudemu-tf-entra"
+  role_based_access_control_enabled = true
+  local_account_disabled            = var.tag_value != "v1"
+  tags                              = { env = var.tag_value }
+
+  azure_active_directory_role_based_access_control {
+    tenant_id              = "11111111-1111-1111-1111-111111111111"
+    admin_group_object_ids = ["55555555-5555-5555-5555-555555555555"]
+    azure_rbac_enabled     = true
+  }
+
+  default_node_pool {
+    name       = "system"
+    node_count = 1
+    vm_size    = "Standard_D2s_v5"
+
+    upgrade_settings {
+      max_surge = "10%"
+    }
+  }
+
+  identity {
+    type = "SystemAssigned"
+  }
+}

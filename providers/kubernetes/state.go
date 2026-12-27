@@ -181,6 +181,8 @@ type ClusterState struct {
 	token        string
 	distribution k8sdriver.Distribution
 	name         string
+	// signIn is how the users of an AKS cluster sign in. Guarded by mu.
+	signIn k8sdriver.SignIn
 
 	// Per-resource Watch broadcasters. Writes publish on them and
 	// APIServer.Watch subscribes.

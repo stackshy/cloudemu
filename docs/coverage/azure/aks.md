@@ -3,7 +3,7 @@
 
 provider-native `aks` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (20)
+## Operations (21)
 
 | Operation | Description |
 | --- | --- |
@@ -19,6 +19,7 @@ provider-native `aks` wire service (Azure-only) · no portable driver · [Azure 
 | `Holds` |  |
 | `Kubeconfig` |  |
 | `ListAgentPools` |  |
+| `ListClusterCredentials` |  |
 | `ListClusters` |  |
 | `ListClustersByResourceGroup` |  |
 | `ListMaintenanceConfigs` |  |

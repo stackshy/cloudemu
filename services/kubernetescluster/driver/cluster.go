@@ -43,4 +43,14 @@ type ClusterCredentials struct {
 	Name         string
 	Minor        int
 	Flavor       Flavor
+	SignIn       SignIn
+}
+
+// SignIn says how the users of an AKS cluster sign in.
+type SignIn struct {
+	// Entra is set for a cluster that takes Microsoft Entra tokens.
+	Entra bool `json:"entra,omitempty"`
+	// NoLocalAccounts is set for one that refuses the token of its
+	// kubeconfigs.
+	NoLocalAccounts bool `json:"noLocalAccounts,omitempty"`
 }

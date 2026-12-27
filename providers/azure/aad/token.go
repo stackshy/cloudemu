@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -98,12 +99,29 @@ func (i *Issuer) IssueToken(g driver.AzureTokenGrant) driver.AzureAccessToken {
 // issuer's clock, and a principal claim. Its error message says which check
 // failed.
 func (i *Issuer) VerifyToken(token, ownHost string) (driver.AzureTokenPrincipal, error) {
+	return i.verify(token, func(audiences []string) bool { return acceptedAudience(audiences, ownHost) })
+}
+
+// spnPrefix starts the audience of a v1 token for an application id.
+const spnPrefix = "spn:"
+
+// VerifyTokenFor is VerifyToken for a service that takes only tokens whose
+// audience is application, an application id.
+func (i *Issuer) VerifyTokenFor(token, application string) (driver.AzureTokenPrincipal, error) {
+	return i.verify(token, func(audiences []string) bool {
+		return slices.ContainsFunc(audiences, func(aud string) bool {
+			return strings.EqualFold(strings.TrimPrefix(aud, spnPrefix), application)
+		})
+	})
+}
+
+func (i *Issuer) verify(token string, accepted func(audiences []string) bool) (driver.AzureTokenPrincipal, error) {
 	c, err := parseClaims(token)
 	if err != nil {
 		return driver.AzureTokenPrincipal{}, cerrors.New(cerrors.PermissionDenied, "Bearer token is malformed: "+err.Error())
 	}
 
-	if !acceptedAudience(c.audiences(), ownHost) {
+	if !accepted(c.audiences()) {
 		return driver.AzureTokenPrincipal{}, cerrors.New(cerrors.PermissionDenied,
 			"Bearer token audience is not an accepted Azure audience")
 	}

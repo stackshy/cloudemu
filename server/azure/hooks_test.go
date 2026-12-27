@@ -21,7 +21,8 @@ func driversWithEverything(t *testing.T) Drivers {
 
 	d := DriversFrom(azureprovider.New())
 	d.K8sAPI = kubernetes.NewAPIServer()
-	d.K8sServer = kubeserver.NewServer(d.K8sAPI, kubeserver.Access{})
+	d.K8sVerifiers = &kubeserver.Verifiers{}
+	d.K8sServer = kubeserver.NewServer(d.K8sAPI, kubeserver.Access{Verifiers: d.K8sVerifiers})
 
 	v := reflect.ValueOf(d)
 	for i := range v.NumField() {

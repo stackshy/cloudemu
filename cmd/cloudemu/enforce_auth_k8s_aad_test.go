@@ -21,10 +21,6 @@ const aksServerApp = "6dae42f8-4368-4678-94ff-3960e28e3630"
 
 const aksEntraTenant = "11111111-1111-1111-1111-111111111111"
 
-func aksEntraGap(symptom string) *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"D2-def-aks-aad-token"}, Symptom: symptom}
-}
-
 // aksEntraCluster creates AKS cluster name with Microsoft Entra integration
 // and returns its user kubeconfig.
 func aksEntraCluster(ctx context.Context, inst *servetest.Instance, name string) (*issuedCluster, error) {

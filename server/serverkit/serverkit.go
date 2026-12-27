@@ -764,6 +764,7 @@ func (a *App) newAzure(k8s kubeFront, opts []config.Option) (*azureprovider.Prov
 
 	d := azureserver.DriversFrom(cloud)
 	d.K8sServer = k8s.server
+	d.K8sVerifiers = k8s.verifiers
 
 	return cloud, d
 }

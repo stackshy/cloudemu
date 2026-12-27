@@ -35,4 +35,7 @@ type AzureTokens interface {
 	// It checks a three-part JWT, an accepted Azure audience, expiry and a
 	// principal claim; its error says which check failed.
 	VerifyToken(token, ownHost string) (AzureTokenPrincipal, error)
+	// VerifyTokenFor is VerifyToken for a service that takes only tokens for
+	// one application, such as the AKS server.
+	VerifyTokenFor(token, application string) (AzureTokenPrincipal, error)
 }

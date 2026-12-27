@@ -33,6 +33,7 @@ var clusterStatePersistedFields = map[string]struct{}{
 	"token":           {}, // kubeconfig bearer token (clusterSnapshot.Token)
 	"distribution":    {}, // owning cloud (clusterSnapshot.Distribution)
 	"name":            {}, // owning cloud's cluster name (clusterSnapshot.Name)
+	"signIn":          {}, // Entra and local accounts (clusterSnapshot.SignIn)
 	"namespaces":      {}, // typed store (clusterSnapshot.Namespaces)
 	"configMaps":      {}, // typed store (clusterSnapshot.ConfigMaps)
 	"pods":            {}, // typed store (clusterSnapshot.Pods)

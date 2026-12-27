@@ -20,9 +20,9 @@
 //	GET    .../managedClusters/{name}/maintenanceConfigurations/{cfg}                                              : Get maintenance cfg
 //	DELETE .../managedClusters/{name}/maintenanceConfigurations/{cfg}                                              : Delete maintenance cfg
 //	GET    .../managedClusters/{name}/maintenanceConfigurations                                                    : List maintenance cfgs
-//	POST   .../managedClusters/{name}/listClusterAdminCredential                                                   : Stub kubeconfig
-//	POST   .../managedClusters/{name}/listClusterUserCredential                                                    : Stub kubeconfig
-//	POST   .../managedClusters/{name}/listClusterMonitoringUserCredential                                          : Stub kubeconfig
+//	POST   .../managedClusters/{name}/listClusterAdminCredential                                                   : Kubeconfig
+//	POST   .../managedClusters/{name}/listClusterUserCredential                                                    : Kubeconfig
+//	POST   .../managedClusters/{name}/listClusterMonitoringUserCredential                                          : Kubeconfig
 //	POST   .../managedClusters/{name}/rotateClusterCertificates                                                    : Cert rotation no-op
 //	POST   .../managedClusters/{name}/start                                                                        : Start cluster
 //	POST   .../managedClusters/{name}/stop                                                                         : Stop cluster
@@ -75,7 +75,7 @@ type Backend interface {
 	DeleteMaintenanceConfig(ctx context.Context, rg, cluster, name string) error
 	ListMaintenanceConfigs(ctx context.Context, rg, cluster string) ([]driver.MaintenanceConfig, error)
 
-	Kubeconfig(rg, name string) []byte
+	ListClusterCredentials(ctx context.Context, rg, name string, role driver.CredentialRole, format string) ([]byte, error)
 }
 
 // Handler serves Microsoft.ContainerService ARM requests against an AKS Backend.

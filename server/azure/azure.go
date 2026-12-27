@@ -365,8 +365,12 @@ type Drivers struct {
 	K8sAPI kubeserver.API
 	// K8sServer is the Kubernetes server mounted at /k8s/, with its own gates
 	// (kubeserver.NewServer). serve gives every cloud the same one. Leave nil to
-	// get one over K8sAPI that follows EnforceAuth.
+	// get one over K8sAPI that follows EnforceAuth and K8sVerifiers.
 	K8sServer *server.Server
+	// K8sVerifiers holds the clouds' adapters of the Kubernetes authenticate
+	// stage. The server registers the one for AKS in it, so a K8sServer built
+	// with the same one takes the Entra tokens this server issues.
+	K8sVerifiers *kubeserver.Verifiers
 	// Subscriptions holds the subscriptions that exist: requests in any other
 	// answer 404 SubscriptionNotFound. Leave nil to accept every subscription id
 	// and omit the subscription and tenant endpoints. DriversFrom sets it.
@@ -457,7 +461,17 @@ func assemble(d Drivers) http.Handler {
 		hs[i] = &overlayHandler{Handler: h, overlay: overlay}
 	}
 
-	hs = append(hs, kubeserver.Mounted(d.K8sServer, d.K8sAPI, kubeserver.Access{EnforceAuth: d.EnforceAuth})...)
+	if d.K8sVerifiers == nil {
+		d.K8sVerifiers = &kubeserver.Verifiers{}
+	}
+
+	if d.Tokens != nil {
+		d.K8sVerifiers.RegisterAKS(d.Tokens)
+	}
+
+	hs = append(hs, kubeserver.Mounted(d.K8sServer, d.K8sAPI, kubeserver.Access{
+		EnforceAuth: d.EnforceAuth, Verifiers: d.K8sVerifiers,
+	})...)
 
 	srv := server.MustNew(newGates(&d, &wired), hs...)
 	wired.internal.Set(srv)
