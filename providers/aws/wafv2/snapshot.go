@@ -164,7 +164,7 @@ func (m *Mock) snapshotSideMaps(snap *wafv2Snapshot) {
 // transparent to clients.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap wafv2Snapshot
-	if err := json.Unmarshal(seg.State, &snap); err != nil {
+	if err := seg.Decode(&snap); err != nil {
 		return fmt.Errorf("wafv2: parse snapshot: %w", err)
 	}
 

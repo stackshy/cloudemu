@@ -88,7 +88,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	var in kustoSnapshot
-	if err := json.Unmarshal(seg.State, &in); err != nil {
+	if err := seg.Decode(&in); err != nil {
 		return fmt.Errorf("kusto: parse snapshot: %w", err)
 	}
 

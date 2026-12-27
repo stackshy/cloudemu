@@ -101,3 +101,25 @@ func TestSnapshotDuringSend(t *testing.T) {
 
 	wg.Wait()
 }
+
+// TestSnapshotRestoreTopicUnsetFields: a topic made without a storage policy
+// has none after a restore either.
+func TestSnapshotRestoreTopicUnsetFields(t *testing.T) {
+	src, _ := newTestMock()
+	dst, _ := newTestMock()
+
+	_, err := src.CreateTopic(t.Context(), "plain", &driver.PubSubTopicSettings{MessageRetentionDuration: "600s"})
+	require.NoError(t, err)
+
+	want, err := src.GetTopic(t.Context(), "plain")
+	require.NoError(t, err)
+
+	data, err := snapshottest.Take(t.Context(), src, snapshot.Options{})
+	require.NoError(t, err)
+	require.NoError(t, dst.Restore(t.Context(), data))
+
+	got, err := dst.GetTopic(t.Context(), "plain")
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+	assert.Nil(t, got.Settings.MessageStoragePolicy)
+}

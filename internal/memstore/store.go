@@ -305,10 +305,11 @@ func (s *Store[V]) Snapshot() ([]byte, error) {
 // under the same key it was dumped with, so ids and any id-string
 // cross-references survive. It merges onto whatever the store already holds
 // (a fresh store is empty), leaving existing unrelated keys untouched, and
-// drops the key index, which the next ordered read rebuilds.
+// drops the key index, which the next ordered read rebuilds. It reads the
+// values with Decode.
 func (s *Store[V]) LoadSnapshot(data []byte) error {
 	var items map[string]V
-	if err := json.Unmarshal(data, &items); err != nil {
+	if err := Decode(data, &items); err != nil {
 		return err
 	}
 

@@ -56,3 +56,32 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("IAM policy not restored: %+v", pol)
 	}
 }
+
+// TestSnapshotRestoreQueueUnsetFields: a queue made without an HTTP target has
+// none after a restore either.
+func TestSnapshotRestoreQueueUnsetFields(t *testing.T) {
+	src, dst := cloudtasks.New(config.NewOptions()), cloudtasks.New(config.NewOptions())
+	name := parent + "/queues/plain"
+
+	if _, err := src.CreateQueue(t.Context(), driver.QueueConfig{Name: name}); err != nil {
+		t.Fatalf("CreateQueue: %v", err)
+	}
+
+	data, err := snapshottest.Take(t.Context(), src, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	if err := dst.Restore(t.Context(), data); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	q, err := dst.GetQueue(t.Context(), name)
+	if err != nil {
+		t.Fatalf("GetQueue after restore: %v", err)
+	}
+
+	if q.HTTPTarget != nil {
+		t.Errorf("HTTPTarget after restore = %s, want nil", q.HTTPTarget)
+	}
+}

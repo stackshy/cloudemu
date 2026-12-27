@@ -2,7 +2,6 @@ package aoss
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -60,7 +59,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 // version is preserved, so a restore is transparent to clients.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap aossSnapshot
-	if err := json.Unmarshal(seg.State, &snap); err != nil {
+	if err := seg.Decode(&snap); err != nil {
 		return fmt.Errorf("aoss: parse snapshot: %w", err)
 	}
 

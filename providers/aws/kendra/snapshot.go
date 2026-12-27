@@ -2,7 +2,6 @@ package kendra
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
@@ -69,7 +68,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 // preserved, so a restore is transparent to clients.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap kendraSnapshot
-	if err := json.Unmarshal(seg.State, &snap); err != nil {
+	if err := seg.Decode(&snap); err != nil {
 		return fmt.Errorf("kendra: parse snapshot: %w", err)
 	}
 

@@ -2,7 +2,6 @@ package pubsub
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"time"
 
@@ -119,7 +118,7 @@ func snapshotQueue(qd *queueData) *queueSnapshot {
 // subscriptions, the snapshots and the schemas.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap pubsubSnapshot
-	if err := json.Unmarshal(seg.State, &snap); err != nil {
+	if err := seg.Decode(&snap); err != nil {
 		return err
 	}
 

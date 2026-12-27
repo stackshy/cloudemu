@@ -2,7 +2,6 @@ package timestreamwrite
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 
@@ -72,7 +71,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 // so a restore is transparent to clients.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap timestreamSnapshot
-	if err := json.Unmarshal(seg.State, &snap); err != nil {
+	if err := seg.Decode(&snap); err != nil {
 		return fmt.Errorf("timestreamwrite: parse snapshot: %w", err)
 	}
 

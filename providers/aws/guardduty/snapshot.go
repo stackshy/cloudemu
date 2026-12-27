@@ -283,7 +283,7 @@ func snapshotMalwareScans(all map[string]malwareScanData) map[string]malwareScan
 // malware plan/scan id is preserved so a client's identifiers still resolve.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap guarddutySnapshot
-	if err := json.Unmarshal(seg.State, &snap); err != nil {
+	if err := seg.Decode(&snap); err != nil {
 		return fmt.Errorf("guardduty: parse snapshot: %w", err)
 	}
 

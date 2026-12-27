@@ -126,7 +126,7 @@ func snapshotBus(bd *busData) (*busSnapshot, error) {
 // re-derived from its raw ARM properties so PutEvents delivery behaves as before.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap egSnapshot
-	if err := json.Unmarshal(seg.State, &snap); err != nil {
+	if err := seg.Decode(&snap); err != nil {
 		return fmt.Errorf("eventgrid: parse snapshot: %w", err)
 	}
 
