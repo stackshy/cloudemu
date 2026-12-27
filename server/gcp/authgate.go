@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/authctx"
+	"github.com/stackshy/cloudemu/v2/server/gcp/gcs"
 	"github.com/stackshy/cloudemu/v2/server/gcp/iam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
@@ -22,6 +23,9 @@ const (
 	invalidCredentialMsg = "Request had invalid authentication credentials. " +
 		"Expected OAuth 2 access token, login cookie or other valid authentication credential. " +
 		"See https://developers.google.com/identity/sign-in/web/devconsole-project."
+	storageMissingCredentialMsg = "Login Required"
+	storageInvalidCredentialMsg = "Invalid Credentials"
+
 	bearerChallenge = `Bearer realm="https://accounts.google.com/"`
 
 	bearerPrefix = "bearer "
@@ -78,13 +82,13 @@ func newAuthGate(auth *oauth.Authenticator) preDispatch {
 
 		token, present := callerToken(r)
 		if !present {
-			writeUnauthenticated(w, missingCredentialMsg)
+			writeMissingCredential(w, r)
 			return r, false
 		}
 
 		principal, ok := auth.Authenticate(r.Context(), token)
 		if !ok {
-			writeUnauthenticated(w, invalidCredentialMsg)
+			writeInvalidCredential(w, r)
 			return r, false
 		}
 
@@ -153,12 +157,57 @@ func bearerToken(r *http.Request) (string, bool) {
 	return t, t != ""
 }
 
+// writeMissingCredential answers a request that carries no credential.
+func writeMissingCredential(w http.ResponseWriter, r *http.Request) {
+	if isStorageJSONRequest(w, r) {
+		writeStorageUnauthenticated(w, "required", storageMissingCredentialMsg)
+		return
+	}
+
+	writeUnauthenticated(w, missingCredentialMsg)
+}
+
+// writeInvalidCredential answers a request whose credential is not accepted.
+func writeInvalidCredential(w http.ResponseWriter, r *http.Request) {
+	if isStorageJSONRequest(w, r) {
+		writeStorageUnauthenticated(w, "authError", storageInvalidCredentialMsg)
+		return
+	}
+
+	writeUnauthenticated(w, invalidCredentialMsg)
+}
+
+// isStorageJSONRequest reports whether the request calls the Cloud Storage JSON
+// API, as sent or with a "/<api>.googleapis.com" alias stripped.
+func isStorageJSONRequest(w http.ResponseWriter, r *http.Request) bool {
+	rewritten, _ := sharedpath.Rewrite(w, r)
+
+	return gcs.IsJSONAPIPath(rewritten.URL.Path)
+}
+
 func writeUnauthenticated(w http.ResponseWriter, msg string) {
+	writeUnauthorizedBody(w, map[string]any{
+		"code": http.StatusUnauthorized, "message": msg, "status": "UNAUTHENTICATED",
+	})
+}
+
+// writeStorageUnauthenticated writes the 401 of the Cloud Storage JSON API,
+// whose clients read the reason from errors[].
+// https://cloud.google.com/storage/docs/json_api/v1/status-codes#401-unauthorized
+func writeStorageUnauthenticated(w http.ResponseWriter, reason, msg string) {
+	writeUnauthorizedBody(w, map[string]any{
+		"code": http.StatusUnauthorized, "message": msg,
+		"errors": []map[string]string{{
+			"domain": "global", "reason": reason, "message": msg,
+			"locationType": "header", "location": "Authorization",
+		}},
+	})
+}
+
+func writeUnauthorizedBody(w http.ResponseWriter, body map[string]any) {
 	w.Header().Set("WWW-Authenticate", bearerChallenge)
 	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
 	w.WriteHeader(http.StatusUnauthorized)
 
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"error": map[string]any{"code": http.StatusUnauthorized, "message": msg, "status": "UNAUTHENTICATED"},
-	})
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": body})
 }
