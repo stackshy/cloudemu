@@ -22,6 +22,13 @@ type systemTopicData struct {
 	Subscriptions map[string]json.RawMessage  `json:"subscriptions,omitempty"`
 }
 
+// systemRuleKey is the name of the delivery rule of a system topic's event
+// subscription. Several system topics can share a source and so a delivery bus,
+// so it holds the topic.
+func systemRuleKey(topic driver.EventGridRef, name string) string {
+	return refKey(topic) + "|" + name
+}
+
 // CreateOrUpdateSystemTopic creates or replaces a system topic. Its source gets
 // a delivery bus at once, so the source can publish before anyone subscribes.
 func (m *Mock) CreateOrUpdateSystemTopic(
@@ -61,8 +68,8 @@ func (m *Mock) CreateOrUpdateSystemTopic(
 
 	if bus != oldBus {
 		for name, props := range subs {
-			m.deleteDeliveryRule(oldBus, name)
-			m.putDeliveryRule(bus, name, string(props))
+			m.deleteDeliveryRule(oldBus, systemRuleKey(ref, name))
+			m.putDeliveryRule(bus, systemRuleKey(ref, name), string(props))
 		}
 	}
 
@@ -128,7 +135,7 @@ func (m *Mock) dropSystemTopic(key string) bool {
 	m.systemTopics.Delete(key)
 
 	for name := range d.Subscriptions {
-		m.deleteDeliveryRule(deliveryBusName(d.Topic.Source), name)
+		m.deleteDeliveryRule(deliveryBusName(d.Topic.Source), systemRuleKey(d.ref(), name))
 	}
 
 	return true
@@ -162,7 +169,7 @@ func (m *Mock) PutSystemTopicSubscription(_ context.Context, topic driver.EventG
 		return err
 	}
 
-	m.putDeliveryRule(deliveryBusName(out.Source), sub.Name, string(sub.Properties))
+	m.putDeliveryRule(deliveryBusName(out.Source), systemRuleKey(topic, sub.Name), string(sub.Properties))
 
 	return nil
 }
@@ -202,7 +209,7 @@ func (m *Mock) DeleteSystemTopicSubscription(ctx context.Context, topic driver.E
 		return false, nil //nolint:nilerr // an absent system topic has no subscription to delete
 	}
 
-	m.deleteDeliveryRule(deliveryBusName(out.Source), name)
+	m.deleteDeliveryRule(deliveryBusName(out.Source), systemRuleKey(topic, name))
 
 	return true, nil
 }

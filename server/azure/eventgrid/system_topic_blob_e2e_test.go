@@ -588,3 +588,40 @@ func (s *blobEGServer) countCustomTopics(ctx context.Context, t *testing.T) int 
 
 	return n
 }
+
+// TestSDKSystemTopicsShareSourceAndSubscriptionName: two system topics on one
+// storage account, each with an event subscription of the same name, deliver to
+// their own endpoint, and deleting one leaves the other.
+func TestSDKSystemTopicsShareSourceAndSubscriptionName(t *testing.T) {
+	ctx := context.Background()
+	s := newBlobEGServer(t)
+	first, second := newEGWebhookReceiver(t), newEGWebhookReceiver(t)
+
+	for topic, rc := range map[string]*egWebhookReceiver{"topic-a": first, "topic-b": second} {
+		s.createSystemTopic(ctx, t, topic)
+		s.createWebhookSub(ctx, t, topic, "to-hook", rc.URL, []string{"Microsoft.Storage.BlobCreated"})
+	}
+
+	s.uploadBlob(ctx, t, "ctr", "one", []byte("1"))
+
+	for name, rc := range map[string]*egWebhookReceiver{"topic-a": first, "topic-b": second} {
+		if got := eventuallyEvents(rc, 1); len(got) != 1 {
+			t.Fatalf("%s delivered %d events, want 1", name, len(got))
+		}
+	}
+
+	finish[armeventgrid.SystemTopicEventSubscriptionsClientDeleteResponse](t, "delete subscription")(
+		s.subs.BeginDelete(ctx, testRG, "topic-a", "to-hook", nil))
+
+	if _, err := s.blob.UploadBuffer(ctx, "ctr", "two", []byte("2"), nil); err != nil {
+		t.Fatalf("UploadBuffer: %v", err)
+	}
+
+	if got := eventuallyEvents(second, 2); len(got) != 2 {
+		t.Fatalf("topic-b delivered %d events after the delete on topic-a, want 2", len(got))
+	}
+
+	if got := first.events(); len(got) != 1 {
+		t.Fatalf("topic-a delivered %d events after its delete, want it to stay at 1", len(got))
+	}
+}
