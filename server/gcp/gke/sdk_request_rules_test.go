@@ -290,3 +290,45 @@ func TestSDKGKESetResourceLabelsRequiresFingerprint(t *testing.T) {
 		t.Fatalf("current fingerprint: %v", err)
 	}
 }
+
+// TestSDKGKEOperationsScopedToLocation proves an operation is found only under
+// the location it was started in, for get and for cancel.
+func TestSDKGKEOperationsScopedToLocation(t *testing.T) {
+	svc, project, _ := newAsyncSDKClient(t)
+	ctx := context.Background()
+	operations := svc.Projects.Locations.Operations
+
+	if _, err := svc.Projects.Locations.Clusters.Create(parent(project, "us-central1"), &container.CreateClusterRequest{
+		Cluster: &container.Cluster{Name: "prod"},
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("clusters.create: %v", err)
+	}
+
+	op, err := svc.Projects.Locations.Clusters.NodePools.Rollback(nodePoolName(project, "us-central1", "prod", "default-pool"),
+		&container.RollbackNodePoolUpgradeRequest{}).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("nodePools.rollback: %v", err)
+	}
+
+	right := parent(project, "us-central1") + "/operations/" + op.Name
+	wrong := parent(project, "europe-west1") + "/operations/" + op.Name
+
+	_, getErr := operations.Get(wrong).Context(ctx).Do()
+	_, cancelErr := operations.Cancel(wrong, &container.CancelOperationRequest{}).Context(ctx).Do()
+
+	for call, err := range map[string]error{"get": getErr, "cancel": cancelErr} {
+		var gerr *googleapi.Error
+		if !errors.As(err, &gerr) || gerr.Code != http.StatusNotFound {
+			t.Errorf("%s through the wrong location: err = %v, want 404", call, err)
+		}
+	}
+
+	got, err := operations.Get(right).Context(ctx).Do()
+	if err != nil || got.Status != "RUNNING" {
+		t.Fatalf("get through its own location = %+v, %v, want RUNNING", got, err)
+	}
+
+	if _, err := operations.Cancel(right, &container.CancelOperationRequest{}).Context(ctx).Do(); err != nil {
+		t.Fatalf("cancel through its own location: %v", err)
+	}
+}

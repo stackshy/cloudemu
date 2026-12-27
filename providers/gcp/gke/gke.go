@@ -1658,16 +1658,25 @@ func (m *Mock) mutateNodePool(
 	return &op, nil
 }
 
-// GetOperation returns one previously-recorded operation. The location is
-// part of the SDK URL but operation names are globally unique in the mock,
-// so the parameter is unused: kept for parity with the SDK signature.
-func (m *Mock) GetOperation(_ context.Context, _, name string) (*Operation, error) {
+// operationIn returns the operation recorded under name in location. An operation
+// started in another location is not found.
+func (m *Mock) operationIn(location, name string) (Operation, error) {
+	op, ok := m.operations.Get(name)
+	if !ok || op.Location != location {
+		return Operation{}, cerrors.Newf(cerrors.NotFound, "operation %q not found in %q", name, location)
+	}
+
+	return op, nil
+}
+
+// GetOperation returns one previously-recorded operation of location.
+func (m *Mock) GetOperation(_ context.Context, location, name string) (*Operation, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	op, ok := m.operations.Get(name)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "operation %q not found", name)
+	op, err := m.operationIn(location, name)
+	if err != nil {
+		return nil, err
 	}
 
 	out := op
@@ -1721,16 +1730,14 @@ func (m *Mock) ListOperations(_ context.Context, location string) ([]Operation, 
 // CancelOperation cancels a running node pool upgrade: it reports ABORTING for
 // the rest of its settle window, then DONE with error code CANCELLED. The changes
 // the upgrade already made to the pool stay. An operation that is DONE or of any
-// other type cannot be canceled. The location is part of the SDK URL but operation
-// names are globally unique in the mock, so the parameter is unused: kept for
-// parity with the SDK.
-func (m *Mock) CancelOperation(_ context.Context, _, name string) error {
+// other type cannot be canceled.
+func (m *Mock) CancelOperation(_ context.Context, location, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	op, ok := m.operations.Get(name)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "operation %q not found", name)
+	op, err := m.operationIn(location, name)
+	if err != nil {
+		return err
 	}
 
 	now := m.opts.Clock.Now()
