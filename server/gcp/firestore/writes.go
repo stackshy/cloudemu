@@ -283,7 +283,7 @@ func (sw *stagedWrite) stamped(
 ) (*stagedWrite, writeResult, *apiError) {
 	result := writeResult{UpdateTime: now.Format(time.RFC3339Nano)}
 	if len(transforms) > 0 {
-		result.TransformResults = applyTransforms(sw.item, existing, transforms, now)
+		result.TransformResults = applyTransforms(sw.item, transforms, now)
 	}
 
 	stampTimes(sw.item, existing, now)

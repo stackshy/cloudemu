@@ -387,3 +387,79 @@ func TestInvalidFieldTransforms(t *testing.T) {
 		}
 	}
 }
+
+// TestUpdateTransformsFollowTheUpdate asserts that updateTransforms apply to
+// the document the update of the same write leaves, in order, and not to the
+// document stored before it.
+func TestUpdateTransformsFollowTheUpdate(t *testing.T) {
+	const (
+		name = `"projects/par/databases/(default)/documents/ut/d"`
+		one  = `{"fieldPath":"n","increment":{"integerValue":"1"}}`
+	)
+
+	for _, tc := range []struct{ name, write, results, kept string }{
+		{
+			"written field", `"update":{"name":` + name + `,"fields":{"n":{"integerValue":"10"}}},"updateTransforms":[` + one + `]`,
+			`[{"integerValue":"11"}]`, "",
+		},
+		{
+			"replaced field", `"update":{"name":` + name + `,"fields":{"m":{"integerValue":"1"}}},"updateTransforms":[` + one + `]`,
+			`[{"integerValue":"1"}]`, "",
+		},
+		{
+			"empty update without a mask", `"update":{"name":` + name + `},"updateTransforms":[` + one + `]`,
+			`[{"integerValue":"1"}]`, "",
+		},
+		{
+			"empty mask", `"update":{"name":` + name + `},"updateMask":{},"updateTransforms":[` + one + `]`,
+			`[{"integerValue":"6"}]`, "keep",
+		},
+		{
+			"masked field", `"update":{"name":` + name + `,"fields":{"n":{"integerValue":"10"}}},"updateMask":{"fieldPaths":["n"]},
+				"updateTransforms":[` + one + `]`,
+			`[{"integerValue":"11"}]`, "keep",
+		},
+		{
+			"masked delete", `"update":{"name":` + name + `},"updateMask":{"fieldPaths":["n"]},"updateTransforms":[` + one + `]`,
+			`[{"integerValue":"1"}]`, "keep",
+		},
+		{
+			"two transforms", `"update":{"name":` + name + `,"fields":{"n":{"integerValue":"10"}}},"updateTransforms":[` + one + `,` + one + `]`,
+			`[{"integerValue":"11"},{"integerValue":"12"}]`, "",
+		},
+	} {
+		for _, action := range []string{":commit", ":batchWrite"} {
+			t.Run(tc.name+action, func(t *testing.T) {
+				ts := newParityServer(t)
+				expectREST(t, ts, http.MethodPatch, parityDocs+"/ut/d",
+					`{"fields":{"n":{"integerValue":"5"},"keep":{"booleanValue":true}}}`, http.StatusOK, "keep")
+				expectREST(t, ts, http.MethodPost, parityDocs+action, `{"writes":[{`+tc.write+`}]}`,
+					http.StatusOK, `"transformResults":`+tc.results)
+
+				last := tc.results[strings.LastIndex(tc.results, "{")+1 : len(tc.results)-2]
+				out := expectREST(t, ts, http.MethodGet, parityDocs+"/ut/d", "", http.StatusOK, `"n":{`+last+`}`)
+
+				if got := strings.Contains(out, "keep"); got != (tc.kept != "") {
+					t.Errorf("document = %s, unwritten field kept = %v", out, got)
+				}
+			})
+		}
+	}
+}
+
+// TestSetWithOnlyATransformReplaces asserts that the SDK's Set, unlike Update,
+// drops the stored fields when it only carries a transform.
+func TestSetWithOnlyATransformReplaces(t *testing.T) {
+	ctx, client, _ := newDBClient(t, "sets")
+	doc := client.Collection("sets").Doc("d")
+
+	for _, data := range []map[string]any{{"n": 5, "old": true}, {"n": gcpfirestore.Increment(1)}} {
+		if _, err := doc.Set(ctx, data); err != nil {
+			t.Fatalf("Set %v: %v", data, err)
+		}
+	}
+
+	if got := mustGet(ctx, t, doc); len(got) != 1 || got["n"] != int64(1) {
+		t.Errorf("document = %v, want map[n:1]", got)
+	}
+}

@@ -45,22 +45,22 @@ func (ft *fieldTransform) native() dbdriver.FieldTransform {
 	return out
 }
 
-// applyTransforms mutates base in place, applying each field transform against
-// the document's existing (pre-write) value, and returns the per-transform
-// results in order for writeResults[].transformResults. serverTimestamp uses
-// the commit time; numeric and array transforms read their current value from
-// existing so a transform-only write layers onto the stored document. The
-// transforms must have passed validateTransforms.
-func applyTransforms(base, existing map[string]any, transforms []fieldTransform, commit time.Time) []value {
+// applyTransforms applies the field transforms to doc in place, in order, and
+// returns their results for writeResults[].transformResults. doc is the
+// document as the update of the same write leaves it, so a transform builds on
+// a value that update set and on the result of an earlier transform.
+// serverTimestamp uses the commit time. The transforms must have passed
+// validateTransforms.
+func applyTransforms(doc map[string]any, transforms []fieldTransform, commit time.Time) []value {
 	results := make([]value, 0, len(transforms))
 
 	for i := range transforms {
 		ft := &transforms[i]
 		segs := splitFieldPath(ft.FieldPath)
-		cur, _ := getNestedPath(existing, segs)
+		cur, _ := getNestedPath(doc, segs)
 
 		res := transformResult(ft, cur, commit)
-		setNestedPath(base, segs, res)
+		setNestedPath(doc, segs, res)
 		// Array transforms report null as their result.
 		if ft.AppendMissingElements != nil || ft.RemoveAllFromArray != nil {
 			res = nil
@@ -72,8 +72,8 @@ func applyTransforms(base, existing map[string]any, transforms []fieldTransform,
 	return results
 }
 
-// transformResult computes a single transform's result value given the current
-// (existing) value.
+// transformResult computes a single transform's result value given the field's
+// current value.
 func transformResult(ft *fieldTransform, cur any, commit time.Time) any {
 	switch {
 	case ft.Increment != nil:

@@ -247,8 +247,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, base, acti
 
 // fieldTransform mirrors google.firestore.v1.DocumentTransform.FieldTransform:
 // a field path plus exactly one transform kind. The SDK sends these in
-// Write.updateTransforms, applied atomically after the update against the
-// document's current server value.
+// Write.updateTransforms, applied atomically to the document the update leaves.
 type fieldTransform struct {
 	FieldPath             string       `json:"fieldPath"`
 	SetToServerValue      *serverValue `json:"setToServerValue,omitempty"` // "REQUEST_TIME"
@@ -427,19 +426,15 @@ func (h *Handler) applyStaged(ctx context.Context, order []string, overlay map[s
 }
 
 // mergeUpdateBase produces the item to write before transforms are applied.
-// A masked write merges the masked paths onto the stored document. A
-// transform-carrying write with no field writes also merges (clones the stored
-// document) so the transforms layer onto the existing fields rather than
-// replacing them. A plain Set (no mask, no transforms) replaces wholesale.
+// A write with a mask merges the masked paths onto the stored document; an
+// empty mask keeps it unchanged, which is how the SDKs send an Update that only
+// carries transforms. A write without a mask replaces the document wholesale.
 func mergeUpdateBase(existing, body map[string]any, id string, op *writeOp) map[string]any {
-	switch {
-	case op.UpdateMask != nil:
+	if op.UpdateMask != nil {
 		return mergeMasked(existing, body, id, op.UpdateMask.FieldPaths)
-	case len(op.UpdateTransforms) > 0 && len(op.Update.Fields) == 0:
-		return mergeMasked(existing, body, id, nil)
-	default:
-		return body
 	}
+
+	return body
 }
 
 // existingUpdateTime reads the stored commit timestamp of a document, returning
