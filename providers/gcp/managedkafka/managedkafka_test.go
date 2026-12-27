@@ -2,6 +2,8 @@ package managedkafka
 
 import (
 	"context"
+	"maps"
+	"strconv"
 	"testing"
 	"time"
 
@@ -233,5 +235,55 @@ func TestSnapshotRoundTrip(t *testing.T) {
 
 	if restored.opSeq.Load() != m.opSeq.Load() {
 		t.Fatalf("opSeq = %d, want %d", restored.opSeq.Load(), m.opSeq.Load())
+	}
+}
+
+// TestMaskMapKeys: a mask path naming one key of a map field (the forms gcloud
+// and other clients send) changes that entry only, and removes it when the
+// request does not carry it.
+func TestMaskMapKeys(t *testing.T) {
+	m, _ := newMock(t)
+	ctx := context.Background()
+
+	mustCreate(t, m, "c1")
+
+	topic := func(configs map[string]string) *mkdriver.Topic {
+		return &mkdriver.Topic{
+			Project: proj, Location: region, ClusterID: "c1", ID: "t1",
+			PartitionCount: 3, ReplicationFactor: 3, Configs: configs,
+		}
+	}
+
+	if _, err := m.CreateTopic(ctx, topic(map[string]string{"cleanup.policy": "compact"})); err != nil {
+		t.Fatalf("create topic: %v", err)
+	}
+
+	for i, path := range []string{`configs["retention.ms"]`, "configs.retention.ms", "configs.`retention.ms`"} {
+		want := map[string]string{"cleanup.policy": "compact", "retention.ms": strconv.Itoa(i)}
+		body := topic(map[string]string{"retention.ms": strconv.Itoa(i), "cleanup.policy": "ignored"})
+
+		got, err := m.UpdateTopic(ctx, body, []string{path})
+		if err != nil || !maps.Equal(got.Configs, want) {
+			t.Fatalf("mask %s: configs = %v, %v; want %v", path, got, err, want)
+		}
+	}
+
+	got, err := m.UpdateTopic(ctx, topic(nil), []string{`configs["retention.ms"]`})
+	if err != nil || !maps.Equal(got.Configs, map[string]string{"cleanup.policy": "compact"}) {
+		t.Fatalf("remove one entry: %v, %v", got, err)
+	}
+
+	// A key keeps its underscores: only field names have a snake_case form.
+	labels := &mkdriver.Cluster{Project: proj, Location: region, ID: "c1", Labels: map[string]string{"cost_center": "x"}}
+
+	c, _, err := m.UpdateCluster(ctx, labels, []string{"labels.cost_center"})
+	if err != nil || !maps.Equal(c.Labels, map[string]string{"a": "b", "cost_center": "x"}) {
+		t.Fatalf("label entry: %+v, %v", c, err)
+	}
+
+	for _, bad := range []string{"configs.", `configs[""]`, `configs["x`, "configsX", "configs.``"} {
+		if _, err := m.UpdateTopic(ctx, topic(nil), []string{bad}); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("mask %s: want INVALID_ARGUMENT, got %v", bad, err)
+		}
 	}
 }

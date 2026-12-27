@@ -375,6 +375,17 @@ func TestSDKTopicLifecycle(t *testing.T) {
 		t.Fatalf("topic after masked patch = %+v", grown)
 	}
 
+	// gcloud names one config entry in the mask; the other entries stay.
+	tuned, err := topics.Patch(topicName, &mk.Topic{Configs: map[string]string{"retention.ms": "120000"}}).
+		UpdateMask(`configs["retention.ms"]`).Do()
+	if err != nil {
+		t.Fatalf("patch one config: %v", err)
+	}
+
+	if tuned.Configs["retention.ms"] != "120000" || tuned.Configs["cleanup.policy"] != "compact" {
+		t.Fatalf("configs after one-entry patch = %+v", tuned.Configs)
+	}
+
 	_, err = topics.Patch(topicName, &mk.Topic{PartitionCount: 2}).UpdateMask("partitionCount").Do()
 	wantCode(t, err, http.StatusBadRequest, "shrink partitions")
 

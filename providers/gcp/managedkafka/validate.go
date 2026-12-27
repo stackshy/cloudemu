@@ -1,6 +1,7 @@
 package managedkafka
 
 import (
+	"maps"
 	"math"
 	"regexp"
 	"strings"
@@ -38,6 +39,7 @@ const (
 	pathCapacity  = "capacityConfig"
 	pathRebalance = "rebalanceConfig"
 	pathLabels    = "labels"
+	pathConfigs   = "configs"
 	pathName      = "name"
 	pathVersion   = "kafkaVersion"
 	pathTLS       = "tlsConfig"
@@ -313,6 +315,11 @@ func applyClusterMask(dst, src *mkdriver.Cluster, mask []string) error {
 	}
 
 	for _, raw := range mask {
+		if key, ok := mapKeyPath(raw, pathLabels); ok {
+			dst.Labels = copyMapEntry(dst.Labels, src.Labels, key)
+			continue
+		}
+
 		path := camelPath(raw)
 
 		switch {
@@ -357,6 +364,11 @@ func applyTopicMask(dst, src *mkdriver.Topic, mask []string) error {
 	}
 
 	for _, raw := range mask {
+		if key, ok := mapKeyPath(raw, pathConfigs); ok {
+			dst.Configs = copyMapEntry(dst.Configs, src.Configs, key)
+			continue
+		}
+
 		switch camelPath(raw) {
 		case maskAll:
 			if src.ReplicationFactor != 0 && src.ReplicationFactor != dst.ReplicationFactor {
@@ -367,7 +379,7 @@ func applyTopicMask(dst, src *mkdriver.Topic, mask []string) error {
 			dst.Configs = cloneStringMap(src.Configs)
 		case "partitionCount":
 			dst.PartitionCount = src.PartitionCount
-		case "configs":
+		case pathConfigs:
 			dst.Configs = cloneStringMap(src.Configs)
 		case "replicationFactor", pathName:
 			return cerrors.Newf(cerrors.InvalidArgument, "field %q in update_mask is immutable", raw)
@@ -377,6 +389,45 @@ func applyTopicMask(dst, src *mkdriver.Topic, mask []string) error {
 	}
 
 	return nil
+}
+
+// mapKeyPath reads a field-mask path that names one entry of the map field, and
+// returns the entry's key as written. It accepts field["key"] (the form gcloud
+// sends), field.`key` and field.key, where the key may itself hold dots
+// ("configs.retention.ms").
+func mapKeyPath(raw, field string) (key string, ok bool) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(raw), field)
+	if !ok {
+		return "", false
+	}
+
+	for _, quote := range [][2]string{{`["`, `"]`}, {".`", "`"}, {".", ""}} {
+		inner, opened := strings.CutPrefix(rest, quote[0])
+		if !opened {
+			continue
+		}
+
+		key, closed := strings.CutSuffix(inner, quote[1])
+
+		return key, closed && key != ""
+	}
+
+	return "", false
+}
+
+// copyMapEntry sets dst[key] to src's value, or removes the entry when src has
+// none, and returns the resulting map (nil when it ends up empty).
+func copyMapEntry(dst, src map[string]string, key string) map[string]string {
+	out := make(map[string]string, len(dst))
+	maps.Copy(out, dst)
+
+	if v, ok := src[key]; ok {
+		out[key] = v
+	} else {
+		delete(out, key)
+	}
+
+	return cloneStringMap(out)
 }
 
 // camelPath converts a snake_case field-mask path (the proto form) to the
