@@ -21852,6 +21852,10 @@
           {
             "name": "UpdateObjectGCS",
             "doc": "UpdateObjectGCS mutates an existing object's system properties and/or"
+          },
+          {
+            "name": "ValidateLifecycleGCS",
+            "doc": "ValidateLifecycleGCS checks a bucket lifecycle configuration, GCS JSON of"
           }
         ]
       },
@@ -21870,6 +21874,10 @@
           {
             "name": "PrepareBucketIAMPolicyGCS",
             "doc": "PrepareBucketIAMPolicyGCS checks a new bucket IAM policy document and"
+          },
+          {
+            "name": "ValidateLifecycleGCS",
+            "doc": "ValidateLifecycleGCS checks a bucket lifecycle configuration, GCS JSON of"
           }
         ]
       },

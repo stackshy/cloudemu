@@ -73,6 +73,7 @@ GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
 | `SetBucketAttrsGCS` | SetBucketAttrsGCS records the bucket's location and default storage class |
 | `TouchBucket` | TouchBucket bumps the bucket's metageneration and updated timestamp, |
 | `UpdateObjectGCS` | UpdateObjectGCS mutates an existing object's system properties and/or |
+| `ValidateLifecycleGCS` | ValidateLifecycleGCS checks a bucket lifecycle configuration, GCS JSON of |
 
 ### GCSRequestChecks
 
@@ -83,6 +84,7 @@ GCSRequestChecks is the OPTIONAL part of GCSExtensions that checks a request
 | `CheckBucketGCS` | CheckBucketGCS reports whether a request with the metageneration conditions |
 | `CheckUploadChunkGCS` | CheckUploadChunkGCS checks one chunk of a resumable upload before its bytes |
 | `PrepareBucketIAMPolicyGCS` | PrepareBucketIAMPolicyGCS checks a new bucket IAM policy document and |
+| `ValidateLifecycleGCS` | ValidateLifecycleGCS checks a bucket lifecycle configuration, GCS JSON of |
 
 ## Not in scope
 
