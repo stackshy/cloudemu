@@ -1,7 +1,9 @@
 package kms
 
 import (
-	"sort"
+	"cmp"
+	"slices"
+	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -9,6 +11,13 @@ import (
 
 func versionName(keyName, id string) string {
 	return keyName + "/cryptoKeyVersions/" + id
+}
+
+// versionNumber is v's id as a number; newVersion only assigns numeric ids.
+func versionNumber(v *Version) int {
+	n, _ := strconv.Atoi(v.ID)
+
+	return n
 }
 
 // readCopy strips key material from a version handed to the wire layer.
@@ -113,7 +122,7 @@ func (m *Mock) ListCryptoKeyVersions(ref *Ref) (keyName string, out []Version, e
 		out = append(out, readCopy(&v))
 	}
 
-	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	slices.SortFunc(out, func(a, b Version) int { return cmp.Compare(versionNumber(&b), versionNumber(&a)) })
 
 	return ck.Name, out, nil
 }

@@ -721,3 +721,38 @@ func TestKMSRotationPeriodRequiresNextRotationTime(t *testing.T) {
 	_, err = keys.Patch(ckName, &cloudkms.CryptoKey{}).UpdateMask("nextRotationTime").Do()
 	wantStatus(t, err, "INVALID_ARGUMENT", "nextRotationTime")
 }
+
+func TestKMSListVersionsNumericOrder(t *testing.T) {
+	svc, _ := newKMSService(t)
+	mustKeyRing(t, svc)
+
+	ck, err := svc.Projects.Locations.KeyRings.CryptoKeys.
+		Create(testKeyRingName, &cloudkms.CryptoKey{Purpose: "ENCRYPT_DECRYPT"}).CryptoKeyId("many").Do()
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	const versions = 11
+
+	api := svc.Projects.Locations.KeyRings.CryptoKeys.CryptoKeyVersions
+	for range versions - 1 {
+		if _, err = api.Create(ck.Name, &cloudkms.CryptoKeyVersion{}).Do(); err != nil {
+			t.Fatalf("Versions.Create: %v", err)
+		}
+	}
+
+	list, err := api.List(ck.Name).Do()
+	if err != nil {
+		t.Fatalf("Versions.List: %v", err)
+	}
+
+	if len(list.CryptoKeyVersions) != versions {
+		t.Fatalf("got %d versions, want %d", len(list.CryptoKeyVersions), versions)
+	}
+
+	for i, v := range list.CryptoKeyVersions {
+		if want := ck.Name + "/cryptoKeyVersions/" + strconv.Itoa(versions-i); v.Name != want {
+			t.Fatalf("version at index %d = %q, want %q", i, v.Name, want)
+		}
+	}
+}
