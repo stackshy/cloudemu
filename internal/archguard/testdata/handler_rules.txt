@@ -123,7 +123,7 @@ server/gcp/clouddns	debt	G1	G1-def-server-rules	21
 server/gcp/cloudfunctions	debt	G1	G1-def-server-rules	32
 server/gcp/cloudids	debt	G1	G1-def-server-rules	2
 server/gcp/cloudlogging	debt	G1	G1-def-server-rules	3
-server/gcp/cloudrun	debt	G1	G1-def-server-rules	5
+server/gcp/cloudrun	debt	G1	G1-def-server-rules	3
 server/gcp/cloudsql	debt	G1	G1-def-server-rules	6
 server/gcp/cloudtasks	debt	G1	G1-def-server-rules	2
 server/gcp/composer	debt	G1	G1-def-server-rules
