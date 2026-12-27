@@ -104,3 +104,20 @@ func TestCancelAllRuns(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, driver.ResultCanceled, got.ResultState)
 }
+
+func TestClusterAutotermination(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	cfg := driver.ClusterConfig{Name: "c", SparkVersion: "15.4.x-scala2.12", NodeTypeID: "Standard_DS3_v2", AutoterminationMinutes: 20}
+	c, err := m.CreateCluster(ctx, "", cfg)
+	requireNoError(t, err)
+	assertEqual(t, int32(20), c.AutoterminationMinutes)
+
+	cfg.AutoterminationMinutes = 0
+	requireNoError(t, m.EditCluster(ctx, "", c.ID, cfg))
+
+	got, err := m.GetCluster(ctx, "", c.ID)
+	requireNoError(t, err)
+	assertEqual(t, int32(0), got.AutoterminationMinutes)
+}

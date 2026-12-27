@@ -29,4 +29,6 @@ func Views[V, T any](in []V, view func(*V) T) []T {
 }
 
 // Forced reports whether a delete asks for the object's content to go too.
-func Forced(r *http.Request) bool { return r.URL.Query().Get("force") == "true" }
+func Forced(r *http.Request) bool { return queryIsTrue(r, "force") }
+
+func queryIsTrue(r *http.Request, name string) bool { return r.URL.Query().Get(name) == "true" }
