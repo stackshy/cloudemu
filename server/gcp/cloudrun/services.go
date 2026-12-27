@@ -179,11 +179,6 @@ func (h *Handler) createService(w http.ResponseWriter, r *http.Request, p *crPat
 		name = lastSegment(body.Name)
 	}
 
-	if name == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "serviceId is required")
-		return
-	}
-
 	cfg := serviceConfigFromWire(name, p.location, &body)
 	cfg.ValidateOnly = validateOnly(r)
 	cfg.Etag = ""

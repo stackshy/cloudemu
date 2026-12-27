@@ -41,6 +41,7 @@ const (
 	taskFailed       = "Failed"
 	defaultTaskCount = 1
 	execSuffixBytes  = 4 // 8 hex chars, matching Cloud Run's execution id suffix
+	generatedIDBytes = 8 // 16 hex chars: random enough to be unique
 )
 
 // Mock is an in-memory Cloud Run Jobs backend.
@@ -84,16 +85,17 @@ func New(opts *config.Options) *Mock {
 	}
 }
 
-// CreateJob stores a job spec without running it.
+// CreateJob stores a job spec without running it. A config without a name gets
+// a generated one.
 //
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
 func (m *Mock) CreateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job, error) {
 	ref := m.newRef(ctx, cfg.Name, cfg.Project, cfg.Location)
-	name := ref.id
-
-	if name == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "job name is required")
+	if ref.id == "" {
+		ref.id = generatedID("job")
 	}
+
+	name := ref.id
 
 	if err := validateJobID(name); err != nil {
 		return nil, err
@@ -393,6 +395,9 @@ func newID(n int) string {
 
 	return hex.EncodeToString(b)
 }
+
+// generatedID returns a unique id for a service or job created without one.
+func generatedID(kind string) string { return kind + "-" + newID(generatedIDBytes) }
 
 func cloneContainers(in []driver.Container) []driver.Container {
 	if in == nil {

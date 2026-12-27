@@ -26,16 +26,17 @@ const (
 )
 
 // CreateService stores a service spec, materializes its first revision, and
-// returns the reconciled service serving traffic at a stable URL.
+// returns the reconciled service serving traffic at a stable URL. A config
+// without a name gets a generated one.
 //
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
 func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*driver.Service, error) {
 	ref := m.newRef(ctx, cfg.Name, cfg.Project, cfg.Location)
-	name := ref.id
-
-	if name == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "service name is required")
+	if ref.id == "" {
+		ref.id = generatedID("service")
 	}
+
+	name := ref.id
 
 	if err := validateServiceID(name, cfg.Annotations); err != nil {
 		return nil, err

@@ -242,11 +242,6 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p *crPath) {
 		name = lastSegment(body.Name)
 	}
 
-	if name == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "jobId is required")
-		return
-	}
-
 	cfg := jobConfigFromWire(name, &body)
 	cfg.ValidateOnly = validateOnly(r)
 	cfg.Location = p.location

@@ -475,3 +475,51 @@ func TestSDKRevisionDeleteBlockedWhileServingOrLatest(t *testing.T) {
 		t.Fatalf("delete new latest/sole revision: got %v, want 400 FAILED_PRECONDITION", err)
 	}
 }
+
+// TestSDKCreateWithoutIDGeneratesOne pins GCP-131: serviceId and jobId are
+// optional, and the server generates a unique id for a create without one.
+func TestSDKCreateWithoutIDGeneratesOne(t *testing.T) {
+	svc, url := newRunWithURL(t)
+	ctx := context.Background()
+	services, jobs := svc.Projects.Locations.Services, svc.Projects.Locations.Jobs
+	seen := map[string]bool{}
+
+	for range 2 {
+		op, err := services.Create(parent, sdkService()).Context(ctx).Do()
+		if err != nil {
+			t.Fatalf("create service without an id: %v", err)
+		}
+
+		var s run.GoogleCloudRunV2Service
+		decodeOpResponse(t, op, &s)
+
+		if _, err = services.Get(s.Name).Context(ctx).Do(); err != nil {
+			t.Fatalf("get generated service %q: %v", s.Name, err)
+		}
+
+		if op, err = jobs.Create(parent, sdkJob()).Context(ctx).Do(); err != nil {
+			t.Fatalf("create job without an id: %v", err)
+		}
+
+		var j run.GoogleCloudRunV2Job
+		decodeOpResponse(t, op, &j)
+
+		if _, err = jobs.Get(j.Name).Context(ctx).Do(); err != nil {
+			t.Fatalf("get generated job %q: %v", j.Name, err)
+		}
+
+		seen[s.Name], seen[j.Name] = true, true
+	}
+
+	if len(seen) != 4 {
+		t.Fatalf("generated names = %v, want 4 different ones", seen)
+	}
+
+	unnamed := knSpec("img:v1")
+	unnamed.Metadata.Name = ""
+
+	created, err := v1Client(t, url).Namespaces.Services.Create("namespaces/"+project, unnamed).Context(ctx).Do()
+	if err != nil || created.Metadata.Name == "" {
+		t.Fatalf("v1 create without metadata.name = %+v err=%v, want a generated name", created, err)
+	}
+}

@@ -42,7 +42,8 @@ type CancelOptions struct {
 // configured project and us-central1), and on lookup it matches in any scope,
 // preferring that default one.
 type CloudRun interface {
-	// CreateJob stores a job spec. It does not run anything; RunJob does.
+	// CreateJob stores a job spec. It does not run anything; RunJob does. A
+	// config without a name gets a generated one.
 	CreateJob(ctx context.Context, cfg JobConfig) (*Job, error)
 
 	// GetJob returns a job by name. name may be the bare job id or a fully
@@ -112,7 +113,8 @@ type CloudRun interface {
 	OperationFilter(filter string) (done *bool, err error)
 
 	// CreateService stores a service spec and materializes its first Revision,
-	// returning the reconciled service serving traffic at a stable URL.
+	// returning the reconciled service serving traffic at a stable URL. A config
+	// without a name gets a generated one.
 	CreateService(ctx context.Context, cfg ServiceConfig) (*Service, error)
 
 	// GetService returns a service by name (bare service id or a fully

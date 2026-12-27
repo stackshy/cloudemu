@@ -362,3 +362,35 @@ func TestRunJobUnknownJob(t *testing.T) {
 		t.Fatalf("RunJob unknown err = %v, want NotFound", err)
 	}
 }
+
+// TestCreateWithoutNameGeneratesOne checks the names the Go API generates: valid
+// ids, a different one per create. An update still needs a name.
+func TestCreateWithoutNameGeneratesOne(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+	names := map[string]bool{}
+
+	for range 2 {
+		svcIn, jobIn := svcCfg(), jobCfg()
+		svcIn.Name, jobIn.Name = "", ""
+
+		svc, err := m.CreateService(ctx, svcIn)
+		if err != nil || validateServiceID(svc.Name, nil) != nil {
+			t.Fatalf("CreateService without a name = %+v err=%v", svc, err)
+		}
+
+		job, err := m.CreateJob(ctx, jobIn)
+		if err != nil || validateJobID(job.Name) != nil {
+			t.Fatalf("CreateJob without a name = %+v err=%v", job, err)
+		}
+
+		names[svc.Name], names[job.Name] = true, true
+	}
+
+	if len(names) != 4 {
+		t.Fatalf("generated names = %v, want 4 different ones", names)
+	}
+
+	_, err := m.UpdateService(ctx, driver.ServiceConfig{AllowMissing: true})
+	wantCode(t, err, cerrors.InvalidArgument, "name is required")
+}
