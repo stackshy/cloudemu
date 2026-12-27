@@ -93,6 +93,8 @@ func TestWrapDatabaseKeepsFirestoreWriteRules(t *testing.T) {
 			`,"fieldTransforms":[{"fieldPath":"n",`+op+`}]}}]}`, want, text)
 	}
 
+	call(http.MethodPost, docs+"/c?documentId=a/b", `{}`, http.StatusBadRequest, "forward slash")
+	call(http.MethodPatch, docs+"/c/__d__", `{}`, http.StatusBadRequest, "reserved")
 	writeAll(reserved, http.StatusBadRequest, "__bad__")
 	writeAll(latitude, http.StatusBadRequest, "latitude 900")
 	transform(`"increment":{"stringValue":"x"}`, http.StatusBadRequest, "must be an integer or a double")

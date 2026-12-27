@@ -16,10 +16,12 @@ type FieldTransformOp struct {
 }
 
 // DocumentValidator is an OPTIONAL capability, discovered by type assertion
-// (like Backuper): a provider that limits which documents, field transforms
-// and aggregations it accepts implements it. Only the Firestore mock does, so
+// (like Backuper): a provider that limits which ids, documents, field
+// transforms and aggregations it accepts implements it. Only the Firestore mock does, so
 // it stays off the cross-cloud Database interface.
 type DocumentValidator interface {
+	// ValidateResourceID checks one collection or document id of a path.
+	ValidateResourceID(id string) error
 	// ValidateDocument checks the field names and values of a document to store.
 	ValidateDocument(fields map[string]any) error
 	// ValidateFieldTransforms checks field transforms before they are applied.

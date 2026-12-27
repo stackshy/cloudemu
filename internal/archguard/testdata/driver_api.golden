@@ -1538,6 +1538,7 @@ services/database/driver.DocumentAdmin.UpdateDocumentField(context.Context, Docu
 services/database/driver.DocumentValidator.ValidateAggregations([]Aggregation) error
 services/database/driver.DocumentValidator.ValidateDocument(map[string]any) error
 services/database/driver.DocumentValidator.ValidateFieldTransforms([]FieldTransform) error
+services/database/driver.DocumentValidator.ValidateResourceID(string) error
 services/database/driver.GlobalTabler.CreateGlobalTable(context.Context, string, []string) (GlobalTableInfo, error)
 services/database/driver.GlobalTabler.DescribeGlobalTable(context.Context, string) (GlobalTableInfo, error)
 services/database/driver.GlobalTabler.ListGlobalTables(context.Context, string) ([]GlobalTableInfo, error)

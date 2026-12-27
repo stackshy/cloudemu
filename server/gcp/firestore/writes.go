@@ -239,7 +239,7 @@ func (h *Handler) stage(
 	}
 
 	if op.Delete == "" {
-		if aerr := validateDocumentPath(p.collection, id); aerr != nil {
+		if aerr := h.validateDocumentPath(p.collection, id); aerr != nil {
 			return nil, writeResult{}, aerr
 		}
 	}

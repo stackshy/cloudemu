@@ -18,6 +18,27 @@ func assertInvalid(t *testing.T, err error, want string) {
 	}
 }
 
+func TestValidateResourceID(t *testing.T) {
+	m := New(config.NewOptions())
+
+	for id, want := range map[string]string{
+		"a/b":                     `Resource id "a/b" is invalid because it contains a forward slash (/).`,
+		"/":                       "forward slash",
+		".":                       `Resource id "." is invalid.`,
+		"..":                      `Resource id ".." is invalid.`,
+		"__x__":                   "reserved",
+		strings.Repeat("d", 1501): "longer than 1500 bytes",
+	} {
+		assertInvalid(t, m.ValidateResourceID(id), want)
+	}
+
+	for _, id := range []string{"a", "a.b", "...", "__id7__", "__x", "a b", `a\b`, "é", strings.Repeat("d", 1500)} {
+		if err := m.ValidateResourceID(id); err != nil {
+			t.Errorf("valid id %q: %v", id, err)
+		}
+	}
+}
+
 func TestValidateDocument(t *testing.T) {
 	m := New(config.NewOptions())
 	geo := func(lat, lng float64) any { return firestorevalue.GeoPoint{Latitude: lat, Longitude: lng} }

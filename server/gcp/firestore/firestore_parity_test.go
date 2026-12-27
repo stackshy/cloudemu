@@ -89,6 +89,15 @@ func TestParityRequestValidation(t *testing.T) {
 	expectREST(t, ts, http.MethodPost, coll+"?documentId=__bad__", `{}`, http.StatusBadRequest, "reserved")
 	expectREST(t, ts, http.MethodPatch, coll+"/__bad__", `{}`, http.StatusBadRequest, "reserved")
 
+	for _, id := range []string{"a/b", "a%2Fb", "/a", "a/"} {
+		out := expectREST(t, ts, http.MethodPost, coll+"?documentId="+id, `{"fields":{}}`, http.StatusBadRequest, bad)
+		if !strings.Contains(out, "forward slash") {
+			t.Errorf("documentId %s error = %s, want it to name the slash", id, out)
+		}
+	}
+
+	expectREST(t, ts, http.MethodPost, coll+"?documentId=a.b-c%20d", `{}`, http.StatusOK, "/c/a.b-c d")
+
 	var doc struct{ Name string }
 	_, out := rest(t, ts, http.MethodPost, coll, `{}`)
 

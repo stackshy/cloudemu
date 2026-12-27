@@ -6,6 +6,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
@@ -13,9 +14,10 @@ import (
 )
 
 const (
-	maxFieldNameBytes = 1500
-	maxLatitude       = 90
-	maxLongitude      = 180
+	maxResourceIDBytes = 1500
+	maxFieldNameBytes  = 1500
+	maxLatitude        = 90
+	maxLongitude       = 180
 
 	// A map holding vectorTypeKey with the value vectorTypeName is a vector, the
 	// one use of a reserved field name a client may store.
@@ -35,10 +37,30 @@ const (
 	transformArrayRemove = "removeAllFromArray"
 )
 
-var reservedFieldName = regexp.MustCompile(`^__.*__$`)
+var (
+	reservedName = regexp.MustCompile(`^__.*__$`)    // a resource id or a field name
+	datastoreID  = regexp.MustCompile(`^__id\d+__$`) // the reserved form a numeric Datastore id takes
+)
 
 // Compile-time check that Mock implements driver.DocumentValidator.
 var _ driver.DocumentValidator = (*Mock)(nil)
+
+// ValidateResourceID rejects a collection or document id that is a relative
+// path, contains a slash, is too long or is reserved.
+func (*Mock) ValidateResourceID(id string) error {
+	switch {
+	case id == "." || id == "..":
+		return cerrors.Newf(cerrors.InvalidArgument, "Resource id %q is invalid.", id)
+	case len(id) > maxResourceIDBytes:
+		return cerrors.Newf(cerrors.InvalidArgument, "Resource id is longer than %d bytes.", maxResourceIDBytes)
+	case strings.Contains(id, "/"):
+		return cerrors.Newf(cerrors.InvalidArgument, "Resource id %q is invalid because it contains a forward slash (/).", id)
+	case reservedName.MatchString(id) && !datastoreID.MatchString(id):
+		return cerrors.Newf(cerrors.InvalidArgument, "Resource id %q is invalid because it is reserved.", id)
+	default:
+		return nil
+	}
+}
 
 // ValidateDocument rejects reserved, empty and oversized field names and geo
 // points off the globe, at any depth.
@@ -153,7 +175,7 @@ func validateFieldName(parent, name string) error {
 		return cerrors.Newf(cerrors.InvalidArgument, "Field name%s cannot be empty.", in)
 	case len(name) > maxFieldNameBytes:
 		return cerrors.Newf(cerrors.InvalidArgument, "Field name%s is longer than %d bytes.", in, maxFieldNameBytes)
-	case reservedFieldName.MatchString(name):
+	case reservedName.MatchString(name):
 		return cerrors.Newf(cerrors.InvalidArgument, "Field name %q%s is invalid because it is reserved.", name, in)
 	default:
 		return nil

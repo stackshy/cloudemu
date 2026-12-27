@@ -1332,7 +1332,7 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, p fires
 		docID = autoID()
 	}
 
-	if aerr := validateDocumentPath(p.collection, docID); aerr != nil {
+	if aerr := h.validateDocumentPath(p.collection, docID); aerr != nil {
 		aerr.write(w)
 		return
 	}
@@ -1580,7 +1580,7 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p fires
 		return
 	}
 
-	if aerr := validateDocumentPath(p.collection, p.documentID); aerr != nil {
+	if aerr := h.validateDocumentPath(p.collection, p.documentID); aerr != nil {
 		aerr.write(w)
 		return
 	}
