@@ -271,3 +271,71 @@ func TestOutputOnlyFieldsAreIgnored(t *testing.T) {
 
 	wantRanges(t, c, parent, testNetwork, "r1", "r2")
 }
+
+// TestPatchFollowsMaskAndForce: patch changes only the masked ranges, needs
+// force to remove one, and never creates a connection (GCP-1051).
+func TestPatchFollowsMaskAndForce(t *testing.T) {
+	const network = `"network":"` + testNetwork + `"`
+
+	tests := []struct {
+		name, id, query, body string
+		wantCode              int
+		wantStatus, wantMsg   string
+		wantRanges            []string
+	}{
+		{name: "mask without ranges", query: "updateMask=network", body: `{` + network + `}`,
+			wantCode: http.StatusOK, wantRanges: []string{"r1", "r2"}},
+		{name: "unmasked ranges are ignored", query: "updateMask=network", body: `{` + network + `,"reservedPeeringRanges":["r3"]}`,
+			wantCode: http.StatusOK, wantRanges: []string{"r1", "r2"}},
+		{name: "add a range", query: "updateMask=reservedPeeringRanges", body: `{` + network + `,"reservedPeeringRanges":["r1","r2","r3"]}`,
+			wantCode: http.StatusOK, wantRanges: []string{"r1", "r2", "r3"}},
+		{name: "proto mask name", query: "updateMask=reserved_peering_ranges", body: `{` + network + `,"reservedPeeringRanges":["r1","r2","r3"]}`,
+			wantCode: http.StatusOK, wantRanges: []string{"r1", "r2", "r3"}},
+		{name: "remove with force", id: "/connections/-", query: "force=true", body: `{` + network + `,"reservedPeeringRanges":["r1"]}`,
+			wantCode: http.StatusOK, wantRanges: []string{"r1"}},
+		{name: "network in the query", query: "network=" + testNetwork, body: `{"reservedPeeringRanges":["r1","r2","r3"]}`,
+			wantCode: http.StatusOK, wantRanges: []string{"r1", "r2", "r3"}},
+		{name: "remove without force", query: "updateMask=*", body: `{` + network + `,"reservedPeeringRanges":["r1"]}`,
+			wantCode: http.StatusBadRequest, wantStatus: "FAILED_PRECONDITION", wantMsg: "r2", wantRanges: []string{"r1", "r2"}},
+		{name: "omitted mask means every field", body: `{` + network + `}`,
+			wantCode: http.StatusBadRequest, wantStatus: "FAILED_PRECONDITION", wantMsg: "force", wantRanges: []string{"r1", "r2"}},
+		{name: "unknown mask field", query: "updateMask=nonexistentField", body: `{` + network + `}`,
+			wantCode: http.StatusBadRequest, wantStatus: "INVALID_ARGUMENT", wantMsg: "nonexistentField", wantRanges: []string{"r1", "r2"}},
+		{name: "force is not a boolean", query: "force=maybe", body: `{` + network + `,"reservedPeeringRanges":["r1"]}`,
+			wantCode: http.StatusBadRequest, wantStatus: "INVALID_ARGUMENT", wantMsg: "force", wantRanges: []string{"r1", "r2"}},
+		{name: "other peering", id: "/connections/wrong", query: "force=true", body: `{` + network + `,"reservedPeeringRanges":["r1"]}`,
+			wantCode: http.StatusNotFound, wantStatus: "NOT_FOUND", wantMsg: "wrong", wantRanges: []string{"r1", "r2"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			url, c := newAPI(t)
+			create(t, c, parent, testNetwork, "r1", "r2")
+
+			id := connID
+			if tt.id != "" {
+				id = tt.id
+			}
+
+			code, body := send(t, http.MethodPatch, url+"/v1/"+parent+id+"?"+tt.query, tt.body)
+			if tt.wantCode != http.StatusOK {
+				wantError(t, code, body, tt.wantCode, tt.wantStatus, tt.wantMsg)
+			} else if code != http.StatusOK {
+				t.Fatalf("patch = %d %s, want 200", code, body)
+			}
+
+			wantRanges(t, c, parent, testNetwork, tt.wantRanges...)
+		})
+	}
+
+	t.Run("missing connection", func(t *testing.T) {
+		url, c := newAPI(t)
+
+		code, body := send(t, http.MethodPatch, url+"/v1/"+parent+connID, `{`+network+`,"reservedPeeringRanges":["r1"]}`)
+		wantError(t, code, body, http.StatusNotFound, "NOT_FOUND", testNetwork)
+
+		if got := list(t, c, parent, testNetwork); len(got) != 0 {
+			t.Fatalf("patch created %+v", got[0])
+		}
+	})
+}

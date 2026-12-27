@@ -14,10 +14,14 @@ package servicenetworking
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	snprov "github.com/stackshy/cloudemu/v2/providers/gcp/servicenetworking"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
@@ -90,7 +94,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		h.create(w, r, service)
 	case http.MethodPatch, http.MethodPut:
-		h.patch(w, r, service)
+		h.patch(w, r, service, peering)
 	case http.MethodDelete:
 		h.disconnect(w, service, peering, r.URL.Query().Get("network"))
 	default:
@@ -125,14 +129,44 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, service string)
 	h.writeConnection(w, conn, err)
 }
 
-func (h *Handler) patch(w http.ResponseWriter, r *http.Request, service string) {
+func (h *Handler) patch(w http.ResponseWriter, r *http.Request, service, peering string) {
 	var body connectionBody
 	if !decodeBody(w, r, &body) {
 		return
 	}
 
-	conn, err := h.sn.Connect(service, cmp.Or(body.Network, r.URL.Query().Get("network")), body.ranges())
+	query := r.URL.Query()
+
+	force, ok := parseForce(w, query)
+	if !ok {
+		return
+	}
+
+	var mask []string
+	if m := query.Get("updateMask"); m != "" {
+		mask = strings.Split(m, ",")
+	}
+
+	conn, err := h.sn.Update(service, peering, cmp.Or(body.Network, query.Get("network")), body.ranges(), mask, force)
 	h.writeConnection(w, conn, err)
+}
+
+// parseForce reads the force query parameter, false when it is absent. It
+// answers 400 and returns false when the value is not a boolean.
+func parseForce(w http.ResponseWriter, query url.Values) (force, ok bool) {
+	if !query.Has("force") {
+		return false, true
+	}
+
+	force, err := strconv.ParseBool(query.Get("force"))
+	if err != nil {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
+			fmt.Sprintf("Invalid value at 'force' (TYPE_BOOL), %q", query.Get("force")))
+
+		return false, false
+	}
+
+	return force, true
 }
 
 func (h *Handler) deleteConnection(w http.ResponseWriter, r *http.Request, service, peering string) {
@@ -146,7 +180,7 @@ func (h *Handler) deleteConnection(w http.ResponseWriter, r *http.Request, servi
 
 func (h *Handler) disconnect(w http.ResponseWriter, service, peering, network string) {
 	if err := h.sn.Disconnect(service, peering, network); err != nil {
-		gcprest.WriteCErr(w, err)
+		writeProviderError(w, err)
 		return
 	}
 
@@ -156,11 +190,22 @@ func (h *Handler) disconnect(w http.ResponseWriter, service, peering, network st
 // writeConnection answers a create or patch with the provider's result.
 func (h *Handler) writeConnection(w http.ResponseWriter, conn snprov.Connection, err error) {
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeProviderError(w, err)
 		return
 	}
 
 	h.writeDoneOperation(w, opmeta.Response(conn, connectionTypeURL))
+}
+
+// writeProviderError answers with the provider's error. Google maps
+// FAILED_PRECONDITION to HTTP 400, unlike the shared mapper.
+func writeProviderError(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
+		return
+	}
+
+	gcprest.WriteCErr(w, err)
 }
 
 // writeDoneOperation answers with an already-finished long-running operation

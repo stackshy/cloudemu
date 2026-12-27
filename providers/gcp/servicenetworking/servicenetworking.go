@@ -8,6 +8,7 @@ package servicenetworking
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -86,6 +87,50 @@ func (m *Mock) Connect(service, network string, ranges []string) (Connection, er
 	return c.clone(), nil
 }
 
+// Update sets the ranges of the connection of service, peering and network
+// when updateMask covers them; an empty mask covers every field. Removing a
+// range takes force.
+func (m *Mock) Update(service, peering, network string, ranges, updateMask []string, force bool) (Connection, error) {
+	setRanges, err := maskCoversRanges(updateMask)
+	if err != nil {
+		return Connection{}, err
+	}
+
+	if err := validateNetwork(network); err != nil {
+		return Connection{}, err
+	}
+
+	if err := validateRanges(ranges); err != nil {
+		return Connection{}, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key, err := m.find(service, peering, network)
+	if err != nil {
+		return Connection{}, err
+	}
+
+	c := m.connections[key]
+	if !setRanges {
+		return c.clone(), nil
+	}
+
+	removed := slices.DeleteFunc(slices.Clone(c.ReservedPeeringRanges), func(r string) bool {
+		return slices.Contains(ranges, r)
+	})
+	if len(removed) != 0 && !force {
+		return Connection{}, cerrors.Newf(cerrors.FailedPrecondition,
+			"Cannot remove allocated ranges %s from the connection unless force is set to true.", strings.Join(removed, ", "))
+	}
+
+	c.ReservedPeeringRanges = slices.Clone(ranges)
+	m.connections[key] = c
+
+	return c.clone(), nil
+}
+
 // Disconnect removes the connection of service, peering and network.
 func (m *Mock) Disconnect(service, peering, network string) error {
 	if err := validateNetwork(network); err != nil {
@@ -156,4 +201,24 @@ func validateRanges(ranges []string) error {
 	}
 
 	return nil
+}
+
+// maskCoversRanges reports whether an update mask selects the ranges, the only
+// field an update changes. The other fields of a connection are valid in a
+// mask and have no effect: network addresses the connection, and service and
+// peering are output only.
+func maskCoversRanges(mask []string) (bool, error) {
+	covers := len(mask) == 0
+
+	for _, path := range mask {
+		switch path {
+		case "*", "reservedPeeringRanges", "reserved_peering_ranges":
+			covers = true
+		case "network", "service", "peering":
+		default:
+			return false, cerrors.Newf(cerrors.InvalidArgument, "invalid field %q in updateMask", path)
+		}
+	}
+
+	return covers, nil
 }
