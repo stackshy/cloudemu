@@ -566,6 +566,7 @@ func TestStateDirAfterCrash(t *testing.T) {
 
 		write(t, filepath.Join(StateDataDir(file), "segments", "aws", ".a.json.tmp-1"), "half")
 		write(t, filepath.Join(StateDataDir(file), "segments", "aws", "a.0123456789abcdef.json"), "not committed")
+		write(t, filepath.Join(filepath.Dir(file), ".state.json.tmp-123"), "half a manifest")
 
 		if err := loadNotes(t.Context(), file, map[string]Services{"aws": {"a": &note{}}}); err != nil {
 			t.Fatal(err)

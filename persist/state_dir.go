@@ -234,7 +234,7 @@ func (d *StateDir) Warnings() []string { return d.warnings }
 // See Apply for ensure and for what a failure leaves behind.
 func (d *StateDir) Restore(ctx context.Context, targets map[string]Services, ensure Ensure, off func(provider, service string) bool) error {
 	if d.manifest == nil {
-		d.removeUnused()
+		d.clean()
 
 		return nil
 	}
@@ -282,9 +282,18 @@ func (d *StateDir) Restore(ctx context.Context, targets map[string]Services, ens
 	}
 
 	d.entries, d.carried = saved, carried
-	d.removeUnused()
+	d.clean()
 
 	return nil
+}
+
+// clean removes what a crash left behind: files no manifest names, and the
+// unfinished manifest next to the state file. The next start tries again to
+// remove what stays.
+func (d *StateDir) clean() {
+	d.removeUnused()
+
+	_ = atomicfile.RemoveUnfinished(d.path)
 }
 
 // load reads the segment of ref and puts its bodies in table. For a service

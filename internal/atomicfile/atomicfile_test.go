@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -66,6 +67,37 @@ func TestWriteOntoDirectoryFails(t *testing.T) {
 	}
 
 	onlyFile(t, path)
+}
+
+// TestRemoveUnfinished: only what an interrupted Write of this path left goes.
+func TestRemoveUnfinished(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json")
+	keep := []string{".other.json.tmp-1", ".state.json.tmp-mine", "state.json", "state.json.tmp-1"}
+
+	for _, name := range append([]string{".state.json.tmp-1", ".state.json.tmp-23"}, keep...) {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := RemoveUnfinished(path); err != nil {
+		t.Fatal(err)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := make([]string, len(entries))
+	for i, e := range entries {
+		got[i] = e.Name()
+	}
+
+	if !slices.Equal(got, keep) {
+		t.Fatalf("left %v, want %v", got, keep)
+	}
 }
 
 func onlyFile(t *testing.T, path string) {
