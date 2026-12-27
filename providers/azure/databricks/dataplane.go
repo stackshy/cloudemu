@@ -348,21 +348,21 @@ func (m *Mock) mutateJob(workspaceID string, id int64, cfg driver.JobConfig) err
 	}
 	defer done()
 
-	job, ok := m.jobs.Get(ws.key(jobKey(id)))
-	if !ok {
+	found := m.jobs.Update(ws.key(jobKey(id)), func(job *driver.Job) *driver.Job {
+		updated := *job
+		if cfg.Name != "" {
+			updated.Name = cfg.Name
+		}
+
+		if len(cfg.SettingsJSON) > 0 {
+			updated.SettingsJSON = cloneBytes(cfg.SettingsJSON)
+		}
+
+		return &updated
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "job %d not found", id)
 	}
-
-	updated := *job
-	if cfg.Name != "" {
-		updated.Name = cfg.Name
-	}
-
-	if len(cfg.SettingsJSON) > 0 {
-		updated.SettingsJSON = cloneBytes(cfg.SettingsJSON)
-	}
-
-	m.jobs.Set(ws.key(jobKey(id)), &updated)
 
 	return nil
 }
@@ -440,6 +440,9 @@ func (m *Mock) SetPermissions(
 	}
 	defer done()
 
+	m.mergeMu.Lock()
+	defer m.mergeMu.Unlock()
+
 	p := &driver.ObjectPermissions{ObjectID: objectID, ObjectType: objectType, AccessControlList: cloneACL(acl)}
 	m.permissions.Set(ws.key(permKey(objectType, objectID)), p)
 
@@ -458,6 +461,9 @@ func (m *Mock) UpdatePermissions(
 	defer done()
 
 	k := ws.key(permKey(objectType, objectID))
+
+	m.mergeMu.Lock()
+	defer m.mergeMu.Unlock()
 
 	merged := cloneACL(acl)
 

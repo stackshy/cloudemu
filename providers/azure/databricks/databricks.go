@@ -58,6 +58,7 @@ type Mock struct {
 	policies    *memstore.Store[*driver.ClusterPolicy]
 	libraries   *memstore.Store[[]driver.LibraryStatus]
 	permissions *memstore.Store[*driver.ObjectPermissions]
+	mergeMu     sync.Mutex // held by every write to libraries and permissions
 
 	secretScopes     *memstore.Store[*secretScope]
 	tokens           *memstore.Store[driver.TokenInfo]

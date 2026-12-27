@@ -283,6 +283,9 @@ func (m *Mock) setLibraries(workspaceID, clusterID string, libs []driver.Library
 		return errors.Newf(errors.NotFound, "cluster %q not found", clusterID)
 	}
 
+	m.mergeMu.Lock()
+	defer m.mergeMu.Unlock()
+
 	statuses, _ := m.libraries.Get(ws.key(clusterID))
 	current := cloneStatuses(statuses)
 
