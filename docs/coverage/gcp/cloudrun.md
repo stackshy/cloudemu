@@ -3,7 +3,7 @@
 
 GCP's `cloudrun` service · portable interface `driver.CloudRun` · [GCP index](./README.md)
 
-## Operations (30)
+## Operations (31)
 
 | Operation | Description |
 | --- | --- |
@@ -30,6 +30,7 @@ GCP's `cloudrun` service · portable interface `driver.CloudRun` · [GCP index](
 | `ListPageSize` | ListPageSize returns how many items a list call that asks for requested |
 | `ListRevisions` | ListRevisions returns every stored revision of the named service. |
 | `ListServices` | ListServices returns every stored service, across projects and locations. |
+| `ListServicesIn` | ListServicesIn returns the services of one project and location, as the v2 |
 | `ListTasks` | ListTasks returns the tasks of the named execution. |
 | `OperationFilter` | OperationFilter reads the filter of an operations list call. |
 | `RegisterHandler` | RegisterHandler plugs a Go handler in for the named service, standing in for its container image so Invoke actually runs code instead |

@@ -5182,6 +5182,10 @@
         "doc": "ListServices returns every stored service, across projects and locations."
       },
       {
+        "name": "ListServicesIn",
+        "doc": "ListServicesIn returns the services of one project and location, as the v2"
+      },
+      {
         "name": "ListTasks",
         "doc": "ListTasks returns the tasks of the named execution."
       },
