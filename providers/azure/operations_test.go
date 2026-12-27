@@ -359,6 +359,13 @@ func TestSynapseOperations(t *testing.T) {
 			step("start", "/integrationRuntimes/ir", func(ctx context.Context) error { return errOf(m.StartIntegrationRuntime(ctx, ws, "ir")) }),
 			step("stop", "/integrationRuntimes/ir", func(ctx context.Context) error { return m.StopIntegrationRuntime(ctx, ws, "ir") }),
 			step("delete", "/integrationRuntimes/ir", func(ctx context.Context) error { return errOf(m.DeleteIntegrationRuntime(ctx, ws, "ir")) }),
+			step("createOrUpdate", "/firewallRules/fw", func(ctx context.Context) error {
+				return errOf2(m.CreateOrUpdateFirewallRule(ctx, ws, "fw", synapsedriver.FirewallRuleRange{
+					StartIPAddress: "10.0.0.1", EndIPAddress: "10.0.0.2",
+				}))
+			}),
+			step("delete", "/firewallRules/fw", func(ctx context.Context) error { return errOf(m.DeleteFirewallRule(ctx, ws, "fw")) }),
+			step("replaceAllIpFirewallRules", "", func(ctx context.Context) error { return m.ReplaceAllFirewallRules(ctx, ws, nil) }),
 			{"delete", func(ctx context.Context) error {
 				return errOf(m.DeleteWorkspace(ctx, ws))
 			}, "delete", "global", statusOnly, "/workspaces/ws"},

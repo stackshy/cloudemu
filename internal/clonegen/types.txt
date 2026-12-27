@@ -498,6 +498,7 @@ github.com/stackshy/cloudemu/v2/services/synapse/driver.AutoScale
 github.com/stackshy/cloudemu/v2/services/synapse/driver.BigDataPool
 github.com/stackshy/cloudemu/v2/services/synapse/driver.BigDataPoolSettings
 github.com/stackshy/cloudemu/v2/services/synapse/driver.DataLakeStorage
+github.com/stackshy/cloudemu/v2/services/synapse/driver.FirewallRule
 github.com/stackshy/cloudemu/v2/services/synapse/driver.IntegrationRuntime
 github.com/stackshy/cloudemu/v2/services/synapse/driver.SKU
 github.com/stackshy/cloudemu/v2/services/synapse/driver.SQLPool

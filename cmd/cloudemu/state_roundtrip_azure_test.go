@@ -108,10 +108,7 @@ func azureRows() []servetest.Case {
 			Want: azSynapseWant(),
 		},
 		{Name: "azure/synapse/msi-sql-control", Create: azSQLControlCreate, Read: azSQLControlRead, Want: azSQLControlWant()},
-		{
-			Name: "azure/synapse/firewall-rule", Create: azFirewallRuleCreate, Read: azFirewallRuleRead, Want: azFirewallRuleWant(),
-			Gap: &servetest.Gap{Issues: []string{"def-synapse-firewall-rules"}, Symptom: `InvalidResourceType`},
-		},
+		{Name: "azure/synapse/firewall-rule", Create: azFirewallRuleCreate, Read: azFirewallRuleRead, Want: azFirewallRuleWant()},
 		{Name: "azure/deployments/what-if", Create: azWhatIfCreate, Read: azOperationRead, Want: azWhatIfWant()},
 		{Name: "azure/managedcassandra/invoke-command", Create: azInvokeCreate, Read: azOperationRead, Want: azInvokeWant()},
 		{

@@ -42,3 +42,19 @@ resource "azurerm_synapse_sql_pool" "pool" {
   geo_backup_policy_enabled = var.tag_value == "v1"
   tags                      = { env = var.tag_value }
 }
+
+# The update step changes the end of the range in place.
+resource "azurerm_synapse_firewall_rule" "office" {
+  name                 = "office"
+  synapse_workspace_id = azurerm_synapse_workspace.ws.id
+  start_ip_address     = "10.0.0.1"
+  end_ip_address       = var.tag_value == "v1" ? "10.0.0.9" : "10.0.0.200"
+}
+
+# Azure reserves this name for the rule that lets its own services in.
+resource "azurerm_synapse_firewall_rule" "azure_services" {
+  name                 = "AllowAllWindowsAzureIps"
+  synapse_workspace_id = azurerm_synapse_workspace.ws.id
+  start_ip_address     = "0.0.0.0"
+  end_ip_address       = "0.0.0.0"
+}

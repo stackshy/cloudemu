@@ -84,7 +84,7 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [Storageaccount](./storageaccount.md) | (provider-native) | 10 |
 | [StreamAnalytics](./streamanalytics.md) | `streamanalytics` | 14 |
 | [Subscriptions](./subscriptions.md) | `subscriptions` | 4 |
-| [Synapse](./synapse.md) | `synapse` | 26 |
+| [Synapse](./synapse.md) | `synapse` | 31 |
 | [TableStorage](./tablestorage.md) | `tablestorage` | 9 |
 | [Tags](./tags.md) | (provider-native) | 4 |
 | [Tenants](./tenants.md) | (provider-native) | 1 |

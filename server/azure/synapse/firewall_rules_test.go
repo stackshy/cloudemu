@@ -11,16 +11,10 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/synapse/armsynapse"
-
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 const firewallRulesPath = "/subscriptions/" + subID + "/resourceGroups/" + rgName +
 	"/providers/Microsoft.Synapse/workspaces/" + wsName + "/firewallRules"
-
-func firewallRulesGap() *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"def-synapse-firewall-rules"}, Symptom: `InvalidResourceType`}
-}
 
 // TestIPFirewallRulesLifecycle drives the IP firewall rules of a workspace
 // with the real armsynapse client: created, replaced, listed, refused when the
@@ -36,18 +30,24 @@ func TestIPFirewallRulesLifecycle(t *testing.T) {
 
 	createWorkspace(t, ctx, f.NewWorkspacesClient())
 
-	servetest.Expect(t, firewallRulesGap(), "lifecycle", func() error { return firewallRuleLifecycle(ctx, f) })
-	servetest.Expect(t, firewallRulesGap(), "refusals", func() error { return firewallRuleRefusals(ctx, f, ts) })
-	servetest.Expect(t, firewallRulesGap(), "new workspace of the same name", func() error {
-		if _, err := putFirewallRule(ctx, f, wsName, "office", "10.0.0.1", "10.0.0.9"); err != nil {
-			return err
-		}
+	if err := firewallRuleLifecycle(ctx, f); err != nil {
+		t.Fatal(err)
+	}
 
-		deleteWorkspace(t, ctx, f.NewWorkspacesClient())
-		createWorkspace(t, ctx, f.NewWorkspacesClient())
+	if err := firewallRuleRefusals(ctx, f, ts); err != nil {
+		t.Fatal(err)
+	}
 
-		return wantFirewallRules(ctx, f)
-	})
+	if _, err := putFirewallRule(ctx, f, wsName, "office", "10.0.0.1", "10.0.0.9"); err != nil {
+		t.Fatal(err)
+	}
+
+	deleteWorkspace(t, ctx, f.NewWorkspacesClient())
+	createWorkspace(t, ctx, f.NewWorkspacesClient())
+
+	if err := wantFirewallRules(ctx, f); err != nil {
+		t.Fatalf("new workspace of the same name: %v", err)
+	}
 }
 
 // TestReplaceAllIPFirewallRules swaps the whole set of rules in one call.
@@ -62,7 +62,9 @@ func TestReplaceAllIPFirewallRules(t *testing.T) {
 
 	createWorkspace(t, ctx, f.NewWorkspacesClient())
 
-	servetest.Expect(t, firewallRulesGap(), "replace all", func() error { return replaceAllFirewallRules(ctx, f, ts) })
+	if err := replaceAllFirewallRules(ctx, f, ts); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func firewallRuleLifecycle(ctx context.Context, f *armsynapse.ClientFactory) error {

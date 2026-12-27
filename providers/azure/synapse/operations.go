@@ -99,6 +99,24 @@ func (m *Mock) stopIntegrationRuntimeOperation(_ context.Context, ws driver.Work
 	return m.childOperation(ws, "stop", "integrationRuntimes", name), true
 }
 
+func (m *Mock) createOrUpdateFirewallRuleOperation(
+	_ context.Context, ws driver.WorkspaceRef, name string, _ driver.FirewallRuleRange, _ *driver.FirewallRule, _ bool,
+) (opdriver.Start, bool) {
+	return m.childOperation(ws, "createOrUpdate", "firewallRules", name), true
+}
+
+func (m *Mock) deleteFirewallRuleOperation(
+	_ context.Context, ws driver.WorkspaceRef, name string, existed bool,
+) (opdriver.Start, bool) {
+	return m.childOperation(ws, "delete", "firewallRules", name), existed
+}
+
+func (m *Mock) replaceAllFirewallRulesOperation(
+	_ context.Context, ws driver.WorkspaceRef, _ map[string]driver.FirewallRuleRange,
+) (opdriver.Start, bool) {
+	return operation(ws, m.location(ws), "replaceAllIpFirewallRules", ""), true
+}
+
 // location is the location of a workspace, which may have been deleted since.
 func (m *Mock) location(ref driver.WorkspaceRef) string {
 	ws, ok := m.workspaces.Get(workspaceKey(ref))

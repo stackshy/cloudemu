@@ -4874,6 +4874,11 @@ services/synapse/driver.BigDataPools.CreateOrUpdateBigDataPool(context.Context, 
 services/synapse/driver.BigDataPools.DeleteBigDataPool(context.Context, WorkspaceRef, string) (bool, error)
 services/synapse/driver.BigDataPools.GetBigDataPool(context.Context, WorkspaceRef, string) (*BigDataPool, error)
 services/synapse/driver.BigDataPools.ListBigDataPools(context.Context, WorkspaceRef) ([]BigDataPool, error)
+services/synapse/driver.FirewallRules.CreateOrUpdateFirewallRule(context.Context, WorkspaceRef, string, FirewallRuleRange) (*FirewallRule, bool, error)
+services/synapse/driver.FirewallRules.DeleteFirewallRule(context.Context, WorkspaceRef, string) (bool, error)
+services/synapse/driver.FirewallRules.GetFirewallRule(context.Context, WorkspaceRef, string) (*FirewallRule, error)
+services/synapse/driver.FirewallRules.ListFirewallRules(context.Context, WorkspaceRef) ([]FirewallRule, error)
+services/synapse/driver.FirewallRules.ReplaceAllFirewallRules(context.Context, WorkspaceRef, map[string]FirewallRuleRange) error
 services/synapse/driver.IntegrationRuntimes.CreateOrUpdateIntegrationRuntime(context.Context, WorkspaceRef, string, json.RawMessage) (*IntegrationRuntime, error)
 services/synapse/driver.IntegrationRuntimes.DeleteIntegrationRuntime(context.Context, WorkspaceRef, string) (bool, error)
 services/synapse/driver.IntegrationRuntimes.GetIntegrationRuntime(context.Context, WorkspaceRef, string) (*IntegrationRuntime, error)
@@ -4892,6 +4897,7 @@ services/synapse/driver.SQLPools.SetSQLPoolEncryption(context.Context, Workspace
 services/synapse/driver.SQLPools.SetSQLPoolGeoBackup(context.Context, WorkspaceRef, string, SettingState) (*SQLPool, error)
 services/synapse/driver.SQLPools.UpdateSQLPool(context.Context, WorkspaceRef, string, *SQLPoolInput) (*SQLPool, error)
 services/synapse/driver.Synapse embeds BigDataPools
+services/synapse/driver.Synapse embeds FirewallRules
 services/synapse/driver.Synapse embeds IntegrationRuntimes
 services/synapse/driver.Synapse embeds SQLControls
 services/synapse/driver.Synapse embeds SQLPools

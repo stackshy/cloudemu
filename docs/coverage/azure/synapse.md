@@ -3,28 +3,33 @@
 
 Azure's `synapse` service · portable interface `driver.Synapse` · [Azure index](./README.md)
 
-## Operations (26)
+## Operations (31)
 
 | Operation | Description |
 | --- | --- |
 | `CreateOrUpdateBigDataPool` | CreateOrUpdateBigDataPool creates or replaces a Spark pool. |
+| `CreateOrUpdateFirewallRule` | CreateOrUpdateFirewallRule creates or replaces a rule and reports |
 | `CreateOrUpdateIntegrationRuntime` | CreateOrUpdateIntegrationRuntime creates or replaces an integration runtime. |
 | `CreateOrUpdateSQLPool` | CreateOrUpdateSQLPool creates or replaces a SQL pool. |
 | `CreateOrUpdateWorkspace` | CreateOrUpdateWorkspace creates or replaces a workspace and keeps its children. |
 | `DeleteBigDataPool` | DeleteBigDataPool deletes a Spark pool. |
+| `DeleteFirewallRule` | DeleteFirewallRule deletes a rule. |
 | `DeleteIntegrationRuntime` | DeleteIntegrationRuntime deletes an integration runtime. |
 | `DeleteSQLPool` | DeleteSQLPool deletes a SQL pool. |
 | `DeleteWorkspace` | DeleteWorkspace deletes a workspace with its pools and integration runtimes. |
 | `GetBigDataPool` | GetBigDataPool returns one Spark pool. |
+| `GetFirewallRule` | GetFirewallRule returns one rule. |
 | `GetIntegrationRuntime` | GetIntegrationRuntime returns one integration runtime. |
 | `GetSQLControl` | GetSQLControl returns the setting. |
 | `GetSQLPool` | GetSQLPool returns one SQL pool. |
 | `GetWorkspace` | GetWorkspace returns one workspace. |
 | `ListBigDataPools` | ListBigDataPools returns the Spark pools of a workspace, ordered by name. |
+| `ListFirewallRules` | ListFirewallRules returns the rules of a workspace, ordered by name. |
 | `ListIntegrationRuntimes` | ListIntegrationRuntimes returns the integration runtimes of a workspace, ordered by name. |
 | `ListSQLPools` | ListSQLPools returns the SQL pools of a workspace, ordered by name. |
 | `ListWorkspaces` | ListWorkspaces returns a resource group's workspaces, or a subscription's when resourceGroup is empty. |
 | `PauseSQLPool` | PauseSQLPool pauses a SQL pool. |
+| `ReplaceAllFirewallRules` | ReplaceAllFirewallRules replaces every rule of a workspace by rules, |
 | `ResumeSQLPool` | ResumeSQLPool brings a paused SQL pool online. |
 | `SetSQLControl` | SetSQLControl sets the desired state. |
 | `SetSQLPoolEncryption` | SetSQLPoolEncryption turns transparent data encryption of a SQL pool on or off. |
@@ -48,6 +53,18 @@ BigDataPools manages the Spark pools of a workspace.
 | `DeleteBigDataPool` | DeleteBigDataPool deletes a Spark pool. |
 | `GetBigDataPool` | GetBigDataPool returns one Spark pool. |
 | `ListBigDataPools` | ListBigDataPools returns the Spark pools of a workspace, ordered by name. |
+
+### FirewallRules
+
+FirewallRules manages the IP firewall rules of a workspace: the public
+
+| Operation | Description |
+| --- | --- |
+| `CreateOrUpdateFirewallRule` | CreateOrUpdateFirewallRule creates or replaces a rule and reports |
+| `DeleteFirewallRule` | DeleteFirewallRule deletes a rule. |
+| `GetFirewallRule` | GetFirewallRule returns one rule. |
+| `ListFirewallRules` | ListFirewallRules returns the rules of a workspace, ordered by name. |
+| `ReplaceAllFirewallRules` | ReplaceAllFirewallRules replaces every rule of a workspace by rules, |
 
 ### IntegrationRuntimes
 

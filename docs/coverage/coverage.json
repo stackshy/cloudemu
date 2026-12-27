@@ -25520,6 +25520,10 @@
         "doc": "CreateOrUpdateBigDataPool creates or replaces a Spark pool."
       },
       {
+        "name": "CreateOrUpdateFirewallRule",
+        "doc": "CreateOrUpdateFirewallRule creates or replaces a rule and reports"
+      },
+      {
         "name": "CreateOrUpdateIntegrationRuntime",
         "doc": "CreateOrUpdateIntegrationRuntime creates or replaces an integration runtime."
       },
@@ -25536,6 +25540,10 @@
         "doc": "DeleteBigDataPool deletes a Spark pool."
       },
       {
+        "name": "DeleteFirewallRule",
+        "doc": "DeleteFirewallRule deletes a rule."
+      },
+      {
         "name": "DeleteIntegrationRuntime",
         "doc": "DeleteIntegrationRuntime deletes an integration runtime."
       },
@@ -25550,6 +25558,10 @@
       {
         "name": "GetBigDataPool",
         "doc": "GetBigDataPool returns one Spark pool."
+      },
+      {
+        "name": "GetFirewallRule",
+        "doc": "GetFirewallRule returns one rule."
       },
       {
         "name": "GetIntegrationRuntime",
@@ -25572,6 +25584,10 @@
         "doc": "ListBigDataPools returns the Spark pools of a workspace, ordered by name."
       },
       {
+        "name": "ListFirewallRules",
+        "doc": "ListFirewallRules returns the rules of a workspace, ordered by name."
+      },
+      {
         "name": "ListIntegrationRuntimes",
         "doc": "ListIntegrationRuntimes returns the integration runtimes of a workspace, ordered by name."
       },
@@ -25586,6 +25602,10 @@
       {
         "name": "PauseSQLPool",
         "doc": "PauseSQLPool pauses a SQL pool."
+      },
+      {
+        "name": "ReplaceAllFirewallRules",
+        "doc": "ReplaceAllFirewallRules replaces every rule of a workspace by rules,"
       },
       {
         "name": "ResumeSQLPool",
@@ -25640,6 +25660,32 @@
           {
             "name": "ListBigDataPools",
             "doc": "ListBigDataPools returns the Spark pools of a workspace, ordered by name."
+          }
+        ]
+      },
+      {
+        "name": "FirewallRules",
+        "doc": "FirewallRules manages the IP firewall rules of a workspace: the public",
+        "operations": [
+          {
+            "name": "CreateOrUpdateFirewallRule",
+            "doc": "CreateOrUpdateFirewallRule creates or replaces a rule and reports"
+          },
+          {
+            "name": "DeleteFirewallRule",
+            "doc": "DeleteFirewallRule deletes a rule."
+          },
+          {
+            "name": "GetFirewallRule",
+            "doc": "GetFirewallRule returns one rule."
+          },
+          {
+            "name": "ListFirewallRules",
+            "doc": "ListFirewallRules returns the rules of a workspace, ordered by name."
+          },
+          {
+            "name": "ReplaceAllFirewallRules",
+            "doc": "ReplaceAllFirewallRules replaces every rule of a workspace by rules,"
           }
         ]
       },

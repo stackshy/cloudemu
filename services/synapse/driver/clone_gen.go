@@ -76,6 +76,12 @@ func (x DataLakeStorage) Clone() DataLakeStorage {
 }
 
 // Clone returns a deep copy of x.
+func (x FirewallRule) Clone() FirewallRule {
+
+	return x
+}
+
+// Clone returns a deep copy of x.
 func (x IntegrationRuntime) Clone() IntegrationRuntime {
 	x.Properties = slices.Clone(x.Properties)
 

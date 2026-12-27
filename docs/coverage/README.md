@@ -188,7 +188,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `streamanalytics` | - | [StreamAnalytics](./azure/streamanalytics.md) | - | - | 14 |
 | `sts` | [STS](./aws/sts.md) | - | - | - | 8 |
 | `subscriptions` | - | [Subscriptions](./azure/subscriptions.md) | - | - | 4 |
-| `synapse` | - | [Synapse](./azure/synapse.md) | - | - | 26 |
+| `synapse` | - | [Synapse](./azure/synapse.md) | - | - | 31 |
 | `tablestorage` | - | [TableStorage](./azure/tablestorage.md) | - | - | 9 |
 | `tags` | - | [Tags](./azure/tags.md) | - | - | 4 |
 | `tagsatscope` | - | [ScopeTags](./azure/scopetags.md) | - | - | 2 |

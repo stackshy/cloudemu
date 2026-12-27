@@ -622,6 +622,7 @@ func TestAzureEventHubSynapseSurviveRestore(t *testing.T) {
 		{http.MethodPost, ws + "/sqlPools/dw/pause" + synAPI, ``},
 		{http.MethodPut, ws + "/bigDataPools/spark" + synAPI, `{"location":"eastus","properties":{"nodeCount":3}}`},
 		{http.MethodPut, ws + "/integrationRuntimes/ir" + synAPI, `{"properties":{"type":"Managed"}}`},
+		{http.MethodPut, ws + "/firewallRules/fw" + synAPI, `{"properties":{"startIpAddress":"10.0.0.1","endIpAddress":"10.0.0.2"}}`},
 	})
 
 	dst := cloudemu.NewAzure()
@@ -633,6 +634,7 @@ func TestAzureEventHubSynapseSurviveRestore(t *testing.T) {
 		ns + ehAPI, ns + "/eventhubs/hub" + ehAPI, ns + "/eventhubs/hub/consumergroups/cg" + ehAPI,
 		ns + "/authorizationRules/send" + ehAPI,
 		ws + synAPI, ws + "/sqlPools/dw" + synAPI, ws + "/bigDataPools/spark" + synAPI, ws + "/integrationRuntimes/ir" + synAPI,
+		ws + "/firewallRules/fw" + synAPI,
 	})
 
 	keys := wireCall{method: http.MethodPost, path: ns + "/authorizationRules/send/listKeys" + ehAPI}

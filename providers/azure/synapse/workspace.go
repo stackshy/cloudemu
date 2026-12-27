@@ -71,6 +71,7 @@ func newWorkspace(ref driver.WorkspaceRef) *workspaceData {
 		BigDataPools:        map[string]driver.BigDataPool{},
 		IntegrationRuntimes: map[string]driver.IntegrationRuntime{},
 		SQLControl:          driver.SettingDisabled,
+		FirewallRules:       map[string]driver.FirewallRule{},
 	}
 }
 
