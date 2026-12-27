@@ -556,6 +556,7 @@ A pull request may not remove a test to get green. A test function or a CI row t
 | `providers/aws/s3:TestCopyObjectMetrics` | 26: S3 sends request metrics only for a bucket with a metrics configuration, as AWS does; TestRequestMetricsOfAnOperation, serve/s3-no-copyrequests (WS4-32) |
 | `providers/azure/handlerstate:TestRestoreBeforeAndAfterRegister` | 26: the package is gone, each provider saves its own state; TestAzureDriverlessHandlerStateSurvivesRestore (WS2-46) |
 | `providers/azure/handlerstate:TestSnapshotPassesIncludeAssets` | 26: the package is gone, each provider saves its own state; TestDBFSMetadataOnlySnapshot, TestWorkspaceFilesMetadataOnlySnapshot (WS2-46) |
+| `providers/aws/secretsmanager:TestRestoreBackfillsPrimaryRegionFromARN` | 26: snapshots of older versions are refused, not converted; TestNewFailsOnOlderBuildStateFile, TestAdminRestoreRefusesOlderBuild |
 
 ## Planned guards
 
