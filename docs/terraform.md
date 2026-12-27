@@ -117,9 +117,9 @@ location where two of them own resources cannot be told apart that way.
 To name the API explicitly, put its googleapis host as the first path segment of
 the endpoint. CloudEmu strips that segment before routing. End the endpoint
 with the version segment the provider expects (`/v1/`), as with any custom
-endpoint. GKE is the exception: the provider's GKE client adds the version
-itself and removes one from the endpoint only when it starts with `https://`,
-so over HTTP `container_custom_endpoint` has no version:
+endpoint. GKE, Resource Manager, Service Usage and Cloud Billing are the
+exceptions: their clients in the provider add the version themselves, so over
+HTTP these endpoints have no version:
 
 ```hcl
 provider "google" {
@@ -127,6 +127,29 @@ provider "google" {
   managed_kafka_custom_endpoint = "http://localhost:4569/managedkafka.googleapis.com/v1/"
   filestore_custom_endpoint     = "http://localhost:4569/file.googleapis.com/v1/"
   redis_custom_endpoint         = "http://localhost:4569/redis.googleapis.com/v1/"
+}
+```
+
+A project must exist before you create something in it. `cloudemu-local` is there
+from the start. To work in your own project, create it and enable its services:
+
+```hcl
+provider "google" {
+  resource_manager_custom_endpoint = "http://localhost:4569/"
+  service_usage_custom_endpoint    = "http://localhost:4569/"
+  cloud_billing_custom_endpoint    = "http://localhost:4569/"
+}
+
+resource "google_project" "app" {
+  project_id      = "my-app"
+  name            = "My app"
+  org_id          = "123456789012"
+  deletion_policy = "DELETE"
+}
+
+resource "google_project_service" "pubsub" {
+  project = google_project.app.project_id
+  service = "pubsub.googleapis.com"
 }
 ```
 
