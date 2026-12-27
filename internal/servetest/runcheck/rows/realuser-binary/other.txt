@@ -5,6 +5,7 @@ cmd/cloudemu:TestAdminEndpointOnEveryListener/oci_only
 cmd/cloudemu:TestCLI/CL2/apply-deploy-yaml
 cmd/cloudemu:TestCLI/CL2/explain-crd
 cmd/cloudemu:TestCLI/CL2/explain-deployment
+cmd/cloudemu:TestCLI/CL2/get-missing-configmap
 cmd/cloudemu:TestCLIAdminCommandsUnderEnforceAuth
 cmd/cloudemu:TestCLICost/cli/cost-object-storage
 cmd/cloudemu:TestCLICost/cli/cost-oci-compute
@@ -51,8 +52,11 @@ cmd/cloudemu:TestPersistConsistency/P10
 cmd/cloudemu:TestPersistRestartPolicy/P01
 cmd/cloudemu:TestPersistRestartPolicy/P02
 cmd/cloudemu:TestPersistRestartPolicy/P03
+cmd/cloudemu:TestPersistRestartPolicy/P06
 cmd/cloudemu:TestPersistRestartPolicy/P08a
 cmd/cloudemu:TestPersistRestartPolicy/P13
+cmd/cloudemu:TestPersistRestorePolicy/P06
+cmd/cloudemu:TestPersistRestorePolicy/P14
 cmd/cloudemu:TestPersistRestorePolicy/P14-empty-sections
 cmd/cloudemu:TestPollTCP
 cmd/cloudemu:TestProcessAlive
@@ -111,6 +115,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/k8s/deployment
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/compute/iscsi-attachment
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/logging/log
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/monitoring/metrics
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/nosql/table
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/notifications/topic
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/objectstorage/bucket+object
@@ -123,6 +128,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/k8s/deployment
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/compute/iscsi-attachment
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/logging/log
+cmd/cloudemu:TestServeStateRoundTrip/crash/oci/monitoring/metrics
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/nosql/table
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/notifications/topic
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/objectstorage/bucket+object
@@ -135,6 +141,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/k8s/deployment
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/compute/iscsi-attachment
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/logging/log
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/monitoring/metrics
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/nosql/table
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/notifications/topic
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/objectstorage/bucket+object
@@ -147,6 +154,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/k8s/deployment
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/compute/iscsi-attachment
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/logging/log
+cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/monitoring/metrics
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/nosql/table
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/notifications/topic
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/objectstorage/bucket+object
@@ -159,6 +167,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/k8s/deployment
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/compute/iscsi-attachment
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/logging/log
+cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/monitoring/metrics
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/nosql/table
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/notifications/topic
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/objectstorage/bucket+object
@@ -167,6 +176,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/vault/secret
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/vcn
 cmd/cloudemu:TestServeStateRoundTrip/rewind/openshift/aro-dataplane
 cmd/cloudemu:TestServeStateRoundTrip/rewind/openshift/rosa-dataplane
+cmd/cloudemu:TestServeWireErrors/k8s/error/not-found-message
 cmd/cloudemu:TestServeWireErrors/oci/error/injected-unauthenticated
 cmd/cloudemu:TestServeWireErrors/oci/error/not-authorized-or-not-found
 cmd/cloudemu:TestServeWireErrors/x16/k8s/reached
@@ -178,6 +188,7 @@ cmd/cloudemu:TestServeWireErrors/x17/k8s/shape
 cmd/cloudemu:TestServeWireErrors/x17/oci/reached
 cmd/cloudemu:TestServeWireErrors/x17/oci/shape
 cmd/cloudemu:TestServeWorkers/serve/k8s-ticks-independent
+cmd/cloudemu:TestServeWorkers/serve/oci-alarm-ticks
 cmd/cloudemu:TestSnapshotNeverHoldsChildWithoutParent/with_persist
 cmd/cloudemu:TestSnapshotNeverHoldsChildWithoutParent/without_persist
 cmd/cloudemu:TestSnapshotSaveDaemonDown
@@ -247,6 +258,7 @@ internal/servetest:TestExpect/strict-pass
 internal/servetest:TestExpect/unknown-id
 internal/servetest:TestGapIn
 internal/servetest:TestGapNamesDeferral
+internal/servetest:TestGcloudProxyEnv
 internal/servetest:TestGuardCLIEnvHasNoRealCloudSettings
 internal/servetest:TestIssuesParse/docs/architecture.md
 internal/servetest:TestIssuesParse/issues-bad-github.md
