@@ -26,6 +26,10 @@ const (
 
 	bearerPrefix = "bearer "
 
+	// accessTokenParam is the query parameter that carries an access token in
+	// place of the Authorization header.
+	accessTokenParam = "access_token"
+
 	// discoveryPrefix roots the Discovery API documents.
 	discoveryPrefix = "/discovery/v1/apis"
 )
@@ -65,14 +69,14 @@ func newAuthenticator(d *Drivers, tokens *oauth.Store, iamH *iam.Handler) *oauth
 
 // newAuthGate authenticates each request's bearer token and attaches the caller
 // to the context, or writes Google's 401 and stops dispatch. It only reads
-// headers, so the request body is left for the downstream handler.
+// headers and the URL, so the request body is left for the downstream handler.
 func newAuthGate(auth *oauth.Authenticator) preDispatch {
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		if authExempt(w, r) {
 			return r, true
 		}
 
-		token, present := bearerToken(r)
+		token, present := callerToken(r)
 		if !present {
 			writeUnauthenticated(w, missingCredentialMsg)
 			return r, false
@@ -122,6 +126,19 @@ func exemptPath(method, p string) bool {
 	return p == "/$discovery/rest" ||
 		p == discoveryPrefix || strings.HasPrefix(p, discoveryPrefix+"/") ||
 		strings.HasPrefix(p, "/_cloudemu/")
+}
+
+// callerToken returns the access token of the request: the bearer token of the
+// Authorization header, else the access_token query parameter.
+// https://developers.google.com/identity/protocols/oauth2/service-account#callinganapi
+func callerToken(r *http.Request) (string, bool) {
+	if t, ok := bearerToken(r); ok {
+		return t, true
+	}
+
+	t := r.URL.Query().Get(accessTokenParam)
+
+	return t, t != ""
 }
 
 // bearerToken returns the token of an "Authorization: Bearer <t>" header.
