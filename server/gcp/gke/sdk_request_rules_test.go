@@ -235,3 +235,30 @@ func TestSDKGKECancelOperation(t *testing.T) {
 	fc.Advance(time.Minute)
 	wantOp(running, "DONE", 1)
 }
+
+// TestSDKGKECreateRejectsDuplicateNodePoolNames proves a create that names one
+// node pool twice is refused and stores nothing.
+func TestSDKGKECreateRejectsDuplicateNodePoolNames(t *testing.T) {
+	e := newBatchEnv(t)
+	loc := "us-central1"
+	create := func(second string) error {
+		_, err := e.svc.Projects.Locations.Clusters.Create(parent(batchProject, loc), &container.CreateClusterRequest{
+			Cluster: &container.Cluster{Name: "c1", NodePools: []*container.NodePool{
+				{Name: "pool-a", InitialNodeCount: 1}, {Name: second, InitialNodeCount: 3},
+			}},
+		}).Context(e.ctx).Do()
+
+		return err
+	}
+
+	wantRefusal(t, "duplicate pool name", create("pool-a"), "INVALID_ARGUMENT", `cluster.node_pools[1].name': "pool-a"`)
+
+	// The refused create left no cluster behind, so the name is still free.
+	if err := create("pool-b"); err != nil {
+		t.Fatalf("create with distinct pool names: %v", err)
+	}
+
+	if pools := e.get(t, loc, "c1").NodePools; len(pools) != 2 {
+		t.Fatalf("got %d node pools, want 2", len(pools))
+	}
+}

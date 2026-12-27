@@ -167,5 +167,22 @@ func validateClusterCreate(in *CreateClusterInput) error {
 		}
 	}
 
+	return validateUniquePoolNames(in.NodePools)
+}
+
+// validateUniquePoolNames rejects a create that names one node pool twice.
+func validateUniquePoolNames(pools []NodePoolSpec) error {
+	seen := make(map[string]bool, len(pools))
+
+	for i := range pools {
+		name := pools[i].Name
+		if seen[name] {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Invalid value for field 'cluster.node_pools[%d].name': %q. Node pool names must be unique within a cluster.", i, name)
+		}
+
+		seen[name] = true
+	}
+
 	return nil
 }
