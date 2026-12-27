@@ -73,9 +73,8 @@ func New(d driver.APIGateway) *Handler {
 
 // NewDataPlane returns a handler that claims only API invocations (an
 // execute-api Host, a /_user_request_/ path or a registered custom domain).
-// Registered ahead of the query-protocol handlers it keeps form-encoded
-// invocations from being mistaken for their requests; the full handler
-// registered later serves the control plane.
+// It keeps form-encoded invocations from being mistaken for query-protocol
+// requests; the full handler serves the control plane.
 func NewDataPlane(d driver.APIGateway) *Handler {
 	return &Handler{ag: d, dataPlaneOnly: true}
 }

@@ -319,8 +319,7 @@ func (h *Handler) claims(r *http.Request) bool {
 	// A root request carrying comp= or restype= is a Storage account-level call
 	// (list queues or containers, service properties, account information, find
 	// blobs by tags), not a Cosmos account probe (which carries no query). Decline
-	// it so the Queue, Table and Blob handlers, registered after this one, serve
-	// it.
+	// it so the Queue, Table and Blob handlers serve it.
 	if q := r.URL.Query(); rest == "/" && (q.Has("comp") || q.Has("restype")) {
 		return false
 	}

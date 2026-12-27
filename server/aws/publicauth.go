@@ -26,7 +26,7 @@ import (
 // real request's body will be in that same state when the handler serves it.
 // A Resolver reading the probe therefore sees the bytes dispatch sees. That
 // holds only if every route predicate that peeks at the body puts it back whole (see
-// wire.PeekBody); TestMatchesLeaveBodyIntact checks it for every handler.
+// wire.PeekBody); TestRoutesLeaveBodyIntact checks it for every handler.
 func probeRoute(
 	r *http.Request, body []byte, resolve func(*http.Request) (*http.Request, *server.Route, server.Handler),
 ) (probe *http.Request, h server.Handler, ok bool) {

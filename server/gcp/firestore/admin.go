@@ -15,12 +15,9 @@
 //	GET    /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes[/{i}] : list/get index
 //	DELETE /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes/{i}   : delete index
 //
-// Routing note: the document Handler's route greedily claims every
-// /v1/projects/ path. This admin handler is registered before it (see
-// server/gcp/gcp.go) and its route claims only the admin shapes above; every
-// path whose segment after databases/{db} is documents (or absent) is left to
-// the data-plane handler, so the two coexist on one server without either
-// shadowing the other.
+// Routing note: this handler's route claims only the admin shapes above. A path
+// whose segment after databases/{db} is documents belongs to the data-plane
+// handler.
 package firestore
 
 import (

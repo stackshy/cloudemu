@@ -61,7 +61,7 @@ func standaloneCRUD(kind subResourceKind) bool {
 const subResourceMaxDepth = 3
 
 // serveSubResource routes a request addressing one load-balancer sub-resource
-// collection or child. Registered before any whole-LB handler runs.
+// collection or child.
 func (h *Handler) serveSubResource(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if azurearm.TooDeep(w, r, rp, subResourceMaxDepth) {
 		return

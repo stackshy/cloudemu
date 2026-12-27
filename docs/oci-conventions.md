@@ -166,8 +166,7 @@ ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
 Every CloudEmu mutation completes synchronously, so the request is already
 `SUCCEEDED` when the waiter first polls. The envelope exists to satisfy SDK
 waiters and to carry the created resource's OCID back to them. The shared
-poller is registered ahead of every service handler; do not serve
-`/workRequests` yourself.
+poller declares the `/workRequests` routes; do not serve them yourself.
 
 ## Metrics
 

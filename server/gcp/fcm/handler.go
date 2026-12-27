@@ -78,8 +78,7 @@ func New(n notifdriver.Notification) *Handler {
 // claims accepts /v1/projects/{p}/messages:send, disjoint from the other
 // /v1/projects/ GCP handlers (Firestore's databases/…, PubSub's
 // topics|subscriptions/…, IAM's serviceAccounts|roles/…), which never use the
-// messages:send suffix. Registered before Firestore's permissive /v1/projects/
-// prefix match.
+// messages:send suffix.
 func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 	return ok

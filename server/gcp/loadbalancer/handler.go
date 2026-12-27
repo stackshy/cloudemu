@@ -10,8 +10,7 @@
 // (backendServices / forwardingRules), whereas compute claims instances /
 // operations / disks / snapshots / images and networks claims networks /
 // subnetworks / firewalls. Because gcprest.ParsePath keys dispatch on the
-// resource-type segment, first-match-wins routing is unambiguous and the three
-// handlers can register in any order. Folding into the existing handlers was
+// resource-type segment, routing between the three handlers is unambiguous. Folding into the existing handlers was
 // unnecessary since there is no route overlap. NOTE: mutating operations return
 // compute#operation envelopes the SDK polls at
 // /compute/v1/projects/{p}/global/operations/{name}, which the compute handler
@@ -86,8 +85,7 @@ func New(lb lbdriver.LoadBalancer) *Handler {
 // urlMaps, the L7 front-end chain (targetHttpProxies, targetHttpsProxies,
 // sslCertificates) and instanceGroups / regionInstanceGroups. Disjoint from the
 // compute (instances/operations/disks/…) and networks
-// (networks/subnetworks/firewalls) handlers, so registration order is
-// unconstrained.
+// (networks/subnetworks/firewalls) handlers.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := parseLBPath(r.URL.Path)
 	if !ok {

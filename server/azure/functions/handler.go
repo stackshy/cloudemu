@@ -108,9 +108,8 @@ func (h *Handler) Routes() []server.Route {
 // version token: Azure function-app names must start with a letter, whereas
 // other Azure data planes served under /api/ version themselves numerically
 // (e.g. Databricks /api/2.1/clusters/create, /api/2.0/jobs/...). Excluding a
-// numeric-version first segment keeps this matcher from swallowing those data
-// planes, which, being registered after Functions, lose the first-match race
-// and become unreachable through `cloudemu serve`.
+// numeric-version first segment keeps this route from claiming the requests of
+// those data planes.
 func isInvokeRequest(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, invokePathPrefix) {
 		return false
