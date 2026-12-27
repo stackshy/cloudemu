@@ -151,7 +151,7 @@ func (h *Handler) publishedKeys(ctx context.Context, email string) ([]publishedK
 // a key that may not sign: a disabled one, or an uploaded one outside the
 // validity period of its certificate.
 func (h *Handler) toPublishedKey(k *iamdriver.AccessKeyInfo) (publishedKey, bool) {
-	pk, ok := parsePublishedKey(k)
+	pk, ok := publicMaterial(k)
 	if !ok || h.isKeyDisabled(k.AccessKeyID) {
 		return publishedKey{}, false
 	}
@@ -163,9 +163,9 @@ func (h *Handler) toPublishedKey(k *iamdriver.AccessKeyInfo) (publishedKey, bool
 	return pk, true
 }
 
-// parsePublishedKey reads the key material of a stored key. It returns false
+// publicMaterial returns the public key material of a stored key. It returns false
 // for a key without real key material.
-func parsePublishedKey(k *iamdriver.AccessKeyInfo) (publishedKey, bool) {
+func publicMaterial(k *iamdriver.AccessKeyInfo) (publishedKey, bool) {
 	out := publishedKey{id: k.AccessKeyID, createdAt: k.CreatedAt}
 
 	if out.cert = uploadedCertificate(k.SecretAccessKey); out.cert != nil {
@@ -301,7 +301,7 @@ func addPublicKey(w http.ResponseWriter, out *serviceAccountKey, email string, k
 		return false
 	}
 
-	pk, ok := parsePublishedKey(k)
+	pk, ok := publicMaterial(k)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", "Public key material is unavailable.")
 		return false
