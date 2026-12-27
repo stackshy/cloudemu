@@ -430,6 +430,7 @@ A pull request may not remove a test to get green. A test function or a CI row t
 | `providers/gcp/composer:TestGetOperationUnknownIsDone` | 26: an unknown operation is 404, not done (WS2-08) |
 | `providers/gcp/scheduler:TestPatchUnrelatedFieldOnLegacyInvalidSchedule` | 26: snapshots of older versions are refused, not converted; TestNewFailsOnOlderBuildStateFile, TestAdminRestoreRefusesOlderBuild |
 | `providers/gcp/securesourcemanager:TestBranchRuleSnapshotAndLegacyRestore` | 26: snapshots of older versions are refused, not converted; TestNewFailsOnOlderBuildStateFile, TestAdminRestoreRefusesOlderBuild, TestBranchRuleSnapshotRestore |
+| `providers/gcp/securesourcemanager:TestGetOperationSyntheticDone` | 26: an unknown operation is not found, not done; TestOperationsSharedStore (WS2-09) |
 | `server/aws:TestCodeArtifactWinsBeforeS3AndLeavesSiblingsAlone` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
 | `server/aws:TestDeclaredRoutesMatchGolden` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
 | `server/aws:TestDeclaredRoutesMatchQueryDispatch` | 26: TestGuardAWSQueryRoutesByService and TestRoutingGolden check the same actions (WS3-21) |
@@ -444,15 +445,26 @@ A pull request may not remove a test to get green. A test function or a CI row t
 | `server/gcp/backupdr:TestGAPICDeleteWaitStandalone` | 26: the service no longer keeps its own operations, the shared registry answers (WS2-08) |
 | `server/gcp/backupdr:TestStandalonePollShapes` | 26: the service no longer keeps its own operations, the shared registry answers (WS2-08) |
 | `server/gcp/eventarc:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
+| `server/gcp/lro:TestNilRegistryLegacyCancelAndDelete` | 26: an unknown operation is 404, not done; TestUnknownOperationIs404 (WS2-09) |
+| `server/gcp/lro:TestNilRegistryLegacyDone` | 26: an unknown operation is 404, not done; TestUnknownOperationIs404 (WS2-09) |
+| `server/gcp/lro:TestRecordsBeforeRegistry` | 26: there is no second registry any more; TestUnknownOperationIs404 (WS2-09) |
 | `server/gcp/memorystore:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
 | `server/gcp/memorystore:TestStandaloneOperationPoll` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
 | `server/gcp:TestDeclaredRoutesMatchGolden` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
 | `server/gcp:TestGKEUnknownSubresource404` | 26: an unknown path is 501 UNIMPLEMENTED; TestGKEUnknownSubresource (WS3-21) |
 | `server/gcp:TestMatchesLeaveBodyIntact` | 26: TestRoutesLeaveBodyIntact checks the same bodies through the router (WS3-21) |
 | `server/gcp:TestSpecificHandlersWinBeforeFirestore` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/oci/logging:TestWorkRequestsUnconfigured` | 26: the providers record work requests, the handler keeps no store; TestCreateLogGroupWithoutARegistry (WS2-14) |
+| `server/oci/nosql:TestAsyncPathsNeedWorkRequests` | 26: the providers record work requests, the handler keeps no store; TestCreateTableWithoutARegistry (WS2-14) |
+| `server/oci/nosql:TestWorkRequestsUnconfiguredIsNotImplemented` | 26: the providers record work requests, the handler keeps no store; TestCreateTableWithoutARegistry (WS2-14) |
+| `server/oci/notifications:TestTopicWorkRequestPathsNeedAStore` | 26: the providers record work requests, the handler keeps no store; TestDeleteTopicWithoutARegistry (WS2-14) |
+| `server/oci/objectstorage:TestCopyObjectWithoutWorkRequests` | 26: the providers record work requests, the handler keeps no store; TestCopyObjectWithoutARegistry (WS2-14) |
+| `server/oci/vault:TestChangeCompartmentWithoutWorkRequestsIs501` | 26: the providers record work requests, the handler keeps no store; TestChangeVaultCompartmentWithoutARegistry (WS2-14) |
 | `server/oci:TestDeclaredRoutesMatchGolden` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
 | `server/oci:TestMatchesLeaveBodyIntact` | 26: TestRoutesLeaveBodyIntact checks the same bodies through the router (WS3-21) |
+| `server/oci:TestNewCreatesWorkRequestStoreWhenAbsent` | 26: the providers record work requests, the handler keeps no store; TestNewWithoutOperationsHasNoPoller (WS2-14) |
 | `server/serverkit:TestDeclaredRoutesMatchGolden` | 26: TestKubernetesRoutesMatchGolden checks the same rows (WS3-21) |
+| `server/wire/ocirest:TestWorkRequestOperationMatchesStore` | 26: the providers record work requests, the handler keeps no store; TestWorkRequestOperationGolden (WS2-14) |
 | `server:TestRouterDecidesBeforeMatches` | 26: the hook is gone; TestQueryRoutes and TestUnclaimedRequestAnswersNotImplemented (WS3-21, WS3-22) |
 | `services/azureai:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
 | `services/azuresearch:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
