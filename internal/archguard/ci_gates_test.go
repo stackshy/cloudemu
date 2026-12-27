@@ -18,7 +18,7 @@ const testLegName = "Test (${{ matrix.shard }}/${{ strategy.job-total }})"
 // Lint and Format (owner decision 22), so these fail the PR only through
 // the Test gate.
 func testGateJobs() []string {
-	return append([]string{buildJobName, raceJobName, "Tidy", "Generate", "Compat matrix", "Structure", ratchetJobName},
+	return append([]string{buildJobName, releaseJobName, raceJobName, "Tidy", "Generate", "Compat matrix", "Structure", ratchetJobName},
 		slices.Sorted(maps.Keys(contribGateJobs()))...)
 }
 

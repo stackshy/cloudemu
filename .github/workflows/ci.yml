@@ -204,6 +204,34 @@ jobs:
           path: ~/go/pkg/mod
           key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
 
+  # Every binary a release ships builds here: the goos and goarch lists of
+  # .goreleaser.yaml, which hold the platforms of the images too. Its own job,
+  # because the Real-user and Terraform jobs wait for Build.
+  release-builds:
+    name: Release builds
+    runs-on: ubuntu-latest
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: Go module cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-root-
+      - name: build the CLI for every released platform
+        run: |
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            echo "== $target"
+            CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -o /dev/null ./cmd/cloudemu
+          done
+
   # The Docker image, built once per run from the root Dockerfile and passed
   # to the Real-user legs and Contrib (testcontainers) as an artifact, and the
   # engines image from contrib/server/Dockerfile for every Real-user leg.
@@ -985,7 +1013,7 @@ jobs:
   # sharding. Branch protection should require "Test", not the per-shard
   # "Test (n/m)" names. The ruleset requires only Test, Real-user (Docker),
   # Contrib (terraform), Lint and Format (owner decision 22), so this gate also
-  # reports on Build, Race, Tidy, Generate, Compat matrix, Structure, Ratchets
+  # reports on Build, Release builds, Race, Tidy, Generate, Compat matrix, Structure, Ratchets
   # and the contrib module jobs (server, realengine, dockerengine,
   # testcontainers): a red one turns "Test" red. The gate fails closed: a
   # skipped job passes only when the classifier succeeded and said 'false' for
@@ -997,7 +1025,7 @@ jobs:
   test-gate:
     name: Test
     runs-on: ubuntu-latest
-    needs: [changes, test, build-vet, race, tidy, generate, compat, structure, ratchets,
+    needs: [changes, test, build-vet, release-builds, race, tidy, generate, compat, structure, ratchets,
       contrib-server, contrib-realengine, contrib-dockerengine, contrib-testcontainers]
     # !cancelled() instead of always(): a run superseded by a newer push
     # (cancel-in-progress) skips the gate instead of reporting a red Test.
@@ -1019,6 +1047,7 @@ jobs:
           }
           passed test "${{ needs.test.result }}" "$changes_root"
           passed build-vet "${{ needs.build-vet.result }}" "$changes_root"
+          passed release-builds "${{ needs.release-builds.result }}" "$changes_root"
           passed race "${{ needs.race.result }}" "$changes_root"
           passed tidy "${{ needs.tidy.result }}" "$changes_root"
           passed generate "${{ needs.generate.result }}" "$changes_root"
@@ -1751,3 +1780,7 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+      # --new-from-rev shows only findings on changed lines, and the line that
+      # leaves a function without a caller is not the line of the function.
+      - name: golangci-lint run (dead code, whole module)
+        run: '"$(go env GOPATH)/bin/golangci-lint" run --enable-only=unused --timeout=9m ./...'
