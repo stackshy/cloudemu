@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	sqladmin "google.golang.org/api/sqladmin/v1"
 )
@@ -403,5 +405,65 @@ func TestSDKCloudSQLFailoverRules(t *testing.T) {
 
 	if err := failover("ha", current); err != nil {
 		t.Fatalf("failover of a REGIONAL instance: %v", err)
+	}
+}
+
+// TestSDKCloudSQLSslCertInsertRules pins the full insert response and that a
+// commonName is used once per instance.
+func TestSDKCloudSQLSslCertInsertRules(t *testing.T) {
+	svc, project := newSDKClient(t)
+	ctx := context.Background()
+	mustCreateInstance(t, svc, project, "pg")
+	mustCreateInstance(t, svc, project, "pg2")
+
+	insert := func(instance, name string) (*sqladmin.SslCertsInsertResponse, error) {
+		return svc.SslCerts.Insert(project, instance, &sqladmin.SslCertsInsertRequest{CommonName: name}).Context(ctx).Do()
+	}
+
+	resp, err := insert("pg", "client")
+	if err != nil {
+		t.Fatalf("SslCerts.Insert: %v", err)
+	}
+
+	if ca := resp.ServerCaCert; ca == nil || ca.Cert == "" || ca.CreateTime == "" || ca.ExpirationTime == "" {
+		t.Fatalf("serverCaCert = %+v, want a dated certificate", ca)
+	}
+
+	got, err := svc.SslCerts.Get(project, "pg", resp.ClientCert.CertInfo.Sha1Fingerprint).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("SslCerts.Get: %v", err)
+	}
+
+	for what, cert := range map[string]*sqladmin.SslCert{"insert": resp.ClientCert.CertInfo, "get": got} {
+		created, err := time.Parse(time.RFC3339, cert.CreateTime)
+		if err != nil {
+			t.Fatalf("%s: createTime: %v", what, err)
+		}
+
+		expires, err := time.Parse(time.RFC3339, cert.ExpirationTime)
+		if err != nil || !expires.Equal(created.AddDate(10, 0, 0)) {
+			t.Fatalf("%s: expirationTime = %v, %v, want ten years after %v", what, expires, err, created)
+		}
+
+		if !strings.HasSuffix(cert.SelfLink, "/projects/"+project+"/instances/pg/sslCerts/"+cert.Sha1Fingerprint) {
+			t.Fatalf("%s: selfLink = %q", what, cert.SelfLink)
+		}
+	}
+
+	_, err = insert("pg", "client")
+	wantAPIError(t, "duplicate commonName", err, http.StatusConflict, "conflict")
+
+	for instance, name := range map[string]string{"pg": "other", "pg2": "client"} {
+		if _, err := insert(instance, name); err != nil {
+			t.Fatalf("insert %q on %s: %v", name, instance, err)
+		}
+	}
+
+	if _, err := svc.SslCerts.Delete(project, "pg", got.Sha1Fingerprint).Context(ctx).Do(); err != nil {
+		t.Fatalf("SslCerts.Delete: %v", err)
+	}
+
+	if _, err := insert("pg", "client"); err != nil {
+		t.Fatalf("commonName of a deleted certificate: %v", err)
 	}
 }

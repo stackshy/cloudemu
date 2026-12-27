@@ -1537,6 +1537,8 @@ type SslCert struct {
 	Sha1Fingerprint string
 	Cert            string
 	SerialNumber    string
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
 }
 
 // SslCerts is an OPTIONAL capability for managing client SSL certificates,
