@@ -363,6 +363,18 @@ func TestCLIRestart(t *testing.T) {
 			}},
 			want: `/locations/us-central1-a/instances/cli-nfs\s+BASIC_HDD\s+READY`,
 		},
+		{
+			name: "az-eventhubs-namespace", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{
+				{"az", "group", "create", "-n", "cli-eh-rg", "-l", "eastus"},
+				{"az", "eventhubs", "namespace", "create", "-g", "cli-eh-rg", "-n", "cli-eh-ns", "-l", "eastus", "--sku", "Standard", "--capacity", "2"},
+			},
+			after: [][]string{{
+				"az", "eventhubs", "namespace", "show", "-g", "cli-eh-rg", "-n", "cli-eh-ns",
+				"--query", "[name,sku.name,to_string(sku.capacity),provisioningState]", "-o", "tsv",
+			}},
+			want: `^cli-eh-ns\s+Standard\s+2\s+Succeeded\s*$`,
+		},
 		cliWhatIfRow(t),
 	})
 }
