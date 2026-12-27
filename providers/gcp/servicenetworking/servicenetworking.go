@@ -1,101 +1,159 @@
 // Package servicenetworking is the in-memory backend for GCP Service
 // Networking private services access connections. A connection is a record
-// per consumer network; the peering it stands for is not modeled, because
-// nothing in the emulator routes packets. The provider owns the records, so
-// they are saved with the GCP provider.
+// per service and consumer network; the peering it stands for is not modeled,
+// because nothing in the emulator routes packets. The provider owns the
+// records, so they are saved with the GCP provider.
 package servicenetworking
 
 import (
-	"encoding/json"
-	"maps"
+	"cmp"
 	"slices"
 	"sync"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // PeeringName is the VPC peering every Service Networking connection reports.
+// It does not depend on the service: Terraform deletes a connection of any
+// service under this name.
 const PeeringName = "servicenetworking-googleapis-com"
 
-// AllNetworks addresses every connection in List.
-const AllNetworks = "-"
+const (
+	// AllNetworks addresses the connections of every network in List.
+	AllNetworks = "-"
+	// AllServices addresses the connections of every service in List.
+	AllServices = "services/-"
+	// anyPeering in a connection name stands for the peering of the network
+	// the request names. gcloud and Terraform send it.
+	anyPeering = "-"
+)
 
-// Mock holds the connections, keyed by consumer network. A connection is kept
-// as the Connection document the client sent, with the output-only fields
-// filled in, so every field a client sets reads back unchanged.
+// Connection is a private connection between a consumer network and a service.
+type Connection struct {
+	// Network is the consumer's VPC network.
+	Network string `json:"network"`
+	// Peering and Service are output only: the backend sets them.
+	Peering string `json:"peering"`
+	// ReservedPeeringRanges names the allocated IP ranges of the connection.
+	ReservedPeeringRanges []string `json:"reservedPeeringRanges,omitempty"`
+	Service               string   `json:"service"`
+}
+
+func (c Connection) clone() Connection {
+	c.ReservedPeeringRanges = slices.Clone(c.ReservedPeeringRanges)
+	return c
+}
+
+// connectionKey identifies a connection: a service has at most one per network.
+type connectionKey struct {
+	service, network string
+}
+
+// Mock holds the connections.
 type Mock struct {
 	mu          sync.RWMutex
-	connections map[string]json.RawMessage
+	connections map[connectionKey]Connection
 }
 
 // New returns an empty Service Networking backend.
 func New() *Mock {
-	return &Mock{connections: map[string]json.RawMessage{}}
+	return &Mock{connections: map[connectionKey]Connection{}}
 }
 
-// Connect stores the connection for network, created or replaced, and returns
-// it with service and peering filled in when the document is a JSON object
-// that leaves them out.
-func (m *Mock) Connect(service, network string, doc json.RawMessage) json.RawMessage {
-	stored := withServiceAndPeering(service, doc)
+// Connect stores the connection of network to service ("services/{service}"),
+// created or replaced.
+func (m *Mock) Connect(service, network string, ranges []string) (Connection, error) {
+	if service == AllServices {
+		return Connection{}, cerrors.Newf(cerrors.InvalidArgument, "invalid parent %q: name one service", service)
+	}
+
+	if err := validateNetwork(network); err != nil {
+		return Connection{}, err
+	}
+
+	if err := validateRanges(ranges); err != nil {
+		return Connection{}, err
+	}
 
 	m.mu.Lock()
-	m.connections[network] = slices.Clone(stored)
-	m.mu.Unlock()
+	defer m.mu.Unlock()
 
-	return stored
+	key := connectionKey{service: service, network: network}
+
+	c := Connection{Network: network, Peering: PeeringName, ReservedPeeringRanges: slices.Clone(ranges), Service: service}
+	m.connections[key] = c
+
+	return c.clone(), nil
 }
 
-// Disconnect removes the connection of network; a missing one is not an error.
-func (m *Mock) Disconnect(network string) {
+// Disconnect removes the connection of service, peering and network.
+func (m *Mock) Disconnect(service, peering, network string) error {
+	if err := validateNetwork(network); err != nil {
+		return err
+	}
+
 	m.mu.Lock()
-	delete(m.connections, network)
-	m.mu.Unlock()
+	defer m.mu.Unlock()
+
+	key, err := m.find(service, peering, network)
+	if err != nil {
+		return err
+	}
+
+	delete(m.connections, key)
+
+	return nil
 }
 
-// List returns the connection of network, or every connection for
-// AllNetworks, sorted by network.
-func (m *Mock) List(network string) []json.RawMessage {
+// List returns the connections of service, or of every service for
+// AllServices, on network, or on every network for AllNetworks. They are
+// sorted by network, then service.
+func (m *Mock) List(service, network string) []Connection {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	out := make([]json.RawMessage, 0, len(m.connections))
+	out := make([]Connection, 0, len(m.connections))
 
-	if network != AllNetworks {
-		if c, ok := m.connections[network]; ok {
-			out = append(out, slices.Clone(c))
+	for key, c := range m.connections {
+		if (service == AllServices || service == key.service) && (network == AllNetworks || network == key.network) {
+			out = append(out, c.clone())
 		}
-
-		return out
 	}
 
-	for _, n := range slices.Sorted(maps.Keys(m.connections)) {
-		out = append(out, slices.Clone(m.connections[n]))
-	}
+	slices.SortFunc(out, func(a, b Connection) int {
+		return cmp.Or(cmp.Compare(a.Network, b.Network), cmp.Compare(a.Service, b.Service))
+	})
 
 	return out
 }
 
-// withServiceAndPeering fills the output-only service and peering fields a
-// real Connection carries, leaving the document unchanged when it is not a
-// JSON object.
-func withServiceAndPeering(service string, doc json.RawMessage) json.RawMessage {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(doc, &fields) != nil || fields == nil {
-		return slices.Clone(doc)
+// find returns the key of the connection a name and network address. An empty
+// peering addresses it like anyPeering. The caller holds m.mu.
+func (m *Mock) find(service, peering, network string) (connectionKey, error) {
+	key := connectionKey{service: service, network: network}
+
+	_, ok := m.connections[key]
+	if !ok || (peering != "" && peering != anyPeering && peering != PeeringName) {
+		return connectionKey{}, cerrors.Newf(cerrors.NotFound,
+			"connection %s/connections/%s not found for network %s", service, peering, network)
 	}
 
-	set := func(k, v string) {
-		if _, ok := fields[k]; !ok {
-			fields[k], _ = json.Marshal(v)
-		}
+	return key, nil
+}
+
+func validateNetwork(network string) error {
+	if network == "" || network == AllNetworks {
+		return cerrors.New(cerrors.InvalidArgument,
+			"network is required, in the format projects/{project}/global/networks/{network}")
 	}
 
-	set("service", "services/"+service)
-	set("peering", PeeringName)
+	return nil
+}
 
-	out, err := json.Marshal(fields)
-	if err != nil {
-		return slices.Clone(doc)
+func validateRanges(ranges []string) error {
+	if slices.Contains(ranges, "") {
+		return cerrors.New(cerrors.InvalidArgument, "reservedPeeringRanges must not contain an empty range name")
 	}
 
-	return out
+	return nil
 }

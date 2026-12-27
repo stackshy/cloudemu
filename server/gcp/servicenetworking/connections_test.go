@@ -1,0 +1,273 @@
+package servicenetworking_test
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"google.golang.org/api/option"
+	servicenetworking "google.golang.org/api/servicenetworking/v1"
+
+	"github.com/stackshy/cloudemu/v2"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+)
+
+const (
+	parent      = "services/servicenetworking.googleapis.com"
+	otherParent = "services/other.googleapis.com"
+	connID      = "/connections/servicenetworking-googleapis-com"
+	testNetwork = "projects/123456789012/global/networks/n1"
+)
+
+// newAPI starts a full GCP server and returns its URL and a real
+// servicenetworking/v1 client for it.
+func newAPI(t *testing.T) (string, *servicenetworking.ServicesConnectionsService) {
+	t.Helper()
+
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP()))
+	t.Cleanup(ts.Close)
+
+	svc, err := servicenetworking.NewService(t.Context(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return ts.URL, svc.Services.Connections
+}
+
+// send makes a raw request, for bodies the typed client cannot send.
+func send(t *testing.T, method, url, body string) (code int, respBody string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return resp.StatusCode, string(raw)
+}
+
+// wantError checks the HTTP status, the google.rpc status name and a part of
+// the message of an error response.
+func wantError(t *testing.T, code int, body string, wantCode int, wantStatus, wantMessage string) {
+	t.Helper()
+
+	var e struct {
+		Error struct {
+			Code            int
+			Status, Message string
+		}
+	}
+
+	if err := json.Unmarshal([]byte(body), &e); err != nil {
+		t.Fatalf("error body %q: %v", body, err)
+	}
+
+	if code != wantCode || e.Error.Code != wantCode || e.Error.Status != wantStatus ||
+		!strings.Contains(e.Error.Message, wantMessage) {
+		t.Fatalf("got HTTP %d %s, want %d %s with message containing %q", code, body, wantCode, wantStatus, wantMessage)
+	}
+}
+
+func create(t *testing.T, c *servicenetworking.ServicesConnectionsService, service, network string, ranges ...string) {
+	t.Helper()
+
+	op, err := c.Create(service, &servicenetworking.Connection{Network: network, ReservedPeeringRanges: ranges}).Do()
+	if err != nil {
+		t.Fatalf("create %s on %s: %v", service, network, err)
+	}
+
+	if !op.Done || len(op.Response) == 0 {
+		t.Fatalf("create op = %+v, want done with a response", op)
+	}
+}
+
+func list(t *testing.T, c *servicenetworking.ServicesConnectionsService, service, network string) []*servicenetworking.Connection {
+	t.Helper()
+
+	got, err := c.List(service).Network(network).Do()
+	if err != nil {
+		t.Fatalf("list %s on %s: %v", service, network, err)
+	}
+
+	return got.Connections
+}
+
+// wantRanges checks that service has exactly one connection on network, with
+// these ranges and the output-only fields the server fills in.
+func wantRanges(t *testing.T, c *servicenetworking.ServicesConnectionsService, service, network string, ranges ...string) {
+	t.Helper()
+
+	got := list(t, c, service, network)
+	if len(got) != 1 {
+		t.Fatalf("%s on %s has %d connections, want 1", service, network, len(got))
+	}
+
+	if got[0].Network != network || got[0].Service != service || got[0].Peering != "servicenetworking-googleapis-com" ||
+		!slices.Equal(got[0].ReservedPeeringRanges, ranges) {
+		t.Fatalf("connection = %+v, want network %s, service %s, ranges %v", got[0], network, service, ranges)
+	}
+}
+
+// TestConnectionsAreScopedToTheirService: two services peer with one network
+// without touching each other's connection (GCP-1049).
+func TestConnectionsAreScopedToTheirService(t *testing.T) {
+	url, c := newAPI(t)
+
+	create(t, c, parent, testNetwork, "r1")
+	create(t, c, otherParent, testNetwork, "r2")
+
+	wantRanges(t, c, parent, testNetwork, "r1")
+	wantRanges(t, c, otherParent, testNetwork, "r2")
+
+	if got := list(t, c, "services/-", testNetwork); len(got) != 2 {
+		t.Fatalf("services/- lists %d connections, want both", len(got))
+	}
+
+	del := `{"consumerNetwork":"` + testNetwork + `"}`
+
+	for _, name := range []string{
+		"services/wrong.googleapis.com" + connID,
+		parent + "/connections/wrong-peering-id",
+	} {
+		code, body := send(t, http.MethodPost, url+"/v1/"+name, del)
+		wantError(t, code, body, http.StatusNotFound, "NOT_FOUND", name)
+	}
+
+	wantRanges(t, c, parent, testNetwork, "r1")
+
+	// Terraform sends this peering name whatever the service is.
+	if _, err := c.DeleteConnection(otherParent+connID,
+		&servicenetworking.DeleteConnectionRequest{ConsumerNetwork: testNetwork}).Do(); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	if got := list(t, c, otherParent, testNetwork); len(got) != 0 {
+		t.Fatalf("%d connections after delete, want 0", len(got))
+	}
+
+	wantRanges(t, c, parent, testNetwork, "r1")
+}
+
+// TestMalformedBodiesAreRejected: a body that is not a Connection is 400 and
+// changes nothing (GCP-1050).
+func TestMalformedBodiesAreRejected(t *testing.T) {
+	const network = `"network":"` + testNetwork + `"`
+
+	tests := []struct {
+		name, body, want string
+	}{
+		{name: "array", body: `["not","an","object"]`, want: "Root element must be a message"},
+		{name: "null", body: `null`, want: "Root element must be a message"},
+		{name: "number", body: `123`, want: "Root element must be a message"},
+		{name: "syntax error", body: `{bad`, want: "Invalid JSON payload received"},
+		{name: "cut off", body: `{` + network, want: "Invalid JSON payload received"},
+		{name: "trailing data", body: `{` + network + `} garbage`, want: "Invalid JSON payload received"},
+		{name: "ranges not an array", body: `{` + network + `,"reservedPeeringRanges":"r9"}`, want: "reservedPeeringRanges"},
+		{name: "range not a string", body: `{` + network + `,"reservedPeeringRanges":[9]}`, want: "reservedPeeringRanges"},
+		{name: "null range", body: `{` + network + `,"reservedPeeringRanges":[null]}`, want: "reservedPeeringRanges"},
+		{name: "unknown field", body: `{` + network + `,"unknownField":1}`, want: `Unknown name "unknownField"`},
+		{name: "too large", body: `{` + network + `,"service":"` + strings.Repeat("a", 2<<20) + `"}`, want: "size exceeds the limit"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			url, c := newAPI(t)
+			base := url + "/v1/" + parent
+
+			code, body := send(t, http.MethodPost, base+"/connections?network="+testNetwork, tt.body)
+			wantError(t, code, body, http.StatusBadRequest, "INVALID_ARGUMENT", tt.want)
+
+			if got := list(t, c, parent, "-"); len(got) != 0 {
+				t.Fatalf("rejected create stored %+v", got[0])
+			}
+
+			create(t, c, parent, testNetwork, "r1")
+
+			code, body = send(t, http.MethodPatch, base+connID+"?force=true&network="+testNetwork, tt.body)
+			wantError(t, code, body, http.StatusBadRequest, "INVALID_ARGUMENT", tt.want)
+			wantRanges(t, c, parent, testNetwork, "r1")
+		})
+	}
+
+	t.Run("delete", func(t *testing.T) {
+		url, c := newAPI(t)
+		create(t, c, parent, testNetwork, "r1")
+
+		code, body := send(t, http.MethodPost, url+"/v1/"+parent+connID+"?network="+testNetwork, `{bad`)
+		wantError(t, code, body, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid JSON payload received")
+
+		code, body = send(t, http.MethodPost, url+"/v1/"+parent+connID, `{}`)
+		wantError(t, code, body, http.StatusBadRequest, "INVALID_ARGUMENT", "network")
+		wantRanges(t, c, parent, testNetwork, "r1")
+	})
+
+	t.Run("network missing", func(t *testing.T) {
+		url, _ := newAPI(t)
+
+		code, body := send(t, http.MethodPost, url+"/v1/"+parent+"/connections", `{"reservedPeeringRanges":["r1"]}`)
+		wantError(t, code, body, http.StatusBadRequest, "INVALID_ARGUMENT", "network")
+	})
+
+	// The proto3 JSON mapping also accepts the original field names.
+	t.Run("proto field names are valid", func(t *testing.T) {
+		url, c := newAPI(t)
+
+		code, body := send(t, http.MethodPost, url+"/v1/"+parent+"/connections", `{`+network+`,"reserved_peering_ranges":["r1"]}`)
+		if code != http.StatusOK {
+			t.Fatalf("create = %d %s, want 200", code, body)
+		}
+
+		wantRanges(t, c, parent, testNetwork, "r1")
+
+		code, body = send(t, http.MethodPost, url+"/v1/"+parent+connID, `{"consumer_network":"`+testNetwork+`"}`)
+		if code != http.StatusOK {
+			t.Fatalf("delete = %d %s, want 200", code, body)
+		}
+	})
+}
+
+// TestOutputOnlyFieldsAreIgnored: service and peering sent by the caller do
+// not reach the stored connection (GCP-1053).
+func TestOutputOnlyFieldsAreIgnored(t *testing.T) {
+	_, c := newAPI(t)
+	spoofed := &servicenetworking.Connection{
+		Network: testNetwork, ReservedPeeringRanges: []string{"r1"},
+		Service: "services/spoofed.googleapis.com", Peering: "spoofed-peering",
+	}
+
+	op, err := c.Create(parent, spoofed).Do()
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	if strings.Contains(string(op.Response), "spoofed") {
+		t.Fatalf("create response = %s, want the server's service and peering", op.Response)
+	}
+
+	wantRanges(t, c, parent, testNetwork, "r1")
+
+	spoofed.ReservedPeeringRanges = []string{"r1", "r2"}
+	if _, err := c.Patch(parent+connID, spoofed).Do(); err != nil {
+		t.Fatalf("patch: %v", err)
+	}
+
+	wantRanges(t, c, parent, testNetwork, "r1", "r2")
+}

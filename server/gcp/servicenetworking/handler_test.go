@@ -19,8 +19,8 @@ func newTestHandler(t *testing.T) *Handler {
 	h := New(snprov.New())
 
 	for _, network := range []string{"projects/p/global/networks/a", "projects/p/global/networks/b"} {
-		req := httptest.NewRequest(http.MethodPatch, connPath+"?network="+network,
-			strings.NewReader(`{"reservedPeeringRanges":["r1"]}`))
+		req := httptest.NewRequest(http.MethodPost, connPath,
+			strings.NewReader(`{"network":"`+network+`","reservedPeeringRanges":["r1"]}`))
 		rec := httptest.NewRecorder()
 
 		h.ServeHTTP(rec, req)
@@ -36,7 +36,7 @@ func newTestHandler(t *testing.T) *Handler {
 func connectionCount(t *testing.T, h *Handler) int {
 	t.Helper()
 
-	return len(h.sn.List(snprov.AllNetworks))
+	return len(h.sn.List(snprov.AllServices, snprov.AllNetworks))
 }
 
 // TestRemove_RequiresNetwork pins the data-loss fix: a DELETE with no network
@@ -98,31 +98,8 @@ func TestRemove_DeletesOnlyTheNamedNetwork(t *testing.T) {
 		t.Fatalf("got %d connections left, want 1", got)
 	}
 
-	if len(h.sn.List("projects/p/global/networks/b")) != 1 {
+	if len(h.sn.List(snprov.AllServices, "projects/p/global/networks/b")) != 1 {
 		t.Error("the delete removed the wrong network's connection")
-	}
-}
-
-// TestUpsert_BodyIsCapped checks the oversized body is rejected rather than
-// read into memory unbounded.
-func TestUpsert_BodyIsCapped(t *testing.T) {
-	t.Parallel()
-
-	h := New(snprov.New())
-
-	huge := `{"x":"` + strings.Repeat("a", 2<<20) + `"}`
-	req := httptest.NewRequest(http.MethodPatch, connPath+"?network=projects/p/global/networks/a",
-		strings.NewReader(huge))
-	rec := httptest.NewRecorder()
-
-	h.ServeHTTP(rec, req)
-
-	// The decode is deliberately tolerant of an unreadable body, so the
-	// request still completes. What matters is that the stored body is the
-	// empty fallback rather than the multi-megabyte payload.
-	stored := h.sn.List("projects/p/global/networks/a")
-	if len(stored) != 1 || len(stored[0]) > int(1<<20) {
-		t.Errorf("stored %d bytes — the body cap did not apply", len(stored))
 	}
 }
 
@@ -176,9 +153,9 @@ func TestCreateListDelete_KeyedByBodyNetwork(t *testing.T) {
 	}
 }
 
-// TestDeleteIsDecidedByMethodAndPath: a body carrying consumerNetwork deletes
-// only on POST to a single connection; a PATCH or a POST to the collection with
-// the same body keeps the connection, and a create reports service and peering.
+// TestDeleteIsDecidedByMethodAndPath: a DeleteConnectionRequest deletes only on
+// POST to a single connection; on a PATCH or a POST to the collection it is not
+// a Connection, so it is 400 and keeps the connection.
 func TestDeleteIsDecidedByMethodAndPath(t *testing.T) {
 	t.Parallel()
 
@@ -188,11 +165,14 @@ func TestDeleteIsDecidedByMethodAndPath(t *testing.T) {
 		name      string
 		method    string
 		path      string
+		wantCode  int
 		wantCount int
 	}{
-		{name: "patch keeps it", method: http.MethodPatch, path: connPath + "/-?updateMask=reservedPeeringRanges", wantCount: 1},
-		{name: "collection post keeps it", method: http.MethodPost, path: connPath, wantCount: 1},
-		{name: "post to the connection deletes it", method: http.MethodPost, path: connPath + "/" + peeringName, wantCount: 0},
+		{name: "patch keeps it", method: http.MethodPatch, path: connPath + "/-?updateMask=reservedPeeringRanges",
+			wantCode: http.StatusBadRequest, wantCount: 1},
+		{name: "collection post keeps it", method: http.MethodPost, path: connPath, wantCode: http.StatusBadRequest, wantCount: 1},
+		{name: "post to the connection deletes it", method: http.MethodPost, path: connPath + "/" + peeringName,
+			wantCode: http.StatusOK, wantCount: 0},
 	}
 
 	for _, tt := range tests {
@@ -213,8 +193,8 @@ func TestDeleteIsDecidedByMethodAndPath(t *testing.T) {
 			rec = httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(tt.method, tt.path, strings.NewReader(`{"consumerNetwork":"`+network+`"}`)))
 
-			if rec.Code != http.StatusOK {
-				t.Fatalf("%s %s: got %d", tt.method, tt.path, rec.Code)
+			if rec.Code != tt.wantCode {
+				t.Fatalf("%s %s: got %d, want %d", tt.method, tt.path, rec.Code, tt.wantCode)
 			}
 
 			if got := connectionCount(t, h); got != tt.wantCount {
