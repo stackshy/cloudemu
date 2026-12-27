@@ -218,11 +218,14 @@ func (m *Mock) DeleteExecutionWithOptions(
 		return nil, err
 	}
 
+	removed := cloneExecution(exec)
+
 	if !opts.ValidateOnly {
+		removed.DeleteTime, removed.ExpireTime = m.deletionTimes()
 		m.executions.Delete(key)
 	}
 
-	return cloneExecution(exec), nil
+	return removed, nil
 }
 
 // ListTasks returns the tasks of the named execution in index order.

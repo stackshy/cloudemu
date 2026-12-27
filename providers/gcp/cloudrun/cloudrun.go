@@ -354,6 +354,7 @@ func (m *Mock) DeleteJobWithOptions(
 		return removed, nil
 	}
 
+	removed.DeleteTime, removed.ExpireTime = m.deletionTimes()
 	handles, _ := m.engineHandles.Get(key)
 
 	m.jobs.Delete(key)
@@ -370,6 +371,18 @@ func (m *Mock) DeleteJobWithOptions(
 	m.stopHandles(ctx, handles)
 
 	return removed, nil
+}
+
+// deletedRetention is how long after a delete the resource is reported to be gone
+// for good. Cloud Run documents no period; this is the one google.aip.dev/164
+// recommends for soft-deleted resources.
+const deletedRetention = 30 * 24 * time.Hour
+
+// deletionTimes returns the deleteTime and expireTime of a resource deleted now.
+func (m *Mock) deletionTimes() (deleted, expires time.Time) {
+	now := m.opts.Clock.Now()
+
+	return now, now.Add(deletedRetention)
 }
 
 // GetExecution returns an execution by id or fully qualified name.

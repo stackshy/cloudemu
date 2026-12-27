@@ -8,6 +8,8 @@ type jobResource struct {
 	Generation             string              `json:"generation,omitempty"`
 	CreateTime             string              `json:"createTime,omitempty"`
 	UpdateTime             string              `json:"updateTime,omitempty"`
+	DeleteTime             string              `json:"deleteTime,omitempty"`
+	ExpireTime             string              `json:"expireTime,omitempty"`
 	LaunchStage            string              `json:"launchStage,omitempty"`
 	ExecutionCount         int                 `json:"executionCount,omitempty"`
 	Labels                 map[string]string   `json:"labels,omitempty"`
@@ -112,6 +114,8 @@ type executionResource struct {
 	CreateTime     string       `json:"createTime,omitempty"`
 	StartTime      string       `json:"startTime,omitempty"`
 	CompletionTime string       `json:"completionTime,omitempty"`
+	DeleteTime     string       `json:"deleteTime,omitempty"`
+	ExpireTime     string       `json:"expireTime,omitempty"`
 	TaskCount      int          `json:"taskCount,omitempty"`
 	SucceededCount int          `json:"succeededCount,omitempty"`
 	FailedCount    int          `json:"failedCount,omitempty"`

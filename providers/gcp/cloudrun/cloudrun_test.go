@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -393,4 +394,20 @@ func TestCreateWithoutNameGeneratesOne(t *testing.T) {
 
 	_, err := m.UpdateService(ctx, driver.ServiceConfig{AllowMissing: true})
 	wantCode(t, err, cerrors.InvalidArgument, "name is required")
+}
+
+// TestDeleteTimesFollowTheClock checks the deletion times a delete reports.
+func TestDeleteTimesFollowTheClock(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	m := New(config.NewOptions(config.WithClock(config.NewFakeClock(now))))
+	ctx := context.Background()
+
+	if _, err := m.CreateService(ctx, svcCfg()); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := m.DeleteServiceWithOptions(ctx, "web", driver.DeleteOptions{})
+	if err != nil || !got.DeleteTime.Equal(now) || !got.ExpireTime.Equal(now.Add(30*24*time.Hour)) {
+		t.Fatalf("deleted service = %+v err=%v, want deleteTime %v and expireTime 30 days later", got, err, now)
+	}
 }

@@ -330,6 +330,9 @@ type Job struct {
 	LatestCreatedExecution *ExecutionReference
 	Etag                   string
 	Reconciling            bool
+	// DeleteTime and ExpireTime are set only on the value a delete returns.
+	DeleteTime time.Time
+	ExpireTime time.Time
 }
 
 // ExecutionReference is the LatestCreatedExecution summary carried on a Job.
@@ -363,6 +366,9 @@ type Execution struct {
 	Conditions     []Condition
 	LogURI         string
 	Etag           string
+	// DeleteTime and ExpireTime are set only on the value a delete returns.
+	DeleteTime time.Time
+	ExpireTime time.Time
 }
 
 // Task is a single task instance within an execution. Cloud Run runs TaskCount
@@ -517,6 +523,9 @@ type Service struct {
 	TerminalCondition             *Condition
 	Etag                          string
 	Reconciling                   bool
+	// DeleteTime and ExpireTime are set only on the value a delete returns.
+	DeleteTime time.Time
+	ExpireTime time.Time
 }
 
 // Revision is one immutable revision materialized from a service's template.
@@ -542,4 +551,7 @@ type Revision struct {
 	Scaling                       *ServiceScaling
 	Conditions                    []Condition
 	Etag                          string
+	// DeleteTime and ExpireTime are set only on the value a delete returns.
+	DeleteTime time.Time
+	ExpireTime time.Time
 }

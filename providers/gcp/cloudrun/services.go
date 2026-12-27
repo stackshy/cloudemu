@@ -374,6 +374,8 @@ func (m *Mock) DeleteServiceWithOptions(
 		return removed, nil
 	}
 
+	removed.DeleteTime, removed.ExpireTime = m.deletionTimes()
+
 	m.services.Delete(key)
 
 	for _, rev := range m.revisions.All() {
@@ -467,11 +469,14 @@ func (m *Mock) DeleteRevisionWithOptions(
 		}
 	}
 
+	removed := cloneRevision(rev)
+
 	if !opts.ValidateOnly {
+		removed.DeleteTime, removed.ExpireTime = m.deletionTimes()
 		m.revisions.Delete(key)
 	}
 
-	return cloneRevision(rev), nil
+	return removed, nil
 }
 
 // checkRevisionDeletable returns a FailedPrecondition error naming why id

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/api/googleapi"
 	run "google.golang.org/api/run/v2"
@@ -554,6 +555,83 @@ func TestSDKForceNewRevision(t *testing.T) {
 		revs, err := services.Revisions.List(name).Context(ctx).Do()
 		if err != nil || len(revs.Revisions) != step.want {
 			t.Fatalf("after %s patch: %d revisions err=%v, want %d", step.what, len(revs.Revisions), err, step.want)
+		}
+	}
+}
+
+// TestSDKDeleteResponseTimes pins GCP-144: the resource a delete returns carries
+// its deletion time and the later time it is gone for good; a read has neither.
+func TestSDKDeleteResponseTimes(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	services, jobs := svc.Projects.Locations.Services, svc.Projects.Locations.Jobs
+
+	if _, err := services.Create(parent, sdkService()).ServiceId("web").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := services.Get(parent + "/services/web").Context(ctx).Do()
+	if err != nil || first.DeleteTime != "" || first.ExpireTime != "" {
+		t.Fatalf("live service = %+v err=%v, want no deletion times", first, err)
+	}
+
+	if _, err = services.Patch(first.Name, sdkService()).ForceNewRevision(true).Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A second template change leaves the first revision deletable.
+	changed := sdkService()
+	changed.Template.Containers[0].Image = "gcr.io/demo/web:v2"
+
+	if _, err = services.Patch(first.Name, changed).Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = jobs.Create(parent, sdkJob()).JobId("batch").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	op, err := jobs.Run(parent+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var exec run.GoogleCloudRunV2Execution
+	decodeOpResponse(t, op, &exec)
+
+	for _, del := range []struct {
+		name string
+		call func(validateOnly bool) (*run.GoogleLongrunningOperation, error)
+	}{
+		{"revision", func(v bool) (*run.GoogleLongrunningOperation, error) {
+			return services.Revisions.Delete(first.LatestReadyRevision).ValidateOnly(v).Context(ctx).Do()
+		}},
+		{"service", func(v bool) (*run.GoogleLongrunningOperation, error) {
+			return services.Delete(first.Name).ValidateOnly(v).Context(ctx).Do()
+		}},
+		{"execution", func(v bool) (*run.GoogleLongrunningOperation, error) {
+			return jobs.Executions.Delete(exec.Name).ValidateOnly(v).Context(ctx).Do()
+		}},
+		{"job", func(v bool) (*run.GoogleLongrunningOperation, error) {
+			return jobs.Delete(parent + "/jobs/batch").ValidateOnly(v).Context(ctx).Do()
+		}},
+	} {
+		for _, validateOnly := range []bool{true, false} {
+			op, err := del.call(validateOnly)
+			if err != nil {
+				t.Fatalf("delete %s: %v", del.name, err)
+			}
+
+			var got struct{ DeleteTime, ExpireTime time.Time }
+			decodeOpResponse(t, op, &got)
+
+			if validateOnly {
+				if !got.DeleteTime.IsZero() || !got.ExpireTime.IsZero() {
+					t.Errorf("validate-only delete of %s = %+v, want no deletion times", del.name, got)
+				}
+			} else if got.DeleteTime.IsZero() || !got.ExpireTime.After(got.DeleteTime) {
+				t.Errorf("deleted %s = %+v, want a deleteTime and a later expireTime", del.name, got)
+			}
 		}
 	}
 }

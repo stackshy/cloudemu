@@ -20,6 +20,8 @@ type serviceResource struct {
 	Annotations           map[string]string     `json:"annotations,omitempty"`
 	CreateTime            string                `json:"createTime,omitempty"`
 	UpdateTime            string                `json:"updateTime,omitempty"`
+	DeleteTime            string                `json:"deleteTime,omitempty"`
+	ExpireTime            string                `json:"expireTime,omitempty"`
 	Ingress               string                `json:"ingress,omitempty"`
 	LaunchStage           string                `json:"launchStage,omitempty"`
 	Template              revisionTemplate      `json:"template"`
@@ -92,6 +94,8 @@ type revisionResource struct {
 	Service              string            `json:"service,omitempty"`
 	CreateTime           string            `json:"createTime,omitempty"`
 	UpdateTime           string            `json:"updateTime,omitempty"`
+	DeleteTime           string            `json:"deleteTime,omitempty"`
+	ExpireTime           string            `json:"expireTime,omitempty"`
 	LaunchStage          string            `json:"launchStage,omitempty"`
 	Scaling              *revisionScaling  `json:"scaling,omitempty"`
 	VPCAccess            *vpcAccess        `json:"vpcAccess,omitempty"`
@@ -446,6 +450,8 @@ func toServiceResource(s *driver.Service, p *crPath) serviceResource {
 		Annotations:           s.Annotations,
 		CreateTime:            formatTime(s.CreateTime),
 		UpdateTime:            formatTime(s.UpdateTime),
+		DeleteTime:            formatTime(s.DeleteTime),
+		ExpireTime:            formatTime(s.ExpireTime),
 		Ingress:               s.Ingress,
 		LaunchStage:           s.LaunchStage,
 		Traffic:               toWireTraffic(s.Traffic),
@@ -491,6 +497,8 @@ func toRevisionResource(r *driver.Revision, p *crPath) revisionResource {
 		Service:              p.serviceName(r.Service),
 		CreateTime:           formatTime(r.CreateTime),
 		UpdateTime:           formatTime(r.UpdateTime),
+		DeleteTime:           formatTime(r.DeleteTime),
+		ExpireTime:           formatTime(r.ExpireTime),
 		LaunchStage:          r.LaunchStage,
 		Scaling:              toWireScaling(r.Scaling),
 		VPCAccess:            toWireVPC(r.VPCAccess),
