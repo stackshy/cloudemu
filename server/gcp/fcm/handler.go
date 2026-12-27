@@ -16,12 +16,10 @@
 // handler therefore implements ONLY messages:send. It does not fabricate topic
 // or subscription CRUD that the real FCM API does not expose.
 //
-// Because the notification driver's Publish requires the target topic to exist,
-// this handler auto-provisions the topic named in the message on first send
-// (mirroring FCM, where publishing to a topic name that no devices have
-// subscribed to still succeeds). A token- or condition-addressed message with
-// no topic is published to a synthetic per-request topic so the round-trip
-// still yields a message id.
+// The driver holds the rules of a message: it checks the target, creates the
+// topic named in the message on first send (FCM accepts a send to a topic no
+// device subscribed to) and stores fid-, token- and condition-addressed
+// messages under one internal topic.
 package fcm
 
 import (
@@ -35,7 +33,6 @@ import (
 const (
 	pathPrefix   = "/v1/projects/"
 	messagesSend = "messages:send"
-	tokenTopic   = "_fcm_token_target"
 	minPathParts = 3 // [projects, {p}, messages:send]
 )
 

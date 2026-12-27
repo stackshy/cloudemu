@@ -78,10 +78,6 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 
 	selfLink := idgen.GCPID(m.opts.ProjectID, "topics", cfg.Name)
 
-	if m.topics.Has(cfg.Name) {
-		return nil, errors.Newf(errors.AlreadyExists, "topic %q already exists", cfg.Name)
-	}
-
 	tags := make(map[string]string, len(cfg.Tags))
 	for k, v := range cfg.Tags {
 		tags[k] = v
@@ -102,7 +98,9 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 		subscriptions: memstore.New[driver.SubscriptionInfo](),
 	}
 
-	m.topics.Set(cfg.Name, td)
+	if !m.topics.SetIfAbsent(cfg.Name, td) {
+		return nil, errors.Newf(errors.AlreadyExists, "topic %q already exists", cfg.Name)
+	}
 
 	result := info
 
@@ -240,14 +238,31 @@ func (m *Mock) ListSubscriptions(_ context.Context, topicID string) ([]driver.Su
 	return subs, nil
 }
 
-// Publish publishes a message to an FCM topic.
+// Publish publishes a message to an FCM topic, or to the target input.FCM names.
 func (m *Mock) Publish(ctx context.Context, input driver.PublishInput) (*driver.PublishOutput, error) {
+	if input.FCM != nil {
+		if err := checkTarget(input.FCM); err != nil {
+			return nil, err
+		}
+
+		if input.FCM.ValidateOnly {
+			return &driver.PublishOutput{MessageID: dryRunMessageID}, nil
+		}
+
+		topic, err := m.ensureTopic(ctx, input.FCM)
+		if err != nil {
+			return nil, err
+		}
+
+		input.TopicID = topic
+	}
+
 	td, ok := m.topics.Get(input.TopicID)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", input.TopicID)
 	}
 
-	if input.Message == "" {
+	if input.Message == "" && input.FCM == nil {
 		return nil, errors.New(errors.InvalidArgument, "message is required")
 	}
 

@@ -2,10 +2,12 @@ package fcm
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
@@ -504,4 +506,54 @@ func TestPublishReturnsUniqueMessageIDs(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.NotEqual(t, out1.MessageID, out2.MessageID)
+}
+
+// TestPublishFCMMessage: the typed Go library sends to an FCM target the same
+// way messages:send does, creating the topic on first use.
+func TestPublishFCMMessage(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	out, err := m.Publish(ctx, driver.PublishInput{FCM: &driver.FCMMessage{Topic: "news", ValidateOnly: true}})
+	require.NoError(t, err)
+	assert.Equal(t, dryRunMessageID, out.MessageID)
+
+	_, err = m.GetTopic(ctx, "news")
+	require.True(t, errors.IsNotFound(err), "a dry run creates no topic")
+
+	out, err = m.Publish(ctx, driver.PublishInput{FCM: &driver.FCMMessage{Topic: "news"}})
+	require.NoError(t, err)
+	assert.NotEqual(t, dryRunMessageID, out.MessageID)
+
+	_, err = m.GetTopic(ctx, "news")
+	require.NoError(t, err)
+
+	_, err = m.Publish(ctx, driver.PublishInput{FCM: &driver.FCMMessage{FID: "f", Token: "t"}})
+	require.True(t, errors.IsInvalidArgument(err), "two targets: %v", err)
+}
+
+// TestConcurrentFirstSends: sends racing to create one topic all keep their message.
+func TestConcurrentFirstSends(t *testing.T) {
+	const sends = 50
+
+	m := newTestMock()
+
+	var wg sync.WaitGroup
+
+	for range sends {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			_, err := m.Publish(context.Background(), driver.PublishInput{FCM: &driver.FCMMessage{Topic: "news"}})
+			assert.NoError(t, err)
+		}()
+	}
+
+	wg.Wait()
+
+	td, ok := m.topics.Get("news")
+	require.True(t, ok)
+	assert.Len(t, td.messages, sends)
 }

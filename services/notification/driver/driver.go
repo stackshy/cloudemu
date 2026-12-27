@@ -183,6 +183,22 @@ type PublishInput struct {
 	// which requires a message group id, accepts the fan-out delivery.
 	MessageGroupID         string
 	MessageDeduplicationID string
+	// FCM addresses a GCP FCM messages:send message in place of TopicID. Nil
+	// for every other publish.
+	FCM *FCMMessage
+}
+
+// FCMMessage is the part of an FCM message with no cross-cloud analog. Exactly
+// one of FID, Token, Topic and Condition is set. A topic is created on first
+// use, because FCM accepts a send to a topic nobody subscribed to. Data, title
+// and body travel in Attributes, Subject and Message, and may all be empty.
+type FCMMessage struct {
+	FID       string // Firebase installation ID
+	Token     string // registration token
+	Topic     string
+	Condition string // boolean expression over topics
+	// ValidateOnly checks the message without publishing it.
+	ValidateOnly bool
 }
 
 // PublishOutput is the result of publishing a message.

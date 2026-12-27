@@ -80,3 +80,36 @@ func TestSendValidateOnlyFieldNames(t *testing.T) {
 		})
 	}
 }
+
+// wantInvalid posts body and checks the 400 INVALID_ARGUMENT answer names want.
+func wantInvalid(t *testing.T, url, body, want string) {
+	t.Helper()
+
+	code, out := postSend(t, url, body)
+	if code != http.StatusBadRequest || !strings.Contains(out, `"status":"INVALID_ARGUMENT"`) || !strings.Contains(out, want) {
+		t.Errorf("%.120s: got %d %s, want 400 INVALID_ARGUMENT naming %q", body, code, out, want)
+	}
+}
+
+// wantSent posts body and checks it is accepted.
+func wantSent(t *testing.T, url, body string) {
+	t.Helper()
+
+	if code, out := postSend(t, url, body); code != http.StatusOK || !strings.Contains(out, "/messages/") {
+		t.Errorf("%.120s: got %d %s, want 200 with a message name", body, code, out)
+	}
+}
+
+// TestSendTargets: fid is a target of its own, and exactly one target is set.
+func TestSendTargets(t *testing.T) {
+	url, _ := newFCMServer(t)
+
+	for _, target := range []string{`"fid":"f1"`, `"token":"t1"`, `"topic":"news"`, `"condition":"'a' in topics"`} {
+		wantSent(t, url, `{"message":{`+target+`}}`)
+	}
+
+	wantInvalid(t, url, `{"message":{"fid":"f1","topic":"news"}}`, "got fid, topic")
+	wantInvalid(t, url, `{"message":{"fid":"f1","token":"t1"}}`, "got fid, token")
+	wantInvalid(t, url, `{"validate_only":true,"message":{"fid":"f1","topic":"news"}}`, "got fid, topic")
+	wantInvalid(t, url, `{"message":{"notification":{"title":"t"}}}`, "fid, token, topic, condition is required")
+}
