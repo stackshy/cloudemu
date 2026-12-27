@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-// DefaultQueue is the queue size of a delivery pool (owner decision 7: a full
+// DefaultQueue is the queue size of a delivery pool (a full
 // queue of 10,000 drops the job, and the caller counts it the way its cloud
 // reports a failed delivery).
 const DefaultQueue = 10000

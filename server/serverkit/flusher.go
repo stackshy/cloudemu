@@ -47,7 +47,7 @@ const (
 	defaultOnRequestRetry = 5 * time.Second
 
 	// While saves are skipped for this many periods, but at least
-	// minSkipAlarm, health turns bad (owner decision 5).
+	// minSkipAlarm, health turns bad.
 	skipAlarmPeriods = 3
 	minSkipAlarm     = 30 * time.Second
 
@@ -55,7 +55,7 @@ const (
 	finalSaveRetry = 50 * time.Millisecond
 )
 
-// The health fields of the saves (owner decision 5).
+// The health fields of the saves.
 const (
 	healthSkippedSaves = "skippedSaves"
 	healthStateFile    = "stateFile"
@@ -105,7 +105,7 @@ type flusher struct {
 	signalCh chan struct{}
 
 	// saveErr holds the error of the last save, nil once a save succeeds.
-	// health reads it (owner decision 5).
+	// health reads it.
 	saveErr atomic.Pointer[string]
 	// skips counts the saves that did not happen because the writers did not
 	// come to rest. skippedSince is when the running row of them began, zero

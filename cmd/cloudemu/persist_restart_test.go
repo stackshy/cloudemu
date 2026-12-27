@@ -102,7 +102,7 @@ func persistDockerVolumeRestart(t *testing.T, extra ...servetest.Option) {
 	})
 }
 
-// persistRow is one row of the persistence policy tables (plan 6.2): run
+// persistRow is one row of the persistence policy tables: run
 // starts its own instances with the options on (the row's leg, and the image
 // of an engines run) and returns the row's failure.
 type persistRow struct {
@@ -215,12 +215,12 @@ func persistRestartRows() []persistRow {
 	}
 }
 
-// persistRefusesCorruptFile is P01: a state file that is not JSON.
+// persistRefusesCorruptFile: a state file that is not JSON.
 func persistRefusesCorruptFile(t *testing.T, on servetest.Option) error {
 	return refuseStateFile(t, on, []byte("{ not json"))
 }
 
-// persistRefusesOtherSchemas is P02: a state file of an older build (schema
+// persistRefusesOtherSchemas: a state file of an older build (schema
 // 4 and 99, the layout before format 6) and one of a newer format version.
 func persistRefusesOtherSchemas(t *testing.T, on servetest.Option) error {
 	for _, v := range []int{4, 99} {
@@ -237,7 +237,7 @@ func persistRefusesOtherSchemas(t *testing.T, on servetest.Option) error {
 	return nil
 }
 
-// persistRefusesTruncatedFile is P03: the first half of a valid state file.
+// persistRefusesTruncatedFile: the first half of a valid state file.
 func persistRefusesTruncatedFile(t *testing.T, on servetest.Option) error {
 	state := sharedState(t)
 	if err := persisttest.WriteState(t.Context(), state, &persist.Capture{}); err != nil {
@@ -304,7 +304,7 @@ func exitText(e servetest.Exit) string {
 	return fmt.Sprintf("exit %d", e.Code)
 }
 
-// persistRefusesBadServices is P06 at start: a saved state with one corrupt
+// persistRefusesBadServices: a saved state with one corrupt
 // service, and one whose object bodies are gone.
 func persistRefusesBadServices(t *testing.T, on servetest.Option) error {
 	_, export, err := startWithLiveState(t, on)
@@ -356,13 +356,12 @@ const (
 	p08bRun     = 20 * time.Second
 	p08bPoll    = 100 * time.Millisecond
 	// p08bMaxGap is the longest time between two saves: three intervals, after
-	// which a run of skipped saves counts as a problem (owner decision 5).
+	// which a run of skipped saves counts as a problem.
 	p08bMaxGap = 3 * time.Second
 )
 
-// persistSkippedSavesAreReported is P08b (owner decision 5): under eight
-// writers a save completes at every interval, and health stays 200 and says
-// how many saves were skipped.
+// persistSkippedSavesAreReported: under eight writers a save completes at
+// every interval, and health stays 200 and says how many saves were skipped.
 func persistSkippedSavesAreReported(t *testing.T, on servetest.Option) error {
 	inst := servetest.Start(t, on, servetest.WithProviders(servetest.AWS),
 		servetest.WithPersist("scheduled"), servetest.WithFlags("--persist-interval", "1s"))
@@ -421,7 +420,7 @@ func savesAndHealthDuring(ctx context.Context, inst *servetest.Instance, d time.
 	return nil
 }
 
-// persistFailedSaveIsLoud is P08a (owner decision 5): while the state
+// persistFailedSaveIsLoud: while the state
 // directory is read-only every failed save logs an error naming the file and
 // /_cloudemu/health answers 503 naming it; once the directory is writable
 // again the next save succeeds and health is 200. The container runs as the
@@ -494,7 +493,7 @@ func persistFailedSaveIsLoud(t *testing.T, on servetest.Option) error {
 
 const p11Cluster = "p11"
 
-// persistKeepsStoppedProviders is P11: a run with fewer providers keeps the
+// persistKeepsStoppedProviders: a run with fewer providers keeps the
 // saved state of the others, GCP and the Kubernetes data plane here.
 func persistKeepsStoppedProviders(t *testing.T, on servetest.Option) error {
 	state, ctx := sharedState(t), t.Context()
@@ -555,7 +554,7 @@ func persistKeepsStoppedProviders(t *testing.T, on servetest.Option) error {
 	return nil
 }
 
-// startRefusesCorruptFile is P13: `cloudemu start --persist` on a run dir
+// startRefusesCorruptFile: `cloudemu start --persist` on a run dir
 // whose state file is not JSON exits non-zero and prints serve's error, which
 // names the file. The instance only supplies the harness's cloudemu binary.
 func startRefusesCorruptFile(t *testing.T, on servetest.Option) error {
@@ -593,7 +592,7 @@ const (
 	p04Body     = "written by this build"
 )
 
-// persistSavedFileRestores is P04: a state file this build wrote brings the
+// persistSavedFileRestores: a state file this build wrote brings the
 // state back on the next start. The scheduled save after real writes survives
 // a crash, and so does an admin restore with no request after it (the restore
 // marks the state dirty on its own).
@@ -655,7 +654,7 @@ const (
 	p15Body   = "body left out of the save"
 )
 
-// persistMetadataOnly is P15: with --persist-metadata-only the bucket and the
+// persistMetadataOnly: with --persist-metadata-only the bucket and the
 // object's metadata come back after a restart, and the object is empty, with
 // the ETag of an empty object, as docs/persistence.md says.
 func persistMetadataOnly(t *testing.T, on servetest.Option) error {
@@ -706,7 +705,7 @@ const (
 	p16Snapshot = "p16"
 )
 
-// persistManualSavesOnlyOnRequest is P16: the manual strategy saves nothing on
+// persistManualSavesOnlyOnRequest: the manual strategy saves nothing on
 // its own, not even on a graceful stop; only `cloudemu snapshot save` keeps
 // the state, and `cloudemu snapshot load` brings it back.
 func persistManualSavesOnlyOnRequest(t *testing.T, on servetest.Option) error {

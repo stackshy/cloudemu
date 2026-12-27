@@ -29,7 +29,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// k8sRows are the Kubernetes and OpenShift state round-trip rows (plan 6.1).
+// k8sRows are the Kubernetes and OpenShift state round-trip rows.
 // They trust the CA the cluster advertises, and the OpenShift rows the one it
 // advertised before the round trip. The cluster-ca rows (S96a-d) compare it.
 func k8sRows() []servetest.Case {

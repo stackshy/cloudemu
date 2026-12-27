@@ -311,7 +311,7 @@ func getHealth(t *testing.T, base string) (int, map[string]any) {
 	return resp.StatusCode, body
 }
 
-// TestFailedSaveIsLoud (owner decision 5): while the state directory is
+// TestFailedSaveIsLoud: while the state directory is
 // read-only every failed save logs an error naming the file and health is 503
 // naming it; once the directory is writable the next save succeeds and health
 // is 200 again. A final save that fails on stop is returned, so serve exits

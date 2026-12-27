@@ -51,7 +51,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// awsRows are the AWS state round-trip rows (plan 6.1).
+// awsRows are the AWS state round-trip rows.
 func awsRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "aws/s3/bucket", Create: s3BucketCreate, Read: s3BucketRead, Check: s3BucketCheck, Want: s3BucketWant()},
