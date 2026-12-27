@@ -416,6 +416,23 @@ func (m *Mock) updateSubnets(ctx context.Context, cfg *driver.CacheConfig) ([]ne
 	return m.subnetRanges(ctx, m.instanceNetwork(cfg.Name, info.Scope.Project, info.Redis))
 }
 
+// updatedSpec is the Redis spec an instance has after an update. The caller holds
+// mu and passes the subnet ranges of the instance's network.
+func (m *Mock) updatedSpec(
+	key string, info *driver.CacheInfo, req *driver.RedisSpec, subnets []netip.Prefix,
+) (*driver.RedisSpec, error) {
+	if info.Engine != engineRedis || (req == nil && info.Redis != nil) {
+		return info.Redis, nil
+	}
+
+	spec, err := resolveSpec(req, info.Redis, info.NodeType, effectiveVersion(info), m.opts.Clock.Now())
+	if err != nil {
+		return nil, err
+	}
+
+	return spec, m.changeSecondaryRange(key, info, spec, subnets)
+}
+
 // UpdateCache replaces the mutable fields of an existing cache, using ARM
 // CreateOrUpdate-on-existing semantics (node type and tags come from the
 // request; identity, endpoint, and CreatedAt are preserved).
@@ -439,16 +456,9 @@ func (m *Mock) UpdateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 			"tier cannot be changed from %s to %s", cd.info.NodeType, cfg.NodeType)
 	}
 
-	spec := cd.info.Redis
-	if cd.info.Engine == engineRedis && (cfg.Redis != nil || spec == nil) {
-		if spec, err = resolveSpec(cfg.Redis, cd.info.Redis, cd.info.NodeType, effectiveVersion(&cd.info),
-			m.opts.Clock.Now()); err != nil {
-			return nil, err
-		}
-
-		if err := m.changeSecondaryRange(key, &cd.info, spec, subnets); err != nil {
-			return nil, err
-		}
+	spec, err := m.updatedSpec(key, &cd.info, cfg.Redis, subnets)
+	if err != nil {
+		return nil, err
 	}
 
 	if cfg.MaintenancePolicy != nil {
