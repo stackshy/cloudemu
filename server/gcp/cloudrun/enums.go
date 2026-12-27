@@ -36,8 +36,7 @@ func walkEnums(v any) {
 
 // enumName maps a (field, integer) pair to the canonical enum name, returning
 // ok=false when the field is not a known Cloud Run enum (so the value is left
-// untouched). Each table is indexed by the enum's proto integer value (index 0
-// is the UNSPECIFIED default and is never emitted, so it maps to no name) and
+// untouched). Each table is indexed by the enum's proto integer value and
 // mirrors google.cloud.run.v2 / google.api.LaunchStage exactly.
 func enumName(field string, n int) (string, bool) {
 	switch field {
@@ -59,9 +58,9 @@ func enumName(field string, n int) (string, bool) {
 }
 
 // byIndex resolves an enum's integer value against its ordinal name table,
-// returning ok=false for the unspecified/out-of-range default.
+// returning ok=false for a number the enum does not have.
 func byIndex(names []string, n int) (string, bool) {
-	if n <= 0 || n >= len(names) || names[n] == "" {
+	if n < 0 || n >= len(names) {
 		return "", false
 	}
 
@@ -70,7 +69,7 @@ func byIndex(names []string, n int) (string, bool) {
 
 func ingressNames() []string {
 	return []string{
-		"", // INGRESS_TRAFFIC_UNSPECIFIED
+		"INGRESS_TRAFFIC_UNSPECIFIED",
 		"INGRESS_TRAFFIC_ALL",
 		"INGRESS_TRAFFIC_INTERNAL_ONLY",
 		"INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
@@ -80,7 +79,7 @@ func ingressNames() []string {
 
 func launchStageNames() []string {
 	return []string{
-		"", // LAUNCH_STAGE_UNSPECIFIED
+		"LAUNCH_STAGE_UNSPECIFIED",
 		"EARLY_ACCESS",
 		"ALPHA",
 		"BETA",
@@ -93,7 +92,7 @@ func launchStageNames() []string {
 
 func execEnvNames() []string {
 	return []string{
-		"", // EXECUTION_ENVIRONMENT_UNSPECIFIED
+		"EXECUTION_ENVIRONMENT_UNSPECIFIED",
 		"EXECUTION_ENVIRONMENT_GEN1",
 		"EXECUTION_ENVIRONMENT_GEN2",
 	}
@@ -101,7 +100,7 @@ func execEnvNames() []string {
 
 func egressNames() []string {
 	return []string{
-		"", // VPC_EGRESS_UNSPECIFIED
+		"VPC_EGRESS_UNSPECIFIED",
 		"ALL_TRAFFIC",
 		"PRIVATE_RANGES_ONLY",
 	}
@@ -109,7 +108,7 @@ func egressNames() []string {
 
 func trafficTypeNames() []string {
 	return []string{
-		"", // TRAFFIC_TARGET_ALLOCATION_TYPE_UNSPECIFIED
+		"TRAFFIC_TARGET_ALLOCATION_TYPE_UNSPECIFIED",
 		"TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
 		"TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
 	}
@@ -117,7 +116,7 @@ func trafficTypeNames() []string {
 
 func conditionStateNames() []string {
 	return []string{
-		"", // STATE_UNSPECIFIED
+		"STATE_UNSPECIFIED",
 		"CONDITION_PENDING",
 		"CONDITION_RECONCILING",
 		"CONDITION_FAILED",

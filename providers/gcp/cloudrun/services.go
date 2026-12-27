@@ -46,6 +46,10 @@ func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 		return nil, err
 	}
 
+	if err := checkServiceEnums(&cfg); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -140,6 +144,10 @@ func (m *Mock) UpdateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 	ref := parseRef(cfg.Name, cfg.Project, cfg.Location)
 
 	if err := m.checkManifest(cfg.Manifest, ref.project, name); err != nil {
+		return nil, err
+	}
+
+	if err := checkServiceEnums(&cfg); err != nil {
 		return nil, err
 	}
 

@@ -211,6 +211,7 @@ type JobConfig struct {
 	Timeout              string // task timeout as a duration string, e.g. "600s"
 	ServiceAccount       string
 	ExecutionEnvironment string // EXECUTION_ENVIRONMENT_GEN1 / _GEN2
+	LaunchStage          string // "" means GA
 	VPCAccess            *VpcAccess
 	Labels               map[string]string
 	Annotations          map[string]string

@@ -519,3 +519,27 @@ func TestServiceDescriptionLimit(t *testing.T) {
 	_, err = m.UpdateService(ctx, exact)
 	wantCode(t, err, cerrors.InvalidArgument, "512")
 }
+
+// TestEnumsLeaveTheCallersConfigAlone checks the enum rules of the Go API: a bad
+// value is refused, and clearing an UNSPECIFIED one does not write to the
+// caller's slices and pointers.
+func TestEnumsLeaveTheCallersConfigAlone(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+
+	cfg := svcCfg()
+	cfg.Traffic = []driver.TrafficTarget{{Type: "TRAFFIC_TARGET_ALLOCATION_TYPE_UNSPECIFIED", Percent: 100}}
+	cfg.VPCAccess = &driver.VpcAccess{Egress: "VPC_EGRESS_UNSPECIFIED"}
+
+	svc, err := m.CreateService(ctx, cfg)
+	requireNoError(t, err)
+
+	if svc.VPCAccess.Egress != "" || cfg.VPCAccess.Egress == "" || cfg.Traffic[0].Type == "" {
+		t.Fatalf("stored egress %q, caller's egress %q and traffic %+v", svc.VPCAccess.Egress, cfg.VPCAccess.Egress, cfg.Traffic)
+	}
+
+	job := jobCfg()
+	job.LaunchStage = "SOON"
+	_, err = m.CreateJob(ctx, job)
+	wantCode(t, err, cerrors.InvalidArgument, `(type.googleapis.com/google.api.LaunchStage), "SOON"`)
+}

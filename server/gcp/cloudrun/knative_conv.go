@@ -186,6 +186,10 @@ func vpcFromV1(ann map[string]string) *driver.VpcAccess {
 		return nil
 	}
 
+	if egress == allValue { // the deprecated name of all-traffic, which gcloud still sends
+		egress = "all-traffic"
+	}
+
 	out := &driver.VpcAccess{Connector: connector, Egress: strings.ToUpper(strings.ReplaceAll(egress, "-", "_"))}
 
 	var nics []networkInterface

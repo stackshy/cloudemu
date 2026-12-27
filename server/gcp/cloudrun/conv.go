@@ -26,6 +26,7 @@ func jobConfigFromWire(name string, body *jobResource) driver.JobConfig {
 		Timeout:              tt.Timeout,
 		ServiceAccount:       tt.ServiceAccount,
 		ExecutionEnvironment: tt.ExecutionEnvironment,
+		LaunchStage:          body.LaunchStage,
 		VPCAccess:            toDriverVPC(tt.VPCAccess),
 		Containers:           toDriverContainers(tt.Containers),
 		Labels:               body.Labels,

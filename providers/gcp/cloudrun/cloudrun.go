@@ -101,6 +101,10 @@ func (m *Mock) CreateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job
 		return nil, err
 	}
 
+	if err := checkJobEnums(&cfg); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -140,7 +144,7 @@ func (m *Mock) createJobLocked(ref resourceRef, cfg *driver.JobConfig) (*driver.
 		ObservedGeneration:   1,
 		CreateTime:           now,
 		UpdateTime:           now,
-		LaunchStage:          launchStageGA,
+		LaunchStage:          orDefault(cfg.LaunchStage, launchStageGA),
 		TaskCount:            taskCount,
 		Parallelism:          cfg.Parallelism,
 		MaxRetries:           cfg.MaxRetries,
@@ -171,6 +175,10 @@ func (m *Mock) UpdateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job
 	name := lastSegment(cfg.Name)
 	if name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "job name is required")
+	}
+
+	if err := checkJobEnums(&cfg); err != nil {
+		return nil, err
 	}
 
 	taskCount := cfg.TaskCount
@@ -216,6 +224,7 @@ func (m *Mock) UpdateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job
 	job.Generation++
 	job.ObservedGeneration = job.Generation
 	job.UpdateTime = now
+	job.LaunchStage = orDefault(cfg.LaunchStage, launchStageGA)
 	job.TaskCount = taskCount
 	job.Parallelism = cfg.Parallelism
 	job.MaxRetries = cfg.MaxRetries
