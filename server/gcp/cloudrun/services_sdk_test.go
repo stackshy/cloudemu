@@ -762,3 +762,30 @@ func TestSDKIamPolicyGoesWithItsResource(t *testing.T) {
 		}
 	}
 }
+
+// TestSDKListServicesRejectsWildcardLocation pins GCP-155: a v2 services list
+// names one region, unlike the v1 list and the lists below a service.
+func TestSDKListServicesRejectsWildcardLocation(t *testing.T) {
+	svc, url := newRunWithURL(t)
+	services := svc.Projects.Locations.Services
+
+	createWebService(t, svc, sdkService())
+
+	_, err := services.List("projects/" + project + "/locations/-").Do()
+	wantInvalidArgument(t, err, `cannot be the "-" wildcard`)
+
+	list, err := services.List(parent).Do()
+	if err != nil || len(list.Services) != 1 {
+		t.Fatalf("list of one region = %+v err=%v, want 1 service", list, err)
+	}
+
+	list, err = services.List("projects/" + project + "/locations/europe-west1").Do()
+	if err != nil || len(list.Services) != 0 {
+		t.Fatalf("list of another region = %+v err=%v, want none", list, err)
+	}
+
+	code, body := call(t, http.MethodGet, url+"/v1/projects/"+project+"/locations/-/services", "run.googleapis.com", "")
+	if code != http.StatusOK || !strings.Contains(body, `"name":"web"`) {
+		t.Errorf("v1 list of every region = %d %s, want web", code, body)
+	}
+}

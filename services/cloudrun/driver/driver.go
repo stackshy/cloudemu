@@ -124,6 +124,10 @@ type CloudRun interface {
 	// ListServices returns every stored service, across projects and locations.
 	ListServices(ctx context.Context) ([]Service, error)
 
+	// ListServicesIn returns the services of one project and location, as the v2
+	// services.list does. The location cannot be the "-" wildcard.
+	ListServicesIn(ctx context.Context, project, location string) ([]Service, error)
+
 	// UpdateService applies an in-place update, materializing a new Revision
 	// when the template changed or ForceNewRevision is set and bumping the
 	// service generation, and returns the reconciled service.

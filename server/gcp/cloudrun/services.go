@@ -235,12 +235,6 @@ func deleteOptions(r *http.Request) driver.DeleteOptions {
 	return driver.DeleteOptions{Etag: r.URL.Query().Get("etag"), ValidateOnly: validateOnly(r)}
 }
 
-// inLocation reports whether a resource stored in have belongs to a request for
-// want; "-" spans every location.
-func inLocation(have, want string) bool {
-	return want == "-" || have == want
-}
-
 func (h *Handler) getService(w http.ResponseWriter, r *http.Request, p *crPath) {
 	svc, err := h.cr.GetService(r.Context(), p.serviceName(p.name))
 	if err != nil {
@@ -252,19 +246,12 @@ func (h *Handler) getService(w http.ResponseWriter, r *http.Request, p *crPath) 
 }
 
 func (h *Handler) listServices(w http.ResponseWriter, r *http.Request, p *crPath) {
-	svcs, err := h.cr.ListServices(r.Context())
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	items, next, err := pageInScope(h, r, p, svcs, serviceScope, toServiceResource)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, listServicesResponse{Services: items, NextPageToken: next})
+	listPaged(h, w, r,
+		func() ([]driver.Service, error) { return h.cr.ListServicesIn(r.Context(), p.project, p.location) },
+		func(s *driver.Service) serviceResource { return toServiceResource(s, p) },
+		func(items []serviceResource, next string) listServicesResponse {
+			return listServicesResponse{Services: items, NextPageToken: next}
+		})
 }
 
 // deleteService inlines the deleted service in the LRO response. Real Cloud

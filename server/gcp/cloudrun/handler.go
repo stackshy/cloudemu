@@ -294,31 +294,17 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	items, next, err := pageInScope(h, r, p, jobs, jobScope, toJobResource)
+	jobs = slices.DeleteFunc(jobs, func(j driver.Job) bool {
+		return j.Project != p.project || (p.location != wildcardID && j.Location != p.location)
+	})
+
+	items, next, err := pageConvert(h, r, jobs, func(j *driver.Job) jobResource { return toJobResource(j, p.at(j.Location)) })
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	writeJSON(w, http.StatusOK, listJobsResponse{Jobs: items, NextPageToken: next})
-}
-
-// pageInScope pages the resources stored in the requested project and location,
-// addressing each one under its own location.
-func pageInScope[S, W any](
-	h *Handler, r *http.Request, p *crPath, items []S, scope func(*S) (project, location string), conv func(*S, *crPath) W,
-) (page []W, next string, err error) {
-	items = slices.DeleteFunc(items, func(v S) bool {
-		project, location := scope(&v)
-
-		return project != p.project || !inLocation(location, p.location)
-	})
-
-	return pageConvert(h, r, items, func(v *S) W {
-		_, location := scope(v)
-
-		return conv(v, p.at(location))
-	})
 }
 
 // deleteJob inlines the deleted job in the LRO response, matching real Cloud

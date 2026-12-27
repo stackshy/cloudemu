@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -131,6 +132,25 @@ func (m *Mock) ListServices(_ context.Context) ([]driver.Service, error) {
 	}
 
 	return out, nil
+}
+
+// ListServicesIn returns the services of one project and location, sorted by id.
+// Unlike the lists below a service, services.list has no "-" wildcard. See
+// https://cloud.google.com/run/docs/reference/rest/v2/projects.locations.services/list.
+func (m *Mock) ListServicesIn(ctx context.Context, project, location string) ([]driver.Service, error) {
+	if location == wildcardID {
+		return nil, cerrors.New(cerrors.InvalidArgument,
+			`parent: Location must be a valid Google Cloud region, and cannot be the "-" wildcard.`)
+	}
+
+	svcs, err := m.ListServices(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(svcs, func(s driver.Service) bool {
+		return s.Project != project || s.Location != location
+	}), nil
 }
 
 // UpdateService applies an in-place update, materializes a new revision, bumps
