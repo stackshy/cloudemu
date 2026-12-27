@@ -121,8 +121,8 @@ func (m *Mock) ListTagsForResource(_ context.Context, resourceARN string) ([]dri
 // TagResource/UntagResource mutate only it, so the entity's own Tags field is a
 // create-time snapshot that goes stale after the first tag write. Describe
 // paths read through here so they agree with ListTagsForResource. fallback is
-// used only when the ARN was never recorded (e.g. a snapshot taken before the
-// resource's tags were tracked).
+// used only when the ARN has no entry: the resource is stored and its tags are
+// not recorded yet, or a delete just removed them.
 func (m *Mock) liveTags(arn string, fallback []driver.Tag) []driver.Tag {
 	if tags, ok := m.tags.Get(arn); ok {
 		return copyTags(tags)

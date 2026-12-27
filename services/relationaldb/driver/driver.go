@@ -271,7 +271,7 @@ type Instance struct {
 	GCPStorageAutoResize bool
 	// GCPSettingsVersion is Cloud SQL's server-managed settings.settingsVersion:
 	// 1 on create, incremented by every successful settings update. Zero for
-	// AWS RDS / Redshift (and for state persisted before the field existed).
+	// AWS RDS / Redshift.
 	GCPSettingsVersion int64
 	// AzureFlex echoes the Azure Flexible Server storage and backup toggles,
 	// resolved to concrete values on create. Zero for other engines.
@@ -780,8 +780,8 @@ type ClusterSnapshot struct {
 	CreatedAt      time.Time
 	Tags           map[string]string
 	// ManualSnapshotRetentionPeriod is the Redshift manual snapshot retention
-	// in days; -1 keeps it forever. Zero is never valid and reads as -1 (rows
-	// saved before the field existed). Unused outside Redshift.
+	// in days; -1 keeps it forever. Zero is never valid. Unused outside
+	// Redshift.
 	ManualSnapshotRetentionPeriod int
 	// ManualSnapshotRemainingDays is the days left before a Redshift manual
 	// snapshot passes its retention period. Worked out on read, never stored,

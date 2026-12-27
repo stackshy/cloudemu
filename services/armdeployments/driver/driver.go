@@ -24,9 +24,8 @@ type Output struct {
 
 // Operation records what a deployment did to one resource.
 type Operation struct {
-	// ProvisioningOperation is what was done: Create (also when empty, as in
-	// records saved before the field existed) or Delete, for a resource a
-	// Complete-mode deployment removed.
+	// ProvisioningOperation is what was done: Create (also when empty) or
+	// Delete, for a resource a Complete-mode deployment removed.
 	ProvisioningOperation string
 	OperationID           string
 	ResourceID            string

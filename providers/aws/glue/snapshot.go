@@ -54,8 +54,7 @@ type tableDataSnapshot struct {
 }
 
 // crawlerDataSnapshot promotes crawlerData: the crawler (embedded, so its
-// fields stay flat and a snapshot taken before cancelableUntil existed still
-// restores) plus the end of the most recent run's StopCrawler cancel window, so
+// fields stay flat) plus the end of the most recent run's StopCrawler cancel window, so
 // a just-started crawl is still cancelable after a restore.
 type crawlerDataSnapshot struct {
 	driver.Crawler

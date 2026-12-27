@@ -1961,7 +1961,7 @@ func (m *Mock) planInstanceRestore(
 		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "DB instance %q already exists", input.NewInstanceID)
 	}
 
-	defaults := m.restoreAttrsFromSnapshot(&snap, input)
+	defaults := restoreAttrsFromSnapshot(&snap, input)
 
 	password := m.rootPasswords[snap.InstanceID]
 
@@ -2006,8 +2006,7 @@ func (m *Mock) planInstanceRestore(
 
 // restoreDefaults holds the per-instance attributes a snapshot restore
 // resolves: the caller's request override wins, else the snapshot's own
-// captured value, else (for snapshots predating that capture) a live
-// source-instance lookup, else an engine/global default.
+// captured value, else an engine/global default.
 type restoreDefaults struct {
 	username      string
 	dbName        string
@@ -2019,17 +2018,16 @@ type restoreDefaults struct {
 
 // restoreAttrsFromSnapshot resolves the master login, DBName, port,
 // instance class, storage type, and IOPS for an instance being restored from
-// snap, preferring the snapshot's own captured metadata over a live
-// source-instance lookup. This matches real RDS: a snapshot is a
+// snap: what the caller gives, else the snapshot's own captured metadata,
+// never the live source instance. This matches real RDS: a snapshot is a
 // self-contained point-in-time image, so a restore reflects the source's
 // shape AT SNAPSHOT TIME even if the source instance has since been deleted
 // or modified, e.g. the RestoreDBInstanceFromDBSnapshot docs default
 // DBInstanceClass to "the same DBInstanceClass as the original DB instance"
-// and Iops to "the IOPS value ... taken from the backup" when omitted. Older
-// snapshots taken before these fields were captured fall back to a live
-// source-instance lookup, then engine/global defaults. Fields explicitly set
-// on input always win.
-func (m *Mock) restoreAttrsFromSnapshot(snap *rdsdriver.Snapshot, input *rdsdriver.RestoreInstanceInput) restoreDefaults {
+// and Iops to "the IOPS value ... taken from the backup" when omitted.
+// What the snapshot leaves empty takes the engine/global defaults. Fields
+// explicitly set on input always win.
+func restoreAttrsFromSnapshot(snap *rdsdriver.Snapshot, input *rdsdriver.RestoreInstanceInput) restoreDefaults {
 	d := restoreDefaults{
 		username:      snap.MasterUsername,
 		dbName:        snap.DBName,
@@ -2040,11 +2038,6 @@ func (m *Mock) restoreAttrsFromSnapshot(snap *rdsdriver.Snapshot, input *rdsdriv
 	}
 
 	d.fillFromSnapshot(snap)
-
-	if d.username == "" || d.dbName == "" || d.port == 0 || d.instanceClass == "" {
-		m.fallbackRestoreAttrsFromSource(snap.InstanceID, &d)
-	}
-
 	d.fillDefaults(snap.Engine)
 
 	return d
@@ -2071,8 +2064,7 @@ func (d *restoreDefaults) fillFromSnapshot(snap *rdsdriver.Snapshot) {
 }
 
 // fillDefaults backfills any still-zero-valued field with the emulator's
-// engine/global defaults, the last resort after the snapshot capture and the
-// live-source fallback have both been tried.
+// engine/global defaults, the last resort after the snapshot's own values.
 func (d *restoreDefaults) fillDefaults(engine string) {
 	if d.port == 0 {
 		d.port = defaultPortFor(engine)
@@ -2084,35 +2076,6 @@ func (d *restoreDefaults) fillDefaults(engine string) {
 
 	if d.storageType == "" {
 		d.storageType = defaultStorageType
-	}
-}
-
-// fallbackRestoreAttrsFromSource fills in any still-missing
-// username/dbName/port/instanceClass from a live lookup of the snapshot's
-// source instance, for snapshots taken before that metadata was captured on
-// the snapshot itself. storageType/iops are NOT backfilled from a live
-// source lookup: real RDS ties both to the backup captured AT SNAPSHOT TIME,
-// and a since-modified live source is not that backup.
-func (m *Mock) fallbackRestoreAttrsFromSource(sourceID string, d *restoreDefaults) {
-	src, ok := m.instances.Get(sourceID)
-	if !ok {
-		return
-	}
-
-	if d.username == "" {
-		d.username = src.MasterUsername
-	}
-
-	if d.dbName == "" {
-		d.dbName = src.DBName
-	}
-
-	if d.port == 0 {
-		d.port = src.Port
-	}
-
-	if d.instanceClass == "" {
-		d.instanceClass = src.InstanceClass
 	}
 }
 
@@ -2282,19 +2245,6 @@ func (m *Mock) planClusterRestore(input rdsdriver.RestoreClusterInput) (*rdsdriv
 	// database is reachable and future members provision consistently.
 	creds := m.clusterCreds[snap.ClusterID]
 
-	// AllocatedStorage/EngineMode fall back to CreateCluster's own defaults for
-	// snapshots taken before these fields were captured, rather than leaving
-	// the restored cluster with the Go zero value.
-	allocatedStorage := snap.AllocatedStorage
-	if allocatedStorage == 0 {
-		allocatedStorage = auroraAllocatedStorage
-	}
-
-	engineMode := snap.EngineMode
-	if engineMode == "" {
-		engineMode = defaultEngineMode
-	}
-
 	region := m.opts.Region
 
 	return &rdsdriver.Cluster{
@@ -2307,8 +2257,8 @@ func (m *Mock) planClusterRestore(input rdsdriver.RestoreClusterInput) (*rdsdriv
 		ReaderEndpoint:      endpointFor(input.NewClusterID, region, "cluster-ro"),
 		Port:                defaultPortFor(snap.Engine),
 		State:               rdsdriver.StateAvailable,
-		AllocatedStorage:    allocatedStorage,
-		EngineMode:          engineMode,
+		AllocatedStorage:    snap.AllocatedStorage,
+		EngineMode:          snap.EngineMode,
 		DBClusterResourceID: resourceID("cluster-", input.NewClusterID),
 		AvailabilityZones:   availabilityZones(region),
 		CreatedAt:           m.opts.Clock.Now().UTC(),

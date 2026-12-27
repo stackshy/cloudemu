@@ -42,7 +42,10 @@ func TestNoReadersOfOlderLayoutsFixtures(t *testing.T) {
 
 // olderLayoutPhrases are the narrow phrases of a reader of an older layout.
 func olderLayoutPhrases() []string {
-	return []string{"older snapshot", "written before", "from an older", "older version", "predates"}
+	return []string{
+		"older snapshot", "written before", "from an older", "older version", "predates",
+		"snapshot taken before", "snapshots taken before", "before the field existed",
+	}
 }
 
 func hasOlderLayoutPhrase(text string) bool {

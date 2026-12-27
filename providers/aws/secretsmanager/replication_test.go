@@ -2,7 +2,6 @@ package secretsmanager
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 	"testing"
 	"time"
@@ -215,23 +214,6 @@ func TestReplicationSurvivesSnapshot(t *testing.T) {
 	assert.Equal(t, "2025-01-01T00:00:00Z", info.LastAccessedDate)
 	require.Len(t, info.ReplicationStatus, 1)
 	assert.Equal(t, "eu-west-3", info.ReplicationStatus[0].Region)
-}
-
-func TestRestoreBackfillsPrimaryRegionFromARN(t *testing.T) {
-	m := newTestMock()
-	ctx := context.Background()
-
-	legacy, err := json.Marshal(secretsSnapshot{Secrets: map[string]*secretSnapshot{
-		"old": {Info: driver.SecretInfo{
-			Name: "old", ResourceID: "arn:aws:secretsmanager:eu-central-1:123456789012:secret:old-AbCdEf",
-		}},
-	}})
-	require.NoError(t, err)
-	require.NoError(t, m.Restore(ctx, snapshot.Segment{State: legacy}))
-
-	info, err := m.SecretMetadata(ctx, "old")
-	require.NoError(t, err)
-	assert.Equal(t, "eu-central-1", info.PrimaryRegion)
 }
 
 func TestReplicaRegionNameValidated(t *testing.T) {

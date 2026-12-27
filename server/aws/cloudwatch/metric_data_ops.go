@@ -137,9 +137,6 @@ const alarmHistoryPageSize = 100
 // value) is TimestampDescending, newest-first.
 const scanByAscending = "TimestampAscending"
 
-// historyTypeStateUpdate is the default HistoryItemType for a recorded entry.
-const historyTypeStateUpdate = "StateUpdate"
-
 type alarmHistoryItemCBR struct {
 	AlarmName       string    `cbor:"AlarmName"`
 	Timestamp       time.Time `cbor:"Timestamp"`
@@ -233,7 +230,7 @@ func pageAlarmHistory(items []alarmHistoryItemCBR, in *describeAlarmHistoryInput
 // historyEntryMatches reports whether an entry passes the HistoryItemType and
 // StartDate/EndDate filters of a DescribeAlarmHistory request.
 func historyEntryMatches(e *mondriver.AlarmHistoryEntry, in *describeAlarmHistoryInput, start, end time.Time) bool {
-	if in.HistoryItemType != "" && historyItemType(e) != in.HistoryItemType {
+	if in.HistoryItemType != "" && e.HistoryItemType != in.HistoryItemType {
 		return false
 	}
 
@@ -261,23 +258,13 @@ func historyItemsToCBR(entries []mondriver.AlarmHistoryEntry) []alarmHistoryItem
 		out = append(out, alarmHistoryItemCBR{
 			AlarmName:       entries[i].AlarmName,
 			Timestamp:       entries[i].Timestamp.UTC(),
-			HistoryItemType: historyItemType(&entries[i]),
+			HistoryItemType: entries[i].HistoryItemType,
 			HistorySummary:  entries[i].Reason,
 			HistoryData:     alarmHistoryData(&entries[i]),
 		})
 	}
 
 	return out
-}
-
-// historyItemType returns the entry's classification, defaulting to StateUpdate
-// for entries recorded before the field existed.
-func historyItemType(e *mondriver.AlarmHistoryEntry) string {
-	if e.HistoryItemType == "" {
-		return historyTypeStateUpdate
-	}
-
-	return e.HistoryItemType
 }
 
 // alarmHistoryData builds the HistoryData JSON of a state change. Reason data

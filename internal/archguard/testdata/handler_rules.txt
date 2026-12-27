@@ -6,7 +6,7 @@ server/aws/bedrock	debt	G1	G1-def-server-rules	3
 server/aws/bedrockagent	debt	G1	G1-def-server-rules
 server/aws/bedrockagentruntime	debt	G1	G1-def-server-rules	2
 server/aws/cloudfront	debt	G1	G1-def-server-rules	13
-server/aws/cloudwatch	debt	G1	G1-def-server-rules	79
+server/aws/cloudwatch	debt	G1	G1-def-server-rules	78
 server/aws/cloudwatchlogs	debt	G1	G1-def-server-rules	14
 server/aws/codeartifact	debt	G1	G1-def-server-rules	2
 server/aws/configservice	debt	G1	G1-def-server-rules	5

@@ -43,9 +43,7 @@ type jobStop struct {
 //
 // Phase is the dwell time in each non-terminal phase except RUNNING, which
 // lasts RunPhase; zero (AsyncSettle off) means the job is SUCCEEDED as soon as
-// its dependencies are. A record restored from a snapshot taken before
-// RunPhase existed has it zero and runs for Phase. Array children
-// are not stored individually: child i's state is derived from the parent
+// its dependencies are. Array children are not stored individually: child i's state is derived from the parent
 // record, with ChildStops (keyed by the decimal index) holding any child that
 // was canceled or terminated.
 type jobRecord struct {
@@ -102,15 +100,6 @@ func cloneJob(j driver.Job) driver.Job {
 	j.Tags = copyTags(j.Tags)
 
 	return j
-}
-
-// runDwell is how long the job stays RUNNING.
-func (r *jobRecord) runDwell() time.Duration {
-	if r.RunPhase > 0 {
-		return r.RunPhase
-	}
-
-	return r.Phase
 }
 
 func (r *jobRecord) arraySize() int {
@@ -374,7 +363,7 @@ func (o *observer) natural(rec *jobRecord, idx int, prev *jobView) jobView {
 		return blocked
 	}
 
-	return o.phaseView(ready, rec.Phase, rec.runDwell())
+	return o.phaseView(ready, rec.Phase, rec.RunPhase)
 }
 
 // readiness folds the job's dependencies (and a SEQUENTIAL predecessor) into

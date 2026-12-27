@@ -9,6 +9,8 @@ func readV1() {}
 func restore() {
 	// A snapshot of an older version may hold a longer id. // want
 	// The field predates format 6, so fill it in. // want
+	// A snapshot taken before Region was tracked has none. // want
+	// Entries recorded before the field existed read as an update. // want
 	log.Print("snapshot written before tags were stored") // want
 }
 
