@@ -125,7 +125,8 @@ type CloudRun interface {
 	ListServices(ctx context.Context) ([]Service, error)
 
 	// UpdateService applies an in-place update, materializing a new Revision
-	// and bumping the service generation, and returns the reconciled service.
+	// when the template changed or ForceNewRevision is set and bumping the
+	// service generation, and returns the reconciled service.
 	UpdateService(ctx context.Context, cfg ServiceConfig) (*Service, error)
 
 	// DeleteService removes a service and its revisions.
@@ -426,7 +427,10 @@ type ServiceConfig struct {
 	// Etag is the update precondition; "" skips the check.
 	Etag string
 	// AllowMissing turns an update of a missing service into a create.
-	AllowMissing       bool
+	AllowMissing bool
+	// ForceNewRevision makes an update cut a revision even when the template is
+	// unchanged.
+	ForceNewRevision   bool
 	InvokerIAMDisabled bool
 	CustomAudiences    []string
 	Client             string

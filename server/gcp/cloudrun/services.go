@@ -203,6 +203,7 @@ func (h *Handler) updateService(w http.ResponseWriter, r *http.Request, p *crPat
 	cfg.UpdateMask = maskPaths(r.URL.Query().Get("updateMask"))
 	cfg.ValidateOnly = validateOnly(r)
 	cfg.AllowMissing = boolParam(r, "allowMissing")
+	cfg.ForceNewRevision = boolParam(r, "forceNewRevision")
 	cfg.Project = p.project
 
 	svc, err := h.cr.UpdateService(r.Context(), cfg)

@@ -523,3 +523,37 @@ func TestSDKCreateWithoutIDGeneratesOne(t *testing.T) {
 		t.Fatalf("v1 create without metadata.name = %+v err=%v, want a generated name", created, err)
 	}
 }
+
+// TestSDKForceNewRevision pins GCP-133: forceNewRevision cuts a revision from an
+// unchanged template; without it an unchanged template cuts none.
+func TestSDKForceNewRevision(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	services := svc.Projects.Locations.Services
+	name := parent + "/services/web"
+
+	if _, err := services.Create(parent, sdkService()).ServiceId("web").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, step := range []struct {
+		what string
+		call *run.ProjectsLocationsServicesPatchCall
+		want int
+	}{
+		{"unchanged", services.Patch(name, sdkService()), 1},
+		{"validateOnly", services.Patch(name, sdkService()).ForceNewRevision(true).ValidateOnly(true), 1},
+		{"forced", services.Patch(name, sdkService()).ForceNewRevision(true), 2},
+		{"forced with a mask", services.Patch(name, &run.GoogleCloudRunV2Service{Description: "d"}).
+			UpdateMask("description").ForceNewRevision(true), 3},
+	} {
+		if _, err := step.call.Context(ctx).Do(); err != nil {
+			t.Fatalf("%s patch: %v", step.what, err)
+		}
+
+		revs, err := services.Revisions.List(name).Context(ctx).Do()
+		if err != nil || len(revs.Revisions) != step.want {
+			t.Fatalf("after %s patch: %d revisions err=%v, want %d", step.what, len(revs.Revisions), err, step.want)
+		}
+	}
+}

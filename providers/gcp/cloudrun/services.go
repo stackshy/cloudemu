@@ -192,7 +192,9 @@ func (m *Mock) updateServiceLocked(stored *driver.Service, cfg *driver.ServiceCo
 	now := m.opts.Clock.Now()
 	after := snapshotTemplate(svc)
 
-	rev, err := m.nextRevision(svc, &before, &after, gen, now)
+	cut := cfg.ForceNewRevision || !templatesEqual(&before, &after)
+
+	rev, err := m.nextRevision(svc, cut, gen, now)
 	if err != nil {
 		return nil, err
 	}
@@ -230,14 +232,12 @@ func keepFunctionAnnotation(svc, stored *driver.Service) {
 	svc.Annotations[driver.AnnotationFunctionID] = function
 }
 
-// nextRevision returns the unstored revision this update cuts (nil when the
-// template is unchanged) and validates the traffic split against it. Real Cloud
-// Run cuts a revision only for a template change, never for a traffic-, label-
-// or annotation-only update.
-func (m *Mock) nextRevision(
-	svc *driver.Service, before, after *templateSnapshot, gen int64, now time.Time,
-) (*driver.Revision, error) {
-	if templatesEqual(before, after) {
+// nextRevision returns the unstored revision this update cuts (nil when cut is
+// false) and validates the traffic split against it. Real Cloud Run cuts a
+// revision for a template change or on forceNewRevision, never for a traffic-,
+// label- or annotation-only update.
+func (m *Mock) nextRevision(svc *driver.Service, cut bool, gen int64, now time.Time) (*driver.Revision, error) {
+	if !cut {
 		return nil, m.validateTraffic(svc, "")
 	}
 
