@@ -173,13 +173,23 @@ func TestSDKPubSubSubscriptionPatchUnchangedFixedFields(t *testing.T) {
 				t.Errorf("every fixed field unchanged: %v", err)
 			}
 
+			// The URL carries the name, so the body may leave it out.
+			sub.Name, sub.AckDeadlineSeconds = "", 45
+			if err := patch("name,ackDeadlineSeconds"); err != nil {
+				t.Errorf("name only in the URL: %v", err)
+			}
+
+			sub.Name = retSub + "-other"
+			requireRefusal(t, patch("name,ackDeadlineSeconds"), http.StatusBadRequest,
+				`field "name" is immutable and cannot be updated`)
+
 			sub.AckDeadlineSeconds, sub.EnableMessageOrdering = 50, false
 			requireRefusal(t, patch("ackDeadlineSeconds,enableMessageOrdering"), http.StatusBadRequest,
 				`field "enableMessageOrdering" is immutable and cannot be updated`)
 
 			got, err := svc.Projects.Subscriptions.Get(retSub).Do()
-			if err != nil || got.AckDeadlineSeconds != 40 || !got.EnableMessageOrdering {
-				t.Errorf("subscription = %+v, %v; want ack deadline 40 with ordering", got, err)
+			if err != nil || got.AckDeadlineSeconds != 45 || !got.EnableMessageOrdering {
+				t.Errorf("subscription = %+v, %v; want ack deadline 45 with ordering", got, err)
 			}
 		})
 	}

@@ -25,7 +25,7 @@ func (h *Handler) serveSubscription(w http.ResponseWriter, r *http.Request, proj
 	case http.MethodGet:
 		h.getSubscription(w, project, name)
 	case http.MethodPatch:
-		h.patchSubscription(w, r, name)
+		h.patchSubscription(w, r, project, name)
 	case http.MethodDelete:
 		h.deleteSubscription(w, project, name)
 	default:
@@ -156,7 +156,7 @@ func applySubscriptionDefaults(s *subscription) {
 
 // patchSubscription applies subscriptions.patch: it merges only the fields named
 // by updateMask into the stored config.
-func (h *Handler) patchSubscription(w http.ResponseWriter, r *http.Request, name string) {
+func (h *Handler) patchSubscription(w http.ResponseWriter, r *http.Request, project, name string) {
 	var req updateSubscriptionRequest
 	if !decodeJSON(w, r, &req) {
 		return
@@ -166,6 +166,11 @@ func (h *Handler) patchSubscription(w http.ResponseWriter, r *http.Request, name
 	if err != nil {
 		writeErr(w, err)
 		return
+	}
+
+	// The URL is bound to subscription.name, so a body without a name has this one.
+	if req.Subscription.Name == "" {
+		req.Subscription.Name = subscriptionName(project, name)
 	}
 
 	cfg, err := h.updateSubscription(r, name, &req.Subscription, masks)
