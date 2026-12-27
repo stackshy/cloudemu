@@ -32,9 +32,6 @@ func TestErrorsGolden(t *testing.T) {
 	pair("writeErr 400 MALFORMED_REQUEST", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "MALFORMED_REQUEST", servetest.ErrorGoldenMessage)
 	})
-	pair("writeErr 404 RESOURCE_DOES_NOT_EXIST", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 404, "RESOURCE_DOES_NOT_EXIST", servetest.ErrorGoldenMessage)
-	})
 	pair("writeErr 405 INVALID_PARAMETER_VALUE", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 405, "INVALID_PARAMETER_VALUE", servetest.ErrorGoldenMessage)
 	})

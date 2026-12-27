@@ -1405,21 +1405,11 @@ func databricksDataPlane(d *Drivers) []server.Handler {
 
 	callers, _ := d.DatabricksDataPlane.(dbxdriver.CurrentUsers)
 
-	reposHandler := repos.New()
-	persistHandlerState(d.HandlerState, "azure/databricks/repos", reposHandler)
-
-	dbfsHandler := dbfs.New()
-	persistHandlerState(d.HandlerState, "azure/databricks/dbfs", dbfsHandler)
-
-	wsfsHandler := wsfs.New()
-	persistHandlerState(d.HandlerState, "azure/databricks/wsfs", wsfsHandler)
-
 	warehousesHandler := sqlwarehouses.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/sqlwarehouses", warehousesHandler)
 
 	hs := []server.Handler{
 		databricks.NewDataPlane(d.DatabricksDataPlane), hostmeta.New(callers), queryhistory.New(),
-		reposHandler, dbfsHandler, wsfsHandler,
 		warehousesHandler,
 	}
 
@@ -1459,6 +1449,18 @@ func databricksCapabilities(hs []server.Handler, dp dbxdriver.DataPlane) []serve
 
 	if c, ok := dp.(dbxdriver.GitCredentials); ok {
 		hs = append(hs, gitcredentials.New(c))
+	}
+
+	if c, ok := dp.(dbxdriver.Repos); ok {
+		hs = append(hs, repos.New(c))
+	}
+
+	if c, ok := dp.(dbxdriver.DBFS); ok {
+		hs = append(hs, dbfs.New(c))
+	}
+
+	if c, ok := dp.(dbxdriver.WorkspaceFiles); ok {
+		hs = append(hs, wsfs.New(c))
 	}
 
 	return hs

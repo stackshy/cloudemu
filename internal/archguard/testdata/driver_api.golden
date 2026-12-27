@@ -1674,6 +1674,15 @@ services/databricks/driver.ARMResources.ListVNetPeerings(context.Context, string
 services/databricks/driver.ARMResources.PutPrivateEndpointConnection(context.Context, string, string, string, string, string) (*PrivateEndpointConnection, error)
 services/databricks/driver.ARMResources.UpdateAccessConnector(context.Context, string, string, map[string]string, *ManagedIdentity) (*AccessConnector, error)
 services/databricks/driver.CurrentUsers.CurrentUser(context.Context, string) (*CurrentUserInfo, error)
+services/databricks/driver.DBFS.AppendDBFSStream(context.Context, string, int64, []byte) error
+services/databricks/driver.DBFS.CloseDBFSStream(context.Context, string, int64) error
+services/databricks/driver.DBFS.DeleteDBFS(context.Context, string, string, bool) error
+services/databricks/driver.DBFS.GetDBFSStatus(context.Context, string, string) (*DBFSEntry, error)
+services/databricks/driver.DBFS.ListDBFS(context.Context, string, string) ([]DBFSEntry, error)
+services/databricks/driver.DBFS.MakeDBFSDirs(context.Context, string, string) error
+services/databricks/driver.DBFS.OpenDBFSStream(context.Context, string, string, bool) (int64, error)
+services/databricks/driver.DBFS.PutDBFSFile(context.Context, string, string, []byte, bool) error
+services/databricks/driver.DBFS.ReadDBFSFile(context.Context, string, string, int64, int64) ([]byte, error)
 services/databricks/driver.DataPlane.AllClusterLibraryStatuses(context.Context, string) ([]ClusterLibraryStatuses, error)
 services/databricks/driver.DataPlane.CancelAllRuns(context.Context, string, int64) error
 services/databricks/driver.DataPlane.CancelRun(context.Context, string, int64) error
@@ -1754,6 +1763,11 @@ services/databricks/driver.Pipelines.GetPipeline(context.Context, string, string
 services/databricks/driver.Pipelines.ListPipelines(context.Context, string) ([]Pipeline, error)
 services/databricks/driver.Pipelines.StartPipelineUpdate(context.Context, string, string) (*PipelineUpdate, error)
 services/databricks/driver.Pipelines.StopPipeline(context.Context, string, string) error
+services/databricks/driver.Repos.CreateRepo(context.Context, string, RepoConfig) (*Repo, error)
+services/databricks/driver.Repos.DeleteRepo(context.Context, string, int64) error
+services/databricks/driver.Repos.GetRepo(context.Context, string, int64) (*Repo, error)
+services/databricks/driver.Repos.ListRepos(context.Context, string) ([]Repo, error)
+services/databricks/driver.Repos.UpdateRepo(context.Context, string, int64, RepoRef) (*Repo, error)
 services/databricks/driver.Secrets.CreateSecretScope(context.Context, string, SecretScope) error
 services/databricks/driver.Secrets.DeleteSecret(context.Context, string, string, string) error
 services/databricks/driver.Secrets.DeleteSecretACL(context.Context, string, string, string) error
@@ -1803,6 +1817,12 @@ services/databricks/driver.UnityCatalogs.ListSchemas(context.Context, string, st
 services/databricks/driver.UnityCatalogs.ListTables(context.Context, string, string, string) ([]Table, error)
 services/databricks/driver.UnityCatalogs.UpdateCatalog(context.Context, string, string, CatalogUpdate) (*Catalog, error)
 services/databricks/driver.UnityCatalogs.UpdateSchema(context.Context, string, string, SchemaUpdate) (*Schema, error)
+services/databricks/driver.WorkspaceFiles.DeleteWorkspaceObject(context.Context, string, string, bool) error
+services/databricks/driver.WorkspaceFiles.ExportWorkspaceObject(context.Context, string, string) ([]byte, error)
+services/databricks/driver.WorkspaceFiles.GetWorkspaceObject(context.Context, string, string) (*WorkspaceObject, error)
+services/databricks/driver.WorkspaceFiles.ImportWorkspaceObject(context.Context, string, *WorkspaceImport) error
+services/databricks/driver.WorkspaceFiles.ListWorkspaceObjects(context.Context, string, string) ([]WorkspaceObject, error)
+services/databricks/driver.WorkspaceFiles.MakeWorkspaceDirs(context.Context, string, string) error
 services/databricks/driver.WorkspaceResolver.ResolveWorkspace(context.Context, string) (string, error)
 services/datacatalog/driver.DataCatalog.CreateEntry(context.Context, *EntryConfig) (*Entry, error)
 services/datacatalog/driver.DataCatalog.CreateEntryGroup(context.Context, *EntryGroupConfig) (*EntryGroup, error)

@@ -68,21 +68,9 @@ server/aws/glue.Handler.routes	static	-	route table built once when the handler 
 server/aws/healthlake.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/kendra.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/timestreamwrite.Handler.routes	static	-	route table built once when the handler is assembled
-server/azure/databricks/dbfs.Handler.blocks	debt	A5	WS2-32
-server/azure/databricks/dbfs.Handler.bpaths	debt	A5	WS2-32
-server/azure/databricks/dbfs.Handler.dirs	debt	A5	WS2-32
-server/azure/databricks/dbfs.Handler.files	debt	A5	WS2-32
-server/azure/databricks/dbfs.Handler.mu	debt	A5	WS2-32
-server/azure/databricks/dbfs.Handler.nextHnd	debt	A5	WS2-32
-server/azure/databricks/repos.Handler.mu	debt	A5	WS2-32
-server/azure/databricks/repos.Handler.nextID	debt	A5	WS2-32
-server/azure/databricks/repos.Handler.repos	debt	A5	WS2-32
 server/azure/databricks/sqlwarehouses.Handler.items	debt	A5	WS2-33
 server/azure/databricks/sqlwarehouses.Handler.mu	debt	A5	WS2-33
 server/azure/databricks/sqlwarehouses.Handler.nextID	debt	A5	WS2-33
-server/azure/databricks/wsfs.Handler.mu	debt	A5	WS2-32
-server/azure/databricks/wsfs.Handler.nextID	debt	A5	WS2-32
-server/azure/databricks/wsfs.Handler.objects	debt	A5	WS2-32
 server/azure/resourcegroups.Handler.moveMu	lock	G1	WS3-35c
 server/azure/resourcegroups.Handler.mu	lock	G1	WS3-35
 server/serverkit.App.adminToken	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring

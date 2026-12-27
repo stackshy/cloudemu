@@ -56,11 +56,10 @@ server/azure/containerinstances	debt	G1	G1-def-server-rules
 server/azure/cosmosaccount	debt	G1	G1-def-server-rules	11
 server/azure/cosmosdb	debt	G1	G1-def-server-rules	38
 server/azure/cosmospostgresql	debt	G1	G1-def-server-rules
-server/azure/databricks/dbfs	debt	G1	G1-def-server-rules	20
-server/azure/databricks/repos	debt	G1	G1-def-server-rules	5
+server/azure/databricks/dbfs	debt	G1	G1-def-server-rules
 server/azure/databricks/scim	debt	G1	G1-def-server-rules
 server/azure/databricks/sqlwarehouses	debt	G1	G1-def-server-rules	8
-server/azure/databricks/wsfs	debt	G1	G1-def-server-rules	17
+server/azure/databricks/wsfs	debt	G1	G1-def-server-rules
 server/azure/deployments	debt	G1	G1-def-server-rules	15
 server/azure/disks	debt	G1	G1-def-server-rules	7
 server/azure/dns	debt	G1	G1-def-server-rules	2

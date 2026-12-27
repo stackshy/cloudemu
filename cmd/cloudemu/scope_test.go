@@ -68,10 +68,7 @@ func TestServeScope(t *testing.T) {
 		{Name: "azure/scope/tags-api-patch", Run: azureTagsAPIPatch},
 		{Name: "azure/databricks/workspace-compute-isolation", Run: dbxWorkspaceComputeIsolation},
 		{Name: "azure/databricks/workspace-secrets-isolation", Run: dbxWorkspaceSecretsIsolation},
-		{
-			Name: "azure/databricks/workspace-files-isolation", Run: dbxWorkspaceFilesIsolation,
-			Gap: &servetest.Gap{Issues: []string{"A2", "A5"}, Symptom: "directory visible"},
-		},
+		{Name: "azure/databricks/workspace-files-isolation", Run: dbxWorkspaceFilesIsolation},
 		{Name: "azure/databricks/uc-catalog", Run: dbxCatalogScope},
 		{Name: "azure/databricks/uc-schema", Run: dbxSchemaScope},
 		{Name: "azure/databricks/uc-metastore", Run: dbxMetastoreScope},

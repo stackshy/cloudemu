@@ -25,23 +25,14 @@ func TestErrorsGolden(t *testing.T) {
 		add(servetest.ErrorSectionPairs, name, write)
 	}
 
-	pair("wsfsError 400 DIRECTORY_NOT_EMPTY", func(w http.ResponseWriter, r *http.Request) {
-		wsfsError(w, 400, "DIRECTORY_NOT_EMPTY", servetest.ErrorGoldenMessage)
-	})
 	pair("wsfsError 400 INVALID_PARAMETER_VALUE", func(w http.ResponseWriter, r *http.Request) {
 		wsfsError(w, 400, "INVALID_PARAMETER_VALUE", servetest.ErrorGoldenMessage)
 	})
 	pair("wsfsError 400 MALFORMED_REQUEST", func(w http.ResponseWriter, r *http.Request) {
 		wsfsError(w, 400, "MALFORMED_REQUEST", servetest.ErrorGoldenMessage)
 	})
-	pair("wsfsError 400 RESOURCE_ALREADY_EXISTS", func(w http.ResponseWriter, r *http.Request) {
-		wsfsError(w, 400, "RESOURCE_ALREADY_EXISTS", servetest.ErrorGoldenMessage)
-	})
 	pair("wsfsError 404 ENDPOINT_NOT_FOUND", func(w http.ResponseWriter, r *http.Request) {
 		wsfsError(w, 404, "ENDPOINT_NOT_FOUND", servetest.ErrorGoldenMessage)
-	})
-	pair("wsfsError 404 RESOURCE_DOES_NOT_EXIST", func(w http.ResponseWriter, r *http.Request) {
-		wsfsError(w, 404, "RESOURCE_DOES_NOT_EXIST", servetest.ErrorGoldenMessage)
 	})
 	pair("wsfsError 405 INVALID_PARAMETER_VALUE", func(w http.ResponseWriter, r *http.Request) {
 		wsfsError(w, 405, "INVALID_PARAMETER_VALUE", servetest.ErrorGoldenMessage)

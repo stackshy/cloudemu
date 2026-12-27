@@ -26,18 +26,21 @@ type JSONDataPlaneEntry struct {
 
 // Data-plane codes that answer more than one error.
 const (
-	codeNotFound            = "NotFound"
-	codeBadRequest          = "BadRequest"
-	codeForbidden           = "Forbidden"
-	codeInternalServerError = "InternalServerError"
-	codeNotImplemented      = "NotImplemented"
-	codeUnauthorized        = "Unauthorized"
-	codeConflict            = "Conflict"
-	codeTooManyRequests     = "TooManyRequests"
-	codeServiceUnavailable  = "ServiceUnavailable"
-	codeInvalidState        = "INVALID_STATE"
-	fieldErrorCode          = "error_code"
-	fieldCode               = "code"
+	codeNotFound              = "NotFound"
+	codeBadRequest            = "BadRequest"
+	codeForbidden             = "Forbidden"
+	codeInternalServerError   = "InternalServerError"
+	codeNotImplemented        = "NotImplemented"
+	codeUnauthorized          = "Unauthorized"
+	codeConflict              = "Conflict"
+	codeTooManyRequests       = "TooManyRequests"
+	codeServiceUnavailable    = "ServiceUnavailable"
+	codeInvalidState          = "INVALID_STATE"
+	codeDirectoryNotEmpty     = "DIRECTORY_NOT_EMPTY"
+	codeResourceDoesNotExist  = "RESOURCE_DOES_NOT_EXIST"
+	codeResourceAlreadyExists = "RESOURCE_ALREADY_EXISTS"
+	fieldErrorCode            = "error_code"
+	fieldCode                 = "code"
 )
 
 // DataPlaneErrors holds the answers the data planes with a nested error share.
@@ -83,8 +86,8 @@ func CosmosErrors() wire.Table[JSONDataPlaneEntry] {
 // https://docs.databricks.com/api/azure/workspace/introduction
 func DatabricksErrors() wire.Table[JSONDataPlaneEntry] {
 	return wire.Table[JSONDataPlaneEntry]{Codes: map[cerrors.Code]JSONDataPlaneEntry{
-		cerrors.NotFound:           {Status: http.StatusNotFound, Code: "RESOURCE_DOES_NOT_EXIST", Field: fieldErrorCode},
-		cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: "RESOURCE_ALREADY_EXISTS", Field: fieldErrorCode},
+		cerrors.NotFound:           {Status: http.StatusNotFound, Code: codeResourceDoesNotExist, Field: fieldErrorCode},
+		cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: codeResourceAlreadyExists, Field: fieldErrorCode},
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "INVALID_PARAMETER_VALUE", Field: fieldErrorCode},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: codeInvalidState, Field: fieldErrorCode},
 		cerrors.PermissionDenied:   {Status: http.StatusForbidden, Code: "PERMISSION_DENIED", Field: fieldErrorCode},
@@ -97,7 +100,18 @@ func DatabricksErrors() wire.Table[JSONDataPlaneEntry] {
 		cerrors.Aborted:            {Status: http.StatusConflict, Code: "ABORTED", Field: fieldErrorCode},
 	}, Reasons: map[string]JSONDataPlaneEntry{
 		"MetastoreDoesNotExist": {Status: http.StatusNotFound, Code: "METASTORE_DOES_NOT_EXIST", Field: fieldErrorCode},
+		codeDirectoryNotEmpty:   {Status: http.StatusBadRequest, Code: codeDirectoryNotEmpty, Field: fieldErrorCode},
+		// An unknown DBFS stream handle.
+		codeResourceDoesNotExist: {Status: http.StatusBadRequest, Code: codeResourceDoesNotExist, Field: fieldErrorCode},
 	}}
+}
+
+// DatabricksFileErrors is DatabricksErrors for the Workspace and DBFS APIs,
+// which answer 400 for an object that already exists.
+func DatabricksFileErrors() wire.Table[JSONDataPlaneEntry] {
+	return DatabricksErrors().With(wire.Table[JSONDataPlaneEntry]{Codes: map[cerrors.Code]JSONDataPlaneEntry{
+		cerrors.AlreadyExists: {Status: http.StatusBadRequest, Code: codeResourceAlreadyExists, Field: fieldErrorCode},
+	}})
 }
 
 type dataPlaneEnvelope struct {

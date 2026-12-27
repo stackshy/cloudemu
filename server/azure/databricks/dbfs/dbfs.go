@@ -1,7 +1,6 @@
 // Package dbfs implements the Databricks DBFS data-plane REST API
-// (the /api/2.0/dbfs/... surface) as a server.Handler, backed by an in-memory
-// filesystem. Point the real github.com/databricks/databricks-sdk-go
-// WorkspaceClient at a server registered with this handler and w.Dbfs.Put,
+// (the /api/2.0/dbfs/... surface) as a server.Handler. Point the real
+// github.com/databricks/databricks-sdk-go WorkspaceClient at a server registered with this handler and w.Dbfs.Put,
 // Read, List, Mkdirs, Delete, GetStatus, and the block-upload helpers
 // (WriteFile via create/add-block/close) work end-to-end.
 //
@@ -23,12 +22,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"path"
-	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
+	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -55,33 +54,19 @@ const (
 
 // Databricks error codes.
 const (
-	codeNotFound     = "RESOURCE_DOES_NOT_EXIST"
-	codeExists       = "RESOURCE_ALREADY_EXISTS"
 	codeInvalidParam = "INVALID_PARAMETER_VALUE"
 	codeNotFoundPath = "ENDPOINT_NOT_FOUND"
 	codeMalformed    = "MALFORMED_REQUEST"
 	codeMethod       = "INVALID_PARAMETER_VALUE"
 )
 
-// Handler serves the DBFS data-plane REST API over an in-memory filesystem.
+// Handler serves the DBFS data-plane REST API.
 type Handler struct {
-	mu      sync.RWMutex
-	files   map[string][]byte // absolute path -> contents
-	dirs    map[string]bool   // absolute path -> exists (set of directories)
-	blocks  map[int64][]byte  // open write-stream handle -> accumulated bytes
-	bpaths  map[int64]string  // open write-stream handle -> target path
-	nextHnd int64
+	dp driver.DBFS
 }
 
-// New returns a DBFS handler with an empty filesystem (root "/" always exists).
-func New() *Handler {
-	return &Handler{
-		files:  make(map[string][]byte),
-		dirs:   map[string]bool{"/": true},
-		blocks: make(map[int64][]byte),
-		bpaths: make(map[int64]string),
-	}
-}
+// New returns a DBFS handler backed by dp.
+func New(dp driver.DBFS) *Handler { return &Handler{dp: dp} }
 
 // claims accepts /api/{ver}/dbfs/... paths.
 func (*Handler) claims(r *http.Request) bool {
@@ -145,6 +130,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt.fn(h, w, r)
 }
 
+// answer writes an empty object, or err.
+func answer(w http.ResponseWriter, err error) {
+	if err != nil {
+		databricks.WriteFileError(w, err)
+
+		return
+	}
+
+	writeJSON(w, struct{}{})
+}
+
 type mkdirsRequest struct {
 	Path string `json:"path"`
 }
@@ -155,25 +151,7 @@ func (h *Handler) mkdirs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p := cleanPath(req.Path)
-	if p == "" {
-		writeErr(w, http.StatusBadRequest, codeInvalidParam, "path is required")
-
-		return
-	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if _, ok := h.files[p]; ok {
-		writeErr(w, http.StatusBadRequest, codeInvalidParam, "path already exists as a file: "+p)
-
-		return
-	}
-
-	h.makeDirs(p)
-
-	writeJSON(w, struct{}{})
+	answer(w, h.dp.MakeDBFSDirs(r.Context(), scope.DataPlaneID(r.Context()), cleanPath(req.Path)))
 }
 
 type putRequest struct {
@@ -188,13 +166,6 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p := cleanPath(req.Path)
-	if p == "" {
-		writeErr(w, http.StatusBadRequest, codeInvalidParam, "path is required")
-
-		return
-	}
-
 	data, err := base64.StdEncoding.DecodeString(req.Contents)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, codeInvalidParam, "contents is not valid base64")
@@ -202,14 +173,7 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if !h.writeFile(w, p, data, req.Overwrite) {
-		return
-	}
-
-	writeJSON(w, struct{}{})
+	answer(w, h.dp.PutDBFSFile(r.Context(), scope.DataPlaneID(r.Context()), cleanPath(req.Path), data, req.Overwrite))
 }
 
 type createRequest struct {
@@ -227,34 +191,14 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p := cleanPath(req.Path)
-	if p == "" {
-		writeErr(w, http.StatusBadRequest, codeInvalidParam, "path is required")
+	handle, err := h.dp.OpenDBFSStream(r.Context(), scope.DataPlaneID(r.Context()), cleanPath(req.Path), req.Overwrite)
+	if err != nil {
+		databricks.WriteFileError(w, err)
 
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if _, ok := h.files[p]; ok && !req.Overwrite {
-		writeErr(w, http.StatusBadRequest, codeExists, "file already exists: "+p)
-
-		return
-	}
-
-	if h.dirs[p] {
-		writeErr(w, http.StatusBadRequest, codeInvalidParam, "path is a directory: "+p)
-
-		return
-	}
-
-	h.nextHnd++
-	hnd := h.nextHnd
-	h.blocks[hnd] = []byte{}
-	h.bpaths[hnd] = p
-
-	writeJSON(w, createResponse{Handle: hnd})
+	writeJSON(w, createResponse{Handle: handle})
 }
 
 type addBlockRequest struct {
@@ -275,19 +219,7 @@ func (h *Handler) addBlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	buf, ok := h.blocks[req.Handle]
-	if !ok {
-		writeErr(w, http.StatusBadRequest, codeNotFound, "unknown stream handle")
-
-		return
-	}
-
-	h.blocks[req.Handle] = append(buf, data...)
-
-	writeJSON(w, struct{}{})
+	answer(w, h.dp.AppendDBFSStream(r.Context(), scope.DataPlaneID(r.Context()), req.Handle, data))
 }
 
 type closeRequest struct {
@@ -300,27 +232,7 @@ func (h *Handler) closeStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	buf, ok := h.blocks[req.Handle]
-	if !ok {
-		writeErr(w, http.StatusBadRequest, codeNotFound, "unknown stream handle")
-
-		return
-	}
-
-	p := h.bpaths[req.Handle]
-	delete(h.blocks, req.Handle)
-	delete(h.bpaths, req.Handle)
-
-	// The create call already enforced overwrite semantics, so persist
-	// unconditionally here.
-	if !h.writeFile(w, p, buf, true) {
-		return
-	}
-
-	writeJSON(w, struct{}{})
+	answer(w, h.dp.CloseDBFSStream(r.Context(), scope.DataPlaneID(r.Context()), req.Handle))
 }
 
 type deleteRequest struct {
@@ -334,51 +246,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p := cleanPath(req.Path)
-	if p == "" {
-		writeErr(w, http.StatusBadRequest, codeInvalidParam, "path is required")
-
-		return
-	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if _, ok := h.files[p]; ok {
-		delete(h.files, p)
-		writeJSON(w, struct{}{})
-
-		return
-	}
-
-	if h.dirs[p] {
-		h.deleteDir(w, p, req.Recursive)
-
-		return
-	}
-
-	writeErr(w, http.StatusNotFound, codeNotFound, "no such file or directory: "+p)
-}
-
-// deleteDir removes directory p; requires recursive when it has children.
-func (h *Handler) deleteDir(w http.ResponseWriter, p string, recursive bool) {
-	children := h.childPaths(p)
-	if len(children) > 0 && !recursive {
-		writeErr(w, http.StatusBadRequest, codeInvalidParam, "directory not empty: "+p)
-
-		return
-	}
-
-	for _, c := range children {
-		delete(h.files, c)
-		delete(h.dirs, c)
-	}
-
-	if p != "/" {
-		delete(h.dirs, p)
-	}
-
-	writeJSON(w, struct{}{})
+	answer(w, h.dp.DeleteDBFS(r.Context(), scope.DataPlaneID(r.Context()), cleanPath(req.Path), req.Recursive))
 }
 
 type fileInfo struct {
@@ -388,29 +256,14 @@ type fileInfo struct {
 }
 
 func (h *Handler) getStatus(w http.ResponseWriter, r *http.Request) {
-	p := cleanPath(r.URL.Query().Get("path"))
-	if p == "" {
-		writeErr(w, http.StatusBadRequest, codeInvalidParam, "path is required")
+	e, err := h.dp.GetDBFSStatus(r.Context(), scope.DataPlaneID(r.Context()), cleanPath(r.URL.Query().Get("path")))
+	if err != nil {
+		databricks.WriteFileError(w, err)
 
 		return
 	}
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	if data, ok := h.files[p]; ok {
-		writeJSON(w, fileInfo{Path: p, IsDir: false, FileSize: int64(len(data))})
-
-		return
-	}
-
-	if h.dirs[p] {
-		writeJSON(w, fileInfo{Path: p, IsDir: true})
-
-		return
-	}
-
-	writeErr(w, http.StatusNotFound, codeNotFound, "no such file or directory: "+p)
+	writeJSON(w, fileInfo{Path: e.Path, IsDir: e.IsDir, FileSize: e.Size})
 }
 
 type listResponse struct {
@@ -418,30 +271,19 @@ type listResponse struct {
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
-	p := cleanPath(r.URL.Query().Get("path"))
-	if p == "" {
-		writeErr(w, http.StatusBadRequest, codeInvalidParam, "path is required")
+	entries, err := h.dp.ListDBFS(r.Context(), scope.DataPlaneID(r.Context()), cleanPath(r.URL.Query().Get("path")))
+	if err != nil {
+		databricks.WriteFileError(w, err)
 
 		return
 	}
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	// Listing a file returns details of just that file.
-	if data, ok := h.files[p]; ok {
-		writeJSON(w, listResponse{Files: []fileInfo{{Path: p, IsDir: false, FileSize: int64(len(data))}}})
-
-		return
+	out := make([]fileInfo, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, fileInfo{Path: e.Path, IsDir: e.IsDir, FileSize: e.Size})
 	}
 
-	if !h.dirs[p] {
-		writeErr(w, http.StatusNotFound, codeNotFound, "no such file or directory: "+p)
-
-		return
-	}
-
-	writeJSON(w, listResponse{Files: h.directChildren(p)})
+	writeJSON(w, listResponse{Files: out})
 }
 
 type readResponse struct {
@@ -452,39 +294,19 @@ type readResponse struct {
 func (h *Handler) read(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
-	p := cleanPath(q.Get("path"))
-	if p == "" {
-		writeErr(w, http.StatusBadRequest, codeInvalidParam, "path is required")
-
-		return
-	}
-
 	offset, length, ok := parseReadRange(w, q.Get("offset"), q.Get("length"))
 	if !ok {
 		return
 	}
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	data, ok := h.files[p]
-	if !ok {
-		if h.dirs[p] {
-			writeErr(w, http.StatusBadRequest, codeInvalidParam, "cannot read a directory: "+p)
-
-			return
-		}
-
-		writeErr(w, http.StatusNotFound, codeNotFound, "no such file: "+p)
+	data, err := h.dp.ReadDBFSFile(r.Context(), scope.DataPlaneID(r.Context()), cleanPath(q.Get("path")), offset, length)
+	if err != nil {
+		databricks.WriteFileError(w, err)
 
 		return
 	}
 
-	chunk := sliceRange(data, offset, length)
-	writeJSON(w, readResponse{
-		BytesRead: int64(len(chunk)),
-		Data:      base64.StdEncoding.EncodeToString(chunk),
-	})
+	writeJSON(w, readResponse{BytesRead: int64(len(data)), Data: base64.StdEncoding.EncodeToString(data)})
 }
 
 // parseReadRange parses the offset/length query params (both optional).
@@ -510,131 +332,6 @@ func parseReadRange(w http.ResponseWriter, offsetStr, lengthStr string) (offset,
 	}
 
 	return offset, length, true
-}
-
-// sliceRange returns data[offset:offset+length], clamped to bounds. A length of
-// 0 means read to end of file.
-func sliceRange(data []byte, offset, length int64) []byte {
-	if offset >= int64(len(data)) {
-		return nil
-	}
-
-	end := int64(len(data))
-	// Guard against int64 overflow: a huge length (e.g. math.MaxInt64) makes
-	// offset+length wrap negative, which would slice with low > high and panic.
-	if want := offset + length; length > 0 && want >= offset && want < end {
-		end = want
-	}
-
-	return data[offset:end]
-}
-
-// writeFile persists data at p, enforcing overwrite and creating parent dirs.
-// It writes an error response and returns false on failure. Caller holds the
-// write lock.
-func (h *Handler) writeFile(w http.ResponseWriter, p string, data []byte, overwrite bool) bool {
-	if h.dirs[p] {
-		writeErr(w, http.StatusBadRequest, codeInvalidParam, "path is a directory: "+p)
-
-		return false
-	}
-
-	if _, ok := h.files[p]; ok && !overwrite {
-		writeErr(w, http.StatusBadRequest, codeExists, "file already exists: "+p)
-
-		return false
-	}
-
-	h.makeDirs(parentOf(p))
-	h.files[p] = data
-
-	return true
-}
-
-// makeDirs records p and all of its ancestors as directories. Caller holds the
-// write lock.
-func (h *Handler) makeDirs(p string) {
-	for d := cleanPath(p); d != ""; d = parentOf(d) {
-		h.dirs[d] = true
-
-		if d == "/" {
-			break
-		}
-	}
-}
-
-// childPaths returns every file and directory strictly beneath dir. Caller
-// holds a lock.
-func (h *Handler) childPaths(dir string) []string {
-	prefix := dirPrefix(dir)
-
-	var out []string
-
-	for f := range h.files {
-		if strings.HasPrefix(f, prefix) {
-			out = append(out, f)
-		}
-	}
-
-	for d := range h.dirs {
-		if d != dir && strings.HasPrefix(d, prefix) {
-			out = append(out, d)
-		}
-	}
-
-	return out
-}
-
-// directChildren returns the immediate entries of dir, sorted by path. Caller
-// holds a lock.
-func (h *Handler) directChildren(dir string) []fileInfo {
-	prefix := dirPrefix(dir)
-
-	out := make([]fileInfo, 0)
-
-	for f, data := range h.files {
-		if isDirectChild(f, prefix) {
-			out = append(out, fileInfo{Path: f, IsDir: false, FileSize: int64(len(data))})
-		}
-	}
-
-	for d := range h.dirs {
-		if d != dir && isDirectChild(d, prefix) {
-			out = append(out, fileInfo{Path: d, IsDir: true})
-		}
-	}
-
-	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
-
-	return out
-}
-
-// isDirectChild reports whether p sits immediately under prefix (no deeper).
-func isDirectChild(p, prefix string) bool {
-	if !strings.HasPrefix(p, prefix) {
-		return false
-	}
-
-	return !strings.Contains(p[len(prefix):], "/")
-}
-
-// dirPrefix returns dir with a guaranteed trailing slash for prefix matching.
-func dirPrefix(dir string) string {
-	if dir == "/" {
-		return "/"
-	}
-
-	return dir + "/"
-}
-
-// parentOf returns the parent directory of an absolute path.
-func parentOf(p string) string {
-	parent := path.Dir(p)
-	if parent == "." {
-		return "/"
-	}
-
-	return parent
 }
 
 // cleanPath normalizes a DBFS path to an absolute, slash-cleaned form. An empty

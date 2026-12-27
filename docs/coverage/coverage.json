@@ -8283,6 +8283,44 @@
         ]
       },
       {
+        "name": "DBFS",
+        "doc": "DBFS is the Databricks file system of a workspace. Paths are absolute, and",
+        "operations": [
+          {
+            "name": "AppendDBFSStream"
+          },
+          {
+            "name": "CloseDBFSStream"
+          },
+          {
+            "name": "DeleteDBFS"
+          },
+          {
+            "name": "GetDBFSStatus"
+          },
+          {
+            "name": "ListDBFS",
+            "doc": "ListDBFS lists what is directly in a directory, or the one file at path."
+          },
+          {
+            "name": "MakeDBFSDirs",
+            "doc": "MakeDBFSDirs creates a directory with its missing parents."
+          },
+          {
+            "name": "OpenDBFSStream",
+            "doc": "OpenDBFSStream starts an upload in blocks. The file appears when the"
+          },
+          {
+            "name": "PutDBFSFile",
+            "doc": "PutDBFSFile writes a file and creates its missing parents."
+          },
+          {
+            "name": "ReadDBFSFile",
+            "doc": "ReadDBFSFile returns up to length bytes from offset, or the rest of the"
+          }
+        ]
+      },
+      {
         "name": "Databricks",
         "doc": "Databricks is the interface that workspace service implementations must",
         "operations": [
@@ -8480,6 +8518,29 @@
         ]
       },
       {
+        "name": "Repos",
+        "doc": "Repos is the Git folders of a workspace.",
+        "operations": [
+          {
+            "name": "CreateRepo"
+          },
+          {
+            "name": "DeleteRepo"
+          },
+          {
+            "name": "GetRepo"
+          },
+          {
+            "name": "ListRepos",
+            "doc": "ListRepos lists the repos in path order."
+          },
+          {
+            "name": "UpdateRepo",
+            "doc": "UpdateRepo checks out a branch or a tag and returns the repo."
+          }
+        ]
+      },
+      {
         "name": "Secrets",
         "doc": "Secrets is the secret scopes of a workspace with their secrets and ACLs.",
         "operations": [
@@ -8666,6 +8727,33 @@
           },
           {
             "name": "UpdateSchema"
+          }
+        ]
+      },
+      {
+        "name": "WorkspaceFiles",
+        "doc": "WorkspaceFiles is the tree of notebooks, files and directories of a",
+        "operations": [
+          {
+            "name": "DeleteWorkspaceObject"
+          },
+          {
+            "name": "ExportWorkspaceObject",
+            "doc": "ExportWorkspaceObject returns the content of a notebook or a file."
+          },
+          {
+            "name": "GetWorkspaceObject"
+          },
+          {
+            "name": "ImportWorkspaceObject"
+          },
+          {
+            "name": "ListWorkspaceObjects",
+            "doc": "ListWorkspaceObjects lists what is directly in a directory."
+          },
+          {
+            "name": "MakeWorkspaceDirs",
+            "doc": "MakeWorkspaceDirs creates a directory with its missing parents."
           }
         ]
       },

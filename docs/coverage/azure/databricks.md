@@ -91,6 +91,22 @@ CurrentUsers says who the caller of a workspace is.
 | --- | --- |
 | `CurrentUser` | CurrentUser returns the caller as a user of a workspace. |
 
+### DBFS
+
+DBFS is the Databricks file system of a workspace. Paths are absolute, and
+
+| Operation | Description |
+| --- | --- |
+| `AppendDBFSStream` |  |
+| `CloseDBFSStream` |  |
+| `DeleteDBFS` |  |
+| `GetDBFSStatus` |  |
+| `ListDBFS` | ListDBFS lists what is directly in a directory, or the one file at path. |
+| `MakeDBFSDirs` | MakeDBFSDirs creates a directory with its missing parents. |
+| `OpenDBFSStream` | OpenDBFSStream starts an upload in blocks. The file appears when the |
+| `PutDBFSFile` | PutDBFSFile writes a file and creates its missing parents. |
+| `ReadDBFSFile` | ReadDBFSFile returns up to length bytes from offset, or the rest of the |
+
 ### Databricks
 
 Databricks is the interface that workspace service implementations must
@@ -177,6 +193,18 @@ Pipelines holds the Delta Live Tables pipelines of a workspace.
 | `StartPipelineUpdate` |  |
 | `StopPipeline` |  |
 
+### Repos
+
+Repos is the Git folders of a workspace.
+
+| Operation | Description |
+| --- | --- |
+| `CreateRepo` |  |
+| `DeleteRepo` |  |
+| `GetRepo` |  |
+| `ListRepos` | ListRepos lists the repos in path order. |
+| `UpdateRepo` | UpdateRepo checks out a branch or a tag and returns the repo. |
+
 ### Secrets
 
 Secrets is the secret scopes of a workspace with their secrets and ACLs.
@@ -260,6 +288,19 @@ UnityCatalogs manages the catalogs, schemas and tables of the metastore that
 | `ListTables` | ListTables lists the tables of a catalog and schema; "" is any. |
 | `UpdateCatalog` |  |
 | `UpdateSchema` |  |
+
+### WorkspaceFiles
+
+WorkspaceFiles is the tree of notebooks, files and directories of a
+
+| Operation | Description |
+| --- | --- |
+| `DeleteWorkspaceObject` |  |
+| `ExportWorkspaceObject` | ExportWorkspaceObject returns the content of a notebook or a file. |
+| `GetWorkspaceObject` |  |
+| `ImportWorkspaceObject` |  |
+| `ListWorkspaceObjects` | ListWorkspaceObjects lists what is directly in a directory. |
+| `MakeWorkspaceDirs` | MakeWorkspaceDirs creates a directory with its missing parents. |
 
 ### WorkspaceResolver
 

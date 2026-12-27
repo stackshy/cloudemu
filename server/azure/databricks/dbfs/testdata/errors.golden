@@ -26,39 +26,12 @@ Content-Type: application/json
   "message": "golden \"msg\" & <tag>"
 }
 
-## writeErr 400 RESOURCE_ALREADY_EXISTS
-status: 400
-Content-Type: application/json
-
-{
-  "error_code": "RESOURCE_ALREADY_EXISTS",
-  "message": "golden \"msg\" & <tag>"
-}
-
-## writeErr 400 RESOURCE_DOES_NOT_EXIST
-status: 400
-Content-Type: application/json
-
-{
-  "error_code": "RESOURCE_DOES_NOT_EXIST",
-  "message": "golden \"msg\" & <tag>"
-}
-
 ## writeErr 404 ENDPOINT_NOT_FOUND
 status: 404
 Content-Type: application/json
 
 {
   "error_code": "ENDPOINT_NOT_FOUND",
-  "message": "golden \"msg\" & <tag>"
-}
-
-## writeErr 404 RESOURCE_DOES_NOT_EXIST
-status: 404
-Content-Type: application/json
-
-{
-  "error_code": "RESOURCE_DOES_NOT_EXIST",
   "message": "golden \"msg\" & <tag>"
 }
 

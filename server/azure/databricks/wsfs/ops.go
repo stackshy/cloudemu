@@ -1,9 +1,15 @@
 package wsfs
 
 import (
+	"cmp"
 	"encoding/base64"
+	"io"
+	"mime"
 	"net/http"
-	"strings"
+
+	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
+	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // importRequest is the POST /import body.
@@ -52,56 +58,60 @@ func (h *Handler) serveImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req importRequest
-	if !wsfsDecode(w, r, &req) {
+	in, ok := decodeImport(w, r)
+	if !ok {
 		return
 	}
 
-	path := normalizePath(req.Path)
-	if path == "" {
-		wsfsError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "path is required")
+	answer(w, h.dp.ImportWorkspaceObject(r.Context(), scope.DataPlaneID(r.Context()), in))
+}
 
-		return
+// decodeImport reads an import request: JSON with the content in base64, or a
+// multipart form with the content as a file, as the SDK's Upload sends it.
+func decodeImport(w http.ResponseWriter, r *http.Request) (in *driver.WorkspaceImport, ok bool) {
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err == nil && mt == "multipart/form-data" {
+		return decodeImportForm(w, r)
+	}
+
+	var req importRequest
+	if !wsfsDecode(w, r, &req) {
+		return nil, false
 	}
 
 	content, err := base64.StdEncoding.DecodeString(req.Content)
 	if err != nil {
 		wsfsError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "content is not valid base64")
 
-		return
+		return nil, false
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	return &driver.WorkspaceImport{
+		Path: normalizePath(req.Path), Format: req.Format, Language: req.Language, Content: content, Overwrite: req.Overwrite,
+	}, true
+}
 
-	if existing, ok := h.objects[path]; ok {
-		if existing.ObjectType == objectDirectory {
-			wsfsError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "path is a directory")
+func decodeImportForm(w http.ResponseWriter, r *http.Request) (in *driver.WorkspaceImport, ok bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, wsfsMaxBodyBytes)
 
-			return
-		}
+	file, _, err := r.FormFile("content")
+	if err != nil {
+		wsfsError(w, http.StatusBadRequest, "MALFORMED_REQUEST", "invalid form: "+err.Error())
 
-		if !req.Overwrite {
-			wsfsError(w, http.StatusBadRequest, "RESOURCE_ALREADY_EXISTS", "object already exists: "+path)
+		return nil, false
+	}
+	defer file.Close()
 
-			return
-		}
+	content, err := io.ReadAll(file)
+	if err != nil {
+		wsfsError(w, http.StatusBadRequest, "MALFORMED_REQUEST", "invalid form: "+err.Error())
+
+		return nil, false
 	}
 
-	language := req.Language
-	if language == "" {
-		language = defaultLanguage
-	}
-
-	h.nextID++
-	h.objects[path] = &object{
-		Content:    content,
-		ObjectType: objectNotebook,
-		Language:   language,
-		ObjectID:   h.nextID,
-	}
-
-	wsfsJSON(w, struct{}{})
+	return &driver.WorkspaceImport{
+		Path: normalizePath(r.FormValue("path")), Format: r.FormValue("format"), Language: r.FormValue("language"),
+		Content: content, Overwrite: r.FormValue("overwrite") == "true",
+	}, true
 }
 
 func (h *Handler) serveExport(w http.ResponseWriter, r *http.Request) {
@@ -111,37 +121,18 @@ func (h *Handler) serveExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	path := normalizePath(r.URL.Query().Get("path"))
-	if path == "" {
-		wsfsError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "path is required")
+	q := r.URL.Query()
 
-		return
-	}
-
-	format := r.URL.Query().Get("format")
-	if format == "" {
-		format = "SOURCE"
-	}
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	obj, ok := h.objects[path]
-	if !ok {
-		wsfsError(w, http.StatusNotFound, "RESOURCE_DOES_NOT_EXIST", "object does not exist: "+path)
-
-		return
-	}
-
-	if obj.ObjectType == objectDirectory {
-		wsfsError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "cannot export a directory in this format")
+	content, err := h.dp.ExportWorkspaceObject(r.Context(), scope.DataPlaneID(r.Context()), normalizePath(q.Get("path")))
+	if err != nil {
+		databricks.WriteFileError(w, err)
 
 		return
 	}
 
 	wsfsJSON(w, exportResponse{
-		Content:  base64.StdEncoding.EncodeToString(obj.Content),
-		FileType: format,
+		Content:  base64.StdEncoding.EncodeToString(content),
+		FileType: cmp.Or(q.Get("format"), "SOURCE"),
 	})
 }
 
@@ -152,32 +143,16 @@ func (h *Handler) serveList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	path := normalizePath(r.URL.Query().Get("path"))
-	if path == "" {
-		wsfsError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "path is required")
+	objects, err := h.dp.ListWorkspaceObjects(r.Context(), scope.DataPlaneID(r.Context()), normalizePath(r.URL.Query().Get("path")))
+	if err != nil {
+		databricks.WriteFileError(w, err)
 
 		return
 	}
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	if _, ok := h.objects[path]; !ok {
-		wsfsError(w, http.StatusNotFound, "RESOURCE_DOES_NOT_EXIST", "path does not exist: "+path)
-
-		return
-	}
-
-	out := make([]objectInfo, 0)
-
-	for p, obj := range h.objects {
-		if p == path || p == "/" {
-			continue
-		}
-
-		if parentOf(p) == path {
-			out = append(out, h.toObjectInfo(p, obj))
-		}
+	out := make([]objectInfo, 0, len(objects))
+	for i := range objects {
+		out = append(out, toObjectInfo(&objects[i]))
 	}
 
 	wsfsJSON(w, listResponse{Objects: out})
@@ -195,30 +170,7 @@ func (h *Handler) serveMkdirs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	path := normalizePath(req.Path)
-	if path == "" {
-		wsfsError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "path is required")
-
-		return
-	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if existing, ok := h.objects[path]; ok {
-		if existing.ObjectType == objectDirectory {
-			wsfsJSON(w, struct{}{})
-
-			return
-		}
-
-		wsfsError(w, http.StatusBadRequest, "RESOURCE_ALREADY_EXISTS", "a non-directory object exists at: "+path)
-
-		return
-	}
-
-	h.makeDirs(path)
-	wsfsJSON(w, struct{}{})
+	answer(w, h.dp.MakeWorkspaceDirs(r.Context(), scope.DataPlaneID(r.Context()), normalizePath(req.Path)))
 }
 
 func (h *Handler) serveDelete(w http.ResponseWriter, r *http.Request) {
@@ -233,39 +185,7 @@ func (h *Handler) serveDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	path := normalizePath(req.Path)
-	if path == "" {
-		wsfsError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "path is required")
-
-		return
-	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	obj, ok := h.objects[path]
-	if !ok {
-		wsfsError(w, http.StatusNotFound, "RESOURCE_DOES_NOT_EXIST", "object does not exist: "+path)
-
-		return
-	}
-
-	if obj.ObjectType == objectDirectory {
-		if children := h.childPaths(path); len(children) > 0 {
-			if !req.Recursive {
-				wsfsError(w, http.StatusBadRequest, "DIRECTORY_NOT_EMPTY", "directory is not empty: "+path)
-
-				return
-			}
-
-			for _, c := range children {
-				delete(h.objects, c)
-			}
-		}
-	}
-
-	delete(h.objects, path)
-	wsfsJSON(w, struct{}{})
+	answer(w, h.dp.DeleteWorkspaceObject(r.Context(), scope.DataPlaneID(r.Context()), normalizePath(req.Path), req.Recursive))
 }
 
 func (h *Handler) serveGetStatus(w http.ResponseWriter, r *http.Request) {
@@ -275,65 +195,27 @@ func (h *Handler) serveGetStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	path := normalizePath(r.URL.Query().Get("path"))
-	if path == "" {
-		wsfsError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "path is required")
+	obj, err := h.dp.GetWorkspaceObject(r.Context(), scope.DataPlaneID(r.Context()), normalizePath(r.URL.Query().Get("path")))
+	if err != nil {
+		databricks.WriteFileError(w, err)
 
 		return
 	}
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+	wsfsJSON(w, toObjectInfo(obj))
+}
 
-	obj, ok := h.objects[path]
-	if !ok {
-		wsfsError(w, http.StatusNotFound, "RESOURCE_DOES_NOT_EXIST", "object does not exist: "+path)
+// answer writes an empty object, or err.
+func answer(w http.ResponseWriter, err error) {
+	if err != nil {
+		databricks.WriteFileError(w, err)
 
 		return
 	}
 
-	wsfsJSON(w, h.toObjectInfo(path, obj))
+	wsfsJSON(w, struct{}{})
 }
 
-// toObjectInfo converts a stored object to its wire shape. Caller holds the lock.
-func (*Handler) toObjectInfo(path string, obj *object) objectInfo {
-	info := objectInfo{
-		Path:       path,
-		ObjectType: obj.ObjectType,
-		ObjectID:   obj.ObjectID,
-	}
-
-	if obj.ObjectType == objectNotebook {
-		info.Language = obj.Language
-	}
-
-	return info
-}
-
-// makeDirs creates path and any missing parent directories. Caller holds the lock.
-func (h *Handler) makeDirs(path string) {
-	for cur := path; cur != "/" && cur != ""; cur = parentOf(cur) {
-		if _, ok := h.objects[cur]; ok {
-			continue
-		}
-
-		h.nextID++
-		h.objects[cur] = &object{ObjectType: objectDirectory, ObjectID: h.nextID}
-	}
-}
-
-// childPaths returns every stored path nested under dir at any depth. Caller
-// holds the lock.
-func (h *Handler) childPaths(dir string) []string {
-	prefix := dir + "/"
-
-	var children []string
-
-	for p := range h.objects {
-		if strings.HasPrefix(p, prefix) {
-			children = append(children, p)
-		}
-	}
-
-	return children
+func toObjectInfo(o *driver.WorkspaceObject) objectInfo {
+	return objectInfo{Path: o.Path, ObjectType: o.Type, ObjectID: o.ID, Language: o.Language}
 }

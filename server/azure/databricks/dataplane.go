@@ -255,6 +255,12 @@ func CallerContext(ctx context.Context) context.Context {
 	return dbxdriver.WithCaller(ctx, dbxdriver.Caller{ObjectID: p.ObjectID, AppID: p.AppID})
 }
 
+// WriteFileError is WriteDataPlaneError for the Workspace and DBFS APIs, which
+// answer 400 where other APIs answer 409 for an object that already exists.
+func WriteFileError(w http.ResponseWriter, err error) {
+	azurearm.WriteJSONDataPlaneCErr(w, azurearm.DatabricksFileErrors(), err)
+}
+
 // dpWriteErr maps a cloudemu canonical error to a Databricks error response.
 func dpWriteErr(w http.ResponseWriter, err error) {
 	azurearm.WriteJSONDataPlaneCErr(w, azurearm.DatabricksErrors(), err)

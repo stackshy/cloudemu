@@ -1,3 +1,1 @@
-server/azure/databricks/repos.repo	debt	A5	WS2-32	7
 server/azure/databricks/sqlwarehouses.warehouse	debt	A5	WS2-33	14
-server/azure/databricks/wsfs.object	debt	A5	WS2-32	4
