@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 
+	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 )
 
@@ -52,7 +53,7 @@ func (h *Handler) partitionQuery(w http.ResponseWriter, r *http.Request, base st
 		return
 	}
 
-	sort.Slice(items, func(i, j int) bool { return compareNames(itemName(items[i]), itemName(items[j])) < 0 })
+	sort.Slice(items, func(i, j int) bool { return firestorevalue.ComparePaths(itemName(items[i]), itemName(items[j])) < 0 })
 
 	page, perr := pagination.Paginate(splitPoints(items, p, int(req.PartitionCount)), req.PageToken, size)
 	if perr != nil {

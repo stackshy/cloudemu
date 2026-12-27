@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
 
@@ -151,9 +151,9 @@ func compareByKeys(a, b map[string]any, keys []sortKey) int {
 	for _, k := range keys {
 		var c int
 		if k.path == fieldName {
-			c = compareNames(itemName(a), itemName(b))
+			c = firestorevalue.ComparePaths(itemName(a), itemName(b))
 		} else {
-			c = dbdriver.CompareValues(resolveField(a, k.path), resolveField(b, k.path))
+			c = firestorevalue.Compare(resolveField(a, k.path), resolveField(b, k.path))
 		}
 
 		if k.desc {
@@ -199,9 +199,9 @@ func compareToCursor(item map[string]any, keys []sortKey, vals []any) int {
 	for i := range n {
 		var c int
 		if keys[i].path == fieldName {
-			c = compareNames(itemName(item), cursorName(item, vals[i]))
+			c = firestorevalue.ComparePaths(itemName(item), cursorName(item, vals[i]))
 		} else {
-			c = dbdriver.CompareValues(resolveField(item, keys[i].path), vals[i])
+			c = firestorevalue.Compare(resolveField(item, keys[i].path), vals[i])
 		}
 
 		if keys[i].desc {

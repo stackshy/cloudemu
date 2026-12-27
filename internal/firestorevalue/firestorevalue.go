@@ -1,6 +1,7 @@
 // Package firestorevalue holds the Go carriers for the Firestore value types
-// that have no native Go equivalent. The wire layer stores them in documents and
-// the provider's snapshot encoding preserves them.
+// that have no native Go equivalent, and the order Firestore gives values. The
+// wire layer stores the carriers in documents and the provider's snapshot
+// encoding preserves them.
 package firestorevalue
 
 // Reference is a referenceValue: a document resource path. A distinct type keeps

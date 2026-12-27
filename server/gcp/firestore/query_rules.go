@@ -282,19 +282,6 @@ func cursorName(item map[string]any, v any) string {
 	return name
 }
 
-// compareNames orders document names segment by segment.
-func compareNames(a, b string) int {
-	as, bs := strings.Split(a, "/"), strings.Split(b, "/")
-
-	for i := 0; i < len(as) && i < len(bs); i++ {
-		if c := strings.Compare(as[i], bs[i]); c != 0 {
-			return c
-		}
-	}
-
-	return len(as) - len(bs)
-}
-
 // nameFilter rewrites a __name__ filter's reference operands to name keys.
 func nameFilter(ff *fieldFilter) *fieldFilter {
 	toKey := func(v value) value {
