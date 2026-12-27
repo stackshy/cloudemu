@@ -542,6 +542,19 @@ A pull request may not remove a test to get green. A test function or a CI row t
 | `services/serverless:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
 | `services/storage:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
 | `services/vertexai:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `providers/aws/elasticache:TestUserARNsUseRequestRegion` | 26: ARNs carry the region of the provider, not of the context; TestRegionFromOptions (WS3-25r) |
+| `server/aws:TestMuxDefaultAndSignedRouting` | 26: a region is one provider behind one server, RegionMux is gone; TestDefaultAndSignedRouting (WS3-25r) |
+| `server/aws:TestMuxSingleflight` | 26: a region is one provider behind one server, RegionMux is gone; TestRegionBuiltOnce (WS3-25r) |
+| `server/aws:TestMuxEnumeratesLiveRegions` | 26: a region is one provider behind one server, RegionMux is gone; TestEnumeratesLiveRegions (WS3-25r) |
+| `server/aws:TestMuxCloseEndsEveryRegionsWork` | 26: a region is one provider behind one server, RegionMux is gone; TestCloseEndsEveryRegionsWork (WS3-25r) |
+| `server/aws:TestMuxSharedAPIIDPrefersDefaultRegion` | 26: a region is one provider behind one server, RegionMux is gone; TestSharedAPIIDPrefersDefaultRegion (WS3-25r) |
+| `server/aws:TestMuxExecuteAPIFallbacks` | 26: a region is one provider behind one server, RegionMux is gone; TestExecuteAPIFallbacks (WS3-25r) |
+| `server/aws:TestMuxRegistryHostRouting` | 26: a region is one provider behind one server, RegionMux is gone; TestRegistryHostRouting (WS3-25r) |
+| `server/aws:TestMuxPresignedRouting` | 26: a region is one provider behind one server, RegionMux is gone; TestPresignedRequestRegion (WS3-25r) |
+| `providers/aws/s3:TestS3MetricsEmission` | 26: S3 sends request metrics only for a bucket with a metrics configuration, as AWS does; TestRequestMetricsOfAnOperation, TestRequestMetricsFilters (WS4-32) |
+| `providers/aws/s3:TestCopyObjectMetrics` | 26: S3 sends request metrics only for a bucket with a metrics configuration, as AWS does; TestRequestMetricsOfAnOperation, serve/s3-no-copyrequests (WS4-32) |
+| `providers/azure/handlerstate:TestRestoreBeforeAndAfterRegister` | 26: the package is gone, each provider saves its own state; TestAzureDriverlessHandlerStateSurvivesRestore (WS2-46) |
+| `providers/azure/handlerstate:TestSnapshotPassesIncludeAssets` | 26: the package is gone, each provider saves its own state; TestDBFSMetadataOnlySnapshot, TestWorkspaceFilesMetadataOnlySnapshot (WS2-46) |
 
 ## Planned guards
 
