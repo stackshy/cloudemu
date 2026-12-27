@@ -23,6 +23,8 @@ const (
 	// permissions that cannot be included in project-level custom roles.
 	orgOnlyResMgrPrefix = "resourcemanager.organizations."
 	folderResMgrPrefix  = "resourcemanager.folders."
+
+	permissionWildcard = "*"
 )
 
 var (
@@ -94,6 +96,20 @@ func (*Mock) CheckRolePermissions(parent string, permissions []string) error {
 		}
 
 		return cerrors.Newf(cerrors.InvalidArgument, "Permission %s is not valid.", p)
+	}
+
+	return nil
+}
+
+// CheckTestedPermissions refuses the first permission with a wildcard, like
+// "*" or "storage.*".
+// https://cloud.google.com/iam/docs/reference/rest/v1/projects.serviceAccounts/testIamPermissions
+func (*Mock) CheckTestedPermissions(permissions []string) error {
+	for _, p := range permissions {
+		if strings.Contains(p, permissionWildcard) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Permission %s is not valid: permissions with wildcards are not allowed.", p)
+		}
 	}
 
 	return nil

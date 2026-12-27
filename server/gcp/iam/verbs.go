@@ -106,6 +106,16 @@ func (h *Handler) testSAIamPermissions(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
+	s, ok := h.store(w)
+	if !ok {
+		return
+	}
+
+	if err := s.CheckTestedPermissions(body.Permissions); err != nil {
+		writeCErr(w, err)
+		return
+	}
+
 	held := h.heldPermissions(r, resource)
 
 	out := struct {

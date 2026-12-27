@@ -116,6 +116,11 @@ func TestChaosWrappedIAMKeepsRequestRules(t *testing.T) {
 		}
 	}
 
+	const wrappedSA = "wrapped-sa@demo.iam.gserviceaccount.com"
+	if code, out := call(h, http.MethodPost, "/v1/projects/demo/serviceAccounts", `{"accountId":"wrapped-sa"}`); code != http.StatusOK {
+		t.Fatalf("create account = %d %s", code, out)
+	}
+
 	code, out := call(h, http.MethodGet, "/v1/projects/demo/roles?pageSize=1", "")
 
 	var page struct {
@@ -132,6 +137,8 @@ func TestChaosWrappedIAMKeepsRequestRules(t *testing.T) {
 		{http.MethodGet, "/v1/projects/organizations:1/roles", "", "Invalid project ID 'organizations:1'"},
 		{http.MethodPost, "/v1/projects/demo/roles", strings.Replace(role, "storage.objects.get", "a.b.c", 1), "Permission a.b.c is not valid."},
 		{http.MethodPatch, "/v1/projects/demo/roles/wrapped", `{"includedPermissions":["a.b.c"]}`, "Permission a.b.c is not valid."},
+		{http.MethodPost, "/v1/projects/demo/serviceAccounts/" + wrappedSA + ":testIamPermissions", `{"permissions":["storage.*"]}`,
+			"Permission storage.* is not valid"},
 		{http.MethodGet, "/v1/roles?view=ALL", "", "Invalid value at 'view'"},
 		{http.MethodGet, "/v1/roles?pageSize=-1", "", "It must not be negative."},
 		{http.MethodGet, "/v1/roles?pageToken=" + url.QueryEscape(page.NextPageToken), "", "all arguments must match"},

@@ -37,6 +37,8 @@ type GCPExtras interface {
 	CheckParent(parent string) error
 	// CheckRolePermissions refuses a permission a custom role of parent cannot include.
 	CheckRolePermissions(parent string, permissions []string) error
+	// CheckTestedPermissions refuses a permission that testIamPermissions cannot test.
+	CheckTestedPermissions(permissions []string) error
 	// RoleViewFull reports whether a RoleView asks for the permissions of each role.
 	// An empty view is BASIC.
 	RoleViewFull(view string) (bool, error)

@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"testing"
 	"time"
@@ -665,5 +666,23 @@ func TestSDKGCPIAMKeyExpiryMatchesCertificate(t *testing.T) {
 		if end := cert.NotAfter.UTC().Format(time.RFC3339); end != k.ValidBeforeTime {
 			t.Errorf("%s certificate ends %s, validBeforeTime %s", k.KeyType, end, k.ValidBeforeTime)
 		}
+	}
+}
+
+// TestTestIamPermissionsRejectsWildcards guards the documented rule that a
+// permission with a wildcard is not allowed, before and after a policy is set.
+func TestTestIamPermissionsRejectsWildcards(t *testing.T) {
+	svc := newSDKService(t)
+	sa := newSA(t, svc, "wild-sa")
+	path := "/v1/" + sa.Name + ":testIamPermissions"
+
+	for _, perm := range []string{"*", "storage.*", "iam.serviceAccounts.*"} {
+		code, out := iamCall(t, svc, http.MethodPost, path, `{"permissions":["iam.serviceAccounts.get","`+perm+`"]}`, "")
+		requireErrorBody(t, code, out, "Permission "+perm+" is not valid: permissions with wildcards are not allowed.")
+	}
+
+	code, out := iamCall(t, svc, http.MethodPost, path, `{"permissions":["iam.serviceAccounts.get","iam.serviceAccounts.actAs"]}`, "")
+	if held, _ := out["permissions"].([]any); code != http.StatusOK || len(held) != 2 {
+		t.Fatalf("plain permissions: HTTP %d %v", code, out)
 	}
 }

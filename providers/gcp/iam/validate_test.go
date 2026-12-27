@@ -76,3 +76,18 @@ func TestCheckRolePermissions(t *testing.T) {
 		requireInvalid(t, m.CheckRolePermissions(tc.parent, []string{read, tc.perm}), tc.want)
 	}
 }
+
+func TestCheckTestedPermissions(t *testing.T) {
+	m, _ := newLifecycleMock()
+
+	for _, perms := range [][]string{nil, {"iam.serviceAccounts.get", "storage.objects.get"}} {
+		if err := m.CheckTestedPermissions(perms); err != nil {
+			t.Errorf("CheckTestedPermissions(%v) = %v, want nil", perms, err)
+		}
+	}
+
+	for _, p := range []string{"*", "storage.*", "storage.*.get"} {
+		requireInvalid(t, m.CheckTestedPermissions([]string{"iam.serviceAccounts.get", p}),
+			"Permission "+p+" is not valid: permissions with wildcards are not allowed.")
+	}
+}

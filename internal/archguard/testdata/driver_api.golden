@@ -2064,6 +2064,7 @@ services/iam/driver.GCPExtras.AccessKeyDisabled(string) bool
 services/iam/driver.GCPExtras.CheckPageToken(string, string, string) error
 services/iam/driver.GCPExtras.CheckParent(string) error
 services/iam/driver.GCPExtras.CheckRolePermissions(string, []string) error
+services/iam/driver.GCPExtras.CheckTestedPermissions([]string) error
 services/iam/driver.GCPExtras.DeletedRole(context.Context, string) (*RoleInfo, bool)
 services/iam/driver.GCPExtras.DeletedRoles(context.Context) []RoleInfo
 services/iam/driver.GCPExtras.ListPageSize(GCPList, int) (int, error)
