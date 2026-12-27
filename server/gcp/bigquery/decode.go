@@ -66,25 +66,47 @@ func presentKeys(body []byte) map[string]bool {
 
 // ifMatch returns the etags of the If-Match header, without quotes, because
 // BigQuery clients send the etag bare. It is nil when the header is absent or
-// "*", which any version of the resource matches.
+// just "*", which any version of the resource matches. A weak etag (W/"...")
+// keeps its prefix, so it matches none: If-Match compares strongly.
 func ifMatch(r *http.Request) []string {
-	header := strings.Join(r.Header.Values("If-Match"), ",")
-	if header == "" {
+	header := strings.TrimSpace(strings.Join(r.Header.Values("If-Match"), ","))
+	if header == "" || header == "*" {
 		return nil
 	}
 
 	var etags []string
 
-	for _, tag := range strings.Split(header, ",") {
-		tag = strings.TrimSpace(tag)
-		if tag == "*" {
-			return nil
+	for _, tag := range splitEtags(header) {
+		if inner, ok := strings.CutPrefix(tag, `"`); ok {
+			if value, closed := strings.CutSuffix(inner, `"`); closed {
+				tag = value
+			}
 		}
 
-		etags = append(etags, strings.Trim(tag, `"`))
+		etags = append(etags, tag)
 	}
 
 	return etags
+}
+
+// splitEtags splits an etag list at its commas, except those inside a quoted
+// etag, where a comma is an ordinary character.
+func splitEtags(list string) []string {
+	var tags []string
+
+	start, quoted := 0, false
+
+	for i := range len(list) {
+		switch {
+		case list[i] == '"':
+			quoted = !quoted
+		case list[i] == ',' && !quoted:
+			tags = append(tags, strings.TrimSpace(list[start:i]))
+			start = i + 1
+		}
+	}
+
+	return append(tags, strings.TrimSpace(list[start:]))
 }
 
 // writeUpdateErr writes the error of a dataset or table update. The only failed

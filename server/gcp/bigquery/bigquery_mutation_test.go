@@ -417,7 +417,13 @@ func TestStaleEtagRejected(t *testing.T) {
 			before := mustDo(t, ts, http.MethodGet, path, "")
 			etag, _ := before["etag"].(string)
 
-			for _, stale := range []string{`"stale-etag"`, "stale-etag", `"a", "b"`, `W/"` + etag + `"`} {
+			for _, stale := range []string{
+				`"stale-etag"`, "stale-etag", `"a", "b"`, `W/"` + etag + `"`,
+				// A comma or an asterisk inside a quoted etag is part of the etag.
+				`"stale,*,tag"`, `"stale,` + etag + `,tag"`, `W/"stale,*,tag"`, `"*"`,
+				// Only a header that is just an asterisk is the wildcard.
+				`"stale", *`, `*, "stale"`, `"stale,*`, ",",
+			} {
 				status, out := doIfMatch(t, ts, method, path, stale, `{"description":"no"}`)
 				envelope, _ := out["error"].(map[string]any)
 
@@ -438,7 +444,7 @@ func TestStaleEtagRejected(t *testing.T) {
 				t.Fatalf("a rejected %s changed the resource: %v, want %v", method, after, before)
 			}
 
-			for _, format := range []string{"%s", `"%s"`, `"other", "%s"`, "*"} {
+			for _, format := range []string{"%s", `"%s"`, `"other", "%s"`, `"a,b","%s"`, "*", " * "} {
 				header := strings.Replace(format, "%s", etag, 1)
 
 				status, out := doIfMatch(t, ts, method, path, header, `{"description":"yes"}`)
