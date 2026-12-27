@@ -158,15 +158,12 @@ func parseStarportBlobPath(path string) (region, accountID, repo, digest string,
 	return m[1], accountID, repo, digest, true
 }
 
+// presignedURL is path on the endpoint the caller used. The scheme and host
+// come first, so path can never name another host.
 func presignedURL(r *http.Request, path string, query url.Values) string {
-	u := url.URL{
-		Scheme:   wire.RequestScheme(r),
-		Host:     r.Host,
-		Path:     path,
-		RawQuery: query.Encode(),
-	}
+	u := url.URL{Path: path}
 
-	return u.String()
+	return wire.RequestScheme(r) + "://" + r.Host + u.EscapedPath() + "?" + query.Encode()
 }
 
 // setBlobHeaders sets the headers every blob response carries.
