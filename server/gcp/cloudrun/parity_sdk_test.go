@@ -434,10 +434,16 @@ func TestSDKResourcesAreScopedToProjectAndLocation(t *testing.T) {
 		t.Fatalf("services of an empty scope = %+v, %v", list, err)
 	}
 
-	all, err := svcs.List("projects/" + project + "/locations/-").Context(ctx).Do()
-	if err != nil || len(all.Services) != 2 || all.Services[0].Name != europe+"/services/web" ||
-		all.Services[1].Name != parent+"/services/web" {
-		t.Fatalf("services across locations = %+v, %v", all, err)
+	for _, at := range []string{parent, europe, other} {
+		if list, err := svcs.List(at).Context(ctx).Do(); err != nil || len(list.Services) != 1 ||
+			list.Services[0].Name != at+"/services/web" {
+			t.Fatalf("services in %s = %+v, %v", at, list, err)
+		}
+	}
+
+	all, err := jobs.List("projects/" + project + "/locations/-").Context(ctx).Do()
+	if err != nil || len(all.Jobs) != 2 || all.Jobs[0].Name != europe+"/jobs/batch" || all.Jobs[1].Name != parent+"/jobs/batch" {
+		t.Fatalf("jobs across locations = %+v, %v", all, err)
 	}
 
 	runOp, err := jobs.Run(europe+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do()
