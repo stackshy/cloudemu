@@ -28,9 +28,17 @@ const (
 	actionSetClass       = "SetStorageClass"
 	actionAbortMultipart = "AbortIncompleteMultipartUpload"
 
-	conditionAge           = "age"
-	conditionMatchesPrefix = "matchesPrefix"
-	conditionMatchesSuffix = "matchesSuffix"
+	conditionAge                     = "age"
+	conditionMatchesPrefix           = "matchesPrefix"
+	conditionMatchesSuffix           = "matchesSuffix"
+	conditionCreatedBefore           = "createdBefore"
+	conditionCustomTimeBefore        = "customTimeBefore"
+	conditionDaysSinceCustomTime     = "daysSinceCustomTime"
+	conditionDaysSinceNoncurrentTime = "daysSinceNoncurrentTime"
+	conditionNoncurrentTimeBefore    = "noncurrentTimeBefore"
+	conditionNumNewerVersions        = "numNewerVersions"
+	conditionSizeAboveBytes          = "sizeAboveBytes"
+	conditionSizeBelowBytes          = "sizeBelowBytes"
 
 	// maxLifecycleSizeBytes is the largest sizeAboveBytes and sizeBelowBytes, 5 TiB.
 	maxLifecycleSizeBytes = 5 << 40
@@ -108,18 +116,18 @@ type lifecycleConditionField struct {
 func (c *gcsLifecycleCondition) fields() []lifecycleConditionField {
 	return []lifecycleConditionField{
 		{conditionAge, c.Age != nil},
-		{"createdBefore", c.CreatedBefore != ""},
-		{"customTimeBefore", c.CustomTimeBefore != ""},
-		{"daysSinceCustomTime", c.DaysSinceCustomTime != nil},
-		{"daysSinceNoncurrentTime", c.DaysSinceNoncurrentTime != nil},
+		{conditionCreatedBefore, c.CreatedBefore != ""},
+		{conditionCustomTimeBefore, c.CustomTimeBefore != ""},
+		{conditionDaysSinceCustomTime, c.DaysSinceCustomTime != nil},
+		{conditionDaysSinceNoncurrentTime, c.DaysSinceNoncurrentTime != nil},
 		{"isLive", c.IsLive != nil},
 		{conditionMatchesPrefix, len(c.MatchesPrefix) > 0},
 		{"matchesStorageClass", len(c.MatchesStorageClass) > 0},
 		{conditionMatchesSuffix, len(c.MatchesSuffix) > 0},
-		{"noncurrentTimeBefore", c.NoncurrentTimeBefore != ""},
-		{"numNewerVersions", c.NumNewerVersions != nil},
-		{"sizeAboveBytes", c.SizeAboveBytes != nil},
-		{"sizeBelowBytes", c.SizeBelowBytes != nil},
+		{conditionNoncurrentTimeBefore, c.NoncurrentTimeBefore != ""},
+		{conditionNumNewerVersions, c.NumNewerVersions != nil},
+		{conditionSizeAboveBytes, c.SizeAboveBytes != nil},
+		{conditionSizeBelowBytes, c.SizeBelowBytes != nil},
 	}
 }
 
@@ -235,9 +243,9 @@ func checkConditionValues(c *gcsLifecycleCondition) error {
 	}
 
 	for _, f := range [][2]string{
-		{"createdBefore", c.CreatedBefore},
-		{"customTimeBefore", c.CustomTimeBefore},
-		{"noncurrentTimeBefore", c.NoncurrentTimeBefore},
+		{conditionCreatedBefore, c.CreatedBefore},
+		{conditionCustomTimeBefore, c.CustomTimeBefore},
+		{conditionNoncurrentTimeBefore, c.NoncurrentTimeBefore},
 	} {
 		if _, err := time.Parse(time.DateOnly, f[1]); f[1] != "" && err != nil {
 			return cerrors.Newf(cerrors.InvalidArgument, "invalid value '%s' for %s: must be a date in the format YYYY-MM-DD.",
@@ -266,9 +274,9 @@ func checkConditionNumbers(c *gcsLifecycleCondition) error {
 		value *int
 	}{
 		{conditionAge, c.Age},
-		{"daysSinceCustomTime", c.DaysSinceCustomTime},
-		{"daysSinceNoncurrentTime", c.DaysSinceNoncurrentTime},
-		{"numNewerVersions", c.NumNewerVersions},
+		{conditionDaysSinceCustomTime, c.DaysSinceCustomTime},
+		{conditionDaysSinceNoncurrentTime, c.DaysSinceNoncurrentTime},
+		{conditionNumNewerVersions, c.NumNewerVersions},
 	} {
 		if f.value == nil {
 			continue
@@ -280,13 +288,13 @@ func checkConditionNumbers(c *gcsLifecycleCondition) error {
 	}
 
 	if c.SizeAboveBytes != nil {
-		if err := checkRange("sizeAboveBytes", int64(*c.SizeAboveBytes), maxLifecycleSizeBytes); err != nil {
+		if err := checkRange(conditionSizeAboveBytes, int64(*c.SizeAboveBytes), maxLifecycleSizeBytes); err != nil {
 			return err
 		}
 	}
 
 	if c.SizeBelowBytes != nil {
-		return checkRange("sizeBelowBytes", int64(*c.SizeBelowBytes), maxLifecycleSizeBytes)
+		return checkRange(conditionSizeBelowBytes, int64(*c.SizeBelowBytes), maxLifecycleSizeBytes)
 	}
 
 	return nil
