@@ -49,7 +49,9 @@ func (a *App) fillFromStateDir(ctx context.Context, set *providerSet) error {
 }
 
 func (a *App) stateError(err error) error {
-	return fmt.Errorf("restore persisted state: state file %s: %w; nothing was changed%s", a.cfg.StateFile, err, stateHint(a.cfg.StateFile, err))
+	file := a.cfg.StateFile
+
+	return fmt.Errorf("restore persisted state: state file %s: %w; nothing was changed%s", file, err, stateHint(file, err))
 }
 
 // stateHint says what helps when serve cannot use the state file. Starting empty
