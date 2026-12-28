@@ -153,11 +153,6 @@ func (h *Handler) getCluster(w http.ResponseWriter, r *http.Request, p *alloyPat
 		return
 	}
 
-	if len(clusters) == 0 {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "cluster "+p.clusterID+" not found")
-		return
-	}
-
 	info, _ := adb.AlloyDBClusterInfo(r.Context(), p.clusterID)
 	writeJSON(w, http.StatusOK, toWireCluster(&clusters[0], info))
 }

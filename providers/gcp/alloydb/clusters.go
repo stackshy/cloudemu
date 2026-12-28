@@ -342,6 +342,10 @@ func (m *Mock) DescribeClusterSnapshots(
 		out = append(out, cloneClusterSnapshot(snaps[i]))
 	}
 
+	if len(ids) == 1 && len(out) == 0 {
+		return nil, cerrors.Newf(cerrors.NotFound, "backup %s not found", ids[0])
+	}
+
 	return out, nil
 }
 
