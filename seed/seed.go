@@ -121,7 +121,8 @@ type Target struct {
 
 	// OCIUsers is where OCI keeps the users that sign requests.
 	OCIUsers OCIUsers
-	// OCICompartment holds the seeded users; empty is the default tenancy.
+	// OCICompartment holds the seeded users; empty is the
+	// compartment the OCIUsers provider was built with.
 	OCICompartment string
 }
 

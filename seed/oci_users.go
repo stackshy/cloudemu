@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -48,7 +47,8 @@ func validateOCIUsers(users []OCIUser, d OCIUsers) error {
 }
 
 func applyOCIUsers(ctx context.Context, users []OCIUser, t *Target, ignoreExisting bool) error {
-	d, compartment := t.OCIUsers, cmp.Or(t.OCICompartment, config.DefaultTenancyOCID)
+	d := t.OCIUsers
+	compartment := cmp.Or(t.OCICompartment, ownCompartment(d))
 
 	for i := range users {
 		u := &users[i]
@@ -66,6 +66,16 @@ func applyOCIUsers(ctx context.Context, users []OCIUser, t *Target, ignoreExisti
 	}
 
 	return nil
+}
+
+// ownCompartment is the compartment d was built with, or empty when d does not
+// say, which leaves the choice to d.
+func ownCompartment(d OCIUsers) string {
+	if own, ok := d.(interface{ OwnCompartment() string }); ok {
+		return own.OwnCompartment()
+	}
+
+	return ""
 }
 
 // ociUserID creates u and returns its OCID. With ignoreExisting it returns that

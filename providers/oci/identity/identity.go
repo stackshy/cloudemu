@@ -133,6 +133,9 @@ func (m *Mock) now() string {
 	return m.opts.Clock.Now().UTC().Format(timeFormat)
 }
 
+// OwnCompartment is the compartment the provider was built with.
+func (m *Mock) OwnCompartment() string { return m.opts.CompartmentID }
+
 // compartmentOr falls back to the configured default compartment.
 func (m *Mock) compartmentOr(id string) string {
 	if id == "" {
