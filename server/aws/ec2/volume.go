@@ -125,7 +125,7 @@ func (h *Handler) createVolume(w http.ResponseWriter, r *http.Request) {
 		Size:             size,
 		VolumeType:       vt,
 		AvailabilityZone: r.Form.Get("AvailabilityZone"),
-		Tags:             mergeTagSpecs(awsquery.TagSpecs(r.Form), "volume"),
+		Tags:             mergeTagSpecs(awsquery.TagSpecs(r.Form), resourceVolume),
 		IOPS:             iops,
 		Throughput:       throughput,
 		Encrypted:        r.Form.Get("Encrypted") == formTrue,

@@ -143,7 +143,7 @@ func (h *Handler) collectComputeTags(ctx context.Context, recs []tagRecord) []ta
 
 	if vols, err := h.compute.DescribeVolumes(ctx, nil); err == nil {
 		for i := range vols {
-			recs = appendTagRecords(recs, vols[i].ID, "volume", vols[i].Tags)
+			recs = appendTagRecords(recs, vols[i].ID, resourceVolume, vols[i].Tags)
 		}
 	}
 

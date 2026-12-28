@@ -37,6 +37,19 @@ func launchTags(cfg *driver.InstanceConfig) map[string]string {
 	return tags
 }
 
+// volumeTags are the tags for the volumes of a new instance.
+func volumeTags(cfg *driver.InstanceConfig) map[string]string {
+	tags := map[string]string{}
+
+	for _, spec := range cfg.TagSpecifications {
+		if spec.ResourceType == "volume" {
+			maps.Copy(tags, spec.Tags)
+		}
+	}
+
+	return tags
+}
+
 // templateVersionKey is the store key for one launch-template version.
 func templateVersionKey(name string, version int) string {
 	return name + "#" + strconv.Itoa(version)
@@ -287,8 +300,8 @@ func mergeInstanceConfig(base, override driver.InstanceConfig) driver.InstanceCo
 		out.SecurityGroups = override.SecurityGroups
 	}
 
-	if len(override.Tags) > 0 {
-		out.Tags = override.Tags
+	if len(override.Tags) > 0 || len(override.TagSpecifications) > 0 {
+		out.Tags, out.TagSpecifications = override.Tags, override.TagSpecifications
 	}
 
 	if override.DisableAPITermination {

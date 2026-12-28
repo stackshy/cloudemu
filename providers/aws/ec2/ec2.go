@@ -811,17 +811,19 @@ func (m *Mock) materializeInstanceVolumes(cfg driver.InstanceConfig, instanceID 
 			volType = defaultVolumeType
 		}
 
-		m.createAttachedVolume(instanceID, device, volType, size, bdm.AutoDelete, az, now)
+		m.createAttachedVolume(instanceID, device, volType, size, bdm.AutoDelete, az, now, volumeTags(&cfg))
 	}
 
 	if !bootCreated {
-		m.createAttachedVolume(instanceID, defaultRootDeviceName, defaultVolumeType, imageRootDeviceSize, true, az, now)
+		m.createAttachedVolume(instanceID, defaultRootDeviceName, defaultVolumeType, imageRootDeviceSize, true, az, now, volumeTags(&cfg))
 	}
 }
 
 // createAttachedVolume stores a new EBS volume already in-use and attached to
 // instanceID at device, carrying the attachment-scoped DeleteOnTermination flag.
-func (m *Mock) createAttachedVolume(instanceID, device, volType string, size int, deleteOnTermination bool, az, now string) {
+func (m *Mock) createAttachedVolume(
+	instanceID, device, volType string, size int, deleteOnTermination bool, az, now string, tags map[string]string,
+) {
 	id := fmt.Sprintf("vol-%012d", m.volCounter.Add(1))
 
 	iops, throughput := ebsPerformanceDefaults(volType, size, 0, 0)
@@ -838,6 +840,7 @@ func (m *Mock) createAttachedVolume(instanceID, device, volType string, size int
 		DeleteOnTermination: deleteOnTermination,
 		IOPS:                iops,
 		Throughput:          throughput,
+		Tags:                tags,
 	})
 }
 

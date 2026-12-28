@@ -323,6 +323,8 @@ func (h *Handler) getLaunchTemplateData(w http.ResponseWriter, r *http.Request) 
 // parseLaunchTemplateData reads the LaunchTemplateData.* parameter group into an
 // InstanceConfig. prefix is "LaunchTemplateData".
 func parseLaunchTemplateData(form url.Values, prefix string) computedriver.InstanceConfig {
+	specs := awsquery.TagSpecsAt(form, prefix+".TagSpecification")
+
 	return computedriver.InstanceConfig{
 		ImageID:      form.Get(prefix + ".ImageId"),
 		InstanceType: form.Get(prefix + ".InstanceType"),
@@ -334,10 +336,25 @@ func parseLaunchTemplateData(form url.Values, prefix string) computedriver.Insta
 		// DescribeLaunchTemplateVersions can re-encode it consistently.
 		UserData:       decodeUserData(form.Get(prefix + ".UserData")),
 		SecurityGroups: awsquery.ListStrings(form, prefix+".SecurityGroupId"),
-		Tags:           mergeTagSpecs(awsquery.TagSpecsAt(form, prefix+".TagSpecification"), resourceInstance),
+		Tags:           mergeTagSpecs(specs, resourceInstance),
+
+		TagSpecifications: toTagSpecifications(specs),
 
 		DisableAPITermination: form.Get(prefix+".DisableApiTermination") == formTrue,
 	}
+}
+
+// toTagSpecifications keeps the order. One without tags is left out.
+func toTagSpecifications(specs []awsquery.TagSpec) []computedriver.TagSpecification {
+	var out []computedriver.TagSpecification
+
+	for _, s := range specs {
+		if len(s.Tags) > 0 {
+			out = append(out, computedriver.TagSpecification{ResourceType: s.ResourceType, Tags: s.Tags})
+		}
+	}
+
+	return out
 }
 
 func toLaunchTemplateXML(lt *computedriver.LaunchTemplate) launchTemplateXML {
@@ -368,8 +385,13 @@ func toLaunchTemplateVersionXML(v *computedriver.LaunchTemplateVersion) launchTe
 
 //nolint:gocritic // hugeParam: value copy of a small config for read-only projection.
 func toLaunchTemplateDataXML(cfg computedriver.InstanceConfig) launchTemplateDataXML {
-	var tagSpecs []launchTemplateTagSpecXML
-	if len(cfg.Tags) > 0 {
+	tagSpecs := make([]launchTemplateTagSpecXML, 0, len(cfg.TagSpecifications))
+	for _, s := range cfg.TagSpecifications {
+		tagSpecs = append(tagSpecs, launchTemplateTagSpecXML{ResourceType: s.ResourceType, Tags: toTagItems(s.Tags)})
+	}
+
+	// The Go API and GetLaunchTemplateData may give only the tags of the instance.
+	if len(tagSpecs) == 0 && len(cfg.Tags) > 0 {
 		tagSpecs = []launchTemplateTagSpecXML{{ResourceType: resourceInstance, Tags: toTagItems(cfg.Tags)}}
 	}
 

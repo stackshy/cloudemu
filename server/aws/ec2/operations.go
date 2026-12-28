@@ -66,6 +66,9 @@ const (
 // resourceInstance is the resource type of an instance in tag calls.
 const resourceInstance = "instance"
 
+// resourceVolume is the resource type of a volume in tag calls.
+const resourceVolume = "volume"
+
 // runInstances handles Action=RunInstances.
 func (h *Handler) runInstances(w http.ResponseWriter, r *http.Request) {
 	form := r.Form
@@ -196,8 +199,18 @@ func applyRunInstancesForm(cfg *computedriver.InstanceConfig, form url.Values) {
 		cfg.DisableAPITermination = v == formTrue
 	}
 
-	if tags := mergeTagSpecs(awsquery.TagSpecs(form), resourceInstance); len(tags) > 0 {
+	applyRunTagSpecs(cfg, awsquery.TagSpecs(form))
+}
+
+// applyRunTagSpecs sets the tags of a launch: for each type of resource, the
+// ones of the request replace the ones of the template.
+func applyRunTagSpecs(cfg *computedriver.InstanceConfig, specs []awsquery.TagSpec) {
+	if tags := mergeTagSpecs(specs, resourceInstance); len(tags) > 0 {
 		cfg.Tags = tags
+	}
+
+	if tags := mergeTagSpecs(specs, resourceVolume); len(tags) > 0 {
+		cfg.TagSpecifications = []computedriver.TagSpecification{{ResourceType: resourceVolume, Tags: tags}}
 	}
 }
 
