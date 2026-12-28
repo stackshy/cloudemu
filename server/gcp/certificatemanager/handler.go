@@ -76,9 +76,6 @@ type collection struct {
 	idParam string // "certificateId" | "certificateMapId" | "dnsAuthorizationId"
 	typeURL string
 
-	// validate rejects a create body that violates a collection invariant (a
-	// certificate's managed/self_managed oneof). Nil where none applies.
-	validate func(map[string]json.RawMessage) error
 	// seed injects computed body values minted once at create so a later GET
 	// reports them stably (a dnsAuthorization's dnsResourceRecord, a managed
 	// certificate's state). Nil where none applies.
@@ -128,7 +125,7 @@ func (h *Handler) collections() map[string]*collection {
 	return map[string]*collection{
 		certificatesColl: {
 			seg: certificatesColl, idParam: "certificateId", typeURL: certificateTypeURL,
-			validate: validateCertificate, seed: seedCertificate, stripOutput: stripCertificate,
+			seed: seedCertificate, stripOutput: stripCertificate,
 			create: h.db.CreateCertificate, get: flat(h.db.GetCertificate), list: flatList(h.db.ListCertificates),
 			patch: h.db.PatchCertificate, del: flat(h.db.DeleteCertificate),
 		},
@@ -259,11 +256,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	col := h.collections()[rt.resource]
-	if col == nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported resource: "+rt.resource))
-		return
-	}
-
 	if rt.name == "" {
 		h.serveCollection(w, r, rt, col)
 		return

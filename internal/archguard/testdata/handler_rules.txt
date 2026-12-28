@@ -93,7 +93,6 @@ server/gcp/alloydb	debt	G1	G1-def-server-rules	4
 server/gcp/artifactregistry	debt	G1	G1-def-server-rules	11
 server/gcp/backupdr	debt	G1	G1-def-server-rules	4
 server/gcp/bigquery	debt	G1	G1-def-server-rules	2
-server/gcp/certificatemanager	debt	G1	G1-def-server-rules	4
 server/gcp/cloudasset	debt	G1	G1-def-server-rules	4
 server/gcp/clouddeploy	debt	G1	G1-def-server-rules	3
 server/gcp/clouddns	debt	G1	G1-def-server-rules	17

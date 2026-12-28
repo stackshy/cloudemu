@@ -34,7 +34,7 @@ func TestCertificateCRUD(t *testing.T) {
 
 	cfg := &cmdriver.Config{
 		Project: "p", Location: "global", ID: "cert",
-		Fields: fields(map[string]string{"description": "leaf"}),
+		Fields: fields(map[string]string{"description": "leaf", "managed": "set"}),
 	}
 
 	res, op, err := m.CreateCertificate(ctx, cfg)
