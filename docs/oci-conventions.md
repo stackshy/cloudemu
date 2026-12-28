@@ -29,12 +29,10 @@ var _ ocivcn.Extras = (*vcnprovider.Mock)(nil)
 
 Take the tenancy and the region from the options. Never write one into the code.
 
-| Field | What it is |
-|---|---|
-| `o.TenancyOCID` | the tenancy, which is also the root compartment |
-| `o.CompartmentID` | where a resource goes if the caller doesn't say |
-| `o.Realm` | `oc1` for the commercial cloud |
-| `o.OCIRegion()` | the region. Don't use `o.Region`: it can be `us-east-1`, which OCI doesn't have |
+- `o.TenancyOCID` is the tenancy, which is also the root compartment.
+- `o.CompartmentID` is where a resource goes if the caller doesn't say.
+- `o.Realm` is `oc1` for the commercial cloud.
+- `o.OCIRegion()` is the region. Don't use `o.Region`: it can be `us-east-1`, which OCI doesn't have.
 
 Make an OCID with `idgen`:
 
@@ -55,14 +53,9 @@ Almost every list in OCI needs a `compartmentId`. Save it when the resource is c
 
 Use `server/wire/ocirest` for every answer. It keeps the `opc-request-id` and turns an error into the one OCI would send. For example, "not found" and "not allowed" are both `404 NotAuthorizedOrNotFound`, so nobody can find out what exists.
 
-| Function | For |
-|---|---|
-| `WriteJSON` | success |
-| `WriteDriverError` | an error from the provider |
-| `WriteError` | an error the handler found itself |
-| `DecodeJSON` | the body of a request. It answers 400 by itself and returns `false` |
-| `Limit`, `Page`, `SetNextPage` | lists that come in pages |
-| `AcceptWorkRequest` | a call that works in the background |
+Read the body of a request with `DecodeJSON`. If the body is broken, it answers 400 by itself and returns `false`. Answer with `WriteJSON` when all went well, with `WriteDriverError` when the provider returned an error, and with `WriteError` when the handler found the mistake itself.
+
+For a list that comes in pages, use `Limit`, `Page` and `SetNextPage`. For a call that works in the background, use `AcceptWorkRequest`.
 
 A provider returns the shared codes, as in `errors.New(errors.NotFound, ...)`. It knows nothing about the error names of OCI.
 

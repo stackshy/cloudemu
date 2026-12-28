@@ -51,7 +51,7 @@ If your code cares about the way from `Pending` to `Running`, let it take a whil
 cloudemu serve --k8s-progression --k8s-progression-interval 2s
 ```
 
-A pod that you create yourself is now `Pending`, then `ContainerCreating`, then `Running`, one step per interval, with the events a kubelet would write. The pods of a Deployment still run at once.
+A pod that you create yourself goes from `Pending` to `ContainerCreating` to `Running`, one step per interval, with the events a kubelet would write. The pods of a Deployment still run at once.
 
 CronJobs need this flag too, because only then does something look at their schedule. A schedule has the five normal fields, without `@daily` and the like.
 
@@ -59,13 +59,11 @@ In a Go test, turn it on with `APIServer.SetLifecycleProgression(true)` before y
 
 ## Clusters in each cloud
 
-| Cloud | You can manage |
-|---|---|
-| EKS | clusters, node groups, Fargate profiles, addons |
-| AKS | clusters, agent pools, maintenance configurations, credentials |
-| GKE | clusters, node pools, operations |
-| ROSA | clusters, through `rosa` on the AWS port |
-| ARO | clusters and credentials |
+- **EKS**: clusters, node groups, Fargate profiles and addons
+- **AKS**: clusters, agent pools, maintenance configurations and credentials
+- **GKE**: clusters, node pools and operations
+- **ROSA**: clusters, through `rosa` on the AWS port
+- **ARO**: clusters and credentials
 
 Every operation is listed in the [coverage pages](coverage/README.md). The kubeconfig leads to `https://127.0.0.1:4570/k8s/<cluster id>`. If you use CloudEmu from another machine or container, set `--advertise-host` to the name it's reached by.
 
@@ -81,17 +79,11 @@ An ARO cluster can't change its version or location after you create it, as in A
 
 ## Resources
 
-| Group | Kinds |
-|---|---|
-| core | Namespace, Pod, Service, Endpoints, ConfigMap, Secret, ServiceAccount, PersistentVolume, PersistentVolumeClaim, Node, Event, ResourceQuota, LimitRange |
-| `apps` | Deployment, ReplicaSet, StatefulSet, DaemonSet |
-| `batch` | Job, CronJob |
-| `networking.k8s.io` | Ingress, IngressClass, NetworkPolicy |
-| `rbac.authorization.k8s.io` | Role, RoleBinding, ClusterRole, ClusterRoleBinding |
-| `autoscaling` | HorizontalPodAutoscaler |
-| `policy` | PodDisruptionBudget |
-| `storage.k8s.io` | StorageClass |
-| `discovery.k8s.io` | EndpointSlice |
-| `coordination.k8s.io` | Lease |
-| `apiextensions.k8s.io` | CustomResourceDefinition |
-| `admissionregistration.k8s.io` | MutatingWebhookConfiguration, ValidatingWebhookConfiguration |
+You can use these kinds:
+
+- **To run things:** Pod, Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, CronJob, HorizontalPodAutoscaler and PodDisruptionBudget
+- **To reach them:** Service, Endpoints, EndpointSlice, Ingress, IngressClass and NetworkPolicy
+- **For settings and storage:** ConfigMap, Secret, PersistentVolume, PersistentVolumeClaim and StorageClass
+- **For access:** ServiceAccount, Role, RoleBinding, ClusterRole and ClusterRoleBinding
+- **For the cluster itself:** Namespace, Node, Event, Lease, ResourceQuota and LimitRange
+- **To extend it:** CustomResourceDefinition, MutatingWebhookConfiguration and ValidatingWebhookConfiguration

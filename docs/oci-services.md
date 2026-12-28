@@ -32,19 +32,17 @@ The tenancy is also the root compartment. Requests don't need a signature unless
 
 ## What each service has
 
-| Service | You can manage |
-|---|---|
-| Object Storage | buckets, objects, versions, rename, copy, storage tiers, multipart uploads, pre-authenticated requests, retention rules, lifecycle rules |
-| Compute | instances and their power actions, shapes, images, VNIC attachments, instance configurations and pools |
-| Block Volume | volumes, boot volumes, attachments, backups, volume groups |
-| Networking (VCN) | VCNs, subnets, security lists, network security groups, route tables, internet, NAT and service gateways, DHCP options, VNICs, private and public IPs, local peering |
-| Identity | compartments, users, groups, memberships, API keys, policies |
-| Vault | vaults, keys and their versions, secrets and their versions, encrypt, decrypt, sign, verify |
-| NoSQL Database | tables, indexes, rows, simple queries |
-| Monitoring | metrics, alarms, alarm history |
-| Logging | log groups, logs, ingestion, search |
-| Notifications | topics, subscriptions, messages |
-| Work requests | status, errors and logs of a request |
+- **Object Storage**: buckets, objects and their versions, rename, copy, storage tiers, multipart uploads, pre-authenticated requests, retention and lifecycle rules.
+- **Compute**: instances and their power actions, shapes, images, VNIC attachments, instance configurations and pools.
+- **Block Volume**: volumes, boot volumes, attachments, backups and volume groups.
+- **Networking (VCN)**: VCNs, subnets, security lists, network security groups, route tables, DHCP options, VNICs, private and public IPs, local peering, and internet, NAT and service gateways.
+- **Identity**: compartments, users, groups, memberships, API keys and policies.
+- **Vault**: vaults, keys, secrets and the versions of both. You can encrypt, decrypt, sign and verify.
+- **NoSQL Database**: tables, indexes, rows and simple queries.
+- **Monitoring**: metrics, alarms and their history.
+- **Logging**: log groups and logs, ingestion and search.
+- **Notifications**: topics, subscriptions and messages.
+- **Work requests**: the status, errors and logs of a request.
 
 The rest of this page has the details and limits of each.
 
@@ -94,7 +92,7 @@ Give each vault its own host name to fix that:
 cloudemu serve --providers aws,azure,gcp,oci --oci-kms-endpoint-domain kms.localhost
 ```
 
-A vault now reports addresses like `http://<label>-management.kms.localhost:4571`. These names have to lead to your machine. Many systems don't resolve `*.localhost`, so add a line per vault to `/etc/hosts`, or use a domain that your DNS knows.
+The vault then reports addresses like `http://<label>-management.kms.localhost:4571`. These names have to lead to your machine. Many systems don't resolve `*.localhost`, so add a line per vault to `/etc/hosts`, or use a domain that your DNS knows.
 
 If you write the HTTP requests yourself, `?vaultId=` works too.
 

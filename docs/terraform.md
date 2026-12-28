@@ -31,12 +31,9 @@ provider "aws" {}
 
 The script writes the endpoints into a file next to your code, `cloudemu_providers_override.tf`, and starts the real `tofu` or `terraform`. **Delete that file before you run plain `terraform` against real AWS**, and add it to `.gitignore`.
 
-| Variable | Without it |
-|---|---|
-| `CLOUDEMU_ENDPOINT` | `http://localhost:4566` |
-| `AWS_REGION` | `us-east-1` |
-| `CLOUDEMU_TF_BIN`, the program to run | `tofu`, then `terraform` |
-| `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, or `AWS_PROFILE` | `test` / `test` |
+It expects CloudEmu on `http://localhost:4566`. If yours is somewhere else, set `CLOUDEMU_ENDPOINT`. The region is `us-east-1` unless you set `AWS_REGION`.
+
+The script takes `tofu` if you have it and `terraform` if not. `CLOUDEMU_TF_BIN` names another program. It logs in as `test` / `test`, unless you set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, or `AWS_PROFILE`.
 
 ## AWS, by hand
 
@@ -191,16 +188,14 @@ End it with the version, as the provider expects. GKE, Resource Manager, Service
 
 Go clients add the version too: `option.WithEndpoint("http://localhost:4569/managedkafka.googleapis.com")`. A request with the header `Host: managedkafka.googleapis.com` works as well.
 
-These services share a path:
+These services share a path, so the host name decides:
 
-| Path | Hosts |
-|---|---|
-| `locations/{l}/clusters` | `container`, `alloydb`, `managedkafka` |
-| `locations/{l}/instances` | `file`, `redis`, `datafusion`, `securesourcemanager` |
-| `locations/{l}/repositories` | `securesourcemanager`, `artifactregistry`, `dataform` |
-| `locations/{l}/endpoints` | `ids`, `us-central1-aiplatform` (with your region) |
-| `locations/{l}/backupPlans` | `gkebackup`, `backupdr` |
-| `/v1/projects/{p}/instances` | `spanner`, `sqladmin` |
+- clusters (`locations/{l}/clusters`): `container`, `alloydb` and `managedkafka`
+- instances (`locations/{l}/instances`): `file`, `redis`, `datafusion` and `securesourcemanager`
+- repositories (`locations/{l}/repositories`): `securesourcemanager`, `artifactregistry` and `dataform`
+- endpoints (`locations/{l}/endpoints`): `ids` and `us-central1-aiplatform` (with your region)
+- backup plans (`locations/{l}/backupPlans`): `gkebackup` and `backupdr`
+- instances of a project (`/v1/projects/{p}/instances`): `spanner` and `sqladmin`
 
 Without the host name:
 

@@ -23,18 +23,15 @@ If a function is part of your chain, know that it doesn't run your code by defau
 
 ## AWS
 
-| From | To |
-|---|---|
-| S3 events | SQS, SNS, Lambda |
-| SNS | SQS, Lambda, HTTP endpoints. An HTTP endpoint has to confirm its subscription first. Emails and SMS are accepted, but nobody gets them |
-| EventBridge rules | SQS, SNS, Lambda, Step Functions, and API destinations over real HTTP |
-| SQS, Kinesis, DynamoDB Streams | Lambda, through an event source mapping |
-| Lambda, called asynchronously | the dead-letter queue and the success and failure destinations |
-| Step Functions | Lambda, SQS, SNS, DynamoDB items, other state machines, activities |
-| API Gateway | Lambda and HTTP backends |
-| CloudWatch alarms | SNS. The server looks at alarms every second (`--tick-interval`) |
-| CloudWatch Logs subscription filters | Lambda |
-| EC2, ECS, ECR, Batch, Glue, SageMaker, SSM, CodeArtifact, Step Functions, CloudWatch | events on the default EventBridge bus |
+**Files.** When something happens in an S3 bucket, SQS, SNS or Lambda gets the event.
+
+**Topics and queues.** SNS delivers to SQS, Lambda and HTTP endpoints. An HTTP endpoint has to confirm its subscription first. Emails and SMS are accepted, but nobody gets them. SQS, Kinesis and DynamoDB Streams start a Lambda through an event source mapping.
+
+**Events.** EventBridge rules send to SQS, SNS, Lambda, Step Functions, and to API destinations over real HTTP. EC2, ECS, ECR, Batch, Glue, SageMaker, SSM, CodeArtifact, Step Functions and CloudWatch put their own events on the default bus.
+
+**Functions and workflows.** If you call a Lambda asynchronously, its result goes to the success or failure destination, or to the dead-letter queue. Step Functions can call Lambda, SQS, SNS, DynamoDB items, other state machines and activities. API Gateway passes requests to Lambda and HTTP backends.
+
+**Alarms and logs.** CloudWatch alarms send to SNS. The server looks at alarms every second (`--tick-interval`). A subscription filter in CloudWatch Logs sends to Lambda.
 
 To call a stage of a REST API, use `http://localhost:4566/restapis/{apiId}/{stage}/_user_request_/{path}`.
 
@@ -44,23 +41,15 @@ Regions are separate, as in AWS. What you create in `eu-west-1` doesn't show up 
 
 ## Azure
 
-| From | To |
-|---|---|
-| Event Grid | Service Bus, Storage queues, Functions, webhooks |
-| Blob Storage | Event Grid and Functions |
-| Storage queues, Service Bus, Cosmos DB | Functions |
-| Monitor alerts | the webhooks of an action group |
+Event Grid delivers to Service Bus, Storage queues, Functions and webhooks. Blob Storage sends its events to Event Grid and to Functions.
+
+A Function also starts when a message arrives in a Storage queue or in Service Bus, or when a document changes in Cosmos DB. Monitor alerts call the webhooks of an action group.
 
 ARM template deployments create real resources too, with validate and what-if. The Activity Log records what you change, and management locks stop you from deleting what they protect.
 
 ## GCP
 
-| From | To |
-|---|---|
-| Pub/Sub | push endpoints over real HTTP, and Cloud Functions. Filters apply |
-| Cloud Storage events | Pub/Sub, Cloud Functions, Eventarc |
-| Eventarc | Cloud Functions, Cloud Run |
-| Monitoring alerts | Pub/Sub and webhooks |
+Pub/Sub pushes messages to your endpoint over real HTTP, and to Cloud Functions. Filters apply. Cloud Storage events go to Pub/Sub, Cloud Functions and Eventarc, and Eventarc calls Cloud Functions and Cloud Run. Monitoring alerts go to Pub/Sub and webhooks.
 
 Cloud Audit Logs record the calls that change something.
 
