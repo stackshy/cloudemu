@@ -1,18 +1,16 @@
-# Local development with cloudemu
+# Your app on CloudEmu
 
-These examples show how to point a normal application at cloudemu without changing the application code. cloudemu runs as a server, and the app's SDK is redirected to it with environment variables. The code path that runs locally is the same one that runs in production.
-
-There are no `_test.go` files, no cloudemu imports and no mocked clients here. Each app is a plain AWS SDK program that creates an S3 bucket, writes and reads an object, and sends and receives an SQS message.
+These small apps talk to AWS with the normal SDK. Each one makes an S3 bucket, writes and reads an object, and sends a message through SQS. To run them on your laptop, you change environment variables and no code.
 
 ## Run it
 
-Start cloudemu and the Python app in Docker:
+This starts CloudEmu and the Python app in Docker:
 
 ```sh
 docker compose up --build
 ```
 
-To run the apps on your host, keep the server running (`docker compose up cloudemu`, or `cloudemu serve`) and load the local settings:
+To run an app on your machine, keep CloudEmu running (`docker compose up cloudemu`, or `cloudemu serve`) and load the local settings:
 
 ```sh
 set -a; . ./local.env.example; set +a
@@ -24,11 +22,9 @@ pip install -r python/requirements.txt && python python/app.py
 (cd terraform && terraform init && terraform apply)
 ```
 
-## The pattern
+## How it works
 
-One configuration, two environments. The variable names are the same in both:
-
-On your machine:
+The AWS SDK reads its address from `AWS_ENDPOINT_URL`. On your machine, that's CloudEmu:
 
 ```sh
 AWS_ENDPOINT_URL=http://127.0.0.1:4566   # inside compose: http://cloudemu:4566
@@ -37,27 +33,21 @@ AWS_SECRET_ACCESS_KEY=test
 AWS_REGION=us-east-1
 ```
 
-In production, leave `AWS_ENDPOINT_URL` unset. Use real credentials or an IAM role, and your region.
+In production you leave `AWS_ENDPOINT_URL` out and use your real credentials or an IAM role. The two files `local.env.example` and `production.env.example` show both.
 
-See `local.env.example` and `production.env.example`. Recent AWS SDKs and the Terraform AWS provider read `AWS_ENDPOINT_URL` themselves, so the application needs no cloudemu-specific code.
+## If you copy this into your own app
 
-Notes from the examples:
+**S3 in Go and Node.** With `http://127.0.0.1:4566` it just works. With a name such as `localhost` or `cloudemu`, these SDKs look for a host called `<bucket>.localhost`. Turn on path-style addressing, as the Node app does when `AWS_ENDPOINT_URL` is set. Python does it by itself.
 
-- S3 addressing: with `http://127.0.0.1:4566` every SDK works as is. With a hostname (`localhost`, or `cloudemu` inside compose) the Go and JS SDKs default to `bucket.host` names that do not resolve, so the Node app switches to path-style when `AWS_ENDPOINT_URL` is set. boto3 uses path-style for custom endpoints on its own.
-- Node: S3 uses `forcePathStyle` when an endpoint is set, because a local endpoint has no per-bucket DNS names. The SQS client sets `useQueueUrlAsEndpoint: false` because cloudemu v2.15.1 and earlier return queue URLs on the real AWS host. Later versions do not need it.
-- SQS queue URLs: a cloudemu queue URL names no region, so use it with a client for the region the queue was created in.
-- Terraform: the three `skip_*` settings in `terraform/main.tf` are only needed locally, since there is no real STS or metadata service. Remove them for production.
+**SQS.** Use a queue URL with a client for the region the queue is in. The Node app sets `useQueueUrlAsEndpoint: false`, which only CloudEmu 2.15.1 and older need.
 
-## Endpoints
+**Terraform.** The three `skip_*` settings in `terraform/main.tf` are only for CloudEmu. Take them out for production.
 
-- AWS: port 4566, HTTP
+**Your code stays as it is.** Run the server next to your app. You don't need to mock the SDK, import the CloudEmu Go module or write a `_test.go` file for this.
+
+## The other clouds
+
 - Azure: port 4568, HTTPS with a self-signed certificate
 - GCP: port 4569, HTTP
 - Kubernetes: port 4570, HTTPS
 - OCI: port 4571, HTTP, only with `--providers aws,azure,gcp,oci`
-
-## Don't
-
-- Don't write a `_test.go` file to integrate with cloudemu. Run the server and use your real code.
-- Don't import the cloudemu Go module into the application. It is only for Go code that embeds cloudemu in-process (Go unit tests).
-- Don't mock the SDK clients. Point them at the endpoint instead.
