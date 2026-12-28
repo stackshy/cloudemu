@@ -492,11 +492,6 @@ Content-Type: application/json
   }
 }
 
-## rejectClusteringOnNonPremium
-status: 200
-
-
-
 ## writeChildNotFound
 status: 404
 Content-Type: application/json

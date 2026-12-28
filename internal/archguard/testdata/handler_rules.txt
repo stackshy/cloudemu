@@ -46,7 +46,7 @@ server/azure/applicationgateway	debt	G1	G1-def-server-rules
 server/azure/bastion	debt	G1	G1-def-server-rules
 server/azure/batch	debt	G1	G1-def-server-rules
 server/azure/blobstorage	debt	G1	G1-def-server-rules	20
-server/azure/cache	debt	G1	G1-def-server-rules	12
+server/azure/cache	debt	G1	G1-def-server-rules
 server/azure/containerinstances	debt	G1	G1-def-server-rules
 server/azure/cosmosaccount	debt	G1	G1-def-server-rules	11
 server/azure/cosmosdb	debt	G1	G1-def-server-rules	37

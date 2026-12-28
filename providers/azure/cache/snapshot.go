@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -65,6 +66,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		cd := &cacheData{
 			info: cs.Info, items: memstore.New[cacheItem](memstore.WithCounter(m.writes)), patch: cs.PatchSchedule, fw: cs.FirewallRules,
 		}
+		// Older states hold only what the request named.
+		cd.info.Location = cmp.Or(cd.info.Location, defaultLocation)
+		cd.info.RedisVersion = cmp.Or(cd.info.RedisVersion, defaultRedisVersion)
+
 		if len(cs.Items) > 0 {
 			if err := cd.items.LoadSnapshot(cs.Items); err != nil {
 				return fmt.Errorf("cache: restore items: %w", err)

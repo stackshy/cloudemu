@@ -3,6 +3,7 @@ package driver
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/azureidentity"
@@ -147,8 +148,11 @@ type CacheInfo struct {
 
 // CacheConfig describes a cache instance to create.
 type CacheConfig struct {
-	Name          string
-	NodeType      string
+	Name     string
+	NodeType string
+	// SKUName is the Azure pricing tier (Basic, Standard, Premium). With
+	// SKUFamily and SKUCapacity it gives the NodeType when that is empty.
+	SKUName       string
 	Engine        string // "redis", "memcached"
 	EngineVersion string
 	AuthToken     string // AWS ElastiCache AUTH token, empty for none
@@ -607,6 +611,23 @@ type FirewallRule struct {
 	StartIP string
 	EndIP   string
 }
+
+// RedisInstances is the optional ARM view of Azure Cache for Redis: a cache is
+// addressed by its resource group and name.
+type RedisInstances interface {
+	// GetCacheInScope returns the cache when it lives in the resource group.
+	GetCacheInScope(ctx context.Context, name string, in scope.Scope) (*CacheInfo, error)
+	// ParentCache is GetCacheInScope for a request about a child of the cache.
+	ParentCache(ctx context.Context, name string, in scope.Scope) (*CacheInfo, error)
+	// UpdateCacheInScope updates the cache when it lives in cfg.Scope.
+	UpdateCacheInScope(ctx context.Context, cfg CacheConfig) (*CacheInfo, error)
+	// CheckKeyRequest refuses a key rotation of an unknown key, or of a cache
+	// outside the resource group.
+	CheckKeyRequest(ctx context.Context, name string, in scope.Scope, keyType string) error
+}
+
+// NoStartHour is the StartHourUTC of an entry whose request named no hour.
+const NoStartHour = math.MinInt
 
 // RedisChildren is an OPTIONAL capability, discovered by type assertion. Azure
 // Cache for Redis keeps a patch schedule and firewall rules per cache; no other
