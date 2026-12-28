@@ -2,6 +2,7 @@ package loadbalancer
 
 import (
 	"math"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -17,10 +18,7 @@ const (
 	// maxBypassCacheHeaders is how many bypassCacheOnRequestHeaders are allowed.
 	maxBypassCacheHeaders = 5
 
-	cacheModeField  = "cacheMode"
-	defaultTTLField = "defaultTtl"
-	maxTTLField     = "maxTtl"
-	clientTTLField  = "clientTtl"
+	cacheModeField = "cacheMode"
 )
 
 // checkBackendBucket checks a complete backend bucket body. That bucketName
@@ -52,7 +50,7 @@ func checkCompressionMode(v any) error {
 		return nil
 	}
 
-	if mode, _ := v.(string); mode != "AUTOMATIC" && mode != "DISABLED" {
+	if mode, _ := v.(string); !slices.Contains(compressionModes(), mode) {
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field 'resource.compressionMode': '%v'.", v)
 	}
 
@@ -90,9 +88,9 @@ func checkCDNRanges(policy map[string]any) error {
 		field string
 		max   int64
 	}{
-		{defaultTTLField, maxCDNTTLSeconds},
-		{maxTTLField, maxCDNTTLSeconds},
-		{clientTTLField, maxCDNTTLSeconds},
+		{driver.GCPDefaultTTLField, maxCDNTTLSeconds},
+		{driver.GCPMaxTTLField, maxCDNTTLSeconds},
+		{driver.GCPClientTTLField, maxCDNTTLSeconds},
 		{"serveWhileStale", maxServeWhileStaleSeconds},
 		{"signedUrlCacheMaxAgeSec", math.MaxInt64},
 	}
@@ -132,12 +130,12 @@ func checkCDNModeTTLs(policy map[string]any) error {
 		return nil
 	}
 
-	maxTTL, hasMax := driver.GCPInt64(policy[maxTTLField])
+	maxTTL, hasMax := driver.GCPInt64(policy[driver.GCPMaxTTLField])
 	if !hasMax {
 		maxTTL = driver.GCPDefaultCDNMaxTTL
 	}
 
-	for _, f := range []string{defaultTTLField, clientTTLField} {
+	for _, f := range []string{driver.GCPDefaultTTLField, driver.GCPClientTTLField} {
 		if n, ok := driver.GCPInt64(policy[f]); ok && n > maxTTL {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"Invalid value for field 'resource.cdnPolicy.%s': '%d'. %s cannot be greater than maxTtl (%d).",

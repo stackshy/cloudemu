@@ -16,10 +16,7 @@ const (
 	// mode that uses them.
 	defaultCDNTTL = 3600
 
-	fieldCacheMode  = "cacheMode"
-	fieldDefaultTTL = "defaultTtl"
-	fieldMaxTTL     = "maxTtl"
-	fieldClientTTL  = "clientTtl"
+	fieldCacheMode = "cacheMode"
 
 	fieldService        = "service"
 	fieldDefaultService = "defaultService"
@@ -90,16 +87,16 @@ func applyCDNTTLDefaults(policy map[string]any) {
 	limit := int64(math.MaxInt64)
 
 	if mode == lbdriver.GCPCacheAllStatic {
-		if _, ok := policy[fieldMaxTTL]; !ok {
-			policy[fieldMaxTTL] = float64(lbdriver.GCPDefaultCDNMaxTTL)
+		if _, ok := policy[lbdriver.GCPMaxTTLField]; !ok {
+			policy[lbdriver.GCPMaxTTLField] = float64(lbdriver.GCPDefaultCDNMaxTTL)
 		}
 
-		if m, ok := lbdriver.GCPInt64(policy[fieldMaxTTL]); ok {
+		if m, ok := lbdriver.GCPInt64(policy[lbdriver.GCPMaxTTLField]); ok {
 			limit = m
 		}
 	}
 
-	for _, f := range []string{fieldDefaultTTL, fieldClientTTL} {
+	for _, f := range []string{lbdriver.GCPDefaultTTLField, lbdriver.GCPClientTTLField} {
 		if _, ok := policy[f]; !ok {
 			policy[f] = float64(min(defaultCDNTTL, limit))
 		}

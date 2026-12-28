@@ -12,6 +12,13 @@ const (
 	GCPForceCacheAll    = "FORCE_CACHE_ALL"
 )
 
+// The TTL fields of a Cloud CDN policy.
+const (
+	GCPDefaultTTLField = "defaultTtl"
+	GCPMaxTTLField     = "maxTtl"
+	GCPClientTTLField  = "clientTtl"
+)
+
 // GCPDefaultCDNMaxTTL is the documented maxTtl of CACHE_ALL_STATIC (1 day).
 const GCPDefaultCDNMaxTTL = 86400
 
@@ -21,9 +28,9 @@ const GCPDefaultCDNMaxTTL = 86400
 func GCPCDNTTLsForbiddenBy(mode string) []string {
 	switch mode {
 	case GCPUseOriginHeaders:
-		return []string{"defaultTtl", "maxTtl", "clientTtl"}
+		return []string{GCPDefaultTTLField, GCPMaxTTLField, GCPClientTTLField}
 	case GCPForceCacheAll:
-		return []string{"maxTtl"}
+		return []string{GCPMaxTTLField}
 	default:
 		return nil
 	}
