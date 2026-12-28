@@ -122,6 +122,19 @@ func (a *API) DeleteZone(ctx context.Context, id string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteZone(ctx, id) })
 }
 
+func (a *API) FindZone(ctx context.Context, in scope.Scope, name string) (*driver.ZoneInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindZone(ctx, in, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "dns", Native: a.native, Operation: "FindZone", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in, "name": name} },
+		func(ctx context.Context) (*driver.ZoneInfo, error) { return a.Mock.FindZone(ctx, in, name) })
+}
+
 func (a *API) GetHealthCheck(ctx context.Context, id string) (*driver.HealthCheckInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

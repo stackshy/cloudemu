@@ -2043,6 +2043,9 @@ services/digitaltwins/driver.DigitalTwins.Delete(context.Context, string, string
 services/digitaltwins/driver.DigitalTwins.Get(context.Context, string, string, string) (Instance, error)
 services/digitaltwins/driver.DigitalTwins.ListByResourceGroup(context.Context, string, string) ([]Instance, error)
 services/digitaltwins/driver.DigitalTwins.ListBySubscription(context.Context, string) ([]Instance, error)
+services/dns/driver.AzureZones.CheckRecordSetDelete(string, string) error
+services/dns/driver.AzureZones.DeleteRecordAtomic(context.Context, string, string, string, string) error
+services/dns/driver.AzureZones.FindZone(context.Context, scope.Scope, string) (*ZoneInfo, error)
 services/dns/driver.DNS.CreateHealthCheck(context.Context, HealthCheckConfig) (*HealthCheckInfo, error)
 services/dns/driver.DNS.CreateRecord(context.Context, RecordConfig) (*RecordInfo, error)
 services/dns/driver.DNS.CreateZone(context.Context, ZoneConfig) (*ZoneInfo, error)
