@@ -106,9 +106,6 @@ type collection struct {
 	idParam string // "instanceId" | "repositoryId"
 	typeURL string
 
-	// validate rejects a create body that violates a collection invariant (a
-	// repository's required `instance` reference). Nil where none applies.
-	validate func(map[string]json.RawMessage) error
 	// seed injects computed body values minted once at create so a later GET
 	// reports them stably (an instance's state + hostConfig, a repository's uid +
 	// uris), derived deterministically from the resource identity.
@@ -150,7 +147,7 @@ func (h *Handler) collections() map[string]*collection {
 		},
 		repositoriesColl: {
 			seg: repositoriesColl, idParam: "repositoryId", typeURL: repositoryTypeURL,
-			validate: validateRepository, seed: seedRepository,
+			seed:   seedRepository,
 			create: h.db.CreateRepository, get: h.db.GetRepository, list: h.db.ListRepositories,
 			patch: h.db.PatchRepository, del: h.deleteRepository,
 		},
@@ -381,11 +378,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	col := h.collections()[rt.resource]
-	if col == nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported resource: "+rt.resource))
-		return
-	}
-
 	if rt.name == "" {
 		h.serveCollection(w, r, rt, col)
 		return
