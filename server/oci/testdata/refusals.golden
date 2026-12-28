@@ -61,6 +61,15 @@
 == alarm with overrides
 400
 {"code":"InvalidParameter","message":"alarm overrides is not supported by this emulator"}
+== suppression on an unknown alarm
+400
+{"code":"InvalidParameter","message":"alarm suppression is not supported by this emulator"}
+== overrides on an unknown alarm
+400
+{"code":"InvalidParameter","message":"alarm overrides is not supported by this emulator"}
+== update of an unknown alarm
+404
+{"code":"NotAuthorizedOrNotFound","message":"alarm \"x\" not found"}
 == no metric data
 400
 {"code":"InvalidParameter","message":"metricData is required"}

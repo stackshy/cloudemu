@@ -86,15 +86,20 @@ func (h *Handler) updateAlarm(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 
-	current, err := h.mon.GetOCIAlarm(r.Context(), id)
-	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
-		return
-	}
+	spec := mondriver.OCIAlarmSpec{Unsupported: body.unsupported()}
 
-	spec := current.Spec
-	applyPatch(&spec, &body)
-	spec.Unsupported = body.unsupported()
+	// The driver refuses an unsupported field before it looks for the alarm, so
+	// such a request goes to it without the current definition.
+	if len(spec.Unsupported) == 0 {
+		current, err := h.mon.GetOCIAlarm(r.Context(), id)
+		if err != nil {
+			ocirest.WriteDriverError(w, r, err)
+			return
+		}
+
+		spec = current.Spec
+		applyPatch(&spec, &body)
+	}
 
 	updated, err := h.mon.UpdateOCIAlarm(r.Context(), id, spec)
 	if err != nil {
