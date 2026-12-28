@@ -20,6 +20,8 @@ import (
 	"google.golang.org/api/cloudasset/v1"
 	"google.golang.org/api/clouddeploy/v1"
 	"google.golang.org/api/cloudkms/v1"
+	crmv1 "google.golang.org/api/cloudresourcemanager/v1"
+	"google.golang.org/api/cloudresourcemanager/v3"
 	"google.golang.org/api/cloudscheduler/v1"
 	"google.golang.org/api/cloudtasks/v2"
 	"google.golang.org/api/composer/v1"
@@ -107,7 +109,7 @@ func TestRefusalsGolden(t *testing.T) {
 
 	var got bytes.Buffer
 
-	for _, rows := range [][]refusal{missingIDs(), badFields(), badChanges(), notFound()} {
+	for _, rows := range [][]refusal{missingIDs(), badFields(), badChanges(), badProjects(), notFound()} {
 		for _, row := range rows {
 			log.last = nil
 
@@ -518,6 +520,50 @@ func badChanges() []refusal {
 		})},
 		{"clouddns public forwarding", private(&dns.ManagedZone{ForwardingConfig: forward("192.0.2.1")})},
 		{"clouddns forwarding target", private(&dns.ManagedZone{Visibility: "private", ForwardingConfig: forward("bad")})},
+	}
+}
+
+// badProjects sends projects that Resource Manager refuses.
+func badProjects() []refusal {
+	labels := map[string]string{}
+	for i := range 65 {
+		labels[fmt.Sprintf("l%d", i)] = "v"
+	}
+
+	return []refusal{
+		{"resourcemanager id", sdkCall(crmv1.NewService, func(s *crmv1.Service) (any, error) {
+			return s.Projects.Create(&crmv1.Project{ProjectId: "Bad"}).Do()
+		})},
+		{"resourcemanager name", sdkCall(crmv1.NewService, func(s *crmv1.Service) (any, error) {
+			return s.Projects.Create(&crmv1.Project{ProjectId: "refused", Name: "abc"}).Do()
+		})},
+		{"resourcemanager parent", sdkCall(crmv1.NewService, func(s *crmv1.Service) (any, error) {
+			return s.Projects.Create(&crmv1.Project{ProjectId: "refused", Parent: &crmv1.ResourceId{Type: "team", Id: "1"}}).Do()
+		})},
+		{"resourcemanager labels", sdkCall(crmv1.NewService, func(s *crmv1.Service) (any, error) {
+			return s.Projects.Create(&crmv1.Project{ProjectId: "refused", Labels: labels}).Do()
+		})},
+		{"resourcemanager changed id", sdkCall(crmv1.NewService, func(s *crmv1.Service) (any, error) {
+			return s.Projects.Update("demo", &crmv1.Project{ProjectId: "other-project"}).Do()
+		})},
+		{"resourcemanager updated name", sdkCall(crmv1.NewService, func(s *crmv1.Service) (any, error) {
+			return s.Projects.Update("demo", &crmv1.Project{Name: "abc"}).Do()
+		})},
+		{"resourcemanager v3 id", sdkCall(cloudresourcemanager.NewService, func(s *cloudresourcemanager.Service) (any, error) {
+			return s.Projects.Create(&cloudresourcemanager.Project{ProjectId: "Bad"}).Do()
+		})},
+		{"resourcemanager v3 name", sdkCall(cloudresourcemanager.NewService, func(s *cloudresourcemanager.Service) (any, error) {
+			return s.Projects.Create(&cloudresourcemanager.Project{ProjectId: "refused", DisplayName: "abc"}).Do()
+		})},
+		{"resourcemanager v3 patched name", sdkCall(cloudresourcemanager.NewService, func(s *cloudresourcemanager.Service) (any, error) {
+			return s.Projects.Patch("projects/demo", &cloudresourcemanager.Project{DisplayName: "abc"}).UpdateMask("displayName").Do()
+		})},
+		{"resourcemanager v3 name outside the mask", sdkCall(cloudresourcemanager.NewService, func(s *cloudresourcemanager.Service) (any, error) {
+			return s.Projects.Patch("projects/demo", &cloudresourcemanager.Project{DisplayName: "abc"}).UpdateMask("labels").Do()
+		})},
+		{"resourcemanager v3 move without a parent", sdkCall(cloudresourcemanager.NewService, func(s *cloudresourcemanager.Service) (any, error) {
+			return s.Projects.Move("projects/demo", &cloudresourcemanager.MoveProjectRequest{}).Do()
+		})},
 	}
 }
 

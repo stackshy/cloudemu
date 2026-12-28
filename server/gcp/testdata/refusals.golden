@@ -286,6 +286,39 @@
 == clouddns forwarding target
 400 application/json
 {"error":{"code":400,"message":"invalid forwarding target ipv4Address \"bad\"","errors":[{"message":"invalid forwarding target ipv4Address \"bad\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager id
+400 application/json
+{"error":{"code":400,"message":"project_id \"Bad\" is invalid: must be 6 to 30 lowercase letters, digits or hyphens, start with a letter and not end with a hyphen","errors":[{"message":"project_id \"Bad\" is invalid: must be 6 to 30 lowercase letters, digits or hyphens, start with a letter and not end with a hyphen","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager name
+400 application/json
+{"error":{"code":400,"message":"name must be between 4 and 30 characters","errors":[{"message":"name must be between 4 and 30 characters","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager parent
+400 application/json
+{"error":{"code":400,"message":"invalid parent: type must be organization or folder with an id","errors":[{"message":"invalid parent: type must be organization or folder with an id","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager labels
+400 application/json
+{"error":{"code":400,"message":"a project can have at most 64 labels","errors":[{"message":"a project can have at most 64 labels","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager changed id
+400 application/json
+{"error":{"code":400,"message":"project_id is immutable","errors":[{"message":"project_id is immutable","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager updated name
+400 application/json
+{"error":{"code":400,"message":"name must be between 4 and 30 characters","errors":[{"message":"name must be between 4 and 30 characters","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager v3 id
+400 application/json
+{"error":{"code":400,"message":"project_id \"Bad\" is invalid: must be 6 to 30 lowercase letters, digits or hyphens, start with a letter and not end with a hyphen","errors":[{"message":"project_id \"Bad\" is invalid: must be 6 to 30 lowercase letters, digits or hyphens, start with a letter and not end with a hyphen","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager v3 name
+400 application/json
+{"error":{"code":400,"message":"name must be between 4 and 30 characters","errors":[{"message":"name must be between 4 and 30 characters","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager v3 patched name
+400 application/json
+{"error":{"code":400,"message":"name must be between 4 and 30 characters","errors":[{"message":"name must be between 4 and 30 characters","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager v3 name outside the mask
+400 application/json
+{"error":{"code":400,"message":"name must be between 4 and 30 characters","errors":[{"message":"name must be between 4 and 30 characters","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager v3 move without a parent
+400 application/json
+{"error":{"code":400,"message":"destinationParent is required","errors":[{"message":"destinationParent is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
 == alloydb cluster
 404 application/json
 {"error":{"code":404,"message":"AlloyDB cluster \"none\" not found","status":"NOT_FOUND"}}
