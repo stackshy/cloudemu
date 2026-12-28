@@ -159,7 +159,7 @@ func (m *Mock) GetConnections(
 // BatchDeleteConnection deletes several connections, returning a map of the
 // failures keyed by name (matching Glue's Errors map).
 func (m *Mock) BatchDeleteConnection(
-	_ context.Context, catalogID string, names []string,
+	ctx context.Context, catalogID string, names []string,
 ) (map[string]driver.BatchError, error) {
 	for _, n := range names {
 		if !validName(n) {
@@ -170,7 +170,7 @@ func (m *Mock) BatchDeleteConnection(
 	errs := map[string]driver.BatchError{}
 
 	for _, n := range names {
-		if err := m.DeleteConnection(context.Background(), catalogID, n); err != nil {
+		if err := m.DeleteConnection(ctx, catalogID, n); err != nil {
 			errs[n] = driver.BatchError{Name: n, ErrorCode: driver.ExEntityNotFound, ErrorMessage: cerrors.Message(err)}
 		}
 	}

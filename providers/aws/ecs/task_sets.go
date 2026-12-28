@@ -126,7 +126,7 @@ func (m *Mock) CreateTaskSet(ctx context.Context, in driver.CreateTaskSetInput) 
 	}
 
 	m.publish(ctx, &events)
-	m.publishClusterMetrics(resolveClusterName(in.Cluster))
+	m.publishClusterMetrics(ctx, resolveClusterName(in.Cluster))
 
 	return out, nil
 }
@@ -360,7 +360,7 @@ func (m *Mock) UpdateTaskSet(ctx context.Context, in driver.UpdateTaskSetInput) 
 	}
 
 	m.publish(ctx, &events)
-	m.publishClusterMetrics(resolveClusterName(in.Cluster))
+	m.publishClusterMetrics(ctx, resolveClusterName(in.Cluster))
 
 	return out, nil
 }
@@ -432,7 +432,7 @@ func (m *Mock) DeleteTaskSet(ctx context.Context, in driver.DeleteTaskSetInput) 
 	}
 
 	m.publish(ctx, &events)
-	m.publishClusterMetrics(want)
+	m.publishClusterMetrics(ctx, want)
 
 	return out, nil
 }
@@ -614,7 +614,7 @@ func (m *Mock) reconcileTaskSetAfterStop(ctx context.Context, task *driver.Task,
 	}()
 
 	m.publish(ctx, &events)
-	m.publishClusterMetrics(cluster)
+	m.publishClusterMetrics(ctx, cluster)
 
 	return true
 }

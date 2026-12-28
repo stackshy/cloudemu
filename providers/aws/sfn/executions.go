@@ -722,13 +722,13 @@ func (m *Mock) redriveInline(ctx context.Context, ed *execData, h *runHandle, sp
 	return out, ok
 }
 
-func (m *Mock) DescribeStateMachineForExecution(_ context.Context, executionArn string) (*driver.StateMachine, error) {
+func (m *Mock) DescribeStateMachineForExecution(ctx context.Context, executionArn string) (*driver.StateMachine, error) {
 	ed, err := m.getExec(executionArn)
 	if err != nil {
 		return nil, err
 	}
 
-	return m.DescribeStateMachine(context.Background(), ed.exec.StateMachineArn)
+	return m.DescribeStateMachine(ctx, ed.exec.StateMachineArn)
 }
 
 // redriveExitWait bounds how long a redrive waits for the stopped run's

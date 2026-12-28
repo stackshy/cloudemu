@@ -578,7 +578,7 @@ func applyPendingInstanceInMemory(inst *rdsdriver.Instance) {
 	inst.PendingModifiedValues = nil
 }
 
-func (m *Mock) applyPendingInstanceLocked(inst *rdsdriver.Instance) bool {
+func (m *Mock) applyPendingInstanceLocked(ctx context.Context, inst *rdsdriver.Instance) bool {
 	if inst.PendingModifiedValues == nil {
 		m.clearPendingModScheduleLocked(inst.ARN)
 		return false
@@ -591,7 +591,7 @@ func (m *Mock) applyPendingInstanceLocked(inst *rdsdriver.Instance) bool {
 	m.clearPendingModScheduleLocked(inst.ARN)
 
 	eventIn := rdsdriver.ModifyInstanceInput{ApplyImmediately: true}
-	m.recordModifyEvents(&before, inst, &eventIn)
+	m.recordModifyEvents(ctx, &before, inst, &eventIn)
 
 	return true
 }
@@ -640,30 +640,23 @@ func (m *Mock) applyPendingClusterLocked(cluster *rdsdriver.Cluster) {
 
 // applyDueMaintenance applies all pending modifications and scheduled
 // maintenance actions whose scheduled apply time is at or before now.
-func (m *Mock) applyDueMaintenance(now time.Time) bool {
-	ctx := context.Background()
-
+func (m *Mock) applyDueMaintenance(ctx context.Context, now time.Time) bool {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if len(m.pendingModSchedule) == 0 && len(m.pendingMaint) == 0 {
-		m.mu.Unlock()
 		return false
 	}
 
-	applied := m.applyDueModScheduleLocked(now)
+	applied := m.applyDueModScheduleLocked(ctx, now)
 	if m.applyDueMaintActionsLocked(ctx, now) {
 		applied = true
-	}
-
-	m.mu.Unlock()
-
-	if applied {
-		m.flushEvents(ctx)
 	}
 
 	return applied
 }
 
-func (m *Mock) applyDueModScheduleLocked(now time.Time) bool {
+func (m *Mock) applyDueModScheduleLocked(ctx context.Context, now time.Time) bool {
 	arns := make([]string, 0, len(m.pendingModSchedule))
 	for arn := range m.pendingModSchedule {
 		arns = append(arns, arn)
@@ -679,7 +672,7 @@ func (m *Mock) applyDueModScheduleLocked(now time.Time) bool {
 			continue
 		}
 
-		if m.applyOneDueModLocked(entry) {
+		if m.applyOneDueModLocked(ctx, entry) {
 			applied = true
 		}
 	}
@@ -711,7 +704,7 @@ func (m *Mock) applyDueMaintActionsLocked(ctx context.Context, now time.Time) bo
 	return applied
 }
 
-func (m *Mock) applyOneDueModLocked(entry *pendingModEntry) bool {
+func (m *Mock) applyOneDueModLocked(ctx context.Context, entry *pendingModEntry) bool {
 	switch entry.Kind {
 	case maintKindInstance:
 		inst, ok := m.instances.Get(entry.ResourceID)
@@ -724,7 +717,7 @@ func (m *Mock) applyOneDueModLocked(entry *pendingModEntry) bool {
 			return false
 		}
 
-		return m.applyPendingInstanceLocked(&inst)
+		return m.applyPendingInstanceLocked(ctx, &inst)
 	case maintKindCluster:
 		cl, ok := m.clusters.Get(entry.ResourceID)
 		if !ok {
@@ -990,8 +983,6 @@ func (m *Mock) ApplyPendingMaintenanceAction(
 	if !validOptInType(input.OptInType) {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid OptInType %q", input.OptInType)
 	}
-
-	defer m.flushEvents(ctx)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

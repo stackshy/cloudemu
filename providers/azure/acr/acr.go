@@ -15,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -80,7 +81,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
 
-func (m *Mock) emitMetric(repoName string, metrics map[string]float64) {
+func (m *Mock) emitMetric(ctx context.Context, repoName string, metrics map[string]float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -99,7 +100,7 @@ func (m *Mock) emitMetric(repoName string, metrics map[string]float64) {
 		})
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), data)
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // New creates a new ACR mock with the given configuration options.
@@ -221,7 +222,7 @@ func (m *Mock) ListRepositories(_ context.Context) ([]driver.Repository, error) 
 }
 
 // PutImage pushes an image manifest to an ACR repository.
-func (m *Mock) PutImage(_ context.Context, manifest *driver.ImageManifest) (*driver.ImageDetail, error) {
+func (m *Mock) PutImage(ctx context.Context, manifest *driver.ImageManifest) (*driver.ImageDetail, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -287,7 +288,7 @@ func (m *Mock) PutImage(_ context.Context, manifest *driver.ImageManifest) (*dri
 		autoScan(rd, digest, manifest.Repository, m.opts.Clock.Now())
 	}
 
-	m.emitMetric(manifest.Repository, map[string]float64{"ImagePushCount": 1})
+	m.emitMetric(ctx, manifest.Repository, map[string]float64{"ImagePushCount": 1})
 
 	return detail.Clone(), nil
 }
@@ -303,7 +304,7 @@ func (m *Mock) setImageCount(repository string) {
 }
 
 // GetImage retrieves image details by repository and reference.
-func (m *Mock) GetImage(_ context.Context, repository, reference string) (*driver.ImageDetail, error) {
+func (m *Mock) GetImage(ctx context.Context, repository, reference string) (*driver.ImageDetail, error) {
 	rd, ok := m.repos.Get(repository)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "repository %q not found", repository)
@@ -314,7 +315,7 @@ func (m *Mock) GetImage(_ context.Context, repository, reference string) (*drive
 		return nil, errors.Newf(errors.NotFound, "image %q not found in repository %q", reference, repository)
 	}
 
-	m.emitMetric(repository, map[string]float64{"ImagePullCount": 1})
+	m.emitMetric(ctx, repository, map[string]float64{"ImagePullCount": 1})
 
 	return img.detail.Clone(), nil
 }

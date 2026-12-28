@@ -110,6 +110,49 @@ func (a *API) DeleteEventBus(ctx context.Context, name string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteEventBus(ctx, name) })
 }
 
+func (a *API) DeleteNamespace(ctx context.Context, sub string, rg string, name string) bool {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteNamespace(ctx, sub, rg, name)
+	}
+
+	return intercept.Call1N(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "DeleteNamespace"},
+		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
+		func(ctx context.Context) bool { return a.Mock.DeleteNamespace(ctx, sub, rg, name) })
+}
+
+func (a *API) DeleteNamespaceSubscription(ctx context.Context, sub string, rg string, nsName string, topic string, name string) bool {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteNamespaceSubscription(ctx, sub, rg, nsName, topic, name)
+	}
+
+	return intercept.Call1N(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "DeleteNamespaceSubscription"},
+		func() map[string]any {
+			return map[string]any{"sub": sub, "rg": rg, "nsName": nsName, "topic": topic, "name": name}
+		},
+		func(ctx context.Context) bool {
+			return a.Mock.DeleteNamespaceSubscription(ctx, sub, rg, nsName, topic, name)
+		})
+}
+
+func (a *API) DeleteNamespaceTopic(ctx context.Context, sub string, rg string, nsName string, topic string) bool {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteNamespaceTopic(ctx, sub, rg, nsName, topic)
+	}
+
+	return intercept.Call1N(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "DeleteNamespaceTopic"},
+		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "nsName": nsName, "topic": topic} },
+		func(ctx context.Context) bool { return a.Mock.DeleteNamespaceTopic(ctx, sub, rg, nsName, topic) })
+}
+
 func (a *API) DeleteRule(ctx context.Context, eventBus string, ruleName string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

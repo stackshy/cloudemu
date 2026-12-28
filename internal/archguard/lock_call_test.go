@@ -25,6 +25,7 @@ import (
 // seconds, and the view serve gives a provider parks the scope for it.
 // The function given to Update, UpdateOrDelete, Mutate or DeleteWhere of a
 // memstore runs under the lock of the store, so the same calls are refused in it.
+// A call handed to lifecycle.Defer runs after the provider returned.
 // Lines are path:Type.Method.
 func TestGuardNoServiceCallUnderLock(t *testing.T) {
 	s := repo(t)
@@ -242,13 +243,14 @@ func callingMethods(p *goPkg, services, engines map[string]map[string]bool) map[
 // receiver's fields and methods: the writer Gate and the engines.
 type outsideNames struct {
 	snapshot string                     // the file's name of internal/snapshot, or ""
+	effects  string                     // the file's name of internal/lifecycle, or ""
 	helpers  map[string]map[string]bool // the file's name of an engine helper package -> its functions
 	engines  map[string]bool            // the locals that hold an engine
 }
 
 func (p *goPkg) outside(fn *ast.FuncDecl, engines map[string]map[string]bool) outsideNames {
 	f := p.files[p.declFile[fn]]
-	o := outsideNames{snapshot: importName(f, modulePath+"/internal/snapshot"),
+	o := outsideNames{snapshot: importName(f, modulePath+"/internal/snapshot"), effects: importName(f, modulePath+"/internal/lifecycle"),
 		helpers: map[string]map[string]bool{}, engines: map[string]bool{}}
 
 	for ip, funcs := range engines {
@@ -329,6 +331,11 @@ func serviceCalls(n ast.Node, recv string, services, calls map[string]bool, outs
 		sel, ok := call.Fun.(*ast.SelectorExpr)
 		if !ok {
 			return true
+		}
+
+		// What lifecycle.Defer is given runs when the call is over.
+		if name, ok := isPkgSel(sel, outside.effects); ok && name == "Defer" {
+			return false
 		}
 
 		if outside.call(sel) {

@@ -24,6 +24,14 @@ import (
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
+// Dimensions of the metrics this package emits.
+const (
+	dimKind       = "kind"
+	dimModel      = "model"
+	dimDeployment = "deployment"
+	dimEndpoint   = "endpoint"
+)
+
 // Compile-time check that Mock implements the CognitiveServices surface.
 var _ driver.CognitiveServices = (*Mock)(nil)
 
@@ -130,12 +138,12 @@ func copyMap(in map[string]string) map[string]string {
 
 // emitMetric pushes an auto-metric to the wired monitoring backend (no-op when
 // monitoring is unset). Failures never affect the control plane.
-func (m *Mock) emitMetric(metricName string, value float64, dims map[string]string) {
+func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64, dims map[string]string) {
 	if m.monitoring == nil {
 		return
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
+	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{{
 		Namespace: csProvider, MetricName: metricName, Value: value,
 		Unit: "Count", Dimensions: dims, Timestamp: m.opts.Clock.Now(),
 	}})
@@ -183,7 +191,7 @@ func cloneAccount(a *driver.Account) *driver.Account {
 }
 
 //nolint:gocritic // cfg matches the driver signature; copied once on entry.
-func (m *Mock) CreateAccount(_ context.Context, cfg driver.AccountConfig) (*driver.Account, error) {
+func (m *Mock) CreateAccount(ctx context.Context, cfg driver.AccountConfig) (*driver.Account, error) {
 	switch {
 	case cfg.Name == "":
 		return nil, errors.New(errors.InvalidArgument, "account name is required")
@@ -237,7 +245,7 @@ func (m *Mock) CreateAccount(_ context.Context, cfg driver.AccountConfig) (*driv
 		CreatedAt:         m.now(),
 	}
 	m.accounts.Set(k, acct)
-	m.emitMetric("account/count", 1, map[string]string{"kind": kind})
+	m.emitMetric(ctx, "account/count", 1, map[string]string{dimKind: kind})
 
 	return cloneAccount(acct), nil
 }
@@ -379,12 +387,12 @@ func (m *Mock) RegenerateAccountKey(_ context.Context, resourceGroup, name, keyN
 	return &out, nil
 }
 
-func (m *Mock) ListAccountUsages(_ context.Context, resourceGroup, name string) ([]driver.Usage, error) {
+func (m *Mock) ListAccountUsages(ctx context.Context, resourceGroup, name string) ([]driver.Usage, error) {
 	if !m.accounts.Has(key(resourceGroup, name)) {
 		return nil, errors.Newf(errors.NotFound, "account %q not found", name)
 	}
 
-	deps, _ := m.ListDeployments(context.Background(), resourceGroup, name)
+	deps, _ := m.ListDeployments(ctx, resourceGroup, name)
 
 	return []driver.Usage{
 		{Name: "TokensPerMinute", CurrentValue: float64(len(deps)) * 1000, Limit: 240000, Unit: "Count"},

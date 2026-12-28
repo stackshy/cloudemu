@@ -121,7 +121,7 @@ func (m *Mock) emitInvocationFailure(ctx context.Context, endpoint, variant stri
 // or <job>/<instance-id> (transform, which publishes no DiskUtilization);
 // GPU metrics appear only on GPU instance types. Under --async-settle the
 // metrics are skipped: the job has not finished at creation time.
-func (m *Mock) emitJobUtilization(kind, job string, res driver.ResourceConfig, at string) {
+func (m *Mock) emitJobUtilization(ctx context.Context, kind, job string, res driver.ResourceConfig, at string) {
 	if m.monitoring == nil || m.opts.SettleDuration(settle.DefaultJobStageSettle) > 0 {
 		return
 	}
@@ -167,7 +167,7 @@ func (m *Mock) emitJobUtilization(kind, job string, res driver.ResourceConfig, a
 		}
 	}
 
-	m.putMetrics(context.Background(), data)
+	m.putMetrics(ctx, data)
 }
 
 // isGPUInstance reports whether a SageMaker instance type carries GPUs (the p

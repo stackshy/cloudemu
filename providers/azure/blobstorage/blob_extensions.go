@@ -141,7 +141,7 @@ func (m *Mock) CommitBlockList(
 	ctr.objects.Set(blob, obj)
 	ctr.staging.Delete(blob)
 
-	m.emitMetric(container, map[string]float64{metricTransactions: 1, metricIngress: float64(len(data))})
+	m.emitMetric(ctx, container, map[string]float64{metricTransactions: 1, metricIngress: float64(len(data))})
 	m.emitBlobCreatedAPI(ctx, obj, container, blobEventAPIPutBlockList)
 	m.dispatchFunctionTrigger(ctx, obj, container)
 
@@ -416,7 +416,7 @@ func (m *Mock) AppendBlock(
 // size and position preconditions in the same edit as the append. See
 // https://learn.microsoft.com/en-us/rest/api/storageservices/append-block.
 func (m *Mock) AppendBlockWithConditions(
-	_ context.Context, container, blob string, data []byte, cond driver.AppendBlockConditions,
+	ctx context.Context, container, blob string, data []byte, cond driver.AppendBlockConditions,
 ) (offset int64, committedBlocks int, info *driver.ObjectInfo, err error) {
 	var out driver.ObjectInfo
 
@@ -451,7 +451,7 @@ func (m *Mock) AppendBlockWithConditions(
 		return 0, 0, nil, err
 	}
 
-	m.emitMetric(container, map[string]float64{metricTransactions: 1, metricIngress: float64(len(data))})
+	m.emitMetric(ctx, container, map[string]float64{metricTransactions: 1, metricIngress: float64(len(data))})
 
 	return offset, committedBlocks, &out, nil
 }

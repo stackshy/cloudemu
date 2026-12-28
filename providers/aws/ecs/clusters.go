@@ -9,7 +9,7 @@ import (
 
 // CreateCluster creates a cluster, defaulting the name to "default". Creating a
 // cluster whose name is already ACTIVE returns the existing cluster, as AWS does.
-func (m *Mock) CreateCluster(_ context.Context, in driver.CreateClusterInput) (*driver.Cluster, error) {
+func (m *Mock) CreateCluster(ctx context.Context, in driver.CreateClusterInput) (*driver.Cluster, error) {
 	name := in.Name
 	if name == "" {
 		name = defaultCluster
@@ -40,7 +40,7 @@ func (m *Mock) CreateCluster(_ context.Context, in driver.CreateClusterInput) (*
 	m.clusterMu.Unlock()
 
 	m.recordTags(c.ARN, in.Tags)
-	m.publishClusterMetrics(name)
+	m.publishClusterMetrics(ctx, name)
 
 	out := *c.Clone()
 
@@ -131,8 +131,8 @@ func (m *Mock) DeleteCluster(_ context.Context, id string) (*driver.Cluster, err
 
 // UpdateCluster updates a cluster's settings and execute-command configuration.
 // A nil Settings or Configuration leaves that field unchanged.
-func (m *Mock) UpdateCluster(_ context.Context, in driver.UpdateClusterInput) (*driver.Cluster, error) {
-	return m.mutateCluster(in.Cluster, func(c *driver.Cluster) {
+func (m *Mock) UpdateCluster(ctx context.Context, in driver.UpdateClusterInput) (*driver.Cluster, error) {
+	return m.mutateCluster(ctx, in.Cluster, func(c *driver.Cluster) {
 		if in.Settings != nil {
 			c.Settings = append([]driver.Setting(nil), in.Settings...)
 		}
@@ -146,8 +146,8 @@ func (m *Mock) UpdateCluster(_ context.Context, in driver.UpdateClusterInput) (*
 }
 
 // UpdateClusterSettings replaces a cluster's settings and returns the cluster.
-func (m *Mock) UpdateClusterSettings(_ context.Context, cluster string, settings []driver.Setting) (*driver.Cluster, error) {
-	return m.mutateCluster(cluster, func(c *driver.Cluster) {
+func (m *Mock) UpdateClusterSettings(ctx context.Context, cluster string, settings []driver.Setting) (*driver.Cluster, error) {
+	return m.mutateCluster(ctx, cluster, func(c *driver.Cluster) {
 		c.Settings = append([]driver.Setting(nil), settings...)
 	})
 }
@@ -155,9 +155,9 @@ func (m *Mock) UpdateClusterSettings(_ context.Context, cluster string, settings
 // PutClusterCapacityProviders associates capacity providers and a default
 // strategy with a cluster (stored and echoed, not resolved to real resources).
 func (m *Mock) PutClusterCapacityProviders(
-	_ context.Context, cluster string, capacityProviders []string, defaultStrategy []driver.CapacityProviderStrategyItem,
+	ctx context.Context, cluster string, capacityProviders []string, defaultStrategy []driver.CapacityProviderStrategyItem,
 ) (*driver.Cluster, error) {
-	return m.mutateCluster(cluster, func(c *driver.Cluster) {
+	return m.mutateCluster(ctx, cluster, func(c *driver.Cluster) {
 		c.CapacityProviders = append([]string(nil), capacityProviders...)
 		c.DefaultCapacityProviderStrategy =
 			append([]driver.CapacityProviderStrategyItem(nil), defaultStrategy...)
@@ -169,7 +169,7 @@ func (m *Mock) PutClusterCapacityProviders(
 // read-modify-write runs atomically under the store lock (via memstore.Update)
 // so two concurrent cluster mutations can't lose one another's changes. An
 // unknown cluster surfaces a ClusterNotFoundException.
-func (m *Mock) mutateCluster(id string, fn func(*driver.Cluster)) (*driver.Cluster, error) {
+func (m *Mock) mutateCluster(ctx context.Context, id string, fn func(*driver.Cluster)) (*driver.Cluster, error) {
 	name := resolveClusterName(id)
 
 	var updated driver.Cluster
@@ -185,7 +185,7 @@ func (m *Mock) mutateCluster(id string, fn func(*driver.Cluster)) (*driver.Clust
 	}
 
 	out := m.describeCluster(&updated)
-	m.publishClusterMetrics(name)
+	m.publishClusterMetrics(ctx, name)
 
 	return &out, nil
 }

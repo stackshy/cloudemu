@@ -226,7 +226,7 @@ func (m *Mock) GetPartitions(
 // BatchCreatePartition creates several partitions, validating all values before
 // any mutation so a bad entry can't leave a partial batch committed.
 func (m *Mock) BatchCreatePartition(
-	_ context.Context, catalogID, dbName, tblName string, ps []driver.Partition,
+	ctx context.Context, catalogID, dbName, tblName string, ps []driver.Partition,
 ) ([]driver.BatchError, error) {
 	cat := m.catalogOrDefault(catalogID)
 
@@ -243,7 +243,7 @@ func (m *Mock) BatchCreatePartition(
 	var errs []driver.BatchError
 
 	for i := range ps {
-		if err := m.CreatePartition(context.Background(), cat, dbName, tblName, ps[i]); err != nil {
+		if err := m.CreatePartition(ctx, cat, dbName, tblName, ps[i]); err != nil {
 			errs = append(errs, driver.BatchError{
 				Values: copyStrings(ps[i].Values), ErrorCode: driver.ExAlreadyExists, ErrorMessage: cerrors.Message(err),
 			})
@@ -256,7 +256,7 @@ func (m *Mock) BatchCreatePartition(
 // BatchDeletePartition deletes several partitions, collecting per-partition
 // errors after validating every value list.
 func (m *Mock) BatchDeletePartition(
-	_ context.Context, catalogID, dbName, tblName string, values [][]string,
+	ctx context.Context, catalogID, dbName, tblName string, values [][]string,
 ) ([]driver.BatchError, error) {
 	for i := range values {
 		if len(values[i]) == 0 {
@@ -267,7 +267,7 @@ func (m *Mock) BatchDeletePartition(
 	var errs []driver.BatchError
 
 	for i := range values {
-		if err := m.DeletePartition(context.Background(), catalogID, dbName, tblName, values[i]); err != nil {
+		if err := m.DeletePartition(ctx, catalogID, dbName, tblName, values[i]); err != nil {
 			errs = append(errs, driver.BatchError{
 				Values: copyStrings(values[i]), ErrorCode: driver.ExEntityNotFound, ErrorMessage: cerrors.Message(err),
 			})
@@ -279,7 +279,7 @@ func (m *Mock) BatchDeletePartition(
 
 // BatchUpdatePartition updates several partitions, validating every entry first.
 func (m *Mock) BatchUpdatePartition(
-	_ context.Context, catalogID, dbName, tblName string, entries []driver.BatchUpdatePartitionEntry,
+	ctx context.Context, catalogID, dbName, tblName string, entries []driver.BatchUpdatePartitionEntry,
 ) ([]driver.BatchError, error) {
 	for i := range entries {
 		if len(entries[i].PartitionValueList) == 0 || len(entries[i].Partition.Values) == 0 {
@@ -291,7 +291,7 @@ func (m *Mock) BatchUpdatePartition(
 
 	for i := range entries {
 		err := m.UpdatePartition(
-			context.Background(), catalogID, dbName, tblName,
+			ctx, catalogID, dbName, tblName,
 			entries[i].PartitionValueList, entries[i].Partition,
 		)
 		if err != nil {
@@ -308,7 +308,7 @@ func (m *Mock) BatchUpdatePartition(
 // BatchGetPartition returns the found partitions and the value lists that had no
 // matching partition (unprocessed), matching Glue's split response.
 func (m *Mock) BatchGetPartition(
-	_ context.Context, catalogID, dbName, tblName string, values [][]string,
+	ctx context.Context, catalogID, dbName, tblName string, values [][]string,
 ) ([]driver.Partition, [][]string, error) {
 	cat := m.catalogOrDefault(catalogID)
 
@@ -321,7 +321,7 @@ func (m *Mock) BatchGetPartition(
 	var unprocessed [][]string
 
 	for i := range values {
-		p, err := m.GetPartition(context.Background(), cat, dbName, tblName, values[i])
+		p, err := m.GetPartition(ctx, cat, dbName, tblName, values[i])
 		if err != nil {
 			unprocessed = append(unprocessed, copyStrings(values[i]))
 

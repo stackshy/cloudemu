@@ -137,7 +137,7 @@ func (m *Mock) SetStorageQueueDeliverer(d ServiceBusDeliverer) {
 	m.storageQueue = d
 }
 
-func (m *Mock) emitMetric(topicName string, metrics map[string]float64) {
+func (m *Mock) emitMetric(ctx context.Context, topicName string, metrics map[string]float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -156,7 +156,7 @@ func (m *Mock) emitMetric(topicName string, metrics map[string]float64) {
 		})
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), data)
+	_ = m.monitoring.PutMetricData(ctx, data)
 }
 
 // New creates a new Event Grid mock with the given configuration options.
@@ -578,7 +578,7 @@ func (m *Mock) publish(ctx context.Context, events []driver.Event) *driver.Publi
 		matched := m.matchedRuleData(bd, &events[i])
 		m.deliverToTargets(ctx, matched, &events[i], bd.info.ARN)
 
-		m.emitMetric(busName, map[string]float64{
+		m.emitMetric(ctx, busName, map[string]float64{
 			"PublishedEvents": 1, "MatchedEvents": float64(len(matched)),
 		})
 

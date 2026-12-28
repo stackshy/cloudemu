@@ -1540,6 +1540,8 @@ jobs:
             go test -race -count=1 ./internal/lifecycle ./seed ./providers/aws/eventbridge ./providers/aws/lambda ./providers/aws/sns ./providers/aws/cloudwatchlogs ./providers/azure/eventgrid ./providers/azure/monitor ./providers/gcp/monitoring ./providers/gcp/eventarc ./server/azure/eventgrid ./server/aws/cloudwatchlogs
           fi
           if turn; then
+            go test -race -count=1 -run 'TestUnlockEffects' ./providers/aws/apprunner ./providers/aws/athena ./providers/aws/bedrockagent ./providers/aws/cloudwatchlogs ./providers/aws/dynamodb ./providers/aws/eks ./providers/aws/glue ./providers/aws/kendra ./providers/aws/kmscrypto ./providers/aws/memorydb ./providers/aws/networkfirewall ./providers/aws/rds ./providers/aws/redshift ./providers/aws/ssm
+            go test -race -count=1 -run 'TestUnlockEffects' ./providers/azure/acr ./providers/azure/aks ./providers/azure/blobstorage ./providers/azure/loganalytics ./providers/azure/mysqlflex ./providers/azure/postgresflex ./providers/azure/servicebus ./providers/azure/sql
             go test -race -count=1 -run 'TestEngineIntercepted' ./providers/kubernetes
             go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestEnginesKeptOnResetAndRestore|TestInjectRace|TestBackendRebuildWhileInUse' ./server/serverkit
           fi

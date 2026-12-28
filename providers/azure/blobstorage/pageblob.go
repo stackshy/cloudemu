@@ -86,9 +86,9 @@ func (m *Mock) CreatePageBlob(
 
 // PutPage writes data over the inclusive byte range [start,end] of a page blob.
 func (m *Mock) PutPage(
-	_ context.Context, container, blob string, start, end int64, data []byte,
+	ctx context.Context, container, blob string, start, end int64, data []byte,
 ) (*driver.ObjectInfo, error) {
-	return m.writePages(container, blob, start, end, int64(len(data)), func(obj *blobObject) error {
+	return m.writePages(ctx, container, blob, start, end, int64(len(data)), func(obj *blobObject) error {
 		if int64(len(data)) != end-start+1 {
 			return cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidHeaderValue,
 				"Content-Length does not match the x-ms-range span")
@@ -102,8 +102,8 @@ func (m *Mock) PutPage(
 }
 
 // ClearPage zeroes the inclusive byte range [start,end] of a page blob.
-func (m *Mock) ClearPage(_ context.Context, container, blob string, start, end int64) (*driver.ObjectInfo, error) {
-	return m.writePages(container, blob, start, end, 0, func(obj *blobObject) error {
+func (m *Mock) ClearPage(ctx context.Context, container, blob string, start, end int64) (*driver.ObjectInfo, error) {
+	return m.writePages(ctx, container, blob, start, end, 0, func(obj *blobObject) error {
 		obj.Data = obj.Data.Zero(start, end-start+1)
 		setPages(obj, start, end, false)
 
@@ -115,7 +115,7 @@ func (m *Mock) ClearPage(_ context.Context, container, blob string, start, end i
 // [start,end] of a page blob. It stamps the
 // blob's last-modified and ETag, records a version and emits a transaction
 // metric.
-func (m *Mock) writePages(
+func (m *Mock) writePages(ctx context.Context,
 	container, blob string, start, end, ingress int64, edit func(obj *blobObject) error,
 ) (*driver.ObjectInfo, error) {
 	var out driver.ObjectInfo
@@ -151,7 +151,7 @@ func (m *Mock) writePages(
 		return nil, err
 	}
 
-	m.emitMetric(container, map[string]float64{metricTransactions: 1, metricIngress: float64(ingress)})
+	m.emitMetric(ctx, container, map[string]float64{metricTransactions: 1, metricIngress: float64(ingress)})
 
 	return &out, nil
 }

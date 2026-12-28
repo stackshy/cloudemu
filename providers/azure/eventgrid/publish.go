@@ -60,7 +60,7 @@ func (m *Mock) PublishResourceEvents(ctx context.Context, op *driver.ResourceOpe
 	})
 	if !queued {
 		for i := range events {
-			m.countDropped(events[i].EventBus)
+			m.countDropped(ctx, events[i].EventBus)
 		}
 	}
 

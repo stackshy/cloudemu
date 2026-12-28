@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -127,18 +128,19 @@ func (m *Mock) k8sStateLocked(clusterName string) *kubernetes.ClusterState {
 }
 
 // syncNodegroupNodesLocked converges the nodegroup's Node objects to count
-// nodes (its desired size, or 0 on delete). Caller holds m.mu.
-func (m *Mock) syncNodegroupNodesLocked(ng *eksdriver.Nodegroup, count int) {
+// nodes (its desired size, or 0 on delete) spread over zones, what subnetZones
+// found for its subnets. Caller holds m.mu.
+func (m *Mock) syncNodegroupNodesLocked(ng *eksdriver.Nodegroup, zones []string, count int) {
 	state := m.k8sStateLocked(ng.ClusterName)
 	if state == nil {
 		return
 	}
 
-	state.SyncNodePool(m.nodePoolFor(ng, count))
+	state.SyncNodePool(m.nodePoolFor(ng, zones, count))
 }
 
 // nodePoolFor builds the data-plane pool spec for a nodegroup.
-func (m *Mock) nodePoolFor(ng *eksdriver.Nodegroup, count int) kubernetes.NodePool {
+func (m *Mock) nodePoolFor(ng *eksdriver.Nodegroup, zones []string, count int) kubernetes.NodePool {
 	region := arnRegion(ng.ARN, m.opts.Region)
 	instanceType := defaultNodegroupInstanceType
 
@@ -151,6 +153,10 @@ func (m *Mock) nodePoolFor(ng *eksdriver.Nodegroup, count int) kubernetes.NodePo
 		shape = defaultInstanceShape
 	}
 
+	if len(zones) == 0 {
+		zones = fallbackZones(ng.Subnets, region)
+	}
+
 	osName, arch := amiPlatform(ng.AmiType)
 	capacity, allocatable := nodeResources(shape, ng.DiskSize)
 
@@ -159,7 +165,7 @@ func (m *Mock) nodePoolFor(ng *eksdriver.Nodegroup, count int) kubernetes.NodePo
 		Count:       count,
 		Labels:      m.nodegroupNodeLabels(ng, region, instanceType, osName, arch),
 		Taints:      nodegroupNodeTaints(ng.Taints),
-		Zones:       m.nodegroupZones(ng.Subnets, region),
+		Zones:       zones,
 		Capacity:    capacity,
 		Allocatable: allocatable,
 		Info:        nodegroupNodeInfo(ng, osName, arch),
@@ -241,30 +247,38 @@ func taintEffect(effect string) corev1.TaintEffect {
 	}
 }
 
-// nodegroupZones returns the availability zones of the nodegroup's subnets, in
-// subnet order without repeats. Subnets that do not resolve fall back to one
-// synthesized zone per subnet (<region>a, <region>b, ...).
-func (m *Mock) nodegroupZones(subnets []string, region string) []string {
+// subnetZones returns the availability zones of subnets, in order without
+// repeats, empty when none resolves. Callers do not hold m.mu.
+func (m *Mock) subnetZones(ctx context.Context, subnets []string) []string {
 	var zones []string
 
-	if m.subnetResolver != nil && len(subnets) > 0 {
-		if infos, err := m.subnetResolver.DescribeSubnets(context.Background(), subnets); err == nil {
-			seen := map[string]bool{}
-
-			for _, s := range infos {
-				if s.AvailabilityZone != "" && !seen[s.AvailabilityZone] {
-					zones = append(zones, s.AvailabilityZone)
-					seen[s.AvailabilityZone] = true
-				}
-			}
+	infos := m.describeSubnets(ctx, subnets)
+	for i := range infos {
+		if zone := infos[i].AvailabilityZone; zone != "" && !slices.Contains(zones, zone) {
+			zones = append(zones, zone)
 		}
 	}
 
-	if len(zones) > 0 {
-		return zones
+	return zones
+}
+
+// nodegroupSubnetZones is subnetZones of a stored nodegroup's subnets, which
+// never change.
+func (m *Mock) nodegroupSubnetZones(ctx context.Context, clusterName, nodegroupName string) []string {
+	ng, ok := m.nodegroups.Get(nodegroupKey(clusterName, nodegroupName))
+	if !ok {
+		return nil
 	}
 
+	return m.subnetZones(ctx, ng.Subnets)
+}
+
+// fallbackZones synthesizes one zone per subnet (<region>a, <region>b, ...)
+// for subnets that do not resolve.
+func fallbackZones(subnets []string, region string) []string {
 	n := min(max(len(subnets), 1), maxFallbackZones)
+	zones := make([]string, 0, n)
+
 	for i := range n {
 		zones = append(zones, region+string(rune('a'+i)))
 	}

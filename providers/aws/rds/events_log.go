@@ -11,6 +11,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -139,27 +140,18 @@ type eventRecord struct {
 	EventID string `json:"eventId"`
 }
 
-// pendingDelivery is a notification to publish once the caller has released the
-// provider lock.
-type pendingDelivery struct {
-	topicARN string
-	message  string
-}
-
 // SNSPublisher publishes a message to an SNS topic by ARN. It is satisfied by
 // the SNS backend's PublishExternal.
 type SNSPublisher interface {
 	PublishExternal(ctx context.Context, topicARN, message string) error
 }
 
-// eventState is the event timeline plus the notifications waiting to be
-// delivered. It has its own lock so recording an event never needs the provider
-// lock beyond the caller's.
+// eventState is the event timeline. It has its own lock so recording an event
+// never needs the provider lock beyond the caller's.
 type eventState struct {
-	mu      sync.Mutex
-	log     []eventRecord
-	pending []pendingDelivery
-	sns     SNSPublisher
+	mu  sync.Mutex
+	log []eventRecord
+	sns SNSPublisher
 }
 
 // SetSNSPublisher wires the SNS backend that receives event-subscription
@@ -172,10 +164,10 @@ func (m *Mock) SetSNSPublisher(p SNSPublisher) {
 }
 
 // recordEvent appends the documented event id for the source to the timeline and
-// queues a notification for every matching enabled subscription. It never
-// publishes: callers publish with flushEvents after releasing m.mu. args fill the
-// message template.
-func (m *Mock) recordEvent(id, sourceID, sourceARN string, args ...any) {
+// notifies every matching enabled subscription once the call that caused it has
+// released the provider lock: an SNS subscriber may call back into RDS. args
+// fill the message template.
+func (m *Mock) recordEvent(ctx context.Context, id, sourceID, sourceARN string, args ...any) {
 	def, ok := eventDefs[id]
 	if !ok {
 		return
@@ -196,6 +188,24 @@ func (m *Mock) recordEvent(id, sourceID, sourceARN string, args ...any) {
 	subs := m.eventSubs.SortedValues()
 	region := m.opts.Region
 
+	pub := m.appendEvent(ev)
+	if pub == nil {
+		return
+	}
+
+	for i := range subs {
+		if !subscriptionMatches(&subs[i], &ev) {
+			continue
+		}
+
+		topicARN, message := subs[i].SnsTopicARN, notificationBody(&ev, region)
+
+		lifecycle.Defer(ctx, func(ctx context.Context) { _ = pub.PublishExternal(ctx, topicARN, message) })
+	}
+}
+
+// appendEvent adds ev to the timeline and returns the publisher that announces it.
+func (m *Mock) appendEvent(ev eventRecord) SNSPublisher { //nolint:gocritic // hugeParam: the timeline keeps the copy
 	m.events.mu.Lock()
 	defer m.events.mu.Unlock()
 
@@ -204,30 +214,7 @@ func (m *Mock) recordEvent(id, sourceID, sourceARN string, args ...any) {
 		m.events.log = append([]eventRecord(nil), m.events.log[over:]...)
 	}
 
-	for i := range subs {
-		if subscriptionMatches(&subs[i], &ev) {
-			m.events.pending = append(m.events.pending,
-				pendingDelivery{topicARN: subs[i].SnsTopicARN, message: notificationBody(&ev, region)})
-		}
-	}
-}
-
-// flushEvents publishes the queued notifications. It must be called with no
-// provider lock held (SNS fan-out takes its own locks and may call back).
-func (m *Mock) flushEvents(ctx context.Context) {
-	m.events.mu.Lock()
-	pending := m.events.pending
-	m.events.pending = nil
-	pub := m.events.sns
-	m.events.mu.Unlock()
-
-	if pub == nil {
-		return
-	}
-
-	for _, p := range pending {
-		_ = pub.PublishExternal(ctx, p.topicARN, p.message)
-	}
+	return m.events.sns
 }
 
 // subscriptionMatches reports whether an event should be delivered through sub:
@@ -443,49 +430,49 @@ func decodeEventMarker(marker string) (int, error) {
 // recordModifyEvents records the configuration-change events for the attributes
 // a ModifyDBInstance actually applied now (deferred changes stay pending and
 // emit nothing until they apply).
-func (m *Mock) recordModifyEvents(
+func (m *Mock) recordModifyEvents(ctx context.Context,
 	before, after *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput,
 ) {
 	id, arn := after.ID, after.ARN
 
 	if before.InstanceClass != after.InstanceClass {
-		m.recordEvent(evClassModifying, id, arn)
-		m.recordEvent(evClassModified, id, arn)
+		m.recordEvent(ctx, evClassModifying, id, arn)
+		m.recordEvent(ctx, evClassModified, id, arn)
 	}
 
 	if before.AllocatedStorage != after.AllocatedStorage {
-		m.recordEvent(evStorageModifying, id, arn)
-		m.recordEvent(evStorageModified, id, arn)
+		m.recordEvent(ctx, evStorageModifying, id, arn)
+		m.recordEvent(ctx, evStorageModified, id, arn)
 	}
 
 	if before.MultiAZ != after.MultiAZ {
 		if after.MultiAZ {
-			m.recordEvent(evMultiAZModifying, id, arn)
-			m.recordEvent(evMultiAZModified, id, arn)
+			m.recordEvent(ctx, evMultiAZModifying, id, arn)
+			m.recordEvent(ctx, evMultiAZModified, id, arn)
 		} else {
-			m.recordEvent(evSingleAZModifying, id, arn)
-			m.recordEvent(evSingleAZModified, id, arn)
+			m.recordEvent(ctx, evSingleAZModifying, id, arn)
+			m.recordEvent(ctx, evSingleAZModified, id, arn)
 		}
 	}
 
 	if before.DBParameterGroupName != after.DBParameterGroupName {
-		m.recordEvent(evParamGroupApplied, id, arn, after.DBParameterGroupName)
+		m.recordEvent(ctx, evParamGroupApplied, id, arn, after.DBParameterGroupName)
 	}
 
-	m.recordBackupAndCredentialEvents(before, after, input)
+	m.recordBackupAndCredentialEvents(ctx, before, after, input)
 }
 
-func (m *Mock) recordBackupAndCredentialEvents(
+func (m *Mock) recordBackupAndCredentialEvents(ctx context.Context,
 	before, after *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput,
 ) {
 	switch {
 	case before.BackupRetentionPeriod > 0 && after.BackupRetentionPeriod == 0:
-		m.recordEvent(evBackupsDisabled, after.ID, after.ARN)
+		m.recordEvent(ctx, evBackupsDisabled, after.ID, after.ARN)
 	case before.BackupRetentionPeriod == 0 && after.BackupRetentionPeriod > 0:
-		m.recordEvent(evBackupsEnabled, after.ID, after.ARN)
+		m.recordEvent(ctx, evBackupsEnabled, after.ID, after.ARN)
 	}
 
 	if input.MasterUserPassword != "" {
-		m.recordEvent(evMasterReset, after.ID, after.ARN)
+		m.recordEvent(ctx, evMasterReset, after.ID, after.ARN)
 	}
 }

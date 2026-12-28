@@ -62,7 +62,7 @@ func (h *Handler) serveNamespaceTopic(w http.ResponseWriter, r *http.Request, np
 
 		azurearm.WriteJSON(w, http.StatusOK, namespaceTopicJSON(np, t.Name, t.Properties))
 	case http.MethodDelete:
-		writeDeleteStatus(w, h.namespaces.DeleteNamespaceTopic(np.sub, np.rg, np.name, topic))
+		writeDeleteStatus(w, h.namespaces.DeleteNamespaceTopic(r.Context(), np.sub, np.rg, np.name, topic))
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -146,7 +146,7 @@ func (h *Handler) serveNamespaceSubscription(w http.ResponseWriter, r *http.Requ
 
 		azurearm.WriteJSON(w, http.StatusOK, namespaceSubscriptionJSON(np, topic, es.Name, es.Properties))
 	case http.MethodDelete:
-		writeDeleteStatus(w, h.namespaces.DeleteNamespaceSubscription(np.sub, np.rg, np.name, topic, name))
+		writeDeleteStatus(w, h.namespaces.DeleteNamespaceSubscription(r.Context(), np.sub, np.rg, np.name, topic, name))
 	default:
 		writeMethodNotAllowed(w)
 	}

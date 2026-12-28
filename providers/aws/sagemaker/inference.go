@@ -203,7 +203,7 @@ func (m *Mock) DeleteEndpointConfig(_ context.Context, name string) error {
 // --- Inference component ---
 
 //nolint:gocritic // cfg matches the driver signature; copied on entry.
-func (m *Mock) CreateInferenceComponent(_ context.Context, cfg driver.InferenceComponentSpec) (*driver.InferenceComponent, error) {
+func (m *Mock) CreateInferenceComponent(ctx context.Context, cfg driver.InferenceComponentSpec) (*driver.InferenceComponent, error) {
 	if err := validateTags(cfg.Tags); err != nil {
 		return nil, err
 	}
@@ -212,7 +212,7 @@ func (m *Mock) CreateInferenceComponent(_ context.Context, cfg driver.InferenceC
 		return nil, errors.New(errors.InvalidArgument, "inferenceComponentName is required")
 	}
 
-	ep, err := m.DescribeEndpoint(context.Background(), cfg.EndpointName)
+	ep, err := m.DescribeEndpoint(ctx, cfg.EndpointName)
 	if err != nil {
 		return nil, errors.Newf(errors.InvalidArgument, "endpoint %q not found", cfg.EndpointName)
 	}

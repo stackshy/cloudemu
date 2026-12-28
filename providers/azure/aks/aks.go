@@ -22,6 +22,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/services/aks/driver"
@@ -177,7 +178,7 @@ func copyTaints(src []string) []string {
 }
 
 // emitClusterMetrics emits Microsoft.ContainerService/managedClusters metrics.
-func (m *Mock) emitClusterMetrics(subscription, rg, cluster string, nodeCount, podCount float64) {
+func (m *Mock) emitClusterMetrics(ctx context.Context, subscription, rg, cluster string, nodeCount, podCount float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -186,7 +187,7 @@ func (m *Mock) emitClusterMetrics(subscription, rg, cluster string, nodeCount, p
 	resourceID := driver.ClusterResourceID(subscription, rg, cluster)
 	dims := map[string]string{"resourceId": resourceID}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{Namespace: "Microsoft.ContainerService/managedClusters", MetricName: "cpu_usage",
 			Value: cpuMetricRunning * 100, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{Namespace: "Microsoft.ContainerService/managedClusters", MetricName: "memory_usage",
@@ -195,14 +196,16 @@ func (m *Mock) emitClusterMetrics(subscription, rg, cluster string, nodeCount, p
 			Value: nodeCount, Unit: "Count", Dimensions: dims, Timestamp: now},
 		{Namespace: "Microsoft.ContainerService/managedClusters", MetricName: "pod_count",
 			Value: podCount, Unit: "Count", Dimensions: dims, Timestamp: now},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // CreateOrUpdateCluster creates a new managed cluster or updates an existing
 // one. The semantics mirror Azure ARM PUT: full replace, idempotent on no-op.
 //
 //nolint:gocritic // input mirrors the public API surface; pointer would invite caller mutation.
-func (m *Mock) CreateOrUpdateCluster(_ context.Context, input driver.ClusterInput) (*driver.ManagedCluster, error) {
+func (m *Mock) CreateOrUpdateCluster(ctx context.Context, input driver.ClusterInput) (*driver.ManagedCluster, error) {
 	if input.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "cluster name is required")
 	}
@@ -254,7 +257,7 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input driver.ClusterInpu
 
 	m.clusters.Set(key, cluster)
 
-	m.emitClusterMetrics(input.Subscription, input.ResourceGroup, input.Name,
+	m.emitClusterMetrics(ctx, input.Subscription, input.ResourceGroup, input.Name,
 		float64(totalNodeCount(input.AgentPools)), podMetricRunning)
 
 	out := cluster

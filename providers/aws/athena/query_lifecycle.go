@@ -48,34 +48,32 @@ func beginSettle(qe *driver.QueryExecution, window time.Duration) {
 	qe.Status.CompletionDateTime = time.Time{}
 }
 
-// advance moves an execution along the clock and reports whether it just
-// reached a terminal state. When the window has elapsed it runs the statement
-// through run, which may turn the outcome into FAILED; a stopped execution
-// never runs it. The caller holds m.mu and stores the result.
-func advance(qe *driver.QueryExecution, now time.Time, run func(*driver.QueryExecution)) bool {
-	if isTerminal(qe.Status.State) {
-		return false
+// isDue reports whether an execution's window has elapsed by now.
+func isDue(qe *driver.QueryExecution, now time.Time) bool {
+	return now.Sub(qe.Status.SubmissionDateTime) >= qe.Settle.Window
+}
+
+// activeState is the state at now of an execution whose statement has not run.
+func activeState(qe *driver.QueryExecution, now time.Time) string {
+	if now.Sub(qe.Status.SubmissionDateTime) >= qe.Settle.Window/queueShare {
+		return driver.QueryStateRunning
 	}
 
+	return qe.Status.State
+}
+
+// finish moves an execution whose window has elapsed to its terminal state. It
+// runs the statement through run, which may turn the outcome into FAILED.
+func finish(qe *driver.QueryExecution, run func(*driver.QueryExecution)) {
 	window := qe.Settle.Window
-	elapsed := now.Sub(qe.Status.SubmissionDateTime)
 
-	switch {
-	case elapsed >= window:
-		qe.Status.State = driver.QueryStateSucceeded
-		qe.Status.StateChangeReason = ""
+	qe.Status.State = driver.QueryStateSucceeded
+	qe.Status.StateChangeReason = ""
 
-		run(qe)
+	run(qe)
 
-		qe.Status.CompletionDateTime = qe.Status.SubmissionDateTime.Add(window)
-		qe.Statistics = executionTimings(window)
-
-		return true
-	case elapsed >= window/queueShare:
-		qe.Status.State = driver.QueryStateRunning
-	}
-
-	return false
+	qe.Status.CompletionDateTime = qe.Status.SubmissionDateTime.Add(window)
+	qe.Statistics = executionTimings(window)
 }
 
 // cancel moves a still-active execution to its stopped state at now, with timings for
@@ -95,55 +93,94 @@ func cancel(qe *driver.QueryExecution, now time.Time) {
 	}
 }
 
-// settleDueLocked advances every active execution whose window has elapsed, in
-// submission order so statements run in the order they were submitted (a second
-// CREATE DATABASE sees the first). It returns the executions that just reached a
-// terminal state, for the caller to publish metrics for once m.mu is released.
-// The caller holds m.mu.
-func (m *Mock) settleDueLocked(ctx context.Context, now time.Time) []driver.QueryExecution {
-	var active []driver.QueryExecution
-
-	for _, id := range m.queryExecutions.Keys() {
-		if qe, ok := m.queryExecutions.Get(id); ok && !isTerminal(qe.Status.State) {
-			active = append(active, copyQueryExecution(qe))
-		}
+// settleDue advances every active execution as of now, publishes the metrics of
+// those that just reached a terminal state and reports whether there were any.
+// Their statements run in submission order (a second CREATE DATABASE sees the
+// first) and without m.mu: the catalog is another service, which may call back.
+// A call that finds another one settling leaves the due executions to it and
+// sees them RUNNING until they are done.
+func (m *Mock) settleDue(ctx context.Context, now time.Time) bool {
+	due := m.claimDue(now)
+	if len(due) == 0 {
+		return false
 	}
 
-	sort.Slice(active, func(i, j int) bool { return active[i].Seq < active[j].Seq })
+	defer m.endSettling()
 
 	run := func(q *driver.QueryExecution) { m.executeStatement(ctx, q) }
 
-	var done []driver.QueryExecution
+	for i := range due {
+		finish(&due[i], run)
+		m.storeSettled(&due[i])
+	}
 
-	for i := range active {
-		before := active[i].Status.State
-		finished := advance(&active[i], now, run)
+	m.publishAll(ctx, due)
 
-		if finished || active[i].Status.State != before {
-			m.queryExecutions.Set(active[i].QueryExecutionID, copyQueryExecution(active[i]))
+	return true
+}
+
+// claimDue returns the executions whose window has elapsed by now, in
+// submission order, and moves the other active ones to the state they are in.
+// The caller runs what it gets and then calls endSettling.
+func (m *Mock) claimDue(now time.Time) []driver.QueryExecution {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var due []driver.QueryExecution
+
+	for _, id := range m.queryExecutions.Keys() {
+		qe, ok := m.queryExecutions.Get(id)
+		if !ok || isTerminal(qe.Status.State) {
+			continue
 		}
 
-		if finished {
-			done = append(done, active[i])
+		qe = copyQueryExecution(qe)
+		if isDue(&qe, now) {
+			due = append(due, copyQueryExecution(qe))
+		}
+
+		if state := activeState(&qe, now); state != qe.Status.State {
+			qe.Status.State = state
+			m.queryExecutions.Set(id, qe)
 		}
 	}
 
-	return done
+	if m.settling || len(due) == 0 {
+		return nil
+	}
+
+	m.settling = true
+
+	sort.Slice(due, func(i, j int) bool { return due[i].Seq < due[j].Seq })
+
+	return due
 }
 
-// observe returns an execution as of now. It settles due executions under m.mu
-// and publishes their terminal-state metrics once, after the lock is released.
-// The second result is false for an unknown id.
-func (m *Mock) observe(ctx context.Context, id string, now time.Time) (driver.QueryExecution, bool) {
+func (m *Mock) endSettling() {
 	m.mu.Lock()
-	done := m.settleDueLocked(ctx, now)
+	defer m.mu.Unlock()
+
+	m.settling = false
+}
+
+// storeSettled stores a finished execution unless it was deleted meanwhile.
+func (m *Mock) storeSettled(qe *driver.QueryExecution) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.queryExecutions.Has(qe.QueryExecutionID) {
+		m.queryExecutions.Set(qe.QueryExecutionID, copyQueryExecution(*qe))
+	}
+}
+
+// observe returns an execution as of now. The second result is false for an
+// unknown id.
+func (m *Mock) observe(ctx context.Context, id string, now time.Time) (driver.QueryExecution, bool) {
+	m.settleDue(ctx, now)
+
 	qe, ok := m.queryExecutions.Get(id)
-	out := copyQueryExecution(qe)
-	m.mu.Unlock()
 
-	m.publishAll(ctx, done)
-
-	return out, ok
+	return copyQueryExecution(qe), ok
 }
 
 func (m *Mock) publishAll(ctx context.Context, done []driver.QueryExecution) {
@@ -166,29 +203,41 @@ func (m *Mock) publishTerminalMetrics(ctx context.Context, qe *driver.QueryExecu
 func (m *Mock) StopQueryExecution(ctx context.Context, id string) error {
 	now := m.now()
 
+	m.settleDue(ctx, now)
+
+	stopped, err := m.stopActive(id, now)
+	if err != nil {
+		return err
+	}
+
+	if stopped != nil {
+		m.publishTerminalMetrics(ctx, stopped)
+	}
+
+	return nil
+}
+
+// stopActive cancels a QUEUED or RUNNING execution and returns it, nil when it
+// already finished. An execution whose window has elapsed is past stopping,
+// even when another call is still running its statement.
+func (m *Mock) stopActive(id string, now time.Time) (*driver.QueryExecution, error) {
 	m.mu.Lock()
-	done := m.settleDueLocked(ctx, now)
+	defer m.mu.Unlock()
 
 	qe, ok := m.queryExecutions.Get(id)
 	if !ok {
-		m.mu.Unlock()
-		m.publishAll(ctx, done)
-
-		return notFoundRequest("QueryExecution %s is not found", id)
+		return nil, notFoundRequest("QueryExecution %s is not found", id)
 	}
 
-	if !isTerminal(qe.Status.State) {
-		qe = copyQueryExecution(qe)
-		cancel(&qe, now)
-		m.queryExecutions.Set(id, copyQueryExecution(qe))
-
-		done = append(done, qe)
+	if isTerminal(qe.Status.State) || isDue(&qe, now) {
+		return nil, nil //nolint:nilnil // nothing to stop is not an error
 	}
 
-	m.mu.Unlock()
-	m.publishAll(ctx, done)
+	qe = copyQueryExecution(qe)
+	cancel(&qe, now)
+	m.queryExecutions.Set(id, copyQueryExecution(qe))
 
-	return nil
+	return &qe, nil
 }
 
 // GetQueryRuntimeStatistics returns the timeline, row counts and output stage of
@@ -236,16 +285,8 @@ func (m *Mock) GetQueryRuntimeStatistics(ctx context.Context, id string) (*drive
 // Tick settles every active execution and FEDERATED catalog against now, so
 // terminal states and their metrics appear without a client polling. It has the
 // config.Tickable signature and reports whether anything changed.
-func (m *Mock) Tick(_ context.Context, now time.Time) bool {
-	ctx := context.Background()
-
-	m.mu.Lock()
-	done := m.settleDueLocked(ctx, now)
-	m.mu.Unlock()
-
-	m.publishAll(ctx, done)
-
-	changed := len(done) > 0
+func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
+	changed := m.settleDue(ctx, now)
 
 	if m.settleCatalogs(now) {
 		changed = true
