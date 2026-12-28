@@ -14,7 +14,7 @@ const authSigV4 server.AuthScheme = "sigv4"
 // whose default region d serves. The region scope always applies; EnforceAuth
 // turns on signatures and IAM.
 func newGates(d *Drivers, regions *RegionSet) server.Gates {
-	normalizers := []server.Normalizer{NormalizeQueryForm, s3.NormalizePostObject(d.Clock), regions.address}
+	normalizers := []server.Normalizer{NormalizeQueryForm, s3.NormalizePostObject, regions.address}
 	if d.EnforceAuth {
 		normalizers = append([]server.Normalizer{keepSignedBody}, normalizers...)
 	}

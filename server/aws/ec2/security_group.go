@@ -506,36 +506,6 @@ func (h *Handler) revokeSecurityGroupEgress(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// revokeRules removes rules from the group and answers with the ones it did
-// not have.
-func (h *Handler) revokeRules(w http.ResponseWriter, r *http.Request, spec *ruleApply, groupID string, rules []netdriver.SecurityRule) {
-	var (
-		unknown []netdriver.SecurityRule
-		err     error
-	)
-
-	if rv, ok := h.vpc.(netdriver.SecurityGroupRuleRevoker); ok {
-		unknown, err = rv.RevokeSecurityGroupRules(r.Context(), groupID, spec.egress, rules)
-	} else {
-		for i := 0; i < len(rules) && err == nil; i++ {
-			err = spec.apply(r.Context(), groupID, rules[i])
-		}
-	}
-
-	if err != nil {
-		writeSGErr(w, err)
-		return
-	}
-
-	awsquery.WriteXMLResponse(w, revokeSecurityGroupResponseXML{
-		XMLName:              xml.Name{Local: spec.responseName},
-		Xmlns:                awsquery.Namespace,
-		RequestID:            awsquery.RequestID,
-		Return:               true,
-		UnknownIPPermissions: h.toIPPermissionXMLs(unknown),
-	})
-}
-
 // ruleFunc is the common signature of AddIngressRule / AddEgressRule /
 // RemoveIngressRule / RemoveEgressRule on the Networking driver.
 type ruleFunc func(ctx context.Context, groupID string, rule netdriver.SecurityRule) error

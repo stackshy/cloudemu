@@ -54,6 +54,8 @@ func (m *Mock) RevokeSecurityGroupRules(
 	return unknown, nil
 }
 
+const protocolTCP = "tcp"
+
 // sameSecurityRule reports whether a and b are the same rule for EC2, which
 // takes a protocol by name or number and ignores the ports of all traffic.
 //
@@ -62,7 +64,7 @@ func sameSecurityRule(a, b driver.SecurityRule) bool {
 	for _, r := range []*driver.SecurityRule{&a, &b} {
 		switch r.Protocol = strings.ToLower(r.Protocol); r.Protocol {
 		case "6":
-			r.Protocol = "tcp"
+			r.Protocol = protocolTCP
 		case "17":
 			r.Protocol = "udp"
 		case "1":

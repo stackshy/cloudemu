@@ -126,9 +126,27 @@ type BucketCreator interface {
 type AccountBuckets interface {
 	// ListAccountBuckets lists the buckets of every region.
 	ListAccountBuckets(ctx context.Context) ([]BucketInfo, error)
-	// BucketInOtherRegion returns the region that serves the bucket, or "" when
-	// it is this one or there is no such bucket.
+	// BucketInOtherRegion returns the region that serves the bucket and the
+	// error that sends a caller there, or "" when it is this region or there is
+	// no such bucket.
 	BucketInOtherRegion(ctx context.Context, name string) (string, error)
+}
+
+// PostForm is the form of an S3 browser upload.
+type PostForm struct {
+	// Policy is the policy document in base64, as sent.
+	Policy string
+	// Fields are the fields by lower case name, the bucket included and
+	// the policy left out.
+	Fields map[string]string
+	// Size is the size of the file.
+	Size int64
+}
+
+// PostPolicyChecker is an OPTIONAL capability, discovered by type assertion:
+// it refuses a form its policy does not allow.
+type PostPolicyChecker interface {
+	CheckPostPolicy(ctx context.Context, form PostForm) error
 }
 
 // BucketInfo describes a storage bucket.

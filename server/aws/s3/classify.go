@@ -469,12 +469,17 @@ func notificationOp(f func(*Handler, http.ResponseWriter, *http.Request, string,
 
 // ServeHTTP classifies the request and runs the operation.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if up := postUploadOf(r.Context()); up != nil && up.refused != nil {
-		writeErr(w, up.refused)
-		return
+	op, a := classify(r)
+
+	if up := postUploadOf(r.Context()); up != nil {
+		if h.postPolicy == nil {
+			op = opNotAllowed
+		} else if err := h.postPolicy.CheckPostPolicy(r.Context(), up.form); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 
-	op, a := classify(r)
 	if h.inOtherRegion(w, r, op, &a) {
 		return
 	}

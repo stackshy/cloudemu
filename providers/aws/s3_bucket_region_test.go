@@ -31,7 +31,7 @@ func TestS3AccountBuckets(t *testing.T) {
 				t.Errorf("%s: ListAccountBuckets = %+v, %v", state, all, err)
 			}
 
-			if region, err := tc.from.BucketInOtherRegion(ctx, "west-bucket"); err != nil || region != tc.other {
+			if region, err := tc.from.BucketInOtherRegion(ctx, "west-bucket"); region != tc.other || (cerrors.ReasonOf(err) == "PermanentRedirect") != (tc.other != "") {
 				t.Errorf("%s: BucketInOtherRegion = %q, %v, want %q", state, region, err, tc.other)
 			}
 		}

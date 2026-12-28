@@ -3,7 +3,6 @@ package sts
 import (
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -48,22 +47,14 @@ func Forbids(k iamdriver.SessionKind, action string) bool {
 }
 
 // mintCredentials issues temporary credentials that act as owner, for the
-// DurationSeconds and with the session policies of the request. It writes an InternalFailure and reports false
-// when the driver cannot issue them.
+// DurationSeconds and with the session policies of the request. It writes the
+// error and reports false when the driver refuses.
 func (h *Handler) mintCredentials(w http.ResponseWriter, r *http.Request, owner iamdriver.SessionOwner) (credentials, bool) {
 	if owner.Kind != iamdriver.SessionUser { // GetSessionToken takes no policy
-		owner.SessionPolicy = r.Form.Get("Policy")
-		owner.SessionPolicyARNs = strings.Join(policyARNs(r), " ")
+		readSessionPolicies(r, &owner)
 	}
 
-	lifetime, err := durationFromForm(r)
-	if err != nil {
-		writeErr(w, err)
-
-		return credentials{}, false
-	}
-
-	s, err := h.sessions.IssueSession(r.Context(), lifetime, owner)
+	s, err := h.sessions.IssueSession(r.Context(), durationFromForm(r), owner)
 	if err != nil {
 		writeErr(w, err)
 
@@ -76,23 +67,6 @@ func (h *Handler) mintCredentials(w http.ResponseWriter, r *http.Request, owner 
 		SessionToken:    s.SessionToken,
 		Expiration:      s.Expiration.UTC().Format(time.RFC3339),
 	}, true
-}
-
-// policyARNs reads the managed session policies of a request
-// (PolicyArns.member.N.arn).
-func policyARNs(r *http.Request) []string {
-	var out []string
-
-	for i := 1; i <= maxSessionTags; i++ {
-		arn := r.Form.Get("PolicyArns.member." + strconv.Itoa(i) + ".arn")
-		if arn == "" {
-			break
-		}
-
-		out = append(out, arn)
-	}
-
-	return out
 }
 
 // roleOwner is the owner of a session for the assumed role roleName.

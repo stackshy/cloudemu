@@ -32,7 +32,9 @@ func (m *Mock) BucketInOtherRegion(_ context.Context, name string) (string, erro
 		return "", nil
 	}
 
-	return b.Region, nil
+	return b.Region, cerrors.NewReason(cerrors.FailedPrecondition, "PermanentRedirect",
+		"The bucket you are attempting to access must be addressed using the specified endpoint. "+
+			"Please send all future requests to this endpoint.")
 }
 
 // checkLocationConstraint refuses a LocationConstraint for another region. Only

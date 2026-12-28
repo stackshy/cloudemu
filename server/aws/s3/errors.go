@@ -38,7 +38,7 @@ func errorTable() wire.Table[awsrestxml.Entry] {
 			"IllegalVersioningConfigurationException", "IncompleteBody", "InvalidBucketName", "InvalidDigest",
 			codeInvalidRequest, "InvalidPartOrder", codeInvalidTag, "MalformedXML", "TooManyConfigurations",
 		},
-		http.StatusMovedPermanently: {codePermanentRedirect},
+		http.StatusMovedPermanently: {"PermanentRedirect"},
 		denied:                      {codeInvalidObjectState, "ObjectAlreadyInActiveTierError"},
 		http.StatusNotFound: {
 			codeNoSuchBucket, codeNoSuchBucketPolicy, codeNoSuchCORSConfiguration, "NoSuchConfiguration",

@@ -11,10 +11,10 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 const (
@@ -26,8 +26,7 @@ const (
 
 // postUpload is what a browser upload asks for beyond its PutObject.
 type postUpload struct {
-	// refused is why the policy of the form does not allow the upload.
-	refused error
+	form driver.PostForm
 	// redirect and status are the success_action fields.
 	redirect, status string
 }
@@ -40,46 +39,40 @@ func postUploadOf(ctx context.Context) *postUpload {
 	return up
 }
 
-// NormalizePostObject returns the normalizer of the S3 browser upload (POST
+// NormalizePostObject is the normalizer of the S3 browser upload (POST
 // Object): a multipart form sent to a bucket. The upload becomes the PutObject
 // it stands for, so routing, IAM and the handler treat it as one. The form
 // needs a policy, which tells it from a form another service takes. Only the
 // form fields count: a header of the request is not signed.
 // https://docs.aws.amazon.com/AmazonS3/latest/API/RESTObjectPOST.html
-func NormalizePostObject(clock config.Clock) server.Normalizer {
-	if clock == nil {
-		clock = config.RealClock{}
+func NormalizePostObject(r *http.Request) *http.Request {
+	bucket, key := bucketAndKey(r)
+	if r.Method != http.MethodPost || bucket == "" || key != "" || r.URL.RawQuery != "" {
+		return r
 	}
 
-	return func(r *http.Request) *http.Request {
-		bucket, key := bucketAndKey(r)
-		media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "multipart/form-data" {
+		return r
+	}
 
-		if r.Method != http.MethodPost || bucket == "" || key != "" || r.URL.RawQuery != "" ||
-			err != nil || media != "multipart/form-data" {
-			return r
-		}
+	body, err := server.PeekBody(r, maxPostBody)
+	if err != nil {
+		return r
+	}
 
-		body, err := server.PeekBody(r, maxPostBody)
-		if err != nil {
-			return r
-		}
-
-		fields, file, ok := readPostForm(body, params["boundary"])
-		if !ok || fields["policy"] == "" || fields["key"] == "" {
-			return r
-		}
-
+	if fields, file, ok := readPostForm(body, params["boundary"]); ok {
 		fields["bucket"] = bucket
-		up := &postUpload{redirect: fields["success_action_redirect"], status: fields["success_action_status"]}
-		up.refused = checkPostPolicy(fields["policy"], fields, int64(len(file)), clock.Now())
 
-		return asPutObject(r, fields, file, up)
+		return asPutObject(r, fields, file)
 	}
+
+	return r
 }
 
 // readPostForm returns the fields of a form by lower case name, and its file.
-// What comes after the file is ignored. ok is false without a file.
+// What comes after the file is ignored. ok is false without a policy, a key or a
+// file.
 func readPostForm(body []byte, boundary string) (fields map[string]string, file []byte, ok bool) {
 	fields = map[string]string{}
 	parts := multipart.NewReader(bytes.NewReader(body), boundary)
@@ -95,7 +88,7 @@ func readPostForm(body []byte, boundary string) (fields map[string]string, file 
 			file, err = io.ReadAll(part)
 			fields["key"] = strings.ReplaceAll(fields["key"], "${filename}", part.FileName())
 
-			return fields, file, err == nil
+			return fields, file, err == nil && fields["policy"] != "" && fields["key"] != ""
 		}
 
 		value, err := io.ReadAll(io.LimitReader(part, left+1))
@@ -111,11 +104,18 @@ func readPostForm(body []byte, boundary string) (fields map[string]string, file 
 }
 
 // asPutObject returns the PutObject r stands for.
-func asPutObject(r *http.Request, fields map[string]string, file []byte, up *postUpload) *http.Request {
-	ctx := context.WithValue(r.Context(), postUploadKey{}, up)
+func asPutObject(r *http.Request, fields map[string]string, file []byte) *http.Request {
+	policy := fields["policy"]
+	delete(fields, "policy") // the document is not a field it is about
+
+	ctx := context.WithValue(r.Context(), postUploadKey{}, &postUpload{
+		form:     driver.PostForm{Policy: policy, Fields: fields, Size: int64(len(file))},
+		redirect: fields["success_action_redirect"], status: fields["success_action_status"],
+	})
+
 	if fields["x-amz-signature"] != "" || fields["x-amz-credential"] != "" {
 		ctx = sigv4.WithPostPolicy(ctx, &sigv4.PostPolicy{
-			Policy: fields["policy"], Credential: fields["x-amz-credential"],
+			Policy: policy, Credential: fields["x-amz-credential"],
 			Date: fields["x-amz-date"], Signature: fields["x-amz-signature"],
 		})
 	}
@@ -183,7 +183,7 @@ func postTags(doc string) (string, bool) {
 	}
 
 	var t tagging
-	if err := xml.Unmarshal([]byte(doc), &t); err != nil {
+	if err := xml.NewDecoder(strings.NewReader(doc)).Decode(&t); err != nil { //nolint:gosec // capped, no external entities
 		return doc, true
 	}
 

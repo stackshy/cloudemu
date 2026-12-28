@@ -52,6 +52,19 @@ func (a *API) BucketInOtherRegion(ctx context.Context, name string) (string, err
 		func(ctx context.Context) (string, error) { return a.Mock.BucketInOtherRegion(ctx, name) })
 }
 
+func (a *API) CheckPostPolicy(ctx context.Context, form driver.PostForm) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckPostPolicy(ctx, form)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "CheckPostPolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"form": form} },
+		func(ctx context.Context) error { return a.Mock.CheckPostPolicy(ctx, form) })
+}
+
 func (a *API) CompleteMultipartUpload(ctx context.Context, bucket string, key string, uploadID string, parts []driver.UploadPart) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

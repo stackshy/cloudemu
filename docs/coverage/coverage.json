@@ -25033,7 +25033,7 @@
         "operations": [
           {
             "name": "BucketInOtherRegion",
-            "doc": "BucketInOtherRegion returns the region that serves the bucket, or \"\" when"
+            "doc": "BucketInOtherRegion returns the region that serves the bucket and the"
           },
           {
             "name": "ListAccountBuckets",
@@ -25732,6 +25732,15 @@
           },
           {
             "name": "PutObjectVersionTagging"
+          }
+        ]
+      },
+      {
+        "name": "PostPolicyChecker",
+        "doc": "PostPolicyChecker is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "CheckPostPolicy"
           }
         ]
       },

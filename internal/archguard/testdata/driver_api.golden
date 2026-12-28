@@ -1381,6 +1381,7 @@ services/compute/driver.InstanceMetadataModifier.ModifyInstanceMetadataOptions(c
 services/compute/driver.InstanceResolver.ResolveInstance(context.Context, string) (string, error)
 services/compute/driver.KeyPairGenerator.GenerateKeyPair(context.Context, string) (*KeyPairInfo, error)
 services/compute/driver.KeyPairImporter.ImportKeyPair(context.Context, ImportKeyPairInput) (*KeyPairInfo, error)
+services/compute/driver.LaunchTemplateFinder.LaunchTemplateByID(context.Context, string) (*LaunchTemplate, error)
 services/compute/driver.LaunchTemplateModifier.ModifyLaunchTemplate(context.Context, ModifyLaunchTemplateInput) (*LaunchTemplate, error)
 services/compute/driver.LaunchTemplateVersioner.CreateLaunchTemplateVersion(context.Context, CreateLaunchTemplateVersionInput) (*LaunchTemplateVersion, error)
 services/compute/driver.LaunchTemplateVersioner.DescribeLaunchTemplateVersions(context.Context, DescribeLaunchTemplateVersionsInput) ([]LaunchTemplateVersion, error)
@@ -2599,6 +2600,7 @@ services/iam/driver.PermissionEvaluator.EvaluatePermission(context.Context, Eval
 services/iam/driver.PermissionEvaluator.EvaluateServiceWide(context.Context, string, string, map[string]string) Decision
 services/iam/driver.PolicyInspector.PrincipalHasPolicies(context.Context, string) bool
 services/iam/driver.RoleBoundaryEvaluator.EvaluateRoleBoundary(context.Context, EvalRequest) Decision
+services/iam/driver.SessionPolicyEvaluator.EvaluateSessionPolicy(context.Context, *SessionPolicyRequest) Decision
 services/iam/driver.Sessions.AuthenticateSession(context.Context, string, string) (*Session, error)
 services/iam/driver.Sessions.IssueSession(context.Context, time.Duration, SessionOwner) (*Session, error)
 services/iam/driver.Sessions.SessionOwner(context.Context, string) (SessionOwner, bool)
@@ -3782,6 +3784,7 @@ services/networking/driver.PrefixLists.DeleteManagedPrefixList(context.Context, 
 services/networking/driver.PrefixLists.DescribeManagedPrefixLists(context.Context, []string) ([]PrefixList, error)
 services/networking/driver.PrefixLists.GetManagedPrefixListEntries(context.Context, string) ([]PrefixListEntry, error)
 services/networking/driver.PrefixLists.ModifyManagedPrefixList(context.Context, string, []PrefixListEntry, []string) (*PrefixList, error)
+services/networking/driver.SecurityGroupRuleRevoker.RevokeSecurityGroupRules(context.Context, string, bool, []SecurityRule) ([]SecurityRule, error)
 services/networking/driver.ServicePrefixLists.DescribeAWSManagedPrefixLists(context.Context, string, []string) ([]PrefixList, error)
 services/networking/driver.ServicePrefixLists.DescribePrefixLists(context.Context, string, []string) ([]ServicePrefixList, error)
 services/networking/driver.SubnetAttributes.ModifySubnetAttribute(context.Context, string, SubnetAttributeUpdate) error
@@ -4873,6 +4876,8 @@ services/sqlvirtualmachine/driver.SQLVirtualMachines.Get(context.Context, string
 services/sqlvirtualmachine/driver.SQLVirtualMachines.ListByResourceGroup(context.Context, string, string) ([]Record, error)
 services/sqlvirtualmachine/driver.SQLVirtualMachines.ListBySubscription(context.Context, string) ([]Record, error)
 services/sqlvirtualmachine/driver.SQLVirtualMachines.UpdateTags(context.Context, string, string, string, map[string]string) (Record, error)
+services/storage/driver.AccountBuckets.BucketInOtherRegion(context.Context, string) (string, error)
+services/storage/driver.AccountBuckets.ListAccountBuckets(context.Context) ([]BucketInfo, error)
 services/storage/driver.AccountEncryptionConfig.AccountEncryption(context.Context, string) (AccountEncryption, error)
 services/storage/driver.AccountEncryptionConfig.SetAccountEncryption(string, AccountEncryption)
 services/storage/driver.AccountServiceSettings.AccountSetting(context.Context, string, string) (AccountSetting, bool, error)
@@ -5015,6 +5020,10 @@ services/storage/driver.ObjectLockBucket.PutObjectRetention(context.Context, str
 services/storage/driver.ObjectLockBucket.PutObjectWithLock(context.Context, string, string, []byte, string, map[string]string, *ObjectSystemProps, ObjectLockSettings) error
 services/storage/driver.ObjectRestorer.RestoreObject(context.Context, string, string, string, RestoreRequest) (bool, error)
 services/storage/driver.ObjectTagValidator.ValidateObjectTags(map[string]string) error
+services/storage/driver.ObjectVersionTagger.DeleteObjectVersionTagging(context.Context, string, string, string) error
+services/storage/driver.ObjectVersionTagger.GetObjectVersionTagging(context.Context, string, string, string) (map[string]string, error)
+services/storage/driver.ObjectVersionTagger.PutObjectVersionTagging(context.Context, string, string, string, map[string]string) error
+services/storage/driver.PostPolicyChecker.CheckPostPolicy(context.Context, PostForm) error
 services/storage/driver.RawBucketConfig.DeleteBucketConfig(context.Context, string, string) error
 services/storage/driver.RawBucketConfig.GetBucketConfig(context.Context, string, string) ([]byte, error)
 services/storage/driver.RawBucketConfig.PutBucketConfig(context.Context, string, string, []byte) error

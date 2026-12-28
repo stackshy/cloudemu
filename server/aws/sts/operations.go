@@ -271,24 +271,20 @@ func (h *Handler) decodeAuthorizationMessage(w http.ResponseWriter, _ *http.Requ
 }
 
 // durationFromForm reads the optional DurationSeconds parameter. Without one it
-// is 0, the driver's default. An explicit 0 becomes the shortest duration there
-// is, so the driver refuses it like any other value that is too small.
-func durationFromForm(r *http.Request) (time.Duration, error) {
+// is 0, the driver's default. An explicit 0, or no number, becomes the shortest
+// duration there is, so the driver refuses it like any other too small value.
+func durationFromForm(r *http.Request) time.Duration {
 	v := r.Form.Get("DurationSeconds")
 	if v == "" {
-		return 0, nil
+		return 0
 	}
 
 	secs, err := strconv.ParseInt(v, 10, 32)
-	if err != nil {
-		return 0, cerrors.Newf(cerrors.InvalidArgument, "DurationSeconds %q is not an integer", v)
+	if err != nil || secs == 0 {
+		return time.Nanosecond
 	}
 
-	if secs == 0 {
-		return time.Nanosecond, nil
-	}
-
-	return time.Duration(secs) * time.Second, nil
+	return time.Duration(secs) * time.Second
 }
 
 // getSessionToken returns temporary credentials for the caller's own
