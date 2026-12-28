@@ -3870,6 +3870,9 @@ services/notification/driver.Notification.Publish(context.Context, PublishInput)
 services/notification/driver.Notification.Subscribe(context.Context, SubscriptionConfig) (*SubscriptionInfo, error)
 services/notification/driver.Notification.Unsubscribe(context.Context, string) error
 services/notification/driver.Notification.UpdateTopic(context.Context, TopicConfig) (*TopicInfo, error)
+services/notification/driver.OCITopics.ChangeOCITopicCompartment(context.Context, string, string, string) (*TopicInfo, error)
+services/notification/driver.OCITopics.CreateOCITopic(context.Context, TopicConfig) (*TopicInfo, error)
+services/notification/driver.OCITopics.FindOCITopics(context.Context, OCITopicFilter) ([]TopicInfo, error)
 services/ocm/driver.IdentityProviders.CreateHTPasswdUser(context.Context, string, string, HTPasswdUserInput) (*HTPasswdUser, error)
 services/ocm/driver.IdentityProviders.CreateIdentityProvider(context.Context, string, *IdentityProviderInput) (*IdentityProvider, error)
 services/ocm/driver.IdentityProviders.DeleteHTPasswdUser(context.Context, string, string, string) error

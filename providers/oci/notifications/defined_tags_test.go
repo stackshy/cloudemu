@@ -19,7 +19,7 @@ func TestDefinedTagsAreKept(t *testing.T) {
 	topic, err := m.CreateTopic(t.Context(), driver.TopicConfig{Name: "alerts", DefinedTags: tags})
 	require.NoError(t, err)
 	sub, err := m.CreateSubscription(t.Context(), driver.OCISubscriptionSpec{
-		TopicID: topic.ID, Protocol: "EMAIL", Endpoint: "ops@example.com", DefinedTags: tags,
+		TopicID: topic.ID, CompartmentID: compartment, Protocol: "EMAIL", Endpoint: "ops@example.com", DefinedTags: tags,
 	})
 	require.NoError(t, err)
 

@@ -18878,6 +18878,24 @@
             "doc": "SetPnsCredentials stores a hub's Platform Notification Service credentials"
           }
         ]
+      },
+      {
+        "name": "OCITopics",
+        "doc": "OCITopics is what the OCI API asks of a topic beyond Notification.",
+        "operations": [
+          {
+            "name": "ChangeOCITopicCompartment",
+            "doc": "ChangeOCITopicCompartment moves a topic. A non-empty ifMatch has to be its"
+          },
+          {
+            "name": "CreateOCITopic",
+            "doc": "CreateOCITopic is CreateTopic for a caller that has to name the compartment."
+          },
+          {
+            "name": "FindOCITopics",
+            "doc": "FindOCITopics returns the topics filter selects, in its order. A key or"
+          }
+        ]
       }
     ],
     "providers": {

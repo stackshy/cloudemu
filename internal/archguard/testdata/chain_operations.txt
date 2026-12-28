@@ -604,7 +604,6 @@ server/oci/notifications:ResendSubscriptionConfirmation	debt	H1	H1-def-driverles
 server/oci/notifications:UnsubscribeByToken	debt	H1	H1-def-driverless-providers
 server/oci/notifications:UpdateSubscription	debt	H1	H1-def-driverless-providers
 server/oci/notifications:UpdateTopicAttributes	debt	H1	H1-def-driverless-providers
-server/oci/notifications:UpdateTopicIfMatch	debt	H1	H1-def-driverless-providers
 server/oci/objectstorage:AllowAnonymousRead	debt	H1	H1-def-driverless-providers
 server/oci/objectstorage:BucketDetails	debt	H1	H1-def-driverless-providers	2
 server/oci/objectstorage:CopyObjectWith	debt	H1	H1-def-driverless-providers
