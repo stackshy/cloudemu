@@ -75,6 +75,9 @@ type RunInput struct {
 	// OnEvent, when set, receives every history event as it is emitted so a
 	// still-running execution can expose a live history.
 	OnEvent func(driver.HistoryEvent)
+	// BetweenStates, when set, is called between two top-level states, where
+	// the run holds nothing and its history ends with a finished state.
+	BetweenStates func()
 	// Now, when set, advances event timestamps by the real time spent waiting on
 	// a callback; nil keeps the purely virtual clock.
 	Now func() time.Time
@@ -131,6 +134,7 @@ type interp struct {
 	taskHeartbeat time.Duration
 	execArn       string
 	onEvent       func(driver.HistoryEvent)
+	betweenStates func()
 	now           func() time.Time
 	failedState   string
 	failedInput   string
@@ -166,7 +170,9 @@ func Run(ctx context.Context, def *StateMachineDef, in *RunInput) *RunResult {
 		integ:        in.Integrations,
 		execArn:      in.ExecArn,
 		onEvent:      in.OnEvent,
-		now:          in.Now,
+
+		betweenStates: in.BetweenStates,
+		now:           in.Now,
 	}
 
 	input := parseInput(in.Input)
@@ -289,6 +295,10 @@ func (it *interp) runGraph(ctx context.Context, startAt string, states map[strin
 
 		if terminal {
 			return out, nil
+		}
+
+		if it.depth == 0 && it.betweenStates != nil {
+			it.betweenStates()
 		}
 
 		raw = out

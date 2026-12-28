@@ -122,10 +122,25 @@ func (g *Gate) EnterContext(ctx context.Context, label string) (scoped context.C
 
 // EnterOwned is EnterContext for a goroutine whose owner cancels ctx and then
 // waits for it, as a lifecycle.Pool does. An install closes the pools of the
-// state it replaced during its pause, so when ctx ends first the wait ends too
-// and the work goes on without a scope: what it writes to is thrown away.
-func (g *Gate) EnterOwned(ctx context.Context, label string) (scoped context.Context, exit func()) {
-	return g.enter(ctx, label, ctx.Done())
+// state it replaced during its pause, so when closed ends first the wait ends
+// too and the work goes on without a scope: what it writes to is thrown away.
+// closed is the Done channel of the owner's context; the end of ctx alone, for
+// example one canceled job, does not end the wait.
+func (g *Gate) EnterOwned(ctx context.Context, closed <-chan struct{}, label string) (scoped context.Context, exit func()) {
+	return g.enter(ctx, label, closed)
+}
+
+// Detach starts a scope of its own for a goroutine that may outlive the scope
+// in ctx, so its writes count after that scope ended or parked. The goroutine
+// calls it first; the caller parks while it waits for the goroutine. Without a
+// scope in ctx it is a no-op.
+func Detach(ctx context.Context) (scoped context.Context, exit func()) {
+	s, ok := ctx.Value(scopeKey{}).(*scope)
+	if !ok {
+		return ctx, func() {}
+	}
+
+	return s.gate.start(ctx, s.label, nil)
 }
 
 func (g *Gate) enter(ctx context.Context, label string, abandoned <-chan struct{}) (scoped context.Context, exit func()) {
@@ -137,6 +152,11 @@ func (g *Gate) enter(ctx context.Context, label string, abandoned <-chan struct{
 		return ctx, func() {}
 	}
 
+	return g.start(ctx, label, abandoned)
+}
+
+// start is enter for a context whose own scope, if any, does not count.
+func (g *Gate) start(ctx context.Context, label string, abandoned <-chan struct{}) (scoped context.Context, exit func()) {
 	s := &scope{gate: g, label: label, start: g.clock.Now()}
 
 	for {
