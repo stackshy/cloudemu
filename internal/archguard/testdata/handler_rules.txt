@@ -1,4 +1,4 @@
-server/aws/aoss	debt	G1	G1-def-server-rules	2
+server/aws/aoss	debt	G1	G1-def-server-rules
 server/aws/apigateway	debt	G1	G1-def-server-rules	3
 server/aws/backup	debt	G1	G1-def-server-rules
 server/aws/batch	debt	G1	G1-def-server-rules	3

@@ -1,12 +1,10 @@
 package aoss
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/aoss/driver"
 )
 
@@ -132,13 +130,8 @@ func (h *Handler) opCreate(ops func() policyOps) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		dispatch(h, w, r, func(_ *Handler, ctx context.Context, req *createPolicyRequest) (any, error) {
-			doc, err := parsePolicyDocument(req.Policy)
-			if err != nil {
-				return nil, err
-			}
-
 			p, err := o.create(ctx, &driver.CreatePolicyInput{
-				Type: req.Type, Name: req.Name, Description: req.Description, Policy: doc,
+				Type: req.Type, Name: req.Name, Description: req.Description, Policy: json.RawMessage(req.Policy),
 			})
 			if err != nil {
 				return nil, err
@@ -197,12 +190,7 @@ func (h *Handler) opUpdate(ops func() policyOps) http.HandlerFunc {
 			}
 
 			if req.Policy != nil {
-				doc, err := parsePolicyDocument(*req.Policy)
-				if err != nil {
-					return nil, err
-				}
-
-				in.Policy = doc
+				in.Policy = json.RawMessage(*req.Policy)
 			}
 
 			p, err := o.update(ctx, in)
@@ -228,20 +216,4 @@ func (h *Handler) opDelete(ops func() policyOps) http.HandlerFunc {
 			return struct{}{}, nil
 		})
 	}
-}
-
-// parsePolicyDocument validates that a policy string is a JSON document and
-// returns it compacted for stable storage. The request carries the policy as a
-// string; the response returns it as a parsed JSON value.
-func parsePolicyDocument(s string) (json.RawMessage, error) {
-	if s == "" {
-		return nil, cerrors.NewReason(cerrors.InvalidArgument, driver.ExValidation, "policy is required")
-	}
-
-	var compact bytes.Buffer
-	if err := json.Compact(&compact, []byte(s)); err != nil {
-		return nil, cerrors.NewReason(cerrors.InvalidArgument, driver.ExValidation, "policy is not valid JSON")
-	}
-
-	return json.RawMessage(compact.Bytes()), nil
 }
