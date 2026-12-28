@@ -290,6 +290,17 @@ func (m *Mock) ListZones(_ context.Context, filter scope.Scope) ([]driver.ZoneIn
 	return zones, nil
 }
 
+// ListZonesByVPC returns the private zones associated with a VPC.
+func (m *Mock) ListZonesByVPC(_ context.Context, vpc driver.VPCAssociation) ([]driver.ZoneInfo, error) {
+	if vpc.VPCID == "" || vpc.VPCRegion == "" {
+		return nil, errors.New(errors.InvalidArgument, "vpcid and vpcregion are required")
+	}
+
+	zones := m.zones.SortedValues()
+
+	return slices.DeleteFunc(zones, func(z driver.ZoneInfo) bool { return !slices.Contains(z.VPCs, vpc) }), nil
+}
+
 // UpdateZone applies the mutable fields (tags, scope) of an existing hosted
 // zone, matching the zone by name, ARM CreateOrUpdate-on-existing semantics.
 func (m *Mock) UpdateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.ZoneInfo, error) {

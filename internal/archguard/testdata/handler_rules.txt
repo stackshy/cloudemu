@@ -12,7 +12,7 @@ server/aws/configservice	debt	G1	G1-def-server-rules	5
 server/aws/costexplorer	debt	G1	G1-def-server-rules	21
 server/aws/dynamodb	debt	G1	G1-def-server-rules	8
 server/aws/ec2	debt	G1	G1-def-server-rules	67
-server/aws/ecr	debt	G1	G1-def-server-rules	19
+server/aws/ecr	debt	G1	G1-def-server-rules	18
 server/aws/eks	debt	G1	G1-def-server-rules
 server/aws/elasticache	debt	G1	G1-def-server-rules	14
 server/aws/elbv2	debt	G1	G1-def-server-rules	13
@@ -25,10 +25,10 @@ server/aws/kinesisvideo	debt	G1	G1-def-server-rules
 server/aws/kms	debt	G1	G1-def-server-rules	5
 server/aws/lambda	debt	G1	G1-def-server-rules	6
 server/aws/networkfirewall	debt	G1	G1-def-server-rules
-server/aws/rds	debt	G1	G1-def-server-rules	2
+server/aws/rds	debt	G1	G1-def-server-rules
 server/aws/resourceexplorer2	debt	G1	G1-def-server-rules	3
 server/aws/resourcegroupstaggingapi	debt	G1	G1-def-server-rules	4
-server/aws/route53	debt	G1	G1-def-server-rules	5
+server/aws/route53	debt	G1	G1-def-server-rules	4
 server/aws/s3	debt	G1	G1-def-server-rules	31
 server/aws/s3control	debt	G1	G1-def-server-rules
 server/aws/sagemaker	debt	G1	G1-def-server-rules

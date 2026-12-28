@@ -62,6 +62,10 @@
 404 application/xml
 <?xml version="1.0" encoding="UTF-8"?>
 <ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>NoSuchHostedZone</Code><Message>zone &#34;ZNONE&#34; not found</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== zones of no region
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>InvalidInput</Code><Message>vpcid and vpcregion are required</Message></Error><RequestId><request id></RequestId></ErrorResponse>
 == disassociate other
 404 application/xml
 <?xml version="1.0" encoding="UTF-8"?>

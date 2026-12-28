@@ -882,6 +882,21 @@ func (a *API) FailoverDBCluster(ctx context.Context, clusterID string, targetIns
 		})
 }
 
+func (a *API) FindInstances(ctx context.Context, ids []string, filters map[string][]string) ([]rdsdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindInstances(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "rds", Native: a.native, Operation: "FindInstances", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]rdsdriver.Instance, error) {
+			return a.Mock.FindInstances(ctx, ids, filters)
+		})
+}
+
 func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (map[string]string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

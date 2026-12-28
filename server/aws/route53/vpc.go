@@ -3,13 +3,11 @@ package route53
 import (
 	"context"
 	"net/http"
-	"slices"
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // defaultOwningAccount is the account id reported as the owner of a private
@@ -87,31 +85,25 @@ func (h *Handler) disassociateVPCFromHostedZone(w http.ResponseWriter, r *http.R
 }
 
 // listHostedZonesByVPC answers ListHostedZonesByVPC, returning the private hosted
-// zones associated with the requested VPC. vpcid and vpcregion are required.
+// zones associated with the requested VPC.
 func (h *Handler) listHostedZonesByVPC(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	vpcID := q.Get("vpcid")
-	vpcRegion := q.Get("vpcregion")
 
-	if vpcID == "" || vpcRegion == "" {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "vpcid and vpcregion are required"))
+	lister, ok := h.dns.(dnsdriver.VPCZoneLister)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "ListHostedZonesByVPC not supported"))
 		return
 	}
 
-	infos, err := h.dns.ListZones(r.Context(), scope.Scope{})
+	infos, err := lister.ListZonesByVPC(r.Context(), dnsdriver.VPCAssociation{VPCID: q.Get("vpcid"), VPCRegion: q.Get("vpcregion")})
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	want := dnsdriver.VPCAssociation{VPCID: vpcID, VPCRegion: vpcRegion}
-	summaries := make([]hostedZoneSummaryXML, 0)
+	summaries := make([]hostedZoneSummaryXML, 0, len(infos))
 
 	for i := range infos {
-		if !slices.Contains(infos[i].VPCs, want) {
-			continue
-		}
-
 		summaries = append(summaries, hostedZoneSummaryXML{
 			HostedZoneId: infos[i].ID,
 			Name:         infos[i].Name,

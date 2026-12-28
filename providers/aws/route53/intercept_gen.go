@@ -278,6 +278,19 @@ func (a *API) ListZones(ctx context.Context, filter scope.Scope) ([]driver.ZoneI
 		func(ctx context.Context) ([]driver.ZoneInfo, error) { return a.Mock.ListZones(ctx, filter) })
 }
 
+func (a *API) ListZonesByVPC(ctx context.Context, vpc driver.VPCAssociation) ([]driver.ZoneInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListZonesByVPC(ctx, vpc)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "dns", Native: a.native, Operation: "ListZonesByVPC", CanFail: true},
+		func() map[string]any { return map[string]any{"vpc": vpc} },
+		func(ctx context.Context) ([]driver.ZoneInfo, error) { return a.Mock.ListZonesByVPC(ctx, vpc) })
+}
+
 func (a *API) NewChange(ctx context.Context) driver.ChangeInfo {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

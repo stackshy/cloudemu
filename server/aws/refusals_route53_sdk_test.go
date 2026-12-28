@@ -120,6 +120,11 @@ func TestRoute53Refusals(t *testing.T) {
 
 			return err
 		}},
+		{"zones of no region", func(ctx context.Context, cfg aws.Config) error {
+			_, err := route53.NewFromConfig(cfg).ListHostedZonesByVPC(ctx, &route53.ListHostedZonesByVPCInput{VPCId: aws.String("vpc-1")})
+
+			return err
+		}},
 		disassociate("disassociate other", "vpc-2"), disassociate("disassociate last", "vpc-1"),
 	})
 }

@@ -2047,6 +2047,7 @@ services/dns/driver.GCPExtras.ValidateRecordSet(*RecordConfig) error
 services/dns/driver.GCPZones.CheckNewZone(context.Context, string, string, string) error
 services/dns/driver.GCPZones.FindZoneID(context.Context, string, string) (string, error)
 services/dns/driver.RecordChangeBatcher.ApplyRecordChanges(context.Context, string, []RecordChange) error
+services/dns/driver.VPCZoneLister.ListZonesByVPC(context.Context, VPCAssociation) ([]ZoneInfo, error)
 services/ecs/driver.ECS.CreateCapacityProvider(context.Context, CreateCapacityProviderInput) (*CapacityProvider, error)
 services/ecs/driver.ECS.CreateCluster(context.Context, CreateClusterInput) (*Cluster, error)
 services/ecs/driver.ECS.CreateService(context.Context, CreateServiceInput) (*Service, error)
@@ -3474,8 +3475,8 @@ services/mongocluster/driver.MongoClusters.ListConnectionStrings(context.Context
 services/mongocluster/driver.MongoClusters.ListFirewallRules(context.Context, string, string, string) ([]FirewallRule, error)
 services/monitoring/driver.ActivityLogRecorder.ListActivityLogEvents(context.Context, ActivityLogQuery) ([]ActivityLogEvent, error)
 services/monitoring/driver.ActivityLogRecorder.RecordActivityLogEvent(*ActivityLogEvent)
-services/monitoring/driver.GCPMonitoring.GCPCreate(context.Context, string, string, string, map[string]any) (map[string]any, error)
 services/monitoring/driver.AnomalyDetectorFinder.DescribeAnomalyDetectors(context.Context, *AnomalyDetectorFilter) ([]AnomalyDetector, error)
+services/monitoring/driver.GCPMonitoring.GCPCreate(context.Context, string, string, string, map[string]any) (map[string]any, error)
 services/monitoring/driver.GCPMonitoring.GCPDelete(context.Context, string, string, bool) error
 services/monitoring/driver.GCPMonitoring.GCPGet(context.Context, string, string) (map[string]any, error)
 services/monitoring/driver.GCPMonitoring.GCPList(context.Context, string, string, string) ([]map[string]any, error)
@@ -3483,8 +3484,8 @@ services/monitoring/driver.GCPMonitoring.GCPListOrder(context.Context, string, s
 services/monitoring/driver.GCPMonitoring.GCPListTimeSeries(context.Context, *GCPTimeSeriesQuery) ([]GCPTimeSeries, error)
 services/monitoring/driver.GCPMonitoring.GCPUpdate(context.Context, string, string, map[string]any, []string) (map[string]any, error)
 services/monitoring/driver.GCPMonitoring.GCPWriteTimeSeries(context.Context, string, []GCPTimeSeries) error
-services/monitoring/driver.MetricDefinitionLister.ListMetricDefinitions(context.Context, string) ([]MetricDefinition, error)
 services/monitoring/driver.MetricAlarmFinder.DescribeAlarmsForMetric(context.Context, *AlarmMetricFilter) ([]AlarmInfo, error)
+services/monitoring/driver.MetricDefinitionLister.ListMetricDefinitions(context.Context, string) ([]MetricDefinition, error)
 services/monitoring/driver.MetricStatisticsReader.GetMetricStatistics(context.Context, *MetricStatisticsInput) ([]MetricStatistics, error)
 services/monitoring/driver.Monitoring.CreateAlarm(context.Context, AlarmConfig) error
 services/monitoring/driver.Monitoring.CreateNotificationChannel(context.Context, NotificationChannelConfig) (*NotificationChannelInfo, error)
@@ -4308,6 +4309,7 @@ services/relationaldb/driver.GlobalClusters.DescribeGlobalClusters(context.Conte
 services/relationaldb/driver.GlobalClusters.ModifyGlobalCluster(context.Context, string, string, string) (*GlobalCluster, error)
 services/relationaldb/driver.GlobalClusters.RemoveFromGlobalCluster(context.Context, string, string) (*GlobalCluster, error)
 services/relationaldb/driver.InstanceBackups.DeleteBackupRun(context.Context, string, string) error
+services/relationaldb/driver.InstanceFinder.FindInstances(context.Context, []string, map[string][]string) ([]Instance, error)
 services/relationaldb/driver.ManagedInstances.CreateManagedDatabase(context.Context, ManagedDatabaseConfig) (*ManagedDatabase, error)
 services/relationaldb/driver.ManagedInstances.CreateManagedInstance(context.Context, ManagedInstanceConfig) (*ManagedInstance, error)
 services/relationaldb/driver.ManagedInstances.DeleteManagedDatabase(context.Context, string, string) error
