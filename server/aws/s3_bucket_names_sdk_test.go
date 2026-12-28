@@ -7,11 +7,11 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -23,9 +23,8 @@ func TestS3BucketNamedLikeAnotherService(t *testing.T) {
 	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(awsprovider.New())))
 	t.Cleanup(ts.Close)
 
-	client := s3.New(s3.Options{
-		Region: "us-east-1", BaseEndpoint: aws.String(ts.URL), UsePathStyle: true,
-		Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""),
+	client := s3.NewFromConfig(sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", ""), func(o *s3.Options) {
+		o.UsePathStyle = true
 	})
 
 	for _, name := range []string{
