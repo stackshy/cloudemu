@@ -24,8 +24,9 @@ import (
 
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 	"github.com/lib/pq"
-
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+
 	"github.com/stackshy/cloudemu/v2/contrib/realengine/internal/rtaddr"
 )
 
@@ -93,6 +94,11 @@ func NewOn(host string, port int) *Postgres {
 //
 //nolint:gocritic // req is the by-value DTO defined by the DatabaseEngine contract
 func (p *Postgres) Provision(ctx context.Context, req config.ProvisionRequest) (config.ProvisionResult, error) {
+	if name := strings.ToLower(req.DBName); name == "template0" || name == "template1" {
+		return config.ProvisionResult{}, cerrors.Newf(cerrors.InvalidArgument,
+			"DBName %s cannot be used. It is a reserved word for this engine", req.DBName)
+	}
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
