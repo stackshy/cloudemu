@@ -29,7 +29,7 @@ var _ driver.AzurePageBlob = (*Mock)(nil)
 
 // CreatePageBlob creates an empty page blob of size bytes, all pages zeroed.
 func (m *Mock) CreatePageBlob(
-	_ context.Context, container, blob string, size int64, props *driver.BlobProperties, metadata map[string]string,
+	ctx context.Context, container, blob string, size int64, props *driver.BlobProperties, metadata map[string]string,
 ) (*driver.ObjectInfo, error) {
 	ctr, ok := m.containers.Get(container)
 	if !ok {
@@ -75,9 +75,7 @@ func (m *Mock) CreatePageBlob(
 
 	obj.ETag = computeBlobETag(obj)
 
-	m.carryOverLease(ctr, blob, obj)
-	m.recordVersion(ctr, obj)
-	ctr.objects.Set(blob, obj)
+	m.storeBlob(ctx, ctr, obj)
 
 	info := objectInfo(obj)
 

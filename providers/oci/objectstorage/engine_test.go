@@ -2,6 +2,7 @@ package objectstorage_test
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 
@@ -78,13 +79,18 @@ func (f *fakeStorageEngine) Copy(ctx context.Context, dst, src config.StorageRef
 	return f.Put(ctx, config.StorageObject{Bucket: dst.Bucket, Key: dst.Key, Version: dst.Version, Data: obj.Data})
 }
 
-func (f *fakeStorageEngine) has(bucket, key, version string) bool {
+// has reports whether the engine holds bytes of an object.
+func (f *fakeStorageEngine) has(bucket, key string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	_, ok := f.data[refKey(config.StorageRef{Bucket: bucket, Key: key, Version: version})]
+	for k := range f.data {
+		if strings.HasPrefix(k, refKey(config.StorageRef{Bucket: bucket, Key: key})) {
+			return true
+		}
+	}
 
-	return ok
+	return false
 }
 
 func (f *fakeStorageEngine) len() int {
@@ -111,7 +117,7 @@ func TestStorageEnginePutGetRoundTrip(t *testing.T) {
 	newBucket(t, m, testBucket)
 
 	require.NoError(t, m.PutObject(ctx, testBucket, "a.txt", []byte("hello engine"), "text/plain", nil))
-	assert.True(t, eng.has(testBucket, "a.txt", ""), "the bytes reached the engine")
+	assert.True(t, eng.has(testBucket, "a.txt"), "the bytes reached the engine")
 
 	got, err := m.GetObject(ctx, testBucket, "a.txt")
 	require.NoError(t, err)
@@ -146,7 +152,7 @@ func TestStorageEngineCopyAndRename(t *testing.T) {
 
 	require.NoError(t, m.CopyObject(ctx, "bucket-b", "copied.txt",
 		driver.CopySource{Bucket: testBucket, Key: "a.txt"}))
-	assert.True(t, eng.has("bucket-b", "copied.txt", ""))
+	assert.True(t, eng.has("bucket-b", "copied.txt"))
 
 	copied, err := m.GetObject(ctx, "bucket-b", "copied.txt")
 	require.NoError(t, err)
@@ -155,8 +161,8 @@ func TestStorageEngineCopyAndRename(t *testing.T) {
 	moved, err := m.RenameObject(ctx, testBucket, "a.txt", "b.txt")
 	require.NoError(t, err)
 	assert.Equal(t, int64(7), moved.Size)
-	assert.True(t, eng.has(testBucket, "b.txt", ""))
-	assert.False(t, eng.has(testBucket, "a.txt", ""), "the source bytes are purged")
+	assert.True(t, eng.has(testBucket, "b.txt"))
+	assert.False(t, eng.has(testBucket, "a.txt"), "the source bytes are purged")
 
 	renamed, err := m.GetObject(ctx, testBucket, "b.txt")
 	require.NoError(t, err)
@@ -203,8 +209,11 @@ func TestStorageEngineVersionedRoundTrip(t *testing.T) {
 	// Removing a version by id does purge that version's bytes.
 	_, _, err = m.DeleteObjectVersion(ctx, testBucket, "k", second.VersionID)
 	require.NoError(t, err)
-	assert.False(t, eng.has(testBucket, "k", second.VersionID))
-	assert.True(t, eng.has(testBucket, "k", first.VersionID))
+	assert.Equal(t, 1, eng.len())
+
+	still, err = m.GetObjectVersion(ctx, testBucket, "k", first.VersionID)
+	require.NoError(t, err)
+	assert.Equal(t, []byte("v1"), still.Data)
 }
 
 func TestStorageEngineSuspendedDeletePurgesNullBytes(t *testing.T) {
@@ -215,12 +224,12 @@ func TestStorageEngineSuspendedDeletePurgesNullBytes(t *testing.T) {
 
 	require.NoError(t, m.SetVersioningStatus(ctx, testBucket, objectstorage.VersioningSuspended))
 	require.NoError(t, m.PutObject(ctx, testBucket, "k", []byte("v1"), "text/plain", nil))
-	assert.True(t, eng.has(testBucket, "k", "null"))
+	assert.True(t, eng.has(testBucket, "k"))
 
 	_, marker, err := m.DeleteObjectVersion(ctx, testBucket, "k", "")
 	require.NoError(t, err)
 	require.True(t, marker)
-	assert.False(t, eng.has(testBucket, "k", "null"), "the null version is overwritten, so its bytes go")
+	assert.False(t, eng.has(testBucket, "k"), "the null version is overwritten, so its bytes go")
 }
 
 func TestStorageEngineMultipartRoutesAssembledBytes(t *testing.T) {
@@ -241,7 +250,7 @@ func TestStorageEngineMultipartRoutesAssembledBytes(t *testing.T) {
 
 	require.NoError(t, m.CompleteMultipartUpload(ctx, testBucket, "big", up.UploadID,
 		[]driver.UploadPart{{PartNumber: 1}, {PartNumber: 2}}))
-	assert.True(t, eng.has(testBucket, "big", ""))
+	assert.True(t, eng.has(testBucket, "big"))
 
 	got, err := m.GetObject(ctx, testBucket, "big")
 	require.NoError(t, err)
@@ -287,14 +296,14 @@ func TestStorageRefNamespaceNamesTheTenancy(t *testing.T) {
 	}
 
 	require.NotEqual(t, a.Namespace(), b.Namespace())
-	assert.ElementsMatch(t, []config.StorageRef{want(a, "k"), want(b, "k")}, eng.Refs())
+	assert.ElementsMatch(t, []config.StorageRef{want(a, "k"), want(b, "k")}, eng.Objects())
 
 	_, err := a.RenameObject(ctx, testBucket, "k", "moved")
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []config.StorageRef{want(a, "moved"), want(b, "k")}, eng.Refs())
+	assert.ElementsMatch(t, []config.StorageRef{want(a, "moved"), want(b, "k")}, eng.Objects())
 
 	require.NoError(t, a.DeleteObject(ctx, testBucket, "moved"))
-	assert.ElementsMatch(t, []config.StorageRef{want(b, "k")}, eng.Refs())
+	assert.ElementsMatch(t, []config.StorageRef{want(b, "k")}, eng.Objects())
 
 	obj, err := b.GetObject(ctx, testBucket, "k")
 	require.NoError(t, err)

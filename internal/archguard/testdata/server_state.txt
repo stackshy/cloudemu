@@ -76,6 +76,7 @@ server/serverkit.App.installMu	process	-	serve process: listeners, persistence s
 server/serverkit.App.installWarnings	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.providerSet	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.rebuildMu	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.releaseSaved	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.stuck	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.vcr	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.engineSet.closed	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
@@ -89,6 +90,7 @@ server/serverkit.flusher.skippedSince	process	-	serve process: listeners, persis
 server/serverkit.flusher.skips	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.flusher.stopCh	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.flusher.wg	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.providerSet.stored	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.scheduler.cancel	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.scheduler.entries	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.scheduler.wg	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
@@ -104,3 +106,7 @@ services/database/driver.RequestScope.mu	building-block	-	per-request scope carr
 services/database/driver.RequestScope.tables	building-block	-	per-request scope carried in the context and dropped when the request ends
 services/relationaldb/dbengine.multiEngine.byID	process	-	real-engine registry of the process; engines are processes, not resources
 services/relationaldb/dbengine.multiEngine.mu	process	-	real-engine registry of the process; engines are processes, not resources
+services/storage/storageengine.Reaper.clock	process	-	deletes that wait for a saved state; the bytes are in the engine and the records in the provider
+services/storage/storageengine.Reaper.holds	process	-	deletes that wait for a saved state; the bytes are in the engine and the records in the provider
+services/storage/storageengine.Reaper.mu	process	-	deletes that wait for a saved state; the bytes are in the engine and the records in the provider
+services/storage/storageengine.Reaper.retired	process	-	deletes that wait for a saved state; the bytes are in the engine and the records in the provider

@@ -43,6 +43,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/topology"
 	"github.com/stackshy/cloudemu/v2/features/vcr"
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
@@ -64,6 +65,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
 	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
+	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
 // errEnginesInBaseOptions is returned when Config.BaseOptions carries an
@@ -205,6 +207,11 @@ type App struct {
 	// engines are the raw engines from Config.Engines. Each provider set uses
 	// them through its own view, providerSet.engineSet.
 	engines Engines
+	// reaper stands before engines.Storage and keeps the bytes that a saved
+	// state still names. Nil without a storage engine.
+	reaper *storageengine.Reaper
+	// releaseSaved lets go of the bytes the state directory names.
+	releaseSaved func(context.Context)
 
 	// gate holds the write scope of every request, gRPC call, seed and tick.
 	// It runs on the options clock and is in baseOpts, so background work in
@@ -286,6 +293,9 @@ type providerSet struct {
 	awsMux *awsserver.RegionSet
 	// engineSet is the set's view of the engines, closed with the set.
 	engineSet *engineSet
+	// stored names the storage engine bodies of the state the set was filled
+	// with.
+	stored []memstore.StoredRef
 	// gcpServer is the server behind the GCP port, whose gates the gRPC calls
 	// run too (see currentGCPServer). Nil when GCP is not selected.
 	gcpServer *server.Server
@@ -340,6 +350,10 @@ func New(cfg *Config) (*App, error) {
 		current:       make(map[string]*admin.Backend, len(cfg.Providers)),
 		providerSet:   &providerSet{},
 	}
+	if cfg.Engines.Storage != nil {
+		a.reaper = storageengine.NewReaper(cfg.Engines.Storage)
+	}
+
 	if cfg.Persist {
 		a.flusher = a.newFlusher()
 		gate.SetOwnedDone(a.markDirty)

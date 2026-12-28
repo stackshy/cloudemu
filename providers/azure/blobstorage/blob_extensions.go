@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -124,21 +123,12 @@ func (m *Mock) CommitBlockList(
 
 	obj.ETag = fmt.Sprintf("%x", sha256.Sum256(data))
 
-	if m.opts.StorageEngine != nil {
-		ref := m.engineRef(container, blob)
-
-		if err := storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-			Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Data: data, ContentType: contentType, Metadata: obj.Metadata,
-		}); err != nil {
-			return nil, err
-		}
-	} else {
-		obj.Data = memstore.NewBody(data)
+	obj.Data, err = m.newBody(ctx, container, blob, data, contentType, obj.Metadata)
+	if err != nil {
+		return nil, err
 	}
 
-	m.carryOverLease(ctr, blob, obj)
-	m.recordVersion(ctr, obj)
-	ctr.objects.Set(blob, obj)
+	m.storeBlob(ctx, ctr, obj)
 	ctr.staging.Delete(blob)
 
 	m.emitMetric(ctx, container, map[string]float64{metricTransactions: 1, metricIngress: float64(len(data))})
@@ -352,7 +342,7 @@ func (m *Mock) CreateBlobSnapshot(_ context.Context, container, blob string) (st
 }
 
 // GetBlobSnapshot reads a previously captured snapshot.
-func (m *Mock) GetBlobSnapshot(_ context.Context, container, blob, snapshot string) (*driver.Object, error) {
+func (m *Mock) GetBlobSnapshot(ctx context.Context, container, blob, snapshot string) (*driver.Object, error) {
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
@@ -363,7 +353,12 @@ func (m *Mock) GetBlobSnapshot(_ context.Context, container, blob, snapshot stri
 		return nil, cerrors.Newf(cerrors.NotFound, "snapshot %q not found for blob %q", snapshot, blob)
 	}
 
-	return &driver.Object{Info: objectInfo(snap), Data: snap.Data.Bytes()}, nil
+	data, err := storageengine.Load(ctx, m.opts.StorageEngine, snap.Data)
+	if err != nil {
+		return nil, err
+	}
+
+	return &driver.Object{Info: objectInfo(snap), Data: data}, nil
 }
 
 // snapshotKey namespaces a snapshot by its blob so distinct blobs don't collide.
@@ -373,7 +368,7 @@ func snapshotKey(blob, snapshot string) string {
 
 // CreateAppendBlob creates an empty append blob.
 func (m *Mock) CreateAppendBlob(
-	_ context.Context, container, blob, contentType string, metadata map[string]string,
+	ctx context.Context, container, blob, contentType string, metadata map[string]string,
 ) (*driver.ObjectInfo, error) {
 	ctr, ok := m.containers.Get(container)
 	if !ok {
@@ -397,8 +392,10 @@ func (m *Mock) CreateAppendBlob(
 	}
 	obj.ETag = computeBlobETag(obj)
 
-	m.recordVersion(ctr, obj)
-	ctr.objects.Set(blob, obj)
+	m.editBlob(ctx, ctr, blob, func() {
+		m.recordVersion(ctr, obj)
+		ctr.objects.Set(blob, obj)
+	})
 
 	info := objectInfo(obj)
 
@@ -510,6 +507,10 @@ func (m *Mock) getBlobObject(container, blob string) (*blobObject, error) {
 func computeBlobETag(obj *blobObject) string {
 	h := sha256.New()
 
+	if ref, ok := obj.Data.Stored(); ok {
+		h.Write([]byte(ref.Version))
+	}
+
 	for _, c := range obj.Data.Chunks() {
 		h.Write([]byte(c.Digest()))
 	}
@@ -564,7 +565,7 @@ func (m *Mock) GetBlockList(_ context.Context, container, blob string) (committe
 // DeleteBlobSnapshots applies the Azure delete-snapshots directive ahead of a
 // Delete Blob. See
 // https://learn.microsoft.com/en-us/rest/api/storageservices/delete-blob.
-func (m *Mock) DeleteBlobSnapshots(_ context.Context, container, blob, mode string) (bool, error) {
+func (m *Mock) DeleteBlobSnapshots(ctx context.Context, container, blob, mode string) (bool, error) {
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return false, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
@@ -589,20 +590,24 @@ func (m *Mock) DeleteBlobSnapshots(_ context.Context, container, blob, mode stri
 
 		return true, nil
 	case "only":
-		for _, k := range snapKeys {
-			ctr.snapshots.Delete(k)
-		}
+		m.dropSnapshots(ctx, ctr, blob, snapKeys)
 
 		return false, nil
 	case "include":
-		for _, k := range snapKeys {
-			ctr.snapshots.Delete(k)
-		}
+		m.dropSnapshots(ctx, ctr, blob, snapKeys)
 
 		return true, nil
 	default:
 		return false, cerrors.Newf(cerrors.InvalidArgument, "invalid x-ms-delete-snapshots value %q", mode)
 	}
+}
+
+func (m *Mock) dropSnapshots(ctx context.Context, ctr *containerMeta, blob string, keys []string) {
+	m.editBlob(ctx, ctr, blob, func() {
+		for _, k := range keys {
+			ctr.snapshots.Delete(k)
+		}
+	})
 }
 
 // SetContainerAccessPolicy sets a container's public access level and stored

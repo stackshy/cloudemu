@@ -29,6 +29,8 @@ func TestUnlockEffects(t *testing.T) {
 
 	ctx := context.Background()
 	requireNoError(t, m.CreateBucket(ctx, "bucket1"))
+	// A soft-deleted object would keep its bytes.
+	requireNoError(t, m.SetBucketSoftDeletePolicyGCS(ctx, "bucket1", 0))
 	requireNoError(t, m.PutObject(ctx, "bucket1", "k", []byte("x"), "", nil))
 
 	lifecycletest.Returns(t, &eng.Reentrant, func(ctx context.Context) error { return m.DeleteObject(ctx, "bucket1", "k") })

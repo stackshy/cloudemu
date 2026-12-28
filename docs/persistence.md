@@ -504,6 +504,12 @@ it through the cloud's API, and save it again.
   `bodies` map of the file holds every distinct chunk once, so the same content
   stored in ten objects, or in two clouds, takes the room of one. A restore checks
   every chunk against its name and fails when one is missing or damaged.
+- With `--storage=localfs`, the state directory and a named snapshot say where the
+  bytes of an object are instead of holding them, and the files stay on disk for as
+  long as one of them needs them. Keep `--storage-dir` together with the state file. A
+  bundle (`cloudemu snapshot save`, `GET /_cloudemu/snapshot`) carries the bytes, so it
+  also loads into a server without the engine; to write it, serve reads them all into
+  memory.
 - A build reads one format and never converts an older one. A state file written
   by an older build (schema 5 or earlier) stops `serve --persist` at start:
   `state file <path>: written by an older build (schema 5); this build reads

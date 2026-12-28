@@ -16,6 +16,7 @@
 package timetravel
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"regexp"
@@ -47,9 +48,17 @@ type CaptureFunc func() (*persist.Capture, error)
 // replaced state; an error means nothing changed.
 type RestoreFunc func(state *persist.Capture) (warnings []string, err error)
 
+// shared is a capture that forks and running rewinds have in common. It is
+// released when the last of them is done with it.
+type shared struct {
+	*persist.Capture
+
+	uses int // guarded by Registry.mu
+}
+
 // entry is one stored named snapshot.
 type entry struct {
-	state      *persist.Capture
+	state      *shared
 	createdAt  time.Time
 	forkedFrom string
 }
@@ -101,9 +110,13 @@ func (r *Registry) Save(name string) error {
 	}
 
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	old := r.entries[name]
+	r.entries[name] = &entry{state: &shared{Capture: state, uses: 1}, createdAt: r.clock.Now()}
+	r.mu.Unlock()
 
-	r.entries[name] = &entry{state: state, createdAt: r.clock.Now()}
+	if old != nil {
+		r.done(old.state)
+	}
 
 	return nil
 }
@@ -111,15 +124,21 @@ func (r *Registry) Save(name string) error {
 // Rewind restores live state to the snapshot stored under name and returns the
 // warnings of the RestoreFunc.
 func (r *Registry) Rewind(name string) (warnings []string, err error) {
-	r.mu.RLock()
+	r.mu.Lock()
 	e, ok := r.entries[name]
-	r.mu.RUnlock()
+
+	if ok {
+		e.state.uses++
+	}
+	r.mu.Unlock()
 
 	if !ok {
 		return nil, errNotFound(name)
 	}
 
-	warnings, err = r.restore(e.state)
+	defer r.done(e.state)
+
+	warnings, err = r.restore(e.state.Capture)
 	if err != nil {
 		return nil, fmt.Errorf("restore state: %w", err)
 	}
@@ -147,6 +166,7 @@ func (r *Registry) Fork(from, to string) error {
 		return cerrors.Newf(cerrors.AlreadyExists, "snapshot %q already exists", to)
 	}
 
+	src.state.uses++
 	r.entries[to] = &entry{state: src.state, createdAt: r.clock.Now(), forkedFrom: from}
 
 	return nil
@@ -155,15 +175,30 @@ func (r *Registry) Fork(from, to string) error {
 // Delete removes the snapshot stored under name.
 func (r *Registry) Delete(name string) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	e, ok := r.entries[name]
+	delete(r.entries, name)
+	r.mu.Unlock()
 
-	if _, ok := r.entries[name]; !ok {
+	if !ok {
 		return errNotFound(name)
 	}
 
-	delete(r.entries, name)
+	r.done(e.state)
 
 	return nil
+}
+
+// done ends one use of s. The release is engine work, so it runs outside the
+// lock.
+func (r *Registry) done(s *shared) {
+	r.mu.Lock()
+	s.uses--
+	last := s.uses == 0
+	r.mu.Unlock()
+
+	if last && s.Release != nil {
+		s.Release(context.Background())
+	}
 }
 
 // List returns the stored snapshots ordered by name.

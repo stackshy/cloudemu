@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -59,8 +60,8 @@ type multipartSnapshot struct {
 	CreatedAt   string                       `json:"createdAt,omitempty"`
 }
 
-// objectSnapshot is a current object. Body is nil when the StorageEngine holds
-// the bytes; Size is then the size of the object.
+// objectSnapshot is a current object. Body is nil in the state of an older
+// build whose StorageEngine held the bytes; Size is the size of the object.
 type objectSnapshot struct {
 	Key          string            `json:"key"`
 	Body         *snapshot.BodyRef `json:"body,omitempty"`
@@ -264,7 +265,7 @@ func snapshotBucket(bkt *frozenBucket, bodies *snapshot.Bodies) *bucketSnapshot 
 
 	for key, obj := range bkt.objects.All() {
 		bs.Objects[key] = &objectSnapshot{
-			Key: obj.Key, Body: bodyRef(bodies, obj.Data, obj.Size), Size: obj.Size,
+			Key: obj.Key, Body: bodies.Ref(obj.Data), Size: obj.Size,
 			ContentType: obj.ContentType, ETag: obj.ETag, LastModified: obj.LastModified,
 			Metadata: obj.Metadata, Tags: obj.Tags, VersionID: obj.VersionID,
 			Lock: lockToSnapshot(obj.lock), SystemProps: systemPropsToSnapshot(&obj.SystemProps),
@@ -312,7 +313,7 @@ func snapshotBucketVersions(vs *versionState, bs *bucketSnapshot, bodies *snapsh
 
 		for _, v := range chain {
 			out = append(out, &versionSnapshot{
-				VersionID: v.versionID, Body: bodyRef(bodies, v.data, v.size), Size: v.size,
+				VersionID: v.versionID, Body: bodies.Ref(v.data), Size: v.size,
 				ContentType: v.contentType, ETag: v.etag, LastModified: v.lastModified,
 				Metadata: v.metadata, DeleteMarker: v.deleteMarker, Lock: lockToSnapshot(v.lock),
 				SystemProps: systemPropsToSnapshot(&v.systemProps), Restore: restoreToSnapshot(v.restore),
@@ -334,16 +335,6 @@ func snapshotBucketRawConfigs(rawConfigs map[string][]byte, bs *bucketSnapshot) 
 	}
 }
 
-// bodyRef returns the ref of an object's bytes, or nil when the StorageEngine
-// holds them.
-func bodyRef(bodies *snapshot.Bodies, data memstore.Body, size int64) *snapshot.BodyRef {
-	if data.Len() != size {
-		return nil
-	}
-
-	return bodies.Ref(data)
-}
-
 // Restore rebuilds every bucket under its original name with its objects,
 // version history, configuration and open multipart uploads intact.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
@@ -355,7 +346,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.eventSeq.Store(snap.EventSeq)
 
 	for name, bs := range snap.Buckets {
-		bkt, err := restoreBucket(seg, bs)
+		bkt, err := m.restoreBucket(&seg, bs)
 		if err != nil {
 			return fmt.Errorf("s3: bucket %s: %w", name, err)
 		}
@@ -370,14 +361,18 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	return nil
 }
 
-// restoredBody returns the bytes, size and ETag of a saved object. An object
-// whose bytes were left out of the snapshot comes back empty; one whose bytes
-// the StorageEngine holds keeps its size.
-func restoredBody(seg snapshot.Segment, ref *snapshot.BodyRef, size int64, etag string) (
-	body memstore.Body, newSize int64, newETag string, err error,
+// restoredBody returns the body and ETag of a saved object. An object whose bytes
+// were left out of the snapshot comes back empty. at is where an older build,
+// which saves no ref then, put the bytes in the StorageEngine.
+func restoredBody(seg *snapshot.Segment, ref *snapshot.BodyRef, size int64, etag string, at config.StorageRef) (
+	body memstore.Body, newETag string, err error,
 ) {
 	if ref == nil {
-		return memstore.Body{}, size, etag, nil
+		if size == 0 {
+			return memstore.Body{}, etag, nil
+		}
+
+		return memstore.StoredBody(memstore.StoredRef(at), size), etag, nil
 	}
 
 	body, omitted, err := seg.Body(*ref)
@@ -385,10 +380,18 @@ func restoredBody(seg snapshot.Segment, ref *snapshot.BodyRef, size int64, etag 
 		etag = md5Hex(nil)
 	}
 
-	return body, body.Len(), etag, err
+	return body, etag, err
 }
 
-func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error) {
+// oldRef is the reference an older build gave the bytes of an object version.
+func (m *Mock) oldRef(bucket, key, version string) config.StorageRef {
+	ref := m.engineRef(bucket, key)
+	ref.Version = version
+
+	return ref
+}
+
+func (m *Mock) restoreBucket(seg *snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error) {
 	bkt := &bucketMeta{
 		Name: bs.Name, Region: bs.Region, CreatedAt: bs.CreatedAt,
 		objects:    memstore.New[*s3Object](),
@@ -401,13 +404,13 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error
 	}
 
 	for key, os := range bs.Objects {
-		data, size, etag, err := restoredBody(seg, os.Body, os.Size, os.ETag)
+		data, etag, err := restoredBody(seg, os.Body, os.Size, os.ETag, m.oldRef(bs.Name, key, os.VersionID))
 		if err != nil {
 			return nil, fmt.Errorf("object %s: %w", key, err)
 		}
 
 		bkt.objects.Set(key, &s3Object{
-			Key: os.Key, Data: data, Size: size, ContentType: os.ContentType,
+			Key: os.Key, Data: data, Size: data.Len(), ContentType: os.ContentType,
 			ETag: etag, LastModified: os.LastModified, Metadata: os.Metadata,
 			Tags: os.Tags, VersionID: os.VersionID, lock: lockFromSnapshot(os.Lock),
 			SystemProps: systemPropsFromSnapshot(os.SystemProps), restore: restoreFromSnapshot(os.Restore),
@@ -419,7 +422,7 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error
 		vs.lockDefault = &objectLockDefault{mode: d.Mode, days: d.Days, years: d.Years}
 	}
 
-	if err := restoreBucketVersions(seg, &vs, bs); err != nil {
+	if err := m.restoreBucketVersions(seg, &vs, bs); err != nil {
 		return nil, err
 	}
 
@@ -428,7 +431,7 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error
 	return bkt, restoreMultiparts(seg, bkt, bs)
 }
 
-func restoreMultiparts(seg snapshot.Segment, bkt *bucketMeta, bs *bucketSnapshot) error {
+func restoreMultiparts(seg *snapshot.Segment, bkt *bucketMeta, bs *bucketSnapshot) error {
 	for id, mp := range bs.Multiparts {
 		parts, err := seg.Pieces(mp.Parts)
 		if err != nil {
@@ -443,7 +446,7 @@ func restoreMultiparts(seg snapshot.Segment, bkt *bucketMeta, bs *bucketSnapshot
 	return nil
 }
 
-func restoreBucketVersions(seg snapshot.Segment, vs *versionState, bs *bucketSnapshot) error {
+func (m *Mock) restoreBucketVersions(seg *snapshot.Segment, vs *versionState, bs *bucketSnapshot) error {
 	if len(bs.Versions) == 0 {
 		return nil
 	}
@@ -454,13 +457,13 @@ func restoreBucketVersions(seg snapshot.Segment, vs *versionState, bs *bucketSna
 		out := make([]*s3Version, 0, len(chain))
 
 		for _, v := range chain {
-			data, size, etag, err := restoredBody(seg, v.Body, v.Size, v.ETag)
+			data, etag, err := restoredBody(seg, v.Body, v.Size, v.ETag, m.oldRef(bs.Name, key, v.VersionID))
 			if err != nil {
 				return fmt.Errorf("object %s version %s: %w", key, v.VersionID, err)
 			}
 
 			out = append(out, &s3Version{
-				versionID: v.VersionID, data: data, size: size, contentType: v.ContentType,
+				versionID: v.VersionID, data: data, size: data.Len(), contentType: v.ContentType,
 				etag: etag, lastModified: v.LastModified, metadata: v.Metadata, deleteMarker: v.DeleteMarker,
 				lock: lockFromSnapshot(v.Lock), systemProps: systemPropsFromSnapshot(v.SystemProps),
 				restore: restoreFromSnapshot(v.Restore),
