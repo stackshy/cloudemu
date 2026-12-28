@@ -3055,6 +3055,7 @@ services/loadbalancer/driver.AzureLoadBalancers.DeleteAzureLBBackendPool(context
 services/loadbalancer/driver.AzureLoadBalancers.DeleteAzureLBNatRule(context.Context, string, string, string) error
 services/loadbalancer/driver.AzureLoadBalancers.DeleteAzureLoadBalancer(context.Context, string, string) error
 services/loadbalancer/driver.AzureLoadBalancers.GetAzureLoadBalancer(context.Context, string, string) (*AzureLoadBalancer, error)
+services/loadbalancer/driver.AzureLoadBalancers.GetAzureLoadBalancerChild(context.Context, string, string, string, string) (*AzureLoadBalancer, error)
 services/loadbalancer/driver.AzureLoadBalancers.ListAzureLoadBalancers(context.Context, string) ([]AzureLoadBalancer, error)
 services/loadbalancer/driver.AzureLoadBalancers.PurgeAzureLoadBalancer(context.Context, string, string) error
 services/loadbalancer/driver.AzureLoadBalancers.UpsertAzureLBBackendPool(context.Context, string, string, string) (*AzureLoadBalancer, error)

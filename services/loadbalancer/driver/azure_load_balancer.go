@@ -16,6 +16,10 @@ import "context"
 // deleting a load balancer a network interface still references.
 const AzureCodeLoadBalancerInUse = "InUseLoadBalancerCannotBeDeleted"
 
+// AzureReasonChildNotFound is the reason of reading a child the load balancer
+// does not have.
+const AzureReasonChildNotFound = "NotFound"
+
 // AzureLBFrontend is one frontendIPConfiguration on an Azure load balancer.
 type AzureLBFrontend struct {
 	Name             string
@@ -144,6 +148,10 @@ type AzureLoadBalancer struct {
 type AzureLoadBalancers interface {
 	CreateOrUpdateAzureLoadBalancer(ctx context.Context, rg, name string, lb AzureLoadBalancer) (*AzureLoadBalancer, error)
 	GetAzureLoadBalancer(ctx context.Context, rg, name string) (*AzureLoadBalancer, error)
+	// GetAzureLoadBalancerChild returns the load balancer when it has a child of
+	// that name in the ARM collection ("probes"), and NotFound with the reason
+	// AzureReasonChildNotFound when it has none.
+	GetAzureLoadBalancerChild(ctx context.Context, rg, name, collection, child string) (*AzureLoadBalancer, error)
 	// DeleteAzureLoadBalancer removes the load balancer. While a network
 	// interface references one of its backend pools or inbound NAT rules it is
 	// refused with the reason AzureCodeLoadBalancerInUse.

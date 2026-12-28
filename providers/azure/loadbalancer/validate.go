@@ -1,8 +1,13 @@
 package loadbalancer
 
 import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
 // validateAzureLB checks a whole-LB PUT body for two classes of error real
@@ -16,7 +21,7 @@ import (
 // Cross-references are resolved only against siblings in the same PUT body:
 // a full-replace PUT that drops a pool while a rule still points at it is
 // exactly the dangling-reference case this rejects.
-func validateAzureLB(lb *lbdriver.AzureLoadBalancer) error {
+func validateAzureLB(lb *driver.AzureLoadBalancer) error {
 	if err := checkUnique("frontend IP configuration", frontendNames(lb.Frontends)); err != nil {
 		return err
 	}
@@ -59,7 +64,7 @@ type refSets struct {
 // validateAzureLBRefs checks that every frontend/backend-pool/probe reference
 // on a rule, NAT rule, NAT pool or outbound rule resolves to a sibling
 // present in the same load balancer.
-func validateAzureLBRefs(lb *lbdriver.AzureLoadBalancer) error {
+func validateAzureLBRefs(lb *driver.AzureLoadBalancer) error {
 	refs := refSets{
 		frontends: toSet(frontendNames(lb.Frontends)),
 		pools:     toSet(lb.BackendPools),
@@ -81,7 +86,7 @@ func validateAzureLBRefs(lb *lbdriver.AzureLoadBalancer) error {
 	return validateOutboundRuleRefs(lb.OutboundRules, refs)
 }
 
-func validateRuleRefs(rules []lbdriver.AzureLBRule, refs refSets) error {
+func validateRuleRefs(rules []driver.AzureLBRule, refs refSets) error {
 	for i := range rules {
 		r := &rules[i]
 		if err := requireRef("load balancing rule", r.Name, "frontend IP configuration", r.FrontendName, refs.frontends); err != nil {
@@ -100,7 +105,7 @@ func validateRuleRefs(rules []lbdriver.AzureLBRule, refs refSets) error {
 	return nil
 }
 
-func validateNatRuleRefs(rules []lbdriver.AzureLBNatRule, refs refSets) error {
+func validateNatRuleRefs(rules []driver.AzureLBNatRule, refs refSets) error {
 	for i := range rules {
 		nr := &rules[i]
 		if err := requireRef("inbound NAT rule", nr.Name, "frontend IP configuration", nr.FrontendName, refs.frontends); err != nil {
@@ -111,7 +116,7 @@ func validateNatRuleRefs(rules []lbdriver.AzureLBNatRule, refs refSets) error {
 	return nil
 }
 
-func validateNatPoolRefs(pools []lbdriver.AzureLBNatPool, refs refSets) error {
+func validateNatPoolRefs(pools []driver.AzureLBNatPool, refs refSets) error {
 	for i := range pools {
 		np := &pools[i]
 		if err := requireRef("inbound NAT pool", np.Name, "frontend IP configuration", np.FrontendName, refs.frontends); err != nil {
@@ -122,7 +127,7 @@ func validateNatPoolRefs(pools []lbdriver.AzureLBNatPool, refs refSets) error {
 	return nil
 }
 
-func validateOutboundRuleRefs(rules []lbdriver.AzureLBOutboundRule, refs refSets) error {
+func validateOutboundRuleRefs(rules []driver.AzureLBOutboundRule, refs refSets) error {
 	for i := range rules {
 		or := &rules[i]
 		if err := requireRef("outbound rule", or.Name, "backend address pool", or.BackendPoolName, refs.pools); err != nil {
@@ -154,9 +159,8 @@ func requireRef(childKind, childName, refKind, ref string, available map[string]
 		"%s %q references %s %q that does not exist on this load balancer", childKind, childName, refKind, ref)
 }
 
-// checkUnique returns a Conflict error if any name in names appears more than
-// once. Empty names are ignored: an unnamed child is rejected by the wire
-// decoder elsewhere, not here.
+// checkUnique refuses the load balancer when any name in names appears more than
+// once. Empty names are ignored.
 func checkUnique(childKind string, names []string) error {
 	seen := make(map[string]struct{}, len(names))
 
@@ -188,7 +192,7 @@ func toSet(names []string) map[string]struct{} {
 	return out
 }
 
-func frontendNames(in []lbdriver.AzureLBFrontend) []string {
+func frontendNames(in []driver.AzureLBFrontend) []string {
 	out := make([]string, len(in))
 	for i := range in {
 		out[i] = in[i].Name
@@ -197,7 +201,7 @@ func frontendNames(in []lbdriver.AzureLBFrontend) []string {
 	return out
 }
 
-func probeNames(in []lbdriver.AzureLBProbe) []string {
+func probeNames(in []driver.AzureLBProbe) []string {
 	out := make([]string, len(in))
 	for i := range in {
 		out[i] = in[i].Name
@@ -206,7 +210,7 @@ func probeNames(in []lbdriver.AzureLBProbe) []string {
 	return out
 }
 
-func ruleNames(in []lbdriver.AzureLBRule) []string {
+func ruleNames(in []driver.AzureLBRule) []string {
 	out := make([]string, len(in))
 	for i := range in {
 		out[i] = in[i].Name
@@ -215,7 +219,7 @@ func ruleNames(in []lbdriver.AzureLBRule) []string {
 	return out
 }
 
-func natRuleNames(in []lbdriver.AzureLBNatRule) []string {
+func natRuleNames(in []driver.AzureLBNatRule) []string {
 	out := make([]string, len(in))
 	for i := range in {
 		out[i] = in[i].Name
@@ -224,7 +228,7 @@ func natRuleNames(in []lbdriver.AzureLBNatRule) []string {
 	return out
 }
 
-func natPoolNames(in []lbdriver.AzureLBNatPool) []string {
+func natPoolNames(in []driver.AzureLBNatPool) []string {
 	out := make([]string, len(in))
 	for i := range in {
 		out[i] = in[i].Name
@@ -233,11 +237,98 @@ func natPoolNames(in []lbdriver.AzureLBNatPool) []string {
 	return out
 }
 
-func outboundRuleNames(in []lbdriver.AzureLBOutboundRule) []string {
+func outboundRuleNames(in []driver.AzureLBOutboundRule) []string {
 	out := make([]string, len(in))
 	for i := range in {
 		out[i] = in[i].Name
 	}
 
 	return out
+}
+
+// The values Azure fills in for what a request leaves out.
+const (
+	defaultLocation         = "eastus"
+	defaultSKUName          = "Standard"
+	defaultSKUTier          = "Regional"
+	defaultProtocol         = "Tcp"
+	defaultIdleTimeoutMin   = 4
+	defaultLoadDistribution = "Default"
+	defaultProbeIntervalSec = 15
+	defaultProbeCount       = 2
+	defaultProbeThreshold   = 1
+)
+
+// fillAzureLB sets the defaults of a load balancer and its children. lb owns
+// its slices.
+func fillAzureLB(lb *driver.AzureLoadBalancer) {
+	lb.Location = cmp.Or(lb.Location, defaultLocation)
+	lb.SKUName = cmp.Or(lb.SKUName, defaultSKUName)
+	lb.SKUTier = cmp.Or(lb.SKUTier, defaultSKUTier)
+
+	for i := range lb.Probes {
+		p := &lb.Probes[i]
+		p.IntervalInSeconds = cmp.Or(p.IntervalInSeconds, defaultProbeIntervalSec)
+		p.NumberOfProbes = cmp.Or(p.NumberOfProbes, defaultProbeCount)
+		p.ProbeThreshold = cmp.Or(p.ProbeThreshold, defaultProbeThreshold)
+	}
+
+	for i := range lb.Rules {
+		r := &lb.Rules[i]
+		r.Protocol = cmp.Or(r.Protocol, defaultProtocol)
+		r.BackendPort = cmp.Or(r.BackendPort, r.FrontendPort)
+		r.IdleTimeoutMin = cmp.Or(r.IdleTimeoutMin, defaultIdleTimeoutMin)
+		r.LoadDistribution = cmp.Or(r.LoadDistribution, defaultLoadDistribution)
+	}
+
+	for i := range lb.NatRules {
+		fillNatRule(&lb.NatRules[i])
+	}
+
+	for i := range lb.NatPools {
+		lb.NatPools[i].Protocol = cmp.Or(lb.NatPools[i].Protocol, defaultProtocol)
+	}
+
+	for i := range lb.OutboundRules {
+		lb.OutboundRules[i].Protocol = cmp.Or(lb.OutboundRules[i].Protocol, defaultProtocol)
+	}
+}
+
+func fillNatRule(r *driver.AzureLBNatRule) {
+	r.Protocol = cmp.Or(r.Protocol, defaultProtocol)
+	r.BackendPort = cmp.Or(r.BackendPort, r.FrontendPort)
+	r.IdleTimeoutMin = cmp.Or(r.IdleTimeoutMin, defaultIdleTimeoutMin)
+}
+
+// GetAzureLoadBalancerChild returns the load balancer that has the child.
+func (m *Mock) GetAzureLoadBalancerChild(ctx context.Context, rg, name, collection, child string) (*driver.AzureLoadBalancer, error) {
+	lb, err := m.GetAzureLoadBalancer(ctx, rg, name)
+	if err != nil {
+		return nil, err
+	}
+
+	if !slices.ContainsFunc(childNames(lb, collection), func(n string) bool { return strings.EqualFold(n, child) }) {
+		return nil, cerrors.NewReasonf(cerrors.NotFound, driver.AzureReasonChildNotFound, "%s %s not found", collection, child)
+	}
+
+	return lb, nil
+}
+
+func childNames(lb *driver.AzureLoadBalancer, collection string) []string {
+	switch strings.ToLower(collection) {
+	case "frontendipconfigurations":
+		return frontendNames(lb.Frontends)
+	case "backendaddresspools":
+		return lb.BackendPools
+	case "loadbalancingrules":
+		return ruleNames(lb.Rules)
+	case "probes":
+		return probeNames(lb.Probes)
+	case "inboundnatrules":
+		return natRuleNames(lb.NatRules)
+	case "outboundrules":
+		return outboundRuleNames(lb.OutboundRules)
+	}
+
+	return nil
 }
