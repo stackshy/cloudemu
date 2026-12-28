@@ -319,6 +319,57 @@
 == resourcemanager v3 move without a parent
 400 application/json
 {"error":{"code":400,"message":"destinationParent is required","errors":[{"message":"destinationParent is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== iam no account id
+400 application/json
+{"error":{"code":400,"message":"accountId is required","status":"INVALID_ARGUMENT"}}
+== iam account id
+400 application/json
+{"error":{"code":400,"message":"Invalid service account ID 'Bad'. Service account IDs must be 6-30 characters long and match the regular expression [a-z]([-a-z0-9]*[a-z0-9]) to comply with RFC1035.","status":"INVALID_ARGUMENT"}}
+== iam display name
+400 application/json
+{"error":{"code":400,"message":"displayName must be at most 100 UTF-8 bytes.","status":"INVALID_ARGUMENT"}}
+== iam description
+400 application/json
+{"error":{"code":400,"message":"description must be at most 256 UTF-8 bytes.","status":"INVALID_ARGUMENT"}}
+== iam patched display name
+400 application/json
+{"error":{"code":400,"message":"displayName must be at most 100 UTF-8 bytes.","status":"INVALID_ARGUMENT"}}
+== iam role id
+400 application/json
+{"error":{"code":400,"message":"Invalid role_id 'a-b': it must be 3 to 64 characters of letters, digits, underscores and periods.","status":"INVALID_ARGUMENT"}}
+== iam role permission
+400 application/json
+{"error":{"code":400,"message":"Permission bad is not valid.","status":"INVALID_ARGUMENT"}}
+== iam role stage
+400 application/json
+{"error":{"code":400,"message":"Invalid value for stage: BAD","status":"INVALID_ARGUMENT"}}
+== iam role permissions
+400 application/json
+{"error":{"code":400,"message":"A custom role can contain at most 3000 permissions.","status":"INVALID_ARGUMENT"}}
+== iam role title
+400 application/json
+{"error":{"code":400,"message":"The role title must be at most 100 bytes.","status":"INVALID_ARGUMENT"}}
+== iam role description
+400 application/json
+{"error":{"code":400,"message":"The role description must be at most 300 bytes.","status":"INVALID_ARGUMENT"}}
+== iam patched role stage
+400 application/json
+{"error":{"code":400,"message":"Invalid value for stage: BAD","status":"INVALID_ARGUMENT"}}
+== iam patched role permission
+400 application/json
+{"error":{"code":400,"message":"Permission bad is not valid.","status":"INVALID_ARGUMENT"}}
+== iam deleted role
+400 application/json
+{"error":{"code":400,"message":"You can't delete role_id (refusedRole) as it is already deleted.","status":"FAILED_PRECONDITION"}}
+== iam patched deleted role
+400 application/json
+{"error":{"code":400,"message":"role refusedRole is deleted and cannot be updated; undelete it first","status":"FAILED_PRECONDITION"}}
+== iam Google-managed key
+400 application/json
+{"error":{"code":400,"message":"Google-managed service account keys cannot be deleted, disabled or enabled.","status":"FAILED_PRECONDITION"}}
+== iam key of a missing account
+404 application/json
+{"error":{"code":404,"message":"service account \"none@demo.iam.gserviceaccount.com\" not found","status":"NOT_FOUND"}}
 == alloydb cluster
 404 application/json
 {"error":{"code":404,"message":"AlloyDB cluster \"none\" not found","status":"NOT_FOUND"}}

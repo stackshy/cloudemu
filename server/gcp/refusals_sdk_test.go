@@ -33,6 +33,7 @@ import (
 	"google.golang.org/api/file/v1"
 	"google.golang.org/api/gkebackup/v1"
 	"google.golang.org/api/gkehub/v1"
+	"google.golang.org/api/iam/v1"
 	"google.golang.org/api/ids/v1"
 	"google.golang.org/api/metastore/v1"
 	"google.golang.org/api/networkconnectivity/v1"
@@ -109,7 +110,7 @@ func TestRefusalsGolden(t *testing.T) {
 
 	var got bytes.Buffer
 
-	for _, rows := range [][]refusal{missingIDs(), badFields(), badChanges(), badProjects(), notFound()} {
+	for _, rows := range [][]refusal{missingIDs(), badFields(), badChanges(), badProjects(), badIdentities(), notFound()} {
 		for _, row := range rows {
 			log.last = nil
 
@@ -563,6 +564,113 @@ func badProjects() []refusal {
 		})},
 		{"resourcemanager v3 move without a parent", sdkCall(cloudresourcemanager.NewService, func(s *cloudresourcemanager.Service) (any, error) {
 			return s.Projects.Move("projects/demo", &cloudresourcemanager.MoveProjectRequest{}).Do()
+		})},
+	}
+}
+
+// badIdentities sends service accounts and custom roles that IAM refuses. The
+// deleted role is made here, so the rows run in order.
+func badIdentities() []refusal {
+	const role = "projects/demo/roles/refusedRole"
+
+	long := strings.Repeat("a", 301)
+	many := make([]string, 3001)
+
+	for i := range many {
+		many[i] = "storage.buckets.get"
+	}
+
+	return []refusal{
+		{"iam no account id", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			return s.Projects.ServiceAccounts.Create("projects/demo", &iam.CreateServiceAccountRequest{}).Do()
+		})},
+		{"iam account id", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			return s.Projects.ServiceAccounts.Create("projects/demo", &iam.CreateServiceAccountRequest{AccountId: "Bad"}).Do()
+		})},
+		{"iam display name", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			return s.Projects.ServiceAccounts.Create("projects/demo", &iam.CreateServiceAccountRequest{
+				AccountId: "refused", ServiceAccount: &iam.ServiceAccount{DisplayName: long},
+			}).Do()
+		})},
+		{"iam description", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			return s.Projects.ServiceAccounts.Create("projects/demo", &iam.CreateServiceAccountRequest{
+				AccountId: "refused", ServiceAccount: &iam.ServiceAccount{Description: long},
+			}).Do()
+		})},
+		{"iam patched display name", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			return s.Projects.ServiceAccounts.Patch("projects/demo/serviceAccounts/none@demo.iam.gserviceaccount.com", &iam.PatchServiceAccountRequest{
+				ServiceAccount: &iam.ServiceAccount{DisplayName: long}, UpdateMask: "displayName",
+			}).Do()
+		})},
+		{"iam role id", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			return s.Projects.Roles.Create("projects/demo", &iam.CreateRoleRequest{RoleId: "a-b", Role: &iam.Role{}}).Do()
+		})},
+		{"iam role permission", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			return s.Projects.Roles.Create("projects/demo", &iam.CreateRoleRequest{
+				RoleId: "refused", Role: &iam.Role{IncludedPermissions: []string{"bad"}},
+			}).Do()
+		})},
+		{"iam role stage", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			return s.Projects.Roles.Create("projects/demo", &iam.CreateRoleRequest{
+				RoleId: "refused", Role: &iam.Role{Stage: "BAD"},
+			}).Do()
+		})},
+		{"iam role permissions", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			return s.Projects.Roles.Create("projects/demo", &iam.CreateRoleRequest{
+				RoleId: "refused", Role: &iam.Role{IncludedPermissions: many},
+			}).Do()
+		})},
+		{"iam role title", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			return s.Projects.Roles.Create("projects/demo", &iam.CreateRoleRequest{
+				RoleId: "refused", Role: &iam.Role{Title: long},
+			}).Do()
+		})},
+		{"iam role description", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			return s.Projects.Roles.Create("projects/demo", &iam.CreateRoleRequest{
+				RoleId: "refused", Role: &iam.Role{Description: long},
+			}).Do()
+		})},
+		{"iam patched role stage", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			if _, err := s.Projects.Roles.Create("projects/demo", &iam.CreateRoleRequest{RoleId: "refusedRole", Role: &iam.Role{}}).Do(); err != nil {
+				return nil, err
+			}
+
+			return s.Projects.Roles.Patch(role, &iam.Role{Stage: "BAD"}).UpdateMask("stage").Do()
+		})},
+		{"iam patched role permission", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			return s.Projects.Roles.Patch(role, &iam.Role{IncludedPermissions: []string{"bad"}}).UpdateMask("includedPermissions").Do()
+		})},
+		{"iam deleted role", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			if _, err := s.Projects.Roles.Delete(role).Do(); err != nil {
+				return nil, err
+			}
+
+			return s.Projects.Roles.Delete(role).Do()
+		})},
+		{"iam patched deleted role", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			return s.Projects.Roles.Patch(role, &iam.Role{Title: "t"}).UpdateMask("title").Do()
+		})},
+		{"iam Google-managed key", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			accounts := s.Projects.ServiceAccounts
+
+			account, err := accounts.Create("projects/demo", &iam.CreateServiceAccountRequest{AccountId: "refused"}).Do()
+			if err != nil {
+				return nil, err
+			}
+
+			if _, err = accounts.SignBlob(account.Name, &iam.SignBlobRequest{BytesToSign: "aGk="}).Do(); err != nil {
+				return nil, err
+			}
+
+			keys, err := accounts.Keys.List(account.Name).KeyTypes("SYSTEM_MANAGED").Do()
+			if err != nil || len(keys.Keys) != 1 {
+				return nil, fmt.Errorf("list keys: %v, %w", keys, err)
+			}
+
+			return accounts.Keys.Delete(keys.Keys[0].Name).Do()
+		})},
+		{"iam key of a missing account", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
+			return s.Projects.ServiceAccounts.Keys.Delete("projects/demo/serviceAccounts/none@demo.iam.gserviceaccount.com/keys/k").Do()
 		})},
 	}
 }
