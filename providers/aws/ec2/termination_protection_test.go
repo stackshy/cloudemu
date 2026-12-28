@@ -27,3 +27,39 @@ func TestLaunchWithTerminationProtection(t *testing.T) {
 	requireNoError(t, m.SetInstanceAttribute(ctx, ids[0], "disableApiTermination", "false"))
 	requireNoError(t, m.TerminateInstances(ctx, ids))
 }
+
+// TestTerminationProtectionScope: DisableApiTermination stops TerminateInstances. A
+// scale-in, a forced delete of the group and a canceled spot request go on.
+func TestTerminationProtectionScope(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+
+	protect := func(id string) {
+		t.Helper()
+		requireNoError(t, m.SetInstanceAttribute(ctx, id, "disableApiTermination", "true"))
+		assertEqual(t, true, cerrors.IsPermissionDenied(m.TerminateInstances(ctx, []string{id})))
+	}
+	gone := func(id string) {
+		t.Helper()
+
+		got, err := m.DescribeInstances(ctx, []string{id}, nil)
+		requireNoError(t, err)
+		assertEqual(t, driver.StateTerminated, got[0].State)
+	}
+
+	asg, err := m.CreateAutoScalingGroup(ctx, driver.AutoScalingGroupConfig{Name: "g", MaxSize: 2, DesiredCapacity: 2})
+	requireNoError(t, err)
+	protect(asg.InstanceIDs[0])
+	protect(asg.InstanceIDs[1])
+
+	requireNoError(t, m.SetDesiredCapacity(ctx, "g", 1))
+	gone(asg.InstanceIDs[1])
+	requireNoError(t, m.DeleteAutoScalingGroup(ctx, "g", true))
+	gone(asg.InstanceIDs[0])
+
+	spot, err := m.RequestSpotInstances(ctx, driver.SpotRequestConfig{InstanceConfig: defaultConfig(), MaxPrice: 1, Count: 1, Type: "one-time"})
+	requireNoError(t, err)
+	protect(spot[0].InstanceID)
+	requireNoError(t, m.CancelSpotRequests(ctx, []string{spot[0].ID}))
+	gone(spot[0].InstanceID)
+}
