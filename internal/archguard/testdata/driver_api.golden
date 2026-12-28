@@ -3376,6 +3376,7 @@ services/messagequeue/driver.AzureTopics.GetTopic(context.Context, AzureNamespac
 services/messagequeue/driver.AzureTopics.ListTopics(context.Context, AzureNamespaceRef) ([]AzureTopic, error)
 services/messagequeue/driver.AzureTopics.PublishToTopic(context.Context, string, string, *SendMessageInput) error
 services/messagequeue/driver.AzureTopics.PutTopic(context.Context, AzureNamespaceRef, string, *AzureTopicSettings) (*AzureTopic, error)
+services/messagequeue/driver.BatchVisibilityChanger.ChangeVisibilityBatch(context.Context, string, []BatchVisibilityEntry) (*BatchDeleteResult, error)
 services/messagequeue/driver.MessageQueue.ChangeVisibility(context.Context, string, string, int) error
 services/messagequeue/driver.MessageQueue.CreateQueue(context.Context, QueueConfig) (*QueueInfo, error)
 services/messagequeue/driver.MessageQueue.DeleteMessage(context.Context, string, string) error
@@ -3447,6 +3448,7 @@ services/messagequeue/driver.PubSubTopics.ListTopics(context.Context) ([]PubSubT
 services/messagequeue/driver.PubSubTopics.PublishMessages(context.Context, string, []PubSubMessage) (PubSubTopicLog, error)
 services/messagequeue/driver.PubSubTopics.SetTopicIAMPolicy(context.Context, string, *PubSubIAMPolicy) (*PubSubIAMPolicy, error)
 services/messagequeue/driver.PubSubTopics.UpdateTopic(context.Context, string, *PubSubTopicSettings, []string) (*PubSubTopic, error)
+services/messagequeue/driver.QueueURLGetter.GetQueueURL(context.Context, string) (string, error)
 services/metastore/driver.Metastore.CreateService(context.Context, *Config) (*Resource, *Operation, error)
 services/metastore/driver.Metastore.DeleteService(context.Context, string, string, string) (*Operation, error)
 services/metastore/driver.Metastore.GetOperation(context.Context, string) (*Operation, error)

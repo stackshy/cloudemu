@@ -20,6 +20,22 @@ This page lists what CloudEmu can do for SQS on AWS. In Go, it is the interface 
 - `SendMessageBatch`: Batch operations
 - `SetQueueAttributes`
 
+## Optional capabilities
+
+Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
+
+### BatchVisibilityChanger
+
+BatchVisibilityChanger is an OPTIONAL capability, discovered by type
+
+- `ChangeVisibilityBatch`
+
+### QueueURLGetter
+
+QueueURLGetter is an OPTIONAL capability, discovered by type assertion: AWS
+
+- `GetQueueURL`
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

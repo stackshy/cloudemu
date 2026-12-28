@@ -16850,6 +16850,15 @@
         ]
       },
       {
+        "name": "BatchVisibilityChanger",
+        "doc": "BatchVisibilityChanger is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "ChangeVisibilityBatch"
+          }
+        ]
+      },
+      {
         "name": "PubSubCursors",
         "doc": "PubSubCursors reads and moves the cursors of subscriptions directly.",
         "operations": [
@@ -17097,6 +17106,15 @@
           {
             "name": "UpdateTopic",
             "doc": "UpdateTopic applies the named fields of settings."
+          }
+        ]
+      },
+      {
+        "name": "QueueURLGetter",
+        "doc": "QueueURLGetter is an OPTIONAL capability, discovered by type assertion: AWS",
+        "operations": [
+          {
+            "name": "GetQueueURL"
           }
         ]
       }

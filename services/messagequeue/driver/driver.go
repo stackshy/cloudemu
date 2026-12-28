@@ -73,6 +73,11 @@ type QueueConfig struct {
 	RequiresSession bool
 
 	// AWS SQS extras (ignored by non-AWS providers).
+
+	// Attributes are the queue attributes as the CreateQueue request states them.
+	// SQS checks their names and ranges; their values come in the typed fields.
+	Attributes map[string]string
+
 	ReceiveMessageWaitTimeSeconds int
 	ContentBasedDeduplication     bool
 	RedrivePolicy                 string // raw JSON, echoed by GetQueueAttributes
