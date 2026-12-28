@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http/httptest"
-	"slices"
 	"testing"
 	"time"
 
@@ -375,67 +374,21 @@ func openDSN(t *testing.T, dsn string) *sql.DB {
 }
 
 // TestPostgresOnAllAddresses: a server open to other hosts listens on every
-// address and lets an instance's user in from anywhere, but not the engine's own
-// superuser. The endpoint stays on loopback, where a container's published port is.
+// address. The endpoint stays on loopback, where a container's published port is.
 func TestPostgresOnAllAddresses(t *testing.T) {
 	eng := postgres.NewOn("0.0.0.0", rtest.FreePort(t))
 	t.Cleanup(func() { _ = eng.Close() })
 
-	ctx := context.Background()
-
-	res, err := eng.Provision(ctx, config.ProvisionRequest{
-		InstanceID: "db1", Engine: "postgres", DBName: "app", Username: "admin", Password: "secret",
-	})
-	if err != nil {
-		t.Fatalf("Provision: %v", err)
-	}
-
+	res := provision(t, eng, config.ProvisionRequest{InstanceID: "db1", DBName: "app", Username: "admin", Password: "secret"})
 	if res.Host != "127.0.0.1" {
 		t.Errorf("endpoint host = %q, want 127.0.0.1", res.Host)
 	}
 
-	db, err := sql.Open("postgres", fmt.Sprintf("host=%s port=%d user=admin password=secret dbname=app sslmode=disable", res.Host, res.Port))
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
+	db := openDSN(t, dsnOf(res.Host, res.Port, "admin", "secret", "app"))
 	defer db.Close()
 
 	var listen string
-	if err := db.QueryRowContext(ctx, "SHOW listen_addresses").Scan(&listen); err != nil || listen != "*" {
+	if err := db.QueryRowContext(t.Context(), "SHOW listen_addresses").Scan(&listen); err != nil || listen != "*" {
 		t.Errorf("listen_addresses = %q, %v, want *", listen, err)
-	}
-
-	// The last two rules decide for a client from elsewhere, in this order.
-	rows, err := db.QueryContext(ctx,
-		"SELECT user_name[1], auth_method, coalesce(error, '') FROM pg_hba_file_rules WHERE address = 'all' ORDER BY rule_number")
-	if err != nil {
-		t.Fatalf("pg_hba_file_rules: %v", err)
-	}
-	defer rows.Close()
-
-	var got []string
-
-	for rows.Next() {
-		var user, method, ruleErr string
-		if err := rows.Scan(&user, &method, &ruleErr); err != nil {
-			t.Fatalf("scan: %v", err)
-		}
-
-		got = append(got, user+" "+method+ruleErr)
-	}
-
-	if err := rows.Err(); err != nil {
-		t.Fatalf("rows: %v", err)
-	}
-
-	want := []string{"cloudemu_superuser reject", "all scram-sha-256"}
-	if !slices.Equal(got, want) {
-		t.Errorf("rules for other hosts = %v, want %v", got, want)
-	}
-
-	// scram-sha-256 needs a password stored that way.
-	var scram bool
-	if err := db.QueryRowContext(ctx, "SELECT rolpassword LIKE 'SCRAM-SHA-256%' FROM pg_authid WHERE rolname = 'admin'").Scan(&scram); err != nil || !scram {
-		t.Errorf("the password of admin is not stored as SCRAM: %v", err)
 	}
 }

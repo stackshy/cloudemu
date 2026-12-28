@@ -10,10 +10,14 @@ package postgres
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -37,9 +41,13 @@ const (
 	// rootPassword) without colliding with, or overwriting the password of, the
 	// maintenance superuser the engine itself connects as. adminDB stays the
 	// default "postgres" maintenance database, which initdb always creates.
-	adminUser       = "cloudemu_superuser"
-	adminPassword   = "cloudemu_superuser"
-	adminDB         = "postgres"
+	adminUser = "cloudemu_superuser"
+	adminDB   = "postgres"
+
+	// localOnlyRole holds the users whose instance was created without a
+	// password. They get defaultPassword, which everybody knows, so the client
+	// rules admit them from this machine only.
+	localOnlyRole   = "cloudemu_local_only"
 	defaultRole     = "cloudemu"
 	defaultPassword = "cloudemu"
 )
@@ -55,6 +63,7 @@ type Postgres struct {
 	pg      *embeddedpostgres.EmbeddedPostgres
 	started bool
 	hbaFile string            // client rules of a server open to other hosts
+	secret  string            // password of adminUser, new for every start
 	dbs     map[string]string // instanceID -> database name
 }
 
@@ -85,21 +94,20 @@ func (p *Postgres) Provision(ctx context.Context, req config.ProvisionRequest) (
 		return config.ProvisionResult{}, err
 	}
 
-	db, err := p.adminConn()
+	db, err := p.adminConn(adminDB)
 	if err != nil {
 		return config.ProvisionResult{}, err
 	}
 	defer db.Close()
 
 	role := orDefault(req.Username, defaultRole)
-	password := orDefault(req.Password, defaultPassword)
 	dbName := orDefault(req.DBName, req.InstanceID)
 
-	if err := ensureRole(ctx, db, role, password); err != nil {
+	if err := ensureRole(ctx, db, role, req.Password); err != nil {
 		return config.ProvisionResult{}, err
 	}
 
-	if err := ensureDatabase(ctx, db, dbName, role); err != nil {
+	if err := p.ensureDatabase(ctx, db, dbName, role); err != nil {
 		return config.ProvisionResult{}, err
 	}
 
@@ -118,7 +126,7 @@ func (p *Postgres) Deprovision(ctx context.Context, instanceID string) error {
 		return nil
 	}
 
-	db, err := p.adminConn()
+	db, err := p.adminConn(adminDB)
 	if err != nil {
 		return err
 	}
@@ -143,7 +151,7 @@ func (p *Postgres) ResetEngine(ctx context.Context) error {
 		return nil
 	}
 
-	db, err := p.adminConn()
+	db, err := p.adminConn(adminDB)
 	if err != nil {
 		return err
 	}
@@ -191,12 +199,13 @@ func (p *Postgres) Close() error {
 }
 
 // hbaRules are the client rules of a server open to other hosts. The defaults
-// admit only loopback. The engine's own superuser has a well-known password, so
-// it stays local.
+// admit only loopback. The engine's own superuser and the users with the default
+// password stay local.
 const hbaRules = `local all all password
 host all all 127.0.0.1/32 password
 host all all ::1/128 password
 host all ` + adminUser + ` all reject
+host all +` + localOnlyRole + ` all reject
 host all all all scram-sha-256
 `
 
@@ -248,16 +257,22 @@ func (p *Postgres) ensureStarted() error {
 		return fmt.Errorf("start embedded postgres: %w", err)
 	}
 
+	p.secret = rand.Text()
+
 	pg := embeddedpostgres.NewDatabase(
 		embeddedpostgres.DefaultConfig().
 			Port(uint32(p.port)). //nolint:gosec // port is a small in-range int
 			Username(adminUser).
-			Password(adminPassword).
+			Password(p.secret).
 			Database(adminDB).
 			StartParameters(params),
 	)
 	if err := pg.Start(); err != nil {
 		return fmt.Errorf("start embedded postgres: %w", errors.Join(err, p.removeHBA()))
+	}
+
+	if err := p.createLocalOnlyRole(); err != nil {
+		return fmt.Errorf("start embedded postgres: %w", errors.Join(err, pg.Stop(), p.removeHBA()))
 	}
 
 	p.pg = pg
@@ -266,23 +281,45 @@ func (p *Postgres) ensureStarted() error {
 	return nil
 }
 
-func (p *Postgres) adminConn() (*sql.DB, error) {
-	dsn := fmt.Sprintf("host=127.0.0.1 port=%d user=%s password=%s dbname=%s sslmode=disable",
-		p.port, adminUser, adminPassword, adminDB)
+func (p *Postgres) createLocalOnlyRole() error {
+	db, err := p.adminConn(adminDB)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
 
-	return sql.Open("postgres", dsn)
+	_, err = db.ExecContext(context.Background(), "CREATE ROLE "+localOnlyRole+" NOLOGIN")
+
+	return err
+}
+
+// adminConn connects to a database as the engine's superuser. An instance's
+// user can create functions there, so only pg_catalog is searched.
+func (p *Postgres) adminConn(dbName string) (*sql.DB, error) {
+	dsn := url.URL{
+		Scheme:   "postgres",
+		User:     url.UserPassword(adminUser, p.secret),
+		Host:     net.JoinHostPort("127.0.0.1", strconv.Itoa(p.port)),
+		Path:     "/" + dbName,
+		RawQuery: "sslmode=disable&search_path=pg_catalog",
+	}
+
+	return sql.Open("postgres", dsn.String())
 }
 
 // errReservedRole is returned when a tenant master username collides with the
-// engine's internal maintenance superuser.
+// roles of the engine itself.
 var errReservedRole = errors.New("realengine: master username is reserved")
 
+// ensureRole gives an instance its master user, which is no superuser: as on a
+// managed database, SQL never reaches the files or programs of the server. An
+// empty password means the default one, from this machine only.
 func ensureRole(ctx context.Context, db *sql.DB, role, password string) error {
 	// Reject the engine's own maintenance superuser: silently honoring it would
 	// report success while the caller's password never authenticates (the role
 	// keeps the internal admin password). Fail loudly, matching how the MySQL
 	// engine rejects "root".
-	if strings.EqualFold(role, adminUser) {
+	if strings.EqualFold(role, adminUser) || strings.EqualFold(role, localOnlyRole) {
 		return fmt.Errorf("%q: %w", role, errReservedRole)
 	}
 
@@ -294,16 +331,20 @@ func ensureRole(ctx context.Context, db *sql.DB, role, password string) error {
 	// would silently fail to authenticate. (Concurrent instances that pin the
 	// same username therefore share one password: last writer wins. Distinct
 	// usernames, the common RDS/Azure case, are fully independent.)
-	//
+	reach := "REVOKE " + localOnlyRole + " FROM " + pq.QuoteIdentifier(role)
+	if password == "" {
+		reach = "GRANT " + localOnlyRole + " TO " + pq.QuoteIdentifier(role)
+	}
+
 	// CREATE/ALTER ROLE cannot be parameterized; identifiers and the literal
 	// password are quoted/escaped via lib/pq helpers, not user-formatted SQL.
 	//nolint:gosec // G201: values are quoted via pq.QuoteLiteral/QuoteIdentifier
 	stmt := fmt.Sprintf(
 		`DO $$ BEGIN `+
 			`IF EXISTS (SELECT FROM pg_roles WHERE rolname = %[1]s) `+
-			`THEN ALTER ROLE %[2]s LOGIN SUPERUSER PASSWORD %[3]s; `+
-			`ELSE CREATE ROLE %[2]s LOGIN SUPERUSER PASSWORD %[3]s; END IF; END $$;`,
-		pq.QuoteLiteral(role), pq.QuoteIdentifier(role), pq.QuoteLiteral(password),
+			`THEN ALTER ROLE %[2]s LOGIN NOSUPERUSER CREATEDB CREATEROLE PASSWORD %[3]s; `+
+			`ELSE CREATE ROLE %[2]s LOGIN NOSUPERUSER CREATEDB CREATEROLE PASSWORD %[3]s; END IF; %[4]s; END $$;`,
+		pq.QuoteLiteral(role), pq.QuoteIdentifier(role), pq.QuoteLiteral(orDefault(password, defaultPassword)), reach,
 	)
 
 	_, err := db.ExecContext(ctx, stmt)
@@ -311,17 +352,31 @@ func ensureRole(ctx context.Context, db *sql.DB, role, password string) error {
 	return err
 }
 
-func ensureDatabase(ctx context.Context, db *sql.DB, name, owner string) error {
-	var exists bool
-	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM pg_database WHERE datname = $1)`, name).Scan(&exists); err != nil {
+// ensureDatabase creates the database of an instance for its master user. A
+// database that is already there, such as "postgres" or one that an instance with
+// another user made, is opened to the user instead.
+func (p *Postgres) ensureDatabase(ctx context.Context, db *sql.DB, name, role string) error {
+	var owner string
+
+	err := db.QueryRowContext(ctx, `SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = $1`, name).Scan(&owner)
+
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		_, err = db.ExecContext(ctx, "CREATE DATABASE "+pq.QuoteIdentifier(name)+" OWNER "+pq.QuoteIdentifier(role))
+
+		return err
+	case err != nil || owner == role:
 		return err
 	}
 
-	if exists {
-		return nil
+	shared, err := p.adminConn(name)
+	if err != nil {
+		return err
 	}
+	defer shared.Close()
 
-	_, err := db.ExecContext(ctx, "CREATE DATABASE "+pq.QuoteIdentifier(name)+" OWNER "+pq.QuoteIdentifier(owner))
+	_, err = shared.ExecContext(ctx, fmt.Sprintf(
+		"GRANT ALL ON DATABASE %[1]s TO %[2]s; GRANT ALL ON SCHEMA public TO %[2]s", pq.QuoteIdentifier(name), pq.QuoteIdentifier(role)))
 
 	return err
 }
