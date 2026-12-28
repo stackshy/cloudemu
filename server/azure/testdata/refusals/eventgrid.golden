@@ -1,0 +1,106 @@
+== namespace without a location
+400 application/json
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
+== create a namespace
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/namespaces/ns1","name":"ns1","type":"Microsoft.EventGrid/namespaces","location":"East US","sku":{"name":"Standard","capacity":1},"properties":{"isZoneRedundant":false,"minimumTlsVersionAllowed":"1.2","provisioningState":"Succeeded","publicNetworkAccess":"Enabled","topicsConfiguration":{"hostname":"ns1.eastus-1.eventgrid.azure.net"}}}
+== the namespace
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/namespaces/ns1","name":"ns1","type":"Microsoft.EventGrid/namespaces","location":"East US","sku":{"name":"Standard","capacity":1},"properties":{"isZoneRedundant":false,"minimumTlsVersionAllowed":"1.2","provisioningState":"Succeeded","publicNetworkAccess":"Enabled","topicsConfiguration":{"hostname":"ns1.eastus-1.eventgrid.azure.net"}}}
+== list the namespaces
+200 application/json
+{"value":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/namespaces/ns1","name":"ns1","type":"Microsoft.EventGrid/namespaces","location":"East US","sku":{"name":"Standard","capacity":1},"properties":{"isZoneRedundant":false,"minimumTlsVersionAllowed":"1.2","provisioningState":"Succeeded","publicNetworkAccess":"Enabled","topicsConfiguration":{"hostname":"ns1.eastus-1.eventgrid.azure.net"}}}]}
+== create a namespace with settings
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/namespaces/ns2","name":"ns2","type":"Microsoft.EventGrid/namespaces","location":"westus","sku":{"name":"Standard","capacity":3},"properties":{"isZoneRedundant":true,"minimumTlsVersionAllowed":"1.2","provisioningState":"Succeeded","publicNetworkAccess":"Disabled","topicsConfiguration":{"a":1,"hostname":"ns2.westus-1.eventgrid.azure.net"}}}
+== update the namespace
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/namespaces/ns1","name":"ns1","type":"Microsoft.EventGrid/namespaces","location":"East US","tags":{"a":"b"},"sku":{"name":"Standard","capacity":1},"properties":{"isZoneRedundant":false,"minimumTlsVersionAllowed":"1.1","provisioningState":"Succeeded","publicNetworkAccess":"Enabled","topicsConfiguration":{"hostname":"ns1.eastus-1.eventgrid.azure.net"}}}
+== a missing namespace
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.EventGrid/namespaces/ghost' under resource group 'rg' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"}}
+== topic in a missing namespace
+404 application/json
+{"error":{"code":"ParentResourceNotFound","message":"Failed to perform 'write' on resource(s) of type 'namespaces/topics', because the parent resource '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/namespaces/ghost' could not be found."}}
+== create a namespace topic
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/namespaces/ns1/topics/t","name":"t","type":"Microsoft.EventGrid/namespaces/topics","properties":{"eventRetentionInDays":1,"inputSchema":"CloudEventSchemaV1_0","provisioningState":"Succeeded","publisherType":"Custom"}}
+== create a namespace topic with settings
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/namespaces/ns1/topics/t2","name":"t2","type":"Microsoft.EventGrid/namespaces/topics","properties":{"eventRetentionInDays":7,"inputSchema":"CloudEventSchemaV1_0","provisioningState":"Succeeded","publisherType":"Custom"}}
+== the namespace topics
+200 application/json
+{"value":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/namespaces/ns1/topics/t","name":"t","type":"Microsoft.EventGrid/namespaces/topics","properties":{"eventRetentionInDays":1,"inputSchema":"CloudEventSchemaV1_0","provisioningState":"Succeeded","publisherType":"Custom"}},{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/namespaces/ns1/topics/t2","name":"t2","type":"Microsoft.EventGrid/namespaces/topics","properties":{"eventRetentionInDays":7,"inputSchema":"CloudEventSchemaV1_0","provisioningState":"Succeeded","publisherType":"Custom"}}]}
+== create a namespace subscription
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/namespaces/ns1/topics/t/eventSubscriptions/s","name":"s","type":"Microsoft.EventGrid/namespaces/topics/eventSubscriptions","properties":{"deliveryConfiguration":{"deliveryMode":"Queue","queue":{"eventTimeToLive":"P1D","maxDeliveryCount":10,"receiveLockDurationInSeconds":60}},"eventDeliverySchema":"CloudEventSchemaV1_0","provisioningState":"Succeeded"}}
+== create a push subscription
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/namespaces/ns1/topics/t/eventSubscriptions/push","name":"push","type":"Microsoft.EventGrid/namespaces/topics/eventSubscriptions","properties":{"deliveryConfiguration":{"deliveryMode":"Push"},"eventDeliverySchema":"CloudEventSchemaV1_0","provisioningState":"Succeeded"}}
+== change the lock time
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/namespaces/ns1/topics/t/eventSubscriptions/s","name":"s","type":"Microsoft.EventGrid/namespaces/topics/eventSubscriptions","properties":{"deliveryConfiguration":{"deliveryMode":"Queue","queue":{"eventTimeToLive":"P1D","maxDeliveryCount":10,"receiveLockDurationInSeconds":120}},"eventDeliverySchema":"CloudEventSchemaV1_0","provisioningState":"Succeeded"}}
+== the namespace subscriptions
+200 application/json
+{"value":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/namespaces/ns1/topics/t/eventSubscriptions/push","name":"push","type":"Microsoft.EventGrid/namespaces/topics/eventSubscriptions","properties":{"deliveryConfiguration":{"deliveryMode":"Push"},"eventDeliverySchema":"CloudEventSchemaV1_0","provisioningState":"Succeeded"}},{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/namespaces/ns1/topics/t/eventSubscriptions/s","name":"s","type":"Microsoft.EventGrid/namespaces/topics/eventSubscriptions","properties":{"deliveryConfiguration":{"deliveryMode":"Queue","queue":{"eventTimeToLive":"P1D","maxDeliveryCount":10,"receiveLockDurationInSeconds":120}},"eventDeliverySchema":"CloudEventSchemaV1_0","provisioningState":"Succeeded"}}]}
+== receive no events
+400 application/json
+{"error":{"code":"BadRequest","message":"maxEvents must be between 1 and 100."}}
+== receive 101 events
+400 application/json
+{"error":{"code":"BadRequest","message":"maxEvents must be between 1 and 100."}}
+== receive an unreadable number of events
+400 application/json
+{"error":{"code":"BadRequest","message":"maxEvents must be between 1 and 100."}}
+== receive 0 events of a missing subscription
+400 application/json
+{"error":{"code":"BadRequest","message":"maxEvents must be between 1 and 100."}}
+== receive from a missing subscription
+404 application/json
+{"error":{"code":"NotFound","message":"event subscription \"ghost\" not found on topic \"t\""}}
+== receive
+200 application/json
+{"value":[]}
+== acknowledge nothing
+400 application/json
+{"error":{"code":"BadRequest","message":"lockTokens must contain at least one token."}}
+== release nothing of a missing subscription
+400 application/json
+{"error":{"code":"BadRequest","message":"lockTokens must contain at least one token."}}
+== acknowledge an unknown token
+200 application/json
+{"failedLockTokens":[{"lockToken":"x","error":{"code":"TokenLost","message":"The lock on the event has expired or the token is invalid."}}],"succeededLockTokens":[]}
+== publish a cloud event without a type
+400 application/json
+{"error":{"code":"BadRequest","message":"Required CloudEvents attribute 'type' was not set on the event at index 0."}}
+== create a topic
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/topics/t1","name":"t1","type":"Microsoft.EventGrid/topics","location":"eastus","properties":{"provisioningState":"Succeeded","endpoint":"https://t1.eastus-1.eventgrid.azure.net/api/events","inputSchema":"EventGridSchema","publicNetworkAccess":"Enabled","disableLocalAuth":false,"metricResourceId":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.EventGrid/topics/t1"}}
+== publish an event without an id
+400 application/json
+{"error":{"code":"BadRequest","message":"Required property 'id' was not set on the event at index 0."}}
+== publish to a missing topic
+404 application/json
+{"error":{"code":"NotFound","message":"The topic ghost was not found."}}
+== setup a storage queue subscription
+201
+== full url of a storage queue subscription
+400 application/json
+{"error":{"code":"BadRequest","message":"getFullUrl is only supported for WebHook destinations"}}
+== full url of a missing subscription
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"event subscription not found"}}
+== setup a webhook subscription
+201
+== full url of a webhook subscription
+200 application/json
+{"endpointUrl":"http://127.0.0.1:1/x"}
+== delivery attributes of a missing subscription
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"event subscription not found"}}
+== full url of a missing system topic subscription
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"event subscription not found"}}
+== an unknown topic type
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The topic type 'none' was not found."}}

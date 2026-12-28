@@ -117,12 +117,6 @@ func (h *Handler) putNamespace(w http.ResponseWriter, r *http.Request, np *nsPat
 		return
 	}
 
-	if body.Location == "" {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationRequired,
-			"The location property is required for this definition."))
-		return
-	}
-
 	ns, created, err := h.namespaces.PutNamespace(r.Context(), np.ref(), ebdriver.EventGridNamespaceInput{
 		Location: body.Location, Tags: tagsFromPtr(body.Tags), Sku: body.Sku, Identity: body.Identity, Properties: body.Properties,
 	})
@@ -234,9 +228,6 @@ func namespaceToJSON(ns *ebdriver.EventGridNamespace) namespaceJSON {
 	}
 
 	props["provisioningState"] = provisioningSucceeded
-	setDefault(props, "publicNetworkAccess", defaultPublicNetworkAccess)
-	setDefault(props, "minimumTlsVersionAllowed", "1.2")
-	setDefault(props, "isZoneRedundant", false)
 
 	topicsCfg, _ := props["topicsConfiguration"].(map[string]any)
 	if topicsCfg == nil {
@@ -246,11 +237,6 @@ func namespaceToJSON(ns *ebdriver.EventGridNamespace) namespaceJSON {
 	topicsCfg["hostname"] = ns.Name + "." + strings.ToLower(strings.ReplaceAll(ns.Location, " ", "")) + "-1.eventgrid.azure.net"
 	props["topicsConfiguration"] = topicsCfg
 
-	sku := ns.Sku
-	if len(sku) == 0 {
-		sku = json.RawMessage(`{"name":"Standard","capacity":1}`)
-	}
-
 	raw, _ := json.Marshal(props)
 
 	return namespaceJSON{
@@ -259,15 +245,9 @@ func namespaceToJSON(ns *ebdriver.EventGridNamespace) namespaceJSON {
 		Type:       namespaceResourceType,
 		Location:   ns.Location,
 		Tags:       tagsToPtr(ns.Tags),
-		Sku:        sku,
+		Sku:        ns.Sku,
 		Identity:   ns.Identity,
 		Properties: raw,
-	}
-}
-
-func setDefault(m map[string]any, key string, value any) {
-	if _, ok := m[key]; !ok {
-		m[key] = value
 	}
 }
 

@@ -25,7 +25,6 @@ const (
 	subscriptionOpSegments = 4
 
 	defaultReceiveMaxEvents = 1
-	maxReceiveEvents        = 100
 )
 
 // NamespaceDataPlaneHandler serves the Event Grid namespace data plane at
@@ -188,6 +187,16 @@ func splitCloudEvents(body []byte) ([]json.RawMessage, error) {
 	return out, err
 }
 
+// queueError names a missing namespace, topic or subscription as Event Grid's
+// data plane does.
+func queueError(err error) error {
+	if cerrors.IsNotFound(err) {
+		return wire.WithReason(err, azurearm.ReasonNotFound)
+	}
+
+	return err
+}
+
 type receiveDetail struct {
 	BrokerProperties brokerProperties `json:"brokerProperties"`
 	Event            json.RawMessage  `json:"event"`
@@ -202,18 +211,13 @@ func (h *NamespaceDataPlaneHandler) receive(w http.ResponseWriter, r *http.Reque
 	maxEvents := defaultReceiveMaxEvents
 
 	if v := r.URL.Query().Get("maxEvents"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > maxReceiveEvents {
-			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, "maxEvents must be between 1 and 100."))
-			return
-		}
-
-		maxEvents = n
+		// What is no number is 0, which the provider refuses.
+		maxEvents, _ = strconv.Atoi(v)
 	}
 
 	got, err := h.queues.ReceiveFromNamespaceSubscription(r.Context(), ns, op.topic, op.subscription, maxEvents)
 	if err != nil {
-		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonNotFound))
+		azurearm.WriteCErr(w, queueError(err))
 		return
 	}
 
@@ -242,18 +246,12 @@ func (h *NamespaceDataPlaneHandler) settle(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if len(body.LockTokens) == 0 {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest,
-			"lockTokens must contain at least one token."))
-		return
-	}
-
 	delaySeconds, _ := strconv.Atoi(r.URL.Query().Get("releaseDelayInSeconds"))
 
 	ok, failed, err := h.queues.SettleNamespaceEvents(r.Context(), ns, op.topic, op.subscription, op.action, body.LockTokens,
 		time.Duration(delaySeconds)*time.Second)
 	if err != nil {
-		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonNotFound))
+		azurearm.WriteCErr(w, queueError(err))
 		return
 	}
 

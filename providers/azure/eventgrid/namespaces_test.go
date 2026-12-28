@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/drivertest"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -175,4 +176,113 @@ func TestRenderCloudEventBody(t *testing.T) {
 	assert.Equal(t, "/orders", ce["source"])
 	assert.Equal(t, "acme", ce["tenant"])
 	assert.Equal(t, map[string]any{"n": float64(1)}, ce["data"])
+}
+
+func TestNamespaceReadsBackAzureDefaults(t *testing.T) {
+	ctx := t.Context()
+	m, _ := newTestMock()
+
+	in := driver.EventGridNamespaceInput{Location: "eastus", Properties: json.RawMessage(`{"publicNetworkAccess":"Disabled"}`)}
+
+	ns, _, err := m.PutNamespace(ctx, testNamespace, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	topic, _, err := m.PutNamespaceTopic(ctx, testNamespace, "t", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pull, _, err := m.PutNamespaceSubscription(ctx, testNamespace, "t", "pull", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	push, _, err := m.PutNamespaceSubscription(ctx, testNamespace, "t", "push",
+		json.RawMessage(`{"deliveryConfiguration":{"deliveryMode":"Push"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, c := range map[string]struct {
+		got  json.RawMessage
+		want string
+	}{
+		"sku":       {ns.Sku, `{"name":"Standard","capacity":1}`},
+		"namespace": {ns.Properties, `{"isZoneRedundant":false,"minimumTlsVersionAllowed":"1.2","publicNetworkAccess":"Disabled"}`},
+		"topic":     {topic.Properties, `{"eventRetentionInDays":1,"inputSchema":"CloudEventSchemaV1_0","publisherType":"Custom"}`},
+		"pull": {pull.Properties, `{"deliveryConfiguration":{"deliveryMode":"Queue","queue":{"eventTimeToLive":"P1D",` +
+			`"maxDeliveryCount":10,"receiveLockDurationInSeconds":60}},"eventDeliverySchema":"CloudEventSchemaV1_0"}`},
+		"push": {push.Properties, `{"deliveryConfiguration":{"deliveryMode":"Push"},"eventDeliverySchema":"CloudEventSchemaV1_0"}`},
+	} {
+		if string(c.got) != c.want {
+			t.Errorf("%s = %s, want %s", name, c.got, c.want)
+		}
+	}
+}
+
+func TestNamespaceRefusals(t *testing.T) {
+	ctx := t.Context()
+	m, _ := newTestMock()
+
+	receive := func(n int) func() error {
+		return func() error {
+			_, err := m.ReceiveFromNamespaceSubscription(ctx, "ns", "t", "s", n)
+			return err
+		}
+	}
+
+	drivertest.RunRefusals(t, []drivertest.Refusal{
+		{
+			Name: "namespace without a location", Reason: "LocationRequired",
+			Call: func() error {
+				_, _, err := m.PutNamespace(ctx, testNamespace, driver.EventGridNamespaceInput{})
+				return err
+			},
+			Message: "The location property is required for this definition.",
+		},
+		{Name: "receive 0", Call: receive(0), Reason: "BadRequest", Message: "maxEvents must be between 1 and 100."},
+		{Name: "receive 101", Call: receive(101), Reason: "BadRequest", Message: "maxEvents must be between 1 and 100."},
+		{
+			Name: "settle nothing", Reason: "BadRequest",
+			Call: func() error {
+				_, _, err := m.SettleNamespaceEvents(ctx, "ns", "t", "s", driver.EventGridSettleRelease, nil, 0)
+				return err
+			},
+			Message: "lockTokens must contain at least one token.",
+		},
+		{
+			Name: "url of a queue subscription", Reason: "BadRequest",
+			Call: func() error {
+				_, err := m.SubscriptionURL(json.RawMessage(`{"destination":{"endpointType":"StorageQueue"}}`))
+				return err
+			},
+			Message: "getFullUrl is only supported for WebHook destinations",
+		},
+	})
+
+	url, err := m.SubscriptionURL(json.RawMessage(`{"destination":{"endpointType":"webhook","properties":{"endpointUrl":"http://x"}}}`))
+	if err != nil || url != "http://x" {
+		t.Errorf("url = %q, %v", url, err)
+	}
+}
+
+func TestRestoreFillsTopicDefaults(t *testing.T) {
+	ctx := t.Context()
+	m, _ := newTestMock()
+
+	seg := snapshot.Segment{State: []byte(`{"buses":{"old":{"info":{"Name":"old"}}}}`)}
+	if err := m.Restore(ctx, seg); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := m.GetEventBus(ctx, "old")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.InputSchema != "EventGridSchema" || got.PublicNetworkAccess != "Enabled" {
+		t.Errorf("restored topic = %q %q", got.InputSchema, got.PublicNetworkAccess)
+	}
 }

@@ -2293,6 +2293,7 @@ services/eventbus/driver.EventGridScopedSubscriptions.GetScopedSubscription(cont
 services/eventbus/driver.EventGridScopedSubscriptions.ListScopedSubscriptions(context.Context, string) ([]EventGridScopedSubscription, error)
 services/eventbus/driver.EventGridScopedSubscriptions.MoveScopedSubscriptions(context.Context, scope.Move) error
 services/eventbus/driver.EventGridScopedSubscriptions.PutScopedSubscription(context.Context, string, EventGridSubscription) (*EventGridScopedSubscription, error)
+services/eventbus/driver.EventGridScopedSubscriptions.SubscriptionURL(json.RawMessage) (string, error)
 services/eventbus/driver.EventGridScopedSubscriptions.UpdateScopedSubscription(context.Context, string, string, json.RawMessage) (*EventGridScopedSubscription, error)
 services/eventbus/driver.EventGridSystemTopics.CreateOrUpdateSystemTopic(context.Context, EventGridRef, EventGridSystemTopicInput) (*EventGridSystemTopic, error)
 services/eventbus/driver.EventGridSystemTopics.DeleteSystemTopic(context.Context, EventGridRef) (bool, error)

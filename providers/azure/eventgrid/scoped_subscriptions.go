@@ -87,6 +87,30 @@ func (m *Mock) UpdateScopedSubscription(
 	return &out, nil
 }
 
+// SubscriptionURL returns the endpoint of a WebHook event subscription.
+//
+//cloudemu:nointercept reads properties the caller got from an intercepted call
+func (*Mock) SubscriptionURL(props json.RawMessage) (string, error) {
+	var sub struct {
+		Destination struct {
+			EndpointType string `json:"endpointType"`
+			Properties   struct {
+				EndpointURL string `json:"endpointUrl"`
+			} `json:"properties"`
+		} `json:"destination"`
+	}
+
+	if len(props) > 0 {
+		_ = json.Unmarshal(props, &sub)
+	}
+
+	if !strings.EqualFold(sub.Destination.EndpointType, "WebHook") {
+		return "", errors.NewReason(errors.InvalidArgument, reasonBadRequest, "getFullUrl is only supported for WebHook destinations")
+	}
+
+	return sub.Destination.Properties.EndpointURL, nil
+}
+
 // GetScopedSubscription returns one event subscription.
 func (m *Mock) GetScopedSubscription(_ context.Context, scopeID, name string) (*driver.EventGridScopedSubscription, error) {
 	sub, ok := m.scopedSubs.Get(scopedKey(scopeID, name))

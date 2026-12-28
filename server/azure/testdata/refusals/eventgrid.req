@@ -1,0 +1,138 @@
+# namespace without a location
+PUT rg:Microsoft.EventGrid/namespaces/ns1?api-version=2023-12-15-preview
+{"properties":{}}
+
+# create a namespace
+PUT rg:Microsoft.EventGrid/namespaces/ns1?api-version=2023-12-15-preview
+{"location":"East US"}
+
+# the namespace
+GET rg:Microsoft.EventGrid/namespaces/ns1?api-version=2023-12-15-preview
+
+# list the namespaces
+GET rg:Microsoft.EventGrid/namespaces?api-version=2023-12-15-preview
+
+# create a namespace with settings
+PUT rg:Microsoft.EventGrid/namespaces/ns2?api-version=2023-12-15-preview
+{"location":"westus","sku":{"name":"Standard","capacity":3},"properties":{"publicNetworkAccess":"Disabled","isZoneRedundant":true,"topicsConfiguration":{"a":1}}}
+
+# update the namespace
+PATCH rg:Microsoft.EventGrid/namespaces/ns1?api-version=2023-12-15-preview
+{"tags":{"a":"b"},"properties":{"minimumTlsVersionAllowed":"1.1"}}
+
+# a missing namespace
+GET rg:Microsoft.EventGrid/namespaces/ghost?api-version=2023-12-15-preview
+
+# topic in a missing namespace
+PUT rg:Microsoft.EventGrid/namespaces/ghost/topics/t?api-version=2023-12-15-preview
+{"properties":{}}
+
+# create a namespace topic
+PUT rg:Microsoft.EventGrid/namespaces/ns1/topics/t?api-version=2023-12-15-preview
+{"properties":{}}
+
+# create a namespace topic with settings
+PUT rg:Microsoft.EventGrid/namespaces/ns1/topics/t2?api-version=2023-12-15-preview
+{"properties":{"eventRetentionInDays":7}}
+
+# the namespace topics
+GET rg:Microsoft.EventGrid/namespaces/ns1/topics?api-version=2023-12-15-preview
+
+# create a namespace subscription
+PUT rg:Microsoft.EventGrid/namespaces/ns1/topics/t/eventSubscriptions/s?api-version=2023-12-15-preview
+{"properties":{}}
+
+# create a push subscription
+PUT rg:Microsoft.EventGrid/namespaces/ns1/topics/t/eventSubscriptions/push?api-version=2023-12-15-preview
+{"properties":{"deliveryConfiguration":{"deliveryMode":"Push"}}}
+
+# change the lock time
+PATCH rg:Microsoft.EventGrid/namespaces/ns1/topics/t/eventSubscriptions/s?api-version=2023-12-15-preview
+{"properties":{"deliveryConfiguration":{"queue":{"receiveLockDurationInSeconds":120}}}}
+
+# the namespace subscriptions
+GET rg:Microsoft.EventGrid/namespaces/ns1/topics/t/eventSubscriptions?api-version=2023-12-15-preview
+
+# receive no events
+POST https://ns1.eastus-1.eventgrid.azure.net/topics/t/eventsubscriptions/s:receive?api-version=2024-06-01&maxEvents=0
+Authorization: Bearer x
+
+# receive 101 events
+POST https://ns1.eastus-1.eventgrid.azure.net/topics/t/eventsubscriptions/s:receive?api-version=2024-06-01&maxEvents=101
+Authorization: Bearer x
+
+# receive an unreadable number of events
+POST https://ns1.eastus-1.eventgrid.azure.net/topics/t/eventsubscriptions/s:receive?api-version=2024-06-01&maxEvents=x
+Authorization: Bearer x
+
+# receive 0 events of a missing subscription
+POST https://ns1.eastus-1.eventgrid.azure.net/topics/t/eventsubscriptions/ghost:receive?api-version=2024-06-01&maxEvents=0
+Authorization: Bearer x
+
+# receive from a missing subscription
+POST https://ns1.eastus-1.eventgrid.azure.net/topics/t/eventsubscriptions/ghost:receive?api-version=2024-06-01
+Authorization: Bearer x
+
+# receive
+POST https://ns1.eastus-1.eventgrid.azure.net/topics/t/eventsubscriptions/s:receive?api-version=2024-06-01
+Authorization: Bearer x
+
+# acknowledge nothing
+POST https://ns1.eastus-1.eventgrid.azure.net/topics/t/eventsubscriptions/s:acknowledge?api-version=2024-06-01
+Authorization: Bearer x
+{"lockTokens":[]}
+
+# release nothing of a missing subscription
+POST https://ns1.eastus-1.eventgrid.azure.net/topics/t/eventsubscriptions/ghost:release?api-version=2024-06-01
+Authorization: Bearer x
+{}
+
+# acknowledge an unknown token
+POST https://ns1.eastus-1.eventgrid.azure.net/topics/t/eventsubscriptions/s:acknowledge?api-version=2024-06-01
+Authorization: Bearer x
+{"lockTokens":["x"]}
+
+# publish a cloud event without a type
+POST https://ns1.eastus-1.eventgrid.azure.net/topics/t:publish?api-version=2024-06-01
+Authorization: Bearer x
+{"specversion":"1.0","id":"1","source":"/s"}
+
+# create a topic
+PUT rg:Microsoft.EventGrid/topics/t1?api-version=2023-12-15-preview
+{"location":"eastus"}
+
+# publish an event without an id
+POST https://t1.eastus-1.eventgrid.azure.net/api/events?api-version=2018-01-01
+Authorization: Bearer x
+[{"subject":"s","eventType":"t","eventTime":"2024-01-01T00:00:00Z","data":{},"dataVersion":"1"}]
+
+# publish to a missing topic
+POST https://ghost.eastus-1.eventgrid.azure.net/api/events
+Authorization: Bearer x
+[]
+
+# setup a storage queue subscription
+PUT rg:Microsoft.EventGrid/topics/t1/providers/Microsoft.EventGrid/eventSubscriptions/q?api-version=2023-12-15-preview
+{"properties":{"destination":{"endpointType":"StorageQueue","properties":{"resourceId":"/x","queueName":"q"}}}}
+
+# full url of a storage queue subscription
+POST rg:Microsoft.EventGrid/topics/t1/eventSubscriptions/q/getFullUrl?api-version=2023-12-15-preview
+
+# full url of a missing subscription
+POST rg:Microsoft.EventGrid/topics/t1/eventSubscriptions/ghost/getFullUrl?api-version=2023-12-15-preview
+
+# setup a webhook subscription
+PUT rg:Microsoft.EventGrid/topics/t1/eventSubscriptions/w?api-version=2023-12-15-preview
+{"properties":{"destination":{"endpointType":"WebHook","properties":{"endpointUrl":"http://127.0.0.1:1/x"}}}}
+
+# full url of a webhook subscription
+POST rg:Microsoft.EventGrid/topics/t1/eventSubscriptions/w/getFullUrl?api-version=2023-12-15-preview
+
+# delivery attributes of a missing subscription
+POST rg:Microsoft.EventGrid/topics/t1/eventSubscriptions/ghost/getDeliveryAttributes?api-version=2023-12-15-preview
+
+# full url of a missing system topic subscription
+POST rg:Microsoft.EventGrid/systemTopics/none/eventSubscriptions/ghost/getFullUrl?api-version=2023-12-15-preview
+
+# an unknown topic type
+GET https://management.azure.com/providers/Microsoft.EventGrid/topicTypes/none?api-version=2023-12-15-preview
