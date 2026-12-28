@@ -156,7 +156,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isTopicTypesPath(r.URL.Path) {
-		serveTopicTypes(w, r)
+		if h.requireGrid(w) {
+			h.serveTopicTypes(w, r)
+		}
+
 		return
 	}
 

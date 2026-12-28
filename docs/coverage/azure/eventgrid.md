@@ -50,6 +50,7 @@ EventGrid is what Azure Event Grid adds to the portable driver: the resources
 - `GetScopedSubscription`: GetScopedSubscription returns one event subscription.
 - `GetSystemTopic`: GetSystemTopic returns one system topic.
 - `GetSystemTopicSubscription`: GetSystemTopicSubscription returns one event subscription.
+- `GetTopicType`: GetTopicType returns one topic type. The case of its name does not matter.
 - `ListDomainTopics`: ListDomainTopics returns the names of a domain's topics in order.
 - `ListDomains`: ListDomains returns a resource group's domains, or a subscription's when
 - `ListNamespaceSubscriptions`: ListNamespaceSubscriptions returns a topic's event subscriptions ordered
@@ -58,6 +59,7 @@ EventGrid is what Azure Event Grid adds to the portable driver: the resources
 - `ListScopedSubscriptions`: ListScopedSubscriptions returns the event subscriptions of a resource. For
 - `ListSystemTopicSubscriptions`: ListSystemTopicSubscriptions returns a system topic's event subscriptions,
 - `ListSystemTopics`: ListSystemTopics returns a resource group's system topics, or a
+- `ListTopicTypes`: ListTopicTypes returns the topic types, ordered by name.
 - `MoveScopedSubscriptions`: MoveScopedSubscriptions moves the event subscriptions of a resource that
 - `NamespaceKeys`: NamespaceKeys returns the shared access keys of a namespace.
 - `NamespaceKeysByName`: NamespaceKeysByName returns the keys that authorize a data-plane call.
@@ -170,6 +172,13 @@ EventGridTopicKeys reads and rotates the shared access keys of an Azure Event
 EventGridTopicTags replaces the tags of an Azure Event Grid topic. An
 
 - `SetEventBusTags`: SetEventBusTags replaces a topic's tags; an empty map clears them.
+
+### EventGridTopicTypes
+
+EventGridTopicTypes reads the topic types of Azure Event Grid: the Azure
+
+- `GetTopicType`: GetTopicType returns one topic type. The case of its name does not matter.
+- `ListTopicTypes`: ListTopicTypes returns the topic types, ordered by name.
 
 ## Not in scope
 

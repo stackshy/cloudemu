@@ -10730,6 +10730,10 @@
             "doc": "GetSystemTopicSubscription returns one event subscription."
           },
           {
+            "name": "GetTopicType",
+            "doc": "GetTopicType returns one topic type. The case of its name does not matter."
+          },
+          {
             "name": "ListDomainTopics",
             "doc": "ListDomainTopics returns the names of a domain's topics in order."
           },
@@ -10760,6 +10764,10 @@
           {
             "name": "ListSystemTopics",
             "doc": "ListSystemTopics returns a resource group's system topics, or a"
+          },
+          {
+            "name": "ListTopicTypes",
+            "doc": "ListTopicTypes returns the topic types, ordered by name."
           },
           {
             "name": "MoveScopedSubscriptions",
@@ -11096,6 +11104,20 @@
           {
             "name": "SetEventBusTags",
             "doc": "SetEventBusTags replaces a topic's tags; an empty map clears them."
+          }
+        ]
+      },
+      {
+        "name": "EventGridTopicTypes",
+        "doc": "EventGridTopicTypes reads the topic types of Azure Event Grid: the Azure",
+        "operations": [
+          {
+            "name": "GetTopicType",
+            "doc": "GetTopicType returns one topic type. The case of its name does not matter."
+          },
+          {
+            "name": "ListTopicTypes",
+            "doc": "ListTopicTypes returns the topic types, ordered by name."
           }
         ]
       },

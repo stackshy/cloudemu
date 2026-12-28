@@ -136,3 +136,18 @@ POST rg:Microsoft.EventGrid/systemTopics/none/eventSubscriptions/ghost/getFullUr
 
 # an unknown topic type
 GET https://management.azure.com/providers/Microsoft.EventGrid/topicTypes/none?api-version=2023-12-15-preview
+
+# a topic type, its name in another case
+GET https://management.azure.com/providers/Microsoft.EventGrid/topicTypes/microsoft.eventhub.namespaces?api-version=2023-12-15-preview
+
+# the topic types
+GET https://management.azure.com/providers/Microsoft.EventGrid/topicTypes?api-version=2023-12-15-preview
+
+# event types of a topic type
+GET https://management.azure.com/providers/Microsoft.EventGrid/topicTypes/Microsoft.ContainerRegistry.Registries/eventTypes?api-version=2023-12-15-preview
+
+# event types of an unknown topic type
+GET https://management.azure.com/providers/Microsoft.EventGrid/topicTypes/none/eventTypes?api-version=2023-12-15-preview
+
+# an unknown child of a topic type
+GET https://management.azure.com/providers/Microsoft.EventGrid/topicTypes/Microsoft.EventHub.Namespaces/other?api-version=2023-12-15-preview
