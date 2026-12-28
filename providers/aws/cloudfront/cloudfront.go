@@ -142,17 +142,6 @@ func (m *Mock) arnFor(id string) string {
 	return idgen.AWSARN("cloudfront", "", m.accountID(), arnResourcePrefix+id)
 }
 
-// idFromARN extracts a distribution id from its ARN, or "" if it is not a
-// distribution ARN.
-func idFromARN(arn string) string {
-	i := strings.LastIndex(arn, arnResourcePrefix)
-	if i < 0 {
-		return ""
-	}
-
-	return arn[i+len(arnResourcePrefix):]
-}
-
 // CreateDistribution stores a new distribution. A CallerReference already used
 // by an existing distribution is rejected with ErrDistributionAlreadyExists.
 func (m *Mock) CreateDistribution(_ context.Context, in *driver.CreateDistributionInput) (*driver.Distribution, error) {
