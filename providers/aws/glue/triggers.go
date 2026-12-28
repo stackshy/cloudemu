@@ -169,7 +169,7 @@ func (m *Mock) StopTrigger(_ context.Context, name string) (string, error) {
 // BatchGetTriggers returns the found triggers and the names that did not exist.
 //
 //nolint:dupl // near-identical list/batch body per resource; separate is clearer than reflection
-func (m *Mock) BatchGetTriggers(_ context.Context, names []string) ([]driver.Trigger, []string, error) {
+func (m *Mock) BatchGetTriggers(ctx context.Context, names []string) ([]driver.Trigger, []string, error) {
 	if len(names) > maxBatchGet {
 		return nil, nil, invalidInput("cannot request more than %d triggers", maxBatchGet)
 	}
@@ -179,7 +179,7 @@ func (m *Mock) BatchGetTriggers(_ context.Context, names []string) ([]driver.Tri
 	var notFound []string
 
 	for _, n := range names {
-		t, err := m.GetTrigger(context.Background(), n)
+		t, err := m.GetTrigger(ctx, n)
 		if err != nil {
 			notFound = append(notFound, n)
 

@@ -102,7 +102,7 @@ func checkConditionLocked(cond driver.Condition, item map[string]any, present bo
 // mutating operation: ConsumedWriteCapacityUnits on {TableName} and the
 // SuccessfulRequestLatency of op on {TableName, Operation}.
 func (m *Mock) emitWriteMetrics(ctx context.Context, table, op string, start time.Time) {
-	m.emitMetric("ConsumedWriteCapacityUnits", 1, unitCount, map[string]string{"TableName": table})
+	m.emitMetric(ctx, "ConsumedWriteCapacityUnits", 1, unitCount, map[string]string{dimTableName: table})
 	m.emitRequestLatency(ctx, table, op, start)
 }
 
@@ -119,6 +119,8 @@ func (m *Mock) PutItemConditional(
 	if err != nil {
 		return nil, err
 	}
+
+	var changes streamBatch
 
 	m.mu.Lock()
 
@@ -143,9 +145,9 @@ func (m *Mock) PutItemConditional(
 	}
 
 	td.items.Set(key, stored)
-	m.recordStreamEvent(td, oldItem, stored, hadOld)
+	m.recordStreamEvent(&changes, td, oldItem, stored, hadOld)
 	m.mu.Unlock()
-	m.flushStreamDeliveries(ctx)
+	m.deliverStreams(ctx, changes)
 
 	m.emitWriteMetrics(ctx, table, opPutItem, start)
 
@@ -165,6 +167,8 @@ func (m *Mock) DeleteItemConditional(
 	if err != nil {
 		return nil, err
 	}
+
+	var changes streamBatch
 
 	m.mu.Lock()
 
@@ -190,11 +194,11 @@ func (m *Mock) DeleteItemConditional(
 	td.items.Delete(k)
 
 	if hadOld {
-		m.recordStreamRemove(td, oldItem)
+		m.recordStreamRemove(&changes, td, oldItem)
 	}
 
 	m.mu.Unlock()
-	m.flushStreamDeliveries(ctx)
+	m.deliverStreams(ctx, changes)
 
 	m.emitWriteMetrics(ctx, table, opDeleteItem, start)
 
@@ -216,6 +220,8 @@ func (m *Mock) UpdateItemConditional(
 	if cond, err = prepareCondition(cond); err != nil {
 		return nil, nil, err
 	}
+
+	var changes streamBatch
 
 	m.mu.Lock()
 
@@ -253,9 +259,9 @@ func (m *Mock) UpdateItemConditional(
 	}
 
 	td.items.Set(k, result)
-	m.recordStreamEvent(td, oldItem, result, true)
+	m.recordStreamEvent(&changes, td, oldItem, result, true)
 	m.mu.Unlock()
-	m.flushStreamDeliveries(ctx)
+	m.deliverStreams(ctx, changes)
 
 	m.emitWriteMetrics(ctx, input.Table, opUpdateItem, start)
 
@@ -296,8 +302,8 @@ func (m *Mock) TransactWrite(ctx context.Context, ops []driver.TransactOp, clien
 	// an idempotent replay is a successful request that writes nothing.
 	for _, table := range transactTables(ops) {
 		if committed {
-			m.emitMetric("ConsumedWriteCapacityUnits", transactWCUPerItem*float64(transactItemCount(ops, table)),
-				unitCount, map[string]string{"TableName": table})
+			m.emitMetric(ctx, "ConsumedWriteCapacityUnits", transactWCUPerItem*float64(transactItemCount(ops, table)),
+				unitCount, map[string]string{dimTableName: table})
 		}
 
 		m.emitRequestLatency(ctx, table, opTransactWriteItems, start)
@@ -346,9 +352,6 @@ func (m *Mock) transactWriteLocked(
 	ctx context.Context, ops []driver.TransactOp, clientRequestToken string,
 ) (committed bool, err error) {
 	m.mu.Lock()
-	// flush registers before the unlock defer so it runs after the lock is
-	// released (defers are LIFO), delivering stream records outside m.mu.
-	defer func() { m.flushStreamDeliveries(ctx) }()
 	defer m.mu.Unlock()
 
 	if done, terr := m.checkTransactToken(clientRequestToken, ops); done {
@@ -375,7 +378,10 @@ func (m *Mock) transactWriteLocked(
 		return false, err
 	}
 
-	m.commitTransactMutations(plans)
+	var changes streamBatch
+
+	m.commitTransactMutations(&changes, plans)
+	m.deliverStreams(ctx, changes)
 	m.rememberTransactToken(clientRequestToken, ops)
 
 	return true, nil
@@ -615,7 +621,7 @@ func planTransactUpdate(td *tableData, op *driver.TransactOp) (txMutation, error
 // commitTransactMutations applies every staged write and records its stream
 // event. Conditions and computes have already succeeded, so this cannot fail.
 // Caller must hold m.mu.
-func (m *Mock) commitTransactMutations(plans []txMutation) {
+func (m *Mock) commitTransactMutations(changes *streamBatch, plans []txMutation) {
 	for i := range plans {
 		p := plans[i]
 
@@ -626,11 +632,11 @@ func (m *Mock) commitTransactMutations(plans []txMutation) {
 			p.td.items.Delete(p.key)
 
 			if p.hadOld {
-				m.recordStreamRemove(p.td, p.oldItem)
+				m.recordStreamRemove(changes, p.td, p.oldItem)
 			}
 		default:
 			p.td.items.Set(p.key, p.newItem)
-			m.recordStreamEvent(p.td, p.oldItem, p.newItem, p.hadOld)
+			m.recordStreamEvent(changes, p.td, p.oldItem, p.newItem, p.hadOld)
 		}
 	}
 }

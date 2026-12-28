@@ -4,6 +4,7 @@
 package ecs
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -122,7 +123,7 @@ type Mock struct {
 // Mock satisfies this; it is wired by the provider factory.
 type ManagedInstanceLauncher interface {
 	// LaunchManaged provisions a managed instance and returns its EC2 instance id.
-	LaunchManaged(instanceType, principal string, tags map[string]string) (string, error)
+	LaunchManaged(ctx context.Context, instanceType, principal string, tags map[string]string) (string, error)
 }
 
 // SetManagedInstanceLauncher wires the EC2-backed launcher used when a container

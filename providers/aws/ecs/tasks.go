@@ -96,7 +96,7 @@ func (m *Mock) RunTask(ctx context.Context, in driver.RunTaskInput) ([]driver.Ta
 		tasks = append(tasks, *task)
 	}
 
-	m.publishClusterMetrics(cluster)
+	m.publishClusterMetrics(ctx, cluster)
 
 	return tasks, failures, nil
 }
@@ -692,7 +692,7 @@ func (m *Mock) StopTask(ctx context.Context, cluster, task, reason string) (*dri
 		m.reconcileServiceAfterStop(ctx, updated)
 	}
 
-	m.publishClusterMetrics(clusterNameFromARN(updated.ClusterARN))
+	m.publishClusterMetrics(ctx, clusterNameFromARN(updated.ClusterARN))
 
 	out := *updated.Clone()
 	m.overlayStatus(&out)

@@ -117,7 +117,7 @@ func (m *Mock) ListDevEndpoints(_ context.Context, page driver.TablePagination) 
 // BatchGetDevEndpoints returns the found endpoints and the missing names.
 //
 //nolint:dupl // near-identical CRUD/batch bodies per resource; separate is clearer than reflection
-func (m *Mock) BatchGetDevEndpoints(_ context.Context, names []string) ([]driver.DevEndpoint, []string, error) {
+func (m *Mock) BatchGetDevEndpoints(ctx context.Context, names []string) ([]driver.DevEndpoint, []string, error) {
 	if len(names) > maxBatchGet {
 		return nil, nil, invalidInput("cannot request more than %d dev endpoints", maxBatchGet)
 	}
@@ -127,7 +127,7 @@ func (m *Mock) BatchGetDevEndpoints(_ context.Context, names []string) ([]driver
 	var notFound []string
 
 	for _, n := range names {
-		e, err := m.GetDevEndpoint(context.Background(), n)
+		e, err := m.GetDevEndpoint(ctx, n)
 		if err != nil {
 			notFound = append(notFound, n)
 

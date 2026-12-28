@@ -19,6 +19,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -431,7 +432,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
 
-func (m *Mock) emitClusterMetrics(clusterID string, cpu, conns, readIOPS, writeIOPS, netRx float64) {
+func (m *Mock) emitClusterMetrics(ctx context.Context, clusterID string, cpu, conns, readIOPS, writeIOPS, netRx float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -439,7 +440,7 @@ func (m *Mock) emitClusterMetrics(clusterID string, cpu, conns, readIOPS, writeI
 	now := m.opts.Clock.Now()
 	dims := map[string]string{"ClusterIdentifier": clusterID}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{Namespace: "AWS/Redshift", MetricName: "CPUUtilization", Value: cpu, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{
 			Namespace: "AWS/Redshift", MetricName: "DatabaseConnections", Value: conns,
@@ -451,7 +452,9 @@ func (m *Mock) emitClusterMetrics(clusterID string, cpu, conns, readIOPS, writeI
 			Namespace: "AWS/Redshift", MetricName: "NetworkReceiveThroughput", Value: netRx,
 			Unit: "Bytes/Second", Dimensions: dims, Timestamp: now,
 		},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 func endpointFor(id string) string {
@@ -556,7 +559,7 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdbdriver.ClusterConfig) (
 	}
 
 	release()
-	m.emitClusterMetrics(cfg.ID, cpuUtilizationRunning, databaseConnectionsRun,
+	m.emitClusterMetrics(ctx, cfg.ID, cpuUtilizationRunning, databaseConnectionsRun,
 		readIOPSRunning, writeIOPSRunning, networkReceiveThroughput)
 
 	// Under AsyncSettle a fresh cluster reports creating until the window elapses,
@@ -999,7 +1002,7 @@ func (m *Mock) StopCluster(_ context.Context, id string) error {
 }
 
 // RebootCluster cycles a cluster: emits running-value metrics and leaves it available.
-func (m *Mock) RebootCluster(_ context.Context, id string) error {
+func (m *Mock) RebootCluster(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1016,7 +1019,7 @@ func (m *Mock) RebootCluster(_ context.Context, id string) error {
 	cluster.State = rdbdriver.StateAvailable
 	m.clusters.Set(id, cluster)
 
-	m.emitClusterMetrics(id, cpuUtilizationRunning, databaseConnectionsRun,
+	m.emitClusterMetrics(ctx, id, cpuUtilizationRunning, databaseConnectionsRun,
 		readIOPSRunning, writeIOPSRunning, networkReceiveThroughput)
 
 	return nil
@@ -1242,7 +1245,7 @@ func (m *Mock) DeleteClusterSnapshot(_ context.Context, id string) error {
 
 // RestoreClusterFromSnapshot creates a new cluster from a cluster snapshot.
 func (m *Mock) RestoreClusterFromSnapshot(
-	_ context.Context, input rdbdriver.RestoreClusterInput,
+	ctx context.Context, input rdbdriver.RestoreClusterInput,
 ) (*rdbdriver.Cluster, error) {
 	if input.NewClusterID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "ClusterIdentifier is required")
@@ -1299,7 +1302,7 @@ func (m *Mock) RestoreClusterFromSnapshot(
 	m.clusters.Set(input.NewClusterID, cluster)
 	m.setTagsLocked(cluster.ARN, input.Tags)
 
-	m.emitClusterMetrics(input.NewClusterID, cpuUtilizationRunning, databaseConnectionsRun,
+	m.emitClusterMetrics(ctx, input.NewClusterID, cpuUtilizationRunning, databaseConnectionsRun,
 		readIOPSRunning, writeIOPSRunning, networkReceiveThroughput)
 
 	// Restore is a create: report creating until the window elapses (a no-op when

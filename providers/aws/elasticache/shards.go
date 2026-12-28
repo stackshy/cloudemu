@@ -51,7 +51,7 @@ func (m *Mock) commitGroupChange(rg *cachedriver.ReplicationGroup) *cachedriver.
 // ModifyReplicationGroupShardConfiguration scales a cluster-mode-enabled group
 // in or out, or rebalances its keyspace.
 func (m *Mock) ModifyReplicationGroupShardConfiguration(
-	_ context.Context, id string, ch *cachedriver.ShardConfigChange,
+	ctx context.Context, id string, ch *cachedriver.ShardConfigChange,
 ) (*cachedriver.ReplicationGroup, error) {
 	m.mu.Lock()
 
@@ -85,7 +85,7 @@ func (m *Mock) ModifyReplicationGroupShardConfiguration(
 	m.recordEvent(sourceReplicationGroup, id, "Finished modifying "+change)
 	m.mu.Unlock()
 
-	m.emitMemberMetrics(out, added)
+	m.emitMemberMetrics(ctx, out, added)
 
 	return out, nil
 }
@@ -295,7 +295,7 @@ func assignSlots(rg *cachedriver.ReplicationGroup) {
 
 // SetReplicaCount implements IncreaseReplicaCount / DecreaseReplicaCount.
 func (m *Mock) SetReplicaCount(
-	_ context.Context, id string, ch *cachedriver.ReplicaCountChange,
+	ctx context.Context, id string, ch *cachedriver.ReplicaCountChange,
 ) (*cachedriver.ReplicationGroup, error) {
 	m.mu.Lock()
 
@@ -325,7 +325,7 @@ func (m *Mock) SetReplicaCount(
 		ids = append(ids, a.ClusterID)
 	}
 
-	m.emitMemberMetrics(out, ids)
+	m.emitMemberMetrics(ctx, out, ids)
 
 	return out, nil
 }

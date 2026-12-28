@@ -15,7 +15,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -140,9 +139,8 @@ func (m *Mock) SetLambdaInvoker(i EventSourceInvoker) {
 // deliverToLambda delivers a batch of just-appended records to the Lambda
 // event-source-mappings targeting the stream, as a real Kinesis ESM poller
 // would. It runs after the stream lock is released so a mapped Lambda may
-// safely call back into Kinesis, and always on a fresh background context that
-// carries forward only the re-entrant delivery depth (internal/recursionguard):
-// InvokeExternal's guard, the single choke point every delivery funnels
+// safely call back into Kinesis, and goes on when the caller is canceled. ctx
+// carries the re-entrant delivery depth (internal/recursionguard): InvokeExternal's guard, the single choke point every delivery funnels
 // through, bounds a handler that writes back into its own source stream. A
 // no-op when no invoker is wired or the batch is empty.
 func (m *Mock) deliverToLambda(callerCtx context.Context, streamARN string, recs []driver.LambdaEventRecord) {
@@ -150,7 +148,7 @@ func (m *Mock) deliverToLambda(callerCtx context.Context, streamARN string, recs
 		return
 	}
 
-	ctx := recursionguard.WithDepth(context.Background(), recursionguard.Depth(callerCtx))
+	ctx := context.WithoutCancel(callerCtx)
 	region := m.opts.Region
 	payload := driver.BuildLambdaKinesisEvent(streamARN, region, recs)
 	_, _ = m.esmInvoker.DeliverEventSourceBatch(ctx, streamARN, payload)

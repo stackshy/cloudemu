@@ -12,6 +12,8 @@ import (
 func (m *Mock) CreateVpcEndpointAssociation(
 	ctx context.Context, cfg nfdriver.CreateVPCEndpointAssociationConfig,
 ) (*nfdriver.VPCEndpointAssociation, error) {
+	zone := m.resolveZone(ctx, cfg.SubnetID)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -52,7 +54,7 @@ func (m *Mock) CreateVpcEndpointAssociation(
 		VPCID:            cfg.VPCID,
 		SubnetID:         cfg.SubnetID,
 		IPAddressType:    cfg.IPAddressType,
-		AvailabilityZone: m.associationZone(ctx, fw, cfg.SubnetID),
+		AvailabilityZone: m.associationZone(fw, cfg.SubnetID, zone),
 		Description:      cfg.Description,
 		Status:           statusReady,
 		Tags:             copyTags(cfg.Tags),
@@ -145,14 +147,14 @@ func (m *Mock) associationCount(firewallARN string) int {
 }
 
 // associationZone is the Availability Zone of an association's subnet: the zone
-// the firewall already assigned that subnet, else its real zone, else the zone
+// the firewall already assigned that subnet, else zone, its real one, else the one
 // its id maps to.
-func (m *Mock) associationZone(ctx context.Context, fw *nfdriver.Firewall, subnetID string) string {
+func (m *Mock) associationZone(fw *nfdriver.Firewall, subnetID, zone string) string {
 	if d, ok := fw.SubnetDetails[subnetID]; ok {
 		return d.AvailabilityZone
 	}
 
-	if zone := m.resolveZone(ctx, subnetID); zone != "" {
+	if zone != "" {
 		return zone
 	}
 

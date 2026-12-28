@@ -163,7 +163,7 @@ func (m *Mock) ListJobs(_ context.Context, page driver.TablePagination) ([]strin
 // BatchGetJobs returns the found jobs and the names that did not exist.
 //
 //nolint:dupl // near-identical list/batch body per resource; separate is clearer than reflection
-func (m *Mock) BatchGetJobs(_ context.Context, names []string) ([]driver.Job, []string, error) {
+func (m *Mock) BatchGetJobs(ctx context.Context, names []string) ([]driver.Job, []string, error) {
 	if len(names) > maxBatchGet {
 		return nil, nil, invalidInput("cannot request more than %d jobs", maxBatchGet)
 	}
@@ -173,7 +173,7 @@ func (m *Mock) BatchGetJobs(_ context.Context, names []string) ([]driver.Job, []
 	var notFound []string
 
 	for _, n := range names {
-		j, err := m.GetJob(context.Background(), n)
+		j, err := m.GetJob(ctx, n)
 		if err != nil {
 			notFound = append(notFound, n)
 

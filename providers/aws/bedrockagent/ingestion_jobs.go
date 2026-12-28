@@ -39,22 +39,43 @@ func (m *Mock) StartIngestionJob(ctx context.Context, kbID, dsID, description st
 		return nil, err
 	}
 
+	job, src, err := m.reserveJob(kbID, dsID, description)
+	if err != nil {
+		return nil, err
+	}
+
+	var (
+		found *s3Listing
+		serr  error
+	)
+
+	if src != nil {
+		found, serr = m.readS3Source(ctx, src)
+	}
+
+	return m.finishJob(job, found, serr)
+}
+
+// reserveJob stores a new job as IN_PROGRESS, so a second one of the data
+// source is refused while this one reads S3, and returns the S3 source the job
+// reads, nil for a data source the emulator can't read.
+func (m *Mock) reserveJob(kbID, dsID, description string) (*driver.IngestionJob, *s3Source, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	ds := m.findDataSource(kbID, dsID)
 	if ds == nil {
-		return nil, errors.Newf(errors.NotFound, "data source %q not found", dsID)
+		return nil, nil, errors.Newf(errors.NotFound, "data source %q not found", dsID)
 	}
 
 	if running := m.runningJob(kbID, dsID); running != "" {
-		return nil, errors.Newf(errors.FailedPrecondition,
+		return nil, nil, errors.Newf(errors.FailedPrecondition,
 			"Ingestion job %s is already running on data source %s. Wait for it to finish or stop it first.", running, dsID)
 	}
 
 	id, err := newID(m.jobs)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	now := m.now()
@@ -63,24 +84,46 @@ func (m *Mock) StartIngestionJob(ctx context.Context, kbID, dsID, description st
 		KnowledgeBaseID: kbID,
 		DataSourceID:    dsID,
 		Description:     description,
-		Status:          driver.IngestionJobComplete,
+		Status:          driver.IngestionJobInProgress,
 		StartedAt:       now,
 		UpdatedAt:       now,
 	}
 
-	stats, synced, serr := m.syncS3(ctx, kbID, ds)
+	m.jobs.Set(id, job)
 
-	switch {
-	case serr != nil:
-		job.Status, job.FailureReasons = driver.IngestionJobFailed, []string{errors.Message(serr)}
-	case synced:
-		job.Statistics = stats
-	default:
-		job.Statistics = m.ingestionStatistics(kbID, dsID)
+	return job, m.s3SourceOf(ds), nil
+}
+
+// finishJob indexes what the job read and ends it. A job that was stopped
+// meanwhile indexes nothing.
+func (m *Mock) finishJob(started *driver.IngestionJob, found *s3Listing, readErr error) (*driver.IngestionJob, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	current, err := m.findJob(started.KnowledgeBaseID, started.DataSourceID, started.ID)
+	if err != nil {
+		return nil, err
 	}
 
-	m.jobs.Set(id, job)
-	m.jobSettle.Begin(id, driver.IngestionJobInProgress, m.opts.Clock.Now(),
+	done := *current
+	if done.Status == driver.IngestionJobStopped {
+		return &done, nil
+	}
+
+	job := &done
+	job.Status, job.UpdatedAt = driver.IngestionJobComplete, m.now()
+
+	switch {
+	case readErr != nil:
+		job.Status, job.FailureReasons = driver.IngestionJobFailed, []string{errors.Message(readErr)}
+	case found != nil:
+		job.Statistics = m.indexListing(job.KnowledgeBaseID, job.DataSourceID, found)
+	default:
+		job.Statistics = m.ingestionStatistics(job.KnowledgeBaseID, job.DataSourceID)
+	}
+
+	m.jobs.Set(job.ID, job)
+	m.jobSettle.Begin(job.ID, driver.IngestionJobInProgress, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultBedrockIngestionSettle))
 
 	result := m.observeJob(job)

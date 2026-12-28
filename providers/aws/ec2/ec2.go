@@ -1611,8 +1611,10 @@ func (d *instanceData) stringAttribute(name string) (value string, ok bool) {
 // (e.g. ECS registering a container instance) surface a real managed EC2
 // instance, so managed-resource visibility (#300) applies to it. Satisfies the
 // ecs provider's ManagedInstanceLauncher interface.
-func (m *Mock) LaunchManaged(instanceType, principal string, tags map[string]string) (string, error) {
-	instances, err := m.RunInstances(context.Background(), driver.InstanceConfig{
+//
+//cloudemu:nointercept a step of the ECS call that registers the instance; no EC2 operation
+func (m *Mock) LaunchManaged(ctx context.Context, instanceType, principal string, tags map[string]string) (string, error) {
+	instances, err := m.RunInstances(ctx, driver.InstanceConfig{
 		InstanceType: instanceType,
 		Managed:      true,
 		Principal:    principal,

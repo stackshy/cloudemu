@@ -216,7 +216,7 @@ func (m *Mock) SearchTables(
 // BatchDeleteTable deletes several tables, collecting per-table errors instead
 // of failing the whole call. Names are validated before any delete.
 func (m *Mock) BatchDeleteTable(
-	_ context.Context, catalogID, dbName string, names []string,
+	ctx context.Context, catalogID, dbName string, names []string,
 ) ([]driver.BatchError, error) {
 	cat := m.catalogOrDefault(catalogID)
 
@@ -233,7 +233,7 @@ func (m *Mock) BatchDeleteTable(
 	var errs []driver.BatchError
 
 	for _, n := range names {
-		if err := m.DeleteTable(context.Background(), cat, dbName, n); err != nil {
+		if err := m.DeleteTable(ctx, cat, dbName, n); err != nil {
 			errs = append(errs, driver.BatchError{
 				Name: n, ErrorCode: driver.ExEntityNotFound, ErrorMessage: cerrors.Message(err),
 			})

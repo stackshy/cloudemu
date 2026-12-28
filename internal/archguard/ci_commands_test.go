@@ -38,7 +38,7 @@ func exactCommands() map[string][]string {
 func testFilters() map[string][]string {
 	return map[string][]string{
 		raceJobName: {
-			"TestConcurrent", "^TestServeLoad$", "^TestTerraformLifecycle$", "TestEngineIntercepted",
+			"TestConcurrent", "^TestServeLoad$", "^TestTerraformLifecycle$", "TestEngineIntercepted", "TestUnlockEffects",
 			"TestCreateDeleteDataCatalogRaceLeavesNoTags|TestCatalogSeamReentrantConcurrent",
 			"TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|" +
 				"TestEnginesKeptOnResetAndRestore|TestInjectRace|TestBackendRebuildWhileInUse",

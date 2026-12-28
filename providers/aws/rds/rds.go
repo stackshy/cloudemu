@@ -23,6 +23,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -203,7 +204,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
 
-func (m *Mock) emitInstanceMetrics(instanceID, engine string, cpu, connections float64) {
+func (m *Mock) emitInstanceMetrics(ctx context.Context, instanceID, engine string, cpu, connections float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -214,7 +215,9 @@ func (m *Mock) emitInstanceMetrics(instanceID, engine string, cpu, connections f
 	m.lastSample[instanceID] = now
 	m.sampleMu.Unlock()
 
-	_ = m.monitoring.PutMetricData(context.Background(), instanceMetricData(instanceID, engine, cpu, connections, now))
+	data := instanceMetricData(instanceID, engine, cpu, connections, now)
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // instanceMetricData builds the documented AWS/RDS instance metrics for one
@@ -378,7 +381,6 @@ func clusterOp(id string) string  { return "cluster/" + id }
 //
 //nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
-	defer m.flushEvents(ctx)
 
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBInstanceIdentifier is required")
@@ -433,13 +435,13 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 	}
 
 	release()
-	m.emitInstanceMetrics(cfg.ID, cfg.Engine, cpuMetricRunning, connectionsRunning)
+	m.emitInstanceMetrics(ctx, cfg.ID, cfg.Engine, cpuMetricRunning, connectionsRunning)
 
-	m.recordEvent(evInstanceCreated, out.ID, out.ARN)
+	m.recordEvent(ctx, evInstanceCreated, out.ID, out.ARN)
 
 	if out.BackupRetentionPeriod > 0 {
-		m.recordEvent(evBackupStarted, out.ID, out.ARN)
-		m.recordEvent(evBackupFinished, out.ID, out.ARN)
+		m.recordEvent(ctx, evBackupStarted, out.ID, out.ARN)
+		m.recordEvent(ctx, evBackupFinished, out.ID, out.ARN)
 	}
 
 	m.mu.RLock()
@@ -886,7 +888,6 @@ func validateModifyBackupRetention(inst *rdsdriver.Instance, input *rdsdriver.Mo
 func (m *Mock) ModifyInstance(
 	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Instance, error) {
-	defer m.flushEvents(ctx)
 
 	keys := []string{instanceOp(id)}
 	if renameRequested(id, &input) {
@@ -929,7 +930,7 @@ func (m *Mock) ModifyInstance(
 		}
 
 		m.syncInstancePendingMaintLocked(renamed, input.PreferredMaintenanceWindow != "")
-		m.recordModifyEvents(&before, renamed, &input)
+		m.recordModifyEvents(ctx, &before, renamed, &input)
 		out := renamed.Clone()
 
 		return &out, nil
@@ -937,7 +938,7 @@ func (m *Mock) ModifyInstance(
 
 	m.instances.Set(id, inst)
 	m.syncInstancePendingMaintLocked(&inst, input.PreferredMaintenanceWindow != "")
-	m.recordModifyEvents(&before, &inst, &input)
+	m.recordModifyEvents(ctx, &before, &inst, &input)
 
 	out := inst.Clone()
 
@@ -1270,7 +1271,6 @@ func (m *Mock) checkModifyInstance(id string, input *rdsdriver.ModifyInstanceInp
 
 // DeleteInstance removes an instance.
 func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
-	defer m.flushEvents(ctx)
 
 	release := m.engineOps.HoldKeys(ctx, instanceOp(id))
 	defer release()
@@ -1311,7 +1311,7 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 	delete(m.engineDBNames, id)
 	m.clearPendingResourceLocked(inst.ARN)
 	m.instSettle.Clear(id)
-	m.recordEvent(evInstanceDeleted, id, inst.ARN)
+	m.recordEvent(ctx, evInstanceDeleted, id, inst.ARN)
 	m.mu.Unlock()
 
 	// Tear down the real database backing the instance, if any. A cluster member
@@ -1338,7 +1338,6 @@ func (m *Mock) StopInstance(ctx context.Context, id string) error {
 
 // RebootInstance cycles an instance through rebooting → available.
 func (m *Mock) RebootInstance(ctx context.Context, id string) error {
-	defer m.flushEvents(ctx)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1360,14 +1359,13 @@ func (m *Mock) RebootInstance(ctx context.Context, id string) error {
 	m.instSettle.Begin(id, rdsdriver.StateRebooting, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultDBRebootSettle))
 
-	m.emitInstanceMetrics(id, inst.Engine, cpuMetricRunning, connectionsRunning)
-	m.recordEvent(evInstanceRestarted, id, inst.ARN)
+	m.emitInstanceMetrics(ctx, id, inst.Engine, cpuMetricRunning, connectionsRunning)
+	m.recordEvent(ctx, evInstanceRestarted, id, inst.ARN)
 
 	return nil
 }
 
 func (m *Mock) transitionInstance(ctx context.Context, id, from, to string, cpu, conns float64, verb, eventID string) error {
-	defer m.flushEvents(ctx)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1392,8 +1390,8 @@ func (m *Mock) transitionInstance(ctx context.Context, id, from, to string, cpu,
 	// window so the instance reports its new state, not a stale "creating".
 	m.instSettle.Clear(id)
 
-	m.emitInstanceMetrics(id, inst.Engine, cpu, conns)
-	m.recordEvent(eventID, id, inst.ARN)
+	m.emitInstanceMetrics(ctx, id, inst.Engine, cpu, conns)
+	m.recordEvent(ctx, eventID, id, inst.ARN)
 
 	return nil
 }
@@ -1402,7 +1400,6 @@ func (m *Mock) transitionInstance(ctx context.Context, id, from, to string, cpu,
 //
 //nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (*rdsdriver.Cluster, error) {
-	defer m.flushEvents(ctx)
 
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBClusterIdentifier is required")
@@ -1436,7 +1433,7 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (
 
 	m.clusters.Set(cfg.ID, cluster)
 	m.clusterCreds[cfg.ID] = clusterCred{user: cfg.MasterUsername, pass: cfg.MasterUserPassword}
-	m.recordEvent(evClusterCreated, cfg.ID, cluster.ARN)
+	m.recordEvent(ctx, evClusterCreated, cfg.ID, cluster.ARN)
 
 	out := cluster
 
@@ -1787,7 +1784,6 @@ func (m *Mock) transitionCluster(id, from, to, verb string) error {
 
 // CreateSnapshot snapshots an instance.
 func (m *Mock) CreateSnapshot(ctx context.Context, cfg rdsdriver.SnapshotConfig) (*rdsdriver.Snapshot, error) {
-	defer m.flushEvents(ctx)
 
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBSnapshotIdentifier is required")
@@ -1833,8 +1829,8 @@ func (m *Mock) CreateSnapshot(ctx context.Context, cfg rdsdriver.SnapshotConfig)
 	// matching real RDS; its logical state stays available.
 	m.instSettle.Begin(cfg.InstanceID, rdsdriver.StateBackingUp, now,
 		m.opts.SettleDuration(settle.DefaultDBSnapshotSettle))
-	m.recordEvent(evSnapshotCreating, cfg.ID, snap.ARN)
-	m.recordEvent(evSnapshotCreated, cfg.ID, snap.ARN)
+	m.recordEvent(ctx, evSnapshotCreating, cfg.ID, snap.ARN)
+	m.recordEvent(ctx, evSnapshotCreated, cfg.ID, snap.ARN)
 
 	out := snap
 	out.State = m.settleSnapshotState(cfg.ID, out.State)
@@ -1876,7 +1872,6 @@ func (m *Mock) DescribeSnapshots(
 
 // DeleteSnapshot removes an instance snapshot.
 func (m *Mock) DeleteSnapshot(ctx context.Context, id string) error {
-	defer m.flushEvents(ctx)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1888,7 +1883,7 @@ func (m *Mock) DeleteSnapshot(ctx context.Context, id string) error {
 
 	m.snapshots.Delete(id)
 	m.snapSettle.Clear(id)
-	m.recordEvent(evSnapshotDeleted, id, snap.ARN)
+	m.recordEvent(ctx, evSnapshotDeleted, id, snap.ARN)
 
 	return nil
 }
@@ -1901,7 +1896,6 @@ func (m *Mock) DeleteSnapshot(ctx context.Context, id string) error {
 func (m *Mock) RestoreInstanceFromSnapshot(
 	ctx context.Context, input rdsdriver.RestoreInstanceInput,
 ) (*rdsdriver.Instance, error) {
-	defer m.flushEvents(ctx)
 
 	if input.NewInstanceID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBInstanceIdentifier is required")
@@ -1920,8 +1914,8 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 	}
 
 	release()
-	m.emitInstanceMetrics(inst.ID, inst.Engine, cpuMetricRunning, connectionsRunning)
-	m.recordEvent(evRestoredFromSnapshot, inst.ID, inst.ARN, input.SnapshotID)
+	m.emitInstanceMetrics(ctx, inst.ID, inst.Engine, cpuMetricRunning, connectionsRunning)
+	m.recordEvent(ctx, evRestoredFromSnapshot, inst.ID, inst.ARN, input.SnapshotID)
 
 	return inst, nil
 }
@@ -2085,7 +2079,6 @@ func (d *restoreDefaults) fillDefaults(engine string) {
 func (m *Mock) CreateClusterSnapshot(
 	ctx context.Context, cfg rdsdriver.ClusterSnapshotConfig,
 ) (*rdsdriver.ClusterSnapshot, error) {
-	defer m.flushEvents(ctx)
 
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBClusterSnapshotIdentifier is required")
@@ -2120,8 +2113,8 @@ func (m *Mock) CreateClusterSnapshot(
 	}
 
 	m.clusterSnapshots.Set(cfg.ID, snap)
-	m.recordEvent(evClusterSnapshotCreate, cfg.ID, snap.ARN)
-	m.recordEvent(evClusterSnapshotCreated, cfg.ID, snap.ARN)
+	m.recordEvent(ctx, evClusterSnapshotCreate, cfg.ID, snap.ARN)
+	m.recordEvent(ctx, evClusterSnapshotCreated, cfg.ID, snap.ARN)
 
 	out := snap
 

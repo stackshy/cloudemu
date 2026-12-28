@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatchlogs/filterpattern"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -99,7 +98,7 @@ func (m *Mock) DescribeSubscriptionFilters(_ context.Context, logGroup string) (
 // deliverToSubscriptions streams the events just written to streamName to every
 // subscription filter on the group whose pattern matches. Delivery is
 // best-effort and decoupled from the caller's context (mirroring CloudWatch
-// Logs' asynchronous real-time delivery); only the re-entrant delivery depth is
+// Logs' asynchronous real-time delivery); the re-entrant delivery depth is
 // carried forward so a subscriber Lambda that writes back into CloudWatch Logs
 // stays bounded (the guard lives in lambda.InvokeExternal).
 func (m *Mock) deliverToSubscriptions(callerCtx context.Context, g *logGroup, streamName string, events []driver.LogEvent) {
@@ -114,7 +113,7 @@ func (m *Mock) deliverToSubscriptions(callerCtx context.Context, g *logGroup, st
 		filters = append(filters, sf)
 	}
 
-	ctx := recursionguard.WithDepth(context.Background(), recursionguard.Depth(callerCtx))
+	ctx := context.WithoutCancel(callerCtx)
 
 	for _, sf := range filters {
 		matched := matchSubscriptionEvents(sf.FilterPattern, events)

@@ -33,10 +33,10 @@ type policyNotice struct {
 // It reports whether anything changed. It has the Tickable signature of the
 // shared scheduler. Reads also evaluate policies, so nothing has to call it.
 // It also writes the S3 output of Run Command invocations that finished.
-func (m *Mock) Tick(_ context.Context, now time.Time) bool {
-	changed := m.evaluateAllPolicies(context.Background(), now)
+func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
+	changed := m.evaluateAllPolicies(ctx, now)
 
-	return m.flushOutputs(context.Background(), now) || changed
+	return m.flushOutputs(ctx, now) || changed
 }
 
 // TickPhase runs the parameter policies after the alarms.

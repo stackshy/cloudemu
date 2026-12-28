@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -127,13 +126,12 @@ func (m *Mock) nextSequencer() string {
 }
 
 // deliver dispatches an event body to a single notification target by kind.
-// Delivery always runs on a fresh background context, decoupled from
-// callerCtx's cancellation/deadline (mirroring S3's real asynchronous,
-// decoupled notification behavior), carrying forward only the re-entrant
-// delivery depth so a Lambda target that writes back into this bucket stays
+// Delivery is decoupled from callerCtx's cancellation/deadline (mirroring S3's
+// real asynchronous, decoupled notification behavior). It carries forward the
+// re-entrant delivery depth so a Lambda target that writes back into this bucket stays
 // bounded (the guard itself lives in lambda.InvokeExternal).
 func (m *Mock) deliver(callerCtx context.Context, n *driver.BucketNotification, body string) {
-	ctx := recursionguard.WithDepth(context.Background(), recursionguard.Depth(callerCtx))
+	ctx := context.WithoutCancel(callerCtx)
 
 	switch n.Target {
 	case driver.NotifyQueue:

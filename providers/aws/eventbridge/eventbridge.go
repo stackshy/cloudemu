@@ -631,7 +631,7 @@ func (m *Mock) deliverEnvelope(ctx context.Context, matched []driver.Rule, event
 	// delivery is asynchronous) while carrying forward the re-entrant delivery
 	// depth so a Lambda target that re-publishes an event stays bounded (the guard
 	// lives in lambda.InvokeExternal).
-	dctx := recursionguard.WithDepth(context.Background(), recursionguard.Depth(ctx))
+	dctx := context.WithoutCancel(ctx)
 
 	busName := event.EventBus
 	if busName == "" {

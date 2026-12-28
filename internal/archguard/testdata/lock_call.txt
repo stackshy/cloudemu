@@ -1,14 +1,3 @@
-providers/aws/apprunner/operations.go:Mock.transition	debt	I2	WS4-12
-providers/aws/apprunner/service.go:Mock.CreateService	debt	I2	WS4-12	2
-providers/aws/eks/eks.go:Mock.CreateCluster	debt	I2	WS4-12
-providers/aws/kendra/documents.go:Mock.BatchDeleteDocument	debt	I2	WS4-12
-providers/aws/kendra/documents.go:Mock.BatchPutDocument	debt	I2	WS4-12
-providers/aws/memorydb/clusters.go:Mock.reserveCluster	debt	I2	WS4-12
-providers/aws/rds/rds.go:Mock.RebootInstance	debt	I2	WS4-12
-providers/aws/rds/rds.go:Mock.transitionInstance	debt	I2	WS4-12
-providers/aws/rds/read_replica.go:Mock.CreateDBInstanceReadReplica	debt	I2	WS4-12
-providers/aws/redshift/redshift.go:Mock.RebootCluster	debt	I2	WS4-12
-providers/aws/redshift/redshift.go:Mock.RestoreClusterFromSnapshot	debt	I2	WS4-12
 providers/azure/acr/acr.go:Mock.PutImage	debt	I2	WS4-13
 providers/azure/aks/aks.go:Mock.CreateOrUpdateCluster	debt	I2	WS4-13
 providers/azure/mysqlflex/mysqlflex.go:Mock.RebootInstance	debt	I2	WS4-13

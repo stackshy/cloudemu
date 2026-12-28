@@ -965,7 +965,7 @@ func TestReviewRound4Regressions(t *testing.T) {
 		}
 		assertEqual(t, 1, len(m.pendingModSchedule))
 
-		m.applyDueMaintenance(time.Date(2025, 1, 5, 5, 0, 0, 0, time.UTC))
+		m.applyDueMaintenance(context.Background(), time.Date(2025, 1, 5, 5, 0, 0, 0, time.UTC))
 		assertEqual(t, 0, describeOne(t, m, "ret-db").BackupRetentionPeriod)
 
 		// 0 -> 5 with ApplyImmediately=false defers to maintenance window.

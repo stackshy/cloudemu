@@ -16,12 +16,18 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/itemindex"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+)
+
+// The CloudWatch dimensions of the table metrics.
+const (
+	dimTableName = "TableName"
+	dimOperation = "Operation"
 )
 
 // Scan/query filter operator constants.
@@ -119,10 +125,6 @@ type Mock struct {
 	// accessors need no provider lock. Inactive unless config.AsyncSettle is set.
 	tableSettle *settle.Set
 	gsiSettle   *settle.Set
-	// pendingStream buffers stream records captured under m.mu so their delivery
-	// runs after the lock is released (a mapped Lambda may write back into
-	// DynamoDB); guarded by m.mu.
-	pendingStream []pendingStreamEvent
 	// txIdempotency records recently used TransactWriteItems ClientRequestTokens
 	// (token -> request fingerprint + time) so a replay short-circuits instead of
 	// re-applying; guarded by m.mu. Mirrors the SQS FIFO deduplicationIndex.
@@ -152,9 +154,13 @@ type StreamEventInvoker interface {
 	DeliverEventSourceBatch(ctx context.Context, eventSourceARN string, payload []byte) (delivered bool, err error)
 }
 
-// pendingStreamEvent is one captured change record awaiting out-of-lock delivery
-// to the stream's Lambda event-source-mappings.
-type pendingStreamEvent struct {
+// streamBatch collects the change records of one write call, in order, for
+// deliverStreams.
+type streamBatch []streamEvent
+
+// streamEvent is one captured change record for the stream's Lambda
+// event-source-mappings.
+type streamEvent struct {
 	streamARN string
 	region    string
 	viewType  string
@@ -191,12 +197,12 @@ const (
 	opTransactWriteItems = "TransactWriteItems"
 )
 
-func (m *Mock) emitMetric(metricName string, value float64, unit string, dims map[string]string) {
+func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64, unit string, dims map[string]string) {
 	if m.monitoring == nil {
 		return
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
+	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{{
 		Namespace: "AWS/DynamoDB", MetricName: metricName, Value: value, Unit: unit,
 		Dimensions: dims, Timestamp: m.opts.Clock.Now(),
 	}})
@@ -210,8 +216,8 @@ func (m *Mock) emitMetric(metricName string, value float64, unit string, dims ma
 func (m *Mock) emitRequestLatency(ctx context.Context, table, op string, start time.Time) {
 	publish := func(operation string) {
 		elapsed := float64(m.opts.Clock.Since(start)) / float64(time.Millisecond)
-		m.emitMetric("SuccessfulRequestLatency", elapsed, unitMilliseconds,
-			map[string]string{"TableName": table, "Operation": operation})
+		m.emitMetric(ctx, "SuccessfulRequestLatency", elapsed, unitMilliseconds,
+			map[string]string{dimTableName: table, dimOperation: operation})
 	}
 
 	if scope := driver.RequestScopeFrom(ctx); scope != nil {
@@ -226,12 +232,12 @@ func (m *Mock) emitRequestLatency(ctx context.Context, table, op string, start t
 // ConsumedReadCapacityUnits on {TableName}, SuccessfulRequestLatency, and, for
 // Query/Scan, ReturnedItemCount on {TableName, Operation}.
 func (m *Mock) emitReadMetrics(ctx context.Context, table, op string, consumed float64, returned int, start time.Time) {
-	m.emitMetric("ConsumedReadCapacityUnits", consumed, unitCount, map[string]string{"TableName": table})
+	m.emitMetric(ctx, "ConsumedReadCapacityUnits", consumed, unitCount, map[string]string{dimTableName: table})
 	m.emitRequestLatency(ctx, table, op, start)
 
 	if op == opQuery || op == opScan {
-		m.emitMetric("ReturnedItemCount", float64(returned), unitCount,
-			map[string]string{"TableName": table, "Operation": op})
+		m.emitMetric(ctx, "ReturnedItemCount", float64(returned), unitCount,
+			map[string]string{dimTableName: table, dimOperation: op})
 	}
 }
 
@@ -1023,6 +1029,8 @@ func itemInSegment(key string, segment, total *int32) bool {
 }
 
 func (m *Mock) BatchPutItems(ctx context.Context, table string, items []map[string]any) error {
+	var changes streamBatch
+
 	m.mu.Lock()
 
 	td, exists := m.tables[table]
@@ -1042,11 +1050,11 @@ func (m *Mock) BatchPutItems(ctx context.Context, table string, items []map[stri
 		oldItem, hadOld := td.items.Get(key)
 		td.items.Set(key, item)
 
-		m.recordStreamEvent(td, oldItem, item, hadOld)
+		m.recordStreamEvent(&changes, td, oldItem, item, hadOld)
 	}
 
 	m.mu.Unlock()
-	m.flushStreamDeliveries(ctx)
+	m.deliverStreams(ctx, changes)
 
 	return nil
 }
@@ -1369,9 +1377,6 @@ func (m *Mock) TransactWriteItems(
 	ctx context.Context, table string, puts []map[string]any, deletes []map[string]any,
 ) error {
 	m.mu.Lock()
-	// flush is registered before the unlock defer so it runs after the lock is
-	// released (defers are LIFO), delivering stream records outside m.mu.
-	defer func() { m.flushStreamDeliveries(ctx) }()
 	defer m.mu.Unlock()
 
 	td, exists := m.tables[table]
@@ -1390,29 +1395,32 @@ func (m *Mock) TransactWriteItems(
 		}
 	}
 
-	m.applyTransactPuts(td, puts)
-	m.applyTransactDeletes(td, deletes)
+	var changes streamBatch
+
+	m.applyTransactPuts(&changes, td, puts)
+	m.applyTransactDeletes(&changes, td, deletes)
+	m.deliverStreams(ctx, changes)
 
 	return nil
 }
 
-func (m *Mock) applyTransactPuts(td *tableData, puts []map[string]any) {
+func (m *Mock) applyTransactPuts(changes *streamBatch, td *tableData, puts []map[string]any) {
 	for _, item := range puts {
 		key := itemKey(td.config, item)
 		oldItem, hadOld := td.items.Get(key)
 		td.items.Set(key, item)
-		m.recordStreamEvent(td, oldItem, item, hadOld)
+		m.recordStreamEvent(changes, td, oldItem, item, hadOld)
 	}
 }
 
-func (m *Mock) applyTransactDeletes(td *tableData, deletes []map[string]any) {
+func (m *Mock) applyTransactDeletes(changes *streamBatch, td *tableData, deletes []map[string]any) {
 	for _, key := range deletes {
 		k := itemKey(td.config, key)
 		oldItem, hadOld := td.items.Get(k)
 		td.items.Delete(k)
 
 		if hadOld {
-			m.recordStreamRemove(td, oldItem)
+			m.recordStreamRemove(changes, td, oldItem)
 		}
 	}
 }
@@ -1467,7 +1475,7 @@ func toUnixTimestamp(val any) int64 {
 }
 
 // recordStreamEvent records an INSERT or MODIFY stream event. Caller must hold m.mu.
-func (m *Mock) recordStreamEvent(td *tableData, oldItem, newItem map[string]any, hadOld bool) {
+func (m *Mock) recordStreamEvent(changes *streamBatch, td *tableData, oldItem, newItem map[string]any, hadOld bool) {
 	if !td.streamConfig.Enabled {
 		return
 	}
@@ -1479,29 +1487,28 @@ func (m *Mock) recordStreamEvent(td *tableData, oldItem, newItem map[string]any,
 
 	rec := m.buildStreamRecord(td, eventType, oldItem, newItem)
 	td.streamRecords = appendStreamRecord(td.streamRecords, &rec)
-	m.queueStreamDelivery(td, &rec)
+	m.collectChange(changes, td, &rec)
 }
 
 // recordStreamRemove records a REMOVE stream event. Caller must hold m.mu.
-func (m *Mock) recordStreamRemove(td *tableData, oldItem map[string]any) {
+func (m *Mock) recordStreamRemove(changes *streamBatch, td *tableData, oldItem map[string]any) {
 	if !td.streamConfig.Enabled {
 		return
 	}
 
 	rec := m.buildStreamRecord(td, "REMOVE", oldItem, nil)
 	td.streamRecords = appendStreamRecord(td.streamRecords, &rec)
-	m.queueStreamDelivery(td, &rec)
+	m.collectChange(changes, td, &rec)
 }
 
-// queueStreamDelivery buffers a change record for out-of-lock delivery to the
+// collectChange adds a change record to the batch deliverStreams hands to the
 // stream's Lambda event-source-mappings. A no-op when no invoker is wired.
-// Caller must hold m.mu.
-func (m *Mock) queueStreamDelivery(td *tableData, rec *driver.StreamRecord) {
+func (m *Mock) collectChange(changes *streamBatch, td *tableData, rec *driver.StreamRecord) {
 	if m.streamInvoker == nil || td.config.StreamArn == "" {
 		return
 	}
 
-	m.pendingStream = append(m.pendingStream, pendingStreamEvent{
+	*changes = append(*changes, streamEvent{
 		streamARN: td.config.StreamArn,
 		region:    arnRegion(td.config.TableArn, m.opts.Region),
 		viewType:  td.streamConfig.ViewType,
@@ -1509,48 +1516,35 @@ func (m *Mock) queueStreamDelivery(td *tableData, rec *driver.StreamRecord) {
 	})
 }
 
-// flushStreamDeliveries drains the buffered stream records and delivers them to
-// the stream's Lambda event-source-mappings, grouping consecutive records of the
-// same stream into a single event batch (as a real ESM invoke would). It runs
-// after m.mu is released so a mapped Lambda may safely call back into DynamoDB.
+// deliverStreams hands the change records of one write call to the Lambda
+// event-source-mappings of their streams, consecutive records of one stream in
+// one event batch (as a real ESM invoke would). It runs after the call released
+// m.mu, so a mapped Lambda may write back into DynamoDB.
 //
-// callerCtx is the write call's own context, used only to read the re-entrant
-// delivery depth (internal/recursionguard): a mapped Lambda commonly writes
-// back into its own source table (mark-processed, audit-append, status-bump),
-// re-entering here through the very same synchronous call chain
-// (Put/Update/DeleteItem -> flush -> DeliverEventSourceBatch -> Invoke ->
-// handler -> Put/Update/DeleteItem -> ...). Delivery itself always runs on a
-// fresh background context, decoupled from callerCtx's cancellation/deadline
-// (delivery must still complete once the write call has already returned),
-// carrying forward only the depth so the chain stays bounded.
-func (m *Mock) flushStreamDeliveries(callerCtx context.Context) {
-	if m.streamInvoker == nil {
+// The delivery outlives a caller that went away, and its Lambda's writes are
+// calls of their own, not part of the caller's batch request. ctx still carries
+// the re-entrant delivery depth (internal/recursionguard) that bounds a Lambda
+// writing into its own source table.
+func (m *Mock) deliverStreams(ctx context.Context, changes streamBatch) {
+	if m.streamInvoker == nil || len(changes) == 0 {
 		return
 	}
 
-	m.mu.Lock()
-	pending := m.pendingStream
-	m.pendingStream = nil
-	m.mu.Unlock()
+	lifecycle.Defer(ctx, func(ctx context.Context) {
+		ctx = driver.WithoutRequestScope(context.WithoutCancel(ctx))
 
-	ctx := recursionguard.WithDepth(context.Background(), recursionguard.Depth(callerCtx))
+		for i := 0; i < len(changes); {
+			first := &changes[i]
 
-	for i := 0; i < len(pending); {
-		j := i + 1
-		for j < len(pending) && pending[j].streamARN == pending[i].streamARN {
-			j++
+			var batch []driver.StreamRecord
+			for ; i < len(changes) && changes[i].streamARN == first.streamARN; i++ {
+				batch = append(batch, changes[i].rec)
+			}
+
+			_, _ = m.streamInvoker.DeliverEventSourceBatch(ctx, first.streamARN,
+				buildLambdaStreamEvent(first.streamARN, first.region, first.viewType, batch))
 		}
-
-		batch := make([]driver.StreamRecord, 0, j-i)
-		for k := i; k < j; k++ {
-			batch = append(batch, pending[k].rec)
-		}
-
-		payload := buildLambdaStreamEvent(pending[i].streamARN, pending[i].region, pending[i].viewType, batch)
-		_, _ = m.streamInvoker.DeliverEventSourceBatch(ctx, pending[i].streamARN, payload)
-
-		i = j
-	}
+	})
 }
 
 func (m *Mock) buildStreamRecord(

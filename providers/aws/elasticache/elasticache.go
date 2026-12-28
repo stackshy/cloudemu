@@ -316,7 +316,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	}
 
 	out := m.commitCache(&info)
-	m.emitClusterMetrics(info.Name, true)
+	m.emitClusterMetrics(ctx, info.Name, true)
 
 	return out, nil
 }
@@ -616,7 +616,7 @@ func applyCacheModify(info *driver.CacheInfo, cfg *driver.ModifyCacheConfig) {
 // nodeIDs are the CacheNodeIdsToReboot; none reboots every node, which keeps
 // the original two-argument call working. Duplicates are ignored and an id the
 // cluster does not have is an InvalidParameterValue.
-func (m *Mock) RebootCache(_ context.Context, name string, nodeIDs ...string) (*driver.CacheInfo, error) {
+func (m *Mock) RebootCache(ctx context.Context, name string, nodeIDs ...string) (*driver.CacheInfo, error) {
 	m.mu.Lock()
 
 	cd, err := m.mutableCache(name)
@@ -639,7 +639,7 @@ func (m *Mock) RebootCache(_ context.Context, name string, nodeIDs ...string) (*
 	m.recordReboot(name, nodes)
 	m.mu.Unlock()
 
-	m.emitClusterMetrics(name, true)
+	m.emitClusterMetrics(ctx, name, true)
 
 	return &result, nil
 }
@@ -687,7 +687,7 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 
 	// Monitoring is another service, so the stopped-node readings go out with mu
 	// released.
-	m.emitClusterMetrics(name, false)
+	m.emitClusterMetrics(ctx, name, false)
 
 	return nil
 }
@@ -884,7 +884,7 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 }
 
 // Set stores a value in the cache with an optional TTL.
-func (m *Mock) Set(_ context.Context, cacheName, key string, value []byte, ttl time.Duration) error {
+func (m *Mock) Set(ctx context.Context, cacheName, key string, value []byte, ttl time.Duration) error {
 	cd, ok := m.caches.Get(cacheName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
@@ -904,13 +904,13 @@ func (m *Mock) Set(_ context.Context, cacheName, key string, value []byte, ttl t
 
 	cd.items.Set(key, item)
 
-	m.emitDataMetric("CurrItems", float64(cd.items.Len()), cacheName)
+	m.emitDataMetric(ctx, "CurrItems", float64(cd.items.Len()), cacheName)
 
 	return nil
 }
 
 // Get retrieves a value from the cache.
-func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, error) {
+func (m *Mock) Get(ctx context.Context, cacheName, key string) (*driver.Item, error) {
 	cd, ok := m.caches.Get(cacheName)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
@@ -918,7 +918,7 @@ func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, erro
 
 	item, ok := cd.items.Get(key)
 	if !ok {
-		m.emitDataMetric("CacheMisses", 1, cacheName)
+		m.emitDataMetric(ctx, "CacheMisses", 1, cacheName)
 
 		return nil, errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
 	}
@@ -927,12 +927,12 @@ func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, erro
 	now := m.opts.Clock.Now()
 	if item.HasTTL && now.After(item.ExpiresAt) {
 		cd.items.Delete(key)
-		m.emitDataMetric("CacheMisses", 1, cacheName)
+		m.emitDataMetric(ctx, "CacheMisses", 1, cacheName)
 
 		return nil, errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
 	}
 
-	m.emitDataMetric("CacheHits", 1, cacheName)
+	m.emitDataMetric(ctx, "CacheHits", 1, cacheName)
 
 	data := make([]byte, len(item.Value))
 	copy(data, item.Value)
@@ -951,7 +951,7 @@ func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, erro
 }
 
 // Delete removes a value from the cache.
-func (m *Mock) Delete(_ context.Context, cacheName, key string) error {
+func (m *Mock) Delete(ctx context.Context, cacheName, key string) error {
 	cd, ok := m.caches.Get(cacheName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
@@ -961,7 +961,7 @@ func (m *Mock) Delete(_ context.Context, cacheName, key string) error {
 		return errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
 	}
 
-	m.emitDataMetric("CurrItems", float64(cd.items.Len()), cacheName)
+	m.emitDataMetric(ctx, "CurrItems", float64(cd.items.Len()), cacheName)
 
 	return nil
 }

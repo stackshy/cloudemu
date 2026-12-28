@@ -179,7 +179,7 @@ func signatureVersionOf(td *topicData) string {
 
 // controlMessage sends a SubscriptionConfirmation or UnsubscribeConfirmation to
 // an http(s) subscription. The SubscribeURL points back at this emulator.
-func (m *Mock) controlMessage(td *topicData, sub *driver.SubscriptionInfo, msgType, base string) {
+func (m *Mock) controlMessage(ctx context.Context, td *topicData, sub *driver.SubscriptionInfo, msgType, base string) {
 	token := sub.ConfirmationToken
 	if token == "" {
 		// A confirmed subscription has no pending token; its UnsubscribeConfirmation
@@ -223,7 +223,7 @@ func (m *Mock) controlMessage(td *topicData, sub *driver.SubscriptionInfo, msgTy
 		d.subARN = sub.ID
 	}
 
-	m.sendHTTP(&d)
+	m.sendHTTP(ctx, &d)
 }
 
 // fanOutToHTTP POSTs a Notification to every confirmed http(s) subscription
@@ -258,7 +258,7 @@ func (m *Mock) fanOutToHTTP(ctx context.Context, td *topicData, msgID string, in
 			d.body = body
 		}
 
-		m.sendHTTP(&d)
+		m.sendHTTP(ctx, &d)
 	}
 }
 

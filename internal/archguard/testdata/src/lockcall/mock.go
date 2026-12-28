@@ -6,6 +6,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	snap "github.com/stackshy/cloudemu/v2/internal/snapshot"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -192,4 +193,19 @@ func (d *database) Rename(ctx context.Context, id string) {
 
 	defer d.ops.HoldKeys(ctx, id)() // want
 	_ = d.Resize(ctx, id)           // want
+}
+
+// recordLater hands the metric to the boundary of the call, so its callers may hold
+// the lock.
+func (m *Mock) recordLater(ctx context.Context) {
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, nil) })
+}
+
+func (m *Mock) CreateRecorded(ctx context.Context) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.recordLater(ctx)
+	lifecycle.Defer(ctx, m.emit)
+	func() { _ = m.monitoring.PutMetricData(ctx, nil) }() // want
 }

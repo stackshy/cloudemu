@@ -151,10 +151,6 @@ type interp struct {
 // output (or error/cause), the full event history, and the accumulated Wait
 // duration (used to extend the settle window under AsyncSettle).
 func Run(ctx context.Context, def *StateMachineDef, in *RunInput) *RunResult {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-
 	maxSteps := in.MaxSteps
 	if maxSteps <= 0 {
 		maxSteps = defaultMaxSteps
