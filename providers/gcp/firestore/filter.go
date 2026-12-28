@@ -8,6 +8,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
 
+// sqlNotEqual is the not-equal operator of the shared evaluator.
+const sqlNotEqual = "<>"
+
 // buildFilterNode translates a Firestore StructuredQuery where clause into an
 // expr AST, reusing the shared type-aware evaluator. A nil filter (or an empty
 // composite) yields a nil node, meaning "match every document".
@@ -70,8 +73,8 @@ func fieldFilterNode(f *driver.FirestoreFilter) (expr.Node, error) {
 // equal to the value. Firestore excludes absent and null fields from a !=
 // filter (a bare negation would wrongly include them), mirroring notInNode.
 func notEqualNode(path *expr.PathOperand, val *expr.ValueOperand) expr.Node {
-	presentAndNotNull := &expr.Comparison{Op: "<>", Left: path, Right: &expr.ValueOperand{Value: nil}}
-	notEqual := &expr.Comparison{Op: "<>", Left: path, Right: val}
+	presentAndNotNull := &expr.Comparison{Op: sqlNotEqual, Left: path, Right: &expr.ValueOperand{Value: nil}}
+	notEqual := &expr.Comparison{Op: sqlNotEqual, Left: path, Right: val}
 
 	return &expr.And{Left: presentAndNotNull, Right: notEqual}
 }
@@ -102,7 +105,7 @@ func listFilterNode(path *expr.PathOperand, op string, operand any) (expr.Node, 
 // to any member. Firestore excludes absent and null fields from not-in (a bare
 // negation would wrongly include them).
 func notInNode(path *expr.PathOperand, members []any) expr.Node {
-	presentAndNotNull := &expr.Comparison{Op: "<>", Left: path, Right: &expr.ValueOperand{Value: nil}}
+	presentAndNotNull := &expr.Comparison{Op: sqlNotEqual, Left: path, Right: &expr.ValueOperand{Value: nil}}
 	return &expr.And{Left: presentAndNotNull, Right: &expr.Not{Child: inNode(path, members)}}
 }
 
@@ -168,7 +171,7 @@ func unaryFilterNode(uf *driver.FirestoreFilter) (expr.Node, error) {
 	case "IS_NULL":
 		return &expr.Comparison{Op: "=", Left: path, Right: &expr.ValueOperand{Value: nil}}, nil
 	case "IS_NOT_NULL":
-		return &expr.Comparison{Op: "<>", Left: path, Right: &expr.ValueOperand{Value: nil}}, nil
+		return &expr.Comparison{Op: sqlNotEqual, Left: path, Right: &expr.ValueOperand{Value: nil}}, nil
 	default:
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"unsupported unary op %q (IS_NAN/IS_NOT_NAN are not modeled)", uf.Op)
