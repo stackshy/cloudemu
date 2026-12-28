@@ -84,7 +84,8 @@ For AWS, that is an environment variable. Current AWS SDKs and the AWS CLI read 
 
 ```sh
 export AWS_ENDPOINT_URL=http://127.0.0.1:4566
-export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1
+export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test
+export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1   # Python reads the second one
 ```
 
 Would you rather set it in code? This is all that changes:

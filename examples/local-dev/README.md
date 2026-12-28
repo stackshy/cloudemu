@@ -31,6 +31,7 @@ AWS_ENDPOINT_URL=http://127.0.0.1:4566   # inside compose: http://cloudemu:4566
 AWS_ACCESS_KEY_ID=test
 AWS_SECRET_ACCESS_KEY=test
 AWS_REGION=us-east-1
+AWS_DEFAULT_REGION=us-east-1   # the one Python reads
 ```
 
 In production you leave `AWS_ENDPOINT_URL` out and use your real credentials or an IAM role. The two files `local.env.example` and `production.env.example` show both.

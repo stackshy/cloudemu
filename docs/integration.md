@@ -14,7 +14,8 @@ Set these and start your app:
 
 ```sh
 export AWS_ENDPOINT_URL=http://127.0.0.1:4566
-export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1
+export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test
+export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1   # Python reads the second one
 ```
 
 This works with the AWS CLI and every current AWS SDK. **An old SDK ignores `AWS_ENDPOINT_URL` without a word and calls real AWS.** The Go SDK reads it since the end of 2023 (`config` v1.27). If you are not sure about yours, set the endpoint in code:
