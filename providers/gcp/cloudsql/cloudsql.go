@@ -947,6 +947,10 @@ func (m *Mock) DescribeSnapshots(
 		out = append(out, cloneSnapshot(snap))
 	}
 
+	if len(ids) == 1 && len(out) == 0 {
+		return nil, cerrors.Newf(cerrors.NotFound, "backup run %s not found", ids[0])
+	}
+
 	return out, nil
 }
 

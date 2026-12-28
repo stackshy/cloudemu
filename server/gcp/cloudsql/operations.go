@@ -216,11 +216,6 @@ func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, p *sqlPath
 		return
 	}
 
-	if len(insts) == 0 {
-		writeInstanceErr(w, cerrors.Newf(cerrors.NotFound, "instance %q not found", p.name))
-		return
-	}
-
 	writeJSON(w, http.StatusOK, toSQLInstance(&insts[0], p.project))
 }
 
@@ -317,11 +312,6 @@ func (h *Handler) getBackupRun(w http.ResponseWriter, r *http.Request, p *sqlPat
 		// Surface the real backend error rather than masking every failure as
 		// NOT_FOUND (which would send callers debugging the wrong subsystem).
 		writeErr(w, err)
-		return
-	}
-
-	if len(snaps) == 0 {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "backup run "+p.subName+" not found")
 		return
 	}
 
