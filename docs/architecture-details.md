@@ -209,8 +209,8 @@ OCI is not finished. It is built like the other clouds, one service at a time. A
 
 [STRUCTURE.md](STRUCTURE.md) has the naming rules and the full layout.
 
-## When a guard test fails
+## When a rule test fails
 
-Many of the rules on this page are checked by tests whose names start with `TestGuard`. The message says what is wrong and usually how to fix it. The full list of rules, together with the known problems and the gaps we left on purpose, is in [architecture-rules.md](architecture-rules.md).
+Tests whose names start with `TestGuard` check [the rules](architecture.md#the-rules). The message says which rule is broken and usually how to fix it. Fix the code, not the test.
 
 [Testing like a real user](contributing/testing.md) explains the tests that run real SDKs, CLIs and Terraform.

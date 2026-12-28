@@ -135,11 +135,9 @@ For a **new service**:
 
 ## 7. Old names
 
-Some files are older than these rules. They're listed in `internal/archguard/testdata/file_names.txt` and `same_file_name.txt`. The lists may only get shorter: when you rename a file, delete its line, and never add one.
+Some files are older than these rules and still have an old name. Don't copy it. If you rename one, do it in a pull request of its own, one service at a time, because many branches touch the same files.
 
-Rename one service per pull request and change nothing else in it. Many branches touch the same files, and a big rename would get in everybody's way.
-
-The `Structure` job in CI runs `TestGuardStructure`. It fails if:
+CI tells you when a name or a folder is wrong. It fails if:
 
 - a folder repeats the name of its cloud
 - there is an unknown folder in `providers/`, `server/` or at the top level

@@ -26,7 +26,7 @@ const rulesSection = "## The rules"
 const architectureDoc = "docs/architecture.md"
 
 // TestGuardDocsNameEveryGuard keeps the "Rules and guards" table of
-// docs/architecture-rules.md equal to the guards in the code: every
+// internal/archguard/RULES.md equal to the guards in the code: every
 // TestGuard<Name> of the root module and contrib/terraform has one row naming
 // its file, every row has a guard, and the rows are sorted. Every guard the
 // list of rules names exists. AGENTS.md must link docs/architecture.md, which
@@ -90,7 +90,7 @@ func TestGuardDocsNameEveryGuard(t *testing.T) {
 		}
 	}
 
-	for file, link := range map[string]string{"AGENTS.md": architectureDoc, architectureDoc: filepath.Base(servetest.RulesDoc)} {
+	for file, link := range map[string]string{"AGENTS.md": architectureDoc, architectureDoc: "../" + servetest.RulesDoc} {
 		text, err := os.ReadFile(filepath.Join(repo(t).root, file))
 		if err != nil {
 			t.Fatal(err)

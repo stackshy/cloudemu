@@ -72,7 +72,7 @@ Sometimes you know that a case fails and cannot fix it yet. Mark it instead of l
 Gap: &servetest.Gap{Issues: []string{"B1"}, Symptom: `status 500`}
 ```
 
-The ids come from the [open issues](../architecture-rules.md#open-architecture-issues) or the [deferrals](../architecture-rules.md#deferrals). `Symptom` is a regular expression for the failure you expect. The row passes as long as it fails that way. When it fails differently, or starts to pass, the test goes red. So whoever fixes the bug also removes the gap.
+The ids come from the [open issues](../../internal/archguard/RULES.md#open-architecture-issues) or the [deferrals](../../internal/archguard/RULES.md#deferrals). `Symptom` is a regular expression for the failure you expect. The row passes as long as it fails that way. When it fails differently, or starts to pass, the test goes red. So whoever fixes the bug also removes the gap.
 
 ## Docker
 
@@ -101,7 +101,7 @@ gh run download <run id> -D results
 go run ./internal/servetest/runcheck -update results
 ```
 
-A row cannot be dropped from a list to get green. See [test removals](../architecture-rules.md#owner-approved-test-removals).
+A row cannot be dropped from a list to get green. See [test removals](../../internal/archguard/RULES.md#owner-approved-test-removals).
 
 Every night, and when you start the workflow by hand, CI also runs the large sizes, every mode on the image, the load tests on a server with the race detector, and the whole tree with `-race`. On a pull request the race detector runs on the packages you changed and a small fixed set.
 

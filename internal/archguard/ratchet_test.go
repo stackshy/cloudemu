@@ -488,14 +488,14 @@ func ratchetDebts(name, text string) ([]debtLine, error) {
 	return out, nil
 }
 
-// ownerAllowSection is the docs/architecture-rules.md section whose table lists the
+// ownerAllowSection is the internal/archguard/RULES.md section whose table lists the
 // lines the owner added to an owner-edited allow-list.
 const ownerAllowSection = "Owner-edited allow lines"
 
 // ownerAllowLists maps each ratchet file whose rule keeps an owner-edited
 // allow-list to the classes of that list: the classes that file needs for
 // sites that are right as they are (a transient cache, the function that runs
-// a gate stage). Its guard row in docs/architecture-rules.md says so. A new line of
+// a gate stage). Its guard row in internal/archguard/RULES.md says so. A new line of
 // such a class still fails TestGuardRatchetsOnlyShrink until the owner adds
 // its row to the "Owner-edited allow lines" table.
 func ownerAllowLists() map[string][]string {
@@ -511,7 +511,7 @@ func ownerAllowLists() map[string][]string {
 }
 
 // ownerAllowRows reads the "Owner-edited allow lines" table of doc, a
-// revision of docs/architecture-rules.md: file, key and class of each line the
+// revision of internal/archguard/RULES.md: file, key and class of each line the
 // owner approved. A revision without the section approves nothing.
 func ownerAllowRows(doc string) (map[[3]string]bool, error) {
 	out := map[[3]string]bool{}
@@ -619,7 +619,7 @@ func grownDebt(base, head []debtLine, was siteHistory) []debtLine {
 }
 
 // ratchetRev is one revision of a ratchet file: its name in messages, its
-// text, and the text of docs/architecture-rules.md at that revision, which only the
+// text, and the text of internal/archguard/RULES.md at that revision, which only the
 // base revision needs.
 type ratchetRev struct{ name, ratchet, doc string }
 
@@ -653,7 +653,7 @@ func shrinkViolations(f shrinkFile, base, head ratchetRev, was siteHistory) ([]d
 // so a new violation cannot pass by adding its own line, allow lines
 // included, or counting itself into a listed declaration (ratchets
 // only shrink). The one exception is a line of an owner-edited
-// allow-list whose row is in the base revision's docs/architecture-rules.md. A file
+// allow-list whose row is in the base revision's internal/archguard/RULES.md. A file
 // the base does not have holds only what a file that went held, or has its
 // own row (newRatchetViolations). The driver API golden only grows: a line it
 // loses needs a break line, which needs the owner's row as well.
@@ -932,7 +932,7 @@ func TestOwnerAllowListApproval(t *testing.T) {
 // owner-edited allow-list: "Owner-edited allow-list: `a`, `b`."
 var ownerAllowMarker = regexp.MustCompile("Owner-edited allow-list: ([^.]*)\\.") //nolint:gochecknoglobals // a compiled pattern
 
-// TestOwnerAllowListsDocumented keeps ownerAllowLists and docs/architecture-rules.md
+// TestOwnerAllowListsDocumented keeps ownerAllowLists and internal/archguard/RULES.md
 // in step: a guard row that names a listed file documents its classes in an
 // "Owner-edited allow-list:" sentence, no other row has one, and every row of
 // the "Owner-edited allow lines" table names a listed file and class and the

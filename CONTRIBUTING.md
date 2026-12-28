@@ -86,7 +86,7 @@ Most failures need one command. Run it and commit what it changed:
 
 **Docker image**, **Real-user**, **Terraform** and **Contrib** run the real-user tests above and the modules in `contrib/`.
 
-**Structure** and **Ratchets** fail when a rule of the code base is broken. The message names the rule, and [Architecture rules](docs/architecture-rules.md) explains it.
+**Structure** and **Ratchets** fail when a rule of the code base is broken. The message names the rule, and [Architecture](docs/architecture.md#the-rules) explains it.
 
 **CodeQL** and **Dependency Review** look for security problems in the code and in new dependencies.
 

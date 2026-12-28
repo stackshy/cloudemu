@@ -17,4 +17,4 @@ I want to ...
 
 ## Change CloudEmu
 
-Read [CONTRIBUTING](../CONTRIBUTING.md) first. Then: [how it works](architecture.md), [how to add an operation](architecture-details.md), [where a file goes](STRUCTURE.md), [the rules that tests enforce](architecture-rules.md), [how to test](contributing/testing.md) and [how to add an Oracle Cloud service](contributing/oci.md).
+Read [CONTRIBUTING](../CONTRIBUTING.md) first. Then: [how it works and the rules](architecture.md), [how to add an operation](architecture-details.md), [where a file goes](STRUCTURE.md), [how to test](contributing/testing.md) and [how to add an Oracle Cloud service](contributing/oci.md).

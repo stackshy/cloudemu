@@ -11,7 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// guardReplacementSection is the docs/architecture-rules.md section whose table
+// guardReplacementSection is the internal/archguard/RULES.md section whose table
 // lists the guards the owner lets another guard replace.
 const guardReplacementSection = "Guard replacements"
 
@@ -179,7 +179,7 @@ const codeOwnersFile = ".github/CODEOWNERS"
 // ownedPaths are the files that decide what CI checks. A guard that is edited
 // to check less still runs, so only a review by the owner stops it.
 func ownedPaths() []string {
-	return []string{"/.github/", "/.golangci.yml", "/docs/architecture.md", "/docs/architecture-rules.md", "/internal/archguard/",
+	return []string{"/.github/", "/.golangci.yml", "/docs/architecture.md", "/internal/archguard/",
 		"/internal/servetest/runcheck/", "/persist/testdata/"}
 }
 

@@ -60,8 +60,6 @@ Go code that uses CloudEmu as a library skips the first two steps. The rest is t
 
 **A provider** follows the rules of the real service and keeps the data. It knows nothing about HTTP. It's in `providers/<cloud>/<service>`.
 
-Some older handlers still make decisions of their own. Please don't add more: Go code skips the handler, so it would miss them.
-
 The driver is not in the picture because it is only an agreement: the handler calls it and the provider fulfils it. SQS, Service Bus and Pub/Sub share one, so the same Go code can work with all three.
 
 ## Where does my change go?
@@ -71,9 +69,44 @@ The driver is not in the picture because it is only an agreement: the handler ca
 - A service lacks an operation: **the driver** first, then the provider, then the handler.
 - It should happen on every call of every service: **an interceptor**.
 
+## The rules
+
+These rules hold for every cloud and every service. Tests check them on each pull request.
+
+**Each part keeps to its job**
+
+- Only providers keep data. The server, the handlers and the interceptors keep none.
+- Handlers only translate. Checks, default values and "not found" errors belong in the provider, so Go code gets them too. Some older handlers still do more. Don't copy them.
+- Providers know nothing about HTTP. They return a plain error, and the handler turns it into the answer of the cloud.
+- A handler reaches a service only through its driver, never through the provider itself.
+
+**Every call takes the same way**
+
+- Every request passes the same checks of the server, such as sign-in and locks. A handler never does them itself.
+- Every call to a driver runs through the interceptors once, from HTTP and from Go alike.
+- A request CloudEmu doesn't support gets a clear "not implemented" error in the format of its cloud. It never ends up in another operation.
+
+**Things are built once**
+
+- What several clouds need is written once and shared, not copied for each cloud.
+- A driver only grows. You can add a method, but not change or remove one.
+- Files and folders follow [Structure and naming](STRUCTURE.md).
+
+**State is safe**
+
+- What a provider keeps survives saving and loading. If something should not, the code says why.
+- Time comes from the clock in `config`, so tests can move it.
+- Background work stops when CloudEmu stops or is reset.
+
+**Checks stay strict**
+
+- Nobody removes or weakens a test to get a pull request through.
+- If a rule stops you, change the code. If you think the rule is wrong, open an issue.
+
 ## Read more
 
 - [Architecture details](architecture-details.md): how to add an operation step by step, and how saving, locks and background work are done
 - [Structure and naming](STRUCTURE.md): where files go and what they are called
-- [Architecture rules](architecture-rules.md): what the tests check, for when one of them fails
 - [Testing like a real user](contributing/testing.md): the tests with real SDKs, CLIs and Terraform
+
+The tests keep their own lists in [internal/archguard/RULES.md](../internal/archguard/RULES.md). You don't need to read that file.

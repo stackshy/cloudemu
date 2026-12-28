@@ -36,7 +36,7 @@ Go code that uses cloudemu as a library starts at step 3. More: [docs/architectu
 - A missing operation: the driver first, then the provider, then the handler.
 - Something that has to happen on every call: an interceptor.
 
-[Architecture details](docs/architecture-details.md) shows how to add an operation step by step, and [Structure](docs/STRUCTURE.md) says what files are called. If a test named `TestGuard...` fails, look it up in [Architecture rules](docs/architecture-rules.md).
+[Architecture details](docs/architecture-details.md) shows how to add an operation step by step, and [Structure](docs/STRUCTURE.md) says what files are called. Follow [the rules](docs/architecture.md#the-rules): they are the source of truth, and tests named `TestGuard...` check them. If one fails, its message says what to do.
 
 ## Build, test, lint
 
