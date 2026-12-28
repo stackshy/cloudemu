@@ -325,6 +325,21 @@ func (a *API) GetFirewallRule(ctx context.Context, server string, name string) (
 		})
 }
 
+func (a *API) GetInstanceInScope(ctx context.Context, id string, filter scope.Scope) (*rdsdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetInstanceInScope(ctx, id, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "GetInstanceInScope", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "filter": filter} },
+		func(ctx context.Context) (*rdsdriver.Instance, error) {
+			return a.Mock.GetInstanceInScope(ctx, id, filter)
+		})
+}
+
 func (a *API) ListConfigurations(ctx context.Context, server string) ([]rdsdriver.Configuration, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -392,6 +407,21 @@ func (a *API) ModifyInstance(ctx context.Context, id string, input rdsdriver.Mod
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "ModifyInstance", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "input": input} },
 		func(ctx context.Context) (*rdsdriver.Instance, error) { return a.Mock.ModifyInstance(ctx, id, input) })
+}
+
+func (a *API) ModifyInstanceInScope(ctx context.Context, id string, input rdsdriver.ModifyInstanceInput, filter scope.Scope) (*rdsdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ModifyInstanceInScope(ctx, id, input, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "ModifyInstanceInScope", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "input": input, "filter": filter} },
+		func(ctx context.Context) (*rdsdriver.Instance, error) {
+			return a.Mock.ModifyInstanceInScope(ctx, id, input, filter)
+		})
 }
 
 func (a *API) RebootInstance(ctx context.Context, id string) error {

@@ -40,11 +40,6 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 		RestrictOutboundNetworkAccess: reqRONA,
 	}
 
-	// Azure SQL synthesizes version "12.0" when a server create omits it.
-	if cfg.EngineVersion == "" {
-		cfg.EngineVersion = defaultServerVersion
-	}
-
 	// ARM PUT of a new resource returns 201 Created; an in-place update of an
 	// existing one returns 200.
 	status := http.StatusCreated
@@ -59,7 +54,7 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 		// Upsert: PUT on an existing server applies the body (admin/version/tags)
 		// rather than returning the stale record. Use the raw request version so
 		// a PUT that omits version preserves the existing one (ModifyCluster
-		// guards empty), not the create-time "12.0" default.
+		// guards empty).
 		cluster, err = h.db.ModifyCluster(r.Context(), rp.ResourceName, rdsdriver.ModifyInstanceInput{
 			EngineVersion:                 reqVersion,
 			Tags:                          body.Tags,
@@ -105,11 +100,6 @@ func (h *Handler) getServer(w http.ResponseWriter, r *http.Request, rp *azurearm
 	clusters, err := h.db.DescribeClusters(r.Context(), []string{rp.ResourceName})
 	if err != nil {
 		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	if len(clusters) == 0 {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "server "+rp.ResourceName+" not found"))
 		return
 	}
 
@@ -168,27 +158,6 @@ func (h *Handler) databases() (rdsdriver.Databases, bool) {
 	return d, ok
 }
 
-// databaseStatuser is the optional provider capability that reports a
-// database's transient ARM status (Creating / Scaling) while an async settle
-// window is active. Providers that don't implement it (settle disabled or not
-// adopted) leave the status empty, so read responses report the terminal
-// Online. Kept an assertion (not a required interface method) so the wire
-// layer stays decoupled from the settle overlay.
-type databaseStatuser interface {
-	DatabaseTransientStatus(server, name string) string
-}
-
-// databaseStatus returns the transient status the provider reports for a
-// database, or "" when the provider doesn't expose one.
-func (h *Handler) databaseStatus(server, name string) string {
-	s, ok := h.db.(databaseStatuser)
-	if !ok {
-		return ""
-	}
-
-	return s.DatabaseTransientStatus(server, name)
-}
-
 func dbCfgFromBody(body *armDatabase, rp *azurearm.ResourcePath) rdsdriver.DatabaseConfig {
 	cfg := rdsdriver.DatabaseConfig{
 		Server:   rp.ResourceName,
@@ -235,7 +204,7 @@ func (h *Handler) putDatabase(w http.ResponseWriter, r *http.Request, rp *azurea
 
 	out, err := db.CreateDatabase(r.Context(), cfg)
 	if err == nil {
-		azurearm.WriteJSON(w, http.StatusOK, toARMDatabase(out, rp, h.databaseStatus(out.Server, out.Name)))
+		azurearm.WriteJSON(w, http.StatusOK, toARMDatabase(out, rp))
 		return
 	}
 
@@ -255,7 +224,7 @@ func (h *Handler) putDatabase(w http.ResponseWriter, r *http.Request, rp *azurea
 
 	out, err = replaceDatabase(r.Context(), db, &body, &cfg)
 	if err == nil {
-		azurearm.WriteJSON(w, http.StatusOK, toARMDatabase(out, rp, h.databaseStatus(out.Server, out.Name)))
+		azurearm.WriteJSON(w, http.StatusOK, toARMDatabase(out, rp))
 		return
 	}
 
@@ -435,7 +404,7 @@ func (h *Handler) getDatabase(w http.ResponseWriter, r *http.Request, rp *azurea
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toARMDatabase(out, rp, h.databaseStatus(out.Server, out.Name)))
+	azurearm.WriteJSON(w, http.StatusOK, toARMDatabase(out, rp))
 }
 
 func (*Handler) deleteDatabase(
@@ -462,7 +431,7 @@ func (h *Handler) listDatabases(
 
 	out := make([]armDatabase, 0, len(items))
 	for i := range items {
-		out = append(out, toARMDatabase(&items[i], rp, h.databaseStatus(items[i].Server, items[i].Name)))
+		out = append(out, toARMDatabase(&items[i], rp))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, armList[armDatabase]{Value: out})

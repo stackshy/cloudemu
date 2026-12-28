@@ -51,6 +51,18 @@ func HAEnabled(mode string) bool {
 	return mode == HAModeSameZone || mode == HAModeZoneRedundant
 }
 
+// HAModeOr is mode, or when it is empty the mode multiAZ stands for.
+func HAModeOr(mode string, multiAZ bool) string {
+	switch {
+	case mode != "":
+		return mode
+	case multiAZ:
+		return HAModeZoneRedundant
+	default:
+		return HAModeDisabled
+	}
+}
+
 // ValidHAMode reports whether mode is an accepted highAvailability.mode value.
 // The empty string is valid: it means "not specified" (no HA change on an
 // update, HA disabled on a create). Any other non-enum value is rejected, so a
@@ -827,6 +839,9 @@ type RestoreInstanceInput struct {
 	// taken from the backup."
 	StorageType string
 	Iops        int
+	// HighAvailabilityMode is the mode an Azure Flexible Server restore asks
+	// for. It has to be a known mode; the restored server has no standby.
+	HighAvailabilityMode string
 }
 
 // RestoreClusterInput configures restoring a cluster from a snapshot.
@@ -997,6 +1012,9 @@ type Database struct {
 	MaxSizeBytes            int64
 	BackupStorageRedundancy string
 	ReadScale               string
+	// Status is the ARM status of an Azure SQL database (Creating, Scaling,
+	// Online). It is worked out on each read and never stored.
+	Status string `json:",omitempty"`
 }
 
 // Databases is an OPTIONAL capability for managing the logical databases inside
@@ -1170,6 +1188,32 @@ type Failover interface {
 // implement this interface, so their DeleteInstance is used unscoped.
 type ScopedDelete interface {
 	DeleteInstanceInScope(ctx context.Context, id string, filter scope.Scope) error
+}
+
+// ReasonServerNameInUse is the reason of a create whose server name belongs to
+// another resource group: the names are part of a public host name.
+const ReasonServerNameInUse = "Conflict"
+
+// ScopedInstances is an OPTIONAL capability, discovered by type assertion, of
+// the providers that keep instances in resource groups (Azure MySQL/Postgres
+// Flexible Server). An instance outside filter is not found, and the check and
+// the change are one step.
+type ScopedInstances interface {
+	GetInstanceInScope(ctx context.Context, id string, filter scope.Scope) (*Instance, error)
+	ModifyInstanceInScope(ctx context.Context, id string, input ModifyInstanceInput, filter scope.Scope) (*Instance, error)
+}
+
+// VulnerabilityAssessment is the vulnerability assessment setting every Azure
+// SQL server has.
+type VulnerabilityAssessment struct {
+	Server string
+	State  string
+}
+
+// VulnerabilityAssessments is an OPTIONAL capability (Azure SQL), discovered by
+// type assertion.
+type VulnerabilityAssessments interface {
+	GetVulnerabilityAssessment(ctx context.Context, server string) (*VulnerabilityAssessment, error)
 }
 
 // VNetRuleConfig describes a virtual-network rule to create (Azure SQL).

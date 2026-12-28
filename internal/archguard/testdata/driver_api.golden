@@ -4352,6 +4352,8 @@ services/relationaldb/driver.ReplicaPromotion.PromoteReplica(context.Context, st
 services/relationaldb/driver.ReplicaReplication.StartReplica(context.Context, string) error
 services/relationaldb/driver.ReplicaReplication.StopReplica(context.Context, string) error
 services/relationaldb/driver.ScopedDelete.DeleteInstanceInScope(context.Context, string, scope.Scope) error
+services/relationaldb/driver.ScopedInstances.GetInstanceInScope(context.Context, string, scope.Scope) (*Instance, error)
+services/relationaldb/driver.ScopedInstances.ModifyInstanceInScope(context.Context, string, ModifyInstanceInput, scope.Scope) (*Instance, error)
 services/relationaldb/driver.ServerConnectionPolicies.GetConnectionPolicy(context.Context, string) (string, error)
 services/relationaldb/driver.ServerConnectionPolicies.SetConnectionPolicy(context.Context, string, string) (string, error)
 services/relationaldb/driver.SslCerts.CreateSslCert(context.Context, SslCertConfig) (*SslCert, error)
@@ -4377,6 +4379,7 @@ services/relationaldb/driver.VNetRules.CreateVNetRule(context.Context, VNetRuleC
 services/relationaldb/driver.VNetRules.DeleteVNetRule(context.Context, string, string) error
 services/relationaldb/driver.VNetRules.GetVNetRule(context.Context, string, string) (*VNetRule, error)
 services/relationaldb/driver.VNetRules.ListVNetRules(context.Context, string) ([]VNetRule, error)
+services/relationaldb/driver.VulnerabilityAssessments.GetVulnerabilityAssessment(context.Context, string) (*VulnerabilityAssessment, error)
 services/resourceexplorer2/driver.Indexes.CreateIndex(context.Context, map[string]string) (*Index, error)
 services/resourceexplorer2/driver.Indexes.DeleteIndex(context.Context, string) (*Index, time.Time, error)
 services/resourceexplorer2/driver.Indexes.GetIndex(context.Context) (*Index, error)

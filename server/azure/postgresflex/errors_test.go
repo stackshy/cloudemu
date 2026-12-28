@@ -48,7 +48,6 @@ func TestErrorsGolden(t *testing.T) {
 	pair("azurearm.WriteError 409 Conflict", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonConflict, servetest.ErrorGoldenMessage))
 	})
-	pair("rejectInvalidHAMode", func(w http.ResponseWriter, r *http.Request) { rejectInvalidHAMode(w, new(armServer)) })
 	pair("writeMethodNotAllowed", func(w http.ResponseWriter, r *http.Request) { writeMethodNotAllowed(w) })
 	pair("writeUnsupported", func(w http.ResponseWriter, r *http.Request) { writeUnsupported(w, "what") })
 

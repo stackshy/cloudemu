@@ -70,9 +70,7 @@ server/azure/loadbalancer	debt	G1	G1-def-server-rules	16
 server/azure/loganalytics	debt	G1	G1-def-server-rules
 server/azure/logic	debt	G1	G1-def-server-rules
 server/azure/monitor	debt	G1	G1-def-server-rules	6
-server/azure/mysqlflex	debt	G1	G1-def-server-rules	4
 server/azure/notificationhubs	debt	G1	G1-def-server-rules	7
-server/azure/postgresflex	debt	G1	G1-def-server-rules	4
 server/azure/privatedns	debt	G1	G1-def-server-rules
 server/azure/providers	debt	G1	G1-def-server-rules
 server/azure/queue	debt	G1	G1-def-server-rules	13
@@ -80,7 +78,7 @@ server/azure/resourcegraph	debt	G1	G1-def-server-rules	8
 server/azure/resourcegroups	debt	G1	G1-def-server-rules	4
 server/azure/servicebus	debt	G1	G1-def-server-rules	5
 server/azure/snapshots	debt	G1	G1-def-server-rules	7
-server/azure/sql	debt	G1	G1-def-server-rules	5
+server/azure/sql	debt	G1	G1-def-server-rules
 server/azure/sshpublickeys	debt	G1	G1-def-server-rules	3
 server/azure/storageaccount	debt	G1	G1-def-server-rules	23
 server/azure/streamanalytics	debt	G1	G1-def-server-rules

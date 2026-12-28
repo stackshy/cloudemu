@@ -39,6 +39,13 @@ func (m *Mock) modifyInstanceOperation(
 }
 
 //nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
+func (m *Mock) modifyInstanceInScopeOperation(
+	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput, _ scope.Scope, out *rdsdriver.Instance,
+) (opdriver.Start, bool) {
+	return m.modifyInstanceOperation(ctx, id, input, out)
+}
+
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) restoreInstanceFromSnapshotOperation(
 	ctx context.Context, _ rdsdriver.RestoreInstanceInput, out *rdsdriver.Instance,
 ) (opdriver.Start, bool) {
