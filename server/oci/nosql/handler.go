@@ -58,20 +58,6 @@ const (
 	querySummarize          = "summarize"
 )
 
-// ListTables sort keys, sort orders and lifecycle states, as the SDK's
-// ListTablesSortByEnum, ListTablesSortOrderEnum and
-// ListTablesLifecycleStateEnum spell them.
-const (
-	sortByTimeCreated = "timeCreated"
-	sortByName        = "name"
-	sortOrderAsc      = "ASC"
-	sortOrderDesc     = "DESC"
-	stateAll          = "ALL"
-)
-
-//nolint:gochecknoglobals // a lookup table, read-only after init.
-var tableStates = []string{stateAll, "CREATING", "UPDATING", "ACTIVE", "DELETING", "DELETED", "FAILED", "INACTIVE"}
-
 // maxPathSegments is /{version}/tables/{id}/{sub}/{name}.
 const maxPathSegments = 5
 
@@ -85,7 +71,7 @@ const maxPathSegments = 5
 type Extras interface {
 	CreateOCITable(ctx context.Context, spec dbdriver.OCITableSpec) (*dbdriver.OCITable, error)
 	GetOCITable(ctx context.Context, compartmentID, nameOrID string) (*dbdriver.OCITable, error)
-	ListOCITables(ctx context.Context, compartmentID, name string) ([]dbdriver.OCITable, error)
+	dbdriver.OCITableFinder
 	UpdateOCITable(
 		ctx context.Context, compartmentID, nameOrID string, upd dbdriver.OCITableUpdate,
 	) (*dbdriver.OCITable, error)

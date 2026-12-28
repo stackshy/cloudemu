@@ -39,16 +39,6 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
-	if req.Statement == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "statement is required"))
-		return
-	}
-
 	if req.IsPrepared {
 		unemulated(w, r, "prepared query",
 			"CloudEmu has no prepared-statement handle to hand back or bind variables to")

@@ -8268,6 +8268,16 @@
         ]
       },
       {
+        "name": "OCITableFinder",
+        "doc": "OCITableFinder lists tables by a filter.",
+        "operations": [
+          {
+            "name": "FindOCITables",
+            "doc": "FindOCITables returns the tables filter selects, in its order. A state, key"
+          }
+        ]
+      },
+      {
         "name": "TableAttributes",
         "doc": "TableAttributes is an OPTIONAL capability, discovered by type assertion (like",
         "operations": [

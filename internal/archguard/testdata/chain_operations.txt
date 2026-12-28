@@ -589,7 +589,6 @@ server/oci/nosql:GetOCIIndex	debt	H1	H1-def-driverless-providers
 server/oci/nosql:GetOCIRow	debt	H1	H1-def-driverless-providers
 server/oci/nosql:GetOCITable	debt	H1	H1-def-driverless-providers
 server/oci/nosql:ListOCIIndexes	debt	H1	H1-def-driverless-providers
-server/oci/nosql:ListOCITables	debt	H1	H1-def-driverless-providers
 server/oci/nosql:PutOCIRow	debt	H1	H1-def-driverless-providers
 server/oci/nosql:QueryOCI	debt	H1	H1-def-driverless-providers
 server/oci/nosql:UpdateOCITable	debt	H1	H1-def-driverless-providers

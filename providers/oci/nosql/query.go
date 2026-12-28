@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 )
 
@@ -40,6 +41,10 @@ func (m *Mock) QueryOCI(
 ) (rows []map[string]any, next string, err error) {
 	if compartmentID == "" {
 		return nil, "", cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
+	}
+
+	if missing := ocierr.Required("statement", statement); missing != nil {
+		return nil, "", missing
 	}
 
 	stmt := normaliseStatement(statement)

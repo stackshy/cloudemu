@@ -1690,6 +1690,7 @@ services/database/driver.KinesisStreamer.DescribeKinesisStreamingDestination(con
 services/database/driver.KinesisStreamer.DisableKinesisStreamingDestination(context.Context, string, string) (KinesisDestination, error)
 services/database/driver.KinesisStreamer.EnableKinesisStreamingDestination(context.Context, string, string, string) (KinesisDestination, error)
 services/database/driver.KinesisStreamer.UpdateKinesisStreamingDestination(context.Context, string, string, string) (KinesisDestination, error)
+services/database/driver.OCITableFinder.FindOCITables(context.Context, OCITableFilter) ([]OCITable, error)
 services/database/driver.TableAttributes.TableAttributes(context.Context, string) (AccountAttributes, error)
 services/databricks/driver.ARMResources.CreateOrUpdateAccessConnector(context.Context, AccessConnectorConfig) (*AccessConnector, error)
 services/databricks/driver.ARMResources.CreateOrUpdateVNetPeering(context.Context, string, string, string, VirtualNetworkPeeringConfig) (*VirtualNetworkPeering, error)
