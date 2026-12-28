@@ -43,7 +43,7 @@ type target struct {
 // reason than a missing API is this one's to answer, with err.
 func (d *DataPlane) resolve(r *http.Request) (tgt target, mine bool, err error) {
 	if id, ok := apiIDFromHost(r.Host); ok {
-		_, err := d.ag.GetAPI(r.Context(), id)
+		_, err = d.ag.GetAPI(r.Context(), id)
 		if cerrors.IsNotFound(err) {
 			return target{}, false, nil
 		}
