@@ -6,6 +6,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // projectsPrefix starts a Compute Engine resource path.
@@ -36,7 +37,7 @@ func (m *Mock) ResolveInstance(_ context.Context, ref string) (string, error) {
 // instancePath is the resource path of inst, empty for an instance made
 // without a name or zone, which no client can address by path.
 func (m *Mock) instancePath(inst *instanceData) string {
-	name, zone := inst.Tags[NameTag], inst.Tags[gcpZoneTagKey]
+	name, zone := inst.Tags[driver.GCPNameTag], inst.Tags[gcpZoneTagKey]
 	if name == "" || zone == "" {
 		return ""
 	}

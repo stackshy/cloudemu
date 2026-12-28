@@ -488,7 +488,7 @@ func (h *Handler) createNodePool(w http.ResponseWriter, r *http.Request, p *gkeP
 		return
 	}
 
-	h.syncNodePoolMIG(p.project, np)
+	h.syncNodePoolMIG(r.Context(), p.project, np)
 
 	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
@@ -613,7 +613,7 @@ func (h *Handler) setNodePoolSize(w http.ResponseWriter, r *http.Request, p *gke
 	}
 
 	if np, gerr := h.gke.GetNodePool(r.Context(), p.location, p.name, p.subName); gerr == nil {
-		h.syncNodePoolMIG(p.project, np)
+		h.syncNodePoolMIG(r.Context(), p.project, np)
 	}
 
 	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))

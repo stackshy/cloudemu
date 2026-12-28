@@ -86,7 +86,7 @@ type topicUpdateJSON struct {
 }
 
 // updateTopic maps Topics.Update (PATCH) onto UpdateEventBus for the mutable
-// publicNetworkAccess, and, separately, onto the eventBusTagWriter
+// publicNetworkAccess, and, separately, onto the EventGridTopicTags
 // capability for tags: a resource-level tag PATCH replaces the tag set
 // wholesale (matching real Azure and every other resource's Update in this
 // codebase, e.g. cosmosaccount, images), a caller who omits tags entirely

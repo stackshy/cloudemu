@@ -60,7 +60,7 @@ server/azure/databricks/wsfs	debt	G1	G1-def-server-rules
 server/azure/deployments	debt	G1	G1-def-server-rules	15
 server/azure/disks	debt	G1	G1-def-server-rules	7
 server/azure/dns	debt	G1	G1-def-server-rules	2
-server/azure/eventgrid	debt	G1	G1-def-server-rules	24
+server/azure/eventgrid	debt	G1	G1-def-server-rules	23
 server/azure/firewall	debt	G1	G1-def-server-rules
 server/azure/functions	debt	G1	G1-def-server-rules	11
 server/azure/iam	debt	G1	G1-def-server-rules	7
@@ -107,7 +107,7 @@ server/gcp/cloudrun	debt	G1	G1-def-server-rules	7
 server/gcp/cloudsql	debt	G1	G1-def-server-rules	5
 server/gcp/cloudtasks	debt	G1	G1-def-server-rules	2
 server/gcp/composer	debt	G1	G1-def-server-rules
-server/gcp/compute	debt	G1	G1-def-server-rules	91
+server/gcp/compute	debt	G1	G1-def-server-rules	84
 server/gcp/datafusion	debt	G1	G1-def-server-rules
 server/gcp/dataplex	debt	G1	G1-def-server-rules	4
 server/gcp/dataproc	debt	G1	G1-def-server-rules

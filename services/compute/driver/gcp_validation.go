@@ -1,4 +1,4 @@
-package compute
+package driver
 
 import (
 	"regexp"
@@ -15,8 +15,8 @@ const resourceNamePattern = `[a-z]([-a-z0-9]{0,61}[a-z0-9])?`
 // maxHostnameLen is the longest fully qualified hostname an instance accepts.
 const maxHostnameLen = 253
 
-// MaxLabels is the most labels a Compute Engine resource can carry.
-const MaxLabels = 64
+// GCPMaxLabels is the most labels a Compute Engine resource can carry.
+const GCPMaxLabels = 64
 
 var (
 	resourceNameRe = regexp.MustCompile(`^` + resourceNamePattern + `$`)
@@ -34,8 +34,8 @@ var (
 		`)$`)
 )
 
-// ValidateResourceName checks a new resource's name against RFC 1035.
-func ValidateResourceName(name string) error {
+// ValidateGCPResourceName checks a new resource's name against RFC 1035.
+func ValidateGCPResourceName(name string) error {
 	if resourceNameRe.MatchString(name) {
 		return nil
 	}
@@ -44,19 +44,19 @@ func ValidateResourceName(name string) error {
 		"Invalid value for field 'resource.name': '%s'. Must be a match of regex '(?:%s)'", name, resourceNamePattern)
 }
 
-// ValidateLabelCount rejects a resource with more than MaxLabels labels.
-func ValidateLabelCount(n int) error {
-	if n <= MaxLabels {
+// ValidateGCPLabelCount rejects a resource with more than GCPMaxLabels labels.
+func ValidateGCPLabelCount(n int) error {
+	if n <= GCPMaxLabels {
 		return nil
 	}
 
 	return cerrors.Newf(cerrors.InvalidArgument,
-		"Invalid value for field 'resource.labels': %d labels. A resource can have at most %d labels", n, MaxLabels)
+		"Invalid value for field 'resource.labels': %d labels. A resource can have at most %d labels", n, GCPMaxLabels)
 }
 
-// ValidateHostname checks a custom instance hostname: an RFC 1035 fully
+// ValidateGCPHostname checks a custom instance hostname: an RFC 1035 fully
 // qualified domain name.
-func ValidateHostname(hostname string) error {
+func ValidateGCPHostname(hostname string) error {
 	if hostname == "" {
 		return nil
 	}
@@ -76,14 +76,14 @@ func ValidateHostname(hostname string) error {
 	return nil
 }
 
-// KnownMachineType reports whether name has the shape of a Compute Engine
+// KnownGCPMachineType reports whether name has the shape of a Compute Engine
 // machine type.
-func KnownMachineType(name string) bool {
+func KnownGCPMachineType(name string) bool {
 	return machineTypeRe.MatchString(name)
 }
 
-// CPUPlatformAutomatic clears a minimum CPU platform.
-const CPUPlatformAutomatic = "Automatic"
+// GCPCPUPlatformAutomatic clears a minimum CPU platform.
+const GCPCPUPlatformAutomatic = "Automatic"
 
 func cpuPlatforms() []string {
 	return []string{
@@ -93,10 +93,10 @@ func cpuPlatforms() []string {
 	}
 }
 
-// ValidateMinCPUPlatform rejects a minimum CPU platform Compute Engine does not
+// ValidateGCPMinCPUPlatform rejects a minimum CPU platform Compute Engine does not
 // offer. Empty and "Automatic" mean no minimum.
-func ValidateMinCPUPlatform(platform string) error {
-	if platform == "" || platform == CPUPlatformAutomatic {
+func ValidateGCPMinCPUPlatform(platform string) error {
+	if platform == "" || platform == GCPCPUPlatformAutomatic {
 		return nil
 	}
 
@@ -109,8 +109,8 @@ func ValidateMinCPUPlatform(platform string) error {
 		"Invalid value for field 'resource.minCpuPlatform': '%s'. Unknown CPU platform.", platform)
 }
 
-// DiskType is one entry of the read-only zonal disk type catalog.
-type DiskType struct {
+// GCPDiskType is one entry of the read-only zonal disk type catalog.
+type GCPDiskType struct {
 	Name          string
 	Description   string
 	ValidSize     string
@@ -122,9 +122,9 @@ const (
 	diskTypeStandard  = "pd-standard"
 )
 
-// ZonalDiskTypes is the disk type catalog of a zone.
-func ZonalDiskTypes() []DiskType {
-	return []DiskType{
+// GCPZonalDiskTypes is the disk type catalog of a zone.
+func GCPZonalDiskTypes() []GCPDiskType {
+	return []GCPDiskType{
 		{"hyperdisk-balanced", "Hyperdisk Balanced Persistent Disk", "4GB-65536GB", 100},
 		{"hyperdisk-extreme", "Hyperdisk Extreme Persistent Disk", "64GB-65536GB", 1000},
 		{"hyperdisk-throughput", "Hyperdisk Throughput Persistent Disk", "2048GB-32768GB", 2048},
@@ -136,17 +136,17 @@ func ZonalDiskTypes() []DiskType {
 	}
 }
 
-// FindDiskType looks up a zonal disk type; an empty name is pd-standard.
-func FindDiskType(name string) (DiskType, bool) {
+// FindGCPDiskType looks up a zonal disk type; an empty name is pd-standard.
+func FindGCPDiskType(name string) (GCPDiskType, bool) {
 	if name == "" {
 		name = diskTypeStandard
 	}
 
-	for _, t := range ZonalDiskTypes() {
+	for _, t := range GCPZonalDiskTypes() {
 		if t.Name == name {
 			return t, true
 		}
 	}
 
-	return DiskType{}, false
+	return GCPDiskType{}, false
 }

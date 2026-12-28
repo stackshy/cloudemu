@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -45,7 +46,7 @@ func TestRacingNICChangesLeakNoLease(t *testing.T) {
 
 	moveTo := func(ip string) call {
 		return func(m *Mock, id, _, subB string) error {
-			return m.MoveInstanceNICGCP(ctx, id, &InstanceUpdateGCP{SubnetworkID: subB, PrivateIP: ip})
+			return m.MoveInstanceNICGCP(ctx, id, &driver.GCPInstanceUpdate{SubnetworkID: subB, PrivateIP: ip})
 		}
 	}
 	remove := func(m *Mock, id, _, _ string) error { return m.RemoveInstance(ctx, id) }

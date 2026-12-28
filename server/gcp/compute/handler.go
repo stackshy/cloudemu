@@ -24,7 +24,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -202,7 +201,7 @@ func (h *Handler) serveAggregated(w http.ResponseWriter, r *http.Request, rp gcp
 			aggregatedListDiskTypes(w, r, rp)
 			return
 		case resourceTemplates:
-			if backend, ok := h.compute.(templateBackend); ok {
+			if backend, ok := h.compute.(computedriver.GCPInstanceTemplates); ok {
 				aggregatedListTemplates(w, r, rp, backend)
 				return
 			}
@@ -271,7 +270,7 @@ func (h *Handler) serveSnapshotsRoute(w http.ResponseWriter, r *http.Request, rp
 
 //nolint:gocritic,dupl // rp is a request-scoped value; route shape is duplicate-by-design across resource types
 func (h *Handler) serveImagesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if gcecompute.IsPublicImageProject(rp.Project) {
+	if computedriver.IsGCPPublicImageProject(rp.Project) {
 		servePublicImages(w, r, rp)
 		return
 	}

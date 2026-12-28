@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
@@ -21,7 +21,7 @@ import (
 // at (via compute instanceGroupManagers.list). With no MIG behind the pool, that
 // sum was always 0.
 type InstanceGroupManagerRegistrar interface {
-	UpsertInstanceGroupManagerGCP(igm gcecompute.InstanceGroupManager)
+	UpsertInstanceGroupManagerGCP(ctx context.Context, igm computedriver.GCPInstanceGroupManager)
 	DeleteInstanceGroupManagerGCP(ctx context.Context, project, zone, name string) error
 }
 
@@ -44,7 +44,7 @@ func migName(location, cluster, pool string) string {
 // in, every one with targetSize equal to the pool's node count (GKE's node count
 // is per zone). A no-op when no compute registrar is wired. project is the
 // project the request addressed.
-func (h *Handler) syncNodePoolMIG(project string, np *gkedriver.NodePool) {
+func (h *Handler) syncNodePoolMIG(ctx context.Context, project string, np *gkedriver.NodePool) {
 	if h.migs == nil || np == nil {
 		return
 	}
@@ -52,7 +52,7 @@ func (h *Handler) syncNodePoolMIG(project string, np *gkedriver.NodePool) {
 	name := migName(np.Location, np.ClusterName, np.Name)
 
 	for _, zone := range np.Zones() {
-		h.migs.UpsertInstanceGroupManagerGCP(gcecompute.InstanceGroupManager{
+		h.migs.UpsertInstanceGroupManagerGCP(ctx, computedriver.GCPInstanceGroupManager{
 			Project:          project,
 			Name:             name,
 			Zone:             zone,
@@ -88,7 +88,7 @@ func (h *Handler) reconcileClusterMIGs(ctx context.Context, project, location, c
 	}
 
 	for i := range pools {
-		h.syncNodePoolMIG(project, &pools[i])
+		h.syncNodePoolMIG(ctx, project, &pools[i])
 	}
 }
 
@@ -156,7 +156,7 @@ func (h *Handler) resyncPoolMIGs(ctx context.Context, p *gkePath, before map[str
 		}
 
 		h.removeNodePoolMIG(ctx, p.project, gone, pools[i].Location, pools[i].ClusterName, pools[i].Name)
-		h.syncNodePoolMIG(p.project, &pools[i])
+		h.syncNodePoolMIG(ctx, p.project, &pools[i])
 	}
 }
 

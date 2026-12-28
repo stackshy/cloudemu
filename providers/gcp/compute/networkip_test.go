@@ -117,7 +117,7 @@ func TestMoveInstanceNICLeasesNewSubnet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := m.MoveInstanceNICGCP(ctx, inst.ID, &InstanceUpdateGCP{SubnetworkID: subB}); err != nil {
+	if err := m.MoveInstanceNICGCP(ctx, inst.ID, &driver.GCPInstanceUpdate{SubnetworkID: subB}); err != nil {
 		t.Fatal(err)
 	}
 

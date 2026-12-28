@@ -53,6 +53,72 @@ ConsoleReader is an optional capability a Compute implementation may provide
 
 - `GetConsoleOutput`
 
+### GCPDisks
+
+GCPDisks grows disks and attaches them with their auto-delete flag.
+
+- `AttachDiskGCP`: AttachDiskGCP attaches a disk to an instance as device.
+- `ResizeVolumeGCP`: ResizeVolumeGCP grows a disk.
+- `SetDiskAutoDeleteGCP`: SetDiskAutoDeleteGCP sets whether an attached disk goes with its instance.
+
+### GCPImages
+
+GCPImages is what Compute Engine adds to images: families and deprecation.
+
+- `DeprecateImageGCP`: DeprecateImageGCP sets or clears an image's deprecation status.
+- `ImageFromFamilyGCP`: ImageFromFamilyGCP returns the newest image of a family that is not deprecated.
+
+### GCPInstanceGroupManagers
+
+GCPInstanceGroupManagers manages managed instance groups. scope is the zone
+
+- `AllInstanceGroupManagersGCP`: AllInstanceGroupManagersGCP returns the groups of every zone and region.
+- `CreateInstanceGroupManagerGCP`: CreateInstanceGroupManagerGCP stores a group whose templates exist.
+- `DeleteInstanceGroupManagerGCP`: DeleteInstanceGroupManagerGCP deletes a group. An absent one is no error.
+- `GetInstanceGroupManagerGCP`: GetInstanceGroupManagerGCP returns a group by name.
+- `ListInstanceGroupManagersGCP`: ListInstanceGroupManagersGCP returns the groups of one zone or region.
+- `ResizeInstanceGroupManagerGCP`: ResizeInstanceGroupManagerGCP sets the target size of a group.
+- `UpdateInstanceGroupManagerGCP`: UpdateInstanceGroupManagerGCP stores what edit makes of the group. edit
+
+### GCPInstanceTemplates
+
+GCPInstanceTemplates manages instance templates, which never change once
+
+- `AllInstanceTemplatesGCP`: AllInstanceTemplatesGCP returns the templates of every scope, global first.
+- `CreateInstanceTemplateGCP`: CreateInstanceTemplateGCP stores a template.
+- `DeleteInstanceTemplateGCP`: DeleteInstanceTemplateGCP deletes a template no instance group uses.
+- `GetInstanceTemplateGCP`: GetInstanceTemplateGCP returns a template by name.
+- `ListInstanceTemplatesGCP`: ListInstanceTemplatesGCP returns the templates of one scope, by name.
+
+### GCPInstances
+
+GCPInstances changes instances in the ways only Compute Engine offers.
+
+- `MoveInstanceNICGCP`: MoveInstanceNICGCP moves a stopped instance's interface to another subnetwork.
+- `MutateInstanceGCP`: MutateInstanceGCP merges set into the tags of an instance in any state,
+- `RemoveInstance`: RemoveInstance deletes an instance and leaves no terminated record.
+- `ResumeInstancesGCP`: ResumeInstancesGCP resumes suspended instances.
+- `SimulateMaintenanceEventGCP`: SimulateMaintenanceEventGCP simulates a host maintenance event.
+- `SuspendInstancesGCP`: SuspendInstancesGCP suspends running instances.
+- `UpdateInstanceGCP`: UpdateInstanceGCP applies a change that is allowed in any state.
+- `UpdateStoppedInstanceGCP`: UpdateStoppedInstanceGCP applies a change allowed only on a stopped
+
+### GCPProjects
+
+GCPProjects holds the Compute Engine settings of a project.
+
+- `GetProjectSettingsGCP`: GetProjectSettingsGCP returns the settings; a project never written has the defaults.
+- `SetCommonInstanceMetadataGCP`: SetCommonInstanceMetadataGCP replaces the common instance metadata. A
+- `SetDefaultNetworkTierGCP`: SetDefaultNetworkTierGCP sets the default network tier.
+
+### GCPResourceLabels
+
+GCPResourceLabels changes the labels of disks, images and snapshots: set is
+
+- `SetImageLabelsGCP`
+- `SetSnapshotLabelsGCP`
+- `SetVolumeLabelsGCP`
+
 ### InstanceResolver
 
 InstanceResolver is an optional capability: finding an instance by any id

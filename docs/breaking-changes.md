@@ -146,6 +146,7 @@ Some calls also behave differently from Go, because they follow the same rules a
 - The network security group of an Azure subnet is in `SubnetInfo.NetworkSecurityGroupID`, not in a tag.
 - A storage engine of your own gets a random `Version` with every `Put` and `Copy`, and `Delete` can come later than the delete of the object.
 - An upload to `cloud.GCS` or a publish to `cloud.PubSub` from Go also reaches functions, Eventarc triggers and notifications. These deliveries skip the interceptors, so a recorder does not see them.
+- Chaos, recording and latency now also reach the namespaces of Azure Event Grid, and the instance templates, instance groups and project settings of Compute Engine.
 - `config.WithLatency` really delays calls. It did nothing before.
 - A server you build by hand with `RPRegistration` needs the methods of `rpregistration/driver.Catalog`. `cloud.RPRegistration` has them.
 - `Close` of a provider leaves the engines you passed in open. [Close them yourself](real-engines.md).
@@ -226,6 +227,7 @@ The old name comes first, then what to use instead. Many methods also take a `co
 - `PageOrdered`, `PageByKey`, `SortByFields` of the database driver: gone
 
 **Azure providers**
+- The namespace methods of Event Grid take a context and an `EventGridRef` and return errors. Their types are in `services/eventbus/driver`, named `EventGrid...`
 - `PurgeResourceGroup`, `PurgeComputeResourceGroup`: `Purge(ctx, scope.Scope)`
 - `EvictTree`: `PurgeTree`. `RecordMove`: `ResourceGroups.Move`
 - `SetNICAttacher`: `SetNetworkInterfaces`
@@ -235,6 +237,7 @@ The old name comes first, then what to use instead. Many methods also take a `co
 - Databricks data plane methods take a workspace ID after the context, `""` for the default one
 
 **GCP and OCI providers**
+- The reads of instance templates, instance groups and project settings in `providers/gcp/compute` take a context and return a `NotFound` error, not `false`. Their types are in `services/compute/driver`, named `GCP...`
 - `CreateSecurityGroup`, `DescribeSecurityGroups`, `DeleteSecurityGroup` for Compute Engine rules: `InsertGCPFirewall`, `ListGCPFirewalls`, `DeleteGCPFirewall`
 - Filestore `Create`, `Get`, `List`, `Patch`, `Delete`: `CreateInstance`, `GetInstance`, `ListInstances`, `UpdateInstance`, `DeleteInstance`
 - `RegisterDatabase`, `DropDatabase`, `RegisterAdminState`: `CreateFirestoreDatabase` and the calls next to it

@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/providers/azure/eventgrid"
 	"github.com/stackshy/cloudemu/v2/providers/azure/insights"
 	"github.com/stackshy/cloudemu/v2/providers/azure/monitor"
 	agdriver "github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
@@ -153,10 +152,8 @@ func (p *Provider) eventGridResources() []resourcediscovery.GenericResources {
 		discover(p, resourceType{
 			resourcediscovery.ServiceEventGrid, resourcediscovery.TypeEventGridNamespace, providerEventGrid, kindNamespaces,
 		},
-			always(p.EventGrid.AllNamespaces), func(v **eventgrid.Namespace) record {
-				ns := *v
-
-				return record{at: inGroup(ns.Subscription, ns.ResourceGroup), name: ns.Name, location: ns.Location, tags: ns.Tags}
+			always(p.EventGrid.AllNamespaces), func(v *ebdriver.EventGridNamespace) record {
+				return record{at: inGroup(v.Subscription, v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
 			}),
 	}
 }

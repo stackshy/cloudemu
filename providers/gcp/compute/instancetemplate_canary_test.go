@@ -3,6 +3,8 @@ package compute
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // TestDeleteInstanceTemplateRefusedWhileCanaryVersionUsesIt proves the in-use
@@ -12,7 +14,7 @@ func TestDeleteInstanceTemplateRefusedWhileCanaryVersionUsesIt(t *testing.T) {
 	m := newTestMock()
 
 	for _, name := range []string{"primary", "canary"} {
-		if err := m.CreateInstanceTemplateGCP(t.Context(), InstanceTemplate{Name: name}); err != nil {
+		if err := m.CreateInstanceTemplateGCP(t.Context(), driver.GCPInstanceTemplate{Name: name}); err != nil {
 			t.Fatalf("CreateInstanceTemplateGCP %s: %v", name, err)
 		}
 	}
@@ -22,7 +24,7 @@ func TestDeleteInstanceTemplateRefusedWhileCanaryVersionUsesIt(t *testing.T) {
 		`{"instanceTemplate":"projects/` + project + `/global/instanceTemplates/primary"},` +
 		`{"instanceTemplate":"https://x/compute/v1/projects/` + project + `/global/instanceTemplates/canary"}]}`)
 
-	for _, g := range []InstanceGroupManager{
+	for _, g := range []driver.GCPInstanceGroupManager{
 		{Name: "zmig", Zone: "us-central1-a", InstanceTemplate: "primary", Spec: spec},
 		{Name: "rmig", Region: "us-central1", InstanceTemplate: "primary", Spec: spec},
 	} {

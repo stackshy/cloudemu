@@ -5,16 +5,20 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
-// Namespace is an Event Grid namespace (Microsoft.EventGrid/namespaces), the v2
-// resource that holds namespace topics whose subscriptions are pull queues.
+// Namespace is the stored record of an Event Grid namespace
+// (Microsoft.EventGrid/namespaces), the v2 resource that holds namespace topics
+// whose subscriptions are pull queues.
 // Properties and Sku are the caller's ARM JSON, kept verbatim.
 type Namespace struct {
 	Subscription  string
@@ -56,18 +60,30 @@ func newNamespaceStore() *namespaceStore {
 	return &namespaceStore{byID: map[string]*Namespace{}}
 }
 
-func namespaceKey(sub, rg, name string) string {
-	return strings.ToLower(sub + "|" + rg + "|" + name)
+func namespaceKey(ref driver.EventGridRef) string {
+	return strings.ToLower(ref.Subscription + "|" + ref.ResourceGroup + "|" + ref.Name)
 }
 
-// PutNamespace creates ns, or updates the namespace of that name in place while
-// keeping its topics and key generations. It reports whether it was created.
-func (m *Mock) PutNamespace(ns *Namespace) (*Namespace, bool) {
+func (s *namespaceStore) namespaceLocked(ref driver.EventGridRef) (*Namespace, error) {
+	ns, ok := s.byID[namespaceKey(ref)]
+	if !ok {
+		return nil, errors.Newf(errors.NotFound, "namespace %q not found", ref.Name)
+	}
+
+	return ns, nil
+}
+
+// PutNamespace creates the namespace, or updates it in place while keeping its
+// topics and key generations. It reports whether it was created.
+//
+//nolint:gocritic // hugeParam: the driver passes inputs by value
+func (m *Mock) PutNamespace(_ context.Context, ref driver.EventGridRef,
+	in driver.EventGridNamespaceInput) (*driver.EventGridNamespace, bool, error) {
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key := namespaceKey(ns.Subscription, ns.ResourceGroup, ns.Name)
+	key := namespaceKey(ref)
 
 	cur, ok := s.byID[key]
 	if !ok {
@@ -75,55 +91,59 @@ func (m *Mock) PutNamespace(ns *Namespace) (*Namespace, bool) {
 		s.byID[key] = cur
 	}
 
-	topics, g1, g2 := cur.Topics, cur.Key1Gen, cur.Key2Gen
-	*cur = *ns
-	cur.Topics, cur.Key1Gen, cur.Key2Gen = topics, g1, g2
+	cur.Subscription, cur.ResourceGroup, cur.Name = ref.Subscription, ref.ResourceGroup, ref.Name
+	cur.Location, cur.Tags = in.Location, maps.Clone(in.Tags)
+	cur.Sku, cur.Identity, cur.Properties = slices.Clone(in.Sku), slices.Clone(in.Identity), slices.Clone(in.Properties)
 
-	return cloneNamespace(cur), !ok
+	return cur.view(), !ok, nil
 }
 
 // GetNamespace returns the namespace, or NotFound.
-func (m *Mock) GetNamespace(sub, rg, name string) (*Namespace, error) {
+func (m *Mock) GetNamespace(_ context.Context, ref driver.EventGridRef) (*driver.EventGridNamespace, error) {
 	s := m.namespaces
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	ns, ok := s.byID[namespaceKey(sub, rg, name)]
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "namespace %q not found", name)
+	ns, err := s.namespaceLocked(ref)
+	if err != nil {
+		return nil, err
 	}
 
-	return cloneNamespace(ns), nil
+	return ns.view(), nil
 }
 
 // DeleteNamespace removes the namespace with its topics. It reports whether the
 // namespace existed.
-func (m *Mock) DeleteNamespace(ctx context.Context, sub, rg, name string) bool {
-	defer m.Extensions().Deleted(ctx, nil, sub, rg, "Microsoft.EventGrid/namespaces", name)
+func (m *Mock) DeleteNamespace(ctx context.Context, ref driver.EventGridRef) (bool, error) {
+	defer m.Extensions().Deleted(ctx, nil, ref.Subscription, ref.ResourceGroup, "Microsoft.EventGrid/namespaces", ref.Name)
 
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key := namespaceKey(sub, rg, name)
+	key := namespaceKey(ref)
 	_, ok := s.byID[key]
 	delete(s.byID, key)
 
-	return ok
+	return ok, nil
 }
 
 // ListNamespaces returns the namespaces of a subscription, or of one of its
 // resource groups when rg is set, sorted by name.
-func (m *Mock) ListNamespaces(sub, rg string) []*Namespace {
+func (m *Mock) ListNamespaces(_ context.Context, sub, rg string) ([]driver.EventGridNamespace, error) {
+	return m.namespacesIn(sub, rg), nil
+}
+
+func (m *Mock) namespacesIn(sub, rg string) []driver.EventGridNamespace {
 	s := m.namespaces
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	out := make([]*Namespace, 0, len(s.byID))
+	out := make([]driver.EventGridNamespace, 0, len(s.byID))
 
 	for _, ns := range s.byID {
 		if strings.EqualFold(ns.Subscription, sub) && (rg == "" || strings.EqualFold(ns.ResourceGroup, rg)) {
-			out = append(out, cloneNamespace(ns))
+			out = append(out, *ns.view())
 		}
 	}
 
@@ -146,44 +166,48 @@ func (m *Mock) purgeNamespaces(sub, rg string) {
 }
 
 // NamespaceKeys returns the namespace's two shared access keys.
-func (m *Mock) NamespaceKeys(sub, rg, name string) (key1, key2 string, err error) {
-	ns, err := m.GetNamespace(sub, rg, name)
+func (m *Mock) NamespaceKeys(_ context.Context, ref driver.EventGridRef) (*driver.EventGridKeys, error) {
+	s := m.namespaces
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	ns, err := s.namespaceLocked(ref)
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
 
-	return namespaceKeyValue(ns, nsKey1, ns.Key1Gen), namespaceKeyValue(ns, nsKey2, ns.Key2Gen), nil
+	return ns.keys(), nil
 }
 
-// Names of a namespace's two shared access keys.
-const (
-	nsKey1 = "key1"
-	nsKey2 = "key2"
-)
-
 // RegenerateNamespaceKey rotates key1 or key2 and returns both keys.
-func (m *Mock) RegenerateNamespaceKey(sub, rg, name, keyName string) (key1, key2 string, err error) {
-	if keyName != nsKey1 && keyName != nsKey2 {
-		return "", "", errors.New(errors.InvalidArgument, "keyName must be key1 or key2")
-	}
-
+func (m *Mock) RegenerateNamespaceKey(_ context.Context, ref driver.EventGridRef, keyName string) (*driver.EventGridKeys, error) {
 	s := m.namespaces
 	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	ns, ok := s.byID[namespaceKey(sub, rg, name)]
-	if ok && keyName == nsKey1 {
+	ns, err := s.namespaceLocked(ref)
+	if err != nil {
+		return nil, err
+	}
+
+	switch keyName {
+	case driver.EventGridKey1:
 		ns.Key1Gen++
-	} else if ok {
+	case driver.EventGridKey2:
 		ns.Key2Gen++
+	default:
+		return nil, errors.New(errors.InvalidArgument, "keyName must be key1 or key2")
 	}
 
-	s.mu.Unlock()
+	return ns.keys(), nil
+}
 
-	if !ok {
-		return "", "", errors.Newf(errors.NotFound, "namespace %q not found", name)
+// keys returns the shared access keys of ns. The caller holds the store lock.
+func (ns *Namespace) keys() *driver.EventGridKeys {
+	return &driver.EventGridKeys{
+		Key1: namespaceKeyValue(ns, driver.EventGridKey1, ns.Key1Gen),
+		Key2: namespaceKeyValue(ns, driver.EventGridKey2, ns.Key2Gen),
 	}
-
-	return m.NamespaceKeys(sub, rg, name)
 }
 
 func namespaceKeyValue(ns *Namespace, which string, gen int) string {
@@ -195,14 +219,15 @@ func namespaceKeyValue(ns *Namespace, which string, gen int) string {
 
 // PutNamespaceTopic creates or updates a topic in a namespace. It reports
 // whether the topic was created.
-func (m *Mock) PutNamespaceTopic(sub, rg, nsName, topic string, props json.RawMessage) (*NamespaceTopic, bool, error) {
+func (m *Mock) PutNamespaceTopic(_ context.Context, ref driver.EventGridRef, topic string,
+	props json.RawMessage) (*driver.EventGridNamespaceChild, bool, error) {
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	ns, ok := s.byID[namespaceKey(sub, rg, nsName)]
-	if !ok {
-		return nil, false, errors.Newf(errors.NotFound, "namespace %q not found", nsName)
+	ns, err := s.namespaceLocked(ref)
+	if err != nil {
+		return nil, false, err
 	}
 
 	t, exists := ns.Topics[topic]
@@ -211,69 +236,67 @@ func (m *Mock) PutNamespaceTopic(sub, rg, nsName, topic string, props json.RawMe
 		ns.Topics[topic] = t
 	}
 
-	t.Properties = props
+	t.Properties = slices.Clone(props)
 
-	return cloneTopic(t), !exists, nil
+	return childView(t.Name, t.Properties), !exists, nil
 }
 
 // GetNamespaceTopic returns a namespace topic, or NotFound.
-func (m *Mock) GetNamespaceTopic(sub, rg, nsName, topic string) (*NamespaceTopic, error) {
+func (m *Mock) GetNamespaceTopic(_ context.Context, ref driver.EventGridRef, topic string) (*driver.EventGridNamespaceChild, error) {
 	s := m.namespaces
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	t, err := s.topicLocked(sub, rg, nsName, topic)
+	t, err := s.topicLocked(ref, topic)
 	if err != nil {
 		return nil, err
 	}
 
-	return cloneTopic(t), nil
+	return childView(t.Name, t.Properties), nil
 }
 
 // DeleteNamespaceTopic removes a topic with its subscriptions and queued events.
-func (m *Mock) DeleteNamespaceTopic(ctx context.Context, sub, rg, nsName, topic string) bool {
-	defer m.Extensions().Deleted(ctx, nil, sub, rg, "Microsoft.EventGrid/namespaces/topics", nsName, topic)
+func (m *Mock) DeleteNamespaceTopic(ctx context.Context, ref driver.EventGridRef, topic string) (bool, error) {
+	defer m.Extensions().Deleted(ctx, nil, ref.Subscription, ref.ResourceGroup, "Microsoft.EventGrid/namespaces/topics", ref.Name, topic)
 
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	ns, ok := s.byID[namespaceKey(sub, rg, nsName)]
+	ns, ok := s.byID[namespaceKey(ref)]
 	if !ok {
-		return false
+		return false, nil
 	}
 
 	_, ok = ns.Topics[topic]
 	delete(ns.Topics, topic)
 
-	return ok
+	return ok, nil
 }
 
 // ListNamespaceTopics returns a namespace's topics sorted by name.
-func (m *Mock) ListNamespaceTopics(sub, rg, nsName string) ([]*NamespaceTopic, error) {
+func (m *Mock) ListNamespaceTopics(_ context.Context, ref driver.EventGridRef) ([]driver.EventGridNamespaceChild, error) {
 	s := m.namespaces
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	ns, ok := s.byID[namespaceKey(sub, rg, nsName)]
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "namespace %q not found", nsName)
+	ns, err := s.namespaceLocked(ref)
+	if err != nil {
+		return nil, err
 	}
 
-	out := make([]*NamespaceTopic, 0, len(ns.Topics))
-	for _, t := range ns.Topics {
-		out = append(out, cloneTopic(t))
+	out := make([]driver.EventGridNamespaceChild, 0, len(ns.Topics))
+	for _, name := range slices.Sorted(maps.Keys(ns.Topics)) {
+		out = append(out, *childView(name, ns.Topics[name].Properties))
 	}
-
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 
 	return out, nil
 }
 
-func (s *namespaceStore) topicLocked(sub, rg, nsName, topic string) (*NamespaceTopic, error) {
-	ns, ok := s.byID[namespaceKey(sub, rg, nsName)]
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "namespace %q not found", nsName)
+func (s *namespaceStore) topicLocked(ref driver.EventGridRef, topic string) (*NamespaceTopic, error) {
+	ns, err := s.namespaceLocked(ref)
+	if err != nil {
+		return nil, err
 	}
 
 	t, ok := ns.Topics[topic]
@@ -286,12 +309,13 @@ func (s *namespaceStore) topicLocked(sub, rg, nsName, topic string) (*NamespaceT
 
 // PutNamespaceSubscription creates or updates a namespace topic event
 // subscription, keeping its queue. It reports whether it was created.
-func (m *Mock) PutNamespaceSubscription(sub, rg, nsName, topic, name string, props json.RawMessage) (*NamespaceSubscription, bool, error) {
+func (m *Mock) PutNamespaceSubscription(_ context.Context, ref driver.EventGridRef, topic, name string,
+	props json.RawMessage) (*driver.EventGridNamespaceChild, bool, error) {
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	t, err := s.topicLocked(sub, rg, nsName, topic)
+	t, err := s.topicLocked(ref, topic)
 	if err != nil {
 		return nil, false, err
 	}
@@ -302,18 +326,19 @@ func (m *Mock) PutNamespaceSubscription(sub, rg, nsName, topic, name string, pro
 		t.Subscriptions[name] = es
 	}
 
-	es.Properties = props
+	es.Properties = slices.Clone(props)
 
-	return cloneSubscription(es), !exists, nil
+	return childView(es.Name, es.Properties), !exists, nil
 }
 
 // GetNamespaceSubscription returns a namespace topic event subscription.
-func (m *Mock) GetNamespaceSubscription(sub, rg, nsName, topic, name string) (*NamespaceSubscription, error) {
+func (m *Mock) GetNamespaceSubscription(_ context.Context, ref driver.EventGridRef,
+	topic, name string) (*driver.EventGridNamespaceChild, error) {
 	s := m.namespaces
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	t, err := s.topicLocked(sub, rg, nsName, topic)
+	t, err := s.topicLocked(ref, topic)
 	if err != nil {
 		return nil, err
 	}
@@ -323,62 +348,66 @@ func (m *Mock) GetNamespaceSubscription(sub, rg, nsName, topic, name string) (*N
 		return nil, errors.Newf(errors.NotFound, "event subscription %q not found", name)
 	}
 
-	return cloneSubscription(es), nil
+	return childView(es.Name, es.Properties), nil
 }
 
 // DeleteNamespaceSubscription removes a namespace topic event subscription.
-func (m *Mock) DeleteNamespaceSubscription(ctx context.Context, sub, rg, nsName, topic, name string) bool {
-	defer m.Extensions().Deleted(ctx, nil, sub, rg, "Microsoft.EventGrid/namespaces/topics/eventSubscriptions",
-		nsName, topic, name)
+func (m *Mock) DeleteNamespaceSubscription(ctx context.Context, ref driver.EventGridRef, topic, name string) (bool, error) {
+	defer m.Extensions().Deleted(ctx, nil, ref.Subscription, ref.ResourceGroup, "Microsoft.EventGrid/namespaces/topics/eventSubscriptions",
+		ref.Name, topic, name)
 
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	t, err := s.topicLocked(sub, rg, nsName, topic)
-	if err != nil {
-		return false
+	ns, ok := s.byID[namespaceKey(ref)]
+	if !ok {
+		return false, nil
 	}
 
-	_, ok := t.Subscriptions[name]
+	t, ok := ns.Topics[topic]
+	if !ok {
+		return false, nil
+	}
+
+	_, ok = t.Subscriptions[name]
 	delete(t.Subscriptions, name)
 
-	return ok
+	return ok, nil
 }
 
 // ListNamespaceSubscriptions returns a namespace topic's subscriptions sorted
 // by name.
-func (m *Mock) ListNamespaceSubscriptions(sub, rg, nsName, topic string) ([]*NamespaceSubscription, error) {
+func (m *Mock) ListNamespaceSubscriptions(_ context.Context, ref driver.EventGridRef,
+	topic string) ([]driver.EventGridNamespaceChild, error) {
 	s := m.namespaces
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	t, err := s.topicLocked(sub, rg, nsName, topic)
+	t, err := s.topicLocked(ref, topic)
 	if err != nil {
 		return nil, err
 	}
 
-	out := make([]*NamespaceSubscription, 0, len(t.Subscriptions))
-	for _, es := range t.Subscriptions {
-		out = append(out, cloneSubscription(es))
+	out := make([]driver.EventGridNamespaceChild, 0, len(t.Subscriptions))
+	for _, name := range slices.Sorted(maps.Keys(t.Subscriptions)) {
+		out = append(out, *childView(name, t.Subscriptions[name].Properties))
 	}
-
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 
 	return out, nil
 }
 
-func cloneNamespace(ns *Namespace) *Namespace {
-	out := *ns
-	out.Topics = nil
-
-	return &out
+// view returns a copy of ns as the driver shows it.
+func (ns *Namespace) view() *driver.EventGridNamespace {
+	return &driver.EventGridNamespace{
+		Subscription: ns.Subscription, ResourceGroup: ns.ResourceGroup, Name: ns.Name,
+		EventGridNamespaceInput: driver.EventGridNamespaceInput{
+			Location: ns.Location, Tags: maps.Clone(ns.Tags),
+			Sku: slices.Clone(ns.Sku), Identity: slices.Clone(ns.Identity), Properties: slices.Clone(ns.Properties),
+		},
+	}
 }
 
-func cloneTopic(t *NamespaceTopic) *NamespaceTopic {
-	return &NamespaceTopic{Name: t.Name, Properties: t.Properties}
-}
-
-func cloneSubscription(es *NamespaceSubscription) *NamespaceSubscription {
-	return &NamespaceSubscription{Name: es.Name, Properties: es.Properties}
+func childView(name string, props json.RawMessage) *driver.EventGridNamespaceChild {
+	return &driver.EventGridNamespaceChild{Name: name, Properties: slices.Clone(props)}
 }

@@ -55,10 +55,10 @@ type Handler struct {
 	// eventgrid.Mock provides it; nil for backends that don't). updateTopic uses
 	// it to apply an explicit "tags:{}" wipe that UpdateEventBus's cfg.Tags
 	// nil-gate cannot distinguish from "tags omitted."
-	tagWriter eventBusTagWriter
+	tagWriter ebdriver.EventGridTopicTags
 	// namespaces is the optional Event Grid namespace (v2) capability of bus
 	// (the Azure eventgrid.Mock provides it).
-	namespaces namespaceBackend
+	namespaces ebdriver.EventGridNamespaces
 
 	// router is the full ARM router, used to confirm that the resource an
 	// extension-scope event subscription or a system topic source names exists.
@@ -74,11 +74,11 @@ func New(b ebdriver.EventBus) *Handler {
 		h.grid = g
 	}
 
-	if tw, ok := b.(eventBusTagWriter); ok {
+	if tw, ok := b.(ebdriver.EventGridTopicTags); ok {
 		h.tagWriter = tw
 	}
 
-	if nb, ok := b.(namespaceBackend); ok {
+	if nb, ok := b.(ebdriver.EventGridNamespaces); ok {
 		h.namespaces = nb
 	}
 

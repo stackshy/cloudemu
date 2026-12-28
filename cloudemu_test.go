@@ -25,7 +25,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpvpc "github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
-	gcpcompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
@@ -9789,7 +9788,7 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 
 				p := NewGCP(config.WithProjectID("p"))
 				if _, err := p.GCE.CreateVolume(t.Context(), computedriver.VolumeConfig{
-					Size: 10, AvailabilityZone: "us-east1-b", Tags: map[string]string{gcpcompute.DiskNameTag: "d1"},
+					Size: 10, AvailabilityZone: "us-east1-b", Tags: map[string]string{computedriver.GCPDiskNameTag: "d1"},
 				}); err != nil {
 					t.Fatal(err)
 				}

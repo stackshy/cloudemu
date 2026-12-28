@@ -157,15 +157,15 @@ type Mock struct {
 	snapshots     *memstore.Store[*driver.SnapshotInfo]
 	images        *memstore.Store[*driver.ImageInfo]
 	keyPairs      *memstore.Store[*driver.KeyPairInfo]
-	migs          *memstore.Store[InstanceGroupManager]
-	instTemplates *memstore.Store[InstanceTemplate]
+	migs          *memstore.Store[driver.GCPInstanceGroupManager]
+	instTemplates *memstore.Store[driver.GCPInstanceTemplate]
 	// templateUse serializes template deletes against the MIG writes that
 	// reference templates, so a template in use is never deleted and a MIG
 	// never names a deleted template. It is taken before the store locks.
 	templateUse sync.Mutex
 	// projectSettings holds the per-project common instance metadata and
 	// default network tier, keyed by project id.
-	projectSettings *memstore.Store[*ProjectSettings]
+	projectSettings *memstore.Store[*driver.GCPProjectSettings]
 	sm              *statemachine.Machine
 	opts            *config.Options
 	ipCounter       atomic.Int64
@@ -301,9 +301,9 @@ func New(opts *config.Options) *Mock {
 		snapshots:       memstore.New[*driver.SnapshotInfo](),
 		images:          memstore.New[*driver.ImageInfo](),
 		keyPairs:        memstore.New[*driver.KeyPairInfo](),
-		migs:            memstore.New[InstanceGroupManager](),
-		instTemplates:   memstore.New[InstanceTemplate](),
-		projectSettings: memstore.New[*ProjectSettings](),
+		migs:            memstore.New[driver.GCPInstanceGroupManager](),
+		instTemplates:   memstore.New[driver.GCPInstanceTemplate](),
+		projectSettings: memstore.New[*driver.GCPProjectSettings](),
 		sm:              statemachine.New(gcpTransitions()),
 		opts:            opts,
 	}

@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // setLabels handles POST .../instances/{name}/setLabels: it replaces the
@@ -86,13 +86,13 @@ func (h *Handler) setTags(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 		return
 	}
 
-	updater, ok := h.compute.(instanceUpdater)
+	updater, ok := h.compute.(computedriver.GCPInstances)
 	if !ok {
 		writeNotImplemented(w, "instance setTags")
 		return
 	}
 
-	h.finishInstanceOp(w, r, updater.UpdateInstanceGCP(r.Context(), inst.ID, &gcecompute.InstanceUpdateGCP{NetworkTags: &body.Items}))
+	h.finishInstanceOp(w, r, updater.UpdateInstanceGCP(r.Context(), inst.ID, &computedriver.GCPInstanceUpdate{NetworkTags: &body.Items}))
 }
 
 // setMachineType handles POST .../instances/{name}/setMachineType.
@@ -146,7 +146,7 @@ func (h *Handler) attachDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 
 	existing := decodeDisks(inst.Tags)
 
-	attacher, ok := h.compute.(instanceDiskAttacher)
+	attacher, ok := h.compute.(computedriver.GCPDisks)
 	if !ok {
 		writeNotImplemented(w, "instance attachDisk")
 		return
@@ -332,7 +332,7 @@ func (h *Handler) setDeletionProtection(w http.ResponseWriter, r *http.Request, 
 func (h *Handler) applyMutation(
 	w http.ResponseWriter, r *http.Request, instanceID string, set map[string]string, remove []string, machineType string,
 ) {
-	mutator, ok := h.compute.(instanceMutator)
+	mutator, ok := h.compute.(computedriver.GCPInstances)
 	if !ok {
 		writeNotImplemented(w, "instance mutation")
 		return
@@ -351,7 +351,7 @@ func (h *Handler) applyMutation(
 // fingerprint skips the check, matching real GCP's leniency when a client omits
 // it.
 func fingerprintMatches(incoming, current string) bool {
-	return incoming == "" || gcecompute.SameFingerprint(incoming, current)
+	return incoming == "" || computedriver.SameGCPFingerprint(incoming, current)
 }
 
 // writeConditionNotMet responds with GCP's 412 conditionNotMet, returned when a
