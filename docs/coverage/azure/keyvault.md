@@ -97,18 +97,23 @@ KeyVaultSecrets is the Azure Key Vault-specific secret surface: per-version
 
 KeyVaultVaults is the Azure Key Vault control-plane (ARM) surface
 
+- `AccessPolicyVault`: AccessPolicyVault returns the vault of the resource group whose access
+- `CheckDeletedManagedHSM`: CheckDeletedManagedHSM reports whether a Managed HSM of that name is
 - `CheckManagedHSMNameAvailability`: CheckManagedHSMNameAvailability does the same for a Managed HSM name.
 - `CheckVaultNameAvailability`: CheckVaultNameAvailability reports whether a vault name is valid and
 - `CreateOrUpdateVault`: CreateOrUpdateVault creates a vault, or replaces the properties/tags of an
 - `DeleteVault`: DeleteVault soft-deletes a vault by name: it leaves the live set and
 - `GetDeletedVault`: GetDeletedVault returns the soft-deleted vault in the subscription and
-- `GetVault`: GetVault returns the vault by name, regardless of scope. Scope enforcement
+- `GetVault`: GetVault returns the vault by name, regardless of scope.
+- `GetVaultInScope`: GetVaultInScope returns the vault when it lives in the resource group.
 - `IsVaultSoftDeleted`: IsVaultSoftDeleted reports whether the vault name is soft-deleted, so
 - `ListDeletedVaults`: ListDeletedVaults returns the subscription's soft-deleted vaults, ordered
 - `ListVaults`: ListVaults returns the vaults visible under the given scope filter (a zero
 - `PurgeDeletedVault`: PurgeDeletedVault permanently removes a soft-deleted vault and its
+- `SoftDeletedVaultError`: SoftDeletedVaultError is the answer to a data-plane call to a soft-deleted
 - `UpdateVault`: UpdateVault atomically applies mutate to a copy of the stored vault
 - `UpdateVaultAccessPolicies`: UpdateVaultAccessPolicies atomically adds, replaces or removes access
+- `UpdateVaultInScope`: UpdateVaultInScope is UpdateVault for a vault of the resource group.
 
 ## Not in scope
 

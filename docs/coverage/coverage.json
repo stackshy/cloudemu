@@ -1182,22 +1182,18 @@
   },
   {
     "service": "appconfiguration",
-    "interface": "provider-native",
+    "interface": "ConfigurationStores",
     "operations": [
       {
-        "name": "CreateOrUpdate"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate writes a store and reports whether it is new."
       },
       {
-        "name": "Delete"
-      },
-      {
-        "name": "DiscoverConfigurationStores"
+        "name": "Delete",
+        "doc": "Delete removes a store and reports whether it existed."
       },
       {
         "name": "Get"
-      },
-      {
-        "name": "Holds"
       },
       {
         "name": "ListByResourceGroup"
@@ -1206,7 +1202,8 @@
         "name": "ListBySubscription"
       },
       {
-        "name": "Purge"
+        "name": "RegenerateKey",
+        "doc": "RegenerateKey returns the store and its key with the given id, or"
       }
     ],
     "providers": {
@@ -4478,6 +4475,28 @@
           {
             "name": "UpgradeRedisVersion",
             "doc": "UpgradeRedisVersion moves an instance to a newer Redis version. A version"
+          }
+        ]
+      },
+      {
+        "name": "RedisInstances",
+        "doc": "RedisInstances is the optional ARM view of Azure Cache for Redis: a cache is",
+        "operations": [
+          {
+            "name": "CheckKeyRequest",
+            "doc": "CheckKeyRequest refuses a key rotation of an unknown key, or of a cache"
+          },
+          {
+            "name": "GetCacheInScope",
+            "doc": "GetCacheInScope returns the cache when it lives in the resource group."
+          },
+          {
+            "name": "ParentCache",
+            "doc": "ParentCache is GetCacheInScope for a request about a child of the cache."
+          },
+          {
+            "name": "UpdateCacheInScope",
+            "doc": "UpdateCacheInScope updates the cache when it lives in cfg.Scope."
           }
         ]
       },
@@ -13234,9 +13253,25 @@
         ]
       },
       {
+        "name": "AzureDenyAssignments",
+        "doc": "AzureDenyAssignments is an optional capability: the deny assignments Azure",
+        "operations": [
+          {
+            "name": "GetDenyAssignment"
+          },
+          {
+            "name": "ListDenyAssignments"
+          }
+        ]
+      },
+      {
         "name": "AzureRoleAssignments",
         "doc": "AzureRoleAssignments is an optional capability: Azure RBAC role assignments,",
         "operations": [
+          {
+            "name": "CheckRoleAssignmentScope",
+            "doc": "CheckRoleAssignmentScope refuses a for a request at another scope than"
+          },
           {
             "name": "DeleteRoleAssignment",
             "doc": "DeleteRoleAssignment removes an assignment and returns it, or NotFound."
@@ -13563,6 +13598,10 @@
         "name": "GetDiagnosticSetting"
       },
       {
+        "name": "GetDiagnosticSettingsCategory",
+        "doc": "GetDiagnosticSettingsCategory returns the named one of those categories,"
+      },
+      {
         "name": "GetResource"
       },
       {
@@ -13599,6 +13638,10 @@
           },
           {
             "name": "GetDiagnosticSetting"
+          },
+          {
+            "name": "GetDiagnosticSettingsCategory",
+            "doc": "GetDiagnosticSettingsCategory returns the named one of those categories,"
           },
           {
             "name": "ListDiagnosticSettings"
@@ -16677,10 +16720,18 @@
         "doc": "AzureEntityResolver finds the Service Bus entity a data-plane address names.",
         "operations": [
           {
+            "name": "CheckTopicReceive",
+            "doc": "CheckTopicReceive refuses a receive that names a topic and no"
+          },
+          {
             "name": "HasNamespace"
           },
           {
             "name": "ResolveQueue"
+          },
+          {
+            "name": "ResolveSessionEntity",
+            "doc": "ResolveSessionEntity finds the queue, or the subscription when that is"
           },
           {
             "name": "ResolveSubscription"
@@ -16715,6 +16766,10 @@
         "doc": "AzureNamespaces is the optional Azure Service Bus namespace surface, found",
         "operations": [
           {
+            "name": "CheckDisasterRecoveryConfig",
+            "doc": "CheckDisasterRecoveryConfig reports whether the namespace has the geo-DR"
+          },
+          {
             "name": "CheckNamespaceName"
           },
           {
@@ -16745,6 +16800,18 @@
         "doc": "AzureQueueStorage is the Azure-specific Queue Storage data-plane surface,",
         "operations": [
           {
+            "name": "CheckPopReceipt",
+            "doc": "CheckPopReceipt refuses a message request without a pop receipt."
+          },
+          {
+            "name": "CheckStorageQueueAgain",
+            "doc": "CheckStorageQueueAgain judges a create of a queue that exists: it is"
+          },
+          {
+            "name": "CheckStorageQueueName",
+            "doc": "CheckStorageQueueName refuses a name Queue Storage does not allow."
+          },
+          {
             "name": "DequeueMessages",
             "doc": "DequeueMessages retrieves up to maxMessages visible messages, hiding them"
           },
@@ -16759,6 +16826,14 @@
           {
             "name": "SetQueueMetadata",
             "doc": "SetQueueMetadata replaces the queue's user metadata."
+          },
+          {
+            "name": "StorageMessageTTL",
+            "doc": "StorageMessageTTL returns the time to live in seconds of a message whose"
+          },
+          {
+            "name": "StorageQueueURL",
+            "doc": "StorageQueueURL returns the URL of the queue stored under name, or"
           },
           {
             "name": "UpdateMessage",
@@ -19320,6 +19395,10 @@
         "doc": "AzureNotificationHubs is the Azure-only Notification Hubs surface: namespace",
         "operations": [
           {
+            "name": "CheckParent",
+            "doc": "CheckParent refuses a request for something below the namespace or hub"
+          },
+          {
             "name": "CreateRegistration"
           },
           {
@@ -19339,6 +19418,10 @@
           },
           {
             "name": "GetSASRule"
+          },
+          {
+            "name": "GetTopicInScope",
+            "doc": "GetTopicInScope returns the namespace or hub named name when it lives in"
           },
           {
             "name": "ListRegistrations"
@@ -21172,6 +21255,18 @@
         ]
       },
       {
+        "name": "ScopedInstances",
+        "doc": "ScopedInstances is an OPTIONAL capability, discovered by type assertion, of",
+        "operations": [
+          {
+            "name": "GetInstanceInScope"
+          },
+          {
+            "name": "ModifyInstanceInScope"
+          }
+        ]
+      },
+      {
         "name": "ServerConnectionPolicies",
         "doc": "ServerConnectionPolicies is an OPTIONAL Azure SQL capability: a server's",
         "operations": [
@@ -21286,6 +21381,15 @@
           },
           {
             "name": "ListVNetRules"
+          }
+        ]
+      },
+      {
+        "name": "VulnerabilityAssessments",
+        "doc": "VulnerabilityAssessments is an OPTIONAL capability (Azure SQL), discovered by",
+        "operations": [
+          {
+            "name": "GetVulnerabilityAssessment"
           }
         ]
       }
@@ -23862,6 +23966,14 @@
         "doc": "KeyVaultVaults is the Azure Key Vault control-plane (ARM) surface",
         "operations": [
           {
+            "name": "AccessPolicyVault",
+            "doc": "AccessPolicyVault returns the vault of the resource group whose access"
+          },
+          {
+            "name": "CheckDeletedManagedHSM",
+            "doc": "CheckDeletedManagedHSM reports whether a Managed HSM of that name is"
+          },
+          {
             "name": "CheckManagedHSMNameAvailability",
             "doc": "CheckManagedHSMNameAvailability does the same for a Managed HSM name."
           },
@@ -23883,7 +23995,11 @@
           },
           {
             "name": "GetVault",
-            "doc": "GetVault returns the vault by name, regardless of scope. Scope enforcement"
+            "doc": "GetVault returns the vault by name, regardless of scope."
+          },
+          {
+            "name": "GetVaultInScope",
+            "doc": "GetVaultInScope returns the vault when it lives in the resource group."
           },
           {
             "name": "IsVaultSoftDeleted",
@@ -23902,12 +24018,20 @@
             "doc": "PurgeDeletedVault permanently removes a soft-deleted vault and its"
           },
           {
+            "name": "SoftDeletedVaultError",
+            "doc": "SoftDeletedVaultError is the answer to a data-plane call to a soft-deleted"
+          },
+          {
             "name": "UpdateVault",
             "doc": "UpdateVault atomically applies mutate to a copy of the stored vault"
           },
           {
             "name": "UpdateVaultAccessPolicies",
             "doc": "UpdateVaultAccessPolicies atomically adds, replaces or removes access"
+          },
+          {
+            "name": "UpdateVaultInScope",
+            "doc": "UpdateVaultInScope is UpdateVault for a vault of the resource group."
           }
         ]
       },
@@ -25630,8 +25754,28 @@
             "doc": "ChangeLease changes the blob's lease ID."
           },
           {
+            "name": "CheckAccessLevel",
+            "doc": "CheckAccessLevel refuses an unknown public access level. Empty is private."
+          },
+          {
             "name": "CheckBlobLease",
             "doc": "CheckBlobLease validates a write/delete request's x-ms-lease-id header"
+          },
+          {
+            "name": "CheckContainer",
+            "doc": "CheckContainer returns NotFound for a container that does not exist."
+          },
+          {
+            "name": "CheckContainerName",
+            "doc": "CheckContainerName refuses a name no container can have."
+          },
+          {
+            "name": "CheckReadConditions",
+            "doc": "CheckReadConditions judges the conditional headers of a read. notModified"
+          },
+          {
+            "name": "CheckWriteConditions",
+            "doc": "CheckWriteConditions judges the conditional headers of a write against"
           },
           {
             "name": "CommitBlockList",
@@ -25844,6 +25988,39 @@
         "doc": "AzureStorageAccounts is an OPTIONAL Azure-only capability, discovered by type",
         "operations": [
           {
+            "name": "CheckAccountSAS",
+            "doc": "CheckAccountSAS and CheckServiceSAS refuse a request for a shared access"
+          },
+          {
+            "name": "CheckContainerResource",
+            "doc": "CheckContainerResource, CheckQueueResource and CheckTableResource refuse the"
+          },
+          {
+            "name": "CheckManagementPolicy",
+            "doc": "CheckManagementPolicy returns NotFound for an account without a"
+          },
+          {
+            "name": "CheckManagementPolicyName",
+            "doc": "CheckManagementPolicyName returns NotFound for any policy but \"default\"."
+          },
+          {
+            "name": "CheckQueueResource"
+          },
+          {
+            "name": "CheckServiceSAS"
+          },
+          {
+            "name": "CheckStorageAccountName",
+            "doc": "CheckStorageAccountName refuses a name no storage account can have."
+          },
+          {
+            "name": "CheckStorageAccountSKU",
+            "doc": "CheckStorageAccountSKU refuses a missing or unknown SKU name."
+          },
+          {
+            "name": "CheckTableResource"
+          },
+          {
             "name": "ContainerEncryptionScope"
           },
           {
@@ -25869,7 +26046,15 @@
             "name": "ListStorageAccounts"
           },
           {
+            "name": "SASKey",
+            "doc": "SASKey returns the value of the key a signature is made with: the one"
+          },
+          {
             "name": "SetContainerEncryptionScope"
+          },
+          {
+            "name": "StorageAccountInScope",
+            "doc": "StorageAccountInScope returns the account of that name, or NotFound when"
           }
         ]
       },
@@ -27016,6 +27201,14 @@
       {
         "name": "ApplyBatch",
         "doc": "ApplyBatch atomically applies an entity group transaction: either every"
+      },
+      {
+        "name": "CheckTable",
+        "doc": "CheckTable returns ErrTableNotFound unless the table exists."
+      },
+      {
+        "name": "CheckTableACL",
+        "doc": "CheckTableACL refuses Get and Set Table ACL on a missing table."
       },
       {
         "name": "CreateTable"

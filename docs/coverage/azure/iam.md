@@ -50,10 +50,18 @@ This page lists what CloudEmu can do for IAM on Azure. In Go, it is the interfac
 
 Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
 
+### AzureDenyAssignments
+
+AzureDenyAssignments is an optional capability: the deny assignments Azure
+
+- `GetDenyAssignment`
+- `ListDenyAssignments`
+
 ### AzureRoleAssignments
 
 AzureRoleAssignments is an optional capability: Azure RBAC role assignments,
 
+- `CheckRoleAssignmentScope`: CheckRoleAssignmentScope refuses a for a request at another scope than
 - `DeleteRoleAssignment`: DeleteRoleAssignment removes an assignment and returns it, or NotFound.
 - `GetRoleAssignment`: GetRoleAssignment returns the assignment with the id, or NotFound.
 - `ListRoleAssignments`: ListRoleAssignments returns every assignment, ordered by id.

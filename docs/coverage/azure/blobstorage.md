@@ -74,7 +74,12 @@ AzureBlobExtensions is an OPTIONAL Azure-specific blob data-plane capability,
 - `AppendBlock`: AppendBlock appends a block to the end of an append blob (Append Block,
 - `BreakLease`: BreakLease breaks the blob's current lease. breakPeriod is nil when the
 - `ChangeLease`: ChangeLease changes the blob's lease ID.
+- `CheckAccessLevel`: CheckAccessLevel refuses an unknown public access level. Empty is private.
 - `CheckBlobLease`: CheckBlobLease validates a write/delete request's x-ms-lease-id header
+- `CheckContainer`: CheckContainer returns NotFound for a container that does not exist.
+- `CheckContainerName`: CheckContainerName refuses a name no container can have.
+- `CheckReadConditions`: CheckReadConditions judges the conditional headers of a read. notModified
+- `CheckWriteConditions`: CheckWriteConditions judges the conditional headers of a write against
 - `CommitBlockList`: CommitBlockList assembles a block blob (Put Block List, ?comp=blocklist)
 - `ContainerAccessPolicy`: ContainerAccessPolicy returns a container's public access level and
 - `ContainerMetadata`: ContainerMetadata returns a container's metadata (Get Container Properties /
@@ -158,6 +163,15 @@ AzureStorageAccountMover is an OPTIONAL Azure-only capability, discovered by
 
 AzureStorageAccounts is an OPTIONAL Azure-only capability, discovered by type
 
+- `CheckAccountSAS`: CheckAccountSAS and CheckServiceSAS refuse a request for a shared access
+- `CheckContainerResource`: CheckContainerResource, CheckQueueResource and CheckTableResource refuse the
+- `CheckManagementPolicy`: CheckManagementPolicy returns NotFound for an account without a
+- `CheckManagementPolicyName`: CheckManagementPolicyName returns NotFound for any policy but "default".
+- `CheckQueueResource`
+- `CheckServiceSAS`
+- `CheckStorageAccountName`: CheckStorageAccountName refuses a name no storage account can have.
+- `CheckStorageAccountSKU`: CheckStorageAccountSKU refuses a missing or unknown SKU name.
+- `CheckTableResource`
 - `ContainerEncryptionScope`
 - `CreateStorageAccount`: CreateStorageAccount registers the account. It reports created=false and
 - `DeleteStorageAccount`: DeleteStorageAccount removes the account and all of its data: containers
@@ -165,7 +179,9 @@ AzureStorageAccounts is an OPTIONAL Azure-only capability, discovered by type
 - `GetStorageAccount`
 - `ListAccountContainers`: ListAccountContainers lists the containers of one account by bare name.
 - `ListStorageAccounts`
+- `SASKey`: SASKey returns the value of the key a signature is made with: the one
 - `SetContainerEncryptionScope`
+- `StorageAccountInScope`: StorageAccountInScope returns the account of that name, or NotFound when
 
 ### AzureVersionedBlob
 
