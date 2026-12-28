@@ -148,6 +148,8 @@ func TestRowsKey(t *testing.T) {
 	for in, want := range map[string]string{
 		"realuser-aws-json/binary.json":                   "realuser-binary/aws",
 		"realuser-other-json/kubectl.json":                "realuser-kubectl/other",
+		"realuser-image-aws-json/image.json":              "realuser-image/aws",
+		"realuser-image-other-json/terraform.json":        "realuser-terraform/other",
 		"realuser-nightly-gcp-json/nightly-image.json":    "nightly-image/gcp",
 		"terraform-aws-inprocess-json/terraform.json":     "terraform/aws-inprocess",
 		"contrib-testcontainers-json/testcontainers.json": "contrib-testcontainers/all",

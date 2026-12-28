@@ -1,14 +1,12 @@
 name: CI
 
-# Public repo → GitHub-hosted Actions are free. Kept fast: Build and Vet share
-# one job so `go vet` reuses the compile cache `go build` just populated
-# (standalone `go vet ./...` recompiles everything and is slow). Test is sharded
-# across a matrix and runs in parallel; the quick checks (Tidy/Format) give
-# sub-minute feedback. Every job restores the Go build+module cache. One run per
-# PR (+ push to master); superseded runs cancel.
+# Public repo, so GitHub-hosted Actions are free, but the whole account shares
+# about 20 machines: work done twice makes every other pull request wait. The Go
+# cache job of development compiles once and every job restores its result. One
+# run per PR (+ push to master and development); superseded runs cancel.
 #
 # Pipeline-time controls (see #837):
-#   * Test is split into a 4-way package-sharded matrix; a "Test" gate job
+#   * Test is split into a package-sharded matrix; a "Test" gate job
 #     aggregates the shards so the required-check name is preserved.
 #   * Race runs a fast subset and the load rows on a race-built serve on PRs,
 #     and the full `-race ./...` tree nightly and on manual dispatch.
@@ -37,6 +35,12 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # A git fetch that gets no data for 2 minutes stops, and checkout tries again.
+  # One stood still for 18 minutes.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "120"
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -158,26 +162,22 @@ jobs:
         with:
           go-version: "1.25"
           cache: false
-      # Manual cache with restore-keys so a changed go.sum still restores the
-      # previous build+module cache (only the changed deps recompile) instead
-      # of a full cold compile of the whole cloud-SDK dependency tree.
+      # The caches of the Go cache job, the newest one of development: only
+      # what the change touches compiles here.
       - name: Go module cache
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-root-
-      - name: restore Go cache
-        id: gocache
+            gomod-${{ runner.os }}-
+      - name: Go build cache
         uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cache/go-build
-          key: go-${{ runner.os }}-build-vet-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+          path: ~/.cache/go-build
+          key: gobuild-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            go-${{ runner.os }}-build-vet-${{ hashFiles('**/go.sum') }}-
-            go-${{ runner.os }}-build-vet-
+            gobuild-${{ runner.os }}-
       - name: go build
         run: go build ./...
       # The Real-user and Terraform jobs run this binary instead of building
@@ -189,25 +189,100 @@ jobs:
           name: cloudemu-linux
           path: ${{ runner.temp }}/cloudemu
           retention-days: 1
-      # Only development saves: a cache of another branch is no use to a pull
-      # request and takes the quota of the ones that are.
-      - name: save Go cache
-        if: ${{ always() && github.ref == 'refs/heads/development' }}
+
+  # The module cache and the build cache every other job restores. It is one
+  # job, on development only: GitHub keeps 10 GB of caches for the repository,
+  # and one cache per job was more than twice that, so most jobs found none and
+  # compiled every SDK again. A build cache holds the binary, every library
+  # the code and the tests import, and the contrib modules. The compiled test
+  # packages stay out: they are 30 GB, and most change with every merge. This job
+  # checks nothing, so no gate reports on it.
+  go-cache:
+    name: Go cache (${{ matrix.cache }})
+    runs-on: ubuntu-latest
+    if: ${{ github.ref == 'refs/heads/development' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # gorace is for the Race job: -race compiles everything differently.
+        include:
+          - cache: gobuild
+            flags: ""
+          - cache: gorace
+            flags: "-race"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+      # No restore-keys: a new go.sum starts an empty module cache, so modules
+      # nothing needs any more do not pile up.
+      - name: Go module cache
+        id: gomod
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
+      - name: Go build cache
+        id: gobuild
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/go-build
+          key: ${{ matrix.cache }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ${{ matrix.cache }}-${{ runner.os }}-
+      # Go marks each cache file it uses with the current time. Everything
+      # restored gets an old time first, so what is still old at the end was
+      # not used and is left out of the new cache.
+      - name: age the restored build cache
+        run: |
+          mkdir -p ~/.cache/go-build
+          find ~/.cache/go-build -type f -exec touch -d '2 days ago' {} +
+      - name: compile what the jobs compile
+        env:
+          FLAGS: ${{ matrix.flags }}
+        run: |
+          list='{{if not (or .Standard .ForTest)}}{{with .Module}}{{if not .Main}}{{$.ImportPath}}{{end}}{{end}}{{end}}'
+          libs="$(go list -deps -test -f "$list" ./...)"
+          # shellcheck disable=SC2086 # word-splitting the flags and package list is intended
+          go build $FLAGS ./...
+          # shellcheck disable=SC2086 # word-splitting the flags and package list is intended
+          go build $FLAGS $libs
+          # The facts vet caches about the libraries are wanted, not its findings.
+          # shellcheck disable=SC2086 # word-splitting the flags and package list is intended
+          if ! go vet $FLAGS $libs > /dev/null 2>&1; then echo "vet has findings in a library"; fi
+          [ -z "$FLAGS" ] || exit 0
+          for mod in contrib/*/go.mod; do
+            dir="$(dirname "$mod")"
+            go -C "$dir" mod download
+            go -C "$dir" build ./...
+            go -C "$dir" vet ./...
+          done
+      - name: drop what was not used
+        run: |
+          find ~/.cache/go-build -type f -mmin +1440 -delete
+          du -sh ~/.cache/go-build ~/go/pkg/mod
+      - name: save Go build cache
+        if: ${{ github.ref == 'refs/heads/development' && steps.gobuild.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
-          path: |
-            ~/.cache/go-build
-          key: ${{ steps.gocache.outputs.cache-primary-key }}
+          path: ~/.cache/go-build
+          key: ${{ steps.gobuild.outputs.cache-primary-key }}
       - name: save Go module cache
-        if: ${{ github.ref == 'refs/heads/development' }}
+        if: ${{ github.ref == 'refs/heads/development' && steps.gomod.outputs.cache-hit != 'true' && matrix.cache == 'gobuild' }}
         uses: actions/cache/save@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: ${{ steps.gomod.outputs.cache-primary-key }}
 
   # Every binary a release ships builds here: the goos and goarch lists of
   # .goreleaser.yaml, which hold the platforms of the images too. Its own job,
-  # because the Real-user and Terraform jobs wait for Build.
+  # because the Real-user and Terraform jobs wait for Build. A pull request
+  # type-checks the CLI and all it imports for each platform instead, which
+  # finds the same breaks in a fraction of the time: compiling takes 5 minutes
+  # per platform. The push to development after the merge compiles them all, and
+  # so does a pull request to master and the push there, before a release.
   release-builds:
     name: Release builds
     runs-on: ubuntu-latest
@@ -223,12 +298,21 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-root-
+            gomod-${{ runner.os }}-
       - name: build the CLI for every released platform
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
         run: |
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+          targets="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64"
+          if [ "$EVENT" = pull_request ] && [ "$BASE" != master ]; then
+            # shellcheck disable=SC2086 # word-splitting the platform list is intended
+            go run ./internal/platformcheck ./cmd/cloudemu $targets
+            exit
+          fi
+          for target in $targets; do
             echo "== $target"
             CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -o /dev/null ./cmd/cloudemu
           done
@@ -329,19 +413,16 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-testcontainers-${{ hashFiles('contrib/testcontainers/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-testcontainers-
-      - name: restore Go cache
-        id: gocache
+            gomod-${{ runner.os }}-
+      - name: Go build cache
         uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cache/go-build
-          key: go-${{ runner.os }}-contrib-testcontainers-${{ hashFiles('contrib/testcontainers/go.sum') }}-${{ github.run_id }}
+          path: ~/.cache/go-build
+          key: gobuild-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            go-${{ runner.os }}-contrib-testcontainers-${{ hashFiles('contrib/testcontainers/go.sum') }}-
-            go-${{ runner.os }}-contrib-testcontainers-
+            gobuild-${{ runner.os }}-
       - name: build & vet
         working-directory: contrib/testcontainers
         run: |
@@ -364,7 +445,7 @@ jobs:
         working-directory: contrib/testcontainers
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       - uses: actions/download-artifact@v4
         with:
           name: cloudemu-image
@@ -401,21 +482,6 @@ jobs:
           name: contrib-testcontainers-json
           path: ${{ runner.temp }}/testcontainers.json
           retention-days: 7
-      # Only development saves: a cache of another branch is no use to a pull
-      # request and takes the quota of the ones that are.
-      - name: save Go cache
-        if: ${{ always() && github.ref == 'refs/heads/development' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/go-build
-          key: ${{ steps.gocache.outputs.cache-primary-key }}
-      - name: save Go module cache
-        if: ${{ github.ref == 'refs/heads/development' }}
-        uses: actions/cache/save@v4
-        with:
-          path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-testcontainers-${{ hashFiles('contrib/testcontainers/go.sum') }}
 
   contrib-realengine:
     name: Contrib (realengine)
@@ -441,19 +507,16 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-realengine-${{ hashFiles('contrib/realengine/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-realengine-
-      - name: restore Go cache
-        id: gocache
+            gomod-${{ runner.os }}-
+      - name: Go build cache
         uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cache/go-build
-          key: go-${{ runner.os }}-contrib-realengine-${{ hashFiles('contrib/realengine/go.sum') }}-${{ github.run_id }}
+          path: ~/.cache/go-build
+          key: gobuild-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            go-${{ runner.os }}-contrib-realengine-${{ hashFiles('contrib/realengine/go.sum') }}-
-            go-${{ runner.os }}-contrib-realengine-
+            gobuild-${{ runner.os }}-
       - name: build & vet
         working-directory: contrib/realengine
         run: |
@@ -476,7 +539,7 @@ jobs:
         working-directory: contrib/realengine
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       - name: go test
         working-directory: contrib/realengine
         run: |
@@ -505,21 +568,6 @@ jobs:
           name: contrib-realengine-json
           path: ${{ runner.temp }}/realengine.json
           retention-days: 7
-      # Only development saves: a cache of another branch is no use to a pull
-      # request and takes the quota of the ones that are.
-      - name: save Go cache
-        if: ${{ always() && github.ref == 'refs/heads/development' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/go-build
-          key: ${{ steps.gocache.outputs.cache-primary-key }}
-      - name: save Go module cache
-        if: ${{ github.ref == 'refs/heads/development' }}
-        uses: actions/cache/save@v4
-        with:
-          path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-realengine-${{ hashFiles('contrib/realengine/go.sum') }}
 
   contrib-dockerengine:
     name: Contrib (dockerengine)
@@ -546,19 +594,16 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-dockerengine-${{ hashFiles('contrib/dockerengine/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-dockerengine-
-      - name: restore Go cache
-        id: gocache
+            gomod-${{ runner.os }}-
+      - name: Go build cache
         uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cache/go-build
-          key: go-${{ runner.os }}-contrib-dockerengine-${{ hashFiles('contrib/dockerengine/go.sum') }}-${{ github.run_id }}
+          path: ~/.cache/go-build
+          key: gobuild-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            go-${{ runner.os }}-contrib-dockerengine-${{ hashFiles('contrib/dockerengine/go.sum') }}-
-            go-${{ runner.os }}-contrib-dockerengine-
+            gobuild-${{ runner.os }}-
       - name: build & vet
         working-directory: contrib/dockerengine
         run: |
@@ -581,7 +626,7 @@ jobs:
         working-directory: contrib/dockerengine
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       - name: go test
         working-directory: contrib/dockerengine
         run: |
@@ -610,21 +655,6 @@ jobs:
           name: contrib-dockerengine-json
           path: ${{ runner.temp }}/dockerengine.json
           retention-days: 7
-      # Only development saves: a cache of another branch is no use to a pull
-      # request and takes the quota of the ones that are.
-      - name: save Go cache
-        if: ${{ always() && github.ref == 'refs/heads/development' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/go-build
-          key: ${{ steps.gocache.outputs.cache-primary-key }}
-      - name: save Go module cache
-        if: ${{ github.ref == 'refs/heads/development' }}
-        uses: actions/cache/save@v4
-        with:
-          path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-dockerengine-${{ hashFiles('contrib/dockerengine/go.sum') }}
 
   contrib-server:
     name: Contrib (server)
@@ -651,19 +681,16 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-server-${{ hashFiles('contrib/server/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-server-
-      - name: restore Go cache
-        id: gocache
+            gomod-${{ runner.os }}-
+      - name: Go build cache
         uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cache/go-build
-          key: go-${{ runner.os }}-contrib-server-${{ hashFiles('contrib/server/go.sum') }}-${{ github.run_id }}
+          path: ~/.cache/go-build
+          key: gobuild-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            go-${{ runner.os }}-contrib-server-${{ hashFiles('contrib/server/go.sum') }}-
-            go-${{ runner.os }}-contrib-server-
+            gobuild-${{ runner.os }}-
       # Hard failure — keep the contrib module's compile check blocking (a
       # go.sum/compile break here must fail CI, not merge silently).
       - name: build & vet
@@ -725,22 +752,7 @@ jobs:
         working-directory: contrib/server
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...'
-      # Only development saves: a cache of another branch is no use to a pull
-      # request and takes the quota of the ones that are.
-      - name: save Go cache
-        if: ${{ always() && github.ref == 'refs/heads/development' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/go-build
-          key: ${{ steps.gocache.outputs.cache-primary-key }}
-      - name: save Go module cache
-        if: ${{ github.ref == 'refs/heads/development' }}
-        uses: actions/cache/save@v4
-        with:
-          path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-server-${{ hashFiles('contrib/server/go.sum') }}
+        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       - name: save embedded Postgres cache
         if: ${{ github.ref == 'refs/heads/development' }}
         uses: actions/cache/save@v4
@@ -792,19 +804,16 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-terraform-${{ hashFiles('contrib/terraform/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-terraform-
-      - name: restore Go cache
-        id: gocache
+            gomod-${{ runner.os }}-
+      - name: Go build cache
         uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cache/go-build
-          key: go-${{ runner.os }}-contrib-terraform-${{ hashFiles('contrib/terraform/go.sum') }}-${{ github.run_id }}
+          path: ~/.cache/go-build
+          key: gobuild-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            go-${{ runner.os }}-contrib-terraform-${{ hashFiles('contrib/terraform/go.sum') }}-
-            go-${{ runner.os }}-contrib-terraform-
+            gobuild-${{ runner.os }}-
       # Providers are pinned by the committed lock files, so the cache key is
       # their hash.
       - name: provider plugin cache
@@ -880,22 +889,7 @@ jobs:
         working-directory: contrib/terraform
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...'
-      # Only development saves: a cache of another branch is no use to a pull
-      # request and takes the quota of the ones that are.
-      - name: save Go cache
-        if: ${{ always() && github.ref == 'refs/heads/development' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/go-build
-          key: ${{ steps.gocache.outputs.cache-primary-key }}
-      - name: save Go module cache
-        if: ${{ matrix.leg == 'gcp' && github.ref == 'refs/heads/development' }}
-        uses: actions/cache/save@v4
-        with:
-          path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-terraform-${{ hashFiles('contrib/terraform/go.sum') }}
+        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       - name: save provider plugin cache
         if: ${{ matrix.leg == 'gcp' && github.ref == 'refs/heads/development' }}
         uses: actions/cache/save@v4
@@ -949,19 +943,16 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-root-
-      - name: restore Go cache
-        id: gocache
+            gomod-${{ runner.os }}-
+      - name: Go build cache
         uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cache/go-build
-          key: go-${{ runner.os }}-test-${{ matrix.shard }}-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+          path: ~/.cache/go-build
+          key: gobuild-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            go-${{ runner.os }}-test-${{ matrix.shard }}-${{ hashFiles('**/go.sum') }}-
-            go-${{ runner.os }}-test-${{ matrix.shard }}-
+            gobuild-${{ runner.os }}-
       - name: vet + test (shard ${{ matrix.shard }}/${{ strategy.job-total }})
         # Only guards and harness self-tests start serve here; the real-user
         # tests run in the Real-user legs.
@@ -971,10 +962,12 @@ jobs:
           set -euo pipefail
           shard=$(( ${{ strategy.job-index }} + 1 ))
           total=${{ strategy.job-total }}
-          # The slowest test packages are spread one per shard first; every
-          # other package goes by line number modulo total. Each package lands
-          # in exactly one shard either way.
-          heavy="server/azure/monitor cmd/cloudemu server/serverkit server/azure/cosmosdb internal/coveragegen server/aws/cloudwatchlogs"
+          # The packages with the slowest tests, by measured time, go to the
+          # shards in turn: the slowest first, then the next six from short to
+          # long, so each shard gets about the same. Every other package goes by
+          # line number modulo total. Each package lands in exactly one shard.
+          heavy="internal/servetest server internal/archguard cmd/cloudemu internal/coveragegen server/serverkit"
+          heavy="$heavy server/aws/cloudwatchlogs providers/aws/sns providers/aws/eks persist internal/interceptgen server/azure"
           pkgs="$(go list ./... | awk -v s="$shard" -v t="$total" -v heavy="$heavy" '
             BEGIN { n = split(heavy, h, " "); for (i = 1; i <= n; i++) slot["github.com/stackshy/cloudemu/v2/" h[i]] = (i - 1) % t + 1 }
             { if ($0 in slot) { if (slot[$0] == s) print; next } ; k++; if ((k - 1) % t + 1 == s) print }')"
@@ -983,14 +976,12 @@ jobs:
             exit 1
           fi
           echo "shard $shard/$total: $(echo "$pkgs" | wc -l | tr -d ' ') packages"
-          # shellcheck disable=SC2086 # word-splitting the newline package list is intended
-          # vet only this shard's packages, reusing what the test build compiles
-          go vet $pkgs
           # -count=1: many guards read files through git or go list, which the
           # test cache cannot see, so a cached pass could hide a new violation.
-          # -w drops DWARF from the test binaries: much faster links, same results
+          # -vet=all runs every check of go vet on what the test build compiles. A
+          # go vet of its own compiled most of it a second time, without coverage.
           # shellcheck disable=SC2086 # word-splitting the flags and package list is intended
-          go test -count=1 -vet=off -ldflags=-w -coverprofile=coverage.out $pkgs
+          go test -count=1 -vet=all -ldflags=-w -coverprofile=coverage.out $pkgs
       - name: upload coverage (shard ${{ matrix.shard }}/${{ strategy.job-total }})
         if: ${{ !cancelled() && hashFiles('coverage.out') != '' }}
         uses: codecov/codecov-action@v5
@@ -1000,15 +991,6 @@ jobs:
           # Fork PRs get no OIDC token; Codecov accepts their uploads tokenless.
           use_oidc: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
           fail_ci_if_error: false
-      # Only development saves: a cache of another branch is no use to a pull
-      # request and takes the quota of the ones that are.
-      - name: save Go cache
-        if: ${{ always() && github.ref == 'refs/heads/development' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/go-build
-          key: ${{ steps.gocache.outputs.cache-primary-key }}
 
   # Aggregating gate: keeps the required-check name "Test" stable after
   # sharding. Branch protection should require "Test", not the per-shard
@@ -1066,8 +1048,9 @@ jobs:
           echo "every Test shard and check passed, or was skipped where the classifier said it does not apply"
 
   # Real-user tests (cmd/cloudemu and the harness self-tests in
-  # internal/servetest) against the binary and then the Docker image, one leg
-  # per cloud (servetest.Legs(); TestGuardRealUserLegs keeps the two equal).
+  # internal/servetest) against the binary of the Build job, one leg per cloud
+  # (servetest.Legs(); TestGuardRealUserLegs keeps the two equal). They wait for
+  # the binary only; the same tests on the Docker image are the next job.
   # After each go test, runcheck fails the step on a skip other than a test of
   # another leg or another mode, and unless exactly the rows that
   # internal/servetest/runcheck/rows/<step>/<leg>.txt names ran, so no test can
@@ -1075,13 +1058,13 @@ jobs:
   realuser:
     name: Real-user (${{ matrix.leg }})
     runs-on: ubuntu-latest
-    needs: [changes, build-vet, image]
+    needs: [changes, build-vet]
     if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        leg: [aws, azure, gcp, other]
+        leg: [aws, aws-state, azure, gcp, other]
     env:
       CLOUDEMU_LEG: ${{ matrix.leg }}
       CLOUDEMU_HEAVY: "1"
@@ -1095,46 +1078,25 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-root-
-      - name: restore Go cache
-        id: gocache
+            gomod-${{ runner.os }}-
+      - name: Go build cache
         uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cache/go-build
-          key: go-${{ runner.os }}-realuser-${{ matrix.leg }}-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+          path: ~/.cache/go-build
+          key: gobuild-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            go-${{ runner.os }}-realuser-${{ matrix.leg }}-${{ hashFiles('**/go.sum') }}-
-            go-${{ runner.os }}-realuser-${{ matrix.leg }}-
+            gobuild-${{ runner.os }}-
       - uses: actions/download-artifact@v4
         with:
           name: cloudemu-linux
           path: ${{ runner.temp }}/bin
-      - uses: actions/download-artifact@v4
-        with:
-          name: cloudemu-image
-          path: ${{ runner.temp }}/img
-      # Every leg runs its persistence and --enforce-auth rows on the engines
-      # image too (TestServeEnginesImage); the documented docker run rows
-      # (TestDockerDocumentedCommands) run in the other leg on both images.
-      - uses: actions/download-artifact@v4
-        with:
-          name: cloudemu-engines-image
-          path: ${{ runner.temp }}/img
       # runner.temp is not available in job-level env, so the path is set here.
-      - name: load the binary and the image
+      - name: use the binary from the Build job
         run: |
+          chmod +x "$RUNNER_TEMP/bin/cloudemu"
           echo "CLOUDEMU_BIN=$RUNNER_TEMP/bin/cloudemu" >> "$GITHUB_ENV"
-          chmod +x "$RUNNER_TEMP/bin/cloudemu" && gunzip -c "$RUNNER_TEMP/img/cloudemu-image.tar.gz" | docker load
-      - name: load the engines image
-        run: gunzip -c "$RUNNER_TEMP/img/cloudemu-engines-image.tar.gz" | docker load
-      # After the images: its download server times out now and then, and the
-      # image rows run after a red step.
-      - uses: opentofu/setup-opentofu@v1
-        with:
-          tofu_wrapper: false
       - name: binary mode
         env:
           CLOUDEMU_REQUIRE_TOOLS: aws,kubectl,az,gcloud
@@ -1142,32 +1104,11 @@ jobs:
           set -o pipefail
           go test -count=1 -json -timeout 20m ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/binary.json" > /dev/null
           go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-binary/$CLOUDEMU_LEG" "$RUNNER_TEMP/binary.json"
-      # This step and the Terraform step below also run after a red step, so one
-      # run shows every row to add to the lists.
-      - name: image mode
-        if: ${{ !cancelled() }}
-        env:
-          CLOUDEMU_IMAGE: cloudemu:ci
-          CLOUDEMU_ENGINES_IMAGE: cloudemu-engines:ci
-          CLOUDEMU_REQUIRE_TOOLS: docker,aws,kubectl,az,gcloud
-        run: |
-          set -o pipefail
-          go test -count=1 -json -timeout 20m ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/image.json" > /dev/null
-          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-image/$CLOUDEMU_LEG" "$RUNNER_TEMP/image.json"
       # The engine rows of contrib/server (RDS on embedded Postgres through
       # the real AWS SDK), in the other leg only. They start the contrib/server
       # app in process, not this leg's binary or image; docs/contributing/testing.md
       # says where real Postgres through the served engines image is proven.
-      # The module and embedded-Postgres caches use the Contrib (server) job's
-      # keys, so the two jobs share them.
-      - name: Go module cache (contrib/server)
-        if: matrix.leg == 'other'
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-server-${{ hashFiles('contrib/server/go.sum') }}
-          restore-keys: |
-            gomod-${{ runner.os }}-server-
+      # The embedded-Postgres cache is the one of the Contrib (server) job.
       - name: embedded Postgres cache
         if: matrix.leg == 'other'
         uses: actions/cache/restore@v4
@@ -1181,11 +1122,6 @@ jobs:
           set -o pipefail
           go test -count=1 -json -timeout 20m -run 'TestRDSEmbeddedPostgresRoundTrip' ./... | tee "$RUNNER_TEMP/engine.json" > /dev/null
           go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-engine/$CLOUDEMU_LEG" "$RUNNER_TEMP/engine.json"
-      # The engines image with real Postgres: create an RDS instance and SELECT 1
-      # (the server must run as non-root; initdb refuses root).
-      - name: engines image with real Postgres
-        if: matrix.leg == 'other'
-        run: contrib/server/smoke-engines.sh cloudemu-engines:ci
       # Real kubectl and the real OpenShift oc CLI against the Kubernetes and
       # OpenShift API server, in the other leg only. ubuntu-latest ships
       # kubectl; oc comes from the pinned, checksummed OpenShift client.
@@ -1204,10 +1140,112 @@ jobs:
           set -o pipefail
           go test -count=1 -json -tags kubectl -timeout 10m -run '^(TestKubectl.*|TestOpenShift_OcLoginE2E)$' ./server/kubernetes | tee "$RUNNER_TEMP/kubectl.json" > /dev/null
           go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-kubectl/$CLOUDEMU_LEG" "$RUNNER_TEMP/kubectl.json"
+      # go test -json keeps the log short; on a failure, print the output of
+      # each failed test and any build error, so the log shows what broke.
+      - name: show the failed tests
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/*.json; do
+            [ -f "$f" ] || continue
+            echo "== failed tests in $(basename "$f")"
+            jq -njR '[inputs | fromjson? | objects] as $ev
+              | ($ev | map(select(.Action == "fail") | [.Package, .Test])) as $failed
+              | $ev[] | select(.Action == "build-output" or (.Action == "output" and ([.Package, .Test] | IN($failed[]))))
+              | .Output' "$f"
+          done
+      # Every run keeps its go test -json output, so a green run can be
+      # audited: which rows ran and which skipped.
+      - name: keep the test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: realuser-${{ matrix.leg }}-json
+          path: ${{ runner.temp }}/*.json
+          retention-days: 7
+
+  # The Real-user tests again, on the Docker image and the engines image, and
+  # each leg's Terraform fixtures on the image.
+  realuser-image:
+    name: Real-user image (${{ matrix.leg }})
+    runs-on: ubuntu-latest
+    needs: [changes, build-vet, image]
+    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [aws, aws-state, azure, gcp, other]
+    env:
+      CLOUDEMU_LEG: ${{ matrix.leg }}
+      CLOUDEMU_HEAVY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: Go module cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-
+      - name: Go build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/go-build
+          key: gobuild-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            gobuild-${{ runner.os }}-
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudemu-linux
+          path: ${{ runner.temp }}/bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudemu-image
+          path: ${{ runner.temp }}/img
+      # Every leg runs its persistence and --enforce-auth rows on the engines
+      # image too (TestServeEnginesImage); the documented docker run rows
+      # (TestDockerDocumentedCommands) run in the other leg on both images.
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudemu-engines-image
+          path: ${{ runner.temp }}/img
+      # runner.temp is not available in job-level env, so the path is set here.
+      - name: use the binary from the Build job
+        run: |
+          chmod +x "$RUNNER_TEMP/bin/cloudemu"
+          echo "CLOUDEMU_BIN=$RUNNER_TEMP/bin/cloudemu" >> "$GITHUB_ENV"
+      - name: load the image
+        run: gunzip -c "$RUNNER_TEMP/img/cloudemu-image.tar.gz" | docker load
+      - name: load the engines image
+        run: gunzip -c "$RUNNER_TEMP/img/cloudemu-engines-image.tar.gz" | docker load
+      # After the images: its download server times out now and then, and the
+      # image rows run after a red step.
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_wrapper: false
+      - name: image mode
+        env:
+          CLOUDEMU_IMAGE: cloudemu:ci
+          CLOUDEMU_ENGINES_IMAGE: cloudemu-engines:ci
+          CLOUDEMU_REQUIRE_TOOLS: docker,aws,kubectl,az,gcloud
+        run: |
+          set -o pipefail
+          go test -count=1 -json -timeout 20m ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/image.json" > /dev/null
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-image/$CLOUDEMU_LEG" "$RUNNER_TEMP/image.json"
+      # The engines image with real Postgres: create an RDS instance and SELECT 1
+      # (the server must run as non-root; initdb refuses root).
+      - name: engines image with real Postgres
+        if: matrix.leg == 'other'
+        run: contrib/server/smoke-engines.sh cloudemu-engines:ci
+      # Also after a red step, so one run shows every row to add to the lists.
       # The leg's Terraform fixtures on the image; the other leg runs the
-      # Kubernetes and the OCI fixtures.
+      # Kubernetes and the OCI fixtures, and aws-state has none.
       - name: Terraform on the image
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.leg == 'aws' || matrix.leg == 'azure' || matrix.leg == 'gcp' || matrix.leg == 'other') }}
         working-directory: contrib/terraform
         env:
           CLOUDEMU_IMAGE: cloudemu:ci
@@ -1241,18 +1279,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: realuser-${{ matrix.leg }}-json
+          name: realuser-image-${{ matrix.leg }}-json
           path: ${{ runner.temp }}/*.json
           retention-days: 7
-      # Only development saves: a cache of another branch is no use to a pull
-      # request and takes the quota of the ones that are.
-      - name: save Go cache
-        if: ${{ always() && github.ref == 'refs/heads/development' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/go-build
-          key: ${{ steps.gocache.outputs.cache-primary-key }}
 
   # Aggregating gate over the legs, fail-closed like the Test gate: a skip
   # passes only on a genuine docs-only classifier result. The ruleset
@@ -1260,16 +1289,25 @@ jobs:
   realuser-gate:
     name: Real-user (Docker)
     runs-on: ubuntu-latest
-    needs: [changes, realuser]
+    needs: [changes, realuser, realuser-image]
     if: ${{ !cancelled() }}
     steps:
       - name: legs result
         run: |
-          echo "changes.result=${{ needs.changes.result }} changes.root=${{ needs.changes.outputs.root }} realuser.result=${{ needs.realuser.result }}"
-          [ "${{ needs.realuser.result }}" = success ] && exit 0
-          [ "${{ needs.realuser.result }}" = skipped ] && [ "${{ needs.changes.result }}" = success ] && [ "${{ needs.changes.outputs.root }}" = false ] && exit 0
-          echo "Real-user gate FAILED: a leg failed, the classifier failed, or the legs were skipped unexpectedly"
-          exit 1
+          echo "changes.result=${{ needs.changes.result }} changes.root=${{ needs.changes.outputs.root }}"
+          failed=""
+          for legs in "binary ${{ needs.realuser.result }}" "image ${{ needs.realuser-image.result }}"; do
+            echo "$legs"
+            case "$legs" in
+              *" success") ;;
+              *" skipped") [ "${{ needs.changes.result }} ${{ needs.changes.outputs.root }}" = "success false" ] || failed="$failed ${legs% *}" ;;
+              *) failed="$failed ${legs% *}" ;;
+            esac
+          done
+          if [ -n "$failed" ]; then
+            echo "Real-user gate FAILED:$failed legs: one failed, the classifier failed, or they were skipped unexpectedly"
+            exit 1
+          fi
 
   # Nightly and on manual dispatch, per leg like the Real-user job: the large
   # sizes of the scale rows (CLOUDEMU_SCALE=1) on the binary and on the image,
@@ -1285,7 +1323,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: [aws, azure, gcp, other]
+        leg: [aws, aws-state, azure, gcp, other]
     env:
       CLOUDEMU_LEG: ${{ matrix.leg }}
       CLOUDEMU_HEAVY: "1"
@@ -1300,19 +1338,16 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-root-
-      - name: restore Go cache
-        id: gocache
+            gomod-${{ runner.os }}-
+      - name: Go build cache
         uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cache/go-build
-          key: go-${{ runner.os }}-realuser-${{ matrix.leg }}-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+          path: ~/.cache/go-build
+          key: gobuild-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            go-${{ runner.os }}-realuser-${{ matrix.leg }}-${{ hashFiles('**/go.sum') }}-
-            go-${{ runner.os }}-realuser-${{ matrix.leg }}-
+            gobuild-${{ runner.os }}-
       - uses: actions/download-artifact@v4
         with:
           name: cloudemu-linux
@@ -1399,8 +1434,11 @@ jobs:
       - name: free disk space
         run: |
           df -h /
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
-          df -h /
+          # Removing them takes up to 3 minutes, so only where space is short.
+          if [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -lt 50 ]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+            df -h /
+          fi
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # the PR's changed packages come from a diff with its base
@@ -1412,11 +1450,16 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-root-
-      # No Go build cache: one with -race is larger than what the repository's
-      # cache quota leaves, and restoring it takes the disk the build needs.
+            gomod-${{ runner.os }}-
+      - name: Go build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/go-build
+          key: gorace-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            gorace-${{ runner.os }}-
       # The contrib/server and contrib/realengine races start embedded
       # Postgres; its binary cache uses the Contrib (server) job's key.
       - name: embedded Postgres cache
@@ -1568,9 +1611,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-root-
+            gomod-${{ runner.os }}-
       # Every module: the root and each contrib module with its own go.mod.
       - name: go mod tidy is clean
         run: |
@@ -1602,9 +1645,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-root-
+            gomod-${{ runner.os }}-
       - name: generated files are up to date
         run: |
           go generate ./...
@@ -1637,19 +1680,16 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-root-
-      - name: restore Go cache
-        id: gocache
+            gomod-${{ runner.os }}-
+      - name: Go build cache
         uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cache/go-build
-          key: go-${{ runner.os }}-compat-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+          path: ~/.cache/go-build
+          key: gobuild-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            go-${{ runner.os }}-compat-${{ hashFiles('**/go.sum') }}-
-            go-${{ runner.os }}-compat-
+            gobuild-${{ runner.os }}-
       - name: regenerate compat matrix
         run: go run ./internal/compatgen
       - name: compat matrix is up to date
@@ -1661,15 +1701,6 @@ jobs:
             git diff --stat -- docs/compat/
             exit 1
           fi
-      # Only development saves: a cache of another branch is no use to a pull
-      # request and takes the quota of the ones that are.
-      - name: save Go cache
-        if: ${{ always() && github.ref == 'refs/heads/development' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/go-build
-          key: ${{ steps.gocache.outputs.cache-primary-key }}
 
   structure:
     name: Structure
@@ -1684,9 +1715,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-root-
+            gomod-${{ runner.os }}-
       # TestGuardStructure: no cloud-prefixed directory under providers/<cloud>
       # or server/<cloud> (aws, azure, gcp, oci, openshift), only the listed
       # directories under providers/ and server/, the contract's top-level
@@ -1739,9 +1770,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-root-
+            gomod-${{ runner.os }}-
       - name: ratchets only shrink, checks only grow
         env:
           CLOUDEMU_RATCHET_BASE: origin/${{ github.base_ref || (github.event_name == 'workflow_dispatch' && github.ref_name != 'master' && 'development') || github.ref_name }}
@@ -1764,9 +1795,26 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-root-
+            gomod-${{ runner.os }}-
+      - name: Go build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/go-build
+          key: gobuild-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            gobuild-${{ runner.os }}-
+      # What golangci-lint found out about each package, by the hash of its
+      # code, its imports and the configuration.
+      - name: lint cache
+        id: lintcache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/golangci-lint
+          key: lint-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            lint-${{ runner.os }}-
       - name: install golangci-lint v2.16.0
         run: |
           set -o pipefail
@@ -1783,8 +1831,14 @@ jobs:
       - name: golangci-lint run (new code)
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       # --new-from-rev shows only findings on changed lines, and the line that
       # leaves a function without a caller is not the line of the function.
       - name: golangci-lint run (dead code, whole module)
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --enable-only=unused --timeout=9m ./...'
+        run: '"$(go env GOPATH)/bin/golangci-lint" run --enable-only=unused --timeout=20m ./...'
+      - name: save the lint cache
+        if: ${{ github.ref == 'refs/heads/development' && steps.lintcache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/golangci-lint
+          key: ${{ steps.lintcache.outputs.cache-primary-key }}

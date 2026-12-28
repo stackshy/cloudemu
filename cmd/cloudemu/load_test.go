@@ -60,7 +60,7 @@ func TestServeLoad(t *testing.T) {
 func raceLoadRows() []serveRow {
 	return []serveRow{
 		{
-			Name: "serve/concurrent-mutation-race-aws", Leg: servetest.LegAWS,
+			Name: "serve/concurrent-mutation-race-aws", Leg: servetest.LegAWSState,
 			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS)},
 			Run:  serveRaceMutation(s3TagMutation),
 		},

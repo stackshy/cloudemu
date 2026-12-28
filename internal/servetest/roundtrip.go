@@ -109,6 +109,7 @@ func Run(t *testing.T, cases []Case, modes ...Mode) {
 		t.Fatalf("servetest: %v", err)
 	}
 
+	r.parallel = true
 	r.run(t)
 }
 
@@ -132,6 +133,7 @@ func RunOn(t *testing.T, kind string, cases []Case, modes ...Mode) {
 
 		return startStand(t, m, g, WithImage(kind))
 	}
+	r.parallel = true
 	r.run(t)
 }
 
@@ -149,6 +151,9 @@ type runner struct {
 	modes  []Mode
 	sel    selector
 	start  func(t *testing.T, m Mode, g *group) stand
+	// parallel runs the modes side by side: each mode starts servers of its
+	// own, with their own ports and home, so no mode sees another one's state.
+	parallel bool
 }
 
 type group struct {
@@ -248,7 +253,7 @@ func rowLeg(name string) (Leg, []Cloud, error) {
 
 	switch first {
 	case "aws":
-		return LegAWS, []Cloud{AWS}, nil
+		return LegAWSState, []Cloud{AWS}, nil
 	case "azure":
 		return LegAzure, []Cloud{Azure}, nil
 	case "gcp":
@@ -281,7 +286,13 @@ func (r *runner) run(t *testing.T) {
 	jobLeg(t)
 
 	for _, m := range r.modes {
-		t.Run(m.String(), func(t *testing.T) { r.runMode(t, m) })
+		t.Run(m.String(), func(t *testing.T) {
+			if r.parallel {
+				t.Parallel()
+			}
+
+			r.runMode(t, m)
+		})
 	}
 }
 
