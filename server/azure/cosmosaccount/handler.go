@@ -284,6 +284,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		attrs.EnableAutomaticFailover = body.Properties.EnableAutomaticFailover
 		attrs.PublicNetworkAccess = body.Properties.PublicNetworkAccess
 		attrs.DisableKeyBasedMetadataWriteAccess = body.Properties.DisableKeyBasedMetadataWriteAccess
+		attrs.DisableLocalAuth = body.Properties.DisableLocalAuth
 
 		if cp := body.Properties.ConsistencyPolicy; cp != nil {
 			attrs.ConsistencyPolicy = dbdriver.ConsistencyPolicy{
@@ -391,6 +392,10 @@ func applyAccountUpdate(cur *dbdriver.AccountAttributes, body *armAccountUpdate)
 
 	if p.DisableKeyBasedMetadataWriteAccess != nil {
 		cur.DisableKeyBasedMetadataWriteAccess = *p.DisableKeyBasedMetadataWriteAccess
+	}
+
+	if p.DisableLocalAuth != nil {
+		cur.DisableLocalAuth = *p.DisableLocalAuth
 	}
 
 	if p.ConsistencyPolicy != nil {
@@ -575,6 +580,7 @@ func renderAccount(subscription, base, name string, attrs dbdriver.AccountAttrib
 			ConsistencyPolicy:            renderConsistencyPolicy(attrs.ConsistencyPolicy),
 
 			DisableKeyBasedMetadataWriteAccess: attrs.DisableKeyBasedMetadataWriteAccess,
+			DisableLocalAuth:                   attrs.DisableLocalAuth,
 		},
 	}
 }

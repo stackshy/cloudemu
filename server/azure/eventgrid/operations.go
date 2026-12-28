@@ -26,6 +26,12 @@ func (h *Handler) createOrUpdateTopic(w http.ResponseWriter, r *http.Request, rp
 		Region:              body.Location,
 		InputSchema:         inputSchemaFromBody(&body),
 		PublicNetworkAccess: publicNetworkAccessFromBody(&body),
+		DisableLocalAuth:    new(bool),
+	}
+
+	// A PUT without the property turns local auth on again.
+	if body.Properties != nil {
+		*cfg.DisableLocalAuth = body.Properties.DisableLocalAuth
 	}
 
 	if _, err := h.bus.GetEventBus(r.Context(), rp.ResourceName); err == nil {
@@ -76,12 +82,13 @@ func publicNetworkAccessFromBody(body *topicJSON) string {
 }
 
 // topicUpdateJSON is the Topics.Update (PATCH) request body: mutable tags plus
-// mutable properties (publicNetworkAccess). Identity and input schema are not
+// mutable properties (publicNetworkAccess, disableLocalAuth). Identity and input schema are not
 // changeable here, mirroring real Event Grid.
 type topicUpdateJSON struct {
 	Tags       map[string]*string `json:"tags,omitempty"`
 	Properties *struct {
 		PublicNetworkAccess string `json:"publicNetworkAccess,omitempty"`
+		DisableLocalAuth    *bool  `json:"disableLocalAuth,omitempty"`
 	} `json:"properties,omitempty"`
 }
 
@@ -107,6 +114,10 @@ func (h *Handler) updateTopic(w http.ResponseWriter, r *http.Request, rp *azurea
 	cfg := ebdriver.EventBusConfig{
 		Name:                rp.ResourceName,
 		PublicNetworkAccess: updatePublicNetworkAccess(&body),
+	}
+
+	if body.Properties != nil {
+		cfg.DisableLocalAuth = body.Properties.DisableLocalAuth
 	}
 
 	info, uerr := h.bus.UpdateEventBus(r.Context(), cfg)

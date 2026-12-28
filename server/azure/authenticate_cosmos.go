@@ -80,6 +80,10 @@ func (a cosmosAuthenticator) masterKey(r *http.Request, c *server.Call, token az
 		return nil, errCosmosKey()
 	}
 
+	if attrs.DisableLocalAuth {
+		return nil, cerrors.New(cerrors.Unauthenticated, "Local Authorization is disabled. Use an AAD token to authorize all requests.")
+	}
+
 	signed := func(key string) bool { return token.SignedWith(key, r, path) }
 	readWrite, readOnly := cosmosaccount.MasterKeys(account, &attrs)
 

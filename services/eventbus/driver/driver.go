@@ -27,6 +27,9 @@ type EventBusInfo struct {
 	// public network (Azure Event Grid: "Enabled", "Disabled"). Empty for AWS
 	// and GCP.
 	PublicNetworkAccess string
+	// DisableLocalAuth is true when publishers to the topic may use only
+	// Microsoft Entra tokens (Azure Event Grid). False for AWS and GCP.
+	DisableLocalAuth bool
 	// Policy is the resource-based (IAM) policy document attached to the event
 	// bus, as a JSON string. Managed by EventBridge PutPermission/RemovePermission
 	// and surfaced on DescribeEventBus. Empty when the bus has no policy, and for
@@ -79,6 +82,9 @@ type EventBusConfig struct {
 	// public network (Azure Event Grid: "Enabled", "Disabled"). Empty for AWS
 	// and GCP, and for an Azure caller accepting the default.
 	PublicNetworkAccess string
+	// DisableLocalAuth lets publishers to the topic use only Microsoft Entra
+	// tokens (Azure Event Grid). Nil keeps the current value on an update.
+	DisableLocalAuth *bool
 	// Description is the caller-supplied free-text description of the event
 	// bus (EventBridge CreateEventBus's Description). Empty for Azure and GCP.
 	Description string

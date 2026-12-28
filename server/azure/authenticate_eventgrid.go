@@ -39,6 +39,12 @@ type eventGridKeys interface {
 	AccessKeys(ctx context.Context, name string) (keys []string, checked bool, err error)
 }
 
+// localAuthSwitch is a handler whose resources can refuse access keys and SAS
+// tokens.
+type localAuthSwitch interface {
+	LocalAuthDisabled(ctx context.Context, name string) bool
+}
+
 // eventGridAuthenticator checks the callers of an Event Grid endpoint: an access
 // key, a SAS token or an Entra token. Event Grid keys are checked with
 // authentication off too.
@@ -70,8 +76,8 @@ func (a eventGridAuthenticator) Scope(r *http.Request, c *server.Call) error {
 }
 
 // Authenticate implements server.Authenticator. Scope checked the key or the
-// signature of a SAS token; what is left is the Entra token and the expiry in
-// every form.
+// signature of a SAS token; what is left is the Entra token, the expiry in every
+// form, and a topic that takes no keys.
 func (a eventGridAuthenticator) Authenticate(r *http.Request, c *server.Call) (context.Context, error) {
 	if r.Header.Get(headerSASKey) == "" && r.Header.Get(headerSASToken) == "" {
 		if token, ok := bearerToken(r); ok {
@@ -88,6 +94,11 @@ func (a eventGridAuthenticator) Authenticate(r *http.Request, c *server.Call) (c
 	}
 
 	p, _ := a.dataPlane.parent(c.Route, r)
+
+	if h, ok := handlerAs[localAuthSwitch](c); ok && h.LocalAuthDisabled(r.Context(), p.Key) {
+		return nil, cerrors.NewReason(cerrors.Unauthenticated, azurearm.ReasonUnauthorized,
+			"Local authentication is disabled for "+p.Key+". Use a Microsoft Entra token.")
+	}
 
 	return authctx.WithCaller(r.Context(), authctx.Caller{Cloud: cloudName, Kind: authctx.KindApp, ID: p.Key, Display: p.Key}), nil
 }

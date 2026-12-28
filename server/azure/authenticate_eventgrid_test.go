@@ -51,6 +51,10 @@ func publishOne(c *azeventgrid.Client, err error) error {
 	return err
 }
 
+func (e *dataPlaneAuthEnv) publishWithKey(key string) error {
+	return publishOne(azeventgrid.NewClientWithSharedKeyCredential(gridTestEndpoint, azcore.NewKeyCredential(key), e.gridOptions()))
+}
+
 func (e *dataPlaneAuthEnv) publishWithSAS(token string) error {
 	return publishOne(azeventgrid.NewClientWithSAS(gridTestEndpoint, azcore.NewSASCredential(token), e.gridOptions()))
 }
@@ -127,5 +131,42 @@ func TestEventGridTokenAudience(t *testing.T) {
 		if got := sdkStatus(e.publishWithToken(aud)); got != http.StatusUnauthorized {
 			t.Errorf("token for %s: status = %d, want 401", aud, got)
 		}
+	}
+}
+
+// TestEventGridDisableLocalAuth: a topic with disableLocalAuth refuses its keys
+// and SAS tokens and takes an Entra token, until the property is off again.
+func TestEventGridDisableLocalAuth(t *testing.T) {
+	e := newDataPlaneAuthEnv(t, true)
+	key := e.gridTopic(`"disableLocalAuth":true`)
+	sas := gridSAS(t, key, time.Now().UTC().Add(time.Hour).Format(sasExpiryLayout))
+
+	if got := sdkStatus(e.publishWithKey(key)); got != http.StatusUnauthorized {
+		t.Errorf("key: status = %d, want 401", got)
+	}
+
+	if got := sdkStatus(e.publishWithSAS(sas)); got != http.StatusUnauthorized {
+		t.Errorf("SAS token: status = %d, want 401", got)
+	}
+
+	if err := e.publishWithToken("https://eventgrid.azure.net"); err != nil {
+		t.Errorf("Entra token: %v", err)
+	}
+
+	e.arm(http.MethodPatch, gridTestPath, gridTestAPI, `{"tags":{"a":"b"}}`)
+
+	if got := e.localAuthDisabled(gridTestPath, gridTestAPI); got != true {
+		t.Errorf("disableLocalAuth after an unrelated PATCH = %v, want true", got)
+	}
+
+	e.arm(http.MethodPatch, gridTestPath, gridTestAPI, `{"properties":{"disableLocalAuth":false}}`)
+
+	if err := e.publishWithKey(key); err != nil {
+		t.Errorf("key after local auth is back: %v", err)
+	}
+
+	open := newDataPlaneAuthEnv(t, false)
+	if err := open.publishWithKey(open.gridTopic(`"disableLocalAuth":true`)); err != nil {
+		t.Errorf("without EnforceAuth: %v", err)
 	}
 }

@@ -3,6 +3,7 @@ package azure
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
@@ -192,4 +193,61 @@ func TestCosmosContainerQuery(t *testing.T) {
 	if len(page.Containers) != 1 || page.Containers[0].ID != "items" {
 		t.Errorf("containers = %+v, want items only", page.Containers)
 	}
+}
+
+// TestCosmosDisableLocalAuth: an account with disableLocalAuth refuses its keys
+// and takes an Entra token, until the property is off again.
+func TestCosmosDisableLocalAuth(t *testing.T) {
+	ctx := context.Background()
+	create := func(c *azcosmos.Client, id string) error {
+		_, err := c.CreateDatabase(ctx, azcosmos.DatabaseProperties{ID: id}, nil)
+		return err
+	}
+
+	e := newDataPlaneAuthEnv(t, true)
+	primary, _ := e.cosmosAccount(`,"disableLocalAuth":true`)
+
+	// azcosmos does not wrap the error of its first call.
+	err := create(e.cosmos(primary, nil), "db")
+	if err == nil || !strings.Contains(err.Error(), "RESPONSE 401") || !strings.Contains(err.Error(), "Local Authorization is disabled") {
+		t.Errorf("key of an account without local auth: %v, want 401", err)
+	}
+
+	entra, err := azcosmos.NewClient(e.srv.URL+"/keyedcosmos/", sdkconfig.AzureTokenCredential(e.token(cosmosAudience)),
+		e.cosmosOptions(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := create(entra, "db"); err != nil {
+		t.Errorf("Entra token: %v", err)
+	}
+
+	e.arm(http.MethodPatch, cosmosTestPath, cosmosTestAPI, `{"tags":{"a":"b"}}`)
+
+	if got := e.localAuthDisabled(cosmosTestPath, cosmosTestAPI); got != true {
+		t.Errorf("disableLocalAuth after an unrelated PATCH = %v, want true", got)
+	}
+
+	e.arm(http.MethodPatch, cosmosTestPath, cosmosTestAPI, `{"properties":{"disableLocalAuth":false}}`)
+
+	if err := create(e.cosmos(primary, nil), "db2"); err != nil {
+		t.Errorf("key after local auth is back: %v", err)
+	}
+
+	open := newDataPlaneAuthEnv(t, false)
+	primary, _ = open.cosmosAccount(`,"disableLocalAuth":true`)
+
+	if err := create(open.cosmos(primary, nil), "db"); err != nil {
+		t.Errorf("without EnforceAuth: %v", err)
+	}
+}
+
+// localAuthDisabled reads properties.disableLocalAuth of the resource at path.
+func (e *dataPlaneAuthEnv) localAuthDisabled(path, version string) any {
+	e.t.Helper()
+
+	props, _ := e.arm(http.MethodGet, path, version, "")["properties"].(map[string]any)
+
+	return props["disableLocalAuth"]
 }

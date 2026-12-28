@@ -71,6 +71,13 @@ func (p *PublishHandler) AccessKeys(ctx context.Context, topic string) (keys []s
 	return []string{k.Key1, k.Key2}, true, nil
 }
 
+// LocalAuthDisabled reports whether topic takes Entra tokens only.
+func (p *PublishHandler) LocalAuthDisabled(ctx context.Context, topic string) bool {
+	info, err := p.bus.GetEventBus(ctx, topic)
+
+	return err == nil && info.DisableLocalAuth
+}
+
 // claims accepts POST requests to the /api/events publish path.
 func (*PublishHandler) claims(r *http.Request) bool {
 	return r.Method == http.MethodPost && r.URL.Path == publishPath

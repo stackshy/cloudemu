@@ -240,6 +240,7 @@ func (m *Mock) CreateEventBus(_ context.Context, cfg driver.EventBusConfig) (*dr
 		Region:              cfg.Region,
 		InputSchema:         inputSchema,
 		PublicNetworkAccess: publicNetworkAccess,
+		DisableLocalAuth:    cfg.DisableLocalAuth != nil && *cfg.DisableLocalAuth,
 	}
 
 	bd := &busData{
@@ -712,6 +713,10 @@ func (m *Mock) UpdateEventBus(_ context.Context, cfg driver.EventBusConfig) (*dr
 		// updated here; PublicNetworkAccess is mutable and applied when supplied.
 		if cfg.PublicNetworkAccess != "" {
 			info.PublicNetworkAccess = cfg.PublicNetworkAccess
+		}
+
+		if cfg.DisableLocalAuth != nil {
+			info.DisableLocalAuth = *cfg.DisableLocalAuth
 		}
 	})
 }
