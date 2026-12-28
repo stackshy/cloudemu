@@ -117,6 +117,8 @@ type s3Version struct {
 	etag         string
 	lastModified string
 	metadata     map[string]string
+	// tags are the version's object tags. Each version keeps its own.
+	tags         map[string]string
 	deleteMarker bool
 	// systemProps are the version's S3 system-defined properties and storage
 	// class, so a version that becomes current again keeps them.
@@ -711,6 +713,7 @@ func versionFromObject(obj *s3Object) *s3Version {
 		etag:         obj.ETag,
 		lastModified: obj.LastModified,
 		metadata:     obj.Metadata,
+		tags:         maps.Clone(obj.Tags),
 		systemProps:  obj.SystemProps,
 		lock:         obj.lock,
 		restore:      obj.restore,
@@ -1155,7 +1158,7 @@ func (m *Mock) resolveCopySourceVersion(
 
 	return &copySrcSnapshot{
 		data: data, size: v.size, contentType: v.contentType, etag: v.etag,
-		lastModified: v.lastModified, metadata: v.metadata, versionID: versionID,
+		lastModified: v.lastModified, metadata: v.metadata, tags: v.tags, versionID: versionID,
 		systemProps: v.systemProps,
 	}, nil
 }
@@ -2056,6 +2059,7 @@ func objectFromVersion(key string, v *s3Version) *s3Object {
 		Key: key, Data: v.data, Size: v.size, ContentType: v.contentType,
 		ETag: v.etag, LastModified: v.lastModified, Metadata: maps.Clone(v.metadata),
 		VersionID: v.versionID, SystemProps: v.systemProps, lock: v.lock, restore: v.restore,
+		Tags: maps.Clone(v.tags),
 	}
 }
 
@@ -2195,73 +2199,6 @@ func (m *Mock) GetEncryptionConfig(_ context.Context, bucket string) (*driver.En
 	e := *cur
 
 	return &e, nil
-}
-
-// PutObjectTagging sets tags on an object.
-func (m *Mock) PutObjectTagging(_ context.Context, bucket, key string, tags map[string]string) error {
-	if err := validateObjectTags(tags); err != nil {
-		return err
-	}
-
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	return setObjectTags(bkt, key, maps.Clone(tags))
-}
-
-// setObjectTags replaces key's current object with a copy carrying tags. It
-// runs inside vers.Mutate like every other writer of the current object (put,
-// copy, restore, lock changes), so no update is lost, and readers holding the
-// previous record never see it change.
-func setObjectTags(bkt *bucketMeta, key string, tags map[string]string) error {
-	return bkt.vers.Mutate(func(*versionState) error {
-		obj, ok := bkt.objects.Get(key)
-		if !ok {
-			return cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bkt.Name)
-		}
-
-		cp := *obj
-		cp.Tags = tags
-		bkt.objects.Set(key, &cp)
-
-		return nil
-	})
-}
-
-// GetObjectTagging returns tags for an object.
-func (m *Mock) GetObjectTagging(_ context.Context, bucket, key string) (map[string]string, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	obj, ok := bkt.objects.Get(key)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
-	}
-
-	if obj.Tags == nil {
-		return map[string]string{}, nil
-	}
-
-	copied := make(map[string]string, len(obj.Tags))
-	for k, v := range obj.Tags {
-		copied[k] = v
-	}
-
-	return copied, nil
-}
-
-// DeleteObjectTagging removes all tags from an object.
-func (m *Mock) DeleteObjectTagging(_ context.Context, bucket, key string) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	return setObjectTags(bkt, key, nil)
 }
 
 // PutBucketConfig stores an opaque bucket-configuration document (policy, cors,

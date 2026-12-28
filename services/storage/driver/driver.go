@@ -930,6 +930,15 @@ type VersionedBucket interface {
 	ListObjectVersions(ctx context.Context, bucket string, opts ListOptions) (*VersionListResult, error)
 }
 
+// ObjectVersionTagger is an OPTIONAL S3-specific capability: every object
+// version has its own tags. An empty versionID is the current object, and a
+// version that is a delete marker is ErrDeleteMarker.
+type ObjectVersionTagger interface {
+	PutObjectVersionTagging(ctx context.Context, bucket, key, versionID string, tags map[string]string) error
+	GetObjectVersionTagging(ctx context.Context, bucket, key, versionID string) (map[string]string, error)
+	DeleteObjectVersionTagging(ctx context.Context, bucket, key, versionID string) error
+}
+
 // Object-lock retention modes (S3 Object Lock). GOVERNANCE can be bypassed by a
 // principal holding s3:BypassGovernanceRetention; COMPLIANCE can be bypassed by
 // no one, not even the root account, until the retention period elapses.

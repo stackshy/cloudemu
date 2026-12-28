@@ -272,6 +272,19 @@ func (a *API) DeleteObjectVersion(ctx context.Context, bucket string, key string
 		})
 }
 
+func (a *API) DeleteObjectVersionTagging(ctx context.Context, bucket string, key string, versionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteObjectVersionTagging(ctx, bucket, key, versionID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "DeleteObjectVersionTagging", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket, "key": key, "versionID": versionID} },
+		func(ctx context.Context) error { return a.Mock.DeleteObjectVersionTagging(ctx, bucket, key, versionID) })
+}
+
 func (a *API) DeleteObjectVersionWithBypass(ctx context.Context, bucket string, key string, versionID string, bypassGovernance bool) (string, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -534,6 +547,21 @@ func (a *API) GetObjectVersion(ctx context.Context, bucket string, key string, v
 		func() map[string]any { return map[string]any{"bucket": bucket, "key": key, "versionID": versionID} },
 		func(ctx context.Context) (*driver.Object, error) {
 			return a.Mock.GetObjectVersion(ctx, bucket, key, versionID)
+		})
+}
+
+func (a *API) GetObjectVersionTagging(ctx context.Context, bucket string, key string, versionID string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetObjectVersionTagging(ctx, bucket, key, versionID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetObjectVersionTagging", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket, "key": key, "versionID": versionID} },
+		func(ctx context.Context) (map[string]string, error) {
+			return a.Mock.GetObjectVersionTagging(ctx, bucket, key, versionID)
 		})
 }
 
@@ -858,6 +886,23 @@ func (a *API) PutObjectTagging(ctx context.Context, bucket string, key string, t
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "PutObjectTagging", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "key": key, "tags": tags} },
 		func(ctx context.Context) error { return a.Mock.PutObjectTagging(ctx, bucket, key, tags) })
+}
+
+func (a *API) PutObjectVersionTagging(ctx context.Context, bucket string, key string, versionID string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutObjectVersionTagging(ctx, bucket, key, versionID, tags)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "PutObjectVersionTagging", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"bucket": bucket, "key": key, "versionID": versionID, "tags": tags}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.PutObjectVersionTagging(ctx, bucket, key, versionID, tags)
+		})
 }
 
 func (a *API) PutObjectWithLock(ctx context.Context, bucket string, key string, data []byte, contentType string, metadata map[string]string, props *driver.ObjectSystemProps, lock driver.ObjectLockSettings) error {

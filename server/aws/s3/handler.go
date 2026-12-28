@@ -58,6 +58,8 @@ type Handler struct {
 	// versioned is set when the driver retains per-object version history; the
 	// handler then honors versioning status, ?versionId, and ListObjectVersions.
 	versioned driver.VersionedBucket
+	// versionTags is set when the driver keeps the tags of each version.
+	versionTags driver.ObjectVersionTagger
 	// rawConfig is set when the driver can persist opaque bucket-configuration
 	// sub-resource documents (policy, cors, encryption, lifecycle, website, …);
 	// the handler then round-trips PUT/GET/DELETE on them instead of treating a
@@ -93,6 +95,8 @@ type Handler struct {
 // New returns an S3 handler backed by b.
 func New(b driver.Bucket) *Handler {
 	h := &Handler{bucket: b}
+	h.versionTags, _ = b.(driver.ObjectVersionTagger)
+
 	if vb, ok := b.(driver.VersionedBucket); ok {
 		h.versioned = vb
 	}
@@ -2004,8 +2008,15 @@ func (h *Handler) putObjectTagging(w http.ResponseWriter, r *http.Request, bucke
 		return
 	}
 
-	if err := h.bucket.PutObjectTagging(r.Context(), bucket, key, tags); err != nil {
-		writeErr(w, err)
+	versionID := r.URL.Query().Get("versionId")
+
+	if versionID != "" && h.versionTags != nil {
+		err = h.versionTags.PutObjectVersionTagging(r.Context(), bucket, key, versionID, tags)
+	} else {
+		err = h.bucket.PutObjectTagging(r.Context(), bucket, key, tags)
+	}
+
+	if taggingFailed(w, err, versionID) {
 		return
 	}
 
@@ -2013,9 +2024,20 @@ func (h *Handler) putObjectTagging(w http.ResponseWriter, r *http.Request, bucke
 }
 
 func (h *Handler) getObjectTagging(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	tags, err := h.bucket.GetObjectTagging(r.Context(), bucket, key)
-	if err != nil {
-		writeErr(w, err)
+	var (
+		tags map[string]string
+		err  error
+	)
+
+	versionID := r.URL.Query().Get("versionId")
+
+	if versionID != "" && h.versionTags != nil {
+		tags, err = h.versionTags.GetObjectVersionTagging(r.Context(), bucket, key, versionID)
+	} else {
+		tags, err = h.bucket.GetObjectTagging(r.Context(), bucket, key)
+	}
+
+	if taggingFailed(w, err, versionID) {
 		return
 	}
 
@@ -2035,12 +2057,39 @@ func (h *Handler) getObjectTagging(w http.ResponseWriter, r *http.Request, bucke
 }
 
 func (h *Handler) deleteObjectTagging(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	if err := h.bucket.DeleteObjectTagging(r.Context(), bucket, key); err != nil {
-		writeErr(w, err)
+	var err error
+
+	versionID := r.URL.Query().Get("versionId")
+
+	if versionID != "" && h.versionTags != nil {
+		err = h.versionTags.DeleteObjectVersionTagging(r.Context(), bucket, key, versionID)
+	} else {
+		err = h.bucket.DeleteObjectTagging(r.Context(), bucket, key)
+	}
+
+	if taggingFailed(w, err, versionID) {
 		return
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// taggingFailed writes the error of an object tagging call and reports whether
+// there was one. Without one it names the version the call was about.
+func taggingFailed(w http.ResponseWriter, err error, versionID string) bool {
+	switch {
+	case err == nil:
+		if versionID != "" {
+			w.Header().Set("X-Amz-Version-Id", versionID)
+		}
+
+		return false
+	case writeDeleteMarker(w, err, versionID):
+	default:
+		writeErr(w, err)
+	}
+
+	return true
 }
 
 func (h *Handler) putBucketVersioning(w http.ResponseWriter, r *http.Request, bucket string) {

@@ -25707,6 +25707,21 @@
         ]
       },
       {
+        "name": "ObjectVersionTagger",
+        "doc": "ObjectVersionTagger is an OPTIONAL S3-specific capability: every object",
+        "operations": [
+          {
+            "name": "DeleteObjectVersionTagging"
+          },
+          {
+            "name": "GetObjectVersionTagging"
+          },
+          {
+            "name": "PutObjectVersionTagging"
+          }
+        ]
+      },
+      {
         "name": "RawBucketConfig",
         "doc": "RawBucketConfig is an OPTIONAL capability (discovered by type assertion, like",
         "operations": [
