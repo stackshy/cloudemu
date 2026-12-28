@@ -4561,6 +4561,7 @@ services/route53resolver/driver.Tagging.UntagResource(context.Context, string, [
 services/rpregistration/driver.Admission.AdmitWrite(string, string, string) error
 services/rpregistration/driver.Admission.RegisterForDeployment(string, string)
 services/rpregistration/driver.Catalog.CheckAPIVersion(string, string, string) error
+services/rpregistration/driver.Catalog.CheckNamespace(string) error
 services/rpregistration/driver.Catalog.GetProvider(string) (*Provider, bool)
 services/rpregistration/driver.Catalog.InitialState(string) (string, string, bool)
 services/rpregistration/driver.Catalog.LatestAPIVersion(string) string
