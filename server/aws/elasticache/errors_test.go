@@ -11,23 +11,6 @@ import (
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
 
-// errorsGoldenAWSFault stands in for the provider errors that answer
-// AWSFault, which the test cannot build.
-type errorsGoldenAWSFault struct {
-	code cerrors.Code
-	r0   string
-}
-
-func (e *errorsGoldenAWSFault) Error() string {
-	return cerrors.New(e.code, servetest.ErrorGoldenMessage).Error()
-}
-
-func (e *errorsGoldenAWSFault) Unwrap() error {
-	return cerrors.New(e.code, servetest.ErrorGoldenMessage)
-}
-
-func (e *errorsGoldenAWSFault) AWSFault() string { return e.r0 }
-
 // TestErrorsGolden pins what this package's error writers answer today:
 // every cerrors code through each writer that takes an error, every reason,
 // exception, sentinel or message keyword a writer tells apart, and every
@@ -59,121 +42,121 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr Fault{code=NotFound code=CacheClusterNotFound}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.NotFound, r0: "CacheClusterNotFound"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "CacheClusterNotFound", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=NotFound code=CacheParameterGroupNotFound}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.NotFound, r0: "CacheParameterGroupNotFound"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "CacheParameterGroupNotFound", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=NotFound code=CacheSubnetGroupNotFoundFault}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.NotFound, r0: "CacheSubnetGroupNotFoundFault"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "CacheSubnetGroupNotFoundFault", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=NotFound code=NodeGroupNotFoundFault}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.NotFound, r0: "NodeGroupNotFoundFault"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "NodeGroupNotFoundFault", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=NotFound code=ReplicationGroupNotFoundFault}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.NotFound, r0: "ReplicationGroupNotFoundFault"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ReplicationGroupNotFoundFault", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=NotFound code=ServerlessCacheNotFoundFault}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.NotFound, r0: "ServerlessCacheNotFoundFault"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ServerlessCacheNotFoundFault", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=NotFound code=ServerlessCacheSnapshotNotFoundFault}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.NotFound, r0: "ServerlessCacheSnapshotNotFoundFault"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ServerlessCacheSnapshotNotFoundFault", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=NotFound code=SnapshotNotFoundFault}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.NotFound, r0: "SnapshotNotFoundFault"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "SnapshotNotFoundFault", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=NotFound code=UserGroupNotFound}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.NotFound, r0: "UserGroupNotFound"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "UserGroupNotFound", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=NotFound code=UserNotFound}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.NotFound, r0: "UserNotFound"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "UserNotFound", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=AlreadyExists code=CacheClusterAlreadyExists}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.AlreadyExists, r0: "CacheClusterAlreadyExists"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "CacheClusterAlreadyExists", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=AlreadyExists code=CacheParameterGroupAlreadyExists}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.AlreadyExists, r0: "CacheParameterGroupAlreadyExists"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "CacheParameterGroupAlreadyExists", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=AlreadyExists code=CacheSubnetGroupAlreadyExists}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.AlreadyExists, r0: "CacheSubnetGroupAlreadyExists"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "CacheSubnetGroupAlreadyExists", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=AlreadyExists code=ReplicationGroupAlreadyExists}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.AlreadyExists, r0: "ReplicationGroupAlreadyExists"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ReplicationGroupAlreadyExists", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=AlreadyExists code=ServerlessCacheAlreadyExistsFault}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.AlreadyExists, r0: "ServerlessCacheAlreadyExistsFault"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ServerlessCacheAlreadyExistsFault", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=AlreadyExists code=ServerlessCacheSnapshotAlreadyExistsFault}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.AlreadyExists, r0: "ServerlessCacheSnapshotAlreadyExistsFault"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ServerlessCacheSnapshotAlreadyExistsFault", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=AlreadyExists code=SnapshotAlreadyExistsFault}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.AlreadyExists, r0: "SnapshotAlreadyExistsFault"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "SnapshotAlreadyExistsFault", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=AlreadyExists code=UserAlreadyExists}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.AlreadyExists, r0: "UserAlreadyExists"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "UserAlreadyExists", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=AlreadyExists code=UserGroupAlreadyExists}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.AlreadyExists, r0: "UserGroupAlreadyExists"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "UserGroupAlreadyExists", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=InvalidArgument code=DefaultUserRequired}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.InvalidArgument, r0: "DefaultUserRequired"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "DefaultUserRequired", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=InvalidArgument code=DuplicateUserName}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.InvalidArgument, r0: "DuplicateUserName"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "DuplicateUserName", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=InvalidArgument code=InvalidParameterCombination}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.InvalidArgument, r0: "InvalidParameterCombination"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameterCombination", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=InvalidArgument code=InvalidParameterValue}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.InvalidArgument, r0: "InvalidParameterValue"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameterValue", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=InvalidArgument code=InvalidSubnet}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.InvalidArgument, r0: "InvalidSubnet"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidSubnet", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=InvalidArgument code=NodeGroupsPerReplicationGroupQuotaExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.InvalidArgument, r0: "NodeGroupsPerReplicationGroupQuotaExceeded"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "NodeGroupsPerReplicationGroupQuotaExceeded", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=InvalidArgument code=NodeQuotaForClusterExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.InvalidArgument, r0: "NodeQuotaForClusterExceeded"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "NodeQuotaForClusterExceeded", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=FailedPrecondition code=CacheSubnetGroupInUse}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.FailedPrecondition, r0: "CacheSubnetGroupInUse"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "CacheSubnetGroupInUse", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=FailedPrecondition code=DefaultUserAssociatedToUserGroup}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.FailedPrecondition, r0: "DefaultUserAssociatedToUserGroup"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "DefaultUserAssociatedToUserGroup", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=FailedPrecondition code=InvalidCacheClusterState}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.FailedPrecondition, r0: "InvalidCacheClusterState"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidCacheClusterState", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=FailedPrecondition code=InvalidCacheParameterGroupState}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.FailedPrecondition, r0: "InvalidCacheParameterGroupState"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidCacheParameterGroupState", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=FailedPrecondition code=InvalidReplicationGroupState}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.FailedPrecondition, r0: "InvalidReplicationGroupState"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidReplicationGroupState", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=FailedPrecondition code=InvalidServerlessCacheSnapshotStateFault}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.FailedPrecondition, r0: "InvalidServerlessCacheSnapshotStateFault"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidServerlessCacheSnapshotStateFault", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=FailedPrecondition code=InvalidServerlessCacheStateFault}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.FailedPrecondition, r0: "InvalidServerlessCacheStateFault"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidServerlessCacheStateFault", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=FailedPrecondition code=InvalidUserGroupState}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.FailedPrecondition, r0: "InvalidUserGroupState"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidUserGroupState", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=FailedPrecondition code=NoOperationFault}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.FailedPrecondition, r0: "NoOperationFault"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "NoOperationFault", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=FailedPrecondition code=SnapshotFeatureNotSupportedFault}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.FailedPrecondition, r0: "SnapshotFeatureNotSupportedFault"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "SnapshotFeatureNotSupportedFault", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=Throttled code=APICallRateForCustomerExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.Throttled, r0: "APICallRateForCustomerExceeded"})
+		writeErr(w, cerrors.NewReason(cerrors.Throttled, "APICallRateForCustomerExceeded", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=ResourceExhausted code=UserGroupQuotaExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.ResourceExhausted, r0: "UserGroupQuotaExceeded"})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "UserGroupQuotaExceeded", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr Fault{code=ResourceExhausted code=UserQuotaExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenAWSFault{code: cerrors.ResourceExhausted, r0: "UserQuotaExceeded"})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "UserQuotaExceeded", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 400 CacheClusterAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))

@@ -1,7 +1,6 @@
 package bedrockagentruntime
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -34,17 +33,9 @@ func errorTable() wire.Table[awsjson.Entry] {
 // writeErr writes err as the Bedrock agent runtime answers it. The dependency
 // that failed is named in the body when the provider knows it.
 func writeErr(w http.ResponseWriter, err error) {
-	var (
-		re       *driver.ResourceError
-		resource string
-	)
-
-	if errors.As(err, &re) {
-		resource = re.ResourceName
-	}
-
+	d, _ := cerrors.DetailOf[driver.ErrorDetails](err)
 	e, msg := errorTable().Resolve(err), cerrors.Message(err)
-	awsjson.WriteRESTError(w, e, msg, errorBody{Type: e.Type, Message: msg, ResourceName: resource})
+	awsjson.WriteRESTError(w, e, msg, errorBody{Type: e.Type, Message: msg, ResourceName: d.ResourceName})
 }
 
 func methodNotAllowed(w http.ResponseWriter) {

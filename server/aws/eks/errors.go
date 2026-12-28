@@ -1,7 +1,6 @@
 package eks
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -52,11 +51,6 @@ func errorTable() wire.Table[awsjson.Entry] {
 // its code does not: a cluster with node groups attached is
 // ResourceInUseException.
 func writeErr(w http.ResponseWriter, err error) {
-	var ex interface{ EKSException() string }
-	if errors.As(err, &ex) {
-		err = wire.WithReason(err, ex.EKSException())
-	}
-
 	e, msg := errorTable().Resolve(err), cerrors.Message(err)
 	awsjson.WriteRESTError(w, e, msg, errorBody{Code: e.Type, Message: msg})
 }

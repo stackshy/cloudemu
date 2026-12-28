@@ -12,23 +12,6 @@ import (
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
 
-// errorsGoldenEKSException stands in for the provider errors that answer
-// EKSException, which the test cannot build.
-type errorsGoldenEKSException struct {
-	code cerrors.Code
-	r0   string
-}
-
-func (e *errorsGoldenEKSException) Error() string {
-	return cerrors.New(e.code, servetest.ErrorGoldenMessage).Error()
-}
-
-func (e *errorsGoldenEKSException) Unwrap() error {
-	return cerrors.New(e.code, servetest.ErrorGoldenMessage)
-}
-
-func (e *errorsGoldenEKSException) EKSException() string { return e.r0 }
-
 // TestErrorsGolden pins what this package's error writers answer today:
 // every cerrors code through each writer that takes an error, every reason,
 // exception, sentinel or message keyword a writer tells apart, and every
@@ -60,10 +43,10 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr apiError{code=FailedPrecondition exception=InvalidStateException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenEKSException{code: cerrors.FailedPrecondition, r0: "InvalidStateException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidStateException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=FailedPrecondition exception=ResourceInUseException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenEKSException{code: cerrors.FailedPrecondition, r0: "ResourceInUseException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "ResourceInUseException", servetest.ErrorGoldenMessage))
 	})
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
 	pair("writeError 400 InvalidParameterException", func(w http.ResponseWriter, r *http.Request) {

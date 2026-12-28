@@ -11,23 +11,13 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// namedError is a driver error that carries a precise ECS exception name.
-type namedError struct {
-	err       *cerrors.Error
-	exception string
-}
-
-func (e *namedError) Error() string        { return e.err.Error() }
-func (e *namedError) ECSException() string { return e.exception }
-func (e *namedError) Unwrap() error        { return e.err }
-
 func TestWriteErr_NewExceptions(t *testing.T) {
 	for _, name := range []string{
 		"TaskSetNotFoundException", "ServiceNotActiveException", "ServiceDeploymentNotFoundException",
 		"ConflictException", "UnsupportedFeatureException", "InvalidParameterException", "ClusterNotFoundException",
 	} {
 		rec := httptest.NewRecorder()
-		writeErr(rec, &namedError{err: cerrors.New(cerrors.NotFound, "boom"), exception: name})
+		writeErr(rec, cerrors.NewReason(cerrors.NotFound, name, "boom"))
 
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s: status %d, want 400", name, rec.Code)
@@ -39,7 +29,7 @@ func TestWriteErr_NewExceptions(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	writeErr(rec, &namedError{err: cerrors.New(cerrors.Internal, "boom"), exception: "ServerException"})
+	writeErr(rec, cerrors.NewReason(cerrors.Internal, "ServerException", "boom"))
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("ServerException: status %d, want 500", rec.Code)
@@ -47,23 +37,6 @@ func TestWriteErr_NewExceptions(t *testing.T) {
 }
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
-
-// errorsGoldenECSException stands in for the provider errors that answer
-// ECSException, which the test cannot build.
-type errorsGoldenECSException struct {
-	code cerrors.Code
-	r0   string
-}
-
-func (e *errorsGoldenECSException) Error() string {
-	return cerrors.New(e.code, servetest.ErrorGoldenMessage).Error()
-}
-
-func (e *errorsGoldenECSException) Unwrap() error {
-	return cerrors.New(e.code, servetest.ErrorGoldenMessage)
-}
-
-func (e *errorsGoldenECSException) ECSException() string { return e.r0 }
 
 // TestErrorsGolden pins what this package's error writers answer today:
 // every cerrors code through each writer that takes an error, every reason,
@@ -96,55 +69,55 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr apiError{code=NotFound exception=ClientException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.NotFound, r0: "ClientException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ClientException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=ClusterNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.NotFound, r0: "ClusterNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ClusterNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=InvalidParameterException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.NotFound, r0: "InvalidParameterException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidParameterException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=ServiceDeploymentNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.NotFound, r0: "ServiceDeploymentNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ServiceDeploymentNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=ServiceNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.NotFound, r0: "ServiceNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ServiceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=TaskSetNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.NotFound, r0: "TaskSetNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "TaskSetNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=AlreadyExists exception=InvalidParameterException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.AlreadyExists, r0: "InvalidParameterException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "InvalidParameterException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=ClientException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.InvalidArgument, r0: "ClientException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ClientException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=InvalidParameterException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.InvalidArgument, r0: "InvalidParameterException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameterException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=FailedPrecondition exception=ClusterContainsContainerInstancesException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.FailedPrecondition, r0: "ClusterContainsContainerInstancesException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "ClusterContainsContainerInstancesException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=FailedPrecondition exception=ClusterContainsServicesException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.FailedPrecondition, r0: "ClusterContainsServicesException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "ClusterContainsServicesException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=FailedPrecondition exception=ClusterContainsTasksException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.FailedPrecondition, r0: "ClusterContainsTasksException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "ClusterContainsTasksException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=FailedPrecondition exception=ConflictException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.FailedPrecondition, r0: "ConflictException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "ConflictException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=FailedPrecondition exception=InvalidParameterException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.FailedPrecondition, r0: "InvalidParameterException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidParameterException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=FailedPrecondition exception=ServiceNotActiveException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.FailedPrecondition, r0: "ServiceNotActiveException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "ServiceNotActiveException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=Internal exception=InvalidParameterException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.Internal, r0: "InvalidParameterException"})
+		writeErr(w, cerrors.NewReason(cerrors.Internal, "InvalidParameterException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=Internal exception=ServerException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECSException{code: cerrors.Internal, r0: "ServerException"})
+		writeErr(w, cerrors.NewReason(cerrors.Internal, "ServerException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ClientException", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))

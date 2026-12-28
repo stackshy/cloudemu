@@ -11,16 +11,6 @@ import (
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
-// testFault is a stand-in for the provider's typed Fault.
-type testFault struct {
-	err  *cerrors.Error
-	code string
-}
-
-func (f testFault) Error() string    { return f.err.Error() }
-func (f testFault) Unwrap() error    { return f.err }
-func (f testFault) AWSFault() string { return f.code }
-
 type xmlErrorBody struct {
 	Code    string `xml:"Error>Code"`
 	Message string `xml:"Error>Message"`
@@ -59,7 +49,7 @@ func allFaultCodes() []string {
 func TestWriteErrStripsCodeFromMessage(t *testing.T) {
 	for _, code := range allFaultCodes() {
 		t.Run(code, func(t *testing.T) {
-			err := testFault{err: cerrors.New(cerrors.NotFound, "resource \"x\" not found"), code: code}
+			err := cerrors.NewReason(cerrors.NotFound, code, "resource \"x\" not found")
 
 			_, body := recordWriteErr(t, err)
 
@@ -94,7 +84,7 @@ func TestWriteErrStatusFromTable(t *testing.T) {
 			want = http.StatusNotFound
 		}
 
-		status, _ := recordWriteErr(t, testFault{err: cerrors.New(cerrors.NotFound, "m"), code: code})
+		status, _ := recordWriteErr(t, cerrors.NewReason(cerrors.NotFound, code, "m"))
 		if status != want {
 			t.Errorf("%s: status %d, want %d", code, status, want)
 		}

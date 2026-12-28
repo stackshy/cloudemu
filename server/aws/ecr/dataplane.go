@@ -2,7 +2,6 @@ package ecr
 
 import (
 	"context"
-	stderrors "errors"
 	"net"
 	"net/http"
 	"net/url"
@@ -485,9 +484,7 @@ func writeUnsupported(w http.ResponseWriter) {
 
 // isException reports whether err carries the ECR exception name exc.
 func isException(err error, exc string) bool {
-	var ex interface{ ECRException() string }
-
-	return stderrors.As(err, &ex) && ex.ECRException() == exc
+	return cerrors.ReasonOf(err) == exc
 }
 
 // codecOf returns the codec of the protocol r speaks: S3's for a layer download,

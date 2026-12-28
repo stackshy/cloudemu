@@ -2,7 +2,6 @@ package efs_test
 
 import (
 	"context"
-	stderrors "errors"
 	"testing"
 	"time"
 
@@ -209,7 +208,7 @@ func TestProtectionRejectedInReplication(t *testing.T) {
 }
 
 func isReplicationConflict(err error) bool {
-	var re *driver.ResourceError
+	d, _ := errors.DetailOf[driver.ErrorDetails](err)
 
-	return stderrors.As(err, &re) && re.Kind == driver.KindReplication && errors.IsAlreadyExists(err)
+	return d.Kind == driver.KindReplication && errors.IsAlreadyExists(err)
 }

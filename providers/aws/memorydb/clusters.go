@@ -148,22 +148,22 @@ func slotRange(shard, total int) string {
 }
 
 // validateClusterRefs checks that a referenced ACL/parameter-group/subnet-group
-// exists. A dangling reference surfaces as a kind-tagged NotFoundError so the
+// exists. A dangling reference surfaces as a NotFound error of its kind so the
 // wire layer can answer with the specific fault the AWS SDK models
 // (ACLNotFoundFault / SubnetGroupNotFoundFault / ParameterGroupNotFoundFault)
 // rather than a generic InvalidParameterValueException. The caller holds the
 // lock.
 func (m *Mock) validateClusterRefs(aclName, paramGroup, subnetGroup string) error {
 	if aclName != "" && !m.acls.Has(aclName) {
-		return &mdbdriver.NotFoundError{Kind: "ACL", Name: aclName}
+		return mdbdriver.NotFound("ACL", aclName)
 	}
 
 	if paramGroup != "" && !m.parameterGroups.Has(paramGroup) {
-		return &mdbdriver.NotFoundError{Kind: "ParameterGroup", Name: paramGroup}
+		return mdbdriver.NotFound("ParameterGroup", paramGroup)
 	}
 
 	if subnetGroup != "" && !m.subnetGroups.Has(subnetGroup) {
-		return &mdbdriver.NotFoundError{Kind: "SubnetGroup", Name: subnetGroup}
+		return mdbdriver.NotFound("SubnetGroup", subnetGroup)
 	}
 
 	return nil
@@ -632,7 +632,7 @@ func (m *Mock) FailoverShard(_ context.Context, clusterName, shardName string) (
 	}
 
 	if shard < 0 {
-		return nil, &mdbdriver.NotFoundError{Kind: "Shard", Name: shardName}
+		return nil, mdbdriver.NotFound("Shard", shardName)
 	}
 
 	if c.Shards[shard].NumberOfNodes < minNodesForFailover {

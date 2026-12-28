@@ -1,7 +1,6 @@
 package memorydb
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -24,6 +23,12 @@ func errorTable(resource string) wire.Table[awsjson.Entry] {
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalServerErrorException"},
 	}, Reasons: awsjson.Reasons(map[int][]string{
 		http.StatusBadRequest: {
+			"ACLNotFoundFault",
+			"ClusterNotFoundFault",
+			"ParameterGroupNotFoundFault",
+			"ShardNotFoundFault",
+			"SubnetGroupNotFoundFault",
+			"UserNotFoundFault",
 			mdbdriver.FaultInvalidACLState,
 			mdbdriver.FaultInvalidMultiRegionClusterState,
 			mdbdriver.FaultInvalidParameterGroupState,
@@ -35,10 +40,5 @@ func errorTable(resource string) wire.Table[awsjson.Entry] {
 // writeErr maps a canonical error to a MemoryDB fault for the given resource
 // (e.g. resource="Cluster" → ClusterNotFoundFault / ClusterAlreadyExistsFault).
 func writeErr(w http.ResponseWriter, resource string, err error) {
-	var nf *mdbdriver.NotFoundError
-	if errors.As(err, &nf) {
-		resource = nf.Kind
-	}
-
 	awsjson.WriteCErr(w, errorTable(resource), err)
 }

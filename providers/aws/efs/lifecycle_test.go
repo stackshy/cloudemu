@@ -2,7 +2,6 @@ package efs_test
 
 import (
 	"context"
-	stderrors "errors"
 	"testing"
 	"time"
 
@@ -30,9 +29,9 @@ func newAsyncMock(t *testing.T) (*efs.Mock, *config.FakeClock) {
 // isIncorrectFSState reports whether err is the IncorrectFileSystemLifeCycleState
 // condition (FailedPrecondition tagged with the file-system-state kind).
 func isIncorrectFSState(err error) bool {
-	var re *driver.ResourceError
+	d, _ := errors.DetailOf[driver.ErrorDetails](err)
 
-	return errors.IsFailedPrecondition(err) && stderrors.As(err, &re) && re.Kind == driver.KindFileSystemState
+	return errors.IsFailedPrecondition(err) && d.Kind == driver.KindFileSystemState
 }
 
 func fsState(t *testing.T, m *efs.Mock, id string) string {

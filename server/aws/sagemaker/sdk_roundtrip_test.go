@@ -31,7 +31,7 @@ import (
 type modelFailingDriver struct{ smdriver.Service }
 
 func (modelFailingDriver) InvokeEndpoint(context.Context, smdriver.InvokeEndpointInput) (*smdriver.InvokeEndpointOutput, error) {
-	return nil, &smdriver.ModelError{OriginalStatusCode: 500, Message: "model container failure"}
+	return nil, smdriver.ModelFailure(500, "model container failure")
 }
 
 func newServer(t *testing.T) string {

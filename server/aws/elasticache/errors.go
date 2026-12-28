@@ -1,13 +1,11 @@
 package elasticache
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
-	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
 const codeMissingParameter = "MissingParameter"
@@ -20,21 +18,15 @@ func errorTable() wire.Table[awsquery.Entry] {
 		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Code: codeClusterAlreadyExists},
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "InvalidParameterValue"},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: codeInvalidClusterState},
-	}, Reasons: awsquery.Reasons(map[int][]string{http.StatusBadRequest: {
-		codeMissingParameter, cachedriver.FaultInvalidParameterValue, cachedriver.FaultInvalidParameterCombination,
-	}})})
+	}, Reasons: awsquery.Reasons(map[int][]string{http.StatusBadRequest: {codeMissingParameter}})})
 }
 
-// writeErr writes err as ElastiCache answers it. A typed fault carries its wire
-// code; the message never begins with a code.
+// writeErr writes err as ElastiCache answers it. The reason of a provider error is
+// its fault code; the message never begins with a code.
 func writeErr(w http.ResponseWriter, err error) {
 	errs := errorTable()
-
-	var f awsFaulter
-	if errors.As(err, &f) {
-		code := f.AWSFault()
+	if code := cerrors.ReasonOf(err); code != "" {
 		errs = errs.With(wire.Table[awsquery.Entry]{Reasons: awsquery.Reasons(map[int][]string{faultStatus(code): {code}})})
-		err = cerrors.NewReason(cerrors.GetCode(err), code, cerrors.Message(err))
 	}
 
 	awsquery.WriteQueryCErr(w, Namespace, errs, err)

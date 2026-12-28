@@ -8,7 +8,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
-	"github.com/stackshy/cloudemu/v2/services/bedrockagentruntime/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -45,10 +44,10 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	codes("writeTagResult", func(w http.ResponseWriter, r *http.Request, err error) { writeTagResult(w, nil, err) })
 	reason("writeErr ResourceError{Err=Unavailable}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.ResourceError{Err: cerrors.New(cerrors.Unavailable, servetest.ErrorGoldenMessage)})
+		writeErr(w, cerrors.New(cerrors.Unavailable, servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagResult ResourceError{Err=Unavailable}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagResult(w, nil, &driver.ResourceError{Err: cerrors.New(cerrors.Unavailable, servetest.ErrorGoldenMessage)})
+		writeTagResult(w, nil, cerrors.New(cerrors.Unavailable, servetest.ErrorGoldenMessage))
 	})
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
 	pair("writeError 400 ServiceQuotaExceededException", func(w http.ResponseWriter, r *http.Request) {

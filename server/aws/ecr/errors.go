@@ -1,7 +1,6 @@
 package ecr
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -69,17 +68,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 // writeErr writes err as the ECR API answers it. A provider error may name an
 // exception its code does not tell, such as ScanNotFoundException.
 func writeErr(w http.ResponseWriter, err error) {
-	awsjson.WriteCErr(w, errorTable(), wire.WithReason(err, exceptionOf(err)))
-}
-
-// exceptionOf is the ECR exception name the provider tagged err with, or "".
-func exceptionOf(err error) string {
-	var ex interface{ ECRException() string }
-	if errors.As(err, &ex) {
-		return ex.ECRException()
-	}
-
-	return ""
+	awsjson.WriteCErr(w, errorTable(), err)
 }
 
 // registryErrors holds the registry v2 answers to the exceptions the provider
@@ -111,7 +100,7 @@ func registryErrors() wire.Table[distribution.Entry] {
 
 // writeBackendErr writes a provider error as the registry answers it.
 func writeBackendErr(w http.ResponseWriter, err error) {
-	distribution.WriteCErr(w, registryErrors(), wire.WithReason(err, exceptionOf(err)))
+	distribution.WriteCErr(w, registryErrors(), err)
 }
 
 // s3Entry is how S3 answers a request for a layer's presigned URL.

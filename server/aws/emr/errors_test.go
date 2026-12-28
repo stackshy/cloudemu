@@ -43,7 +43,7 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr ValidationError{}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.ValidationError{Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.ExValidation, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 InvalidRequestException", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))

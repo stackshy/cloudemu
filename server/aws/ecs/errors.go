@@ -1,7 +1,6 @@
 package ecs
 
 import (
-	stderrors "errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -18,14 +17,6 @@ const (
 
 // typeInvalidParameter answers more than one error.
 const typeInvalidParameter = "InvalidParameterException"
-
-// ecsExceptioner is implemented by driver errors that carry a precise ECS
-// exception name (e.g. ClusterNotFoundException vs ServiceNotFoundException).
-// The server prefers that name over the generic code-based mapping so the SDK
-// resolves the operation-appropriate typed exception.
-type ecsExceptioner interface {
-	ECSException() string
-}
 
 // errorTable holds the ECS exceptions that differ from the shared ones.
 func errorTable() wire.Table[awsjson.Entry] {
@@ -67,11 +58,6 @@ func failureErrorTable() wire.Table[awsjson.Entry] {
 // uses AWS JSON 1.1, so the SDK keys off the "__type" body written by
 // awsjson.WriteError to select the typed error.
 func writeErr(w http.ResponseWriter, err error) {
-	var ex ecsExceptioner
-	if stderrors.As(err, &ex) {
-		err = wire.WithReason(err, ex.ECSException())
-	}
-
 	errs := errorTable()
 	if cerrors.GetCode(err) == cerrors.Internal {
 		errs = failureErrorTable()

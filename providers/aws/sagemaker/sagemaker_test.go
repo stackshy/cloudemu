@@ -448,9 +448,10 @@ func TestInvokeMetrics_Errors(t *testing.T) { // T132
 
 	_, err = r.m.InvokeEndpoint(r.ctx, driver.InvokeEndpointInput{EndpointName: "ep"})
 
-	var me *driver.ModelError
-	require.ErrorAs(t, err, &me)
-	assert.Equal(t, 500, me.OriginalStatusCode)
+	failure, ok := errors.DetailOf[driver.ModelErrorDetails](err)
+	require.True(t, ok, "%v", err)
+	assert.Equal(t, 500, failure.OriginalStatusCode)
+	assert.Equal(t, driver.ExModelError, errors.ReasonOf(err))
 	assert.InDelta(t, 1, r.sum(t, "AWS/SageMaker", "Invocation5XXErrors", dims), 0)
 	assert.InDelta(t, 1, r.sum(t, "AWS/SageMaker", "InvocationModelErrors", dims), 0)
 	assert.Zero(t, r.sum(t, "AWS/SageMaker", "Invocations", dims))

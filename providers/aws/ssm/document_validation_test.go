@@ -2,10 +2,10 @@ package ssm_test
 
 import (
 	"context"
-	stderrors "errors"
 	"strings"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
@@ -29,12 +29,7 @@ func TestSendCommandAcceptsAWSOwnedNames(t *testing.T) {
 			continue
 		}
 
-		var ex interface{ SSMException() (string, int) }
-		if !stderrors.As(err, &ex) {
-			t.Fatalf("SendCommand %s: %v", doc, err)
-		}
-
-		if name, _ := ex.SSMException(); name != "InvalidParameters" {
+		if cerrors.ReasonOf(err) != "InvalidParameters" {
 			t.Errorf("SendCommand %s: %v", doc, err)
 		}
 	}

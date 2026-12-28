@@ -250,11 +250,11 @@ func (m *Mock) DescribeUsers(_ context.Context, id, engine string) ([]cachedrive
 	return out, nil
 }
 
-func userNotFound(id string) *Fault {
+func userNotFound(id string) *cerrors.Error {
 	return newFault(cerrors.NotFound, cachedriver.FaultUserNotFound, "user %q not found", id)
 }
 
-func userGroupNotFound(id string) *Fault {
+func userGroupNotFound(id string) *cerrors.Error {
 	return newFault(cerrors.NotFound, cachedriver.FaultUserGroupNotFound, "user group %q not found", id)
 }
 

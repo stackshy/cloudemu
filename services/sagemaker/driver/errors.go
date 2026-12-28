@@ -38,12 +38,14 @@ func LimitExceeded(format string, args ...any) error {
 // invocation with a non-2xx status (HTTP 424 on the wire).
 const ExModelError = "ModelError"
 
-// ModelError is returned by InvokeEndpoint when the endpoint's model container
-// failed the call. OriginalStatusCode is the status the container returned
-// (reported to CloudWatch as a 4XX or a 5XX invocation error).
-type ModelError struct {
+// ModelErrorDetails are the details of a ModelError: the status the container
+// answered the invocation with, which CloudWatch counts as a 4XX or a 5XX error.
+type ModelErrorDetails struct {
 	OriginalStatusCode int
-	Message            string
 }
 
-func (e *ModelError) Error() string { return e.Message }
+// ModelFailure is the error of an invocation the model container answered with
+// status and message.
+func ModelFailure(status int, message string) error {
+	return cerrors.NewReason(cerrors.FailedPrecondition, ExModelError, message).WithDetails(ModelErrorDetails{OriginalStatusCode: status})
+}

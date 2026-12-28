@@ -133,10 +133,5 @@ func (h *Handler) invokeAsync(w http.ResponseWriter, r *http.Request, endpointNa
 
 // writeRuntimeError maps driver errors for the restJson1 runtime surface.
 func writeRuntimeError(w http.ResponseWriter, err error) {
-	var modelErr *driver.ModelError
-	if errors.As(err, &modelErr) {
-		err = cerrors.NewReason(cerrors.FailedPrecondition, driver.ExModelError, modelErr.Message)
-	}
-
 	awsjson.WriteCErr(w, runtimeErrorTable(), err)
 }

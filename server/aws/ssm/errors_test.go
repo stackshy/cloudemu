@@ -12,24 +12,6 @@ import (
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
 
-// errorsGoldenSSMException stands in for the provider errors that answer
-// SSMException, which the test cannot build.
-type errorsGoldenSSMException struct {
-	code cerrors.Code
-	r0   string
-	r1   int
-}
-
-func (e *errorsGoldenSSMException) Error() string {
-	return cerrors.New(e.code, servetest.ErrorGoldenMessage).Error()
-}
-
-func (e *errorsGoldenSSMException) Unwrap() error {
-	return cerrors.New(e.code, servetest.ErrorGoldenMessage)
-}
-
-func (e *errorsGoldenSSMException) SSMException() (string, int) { return e.r0, e.r1 }
-
 // TestErrorsGolden pins what this package's error writers answer today:
 // every cerrors code through each writer that takes an error, every reason,
 // exception, sentinel or message keyword a writer tells apart, and every
@@ -63,221 +45,221 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeSettingErr", func(w http.ResponseWriter, r *http.Request, err error) { writeSettingErr(w, err) })
 	codes("writeTagErr", func(w http.ResponseWriter, r *http.Request, err error) { writeTagErr(w, err) })
 	reason("writeErr apiError{code=NotFound exception=InvalidCommandId}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.NotFound, r0: "InvalidCommandId", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidCommandId", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=InvalidDocument}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.NotFound, r0: "InvalidDocument", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidDocument", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=InvalidDocumentVersion}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.NotFound, r0: "InvalidDocumentVersion", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidDocumentVersion", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=InvalidInstanceId}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.NotFound, r0: "InvalidInstanceId", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidInstanceId", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=InvocationDoesNotExist}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.NotFound, r0: "InvocationDoesNotExist", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvocationDoesNotExist", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=AlreadyExists exception=DocumentAlreadyExists}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.AlreadyExists, r0: "DocumentAlreadyExists", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "DocumentAlreadyExists", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=AlreadyExists exception=DuplicateDocumentContent}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.AlreadyExists, r0: "DuplicateDocumentContent", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "DuplicateDocumentContent", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=AlreadyExists exception=DuplicateDocumentVersionName}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.AlreadyExists, r0: "DuplicateDocumentVersionName", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "DuplicateDocumentVersionName", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=InvalidDocument}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidDocument", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDocument", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=InvalidDocumentContent}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidDocumentContent", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDocumentContent", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=InvalidDocumentSchemaVersion}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidDocumentSchemaVersion", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDocumentSchemaVersion", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=InvalidDocumentVersion}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidDocumentVersion", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDocumentVersion", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=InvalidFilterKey}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidFilterKey", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidFilterKey", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=InvalidInstanceInformationFilterValue}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidInstanceInformationFilterValue", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidInstanceInformationFilterValue", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=InvalidParameters}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidParameters", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameters", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=InvalidPermissionType}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidPermissionType", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPermissionType", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=InvalidPluginName}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidPluginName", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPluginName", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=MaxDocumentSizeExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "MaxDocumentSizeExceeded", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MaxDocumentSizeExceeded", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=ValidationException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "ValidationException", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=FailedPrecondition exception=InvalidDocumentOperation}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.FailedPrecondition, r0: "InvalidDocumentOperation", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidDocumentOperation", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=FailedPrecondition exception=InvalidInstanceId}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.FailedPrecondition, r0: "InvalidInstanceId", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidInstanceId", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=ResourceExhausted exception=DocumentLimitExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.ResourceExhausted, r0: "DocumentLimitExceeded", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "DocumentLimitExceeded", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=ResourceExhausted exception=DocumentPermissionLimit}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.ResourceExhausted, r0: "DocumentPermissionLimit", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "DocumentPermissionLimit", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=ResourceExhausted exception=DocumentVersionLimitExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenSSMException{code: cerrors.ResourceExhausted, r0: "DocumentVersionLimitExceeded", r1: 400})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "DocumentVersionLimitExceeded", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=NotFound exception=InvalidCommandId}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.NotFound, r0: "InvalidCommandId", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidCommandId", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=NotFound exception=InvalidDocument}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.NotFound, r0: "InvalidDocument", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidDocument", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=NotFound exception=InvalidDocumentVersion}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.NotFound, r0: "InvalidDocumentVersion", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidDocumentVersion", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=NotFound exception=InvalidInstanceId}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.NotFound, r0: "InvalidInstanceId", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidInstanceId", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=NotFound exception=InvocationDoesNotExist}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.NotFound, r0: "InvocationDoesNotExist", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.NotFound, "InvocationDoesNotExist", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=AlreadyExists exception=DocumentAlreadyExists}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.AlreadyExists, r0: "DocumentAlreadyExists", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.AlreadyExists, "DocumentAlreadyExists", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=AlreadyExists exception=DuplicateDocumentContent}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.AlreadyExists, r0: "DuplicateDocumentContent", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.AlreadyExists, "DuplicateDocumentContent", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=AlreadyExists exception=DuplicateDocumentVersionName}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.AlreadyExists, r0: "DuplicateDocumentVersionName", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.AlreadyExists, "DuplicateDocumentVersionName", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=InvalidArgument exception=InvalidDocument}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidDocument", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDocument", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=InvalidArgument exception=InvalidDocumentContent}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidDocumentContent", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDocumentContent", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=InvalidArgument exception=InvalidDocumentSchemaVersion}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidDocumentSchemaVersion", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDocumentSchemaVersion", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=InvalidArgument exception=InvalidDocumentVersion}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidDocumentVersion", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDocumentVersion", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=InvalidArgument exception=InvalidFilterKey}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidFilterKey", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidFilterKey", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=InvalidArgument exception=InvalidInstanceInformationFilterValue}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidInstanceInformationFilterValue", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidInstanceInformationFilterValue", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=InvalidArgument exception=InvalidParameters}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidParameters", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameters", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=InvalidArgument exception=InvalidPermissionType}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidPermissionType", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPermissionType", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=InvalidArgument exception=InvalidPluginName}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidPluginName", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPluginName", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=InvalidArgument exception=MaxDocumentSizeExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "MaxDocumentSizeExceeded", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MaxDocumentSizeExceeded", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=InvalidArgument exception=ValidationException}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "ValidationException", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=FailedPrecondition exception=InvalidDocumentOperation}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.FailedPrecondition, r0: "InvalidDocumentOperation", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidDocumentOperation", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=FailedPrecondition exception=InvalidInstanceId}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.FailedPrecondition, r0: "InvalidInstanceId", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidInstanceId", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=ResourceExhausted exception=DocumentLimitExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.ResourceExhausted, r0: "DocumentLimitExceeded", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "DocumentLimitExceeded", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=ResourceExhausted exception=DocumentPermissionLimit}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.ResourceExhausted, r0: "DocumentPermissionLimit", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "DocumentPermissionLimit", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr apiError{code=ResourceExhausted exception=DocumentVersionLimitExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeSettingErr(w, &errorsGoldenSSMException{code: cerrors.ResourceExhausted, r0: "DocumentVersionLimitExceeded", r1: 400})
+		writeSettingErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "DocumentVersionLimitExceeded", servetest.ErrorGoldenMessage))
 	})
 	reason("writeSettingErr driver.ErrServiceSettingNotFound", func(w http.ResponseWriter, r *http.Request) { writeSettingErr(w, driver.ErrServiceSettingNotFound) })
 	reason("writeTagErr apiError{code=NotFound exception=InvalidCommandId}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.NotFound, r0: "InvalidCommandId", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidCommandId", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=NotFound exception=InvalidDocument}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.NotFound, r0: "InvalidDocument", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidDocument", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=NotFound exception=InvalidDocumentVersion}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.NotFound, r0: "InvalidDocumentVersion", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidDocumentVersion", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=NotFound exception=InvalidInstanceId}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.NotFound, r0: "InvalidInstanceId", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidInstanceId", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=NotFound exception=InvocationDoesNotExist}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.NotFound, r0: "InvocationDoesNotExist", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.NotFound, "InvocationDoesNotExist", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=AlreadyExists exception=DocumentAlreadyExists}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.AlreadyExists, r0: "DocumentAlreadyExists", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.AlreadyExists, "DocumentAlreadyExists", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=AlreadyExists exception=DuplicateDocumentContent}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.AlreadyExists, r0: "DuplicateDocumentContent", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.AlreadyExists, "DuplicateDocumentContent", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=AlreadyExists exception=DuplicateDocumentVersionName}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.AlreadyExists, r0: "DuplicateDocumentVersionName", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.AlreadyExists, "DuplicateDocumentVersionName", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=InvalidArgument exception=InvalidDocument}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidDocument", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDocument", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=InvalidArgument exception=InvalidDocumentContent}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidDocumentContent", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDocumentContent", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=InvalidArgument exception=InvalidDocumentSchemaVersion}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidDocumentSchemaVersion", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDocumentSchemaVersion", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=InvalidArgument exception=InvalidDocumentVersion}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidDocumentVersion", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDocumentVersion", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=InvalidArgument exception=InvalidFilterKey}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidFilterKey", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidFilterKey", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=InvalidArgument exception=InvalidInstanceInformationFilterValue}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidInstanceInformationFilterValue", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidInstanceInformationFilterValue", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=InvalidArgument exception=InvalidParameters}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidParameters", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameters", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=InvalidArgument exception=InvalidPermissionType}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidPermissionType", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPermissionType", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=InvalidArgument exception=InvalidPluginName}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "InvalidPluginName", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPluginName", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=InvalidArgument exception=MaxDocumentSizeExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "MaxDocumentSizeExceeded", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MaxDocumentSizeExceeded", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=InvalidArgument exception=ValidationException}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.InvalidArgument, r0: "ValidationException", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=FailedPrecondition exception=InvalidDocumentOperation}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.FailedPrecondition, r0: "InvalidDocumentOperation", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidDocumentOperation", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=FailedPrecondition exception=InvalidInstanceId}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.FailedPrecondition, r0: "InvalidInstanceId", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidInstanceId", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=ResourceExhausted exception=DocumentLimitExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.ResourceExhausted, r0: "DocumentLimitExceeded", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "DocumentLimitExceeded", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=ResourceExhausted exception=DocumentPermissionLimit}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.ResourceExhausted, r0: "DocumentPermissionLimit", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "DocumentPermissionLimit", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagErr apiError{code=ResourceExhausted exception=DocumentVersionLimitExceeded}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.ResourceExhausted, r0: "DocumentVersionLimitExceeded", r1: 400})
+		writeTagErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "DocumentVersionLimitExceeded", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 HierarchyLevelLimitExceededException", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "HierarchyLevelLimitExceededException", servetest.ErrorGoldenMessage))

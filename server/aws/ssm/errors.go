@@ -1,7 +1,6 @@
 package ssm
 
 import (
-	stderrors "errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -73,16 +72,5 @@ func errorTable() wire.Table[awsjson.Entry] {
 // returns errors as HTTP 400 with a "__type" body the SDK maps to a typed
 // exception.
 func writeErr(w http.ResponseWriter, err error) {
-	// A provider error may name its exact SSM exception (InvalidDocument,
-	// InvalidInstanceId, ...). The code mapping below only fits Parameter Store.
-	var ex interface {
-		SSMException() (string, int)
-	}
-
-	if stderrors.As(err, &ex) {
-		name, _ := ex.SSMException()
-		err = wire.WithReason(err, name)
-	}
-
 	awsjson.WriteCErr(w, errorTable(), err)
 }

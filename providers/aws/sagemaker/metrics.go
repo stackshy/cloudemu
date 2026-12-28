@@ -3,7 +3,6 @@ package sagemaker
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
@@ -92,6 +91,13 @@ func variantInstanceCount(ep *driver.Endpoint, variant string) int {
 	return 0
 }
 
+// Statuses of a failed invocation: a request the endpoint refused, and the first
+// one that counts as a 5XX error.
+const (
+	statusBadRequest  = 400
+	statusServerError = 500
+)
+
 // emitInvocationFailure records a failed invocation of an existing endpoint:
 // a 4XX or 5XX counter by status class, plus InvocationModelErrors when the
 // model container itself failed the call.
@@ -104,7 +110,7 @@ func (m *Mock) emitInvocationFailure(ctx context.Context, endpoint, variant stri
 	dims := variantDims(endpoint, variant)
 	name := "Invocation4XXErrors"
 
-	if status >= http.StatusInternalServerError {
+	if status >= statusServerError {
 		name = "Invocation5XXErrors"
 	}
 

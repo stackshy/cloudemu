@@ -12,23 +12,6 @@ import (
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
 
-// errorsGoldenECRException stands in for the provider errors that answer
-// ECRException, which the test cannot build.
-type errorsGoldenECRException struct {
-	code cerrors.Code
-	r0   string
-}
-
-func (e *errorsGoldenECRException) Error() string {
-	return cerrors.New(e.code, servetest.ErrorGoldenMessage).Error()
-}
-
-func (e *errorsGoldenECRException) Unwrap() error {
-	return cerrors.New(e.code, servetest.ErrorGoldenMessage)
-}
-
-func (e *errorsGoldenECRException) ECRException() string { return e.r0 }
-
 // TestErrorsGolden pins what this package's error writers answer today:
 // every cerrors code through each writer that takes an error, every reason,
 // exception, sentinel or message keyword a writer tells apart, and every
@@ -68,361 +51,361 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writePutErr", func(w http.ResponseWriter, r *http.Request, err error) { writePutErr(w, err, "repo", "tag") })
 	codes("writePutImageErr", func(w http.ResponseWriter, r *http.Request, err error) { writePutImageErr(w, err) })
 	reason("Handler.writeLayerPartErr apiError{code=NotFound exception=ImageNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.NotFound, r0: "ImageNotFoundException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.NotFound, "ImageNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=NotFound exception=LayersNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LayersNotFoundException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.NotFound, "LayersNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=NotFound exception=LifecyclePolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LifecyclePolicyNotFoundException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.NotFound, "LifecyclePolicyNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=NotFound exception=LifecyclePolicyPreviewNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LifecyclePolicyPreviewNotFoundException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.NotFound, "LifecyclePolicyPreviewNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=NotFound exception=PullThroughCacheRuleNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.NotFound, r0: "PullThroughCacheRuleNotFoundException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.NotFound, "PullThroughCacheRuleNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=NotFound exception=RegistryPolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RegistryPolicyNotFoundException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.NotFound, "RegistryPolicyNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=NotFound exception=RepositoryNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RepositoryNotFoundException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.NotFound, "RepositoryNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=NotFound exception=RepositoryPolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RepositoryPolicyNotFoundException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.NotFound, "RepositoryPolicyNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=NotFound exception=ScanNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.NotFound, r0: "ScanNotFoundException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.NotFound, "ScanNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=NotFound exception=TemplateNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.NotFound, r0: "TemplateNotFoundException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.NotFound, "TemplateNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=NotFound exception=UploadNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.NotFound, r0: "UploadNotFoundException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.NotFound, "UploadNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=AlreadyExists exception=ImageAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "ImageAlreadyExistsException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.AlreadyExists, "ImageAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=AlreadyExists exception=PullThroughCacheRuleAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "PullThroughCacheRuleAlreadyExistsException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.AlreadyExists, "PullThroughCacheRuleAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=AlreadyExists exception=TemplateAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "TemplateAlreadyExistsException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.AlreadyExists, "TemplateAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=InvalidArgument exception=ImageDigestDoesNotMatchException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "ImageDigestDoesNotMatchException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.InvalidArgument, "ImageDigestDoesNotMatchException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=InvalidArgument exception=InvalidLayerException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "InvalidLayerException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.InvalidArgument, "InvalidLayerException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=InvalidArgument exception=LayerInaccessibleException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LayerInaccessibleException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.InvalidArgument, "LayerInaccessibleException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=InvalidArgument exception=LifecyclePolicyPreviewInProgressException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LifecyclePolicyPreviewInProgressException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.InvalidArgument, "LifecyclePolicyPreviewInProgressException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeLayerPartErr apiError{code=InvalidArgument exception=LimitExceededException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LimitExceededException"})
+		new(Handler).writeLayerPartErr(w, r, nil, nil, nil, cerrors.NewReason(cerrors.InvalidArgument, "LimitExceededException", servetest.ErrorGoldenMessage))
 	})
 	reason("refuseReference apiError{code=NotFound exception=ImageNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "ImageNotFoundException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.NotFound, "ImageNotFoundException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=NotFound exception=LayersNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LayersNotFoundException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.NotFound, "LayersNotFoundException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=NotFound exception=LifecyclePolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LifecyclePolicyNotFoundException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.NotFound, "LifecyclePolicyNotFoundException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=NotFound exception=LifecyclePolicyPreviewNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LifecyclePolicyPreviewNotFoundException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.NotFound, "LifecyclePolicyPreviewNotFoundException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=NotFound exception=PullThroughCacheRuleNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "PullThroughCacheRuleNotFoundException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.NotFound, "PullThroughCacheRuleNotFoundException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=NotFound exception=RegistryPolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RegistryPolicyNotFoundException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.NotFound, "RegistryPolicyNotFoundException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=NotFound exception=RepositoryNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RepositoryNotFoundException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.NotFound, "RepositoryNotFoundException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=NotFound exception=RepositoryPolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RepositoryPolicyNotFoundException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.NotFound, "RepositoryPolicyNotFoundException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=NotFound exception=ScanNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "ScanNotFoundException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.NotFound, "ScanNotFoundException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=NotFound exception=TemplateNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "TemplateNotFoundException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.NotFound, "TemplateNotFoundException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=NotFound exception=UploadNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "UploadNotFoundException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.NotFound, "UploadNotFoundException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=AlreadyExists exception=ImageAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "ImageAlreadyExistsException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.AlreadyExists, "ImageAlreadyExistsException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=AlreadyExists exception=PullThroughCacheRuleAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "PullThroughCacheRuleAlreadyExistsException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.AlreadyExists, "PullThroughCacheRuleAlreadyExistsException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=AlreadyExists exception=TemplateAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "TemplateAlreadyExistsException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.AlreadyExists, "TemplateAlreadyExistsException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=InvalidArgument exception=ImageDigestDoesNotMatchException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "ImageDigestDoesNotMatchException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.InvalidArgument, "ImageDigestDoesNotMatchException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=InvalidArgument exception=InvalidLayerException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "InvalidLayerException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidLayerException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=InvalidArgument exception=InvalidLayerPartException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "InvalidLayerPartException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidLayerPartException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=InvalidArgument exception=LayerInaccessibleException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LayerInaccessibleException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.InvalidArgument, "LayerInaccessibleException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=InvalidArgument exception=LifecyclePolicyPreviewInProgressException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LifecyclePolicyPreviewInProgressException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.InvalidArgument, "LifecyclePolicyPreviewInProgressException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("refuseReference apiError{code=InvalidArgument exception=LimitExceededException}", func(w http.ResponseWriter, r *http.Request) {
-		refuseReference(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LimitExceededException"}, "digest")
+		refuseReference(w, cerrors.NewReason(cerrors.InvalidArgument, "LimitExceededException", servetest.ErrorGoldenMessage), "digest")
 	})
 	reason("writeBackendErr apiError{code=NotFound exception=ImageNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "ImageNotFoundException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.NotFound, "ImageNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=NotFound exception=LayersNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LayersNotFoundException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.NotFound, "LayersNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=NotFound exception=LifecyclePolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LifecyclePolicyNotFoundException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.NotFound, "LifecyclePolicyNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=NotFound exception=LifecyclePolicyPreviewNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LifecyclePolicyPreviewNotFoundException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.NotFound, "LifecyclePolicyPreviewNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=NotFound exception=PullThroughCacheRuleNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "PullThroughCacheRuleNotFoundException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.NotFound, "PullThroughCacheRuleNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=NotFound exception=RegistryPolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RegistryPolicyNotFoundException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.NotFound, "RegistryPolicyNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=NotFound exception=RepositoryNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RepositoryNotFoundException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.NotFound, "RepositoryNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=NotFound exception=RepositoryPolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RepositoryPolicyNotFoundException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.NotFound, "RepositoryPolicyNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=NotFound exception=ScanNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "ScanNotFoundException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.NotFound, "ScanNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=NotFound exception=TemplateNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "TemplateNotFoundException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.NotFound, "TemplateNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=NotFound exception=UploadNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "UploadNotFoundException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.NotFound, "UploadNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=AlreadyExists exception=ImageAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "ImageAlreadyExistsException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ImageAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=AlreadyExists exception=PullThroughCacheRuleAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "PullThroughCacheRuleAlreadyExistsException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.AlreadyExists, "PullThroughCacheRuleAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=AlreadyExists exception=TemplateAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "TemplateAlreadyExistsException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.AlreadyExists, "TemplateAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=InvalidArgument exception=ImageDigestDoesNotMatchException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "ImageDigestDoesNotMatchException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ImageDigestDoesNotMatchException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=InvalidArgument exception=InvalidLayerException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "InvalidLayerException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidLayerException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=InvalidArgument exception=InvalidLayerPartException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "InvalidLayerPartException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidLayerPartException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=InvalidArgument exception=LayerInaccessibleException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LayerInaccessibleException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, "LayerInaccessibleException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=InvalidArgument exception=LifecyclePolicyPreviewInProgressException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LifecyclePolicyPreviewInProgressException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, "LifecyclePolicyPreviewInProgressException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeBackendErr apiError{code=InvalidArgument exception=LimitExceededException}", func(w http.ResponseWriter, r *http.Request) {
-		writeBackendErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LimitExceededException"})
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, "LimitExceededException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=ImageNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "ImageNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ImageNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=LayersNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LayersNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "LayersNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=LifecyclePolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LifecyclePolicyNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "LifecyclePolicyNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=LifecyclePolicyPreviewNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LifecyclePolicyPreviewNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "LifecyclePolicyPreviewNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=PullThroughCacheRuleNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "PullThroughCacheRuleNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "PullThroughCacheRuleNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=RegistryPolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RegistryPolicyNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "RegistryPolicyNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=RepositoryNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RepositoryNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "RepositoryNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=RepositoryPolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RepositoryPolicyNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "RepositoryPolicyNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=ScanNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "ScanNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ScanNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=TemplateNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "TemplateNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "TemplateNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=NotFound exception=UploadNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "UploadNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "UploadNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=AlreadyExists exception=ImageAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "ImageAlreadyExistsException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ImageAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=AlreadyExists exception=PullThroughCacheRuleAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "PullThroughCacheRuleAlreadyExistsException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "PullThroughCacheRuleAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=AlreadyExists exception=TemplateAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "TemplateAlreadyExistsException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "TemplateAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=ImageDigestDoesNotMatchException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "ImageDigestDoesNotMatchException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ImageDigestDoesNotMatchException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=InvalidLayerException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "InvalidLayerException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidLayerException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=InvalidLayerPartException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "InvalidLayerPartException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidLayerPartException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=LayerInaccessibleException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LayerInaccessibleException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "LayerInaccessibleException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=LifecyclePolicyPreviewInProgressException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LifecyclePolicyPreviewInProgressException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "LifecyclePolicyPreviewInProgressException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr apiError{code=InvalidArgument exception=LimitExceededException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LimitExceededException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "LimitExceededException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutErr apiError{code=NotFound exception=ImageNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "ImageNotFoundException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.NotFound, "ImageNotFoundException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=NotFound exception=LayersNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LayersNotFoundException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.NotFound, "LayersNotFoundException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=NotFound exception=LifecyclePolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LifecyclePolicyNotFoundException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.NotFound, "LifecyclePolicyNotFoundException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=NotFound exception=LifecyclePolicyPreviewNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LifecyclePolicyPreviewNotFoundException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.NotFound, "LifecyclePolicyPreviewNotFoundException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=NotFound exception=PullThroughCacheRuleNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "PullThroughCacheRuleNotFoundException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.NotFound, "PullThroughCacheRuleNotFoundException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=NotFound exception=RegistryPolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RegistryPolicyNotFoundException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.NotFound, "RegistryPolicyNotFoundException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=NotFound exception=RepositoryNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RepositoryNotFoundException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.NotFound, "RepositoryNotFoundException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=NotFound exception=RepositoryPolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RepositoryPolicyNotFoundException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.NotFound, "RepositoryPolicyNotFoundException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=NotFound exception=ScanNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "ScanNotFoundException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.NotFound, "ScanNotFoundException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=NotFound exception=TemplateNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "TemplateNotFoundException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.NotFound, "TemplateNotFoundException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=NotFound exception=UploadNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "UploadNotFoundException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.NotFound, "UploadNotFoundException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=AlreadyExists exception=ImageAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "ImageAlreadyExistsException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ImageAlreadyExistsException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=AlreadyExists exception=PullThroughCacheRuleAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "PullThroughCacheRuleAlreadyExistsException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.AlreadyExists, "PullThroughCacheRuleAlreadyExistsException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=AlreadyExists exception=TemplateAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "TemplateAlreadyExistsException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.AlreadyExists, "TemplateAlreadyExistsException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=InvalidArgument exception=ImageDigestDoesNotMatchException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "ImageDigestDoesNotMatchException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ImageDigestDoesNotMatchException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=InvalidArgument exception=InvalidLayerException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "InvalidLayerException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidLayerException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=InvalidArgument exception=InvalidLayerPartException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "InvalidLayerPartException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidLayerPartException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=InvalidArgument exception=LayerInaccessibleException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LayerInaccessibleException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.InvalidArgument, "LayerInaccessibleException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=InvalidArgument exception=LifecyclePolicyPreviewInProgressException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LifecyclePolicyPreviewInProgressException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.InvalidArgument, "LifecyclePolicyPreviewInProgressException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutErr apiError{code=InvalidArgument exception=LimitExceededException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LimitExceededException"}, "repo", "tag")
+		writePutErr(w, cerrors.NewReason(cerrors.InvalidArgument, "LimitExceededException", servetest.ErrorGoldenMessage), "repo", "tag")
 	})
 	reason("writePutImageErr apiError{code=NotFound exception=ImageNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "ImageNotFoundException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.NotFound, "ImageNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=NotFound exception=LayersNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LayersNotFoundException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.NotFound, "LayersNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=NotFound exception=LifecyclePolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LifecyclePolicyNotFoundException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.NotFound, "LifecyclePolicyNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=NotFound exception=LifecyclePolicyPreviewNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "LifecyclePolicyPreviewNotFoundException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.NotFound, "LifecyclePolicyPreviewNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=NotFound exception=PullThroughCacheRuleNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "PullThroughCacheRuleNotFoundException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.NotFound, "PullThroughCacheRuleNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=NotFound exception=RegistryPolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RegistryPolicyNotFoundException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.NotFound, "RegistryPolicyNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=NotFound exception=RepositoryNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RepositoryNotFoundException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.NotFound, "RepositoryNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=NotFound exception=RepositoryPolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "RepositoryPolicyNotFoundException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.NotFound, "RepositoryPolicyNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=NotFound exception=ScanNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "ScanNotFoundException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.NotFound, "ScanNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=NotFound exception=TemplateNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "TemplateNotFoundException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.NotFound, "TemplateNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=NotFound exception=UploadNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.NotFound, r0: "UploadNotFoundException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.NotFound, "UploadNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=AlreadyExists exception=ImageAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "ImageAlreadyExistsException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ImageAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=AlreadyExists exception=PullThroughCacheRuleAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "PullThroughCacheRuleAlreadyExistsException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.AlreadyExists, "PullThroughCacheRuleAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=AlreadyExists exception=TemplateAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.AlreadyExists, r0: "TemplateAlreadyExistsException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.AlreadyExists, "TemplateAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=InvalidArgument exception=ImageDigestDoesNotMatchException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "ImageDigestDoesNotMatchException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ImageDigestDoesNotMatchException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=InvalidArgument exception=InvalidLayerException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "InvalidLayerException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidLayerException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=InvalidArgument exception=InvalidLayerPartException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "InvalidLayerPartException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidLayerPartException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=InvalidArgument exception=LayerInaccessibleException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LayerInaccessibleException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.InvalidArgument, "LayerInaccessibleException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=InvalidArgument exception=LifecyclePolicyPreviewInProgressException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LifecyclePolicyPreviewInProgressException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.InvalidArgument, "LifecyclePolicyPreviewInProgressException", servetest.ErrorGoldenMessage))
 	})
 	reason("writePutImageErr apiError{code=InvalidArgument exception=LimitExceededException}", func(w http.ResponseWriter, r *http.Request) {
-		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LimitExceededException"})
+		writePutImageErr(w, cerrors.NewReason(cerrors.InvalidArgument, "LimitExceededException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 EmptyUploadException", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "EmptyUploadException", servetest.ErrorGoldenMessage))

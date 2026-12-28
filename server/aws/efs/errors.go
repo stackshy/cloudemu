@@ -2,7 +2,6 @@ package efs
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -103,22 +102,14 @@ func kindErrors(kind string) wire.Table[awsjson.Entry] {
 }
 
 // writeErr maps a canonical cloudemu error to the precise EFS exception, using
-// the resource kind carried by driver.ResourceError when present.
+// the resource kind the details of err name.
 func writeErr(w http.ResponseWriter, err error) {
-	kind := ""
-	resourceID := ""
-
-	var re *driver.ResourceError
-	if errors.As(err, &re) {
-		kind = re.Kind
-		resourceID = re.ResourceID
-	}
-
-	e := errorTable().With(kindErrors(kind)).Resolve(err)
+	d, _ := cerrors.DetailOf[driver.ErrorDetails](err)
+	e := errorTable().With(kindErrors(d.Kind)).Resolve(err)
 
 	body := errorBody{Type: e.Type, ErrorCode: e.Type, Message: cerrors.Message(err)}
-	if kind == driver.KindFileSystem {
-		body.FileSystemID = resourceID
+	if d.Kind == driver.KindFileSystem {
+		body.FileSystemID = d.ResourceID
 	}
 
 	awsjson.WriteRESTError(w, e, body.Message, body)

@@ -36,20 +36,20 @@ const (
 	maxServerlessDescription = 255
 )
 
-func serverlessNotFound(name string) *Fault {
+func serverlessNotFound(name string) *cerrors.Error {
 	return newFault(cerrors.NotFound, cachedriver.FaultServerlessCacheNotFound, "serverless cache %q not found", name)
 }
 
-func serverlessInvalidState(name, status string) *Fault {
+func serverlessInvalidState(name, status string) *cerrors.Error {
 	return newFault(cerrors.FailedPrecondition, cachedriver.FaultInvalidServerlessCacheState,
 		"serverless cache %q is not available (status %s)", name, status)
 }
 
-func serverlessSnapshotNotFound(name string) *Fault {
+func serverlessSnapshotNotFound(name string) *cerrors.Error {
 	return newFault(cerrors.NotFound, cachedriver.FaultServerlessSnapshotNotFound, "serverless cache snapshot %q not found", name)
 }
 
-func serverlessSnapshotExists(name string) *Fault {
+func serverlessSnapshotExists(name string) *cerrors.Error {
 	return newFault(cerrors.AlreadyExists, cachedriver.FaultServerlessSnapshotAlreadyExists,
 		"serverless cache snapshot %q already exists", name)
 }

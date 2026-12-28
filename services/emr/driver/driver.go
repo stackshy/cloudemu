@@ -4,9 +4,11 @@ package driver
 import (
 	"context"
 	"time"
-
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
+
+// ExValidation is the reason of a request EMR refuses with ValidationException;
+// its other client errors are InvalidRequestException.
+const ExValidation = "ValidationException"
 
 // EMR manages EMR control-plane state.
 //
@@ -40,21 +42,4 @@ type EMR interface {
 	DescribeSecurityConfiguration(ctx context.Context, name string) (*SecurityConfig, error)
 	DeleteSecurityConfiguration(ctx context.Context, name string) error
 	ListSecurityConfigurations(ctx context.Context) ([]SecurityConfigurationSummary, error)
-}
-
-// ValidationError maps to the EMR ValidationException on the wire while
-// unwrapping to cerrors.InvalidArgument for Go callers.
-type ValidationError struct{ Message string }
-
-// Error returns the validation failure message.
-func (e *ValidationError) Error() string { return e.Message }
-
-// Unwrap returns a cerrors.InvalidArgument error so cerrors.IsInvalidArgument
-// matches EMR validation failures.
-func (e *ValidationError) Unwrap() error {
-	if e == nil {
-		return nil
-	}
-
-	return cerrors.New(cerrors.InvalidArgument, e.Message)
 }

@@ -45,7 +45,7 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeNotFoundAsValidation", func(w http.ResponseWriter, r *http.Request, err error) { writeNotFoundAsValidation(w, err) })
 	codes("writeRuntimeError", func(w http.ResponseWriter, r *http.Request, err error) { writeRuntimeError(w, err) })
 	reason("writeRuntimeError ModelError{}", func(w http.ResponseWriter, r *http.Request) {
-		writeRuntimeError(w, &driver.ModelError{Message: servetest.ErrorGoldenMessage})
+		writeRuntimeError(w, driver.ModelFailure(0, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ResourceLimitExceeded", func(w http.ResponseWriter, r *http.Request) {
 		writeDriverError(w, cerrors.NewReason(cerrors.ResourceExhausted, "ResourceLimitExceeded", servetest.ErrorGoldenMessage))
@@ -72,7 +72,7 @@ func TestErrorsGolden(t *testing.T) {
 		writeDriverError(w, cerrors.NewReason(cerrors.Unimplemented, "MethodNotAllowed", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 424 ModelError", func(w http.ResponseWriter, r *http.Request) {
-		writeRuntimeError(w, &driver.ModelError{Message: servetest.ErrorGoldenMessage})
+		writeRuntimeError(w, driver.ModelFailure(0, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
 		writeDriverError(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))

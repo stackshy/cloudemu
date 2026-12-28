@@ -36,11 +36,11 @@ type shardPlan struct {
 	replicaAZs []string
 }
 
-func invalidCombination(format string, args ...any) *Fault {
+func invalidCombination(format string, args ...any) *cerrors.Error {
 	return newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterCombination, format, args...)
 }
 
-func invalidValue(format string, args ...any) *Fault {
+func invalidValue(format string, args ...any) *cerrors.Error {
 	return newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterValue, format, args...)
 }
 
