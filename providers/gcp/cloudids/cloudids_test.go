@@ -83,7 +83,7 @@ func TestEndpointListScoping(t *testing.T) {
 
 	for _, id := range []string{"a", "b"} {
 		if _, _, err := m.CreateEndpoint(ctx, &idsdriver.Config{
-			Project: "p", Location: "us-central1", ID: id,
+			Project: "p", Location: "us-central1", ID: id, Fields: rawFields(map[string]string{"severity": "HIGH"}),
 		}); err != nil {
 			t.Fatalf("create %s: %v", id, err)
 		}
@@ -91,7 +91,7 @@ func TestEndpointListScoping(t *testing.T) {
 
 	// An endpoint in a different region must not leak into the scope.
 	if _, _, err := m.CreateEndpoint(ctx, &idsdriver.Config{
-		Project: "p", Location: "europe-west1", ID: "c",
+		Project: "p", Location: "europe-west1", ID: "c", Fields: rawFields(map[string]string{"severity": "HIGH"}),
 	}); err != nil {
 		t.Fatalf("create c: %v", err)
 	}
@@ -153,7 +153,7 @@ func TestEndpointDeleteAndNotFound(t *testing.T) {
 	}
 
 	if _, _, err := m.CreateEndpoint(ctx, &idsdriver.Config{
-		Project: "p", Location: "us-central1", ID: "ep",
+		Project: "p", Location: "us-central1", ID: "ep", Fields: rawFields(map[string]string{"severity": "HIGH"}),
 	}); err != nil {
 		t.Fatalf("create: %v", err)
 	}

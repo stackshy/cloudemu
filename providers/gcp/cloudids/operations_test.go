@@ -17,7 +17,9 @@ func TestOperationsSharedStore(t *testing.T) {
 		m := New(o, ops)
 
 		return func(ctx context.Context) (*idsdriver.Operation, string, error) {
-			_, op, err := m.CreateEndpoint(ctx, &idsdriver.Config{Project: "p", Location: "us-central1-a", ID: "e"})
+			_, op, err := m.CreateEndpoint(ctx, &idsdriver.Config{
+				Project: "p", Location: "us-central1-a", ID: "e", Fields: rawFields(map[string]string{"severity": "HIGH"}),
+			})
 			if err != nil {
 				return nil, "", err
 			}

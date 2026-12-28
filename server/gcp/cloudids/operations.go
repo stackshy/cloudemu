@@ -18,8 +18,7 @@ const (
 )
 
 // createEndpoint handles POST .../endpoints?endpointId=. The id is the query
-// param, falling back to the trailing segment of the body name. severity is a
-// required enum, validated before the seed. The seed hook mints the output-only
+// param, falling back to the trailing segment of the body name. The seed hook mints the output-only
 // state (READY) and the deterministic endpointForwardingRule/endpointIp so a
 // later GET is stable (the classic Cloud IDS drift point). The operation
 // completes inline.
@@ -32,16 +31,6 @@ func (h *Handler) createEndpoint(w http.ResponseWriter, r *http.Request, rt rout
 	id := r.URL.Query().Get(endpointIDParam)
 	if id == "" {
 		id = lastSegment(bodyName)
-	}
-
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, endpointIDParam+" is required"))
-		return
-	}
-
-	if msg, valid := validateSeverity(fields); !valid {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, msg))
-		return
 	}
 
 	seedEndpoint(fields, rt.project, rt.location, id)
