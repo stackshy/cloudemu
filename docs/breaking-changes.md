@@ -50,6 +50,7 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 - Savings Plans are the same in every region, because they belong to the account.
 - Kinesis allows one open `SubscribeToShard` per consumer and shard. A second one ends the first with `ResourceInUseException`.
 - Some error statuses changed: Bedrock `ConflictException` is 400, OpenSearch `ResourceNotFoundException` and `LimitExceededException` are 409, and MSK `UnauthorizedException` is 401.
+- Revoking a security group rule that does not exist fails with `InvalidPermission.NotFound`, except in the default VPC.
 - CloudTrail also shows failed calls, with `errorCode` and `errorMessage`. Filter them out if you count events.
 
 ### Azure

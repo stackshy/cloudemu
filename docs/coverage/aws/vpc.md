@@ -290,6 +290,12 @@ PrefixLists is an OPTIONAL AWS capability (type-asserted).
 - `GetManagedPrefixListEntries`
 - `ModifyManagedPrefixList`
 
+### SecurityGroupRuleRevoker
+
+SecurityGroupRuleRevoker is the AWS-specific way to remove rules
+
+- `RevokeSecurityGroupRules`
+
 ### ServicePrefixLists
 
 ServicePrefixLists is an OPTIONAL AWS capability (type-asserted). The lists

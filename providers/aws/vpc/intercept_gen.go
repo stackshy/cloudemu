@@ -3354,6 +3354,21 @@ func (a *API) RevokeClientVPNIngress(ctx context.Context, endpointID string, tar
 		func(ctx context.Context) error { return a.Mock.RevokeClientVPNIngress(ctx, endpointID, targetCIDR) })
 }
 
+func (a *API) RevokeSecurityGroupRules(ctx context.Context, groupID string, egress bool, rules []driver.SecurityRule) ([]driver.SecurityRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RevokeSecurityGroupRules(ctx, groupID, egress, rules)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RevokeSecurityGroupRules", CanFail: true},
+		func() map[string]any { return map[string]any{"groupID": groupID, "egress": egress, "rules": rules} },
+		func(ctx context.Context) ([]driver.SecurityRule, error) {
+			return a.Mock.RevokeSecurityGroupRules(ctx, groupID, egress, rules)
+		})
+}
+
 func (a *API) SearchTransitGatewayRoutes(ctx context.Context, routeTableID string) ([]driver.TransitGatewayRoute, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

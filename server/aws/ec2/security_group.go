@@ -144,6 +144,14 @@ type authorizeSecurityGroupResponseXML struct {
 	SecurityGroupRuleSet []securityGroupRuleXML `xml:"securityGroupRuleSet>item,omitempty"`
 }
 
+type revokeSecurityGroupResponseXML struct {
+	XMLName              xml.Name
+	Xmlns                string            `xml:"xmlns,attr"`
+	RequestID            string            `xml:"requestId"`
+	Return               bool              `xml:"return"`
+	UnknownIPPermissions []ipPermissionXML `xml:"unknownIpPermissionSet>item,omitempty"`
+}
+
 type describeSecurityGroupRulesResponseXML struct {
 	XMLName              xml.Name               `xml:"DescribeSecurityGroupRulesResponse"`
 	Xmlns                string                 `xml:"xmlns,attr"`
@@ -483,7 +491,7 @@ func (h *Handler) authorizeSecurityGroupEgress(w http.ResponseWriter, r *http.Re
 
 func (h *Handler) revokeSecurityGroupIngress(w http.ResponseWriter, r *http.Request) {
 	h.applyRules(w, r, ruleApply{
-		apply:        tolerateMissingRule(h.vpc.RemoveIngressRule),
+		apply:        h.vpc.RemoveIngressRule,
 		responseName: "RevokeSecurityGroupIngressResponse",
 		side:         func(sg *netdriver.SecurityGroupInfo) []netdriver.SecurityRule { return sg.IngressRules },
 	})
@@ -491,24 +499,41 @@ func (h *Handler) revokeSecurityGroupIngress(w http.ResponseWriter, r *http.Requ
 
 func (h *Handler) revokeSecurityGroupEgress(w http.ResponseWriter, r *http.Request) {
 	h.applyRules(w, r, ruleApply{
-		apply:        tolerateMissingRule(h.vpc.RemoveEgressRule),
+		apply:        h.vpc.RemoveEgressRule,
 		responseName: "RevokeSecurityGroupEgressResponse",
 		side:         func(sg *netdriver.SecurityGroupInfo) []netdriver.SecurityRule { return sg.EgressRules },
+		egress:       true,
 	})
 }
 
-// tolerateMissingRule makes a Revoke idempotent: real EC2 does not fail when a
-// revoked rule is absent, and IaC tools depend on it. Terraform strips the
-// default egress rules (IPv4 and IPv6) from a new group, but a v4-only VPC has
-// no IPv6 default to remove.
-func tolerateMissingRule(remove ruleFunc) ruleFunc {
-	return func(ctx context.Context, groupID string, rule netdriver.SecurityRule) error {
-		if err := remove(ctx, groupID, rule); err != nil && !cerrors.IsNotFound(err) {
-			return err
-		}
+// revokeRules removes rules from the group and answers with the ones it did
+// not have.
+func (h *Handler) revokeRules(w http.ResponseWriter, r *http.Request, spec *ruleApply, groupID string, rules []netdriver.SecurityRule) {
+	var (
+		unknown []netdriver.SecurityRule
+		err     error
+	)
 
-		return nil
+	if rv, ok := h.vpc.(netdriver.SecurityGroupRuleRevoker); ok {
+		unknown, err = rv.RevokeSecurityGroupRules(r.Context(), groupID, spec.egress, rules)
+	} else {
+		for i := 0; i < len(rules) && err == nil; i++ {
+			err = spec.apply(r.Context(), groupID, rules[i])
+		}
 	}
+
+	if err != nil {
+		writeSGErr(w, err)
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, revokeSecurityGroupResponseXML{
+		XMLName:              xml.Name{Local: spec.responseName},
+		Xmlns:                awsquery.Namespace,
+		RequestID:            awsquery.RequestID,
+		Return:               true,
+		UnknownIPPermissions: h.toIPPermissionXMLs(unknown),
+	})
 }
 
 // ruleFunc is the common signature of AddIngressRule / AddEgressRule /
@@ -518,13 +543,12 @@ type ruleFunc func(ctx context.Context, groupID string, rule netdriver.SecurityR
 // ruleApply parameterizes the shared Authorize/Revoke path. existing is set only
 // for Authorize: it selects the current rule set (ingress or egress) so a
 // duplicate can be rejected with InvalidPermission.Duplicate the way real EC2
-// does. It is nil for Revoke, which is idempotent.
+// does. It is nil for Revoke.
 type ruleApply struct {
 	apply        ruleFunc
 	responseName string
 	existing     func(*netdriver.SecurityGroupInfo) []netdriver.SecurityRule
-	// egress marks the Authorize path as egress so the returned
-	// SecurityGroupRule items carry isEgress=true.
+	// egress marks the egress side of the group.
 	egress bool
 	// side is set only for Revoke. It selects the rule set that
 	// SecurityGroupRuleId.N values are looked up in.
@@ -565,11 +589,12 @@ func (h *Handler) applyRules(w http.ResponseWriter, r *http.Request, spec ruleAp
 		return
 	}
 
-	// Only the Authorize path (existing != nil) applies TagSpecifications to the
-	// minted rules; Revoke ignores them.
-	if spec.existing != nil {
-		applyRuleTagSpecs(r.Form, rules)
+	if spec.side != nil {
+		h.revokeRules(w, r, &spec, groupID, rules)
+		return
 	}
+
+	applyRuleTagSpecs(r.Form, rules)
 
 	for i := range rules {
 		if err := spec.apply(r.Context(), groupID, rules[i]); err != nil {
@@ -578,14 +603,7 @@ func (h *Handler) applyRules(w http.ResponseWriter, r *http.Request, spec ruleAp
 		}
 	}
 
-	// Authorize (existing != nil) echoes the created SecurityGroupRule set; the
-	// idempotent Revoke path carries no payload.
-	if spec.existing != nil {
-		h.writeAuthorizeSGResponse(w, spec.responseName, groupID, spec.egress, rules)
-		return
-	}
-
-	writeSimpleSGResponse(w, spec.responseName)
+	h.writeAuthorizeSGResponse(w, spec.responseName, groupID, spec.egress, rules)
 }
 
 // validateRules checks every rule before any is stored, so a bad rule
@@ -1056,7 +1074,7 @@ func (h *Handler) addRuleTarget(perm *ipPermissionXML, rule *netdriver.SecurityR
 }
 
 // writeSimpleSGResponse writes a <return>true</return>-shaped response for
-// ops that carry no payload (Delete, Authorize, Revoke). The root element
+// ops that carry no payload (Delete). The root element
 // name varies per op, which is why we build the envelope manually rather
 // than going through WriteXMLResponse.
 func writeSimpleSGResponse(w http.ResponseWriter, rootName string) {

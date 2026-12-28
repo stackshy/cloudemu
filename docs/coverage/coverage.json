@@ -18520,6 +18520,15 @@
         ]
       },
       {
+        "name": "SecurityGroupRuleRevoker",
+        "doc": "SecurityGroupRuleRevoker is the AWS-specific way to remove rules",
+        "operations": [
+          {
+            "name": "RevokeSecurityGroupRules"
+          }
+        ]
+      },
+      {
         "name": "ServicePrefixLists",
         "doc": "ServicePrefixLists is an OPTIONAL AWS capability (type-asserted). The lists",
         "operations": [

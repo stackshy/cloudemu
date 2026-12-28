@@ -749,6 +749,14 @@ type NetworkInterfaceModifier interface {
 	ModifyNetworkInterfaceAttribute(ctx context.Context, id string, update NetworkInterfaceAttributeUpdate) error
 }
 
+// SecurityGroupRuleRevoker is the AWS-specific way to remove rules
+// (ec2:RevokeSecurityGroupIngress and Egress), all of them or none. A rule the
+// group does not have is an error, except for a group in the default VPC, where
+// the known rules are removed and the others returned.
+type SecurityGroupRuleRevoker interface {
+	RevokeSecurityGroupRules(ctx context.Context, groupID string, egress bool, rules []SecurityRule) (unknown []SecurityRule, err error)
+}
+
 // NetworkInterfaceAttacher is the AWS-specific ENI attach surface
 // (ec2:AttachNetworkInterface), completing the ENI attach/detach lifecycle. It
 // returns the new attachment id. The instance's existence is verified by the
