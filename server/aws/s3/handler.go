@@ -572,6 +572,11 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, bucket, key 
 		w.Header().Set("X-Amz-Version-Id", versionID)
 	}
 
+	if up := postUploadOf(r.Context()); up != nil {
+		up.respond(w, r, bucket, key)
+		return
+	}
+
 	w.WriteHeader(http.StatusOK)
 }
 

@@ -12,6 +12,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
+	"github.com/stackshy/cloudemu/v2/server/aws/s3"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -51,7 +52,13 @@ func newSigV4Authenticator(d *Drivers, iam iamdriver.IAM) sigV4Authenticator {
 func (sigV4Authenticator) Scope(*http.Request, *server.Call) error { return nil }
 
 // Authenticate implements server.Authenticator.
-func (a sigV4Authenticator) Authenticate(r *http.Request, _ *server.Call) (context.Context, error) {
+func (a sigV4Authenticator) Authenticate(r *http.Request, c *server.Call) (context.Context, error) {
+	// The policy of a browser upload is a permission S3 checks, so its
+	// signature is good for no other service.
+	if _, isS3 := c.Handler.(*s3.Handler); sigv4.HasPostPolicy(r) && !isS3 {
+		return nil, sigv4.ErrMissingToken()
+	}
+
 	// A signature that names no key is left to Verify, which says what it lacks.
 	akid := sigv4.AccessKeyID(r)
 	if akid == "" && !strings.HasPrefix(r.Header.Get("Authorization"), sigV4Scheme) {

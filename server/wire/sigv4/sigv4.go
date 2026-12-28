@@ -134,6 +134,10 @@ func scopeService(auth string) string {
 //     (5-minute skew for header-signed requests, X-Amz-Expires for presigned
 //     URLs) is rejected, so a captured signature cannot be replayed later.
 func Verify(r *http.Request, body []byte, lookup LookupFunc, clock config.Clock) (authctx.Principal, error) {
+	if p := postPolicyOf(r); p != nil {
+		return verifyPostPolicy(p, lookup)
+	}
+
 	in, err := parseInputs(r)
 	if err != nil {
 		return authctx.Principal{}, err
@@ -163,8 +167,7 @@ func Verify(r *http.Request, body []byte, lookup LookupFunc, clock config.Clock)
 	expected := hex.EncodeToString(sign(signingKey(secret, &in), []byte(sts)))
 
 	if !hmac.Equal([]byte(expected), []byte(in.signature)) {
-		return authctx.Principal{}, cerrors.NewReason(cerrors.Unauthenticated, ReasonBadSignature,
-			"The request signature we calculated does not match the signature you provided.")
+		return authctx.Principal{}, errBadSignature()
 	}
 
 	if aerr := checkExpiry(&in, clock); aerr != nil {
@@ -273,9 +276,13 @@ func skewErr() error {
 		"The difference between the request time and the current time is too large.")
 }
 
-// parseInputs extracts the signing material from either the Authorization
-// header or the presigned query string.
+// parseInputs extracts the signing material from the policy of a browser
+// upload, the Authorization header or the presigned query string.
 func parseInputs(r *http.Request) (signInputs, error) {
+	if p := postPolicyOf(r); p != nil {
+		return p.inputs()
+	}
+
 	if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, algorithm) {
 		return parseHeader(r, auth)
 	}

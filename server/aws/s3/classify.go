@@ -469,6 +469,11 @@ func notificationOp(f func(*Handler, http.ResponseWriter, *http.Request, string,
 
 // ServeHTTP classifies the request and runs the operation.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if up := postUploadOf(r.Context()); up != nil && up.refused != nil {
+		writeErr(w, up.refused)
+		return
+	}
+
 	op, a := classify(r)
 	dispatchTable[op](h, w, r, &a)
 }
