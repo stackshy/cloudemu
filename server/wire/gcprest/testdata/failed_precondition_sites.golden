@@ -177,7 +177,7 @@ server/gcp/vpc deleteAddress | FailedPrecondition | resourceInUseByAnotherResour
 server/gcp/vpc deleteNetwork | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | ...
 server/gcp/vpc deleteNetwork | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The network resource 'projects/.../global/networks/...' is already being used by '...'
 services/backupdr/driver var | Aborted | etagMismatch | 409 aborted | etag does not match the current backup vault etag
-services/iam/driver Unwrap | Aborted |  | 409 aborted | role %s was modified since it was read
+services/iam/driver StaleRevision | Aborted | staleRevision | 409 aborted | role %s was modified since it was read
 services/kms/driver var | FailedPrecondition |  | 400 failedPrecondition | key is disabled
 services/kms/driver var | FailedPrecondition |  | 400 failedPrecondition | key is in an invalid state for this operation
 services/networking/driver AzureNICInUse | FailedPrecondition | NicInUse | 400 failedPrecondition | network interface %s is used by existing resource %s
