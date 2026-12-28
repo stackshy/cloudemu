@@ -22,7 +22,7 @@ import (
 //   - tests: every test function still exists, or moved or was renamed
 //     (lostTests).
 //
-// A row or test may go only when the base branch's docs/architecture-rules.md lists
+// A row or test may go only when the base branch's internal/archguard/RULES.md lists
 // it under "Owner-approved test removals".
 func TestGuardRowFloorsOnlyRise(t *testing.T) {
 	root, base := baseRevision(t)

@@ -1,4 +1,4 @@
-package cloudemu
+package librarytest
 
 import (
 	"context"
@@ -10,14 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
-
-// childEnv marks the re-run of the test binary that hosts the crash child.
-const childEnv = "CLOUDEMU_CHILD"
 
 const (
 	childWorkers  = 4
@@ -44,7 +42,6 @@ func runCrashChild(t *testing.T) error {
 
 	//nolint:gosec // re-runs this test binary with a fixed test name
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestLibraryModifyInstanceChild$", "-test.count=1", "-test.v")
-	cmd.Env = append(os.Environ(), childEnv+"=1")
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -65,15 +62,12 @@ func tail(out []byte) []byte {
 	return out
 }
 
-// TestLibraryModifyInstanceChild is the work of L03. It runs only inside the
-// child that TestLibraryModifyInstanceCrash starts.
+// TestLibraryModifyInstanceChild is the work of L03. It also runs on its own;
+// TestLibraryModifyInstanceCrash runs it in a child process, so that a crash is
+// reported as a failed row.
 func TestLibraryModifyInstanceChild(t *testing.T) {
-	if os.Getenv(childEnv) != "1" {
-		t.Skip("runs only as the child of TestLibraryModifyInstanceCrash")
-	}
-
 	ctx := t.Context()
-	az, gcp := NewAzure(), NewGCP()
+	az, gcp := cloudemu.NewAzure(), cloudemu.NewGCP()
 	azID := stoppedInstance(t, ctx, az.VirtualMachines)
 	gcpID := stoppedInstance(t, ctx, gcp.GCE)
 

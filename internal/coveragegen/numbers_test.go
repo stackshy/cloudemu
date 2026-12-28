@@ -109,10 +109,9 @@ func TestPagesStateCoverageNumbers(t *testing.T) {
 	all := coverageNumbers(t, root)
 
 	for page, want := range map[string]map[string]string{
-		"README.md":            all,
-		"llms.txt":             all,
-		"docs/capabilities.md": all,
-		"docs/oci-services.md": {"oci": all["oci"]},
+		"README.md":        all,
+		"llms.txt":         all,
+		"docs/services.md": all,
 	} {
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(page)))
 		if err != nil {

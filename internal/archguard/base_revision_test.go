@@ -77,7 +77,7 @@ func gitShow(t *testing.T, root, rev, path string) (string, bool) {
 }
 
 // oldRulesDoc held the tables of servetest.RulesDoc before that file existed.
-const oldRulesDoc = "docs/architecture.md"
+const oldRulesDoc = "docs/architecture-rules.md"
 
 // baseRules returns the tables the owner merged: servetest.RulesDoc at rev, or
 // oldRulesDoc when rev is older than the move of the tables.
