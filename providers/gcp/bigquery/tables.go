@@ -1,6 +1,7 @@
 package bigquery
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -32,6 +33,7 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 	stored := tbl.Clone()
 	stored.ProjectID = project
 	stored.DatasetID = datasetID
+	defaultModes(stored.Schema)
 	stored.Type = tableType(tbl)
 	stored.Etag = newEtag()
 	stored.CreationTime = now
@@ -42,6 +44,16 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 	}
 
 	return stored.Clone(), nil
+}
+
+// defaultModes sets the mode of every field that names none, nested ones
+// included.
+// https://cloud.google.com/bigquery/docs/reference/rest/v2/tables#TableFieldSchema
+func defaultModes(fields []driver.Field) {
+	for i := range fields {
+		fields[i].Mode = cmp.Or(fields[i].Mode, "NULLABLE")
+		defaultModes(fields[i].Fields)
+	}
 }
 
 // GetTable returns the table, or NotFound.
@@ -144,6 +156,7 @@ func applyTableFields(tbl *driver.Table, patch *driver.TablePatch, replace bool)
 
 	if patch.SchemaSet {
 		tbl.Schema = (&driver.Table{Schema: patch.Schema}).Clone().Schema
+		defaultModes(tbl.Schema)
 	} else if replace {
 		tbl.Schema = nil
 	}
