@@ -44,18 +44,20 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=ConflictException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=Throttled Exception=ThrottlingException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.Throttled, servetest.ErrorGoldenMessage), Exception: "ThrottlingException"})
+		writeErr(w, cerrors.NewReason(cerrors.Throttled, "ThrottlingException", servetest.ErrorGoldenMessage))
 	})
-	reason("writeErr RejectedRecordsError{}", func(w http.ResponseWriter, r *http.Request) { writeErr(w, &driver.RejectedRecordsError{}) })
+	reason("writeErr RejectedRecordsError{}", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, driver.RejectedRecords([]driver.RejectedRecord{}))
+	})
 	pair("awsjson.WriteError 400 ConflictException", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})

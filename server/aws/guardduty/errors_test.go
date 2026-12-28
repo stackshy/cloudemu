@@ -8,7 +8,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
-	"github.com/stackshy/cloudemu/v2/services/guardduty/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -45,22 +44,22 @@ func TestErrorsGolden(t *testing.T) {
 	codes("Handler.writeResult", func(w http.ResponseWriter, r *http.Request, err error) { new(Handler).writeResult(w, nil, err) })
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("Handler.writeResult APIError{Err=NotFound Exception=ResourceNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeResult(w, nil, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException"})
+		new(Handler).writeResult(w, nil, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeResult APIError{Err=AlreadyExists Exception=ConflictException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeResult(w, nil, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException"})
+		new(Handler).writeResult(w, nil, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeResult APIError{Err=InvalidArgument Exception=BadRequestException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeResult(w, nil, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "BadRequestException"})
+		new(Handler).writeResult(w, nil, cerrors.NewReason(cerrors.InvalidArgument, "BadRequestException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=ConflictException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=BadRequestException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "BadRequestException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "BadRequestException", servetest.ErrorGoldenMessage))
 	})
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
 	pair("notFoundPath", func(w http.ResponseWriter, r *http.Request) { notFoundPath(w, "path") })

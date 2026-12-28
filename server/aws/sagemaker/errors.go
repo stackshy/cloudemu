@@ -52,17 +52,11 @@ func runtimeErrorTable() wire.Table[awsjson.Entry] {
 // HTTP status. SageMaker uses awsJson1_1, so the SDK keys off X-Amzn-ErrorType
 // (written by awsjson.WriteError) to pick the typed error.
 //
-// An error tagged with driver.APIError keeps its exact exception name. Creating
+// An error whose reason is an exception name keeps that name. Creating
 // a resource that already exists is a ValidationException in real SageMaker
 // ("Cannot create already existing ..."); ResourceInUse is reserved for
 // deleting or changing a resource that something still depends on.
 func writeDriverError(w http.ResponseWriter, err error) {
-	if ex, ok := driver.ExceptionOf(err); ok {
-		awsjson.WriteCErr(w, errorTable(), wire.WithReason(err, ex))
-
-		return
-	}
-
 	if _, ok := w.(notFoundAsValidation); ok && cerrors.IsNotFound(err) {
 		writeNotFoundAsValidation(w, err)
 

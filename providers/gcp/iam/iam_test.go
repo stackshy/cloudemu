@@ -3,7 +3,6 @@ package iam
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"sync"
@@ -1001,12 +1000,10 @@ func TestPatchRoleRevision(t *testing.T) {
 	won := 0
 
 	for _, perr := range errs {
-		var stale *driver.StaleRevisionError
-
 		switch {
 		case perr == nil:
 			won++
-		case !errors.As(perr, &stale) || cerrors.GetCode(perr) != cerrors.Aborted:
+		case cerrors.ReasonOf(perr) != driver.ReasonStaleRevision || cerrors.GetCode(perr) != cerrors.Aborted:
 			t.Fatalf("losing patch = %v, want a stale revision", perr)
 		}
 	}
@@ -1035,8 +1032,7 @@ func TestDeleteRoleAt(t *testing.T) {
 	_, err := m.CreateRole(ctx, driver.RoleConfig{Name: "r", AssumeRolePolicyDoc: `{"title":"t","rev":3}`})
 	require.NoError(t, err)
 
-	var stale *driver.StaleRevisionError
-	require.ErrorAs(t, m.DeleteRoleAt(ctx, "r", 2), &stale)
+	assert.Equal(t, driver.ReasonStaleRevision, cerrors.ReasonOf(m.DeleteRoleAt(ctx, "r", 2)))
 	require.NoError(t, m.DeleteRoleAt(ctx, "r", 3))
 
 	err = m.DeleteRoleAt(ctx, "r", -1)

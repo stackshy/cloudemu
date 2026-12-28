@@ -54,64 +54,64 @@ func TestErrorsGolden(t *testing.T) {
 	codes("Handler.respondEmpty", func(w http.ResponseWriter, r *http.Request, err error) { new(Handler).respondEmpty(w, err) })
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("Handler.respondAssociation APIError{Err=NotFound Exception=NotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondAssociation(w, new(driver.APIAssociation), &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "NotFoundException"})
+		new(Handler).respondAssociation(w, new(driver.APIAssociation), cerrors.NewReason(cerrors.NotFound, "NotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.respondAssociation APIError{Err=InvalidArgument Exception=ApiKeyValidityOutOfBoundsException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondAssociation(w, new(driver.APIAssociation), &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ApiKeyValidityOutOfBoundsException"})
+		new(Handler).respondAssociation(w, new(driver.APIAssociation), cerrors.NewReason(cerrors.InvalidArgument, "ApiKeyValidityOutOfBoundsException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.respondAssociation APIError{Err=InvalidArgument Exception=BadRequestException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondAssociation(w, new(driver.APIAssociation), &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "BadRequestException"})
+		new(Handler).respondAssociation(w, new(driver.APIAssociation), cerrors.NewReason(cerrors.InvalidArgument, "BadRequestException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.respondAssociation APIError{Err=FailedPrecondition Exception=ConcurrentModificationException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondAssociation(w, new(driver.APIAssociation), &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "ConcurrentModificationException"})
+		new(Handler).respondAssociation(w, new(driver.APIAssociation), cerrors.NewReason(cerrors.FailedPrecondition, "ConcurrentModificationException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.respondCache APIError{Err=NotFound Exception=NotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondCache(w, new(driver.APICache), &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "NotFoundException"})
+		new(Handler).respondCache(w, new(driver.APICache), cerrors.NewReason(cerrors.NotFound, "NotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.respondCache APIError{Err=InvalidArgument Exception=ApiKeyValidityOutOfBoundsException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondCache(w, new(driver.APICache), &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ApiKeyValidityOutOfBoundsException"})
+		new(Handler).respondCache(w, new(driver.APICache), cerrors.NewReason(cerrors.InvalidArgument, "ApiKeyValidityOutOfBoundsException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.respondCache APIError{Err=InvalidArgument Exception=BadRequestException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondCache(w, new(driver.APICache), &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "BadRequestException"})
+		new(Handler).respondCache(w, new(driver.APICache), cerrors.NewReason(cerrors.InvalidArgument, "BadRequestException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.respondCache APIError{Err=FailedPrecondition Exception=ConcurrentModificationException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondCache(w, new(driver.APICache), &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "ConcurrentModificationException"})
+		new(Handler).respondCache(w, new(driver.APICache), cerrors.NewReason(cerrors.FailedPrecondition, "ConcurrentModificationException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.respondDomain APIError{Err=NotFound Exception=NotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondDomain(w, new(driver.DomainName), &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "NotFoundException"})
+		new(Handler).respondDomain(w, new(driver.DomainName), cerrors.NewReason(cerrors.NotFound, "NotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.respondDomain APIError{Err=InvalidArgument Exception=ApiKeyValidityOutOfBoundsException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondDomain(w, new(driver.DomainName), &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ApiKeyValidityOutOfBoundsException"})
+		new(Handler).respondDomain(w, new(driver.DomainName), cerrors.NewReason(cerrors.InvalidArgument, "ApiKeyValidityOutOfBoundsException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.respondDomain APIError{Err=InvalidArgument Exception=BadRequestException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondDomain(w, new(driver.DomainName), &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "BadRequestException"})
+		new(Handler).respondDomain(w, new(driver.DomainName), cerrors.NewReason(cerrors.InvalidArgument, "BadRequestException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.respondDomain APIError{Err=FailedPrecondition Exception=ConcurrentModificationException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondDomain(w, new(driver.DomainName), &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "ConcurrentModificationException"})
+		new(Handler).respondDomain(w, new(driver.DomainName), cerrors.NewReason(cerrors.FailedPrecondition, "ConcurrentModificationException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.respondEmpty APIError{Err=NotFound Exception=NotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondEmpty(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "NotFoundException"})
+		new(Handler).respondEmpty(w, cerrors.NewReason(cerrors.NotFound, "NotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.respondEmpty APIError{Err=InvalidArgument Exception=ApiKeyValidityOutOfBoundsException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondEmpty(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ApiKeyValidityOutOfBoundsException"})
+		new(Handler).respondEmpty(w, cerrors.NewReason(cerrors.InvalidArgument, "ApiKeyValidityOutOfBoundsException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.respondEmpty APIError{Err=InvalidArgument Exception=BadRequestException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondEmpty(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "BadRequestException"})
+		new(Handler).respondEmpty(w, cerrors.NewReason(cerrors.InvalidArgument, "BadRequestException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.respondEmpty APIError{Err=FailedPrecondition Exception=ConcurrentModificationException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).respondEmpty(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "ConcurrentModificationException"})
+		new(Handler).respondEmpty(w, cerrors.NewReason(cerrors.FailedPrecondition, "ConcurrentModificationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=NotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "NotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "NotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ApiKeyValidityOutOfBoundsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ApiKeyValidityOutOfBoundsException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ApiKeyValidityOutOfBoundsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=BadRequestException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "BadRequestException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "BadRequestException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=ConcurrentModificationException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "ConcurrentModificationException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "ConcurrentModificationException", servetest.ErrorGoldenMessage))
 	})
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
 	pair("notFoundPath", func(w http.ResponseWriter, r *http.Request) { notFoundPath(w, "path") })

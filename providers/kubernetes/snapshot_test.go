@@ -477,7 +477,7 @@ func TestMintOAuthTokenPublishesUser(t *testing.T) {
 // projects` would stay empty.
 func TestRestoreKeepsProjects(t *testing.T) {
 	src := NewAPIServer()
-	uid, _ := src.RegisterClusterWithFlavor(FlavorOpenShift)
+	uid, _ := src.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 
 	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{})
 	if err != nil {

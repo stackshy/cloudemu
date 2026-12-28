@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/appflow"
@@ -67,8 +68,8 @@ const (
 func requireException(t *testing.T, err error, want string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != want {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != want {
 		t.Fatalf("got %v, want %s", err, want)
 	}
 }

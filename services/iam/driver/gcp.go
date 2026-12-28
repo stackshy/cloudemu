@@ -58,7 +58,7 @@ type GCPExtras interface {
 
 	// PatchRole stores doc as a live custom role's definition if the role is
 	// still at revision rev, and sets the doc's "rev" to rev+1. A role at
-	// another revision is a *StaleRevisionError.
+	// another revision has the reason ReasonStaleRevision.
 	PatchRole(ctx context.Context, name string, rev int, doc string) (*RoleInfo, error)
 
 	// DeleteRoleAt soft-deletes a custom role if it is still at revision rev;
@@ -71,15 +71,12 @@ type GCPExtras interface {
 	EnsureSystemManagedKey(ctx context.Context, userName, accessKeyID, secretAccessKey string) (*AccessKeyInfo, error)
 }
 
-// StaleRevisionError reports a change made against a revision of a custom
-// role that is no longer current. It unwraps to a cerrors.Aborted error.
-type StaleRevisionError struct {
-	Name string
-}
+// ReasonStaleRevision is a change made against a revision of a custom role that is
+// no longer current. The error is cerrors.Aborted.
+const ReasonStaleRevision = "staleRevision"
 
-func (e *StaleRevisionError) Error() string { return e.Unwrap().Error() }
-
-// Unwrap returns the canonical error.
-func (e *StaleRevisionError) Unwrap() error {
-	return cerrors.Newf(cerrors.Aborted, "role %s was modified since it was read", e.Name)
+// StaleRevision returns the error of a change to the custom role name that lost
+// the race.
+func StaleRevision(name string) error {
+	return cerrors.NewReasonf(cerrors.Aborted, ReasonStaleRevision, "role %s was modified since it was read", name)
 }

@@ -40,10 +40,5 @@ func writeErr(w http.ResponseWriter, resource string, err error) {
 		resource = nf.Kind
 	}
 
-	var api *mdbdriver.APIError
-	if errors.As(err, &api) {
-		err = wire.WithReason(err, api.Fault)
-	}
-
 	awsjson.WriteCErr(w, errorTable(resource), err)
 }

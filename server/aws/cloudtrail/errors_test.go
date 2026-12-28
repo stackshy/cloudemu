@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -43,58 +42,58 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr APIError{Err=NotFound Exception=ChannelNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ChannelNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ChannelNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=EventDataStoreNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "EventDataStoreNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "EventDataStoreNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=ImportNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ImportNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ImportNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=QueryIdNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "QueryIdNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "QueryIdNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=ResourcePolicyNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourcePolicyNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourcePolicyNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=TrailNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "TrailNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "TrailNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=ChannelAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ChannelAlreadyExistsException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ChannelAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=EventDataStoreAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "EventDataStoreAlreadyExistsException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "EventDataStoreAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=TrailAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "TrailAlreadyExistsException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "TrailAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ChannelARNInvalidException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ChannelARNInvalidException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ChannelARNInvalidException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=CloudTrailARNInvalidException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "CloudTrailARNInvalidException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "CloudTrailARNInvalidException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=EventDataStoreARNInvalidException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "EventDataStoreARNInvalidException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "EventDataStoreARNInvalidException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=InvalidParameterException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "InvalidParameterException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameterException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=InvalidTrailNameException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "InvalidTrailNameException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidTrailNameException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=S3BucketDoesNotExistException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "S3BucketDoesNotExistException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "S3BucketDoesNotExistException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=EventDataStoreTerminationProtectedException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "EventDataStoreTerminationProtectedException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "EventDataStoreTerminationProtectedException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=InvalidEventDataStoreStatusException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "InvalidEventDataStoreStatusException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidEventDataStoreStatusException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ConflictException", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage))

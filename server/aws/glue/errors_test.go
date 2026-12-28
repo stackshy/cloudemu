@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -43,31 +42,31 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr APIError{Err=NotFound Exception=EntityNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "EntityNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "EntityNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=SchemaVersionNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "SchemaVersionNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "SchemaVersionNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=AlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "AlreadyExistsException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "AlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=InvalidInputException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "InvalidInputException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidInputException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=ConcurrentModificationException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "ConcurrentModificationException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "ConcurrentModificationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=ConditionCheckFailureException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "ConditionCheckFailureException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "ConditionCheckFailureException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=CrawlerNotRunningException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "CrawlerNotRunningException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "CrawlerNotRunningException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=VersionMismatchException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "VersionMismatchException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "VersionMismatchException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=ResourceExhausted Exception=ResourceNumberLimitExceededException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage), Exception: "ResourceNumberLimitExceededException"})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "ResourceNumberLimitExceededException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 AlreadyExistsException", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))

@@ -2,7 +2,6 @@ package appsync
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -42,15 +41,9 @@ func errorTable() wire.Table[awsjson.Entry] {
 	}})
 }
 
-// writeErr maps a driver error to the precise AppSync exception. Tagged
-// driver.APIError values are honored first so the exact exception name is
-// preserved; untagged errors resolve through the shared table.
+// writeErr writes err as errorTable answers it: by the exception name in its
+// reason, else by its code.
 func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *driver.APIError
-	if errors.As(err, &apiErr) {
-		err = wire.WithReason(err, apiErr.Exception)
-	}
-
 	e, msg := errorTable().Resolve(err), cerrors.Message(err)
 	awsjson.WriteRESTError(w, e, msg, errorBody{Message: msg})
 }

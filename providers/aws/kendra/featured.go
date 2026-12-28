@@ -2,9 +2,9 @@ package kendra
 
 import (
 	"context"
-	"errors"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/kendra/driver"
 )
 
@@ -99,15 +99,10 @@ func (m *Mock) conflictingQueries(indexID, skipID string, texts []string) []driv
 // query text that another set of the index already uses.
 func featuredConflict(items []driver.ConflictingItem) error {
 	first := items[0]
-	err := conflictErr(driver.ExFeaturedConflict,
-		"the query %q is already used by the featured results set %q (%s)", first.QueryText, first.SetName, first.SetID)
 
-	var apiErr *driver.APIError
-	if errors.As(err, &apiErr) {
-		apiErr.ConflictingItems = items
-	}
-
-	return err
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.ExFeaturedConflict,
+		"the query %q is already used by the featured results set %q (%s)", first.QueryText, first.SetName, first.SetID).
+		WithDetails(items)
 }
 
 // CreateFeaturedResultsSet creates a set of featured documents for query texts.

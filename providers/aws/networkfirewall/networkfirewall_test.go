@@ -78,7 +78,8 @@ func seedStack(t *testing.T, m *Mock) (*nfdriver.FirewallPolicy, *nfdriver.Firew
 func requireException(t *testing.T, err error, want string) {
 	t.Helper()
 
-	got, ok := nfdriver.ExceptionOf(err)
+	got := cerrors.ReasonOf(err)
+	ok := got != ""
 	require.True(t, ok, "expected typed exception %s, got %v", want, err)
 	assert.Equal(t, want, got)
 }

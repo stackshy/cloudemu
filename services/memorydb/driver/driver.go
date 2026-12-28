@@ -39,16 +39,6 @@ const (
 	FaultInvalidMultiRegionClusterState = "InvalidMultiRegionClusterStateFault"
 )
 
-// APIError tags a canonical error with the MemoryDB fault the wire layer
-// answers with.
-type APIError struct {
-	Fault string
-	Err   error
-}
-
-func (e *APIError) Error() string { return e.Err.Error() }
-func (e *APIError) Unwrap() error { return e.Err }
-
 // Cluster lifecycle statuses (a representative subset of MemoryDB's).
 const (
 	StatusCreating     = "creating"

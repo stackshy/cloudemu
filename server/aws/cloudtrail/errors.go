@@ -1,7 +1,6 @@
 package cloudtrail
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -41,14 +40,8 @@ func errorTable() wire.Table[awsjson.Entry] {
 	})})
 }
 
-// writeErr maps a driver error to the closest CloudTrail JSON error type. Errors
-// tagged with a specific CloudTrail exception (via driver.APIError) take
-// precedence so distinct exceptions surface as themselves.
+// writeErr writes err as errorTable answers it: by the exception name in its
+// reason, else by its code.
 func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *ctdriver.APIError
-	if errors.As(err, &apiErr) {
-		err = wire.WithReason(err, apiErr.Exception)
-	}
-
 	awsjson.WriteCErr(w, errorTable(), err)
 }

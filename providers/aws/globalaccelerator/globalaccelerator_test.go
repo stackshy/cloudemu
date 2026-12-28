@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/globalaccelerator"
@@ -31,13 +32,13 @@ func assertException(t *testing.T, err error, want string) {
 		t.Fatalf("expected error tagged %s, got nil", want)
 	}
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	if !errors.As(err, &apiErr) {
-		t.Fatalf("error %v is not a driver.APIError", err)
+		t.Fatalf("error %v is not an error with an exception name", err)
 	}
 
-	if apiErr.Exception != want {
-		t.Fatalf("exception = %q, want %q", apiErr.Exception, want)
+	if apiErr.Reason != want {
+		t.Fatalf("exception = %q, want %q", apiErr.Reason, want)
 	}
 }
 

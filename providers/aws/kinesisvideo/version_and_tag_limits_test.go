@@ -17,8 +17,8 @@ import (
 func requireException(t *testing.T, err error, want string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != want {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != want {
 		t.Fatalf("got %v, want %s", err, want)
 	}
 }

@@ -35,10 +35,7 @@ func listOp[T any, R any](
 			func(a, b summaryJSON) bool { return a.Name < b.Name },
 			req.NextMarker, req.Limit)
 		if err != nil {
-			return nil, &wafdriver.APIError{
-				Exception: wafdriver.ExInvalidParameter,
-				Err:       cerrors.Newf(cerrors.InvalidArgument, "invalid NextMarker: %v", err),
-			}
+			return nil, cerrors.NewReasonf(cerrors.InvalidArgument, wafdriver.ExInvalidParameter, "invalid NextMarker: %v", err)
 		}
 
 		if page.Items == nil {

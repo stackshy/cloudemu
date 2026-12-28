@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/location"
 	"github.com/stackshy/cloudemu/v2/services/location/driver"
 )
@@ -127,8 +128,8 @@ func TestDuplicateCreateConflict(t *testing.T) {
 		Configuration: driver.MapConfiguration{Style: "VectorEsriStreets"},
 	})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExConflict {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExConflict {
 		t.Fatalf("duplicate create: got %v, want ConflictException", err)
 	}
 }
@@ -138,8 +139,8 @@ func TestDescribeMissingNotFound(t *testing.T) {
 
 	_, err := m.DescribeMap(context.Background(), "ghost")
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExResourceNotFound {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExResourceNotFound {
 		t.Fatalf("describe missing: got %v, want ResourceNotFoundException", err)
 	}
 }
@@ -200,8 +201,8 @@ func TestTagInvalidARN(t *testing.T) {
 
 	err := m.TagResource(context.Background(), "not-an-arn", map[string]string{"a": "b"})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExValidation {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExValidation {
 		t.Fatalf("tag invalid ARN: got %v, want ValidationException", err)
 	}
 }

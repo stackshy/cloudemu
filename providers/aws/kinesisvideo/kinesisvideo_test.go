@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/kinesisvideo"
@@ -121,8 +122,8 @@ func TestCreateDuplicateStreamInUse(t *testing.T) {
 
 	_, err := m.CreateStream(context.Background(), &driver.CreateStreamInput{StreamName: "cam"})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExResourceInUse {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExResourceInUse {
 		t.Fatalf("duplicate create: got %v, want ResourceInUse", err)
 	}
 }
@@ -140,8 +141,8 @@ func TestDeleteVersionGuardAndNotFound(t *testing.T) {
 
 	_, err := m.DescribeStream(ctx, driver.StreamRef{StreamName: "cam"})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExResourceNotFound {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExResourceNotFound {
 		t.Fatalf("describe after delete: got %v, want ResourceNotFound", err)
 	}
 }
