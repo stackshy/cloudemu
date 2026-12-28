@@ -29,11 +29,6 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt rout
 	}
 
 	id := col.createID(r, bodyName)
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, col.idParam+" is required"))
-		return
-	}
-
 	res, op, err := col.create(r.Context(), &gkbdriver.Config{
 		Project: rt.project, Location: rt.location, ID: id, Fields: fields,
 	})

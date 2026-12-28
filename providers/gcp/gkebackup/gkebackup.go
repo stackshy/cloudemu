@@ -17,6 +17,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	gkbdriver "github.com/stackshy/cloudemu/v2/services/gkebackup/driver"
@@ -159,7 +160,7 @@ func (m *Mock) create(
 	cfg *gkbdriver.Config, stateFn func(map[string]json.RawMessage) string,
 ) (*gkbdriver.Resource, *gkbdriver.Operation, error) {
 	if cfg.ID == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, coll+" id is required")
+		return nil, nil, gcperr.MissingID(coll)
 	}
 
 	if cfg.Location == "" {
