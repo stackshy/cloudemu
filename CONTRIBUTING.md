@@ -25,7 +25,7 @@ Stuck? Ask on the issue or in [Discussions](https://github.com/stackshy/cloudemu
 
 ## Find your way around
 
-[Architecture](docs/architecture.md) explains how CloudEmu works on one page. If you add an operation, [Architecture details](docs/architecture-details.md#adding-an-operation) takes you through it file by file. [Structure](docs/STRUCTURE.md) says where a new file goes and what to call it.
+[How CloudEmu works](docs/architecture.md) explains the parts and the rules on one page. It also takes you through [adding an operation](docs/architecture.md#add-an-operation), file by file.
 
 Before a bigger change, such as a new service, tell us your plan in an issue. That saves you from writing code we can't merge.
 
@@ -86,7 +86,7 @@ Most failures need one command. Run it and commit what it changed:
 
 **Docker image**, **Real-user**, **Terraform** and **Contrib** run the real-user tests above and the modules in `contrib/`.
 
-**Structure** and **Ratchets** fail when a rule of the code base is broken. The message names the rule, and [Architecture rules](docs/architecture-rules.md) explains it.
+**Structure** and **Ratchets** fail when a rule of the code base is broken. The message names the rule, and [Architecture](docs/architecture.md#the-rules) explains it.
 
 **CodeQL** and **Dependency Review** look for security problems in the code and in new dependencies.
 

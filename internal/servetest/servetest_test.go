@@ -447,7 +447,7 @@ func TestExpect(t *testing.T) {
 }
 
 // TestGapNamesDeferral: a Gap may name a Deferrals row for as long as the row
-// is in docs/architecture-rules.md, for a gap no open issue covers.
+// is in internal/archguard/RULES.md, for a gap no open issue covers.
 func TestGapNamesDeferral(t *testing.T) {
 	fail := func() error { return errors.New("status 200, want 400") } //nolint:err113 // test failure text
 
@@ -637,7 +637,7 @@ func TestIssuesParse(t *testing.T) {
 		}
 
 		if len(real) == 0 {
-			t.Fatal("docs/architecture-rules.md has no issues")
+			t.Fatal("internal/archguard/RULES.md has no issues")
 		}
 	})
 }

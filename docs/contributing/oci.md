@@ -1,6 +1,6 @@
 # Adding an OCI service
 
-OCI isn't complete yet. These services have a place reserved and no code: Functions, DNS, Load Balancer, Queue, Cache, Container Registry, Events and Database. This page is for you if you want to write one of them, or extend one that exists. It holds what is special about OCI. For everything else, read [adding an operation](../architecture-details.md#adding-an-operation) and [structure and naming](../STRUCTURE.md).
+OCI isn't complete yet. These services have a place reserved and no code: Functions, DNS, Load Balancer, Queue, Cache, Container Registry, Events and Database. This page is for you if you want to write one of them, or extend one that exists. It holds what is special about OCI. For everything else, read [adding an operation](../architecture.md#add-an-operation) and [structure and naming](../architecture.md#names).
 
 A good service to copy from is VCN: `providers/oci/vcn` and `server/oci/vcn`.
 
