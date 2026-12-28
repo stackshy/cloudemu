@@ -20,6 +20,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver"
@@ -119,8 +120,12 @@ func (m *Mock) UpdatePolicy(_ context.Context, project string, cfg *driver.Polic
 func (m *Mock) CreateAttestor(
 	_ context.Context, project, attestorID string, cfg driver.AttestorConfig,
 ) (*driver.Attestor, error) {
-	if project == "" || attestorID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "project and attestorId are required")
+	if project == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "project is required")
+	}
+
+	if attestorID == "" {
+		return nil, gcperr.MissingID("attestors")
 	}
 
 	name := "projects/" + project + "/attestors/" + attestorID

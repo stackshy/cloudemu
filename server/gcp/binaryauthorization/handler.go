@@ -243,11 +243,6 @@ func (h *Handler) createAttestor(w http.ResponseWriter, r *http.Request, rt rout
 		id = lastSegment(body.Name)
 	}
 
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "attestorId is required"))
-		return
-	}
-
 	name := "projects/" + rt.project + "/attestors/" + id
 
 	a, err := h.ba.CreateAttestor(r.Context(), rt.project, id, body.toAttestorConfig(name))
