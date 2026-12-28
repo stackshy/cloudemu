@@ -164,10 +164,15 @@ func Verify(r *http.Request, body []byte, lookup LookupFunc, clock config.Clock)
 
 	canonReq := canonicalRequest(r, body, &in)
 	sts := stringToSign(&in, canonReq)
-	expected := hex.EncodeToString(sign(signingKey(secret, &in), []byte(sts)))
+	key := signingKey(secret, &in)
+	expected := hex.EncodeToString(sign(key, []byte(sts)))
 
 	if !hmac.Equal([]byte(expected), []byte(in.signature)) {
 		return authctx.Principal{}, errBadSignature()
+	}
+
+	if err := checkChunks(r, body, key, &in); err != nil {
+		return authctx.Principal{}, err
 	}
 
 	if aerr := checkExpiry(&in, clock); aerr != nil {
@@ -182,7 +187,8 @@ func Verify(r *http.Request, body []byte, lookup LookupFunc, clock config.Clock)
 // request whose body is swapped but whose header is left intact still produces a
 // matching signature; re-hashing the body and comparing closes that gap. The
 // UNSIGNED-PAYLOAD and STREAMING-* sentinels carry no body hash, so they are
-// skipped (recognized by not being a 64-char hex digest). Absent header: skip.
+// skipped (recognized by not being a 64-char hex digest); checkChunks checks a
+// body that is signed in chunks. Absent header: skip.
 func checkContentSHA256(r *http.Request, body []byte) error {
 	v := r.Header.Get("X-Amz-Content-Sha256")
 	if !isHexSHA256(v) {

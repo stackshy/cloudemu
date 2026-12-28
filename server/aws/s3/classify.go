@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 )
 
 // opID names the S3 operation a request runs. classify picks it from the
@@ -469,6 +470,7 @@ func notificationOp(f func(*Handler, http.ResponseWriter, *http.Request, string,
 
 // ServeHTTP classifies the request and runs the operation.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r = sigv4.DecodeChunked(r)
 	op, a := classify(r)
 
 	if up := postUploadOf(r.Context()); up != nil {
