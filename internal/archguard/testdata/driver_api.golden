@@ -1674,14 +1674,20 @@ services/database/driver.FirestoreAdmin.GetFirestoreIndex(context.Context, strin
 services/database/driver.FirestoreAdmin.ListFirestoreDatabases(context.Context, string) ([]FirestoreDatabase, error)
 services/database/driver.FirestoreAdmin.ListFirestoreFields(context.Context, string, string, string) ([]FirestoreField, error)
 services/database/driver.FirestoreAdmin.ListFirestoreIndexes(context.Context, string, string, string) ([]FirestoreIndex, error)
+services/database/driver.FirestoreAdmin.StartFirestoreTransfer(context.Context, FirestoreTransfer) (string, string, error)
 services/database/driver.FirestoreAdmin.UpdateFirestoreDatabase(context.Context, string, string, FirestoreDatabaseUpdate) (*FirestoreDatabase, error)
 services/database/driver.FirestoreAdmin.UpdateFirestoreField(context.Context, FirestoreFieldRef, FirestoreFieldUpdate) (*FirestoreField, error)
 services/database/driver.FirestoreDocuments.BatchWrite(context.Context, string, string, []FirestoreWrite) (*FirestoreCommitResult, error)
 services/database/driver.FirestoreDocuments.BeginTransaction(context.Context, string, string) (string, error)
+services/database/driver.FirestoreDocuments.CheckDatabase(string, string) error
 services/database/driver.FirestoreDocuments.Commit(context.Context, FirestoreCommit) (*FirestoreCommitResult, error)
+services/database/driver.FirestoreDocuments.ListOrdered(context.Context, FirestoreList) (*FirestoreListResult, error)
+services/database/driver.FirestoreDocuments.PartitionQuery(context.Context, FirestoreQuery, int) ([]string, error)
 services/database/driver.FirestoreDocuments.ReadDocuments(context.Context, FirestoreRead) (*FirestoreReadResult, error)
 services/database/driver.FirestoreDocuments.ReadTime() time.Time
 services/database/driver.FirestoreDocuments.RollbackTransaction(context.Context, string) error
+services/database/driver.FirestoreDocuments.RunAggregationQuery(context.Context, FirestoreQuery, []FirestoreAggregation) (*FirestoreAggregationResult, error)
+services/database/driver.FirestoreDocuments.RunQuery(context.Context, FirestoreQuery) (*FirestoreQueryResult, error)
 services/database/driver.GlobalTabler.CreateGlobalTable(context.Context, string, []string) (GlobalTableInfo, error)
 services/database/driver.GlobalTabler.DescribeGlobalTable(context.Context, string) (GlobalTableInfo, error)
 services/database/driver.GlobalTabler.ListGlobalTables(context.Context, string) ([]GlobalTableInfo, error)

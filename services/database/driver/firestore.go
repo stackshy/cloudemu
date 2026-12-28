@@ -56,8 +56,12 @@ const (
 // FirestoreWrite is one write of a commit. An update with a nil Mask replaces
 // the document; with a Mask it changes the listed field paths, removing those
 // Fields does not have, and keeps the rest.
+//
+// Name is the resource name the caller gave the document. It has to belong to
+// the database written to, and names the document when Collection is empty.
 type FirestoreWrite struct {
 	FirestoreDocument
+	Name         string
 	Kind         FirestoreWriteKind
 	Fields       map[string]any
 	Mask         [][]string
@@ -90,19 +94,23 @@ type FirestoreCommitResult struct {
 	Results    []FirestoreWriteResult
 }
 
-// FirestoreRead asks for documents by name, inside Transaction when it is set.
+// FirestoreRead asks for documents, inside Transaction when it is set. Names
+// are resource names, which have to belong to the database; without them the
+// read is for Documents.
 type FirestoreRead struct {
 	Project     string
 	Database    string
 	Transaction string
 	Documents   []FirestoreDocument
+	Names       []string
 }
 
 // FirestoreReadResult holds one item per requested document, nil for a missing
 // one.
 type FirestoreReadResult struct {
-	Items    []map[string]any
-	ReadTime time.Time
+	Documents []FirestoreDocument
+	Items     []map[string]any
+	ReadTime  time.Time
 }
 
 // FirestoreDocuments is an OPTIONAL capability, discovered by type assertion
@@ -125,4 +133,16 @@ type FirestoreDocuments interface {
 	// ReadTime is the time of a read made now: never before a commit already
 	// visible.
 	ReadTime() time.Time
+	// CheckDatabase fails with NotFound when a database was never created. The
+	// calls above and below refuse such a database too.
+	CheckDatabase(project, database string) error
+	// RunQuery returns the documents a structured query matches.
+	RunQuery(ctx context.Context, query FirestoreQuery) (*FirestoreQueryResult, error)
+	// RunAggregationQuery computes values over the documents a query matches.
+	RunAggregationQuery(ctx context.Context, query FirestoreQuery, aggregations []FirestoreAggregation) (*FirestoreAggregationResult, error)
+	// PartitionQuery returns the resource names of up to count documents that
+	// split a collection group query into ranges of similar size.
+	PartitionQuery(ctx context.Context, query FirestoreQuery, count int) ([]string, error)
+	// ListOrdered returns one page of a collection in a given order.
+	ListOrdered(ctx context.Context, list FirestoreList) (*FirestoreListResult, error)
 }

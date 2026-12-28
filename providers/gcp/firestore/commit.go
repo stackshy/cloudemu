@@ -52,16 +52,21 @@ func (m *Mock) commit(commit *driver.FirestoreCommit) (res *driver.FirestoreComm
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	writes, err := m.checkedWrites(commit.Project, commit.Database, commit.Writes)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	err = m.endTransaction(commit, databaseKey(commit.Project, commit.Database))
 	if err != nil {
 		return nil, nil, err
 	}
 
 	b := m.newBatch(commit.Project, commit.Database, m.commitTime())
-	res = &driver.FirestoreCommitResult{CommitTime: b.now, Results: make([]driver.FirestoreWriteResult, len(commit.Writes))}
+	res = &driver.FirestoreCommitResult{CommitTime: b.now, Results: make([]driver.FirestoreWriteResult, len(writes))}
 
-	for i := range commit.Writes {
-		if res.Results[i], err = b.stage(&commit.Writes[i]); err != nil {
+	for i := range writes {
+		if res.Results[i], err = b.stage(&writes[i]); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -77,6 +82,28 @@ func (m *Mock) commit(commit *driver.FirestoreCommit) (res *driver.FirestoreComm
 func (m *Mock) BatchWrite(
 	ctx context.Context, project, database string, writes []driver.FirestoreWrite,
 ) (*driver.FirestoreCommitResult, error) {
+	writes, err := m.batchedWrites(project, database, writes)
+	if err != nil {
+		return nil, err
+	}
+
+	res, counts := m.batchWrite(project, database, writes)
+	counts.emit(ctx, m)
+
+	return res, nil
+}
+
+// batchedWrites checks the documents a batch names, each of which may be
+// written once.
+func (m *Mock) batchedWrites(project, database string, writes []driver.FirestoreWrite) ([]driver.FirestoreWrite, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	writes, err := m.checkedWrites(project, database, writes)
+	if err != nil {
+		return nil, err
+	}
+
 	seen := make(map[driver.FirestoreDocument]bool, len(writes))
 
 	for i := range writes {
@@ -89,10 +116,17 @@ func (m *Mock) BatchWrite(
 		seen[doc] = true
 	}
 
-	res, counts := m.batchWrite(project, database, writes)
-	counts.emit(ctx, m)
+	return writes, nil
+}
 
-	return res, nil
+// checkedWrites checks the database and the names of writes and returns them
+// with their documents. Caller must hold m.mu.
+func (m *Mock) checkedWrites(project, database string, writes []driver.FirestoreWrite) ([]driver.FirestoreWrite, error) {
+	if err := m.checkDatabase(project, database); err != nil {
+		return nil, err
+	}
+
+	return namedWrites(project, database, writes)
 }
 
 func (m *Mock) batchWrite(

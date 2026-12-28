@@ -17,9 +17,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +30,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
-	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
 
 // Path-segment values used in Firestore REST URLs.
@@ -46,8 +43,6 @@ const (
 // messages readable.
 var (
 	errNotDocPath     = errStr("not a firestore document path")
-	errInvalidDocName = errStr("invalid document name")
-	errMissingDocID   = errStr("missing document id in name")
 	errOtherListOrder = errStr("the token belongs to a list in another order")
 )
 
@@ -75,20 +70,12 @@ const (
 	fieldID         = firestorevalue.KeyID
 	fieldCreateTime = firestorevalue.KeyCreateTime
 	fieldUpdateTime = firestorevalue.KeyUpdateTime
-	// fieldCollPath is a transient, never-persisted key set on a cloned item
-	// during a collection-group (allDescendants) query so the response can
-	// reconstruct each document's owning collection path. Matched documents
-	// come from many different subcollections, not the query's base collection.
-	fieldCollPath = "\x00collPath"
-	// fieldNameKey is a transient key holding a queried document's full name in
-	// the form __name__ filters compare against.
-	fieldNameKey = "\x00nameKey"
 )
 
 // isReservedKey reports whether k is a handler-internal item key that must not
 // be emitted as a Firestore document field.
 func isReservedKey(k string) bool {
-	return k == fieldID || k == fieldCreateTime || k == fieldUpdateTime || k == fieldCollPath || k == fieldNameKey
+	return k == fieldID || k == fieldCreateTime || k == fieldUpdateTime
 }
 
 // reference is the Go carrier for a referenceValue.
@@ -132,7 +119,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.checkDatabase(w, r.URL.Path) {
+	if err := h.checkDatabase(r.URL.Path); err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -331,22 +319,10 @@ func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, base string) 
 	}
 
 	scope := requestScope(base)
-	if aerr := checkNames(scope, req.Documents...); aerr != nil {
-		aerr.write(w)
-		return
-	}
 
-	read := dbdriver.FirestoreRead{
-		Project: scope.project, Database: scope.database, Transaction: req.Transaction,
-		Documents: make([]dbdriver.FirestoreDocument, len(req.Documents)),
-	}
-
-	for i, name := range req.Documents {
-		p, id, _ := splitDocumentName(name) // validated by checkNames
-		read.Documents[i] = dbdriver.FirestoreDocument{Collection: p.collection, ID: id}
-	}
-
-	res, err := h.docs.ReadDocuments(r.Context(), read)
+	res, err := h.docs.ReadDocuments(r.Context(), dbdriver.FirestoreRead{
+		Project: scope.project, Database: scope.database, Transaction: req.Transaction, Names: req.Documents,
+	})
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -365,9 +341,9 @@ func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, base string) 
 			continue
 		}
 
-		scope.collection = read.Documents[i].Collection
+		scope.collection = res.Documents[i].Collection
 
-		doc := mapToDocument(item, scope, read.Documents[i].ID)
+		doc := mapToDocument(item, scope, res.Documents[i].ID)
 		if req.Mask != nil {
 			applyFieldMask(&doc, req.Mask.FieldPaths)
 		}
@@ -378,298 +354,8 @@ func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, base string) 
 	writeJSON(w, http.StatusOK, entries)
 }
 
-// runQuery handles POST .../documents:runQuery, for collection scans.
-// allResults asks the driver for the entire matched set (runQuery streams
-// rather than pages; the driver's zero-limit default is 100).
+// allResults asks the driver for a whole collection; its zero limit is one page.
 const allResults = 1 << 30
-
-type runQueryRequest struct {
-	StructuredQuery structuredQuery `json:"structuredQuery"`
-}
-
-type structuredQuery struct {
-	From []struct {
-		CollectionID   string `json:"collectionId"`
-		AllDescendants bool   `json:"allDescendants"`
-	} `json:"from"`
-	Where   *queryFilter    `json:"where"`
-	OrderBy []orderByClause `json:"orderBy"`
-	Limit   int             `json:"limit"`
-	Offset  int             `json:"offset"`
-	StartAt *queryCursor    `json:"startAt"`
-	EndAt   *queryCursor    `json:"endAt"`
-	Select  *selectClause   `json:"select"`
-}
-
-type orderByClause struct {
-	Field     fieldRef  `json:"field"`
-	Direction direction `json:"direction"` // ASCENDING (default) or DESCENDING
-}
-
-// direction decodes an ORDER BY direction sent as its enum name ("DESCENDING")
-// or its protobuf number (ASCENDING=1, DESCENDING=2).
-type direction string
-
-//nolint:gochecknoglobals // static lookup table
-var directionNames = map[int]direction{1: "ASCENDING", 2: "DESCENDING"}
-
-func (d *direction) UnmarshalJSON(b []byte) error {
-	if len(b) > 0 && b[0] == '"' {
-		var v string
-		if err := json.Unmarshal(b, &v); err != nil {
-			return err
-		}
-		*d = direction(v)
-		return nil
-	}
-
-	var n int
-	if err := json.Unmarshal(b, &n); err != nil {
-		return err
-	}
-	*d = directionNames[n]
-	return nil
-}
-
-// queryCursor is a startAt/endAt boundary: values align positionally to the
-// orderBy fields, and before selects the inclusive/exclusive side.
-type queryCursor struct {
-	Values []value `json:"values"`
-	Before bool    `json:"before"`
-}
-
-type selectClause struct {
-	Fields []fieldRef `json:"fields"`
-}
-
-// queryFilter mirrors StructuredQuery.Filter: a single fieldFilter, a
-// compositeFilter (AND/OR) of nested filters, or a unaryFilter.
-type queryFilter struct {
-	FieldFilter     *fieldFilter     `json:"fieldFilter"`
-	CompositeFilter *compositeFilter `json:"compositeFilter"`
-	UnaryFilter     *unaryFilter     `json:"unaryFilter"`
-}
-
-type fieldRef struct {
-	FieldPath string `json:"fieldPath"`
-}
-
-type fieldFilter struct {
-	Field fieldRef `json:"field"`
-	Op    fieldOp  `json:"op"`
-	Value value    `json:"value"`
-}
-
-type compositeFilter struct {
-	Op      compositeOp   `json:"op"`
-	Filters []queryFilter `json:"filters"`
-}
-
-type unaryFilter struct {
-	Op    unaryOp  `json:"op"`
-	Field fieldRef `json:"field"`
-}
-
-// fieldOp decodes a FieldFilter operator sent either as its enum name
-// ("EQUAL") or its protobuf number (5), as the REST client does.
-type fieldOp string
-
-//nolint:gochecknoglobals // static lookup table
-var fieldOpNames = map[int]fieldOp{
-	1:  "LESS_THAN",
-	2:  "LESS_THAN_OR_EQUAL",
-	3:  "GREATER_THAN",
-	4:  "GREATER_THAN_OR_EQUAL",
-	5:  "EQUAL",
-	6:  "NOT_EQUAL",
-	7:  "ARRAY_CONTAINS",
-	8:  "IN",
-	9:  "ARRAY_CONTAINS_ANY",
-	10: "NOT_IN",
-}
-
-func (o *fieldOp) UnmarshalJSON(b []byte) error {
-	if len(b) > 0 && b[0] == '"' {
-		var v string
-		if err := json.Unmarshal(b, &v); err != nil {
-			return err
-		}
-		*o = fieldOp(v)
-		return nil
-	}
-
-	var n int
-	if err := json.Unmarshal(b, &n); err != nil {
-		return err
-	}
-	*o = fieldOpNames[n] // unknown numbers stay "" and fail downstream
-	return nil
-}
-
-// compositeOp decodes a CompositeFilter operator name or number (AND=1, OR=2).
-type compositeOp string
-
-const (
-	compositeAnd compositeOp = "AND"
-	compositeOr  compositeOp = "OR"
-)
-
-//nolint:gochecknoglobals // static lookup table
-var compositeOpNames = map[int]compositeOp{1: compositeAnd, 2: compositeOr}
-
-func (o *compositeOp) UnmarshalJSON(b []byte) error {
-	if len(b) > 0 && b[0] == '"' {
-		var v string
-		if err := json.Unmarshal(b, &v); err != nil {
-			return err
-		}
-		*o = compositeOp(v)
-		return nil
-	}
-
-	var n int
-	if err := json.Unmarshal(b, &n); err != nil {
-		return err
-	}
-	*o = compositeOpNames[n] // unknown numbers stay "" and fail downstream
-	return nil
-}
-
-// unaryOp decodes a UnaryFilter operator name or number (IS_NAN=2, IS_NULL=3,
-// IS_NOT_NAN=4, IS_NOT_NULL=5).
-type unaryOp string
-
-//nolint:gochecknoglobals // static lookup table
-var unaryOpNames = map[int]unaryOp{2: "IS_NAN", 3: "IS_NULL", 4: "IS_NOT_NAN", 5: "IS_NOT_NULL"}
-
-func (o *unaryOp) UnmarshalJSON(b []byte) error {
-	if len(b) > 0 && b[0] == '"' {
-		var v string
-		if err := json.Unmarshal(b, &v); err != nil {
-			return err
-		}
-		*o = unaryOp(v)
-		return nil
-	}
-
-	var n int
-	if err := json.Unmarshal(b, &n); err != nil {
-		return err
-	}
-	*o = unaryOpNames[n]
-	return nil
-}
-
-type runQueryResponseEntry struct {
-	Document *document `json:"document,omitempty"`
-	ReadTime string    `json:"readTime"`
-}
-
-func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request, base string) {
-	var req runQueryRequest
-
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-
-	if len(req.StructuredQuery.From) == 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "from clause required")
-		return
-	}
-
-	// runQuery's base path is the PARENT resource (the documents root or a
-	// specific document). The queried collection lives directly under it, so
-	// the driver table is the parent path joined with the from collection id.
-	// This scopes a subcollection query to its own namespace instead of the
-	// trailing collection id alone.
-	p, perr := parseFirestorePath(base)
-	if perr != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", perr.Error())
-		return
-	}
-
-	from := req.StructuredQuery.From[0]
-
-	if aerr := validateQuery(&req.StructuredQuery); aerr != nil {
-		aerr.write(w)
-		return
-	}
-
-	if aerr := validateNameRefs(&req.StructuredQuery, p); aerr != nil {
-		aerr.write(w)
-		return
-	}
-
-	node, ferr := buildFilterNode(req.StructuredQuery.Where)
-	if ferr != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", cerrors.Message(ferr))
-		return
-	}
-
-	// A collection-group query (allDescendants) matches every collection with the
-	// given id at any depth beneath the request's parent, not just the single
-	// collection directly under it, so it scans across driver tables.
-	if from.AllDescendants {
-		h.runGroupQuery(w, r, p, from.CollectionID, node, &req.StructuredQuery)
-		return
-	}
-
-	p.collection = joinPath(p.parentPath(), from.CollectionID)
-	p.documentID = ""
-
-	// Fetch the full collection and evaluate the where clause here with full
-	// grammar fidelity (type-aware, AND/OR/NOT, IN/array-contains, unary). A
-	// never-written collection has no driver table; real Firestore returns an
-	// empty result set rather than an error, so treat NotFound as empty.
-	result, err := h.db.Scan(r.Context(), dbdriver.ScanInput{Table: p.tableKey(), Limit: allResults})
-	if err != nil {
-		if cerrors.IsNotFound(err) {
-			streamQueryResults(w, nil, p, h.readTime())
-			return
-		}
-
-		writeErr(w, err)
-		return
-	}
-
-	matched, merr := filterDocuments(tagItems(result.Items, p.collection), node)
-	if merr != nil {
-		writeErr(w, merr)
-		return
-	}
-
-	// Shape the matched set: order by, cursors, offset/limit, then select.
-	matched = shapeResults(matched, &req.StructuredQuery)
-
-	streamQueryResults(w, matched, p, h.readTime())
-}
-
-// runGroupQuery serves a collection-group runQuery (from.allDescendants=true).
-// It scans every collection in the request's (project, database) namespace whose
-// final path segment equals collectionID and that is a descendant of the request
-// base, tags each matched document with its owning collection path, then filters,
-// shapes, and streams the combined set. base carries the project/database and the
-// parent path the group is scoped under (empty at the documents root).
-func (h *Handler) runGroupQuery(
-	w http.ResponseWriter, r *http.Request, base firestorePath,
-	collectionID string, node expr.Node, q *structuredQuery,
-) {
-	items, err := h.scanCollectionGroup(r.Context(), base, collectionID)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	matched, merr := filterDocuments(items, node)
-	if merr != nil {
-		writeErr(w, merr)
-		return
-	}
-
-	matched = shapeResults(matched, q)
-
-	streamGroupResults(w, matched, base.project, base.database, h.readTime())
-}
 
 // scanCollectionItems returns every document in a single collection table. A
 // never-written collection has no driver table; real Firestore treats that as an
@@ -687,53 +373,6 @@ func (h *Handler) scanCollectionItems(ctx context.Context, table string) ([]map[
 	return result.Items, nil
 }
 
-// scanCollectionGroup gathers every document belonging to a collection whose id
-// (final path segment) equals collectionID and that is a descendant of base,
-// within base's (project, database) namespace. Each returned item is a clone
-// tagged with fieldCollPath (its owning collection path) so callers can rebuild
-// the document's resource name. A never-written collection is skipped.
-func (h *Handler) scanCollectionGroup(
-	ctx context.Context, base firestorePath, collectionID string,
-) ([]map[string]any, error) {
-	tables, err := h.db.ListTables(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	nsPrefix := base.namespacePrefix()
-	parent := base.parentPath()
-
-	var items []map[string]any
-
-	for _, t := range tables {
-		if !strings.HasPrefix(t, nsPrefix) {
-			continue
-		}
-
-		coll := t[len(nsPrefix):]
-		if lastPathSegment(coll) != collectionID {
-			continue
-		}
-
-		if parent != "" && !strings.HasPrefix(coll, parent+"/") {
-			continue
-		}
-
-		res, serr := h.db.Scan(ctx, dbdriver.ScanInput{Table: t, Limit: allResults})
-		if serr != nil {
-			if cerrors.IsNotFound(serr) {
-				continue
-			}
-
-			return nil, serr
-		}
-
-		items = append(items, tagItems(res.Items, coll)...)
-	}
-
-	return items, nil
-}
-
 // lastPathSegment returns the final "/"-separated segment of a collection path,
 // i.e. its collection id ("cities/SF/landmarks" → "landmarks").
 func lastPathSegment(path string) string {
@@ -742,123 +381,6 @@ func lastPathSegment(path string) string {
 	}
 
 	return path
-}
-
-// tagItems clones queried documents, recording the collection each belongs to.
-func tagItems(items []map[string]any, coll string) []map[string]any {
-	out := make([]map[string]any, len(items))
-
-	for i, it := range items {
-		tagged := maps.Clone(it)
-		tagged[fieldCollPath] = coll
-		id, _ := it[fieldID].(string)
-		tagged[fieldNameKey] = nameKey(joinPath(coll, id))
-		out[i] = tagged
-	}
-
-	return out
-}
-
-// filterDocuments keeps the items matching node (a nil node matches all).
-func filterDocuments(items []map[string]any, node expr.Node) ([]map[string]any, error) {
-	out := make([]map[string]any, 0, len(items))
-
-	for _, item := range items {
-		if node == nil {
-			out = append(out, item)
-			continue
-		}
-
-		ok, err := expr.Eval(node, item)
-		if err != nil {
-			return nil, err
-		}
-
-		if ok {
-			out = append(out, item)
-		}
-	}
-
-	return out, nil
-}
-
-func streamQueryResults(w http.ResponseWriter, items []map[string]any, p firestorePath, now string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte("[")) //nolint:errcheck // best-effort streaming response
-
-	for i, item := range items {
-		if i > 0 {
-			w.Write([]byte(",")) //nolint:errcheck // best-effort
-		}
-
-		id, _ := item[fieldID].(string)
-		doc := mapToDocument(item, p, id)
-
-		_ = json.NewEncoder(w).Encode(runQueryResponseEntry{Document: &doc, ReadTime: now})
-	}
-
-	w.Write([]byte("]")) //nolint:errcheck // best-effort
-}
-
-// streamGroupResults streams collection-group query results. Each item was
-// tagged (in runGroupQuery) with fieldCollPath (its owning collection path)
-// so every document's resource name is rebuilt from its own subcollection
-// rather than a single shared collection.
-func streamGroupResults(w http.ResponseWriter, items []map[string]any, project, database, now string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte("[")) //nolint:errcheck // best-effort streaming response
-
-	for i, item := range items {
-		if i > 0 {
-			w.Write([]byte(",")) //nolint:errcheck // best-effort
-		}
-
-		coll, _ := item[fieldCollPath].(string)
-		id, _ := item[fieldID].(string)
-		p := firestorePath{project: project, database: database, collection: coll}
-		doc := mapToDocument(item, p, id)
-
-		_ = json.NewEncoder(w).Encode(runQueryResponseEntry{Document: &doc, ReadTime: now})
-	}
-
-	w.Write([]byte("]")) //nolint:errcheck // best-effort
-}
-
-// splitDocumentName parses a fully-qualified document resource name
-// "projects/{p}/databases/{db}/documents/{coll...}/{id}" into a firestorePath
-// (whose collection is the full parent path, so subcollections keep their own
-// namespace) plus the document id. The segments after "documents" must form a
-// complete collection/document sequence (an even count ending at a document).
-func splitDocumentName(name string) (firestorePath, string, error) {
-	parts := strings.Split(name, "/")
-
-	const (
-		minParts                = 6
-		idxProject, idxDatabase = 1, 3
-		idxFirstSeg             = 5
-	)
-
-	if len(parts) < minParts ||
-		parts[0] != segProjects ||
-		parts[2] != segDatabases ||
-		parts[4] != segDocuments {
-		return firestorePath{}, "", fmt.Errorf("%w: %s", errInvalidDocName, name)
-	}
-
-	segs := trimEmpty(parts[idxFirstSeg:])
-	if len(segs) == 0 || len(segs)%2 != 0 {
-		return firestorePath{}, "", fmt.Errorf("%w: %s", errMissingDocID, name)
-	}
-
-	p := firestorePath{
-		project:    parts[idxProject],
-		database:   parts[idxDatabase],
-		collection: strings.Join(segs[:len(segs)-1], "/"),
-	}
-
-	return p, segs[len(segs)-1], nil
 }
 
 // firestorePath holds the components extracted from a Firestore URL.
@@ -1037,7 +559,7 @@ func (h *Handler) getDocument(w http.ResponseWriter, r *http.Request, p firestor
 func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request, p firestorePath) {
 	q := r.URL.Query()
 
-	page, err := h.documentsPage(r.Context(), p.tableKey(), q.Get("orderBy"), q.Get("pageToken"), atoiOr(q.Get("pageSize"), 0))
+	items, next, err := h.documentsPage(r.Context(), p, q.Get("orderBy"), q.Get("pageToken"), atoiOr(q.Get("pageSize"), 0))
 	if err != nil {
 		// A never-written (sub)collection has no driver table; real Firestore
 		// lists it as empty rather than erroring.
@@ -1052,9 +574,9 @@ func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request, p firest
 
 	mask := q["mask.fieldPaths"]
 
-	out := listDocumentsResponse{NextPageToken: page.NextPageToken}
+	out := listDocumentsResponse{NextPageToken: next}
 
-	for _, item := range page.Items {
+	for _, item := range items {
 		id, _ := item[fieldID].(string)
 		doc := mapToDocument(item, p, id)
 		applyFieldMask(&doc, mask)
@@ -1064,66 +586,48 @@ func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request, p firest
 	writeJSON(w, http.StatusOK, out)
 }
 
-// documentsPage returns one page of a collection. In document id order the
-// driver pages it after the last document of the previous page; an orderBy
-// needs the whole collection, and its token holds the ordered values of that
-// document.
-func (h *Handler) documentsPage(ctx context.Context, table, orderBy, token string, size int) (pagination.Page[map[string]any], error) {
-	in := dbdriver.ScanInput{Table: table, Limit: size, PageToken: token}
-	if orderBy != "" {
-		in.Limit, in.PageToken = allResults, ""
-	}
-
-	result, err := h.db.Scan(ctx, in)
-	if err != nil {
-		return pagination.Page[map[string]any]{}, err
-	}
-
+// documentsPage returns one page of a collection and the token of the next. In
+// document id order the driver has its own token; that of an orderBy holds the
+// ordered values of the last document.
+func (h *Handler) documentsPage(
+	ctx context.Context, p firestorePath, orderBy, token string, size int,
+) (items []map[string]any, next string, err error) {
 	if orderBy == "" {
-		return pagination.Page[map[string]any]{Items: result.Items, NextPageToken: result.NextPageToken}, nil
-	}
-
-	return orderedPage(result.Items, orderBy, token, size)
-}
-
-// orderedPage sorts items by a ListDocuments orderBy clause, a comma-separated
-// list of field paths, each optionally suffixed " desc", and by document id,
-// and returns the page after the document token names.
-func orderedPage(items []map[string]any, orderBy, token string, size int) (pagination.Page[map[string]any], error) {
-	var page pagination.Page[map[string]any]
-
-	keys := append(parseOrderBy(orderBy), sortKey{path: fieldName})
-
-	slices.SortStableFunc(items, func(a, b map[string]any) int { return compareByKeys(a, b, keys) })
-
-	cur, err := decodeListCursor(token, len(keys))
-	if err != nil {
-		return page, cerrors.Newf(cerrors.InvalidArgument, "invalid pageToken: %v", err)
-	}
-
-	size = pagination.Limit(size)
-
-	page.Items = applyCursor(items, keys, cur, true)
-	if len(page.Items) > size {
-		page.Items, page.HasMore = page.Items[:size], true
-		page.NextPageToken = encodeListCursor(page.Items[size-1], keys)
-	}
-
-	return page, nil
-}
-
-// encodeListCursor is the page token of an ordered list: the values of the last
-// document in the order of keys.
-func encodeListCursor(item map[string]any, keys []sortKey) string {
-	vals := make([]value, len(keys))
-
-	for i, k := range keys {
-		if k.path == fieldName {
-			name := itemName(item)
-			vals[i] = value{StringValue: &name}
-		} else {
-			vals[i] = goValueToFirestore(resolveField(item, k.path))
+		result, serr := h.db.Scan(ctx, dbdriver.ScanInput{Table: p.tableKey(), Limit: size, PageToken: token})
+		if serr != nil {
+			return nil, "", serr
 		}
+
+		return result.Items, result.NextPageToken, nil
+	}
+
+	order := parseOrderBy(orderBy)
+
+	after, err := decodeListCursor(token, len(order)+1)
+	if err != nil {
+		return nil, "", cerrors.Newf(cerrors.InvalidArgument, "invalid pageToken: %v", err)
+	}
+
+	res, err := h.docs.ListOrdered(ctx, dbdriver.FirestoreList{
+		Project: p.project, Database: p.database, Collection: p.collection, OrderBy: order, After: after, Limit: size,
+	})
+	if err != nil {
+		return nil, "", err
+	}
+
+	return res.Items, encodeListCursor(res.Next), nil
+}
+
+// encodeListCursor is the page token of a position in an ordered list, "" for
+// none.
+func encodeListCursor(position []any) string {
+	if len(position) == 0 {
+		return ""
+	}
+
+	vals := make([]value, len(position))
+	for i, v := range position {
+		vals[i] = goValueToFirestore(v)
 	}
 
 	b, _ := json.Marshal(vals) // stored values always encode
@@ -1131,9 +635,9 @@ func encodeListCursor(item map[string]any, keys []sortKey) string {
 	return pagination.EncodeKey(string(b))
 }
 
-// decodeListCursor returns the cursor a token from encodeListCursor holds, nil
-// for the first page.
-func decodeListCursor(token string, keys int) (*queryCursor, error) {
+// decodeListCursor returns the position a token from encodeListCursor holds,
+// nil for the first page.
+func decodeListCursor(token string, keys int) ([]any, error) {
 	raw, err := pagination.DecodeKey(token)
 	if err != nil || raw == "" {
 		return nil, err
@@ -1148,13 +652,13 @@ func decodeListCursor(token string, keys int) (*queryCursor, error) {
 		return nil, errOtherListOrder
 	}
 
-	return &queryCursor{Values: vals}, nil
+	return goValues(vals), nil
 }
 
-// parseOrderBy turns "score desc, name" into resolved sort keys.
-func parseOrderBy(orderBy string) []sortKey {
+// parseOrderBy reads "score desc, name".
+func parseOrderBy(orderBy string) []dbdriver.FirestoreOrder {
 	terms := strings.Split(orderBy, ",")
-	keys := make([]sortKey, 0, len(terms))
+	order := make([]dbdriver.FirestoreOrder, 0, len(terms))
 
 	for _, term := range terms {
 		fields := strings.Fields(term)
@@ -1163,10 +667,10 @@ func parseOrderBy(orderBy string) []sortKey {
 		}
 
 		desc := len(fields) > 1 && strings.EqualFold(fields[1], "desc")
-		keys = append(keys, sortKey{path: fields[0], desc: desc})
+		order = append(order, dbdriver.FirestoreOrder{Path: fields[0], Descending: desc})
 	}
 
-	return keys
+	return order
 }
 
 // applyFieldMask trims a document's fields to the requested mask paths. An
@@ -1235,19 +739,12 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p fires
 		return
 	}
 
-	if inDoc.Name != "" {
-		if aerr := checkNames(p, inDoc.Name); aerr != nil {
-			aerr.write(w)
-			return
-		}
-	}
-
 	pc, ok := preconditionFromQuery(w, r)
 	if !ok {
 		return
 	}
 
-	write := dbdriver.FirestoreWrite{Fields: fieldsToMap(inDoc.Fields), Precondition: pc}
+	write := dbdriver.FirestoreWrite{Name: inDoc.Name, Fields: fieldsToMap(inDoc.Fields), Precondition: pc}
 	if mask := r.URL.Query()["updateMask.fieldPaths"]; len(mask) > 0 {
 		write.Mask = fieldPaths(mask)
 	}
@@ -1477,12 +974,7 @@ func firestoreValueToGo(v value) any {
 
 	switch {
 	case v.ArrayValue != nil:
-		out := make([]any, len(v.ArrayValue.Values))
-		for i, el := range v.ArrayValue.Values {
-			out[i] = firestoreValueToGo(el)
-		}
-
-		return out
+		return goValues(v.ArrayValue.Values)
 	case v.MapValue != nil:
 		out := make(map[string]any, len(v.MapValue.Fields))
 		for k, mv := range v.MapValue.Fields {
@@ -1493,6 +985,15 @@ func firestoreValueToGo(v value) any {
 	}
 
 	return nil
+}
+
+func goValues(vals []value) []any {
+	out := make([]any, len(vals))
+	for i := range vals {
+		out[i] = firestoreValueToGo(vals[i])
+	}
+
+	return out
 }
 
 // skipScalar is a sentinel returned by firestoreScalarToGo to mean: this

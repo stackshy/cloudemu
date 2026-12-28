@@ -49,6 +49,7 @@ FirestoreAdmin is the Firestore Admin API: databases, composite indexes and
 - `ListFirestoreDatabases`
 - `ListFirestoreFields`: ListFirestoreFields lists the configured fields of a collection group.
 - `ListFirestoreIndexes`: ListFirestoreIndexes lists the indexes of a collection group, or of every
+- `StartFirestoreTransfer`: StartFirestoreTransfer checks an export or import before its documents are
 - `UpdateFirestoreDatabase`
 - `UpdateFirestoreField`
 
@@ -58,10 +59,15 @@ FirestoreDocuments is an OPTIONAL capability, discovered by type assertion
 
 - `BatchWrite`: BatchWrite applies each write on its own and reports each outcome.
 - `BeginTransaction`: BeginTransaction opens a transaction on a database and returns its token.
+- `CheckDatabase`: CheckDatabase fails with NotFound when a database was never created. The
 - `Commit`: Commit applies every write or none. It fails with Aborted when a document
+- `ListOrdered`: ListOrdered returns one page of a collection in a given order.
+- `PartitionQuery`: PartitionQuery returns the resource names of up to count documents that
 - `ReadDocuments`: ReadDocuments reads documents at one point in time. Inside a transaction
 - `ReadTime`: ReadTime is the time of a read made now: never before a commit already
 - `RollbackTransaction`: RollbackTransaction drops an open transaction. An unknown token is ignored.
+- `RunAggregationQuery`: RunAggregationQuery computes values over the documents a query matches.
+- `RunQuery`: RunQuery returns the documents a structured query matches.
 
 ## Not in scope
 

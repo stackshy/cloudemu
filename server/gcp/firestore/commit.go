@@ -64,7 +64,7 @@ func (h *Handler) commit(w http.ResponseWriter, r *http.Request, base string) {
 
 	scope := requestScope(base)
 
-	writes, aerr := driverWrites(scope, req.Writes)
+	writes, aerr := driverWrites(req.Writes)
 	if aerr != nil {
 		aerr.write(w)
 		return
@@ -106,7 +106,7 @@ func (h *Handler) batchWrite(w http.ResponseWriter, r *http.Request, base string
 
 	scope := requestScope(base)
 
-	writes, aerr := driverWrites(scope, req.Writes)
+	writes, aerr := driverWrites(req.Writes)
 	if aerr != nil {
 		aerr.write(w)
 		return
@@ -135,26 +135,19 @@ func (h *Handler) batchWrite(w http.ResponseWriter, r *http.Request, base string
 	writeJSON(w, http.StatusOK, out)
 }
 
-// driverWrites decodes the writes of a request, all of which must name
-// documents of its database.
-func driverWrites(scope firestorePath, ops []writeOp) ([]dbdriver.FirestoreWrite, *apiError) {
+// driverWrites decodes the writes of a request.
+func driverWrites(ops []writeOp) ([]dbdriver.FirestoreWrite, *apiError) {
 	out := make([]dbdriver.FirestoreWrite, len(ops))
 
 	for i := range ops {
 		op := &ops[i]
-		if aerr := checkNames(scope, op.target()); aerr != nil {
-			return nil, aerr
-		}
 
 		pc, aerr := op.CurrentDocument.driver()
 		if aerr != nil {
 			return nil, aerr
 		}
 
-		p, id, _ := splitDocumentName(op.target()) // validated by checkNames
-		out[i] = dbdriver.FirestoreWrite{
-			FirestoreDocument: dbdriver.FirestoreDocument{Collection: p.collection, ID: id}, Precondition: pc,
-		}
+		out[i] = dbdriver.FirestoreWrite{Name: op.target(), Precondition: pc}
 
 		switch {
 		case op.Update != nil:

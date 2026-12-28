@@ -4,6 +4,10 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
+	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // Query limits from the Firestore query documentation.
@@ -12,58 +16,60 @@ const (
 	maxNotInValues       = 10
 )
 
-// Filter operators that carry limits or ordering rules.
+// Operators that carry limits or ordering rules.
 const (
-	opIn               fieldOp = "IN"
-	opNotIn            fieldOp = "NOT_IN"
-	opNotEqual         fieldOp = "NOT_EQUAL"
-	opArrayContainsAny fieldOp = "ARRAY_CONTAINS_ANY"
+	opIn               = "IN"
+	opNotIn            = "NOT_IN"
+	opNotEqual         = "NOT_EQUAL"
+	opArrayContainsAny = "ARRAY_CONTAINS_ANY"
+	opAnd              = "AND"
+	opOr               = "OR"
 )
 
 // filterSummary is what validation and ordering need to know about a where
 // clause.
 type filterSummary struct {
-	fields    []*fieldFilter
+	fields    []*driver.FirestoreFilter
 	hasOr     bool
 	hasAny    bool // an IN or ARRAY_CONTAINS_ANY filter
 	negations int
 }
 
-func summarize(f *queryFilter, s *filterSummary) {
+func summarize(f *driver.FirestoreFilter, s *filterSummary) {
 	switch {
 	case f == nil:
-	case f.FieldFilter != nil:
-		s.fields = append(s.fields, f.FieldFilter)
-	case f.CompositeFilter != nil:
-		s.hasOr = s.hasOr || f.CompositeFilter.Op == compositeOr
+	case f.Kind == driver.FirestoreCompare:
+		s.fields = append(s.fields, f)
+	case f.Kind == driver.FirestoreComposite:
+		s.hasOr = s.hasOr || f.Op == opOr
 
-		for i := range f.CompositeFilter.Filters {
-			summarize(&f.CompositeFilter.Filters[i], s)
+		for i := range f.Filters {
+			summarize(&f.Filters[i], s)
 		}
 	}
 }
 
 // disjunctions counts the terms of the filter's disjunctive normal form,
 // stopping just past the limit.
-func disjunctions(f *queryFilter) int {
+func disjunctions(f *driver.FirestoreFilter) int {
 	switch {
 	case f == nil:
 		return 1
-	case f.FieldFilter != nil:
-		return fieldDisjunctions(f.FieldFilter)
-	case f.CompositeFilter == nil:
+	case f.Kind == driver.FirestoreCompare:
+		return fieldDisjunctions(f)
+	case f.Kind != driver.FirestoreComposite:
 		return 1
 	}
 
-	isOr := f.CompositeFilter.Op == compositeOr
+	isOr := f.Op == opOr
 	total := 1
 
 	if isOr {
 		total = 0
 	}
 
-	for i := range f.CompositeFilter.Filters {
-		n := disjunctions(&f.CompositeFilter.Filters[i])
+	for i := range f.Filters {
+		n := disjunctions(&f.Filters[i])
 		if isOr {
 			total += n
 		} else {
@@ -76,30 +82,31 @@ func disjunctions(f *queryFilter) int {
 	return total
 }
 
-func fieldDisjunctions(ff *fieldFilter) int {
-	if (ff.Op != opIn && ff.Op != opArrayContainsAny) || ff.Value.ArrayValue == nil {
+func fieldDisjunctions(f *driver.FirestoreFilter) int {
+	members, ok := f.Value.([]any)
+	if !ok || (f.Op != opIn && f.Op != opArrayContainsAny) {
 		return 1
 	}
 
-	return max(1, min(len(ff.Value.ArrayValue.Values), maxDisjunctionValues+1))
+	return max(1, min(len(members), maxDisjunctionValues+1))
 }
 
 // validateQuery rejects the structured queries Firestore refuses.
-func validateQuery(q *structuredQuery) *apiError {
+func validateQuery(q *driver.FirestoreQuery) error {
 	if q.Limit < 0 || q.Offset < 0 {
-		return invalidArgument("limit and offset must not be negative")
+		return cerrors.New(cerrors.InvalidArgument, "limit and offset must not be negative")
 	}
 
 	maxValues := len(effectiveSortKeys(effectiveOrderBy(q)))
-	for _, c := range []*queryCursor{q.StartAt, q.EndAt} {
+	for _, c := range []*driver.FirestoreCursor{q.StartAt, q.EndAt} {
 		if c != nil && len(c.Values) > maxValues {
-			return invalidArgument("Cursor has too many values.")
+			return cerrors.New(cerrors.InvalidArgument, "Cursor has too many values.")
 		}
 	}
 
 	if disjunctions(q.Where) > maxDisjunctionValues {
-		return invalidArgument(fmt.Sprintf(
-			"Query exceeds the maximum of %d disjunctions in disjunctive normal form.", maxDisjunctionValues))
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Query exceeds the maximum of %d disjunctions in disjunctive normal form.", maxDisjunctionValues)
 	}
 
 	var s filterSummary
@@ -115,15 +122,15 @@ func validateQuery(q *structuredQuery) *apiError {
 	return validateCombinations(&s)
 }
 
-func validateFieldFilter(ff *fieldFilter, s *filterSummary) *apiError {
+func validateFieldFilter(ff *driver.FirestoreFilter, s *filterSummary) error {
 	switch ff.Op {
 	case opIn, opArrayContainsAny:
 		s.hasAny = true
 	case opNotIn:
 		s.negations++
 
-		if ff.Value.ArrayValue != nil && len(ff.Value.ArrayValue.Values) > maxNotInValues {
-			return invalidArgument(fmt.Sprintf("'NOT_IN' supports up to %d comparison values.", maxNotInValues))
+		if members, _ := ff.Value.([]any); len(members) > maxNotInValues {
+			return cerrors.Newf(cerrors.InvalidArgument, "'NOT_IN' supports up to %d comparison values.", maxNotInValues)
 		}
 	case opNotEqual:
 		s.negations++
@@ -133,14 +140,14 @@ func validateFieldFilter(ff *fieldFilter, s *filterSummary) *apiError {
 	return nil
 }
 
-func validateCombinations(s *filterSummary) *apiError {
+func validateCombinations(s *filterSummary) error {
 	if s.negations > 1 {
-		return invalidArgument("Only a single 'NOT_EQUAL' or 'NOT_IN' filter is allowed per query.")
+		return cerrors.New(cerrors.InvalidArgument, "Only a single 'NOT_EQUAL' or 'NOT_IN' filter is allowed per query.")
 	}
 
 	for _, ff := range s.fields {
 		if ff.Op == opNotIn && (s.hasOr || s.hasAny) {
-			return invalidArgument("'NOT_IN' cannot be combined with 'IN', 'ARRAY_CONTAINS_ANY' or 'OR'.")
+			return cerrors.New(cerrors.InvalidArgument, "'NOT_IN' cannot be combined with 'IN', 'ARRAY_CONTAINS_ANY' or 'OR'.")
 		}
 	}
 
@@ -149,20 +156,20 @@ func validateCombinations(s *filterSummary) *apiError {
 
 // validateNameRefs rejects __name__ filter and cursor values that are not
 // documents of the queried database.
-func validateNameRefs(q *structuredQuery, scope firestorePath) *apiError {
+func validateNameRefs(q *driver.FirestoreQuery) error {
 	var s filterSummary
 
 	summarize(q.Where, &s)
 
-	var refs []value
+	var refs []any
 
 	for _, ff := range s.fields {
-		if ff.Field.FieldPath != fieldName {
+		if ff.Path != fieldName {
 			continue
 		}
 
-		if ff.Value.ArrayValue != nil {
-			refs = append(refs, ff.Value.ArrayValue.Values...)
+		if members, ok := ff.Value.([]any); ok {
+			refs = append(refs, members...)
 		} else {
 			refs = append(refs, ff.Value)
 		}
@@ -170,31 +177,34 @@ func validateNameRefs(q *structuredQuery, scope firestorePath) *apiError {
 
 	names := make([]string, 0, len(refs))
 
-	for i := range refs {
-		if refs[i].ReferenceValue == nil {
-			return invalidArgument("__name__ filter value must be a document reference")
+	for _, v := range refs {
+		ref, ok := v.(firestorevalue.Reference)
+		if !ok {
+			return cerrors.New(cerrors.InvalidArgument, "__name__ filter value must be a document reference")
 		}
 
-		names = append(names, *refs[i].ReferenceValue)
+		names = append(names, string(ref))
 	}
 
-	return checkNames(scope, append(names, cursorRefs(q)...)...)
+	_, err := documentsNamed(q.Project, q.Database, append(names, cursorRefs(q)...)...)
+
+	return err
 }
 
 // cursorRefs returns the references the cursors give for __name__.
-func cursorRefs(q *structuredQuery) []string {
+func cursorRefs(q *driver.FirestoreQuery) []string {
 	keys := effectiveSortKeys(effectiveOrderBy(q))
 
 	var out []string
 
-	for _, c := range []*queryCursor{q.StartAt, q.EndAt} {
+	for _, c := range []*driver.FirestoreCursor{q.StartAt, q.EndAt} {
 		if c == nil {
 			continue
 		}
 
 		for i := range min(len(keys), len(c.Values)) {
-			if ref := c.Values[i].ReferenceValue; keys[i].path == fieldName && ref != nil {
-				out = append(out, *ref)
+			if ref, ok := c.Values[i].(firestorevalue.Reference); ok && keys[i].Path == fieldName {
+				out = append(out, string(ref))
 			}
 		}
 	}
@@ -210,7 +220,7 @@ func cursorRefs(q *structuredQuery) []string {
 // carry values only for the client's clauses and __name__, so doing so would
 // misalign them. The only effect is the order among documents with equal
 // orderBy values.
-func effectiveOrderBy(q *structuredQuery) []orderByClause {
+func effectiveOrderBy(q *driver.FirestoreQuery) []driver.FirestoreOrder {
 	if len(q.OrderBy) > 0 {
 		return q.OrderBy
 	}
@@ -224,28 +234,26 @@ func effectiveOrderBy(q *structuredQuery) []orderByClause {
 	var paths []string
 
 	for _, ff := range s.fields {
-		if isInequality(ff.Op) && !seen[ff.Field.FieldPath] {
-			seen[ff.Field.FieldPath] = true
+		if isInequality(ff.Op) && !seen[ff.Path] {
+			seen[ff.Path] = true
 
-			paths = append(paths, ff.Field.FieldPath)
+			paths = append(paths, ff.Path)
 		}
 	}
 
 	sort.Strings(paths)
 
-	out := make([]orderByClause, len(paths))
+	out := make([]driver.FirestoreOrder, len(paths))
 	for i, p := range paths {
-		out[i] = orderByClause{Field: fieldRef{FieldPath: p}}
+		out[i] = driver.FirestoreOrder{Path: p}
 	}
 
 	return out
 }
 
-func isInequality(op fieldOp) bool {
-	name := string(op)
-
+func isInequality(op string) bool {
 	return op == opNotEqual || op == opNotIn ||
-		strings.HasPrefix(name, "LESS_") || strings.HasPrefix(name, "GREATER_")
+		strings.HasPrefix(op, "LESS_") || strings.HasPrefix(op, "GREATER_")
 }
 
 // nameKey encodes a document name so that plain string order compares it
@@ -254,7 +262,7 @@ func nameKey(rel string) string { return strings.ReplaceAll(rel, "/", "\x01") }
 
 // relativeName is a reference's path below the documents root.
 func relativeName(ref string) string {
-	if _, rel, ok := strings.Cut(ref, "/"+segDocuments+"/"); ok {
+	if _, rel, ok := strings.Cut(ref, "/documents/"); ok {
 		return rel
 	}
 
@@ -264,7 +272,7 @@ func relativeName(ref string) string {
 // itemName is a document's sort name: its id, prefixed by the collection path
 // for collection-group results.
 func itemName(item map[string]any) string {
-	id, _ := item[fieldID].(string)
+	id, _ := item[firestorevalue.KeyID].(string)
 	coll, _ := item[fieldCollPath].(string)
 
 	return joinPath(coll, id)
@@ -295,30 +303,19 @@ func compareNames(a, b string) int {
 	return len(as) - len(bs)
 }
 
-// nameFilter rewrites a __name__ filter's reference operands to name keys.
-func nameFilter(ff *fieldFilter) *fieldFilter {
-	toKey := func(v value) value {
-		if v.ReferenceValue == nil {
-			return v
+// nameOperand rewrites the references a __name__ filter compares to name keys.
+func nameOperand(v any) any {
+	switch x := v.(type) {
+	case firestorevalue.Reference:
+		return nameKey(relativeName(string(x)))
+	case []any:
+		out := make([]any, len(x))
+		for i := range x {
+			out[i] = nameOperand(x[i])
 		}
 
-		key := nameKey(relativeName(*v.ReferenceValue))
-
-		return value{StringValue: &key}
+		return out
+	default:
+		return v
 	}
-
-	out := *ff
-	if ff.Value.ArrayValue == nil {
-		out.Value = toKey(ff.Value)
-		return &out
-	}
-
-	members := make([]value, len(ff.Value.ArrayValue.Values))
-	for i, v := range ff.Value.ArrayValue.Values {
-		members[i] = toKey(v)
-	}
-
-	out.Value = value{ArrayValue: &arrayValue{Values: members}}
-
-	return &out
 }

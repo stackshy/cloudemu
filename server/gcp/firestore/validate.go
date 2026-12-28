@@ -17,6 +17,7 @@ const (
 	autoIDAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
 	keyNullValue   = "nullValue"
+	nullValueName  = "NULL_VALUE" // the NullValue enum's only name
 	keyDoubleValue = "doubleValue"
 )
 

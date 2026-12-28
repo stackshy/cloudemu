@@ -8186,6 +8186,10 @@
             "doc": "ListFirestoreIndexes lists the indexes of a collection group, or of every"
           },
           {
+            "name": "StartFirestoreTransfer",
+            "doc": "StartFirestoreTransfer checks an export or import before its documents are"
+          },
+          {
             "name": "UpdateFirestoreDatabase"
           },
           {
@@ -8206,8 +8210,20 @@
             "doc": "BeginTransaction opens a transaction on a database and returns its token."
           },
           {
+            "name": "CheckDatabase",
+            "doc": "CheckDatabase fails with NotFound when a database was never created. The"
+          },
+          {
             "name": "Commit",
             "doc": "Commit applies every write or none. It fails with Aborted when a document"
+          },
+          {
+            "name": "ListOrdered",
+            "doc": "ListOrdered returns one page of a collection in a given order."
+          },
+          {
+            "name": "PartitionQuery",
+            "doc": "PartitionQuery returns the resource names of up to count documents that"
           },
           {
             "name": "ReadDocuments",
@@ -8220,6 +8236,14 @@
           {
             "name": "RollbackTransaction",
             "doc": "RollbackTransaction drops an open transaction. An unknown token is ignored."
+          },
+          {
+            "name": "RunAggregationQuery",
+            "doc": "RunAggregationQuery computes values over the documents a query matches."
+          },
+          {
+            "name": "RunQuery",
+            "doc": "RunQuery returns the documents a structured query matches."
           }
         ]
       },

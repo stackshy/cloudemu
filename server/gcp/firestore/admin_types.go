@@ -12,73 +12,33 @@ import (
 // JSON fields of the admin messages.
 const (
 	keyName             = "name"
-	keyType             = "type"
+	keyType             = dbdriver.FirestoreFieldType
 	keyState            = "state"
-	keyQueryScope       = "queryScope"
+	keyQueryScope       = dbdriver.FirestoreFieldQueryScope
 	keyOutputURI        = "outputUriPrefix"
-	keyConcurrency      = "concurrencyMode"
-	keyAppEngine        = "appEngineIntegrationMode"
-	keyPITR             = "pointInTimeRecoveryEnablement"
-	keyDeleteProtection = "deleteProtectionState"
-)
-
-// Database enum canonical names and their protobuf integer values. The Admin
-// GAPIC REST client sends enums as integers ($alt=json;enum-encoding=int),
-// while the discovery/Terraform client sends the string names, so requests are
-// normalized through these tables and responses always emit the string name
-// (which every client's protojson decoder accepts).
-const (
-	dbTypeNative    = "FIRESTORE_NATIVE"
-	dbTypeDatastore = "DATASTORE_MODE"
-
-	concurrencyOptimistic   = "OPTIMISTIC"
-	concurrencyPessimistic  = "PESSIMISTIC"
-	concurrencyOptimisticEG = "OPTIMISTIC_WITH_ENTITY_GROUPS"
-
-	appEngineEnabled  = "ENABLED"
-	appEngineDisabled = "DISABLED"
-
-	pitrEnabled  = dbdriver.FirestorePITREnabled
-	pitrDisabled = "POINT_IN_TIME_RECOVERY_DISABLED"
-
-	deleteProtectionEnabled  = dbdriver.FirestoreDeleteProtectionEnabled
-	deleteProtectionDisabled = "DELETE_PROTECTION_DISABLED"
-)
-
-//nolint:gochecknoglobals // static enum lookup tables (int→name) shared by request normalization.
-var (
-	dbTypeByInt = map[int32]string{1: dbTypeNative, 2: dbTypeDatastore}
-
-	concurrencyByInt = map[int32]string{
-		1: concurrencyOptimistic, 2: concurrencyPessimistic, 3: concurrencyOptimisticEG,
-	}
-
-	appEngineByInt = map[int32]string{1: appEngineEnabled, 2: appEngineDisabled}
-
-	pitrByInt = map[int32]string{1: pitrEnabled, 2: pitrDisabled}
-
-	deleteProtectionByInt = map[int32]string{1: deleteProtectionDisabled, 2: deleteProtectionEnabled}
+	keyConcurrency      = dbdriver.FirestoreFieldConcurrency
+	keyAppEngine        = dbdriver.FirestoreFieldAppEngine
+	keyPITR             = dbdriver.FirestoreFieldPITR
+	keyDeleteProtection = dbdriver.FirestoreFieldDeleteProtection
 )
 
 // databaseEnums are the enum fields of a Database body.
 func databaseEnums(u *dbdriver.FirestoreDatabaseUpdate) []enumField {
 	return []enumField{
-		{keyType, dbTypeByInt, &u.Type},
-		{keyConcurrency, concurrencyByInt, &u.ConcurrencyMode},
-		{keyAppEngine, appEngineByInt, &u.AppEngineMode},
-		{keyPITR, pitrByInt, &u.PointInTimeRecovery},
-		{keyDeleteProtection, deleteProtectionByInt, &u.DeleteProtection},
+		{keyType, &u.Type},
+		{keyConcurrency, &u.ConcurrencyMode},
+		{keyAppEngine, &u.AppEngineMode},
+		{keyPITR, &u.PointInTimeRecovery},
+		{keyDeleteProtection, &u.DeleteProtection},
 	}
 }
 
 type enumField struct {
-	key   string
-	table map[int32]string
-	dst   **string
+	key string
+	dst **string
 }
 
-// databaseConfig is the database a create body asks for, with the defaults of
-// the fields it leaves out.
+// databaseConfig is the database a create body asks for.
 func databaseConfig(project, databaseID string, body map[string]any) (dbdriver.FirestoreDatabase, error) {
 	set := map[string]any{}
 
@@ -94,22 +54,19 @@ func databaseConfig(project, databaseID string, body map[string]any) (dbdriver.F
 		return dbdriver.FirestoreDatabase{}, err
 	}
 
-	or := func(v *string, def string) string {
-		if v == nil {
-			return def
-		}
-
-		return *v
-	}
-
 	return dbdriver.FirestoreDatabase{
 		Project: project, DatabaseID: databaseID, LocationID: stringField(body, "locationId"),
-		Type:                or(u.Type, dbTypeNative),
-		ConcurrencyMode:     or(u.ConcurrencyMode, concurrencyOptimistic),
-		AppEngineMode:       or(u.AppEngineMode, appEngineDisabled),
-		PointInTimeRecovery: or(u.PointInTimeRecovery, pitrDisabled),
-		DeleteProtection:    or(u.DeleteProtection, deleteProtectionDisabled),
+		Type: deref(u.Type), ConcurrencyMode: deref(u.ConcurrencyMode), AppEngineMode: deref(u.AppEngineMode),
+		PointInTimeRecovery: deref(u.PointInTimeRecovery), DeleteProtection: deref(u.DeleteProtection),
 	}, nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+
+	return *s
 }
 
 // databaseUpdate is the change a patch body asks for: the fields in mask, or
@@ -122,7 +79,7 @@ func databaseUpdate(body map[string]any, mask map[string]bool) (dbdriver.Firesto
 			continue
 		}
 
-		v, err := enumValue(body[f.key], f.table, f.key)
+		v, err := enumValue(body[f.key], f.key)
 		if err != nil {
 			return u, err
 		}
@@ -165,24 +122,18 @@ func maskWants(mask map[string]bool, key string, body map[string]any) bool {
 	return present
 }
 
-// enumValue normalizes a raw JSON enum value (string name or protobuf int) to
-// its canonical string name, validating it against table.
-func enumValue(raw any, table map[int32]string, field string) (string, error) {
+// enumValue reads a JSON enum value, a name or a protobuf number. The driver
+// checks the name.
+func enumValue(raw any, field string) (string, error) {
 	switch v := raw.(type) {
 	case string:
 		if v == "" {
 			return "", cerrors.Newf(cerrors.InvalidArgument, "empty value for %q", field)
 		}
 
-		for _, name := range table {
-			if name == v {
-				return v, nil
-			}
-		}
-
-		return "", cerrors.Newf(cerrors.InvalidArgument, "invalid value %q for %q", v, field)
+		return v, nil
 	case float64:
-		if name, ok := table[int32(v)]; ok {
+		if name, ok := dbdriver.FirestoreEnum(field)[int32(v)]; ok {
 			return name, nil
 		}
 
