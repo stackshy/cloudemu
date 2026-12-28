@@ -139,7 +139,7 @@ func newETag() string { return randToken(idAlphabet, etagLen) }
 
 // arnFor builds a region-less CloudFront distribution ARN.
 func (m *Mock) arnFor(id string) string {
-	return idgen.AWSARN("cloudfront", "", m.accountID(), arnResourcePrefix+id)
+	return idgen.AWSARN(arnService, "", m.accountID(), arnResourcePrefix+id)
 }
 
 // CreateDistribution stores a new distribution. A CallerReference already used

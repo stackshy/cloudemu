@@ -8,8 +8,12 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 )
 
-// kindAutomation is both a document type and a resource type that can be tagged.
-const kindAutomation = "Automation"
+// Resource types that can be tagged. An automation is a document type too, and a
+// managed instance is a value of the instance filters.
+const (
+	kindAutomation      = "Automation"
+	kindManagedInstance = "ManagedInstance"
+)
 
 // maxTargetTypeLength is the TargetType length limit.
 const maxTargetTypeLength = 200

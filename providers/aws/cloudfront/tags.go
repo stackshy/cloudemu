@@ -7,7 +7,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
 
-const arnScheme = "arn"
+// The first and the third field of a CloudFront ARN.
+const (
+	arnScheme  = "arn"
+	arnService = "cloudfront"
+)
 
 // taggedName returns the name at the end of arn when arn is one of a resource
 // of this account whose resource part starts with prefix, or "". The API answers
@@ -16,7 +20,7 @@ func (m *Mock) taggedName(arn, prefix string) string {
 	const fields = 6 // arn, partition, service, region, account, resource
 
 	parts := strings.SplitN(arn, ":", fields)
-	if len(parts) != fields || parts[0] != arnScheme || parts[1] == "" || parts[2] != "cloudfront" ||
+	if len(parts) != fields || parts[0] != arnScheme || parts[1] == "" || parts[2] != arnService ||
 		parts[3] != "" || parts[4] != m.accountID() {
 		return ""
 	}

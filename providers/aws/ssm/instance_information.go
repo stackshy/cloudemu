@@ -109,7 +109,7 @@ func validNodeFilter(f ssmdriver.InstanceInformationFilter) error {
 	case nodeKeyPlatformType, nodeKeyPlatformTypes:
 		allowed = []string{platformWindows, platformLinux, platformMacOS}
 	case nodeKeyResourceType:
-		allowed = []string{resourceEC2, "ManagedInstance"}
+		allowed = []string{resourceEC2, kindManagedInstance}
 	case nodeKeyInstanceIDs, nodeKeyAgentVersion, "ActivationIds", "IamRole", "AssociationStatus",
 		nodeKeySourceIDs, nodeKeySourceTypes, nodeKeyTagKey:
 	default:

@@ -83,7 +83,7 @@ func (*Mock) CheckTagResourceType(_ context.Context, resourceType string) error 
 	switch resourceType {
 	case "Parameter", "Document":
 		return nil
-	case "ManagedInstance", "MaintenanceWindow", "PatchBaseline", "OpsItem", "OpsMetadata", kindAutomation, "Association":
+	case kindManagedInstance, "MaintenanceWindow", "PatchBaseline", "OpsItem", "OpsMetadata", kindAutomation, "Association":
 		return ssmErrf(excInvalidResourceID, errors.NotFound,
 			"The resource ID isn't valid. Verify that you entered the correct ID and try again.")
 	default:
