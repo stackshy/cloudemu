@@ -190,9 +190,6 @@ func putReservationGroup(
 		return
 	case r.Method == http.MethodPatch:
 		g = *cur
-	case req.Location == "":
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationRequired, msgLocationRequired))
-		return
 	default:
 		g = computedriver.AzureCapacityReservationGroup{
 			Name: rp.ResourceName, Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup,
@@ -345,10 +342,7 @@ func putReservation(
 		return
 	case r.Method == http.MethodPatch:
 		res = *cur
-	case req.Location == "":
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationRequired, msgLocationRequired))
-		return
-	case req.SKU == nil || req.SKU.Capacity == nil:
+	case req.Location != "" && (req.SKU == nil || req.SKU.Capacity == nil):
 		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
 			"Required parameter 'sku' is missing a value: sku.name and sku.capacity are required."))
 

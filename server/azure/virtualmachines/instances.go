@@ -75,11 +75,8 @@ const (
 	stateTerminated = "terminated"
 )
 
-// ARM PowerState codes (the suffix after "PowerState/") a VM may report.
-const (
-	powerCodeStopped     = "stopped"
-	powerCodeDeallocated = "deallocated"
-)
+// powerCodeDeallocated is the ARM PowerState code of a VM without compute.
+const powerCodeDeallocated = "deallocated"
 
 // createOrUpdate handles PUT virtualMachines/{name}. Maps the ARM JSON body
 // onto an InstanceConfig, calls RunInstances(count=1), and replies with an
@@ -98,7 +95,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	if ae := h.precheckVM(r.Context(), rp, &req); ae != nil {
+	if ae := validateVMBody(&req.Properties); ae != nil {
 		azurearm.WriteCErr(w, ae)
 		return
 	}
@@ -132,15 +129,6 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	// ARM CreateOrUpdate is idempotent: a repeated PUT to the same {rg,name}
 	// updates the VM in place rather than provisioning a duplicate.
 	if existing, findErr := findByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName); findErr == nil {
-		// A VM's availability set is fixed at create: moving it needs a
-		// delete and recreate.
-		if !strings.EqualFold(existing.Tags[availabilitySetTag], cfg.Tags[availabilitySetTag]) {
-			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonPropertyChangeNotAllowed,
-				"Changing property 'availabilitySet.id' is not allowed."))
-
-			return
-		}
-
 		h.updateExisting(w, r, rp, req, existing, cfg)
 
 		return
@@ -185,22 +173,6 @@ func (h *Handler) createNew(
 	// A create is a long-running operation: the initial response reports
 	// "Creating" (201 Created) and settles to "Succeeded" on the next poll/GET.
 	azurearm.WriteJSON(w, http.StatusCreated, h.buildVMResponse(r.Context(), &instances[0], rp, req, provisioningCreating))
-}
-
-// precheckVM runs the request-side checks of a VM PUT: body completeness
-// and the availability-set and proximity-placement-group references.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) precheckVM(ctx context.Context, rp azurearm.ResourcePath, req *vmRequest) *cerrors.Error {
-	if ae := validateVMBody(&req.Properties); ae != nil {
-		return ae
-	}
-
-	if ae := h.checkAvailabilitySet(ctx, rp, req.Properties.AvailabilitySet, req.Location); ae != nil {
-		return ae
-	}
-
-	return h.checkProximityPlacementGroup(ctx, req.Properties.ProximityPlacementGroup, req.Location)
 }
 
 // updateExisting applies an idempotent CreateOrUpdate to an already-provisioned
@@ -999,16 +971,6 @@ func (h *Handler) generalize(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
-	// Real Azure requires the VM to be stopped or deallocated before it can be
-	// generalized; generalizing a running (or otherwise not-stopped) VM is
-	// rejected with OperationNotAllowed / 409 Conflict.
-	if power := powerCode(inst); power != powerCodeStopped && power != powerCodeDeallocated {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonOperationNotAllowed,
-			"the virtual machine must be stopped or deallocated before it can be generalized"))
-
-		return
-	}
-
 	if err := ctrl.GeneralizeInstance(r.Context(), inst.ID); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -1036,11 +998,11 @@ func (h *Handler) capture(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 		return
 	}
 
-	if !inst.Generalized {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonOperationNotAllowed,
-			"the virtual machine must be generalized before it can be captured"))
-
-		return
+	if actions, ok := h.compute.(computedriver.AzureVMActions); ok {
+		if err = actions.CheckCapture(r.Context(), inst.ID); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, captureResult(inst, rp, req))

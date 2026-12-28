@@ -37,7 +37,8 @@ func treeFamilies() []treeFamily {
 			},
 			putChild: func(ctx context.Context, m *Mock, p string) error {
 				_, err := m.PutDedicatedHost(ctx, driver.AzureDedicatedHost{
-					Name: "h", Subscription: "s1", ResourceGroup: "rg1", HostGroup: p, SKUName: "DSv3-Type1",
+					Location: "eastus",
+					Name:     "h", Subscription: "s1", ResourceGroup: "rg1", HostGroup: p, SKUName: "DSv3-Type1",
 				})
 				return err
 			},
@@ -63,7 +64,8 @@ func treeFamilies() []treeFamily {
 			},
 			putChild: func(ctx context.Context, m *Mock, p string) error {
 				_, err := m.PutCapacityReservation(ctx, driver.AzureCapacityReservation{
-					Name: "r", Subscription: "s1", ResourceGroup: "rg1", Group: p, SKUName: "Standard_D2s_v3", Capacity: 1,
+					Location: "eastus",
+					Name:     "r", Subscription: "s1", ResourceGroup: "rg1", Group: p, SKUName: "Standard_D2s_v3", Capacity: 1,
 				})
 				return err
 			},
@@ -106,7 +108,8 @@ func treeFamilies() []treeFamily {
 
 func testImage(gallery, name, sku string) driver.AzureGalleryImage {
 	return driver.AzureGalleryImage{
-		Name: name, Subscription: "s1", ResourceGroup: "rg1", Gallery: gallery, OSType: "Linux", OSState: "Generalized",
+		Location: "eastus",
+		Name:     name, Subscription: "s1", ResourceGroup: "rg1", Gallery: gallery, OSType: "Linux", OSState: "Generalized",
 		Publisher: "p", Offer: "o", SKU: sku,
 	}
 }
@@ -166,7 +169,8 @@ func TestGalleryImageDeleteVersionCreateRace(t *testing.T) {
 			defer wg.Done()
 
 			_, _ = m.PutGalleryImageVersion(ctx, driver.AzureGalleryImageVersion{
-				Name: "1.0.0", Subscription: "s1", ResourceGroup: "rg1", Gallery: "gal", Image: img, OSDiskSourceID: "snap",
+				Location: "eastus",
+				Name:     "1.0.0", Subscription: "s1", ResourceGroup: "rg1", Gallery: "gal", Image: img, OSDiskSourceID: "snap",
 			})
 		}()
 		go func() { defer wg.Done(); _ = m.DeleteGalleryImage(ctx, "s1", "rg1", "gal", img) }()
@@ -227,7 +231,9 @@ func TestDedicatedHostProvisioningTimeSetOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	host := driver.AzureDedicatedHost{Name: "h", Subscription: "s1", ResourceGroup: "rg1", HostGroup: "hg", SKUName: "DSv3-Type1"}
+	host := driver.AzureDedicatedHost{
+		Name: "h", Subscription: "s1", ResourceGroup: "rg1", HostGroup: "hg", Location: "eastus", SKUName: "DSv3-Type1",
+	}
 
 	first, err := m.PutDedicatedHost(ctx, host)
 	if err != nil {

@@ -1,0 +1,140 @@
+== create a host group without a location
+400 application/json
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
+== create a reservation group without a location
+400 application/json
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
+== create a gallery without a location
+400 application/json
+{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-09-01' for type 'galleries'. The supported api-versions are '2018-06-01, 2019-03-01, 2019-07-01, 2019-12-01, 2020-09-30, 2021-07-01, 2021-10-01, 2022-01-03, 2022-03-03, 2022-08-03, 2023-07-03, 2024-03-03, 2025-03-03, 2025-12-03, 2026-03-03'."}}
+== create a encryption set without a location
+400 application/json
+{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-09-01' for type 'diskEncryptionSets'. The supported api-versions are '2019-07-01, 2019-11-01, 2020-05-01, 2020-06-30, 2020-09-30, 2020-12-01, 2021-04-01, 2021-08-01, 2021-12-01, 2022-03-02, 2022-07-02, 2023-01-02, 2023-04-02, 2023-10-02, 2024-03-02, 2025-01-02, 2026-03-02'."}}
+== create a placement group without a location
+400 application/json
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
+== create a host without a location
+400 application/json
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
+== create a reservation without a location
+400 application/json
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
+== create a gallery image without a location
+400 application/json
+{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-09-01' for type 'galleries/images'. The supported api-versions are '2018-06-01, 2019-03-01, 2019-07-01, 2019-12-01, 2020-09-30, 2021-07-01, 2021-10-01, 2022-01-03, 2022-03-03, 2022-08-03, 2023-07-03, 2024-03-03, 2025-03-03, 2025-12-03, 2026-03-03'."}}
+== create a gallery image version without a location
+400 application/json
+{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-09-01' for type 'galleries/images/versions'. The supported api-versions are '2018-06-01, 2019-03-01, 2019-07-01, 2019-12-01, 2020-09-30, 2021-07-01, 2021-10-01, 2022-01-03, 2022-03-03, 2022-08-03, 2023-07-03, 2024-03-03, 2025-03-03, 2025-12-03, 2026-03-03'."}}
+== create a gallery image version from a missing source without a location
+400 application/json
+{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-09-01' for type 'galleries/images/versions'. The supported api-versions are '2018-06-01, 2019-03-01, 2019-07-01, 2019-12-01, 2020-09-30, 2021-07-01, 2021-10-01, 2022-01-03, 2022-03-03, 2022-08-03, 2023-07-03, 2024-03-03, 2025-03-03, 2025-12-03, 2026-03-03'."}}
+== create a gallery with a bad name and no location
+400 application/json
+{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-09-01' for type 'galleries'. The supported api-versions are '2018-06-01, 2019-03-01, 2019-07-01, 2019-12-01, 2020-09-30, 2021-07-01, 2021-10-01, 2022-01-03, 2022-03-03, 2022-08-03, 2023-07-03, 2024-03-03, 2025-03-03, 2025-12-03, 2026-03-03'."}}
+== create an encryption set without a key
+400 application/json
+{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-09-01' for type 'diskEncryptionSets'. The supported api-versions are '2019-07-01, 2019-11-01, 2020-05-01, 2020-06-30, 2020-09-30, 2020-12-01, 2021-04-01, 2021-08-01, 2021-12-01, 2022-03-02, 2022-07-02, 2023-01-02, 2023-04-02, 2023-10-02, 2024-03-02, 2025-01-02, 2026-03-02'."}}
+== create a reservation without a sku
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Required parameter 'sku' is missing a value: sku.name and sku.capacity are required."}}
+== setup create a host group
+201
+== replace a host group without a location
+400 application/json
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
+== change the tags of a host group
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/hostGroups/hg","name":"hg","type":"Microsoft.Compute/hostGroups","location":"eastus","tags":{"a":"b"},"properties":{"platformFaultDomainCount":1,"supportAutomaticPlacement":false,"hosts":[]}}
+== create a host in a missing group
+404 application/json
+{"error":{"code":"ParentResourceNotFound","message":"The parent resource 'Microsoft.Compute/hostGroups/ghost' under resource group 'rg' was not found."}}
+== create a set without a location
+400 application/json
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
+== create a set in a missing placement group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.Compute/proximityPlacementGroups/ghost' under resource group 'rg' was not found."}}
+== create a set in a malformed placement group
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Proximity placement group id 'ppg' is malformed."}}
+== setup create a placement group
+201
+== create a set away from its placement group
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Proximity placement group '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/proximityPlacementGroups/ppg' is in location 'eastus', which differs from the resource location 'westus'."}}
+== create a set
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/availabilitySets/as","name":"as","type":"Microsoft.Compute/availabilitySets","location":"eastus","sku":{"name":"Classic"},"properties":{"platformFaultDomainCount":2,"platformUpdateDomainCount":5,"proximityPlacementGroup":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/proximityPlacementGroups/ppg"},"virtualMachines":[]}}
+== create a set with too many domains
+400 application/json
+{"error":{"code":"InvalidParameter","message":"platformFaultDomainCount 9 is out of range 1-3"}}
+== change the fault domains of a set
+409 application/json
+{"error":{"code":"PropertyChangeNotAllowed","message":"Changing property 'platformFaultDomainCount' or 'platformUpdateDomainCount' is not allowed."}}
+== change the tags of a missing set
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"availability set \"ghost\" not found"}}
+== delete a placement group with a set
+409 application/json
+{"error":{"code":"OperationNotAllowed","message":"Proximity Placement Group 'ppg' cannot be deleted because it is in use by virtual machines or availability sets. Remove them from the group first."}}
+== create a machine without a size
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Required parameter 'hardwareProfile.vmSize' is missing (null)."}}
+== create a machine in a malformed set
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Availability set id 'as' is malformed."}}
+== create a machine in a missing set
+404 application/json
+{"error":{"code":"NotFound","message":"The Resource '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/availabilitySets/ghost' was not found."}}
+== create a machine away from its set
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Availability set '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/availabilitySets/as' is in location 'eastus', which differs from virtual machine location 'westus'."}}
+== create a machine in a missing placement group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.Compute/proximityPlacementGroups/ghost' under resource group 'rg' was not found."}}
+== setup create a machine in the set
+201
+== take a machine out of its set
+409 application/json
+{"error":{"code":"PropertyChangeNotAllowed","message":"Changing property 'availabilitySet.id' is not allowed."}}
+== delete a set with a machine
+409 application/json
+{"error":{"code":"OperationNotAllowed","message":"Availability Set 'as' cannot be deleted. Before deleting an Availability Set please ensure that it does not contain any VM."}}
+== delete a missing set
+204 application/json
+
+== delete a missing placement group
+200 application/json
+
+== run a command without an id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Required parameter 'commandId' is missing (null)."}}
+== run a command of another system
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Run command id 'RunPowerShellScript' is not supported on Linux virtual machines. Supported: RunShellScript, ifconfig."}}
+== run a command without a script
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Required parameter 'script' is missing (null)."}}
+== run a command on a missing machine
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"virtualMachine ghost not found"}}
+== evict a machine that is not a spot machine
+409 application/json
+{"error":{"code":"OperationNotAllowed","message":"Virtual machine 'vm' is not an Azure Spot virtual machine. Simulate eviction is only supported for Spot VMs."}}
+== generalize a running machine
+409 application/json
+{"error":{"code":"OperationNotAllowed","message":"the virtual machine must be stopped or deallocated before it can be generalized"}}
+== capture a machine that is not generalized
+409 application/json
+{"error":{"code":"OperationNotAllowed","message":"the virtual machine must be generalized before it can be captured"}}
+== setup power off the machine
+202
+== run a command on a stopped machine
+409 application/json
+{"error":{"code":"OperationNotAllowed","message":"Virtual machine 'vm' is not running. This operation requires the VM to be in the running state."}}
+== assess the patches of a stopped machine
+409 application/json
+{"error":{"code":"OperationNotAllowed","message":"Virtual machine 'vm' is not running. This operation requires the VM to be in the running state."}}
+== evict a stopped machine
+409 application/json
+{"error":{"code":"OperationNotAllowed","message":"Virtual machine 'vm' is not running. This operation requires the VM to be in the running state."}}

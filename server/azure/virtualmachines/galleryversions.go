@@ -163,9 +163,6 @@ func (h *Handler) putGalleryImageVersion(
 		return
 	case r.Method == http.MethodPatch:
 		v = *cur
-	case req.Location == "":
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationRequired, msgLocationRequired))
-		return
 	default:
 		v = computedriver.AzureGalleryImageVersion{
 			Name: name, Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup, Gallery: gallery, Image: image,
@@ -175,12 +172,13 @@ func (h *Handler) putGalleryImageVersion(
 
 	req.mergeInto(&v, r.Method == http.MethodPut)
 
-	if getErr != nil {
+	// PutGalleryImageVersion refuses a version without a location, before its source matters.
+	if getErr != nil && v.Location != "" {
 		if ae := h.resolveVersionSource(ctx, &v); ae != nil {
 			azurearm.WriteCErr(w, ae)
 			return
 		}
-	} else {
+	} else if getErr == nil {
 		v.OSDiskSizeGB = cur.OSDiskSizeGB
 	}
 

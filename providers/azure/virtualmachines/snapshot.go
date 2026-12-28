@@ -201,6 +201,8 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return err
 	}
 
+	m.fillStorageDefaults()
+
 	if err := m.restoreASGs(snap.ASGs); err != nil {
 		return err
 	}

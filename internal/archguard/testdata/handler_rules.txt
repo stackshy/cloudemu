@@ -49,25 +49,25 @@ server/azure/databricks/dbfs	debt	G1	G1-def-server-rules
 server/azure/databricks/scim	debt	G1	G1-def-server-rules
 server/azure/databricks/wsfs	debt	G1	G1-def-server-rules
 server/azure/deployments	debt	G1	G1-def-server-rules	7
-server/azure/disks	debt	G1	G1-def-server-rules	7
+server/azure/disks	debt	G1	G1-def-server-rules
 server/azure/eventgrid	debt	G1	G1-def-server-rules	5
 server/azure/functions	debt	G1	G1-def-server-rules	3
 server/azure/iam	debt	G1	G1-def-server-rules	2
-server/azure/images	debt	G1	G1-def-server-rules	12
+server/azure/images	debt	G1	G1-def-server-rules	2
 server/azure/keyvault	debt	G1	G1-def-server-rules	2
 server/azure/logic	debt	G1	G1-def-server-rules
 server/azure/monitor	debt	G1	G1-def-server-rules	4
 server/azure/notificationhubs	debt	G1	G1-def-server-rules
 server/azure/queue	debt	G1	G1-def-server-rules	3
 server/azure/resourcegraph	debt	G1	G1-def-server-rules	8
-server/azure/snapshots	debt	G1	G1-def-server-rules	7
+server/azure/snapshots	debt	G1	G1-def-server-rules	2
 server/azure/sql	debt	G1	G1-def-server-rules
-server/azure/sshpublickeys	debt	G1	G1-def-server-rules	3
+server/azure/sshpublickeys	debt	G1	G1-def-server-rules	2
 server/azure/storageaccount	debt	G1	G1-def-server-rules	2
 server/azure/synapse	debt	G1	G1-def-server-rules
 server/azure/tablestorage	debt	G1	G1-def-server-rules
 server/azure/tags	debt	G1	G1-def-server-rules	2
-server/azure/virtualmachines	debt	G1	G1-def-server-rules	60
+server/azure/virtualmachines	debt	G1	G1-def-server-rules	33
 server/azure/vnet	debt	G1	G1-def-server-rules	48
 server/gcp/alloydb	debt	G1	G1-def-server-rules
 server/gcp/artifactregistry	debt	G1	G1-def-server-rules	4

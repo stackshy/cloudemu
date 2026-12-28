@@ -44,7 +44,8 @@ func seedHostsReservationsGalleries(ctx context.Context, t *testing.T, m *Mock) 
 		},
 		func() error {
 			_, err := m.PutCapacityReservation(ctx, driver.AzureCapacityReservation{
-				Name: "cr", Subscription: "s1", ResourceGroup: "rg1", Group: "crg", SKUName: "Standard_D2s_v3",
+				Location: "eastus",
+				Name:     "cr", Subscription: "s1", ResourceGroup: "rg1", Group: "crg", SKUName: "Standard_D2s_v3",
 				Capacity: 1, Zones: []string{"1"},
 			})
 			return err
@@ -55,14 +56,16 @@ func seedHostsReservationsGalleries(ctx context.Context, t *testing.T, m *Mock) 
 		},
 		func() error {
 			_, err := m.PutGalleryImage(ctx, driver.AzureGalleryImage{
-				Name: "img", Subscription: "s1", ResourceGroup: "rg1", Gallery: "gal", OSType: "linux", OSState: "Generalized",
+				Location: "eastus",
+				Name:     "img", Subscription: "s1", ResourceGroup: "rg1", Gallery: "gal", OSType: "linux", OSState: "Generalized",
 				Publisher: "p", Offer: "o", SKU: "s", Properties: map[string]any{"description": "d"},
 			})
 			return err
 		},
 		func() error {
 			_, err := m.PutGalleryImageVersion(ctx, driver.AzureGalleryImageVersion{
-				Name: "1.0.0", Subscription: "s1", ResourceGroup: "rg1", Gallery: "gal", Image: "img",
+				Location: "eastus",
+				Name:     "1.0.0", Subscription: "s1", ResourceGroup: "rg1", Gallery: "gal", Image: "img",
 				OSDiskSourceID: "/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Compute/snapshots/snap",
 			})
 			return err
@@ -119,13 +122,15 @@ func TestHostsReservationsGalleriesParentRules(t *testing.T) {
 	wantCode(t, err, cerrors.InvalidArgument)
 
 	_, err = m.PutGalleryImage(ctx, driver.AzureGalleryImage{
-		Name: "img2", Subscription: "s1", ResourceGroup: "rg1", Gallery: "gal", OSType: "Linux", OSState: "Generalized",
+		Location: "eastus",
+		Name:     "img2", Subscription: "s1", ResourceGroup: "rg1", Gallery: "gal", OSType: "Linux", OSState: "Generalized",
 		Publisher: "P", Offer: "O", SKU: "S",
 	})
 	wantCode(t, err, cerrors.AlreadyExists)
 
 	_, err = m.PutGalleryImageVersion(ctx, driver.AzureGalleryImageVersion{
-		Name: "1.0.0", Subscription: "s1", ResourceGroup: "rg1", Gallery: "gal", Image: "img", SourceID: "/other",
+		Location: "eastus",
+		Name:     "1.0.0", Subscription: "s1", ResourceGroup: "rg1", Gallery: "gal", Image: "img", SourceID: "/other",
 	})
 	wantCode(t, err, cerrors.InvalidArgument)
 
@@ -183,7 +188,8 @@ func TestGalleryImageVersionReplaceKeepsSource(t *testing.T) {
 	seedHostsReservationsGalleries(ctx, t, m)
 
 	v, err := m.PutGalleryImageVersion(ctx, driver.AzureGalleryImageVersion{
-		Name: "1.0.0", Subscription: "s1", ResourceGroup: "rg1", Gallery: "gal", Image: "img", ExcludeFromLatest: true,
+		Location: "eastus",
+		Name:     "1.0.0", Subscription: "s1", ResourceGroup: "rg1", Gallery: "gal", Image: "img", ExcludeFromLatest: true,
 	})
 	if err != nil {
 		t.Fatal(err)

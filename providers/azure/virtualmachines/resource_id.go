@@ -1,0 +1,269 @@
+package virtualmachines
+
+import (
+	"cmp"
+	"context"
+	"maps"
+	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+)
+
+var _ driver.AzureNamedStorage = (*Mock)(nil)
+
+const (
+	// defaultLocation is the region of a disk created without one.
+	defaultLocation = "eastus"
+
+	createOptionEmpty = "Empty"
+	createOptionTag   = "cloudemu:createOption"
+	sourceIDTag       = "cloudemu:sourceResourceId"
+
+	disksSegment     = "/disks/"
+	snapshotsSegment = "/snapshots/"
+	vmsSegment       = "/virtualMachines/"
+
+	// imageDiskSizeGB is the disk size of an image whose source has none.
+	imageDiskSizeGB = 30
+)
+
+// named reports whether tags record the ARM name. A group is compared too,
+// unless it is empty.
+func named(tags map[string]string, nameTag, resourceGroup, name string) bool {
+	return tags[nameTag] == name && (resourceGroup == "" || tags[rgTag] == resourceGroup)
+}
+
+// FindDisk returns the disk of that name in the resource group.
+func (m *Mock) FindDisk(_ context.Context, resourceGroup, name string) (*driver.VolumeInfo, error) {
+	for _, v := range m.volumes.SortedValues() {
+		if named(v.Tags, diskNameTag, resourceGroup, name) {
+			return v.Clone(), nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound, "disk %s not found", name)
+}
+
+// FindSnapshot returns the snapshot of that name in the resource group.
+func (m *Mock) FindSnapshot(_ context.Context, resourceGroup, name string) (*driver.SnapshotInfo, error) {
+	for _, s := range m.snapshots.SortedValues() {
+		if named(s.Tags, snapshotNameTag, resourceGroup, name) {
+			return s.Clone(), nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound, "snapshot %s not found", name)
+}
+
+// FindImage returns the image of that name in the resource group.
+func (m *Mock) FindImage(_ context.Context, resourceGroup, name string) (*driver.ImageInfo, error) {
+	for _, img := range m.images.SortedValues() {
+		_, tagged := img.Tags[imageNameTag]
+		if named(img.Tags, imageNameTag, resourceGroup, name) || (!tagged && resourceGroup == "" && img.Name == name) {
+			return img.Clone(), nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound, "image %s not found", name)
+}
+
+// SnapshotSource returns the volume a snapshot is taken from.
+func (m *Mock) SnapshotSource(ctx context.Context, sourceID string) (string, error) {
+	if sourceID == "" {
+		return "", cerrors.New(cerrors.InvalidArgument, "creationData.sourceResourceId is required")
+	}
+
+	name, ok := nameAfter(sourceID, disksSegment)
+	if !ok {
+		return sourceID, nil
+	}
+
+	vol, err := m.FindDisk(ctx, "", name)
+	if err != nil {
+		return "", cerrors.Newf(cerrors.NotFound, "source disk %s not found", name)
+	}
+
+	return vol.ID, nil
+}
+
+// ImageSource resolves what an image is made from.
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
+func (m *Mock) ImageSource(ctx context.Context, src driver.AzureImageSource) (driver.ImageConfig, error) {
+	switch {
+	case src.VirtualMachineID != "":
+		id, err := m.imageSourceVM(src.VirtualMachineID)
+
+		return driver.ImageConfig{InstanceID: id}, err
+	case src.SnapshotID != "":
+		return m.imageFromSnapshot(ctx, &src)
+	case src.DiskID != "":
+		return m.imageFromDisk(ctx, &src)
+	}
+
+	return driver.ImageConfig{}, cerrors.New(cerrors.InvalidArgument,
+		"sourceVirtualMachine.id or storageProfile.osDisk.managedDisk.id is required")
+}
+
+// imageSourceVM returns the instance an ARM id names. Another id is returned as
+// it is.
+func (m *Mock) imageSourceVM(id string) (string, error) {
+	name, ok := nameAfter(id, vmsSegment)
+	if !ok {
+		return id, nil
+	}
+
+	for _, inst := range m.instances.SortedValues() {
+		if inst.Tags[armNameTag] == name {
+			return inst.ID, nil
+		}
+	}
+
+	return "", cerrors.Newf(cerrors.NotFound, "source VM %s not found", name)
+}
+
+func (m *Mock) imageFromSnapshot(ctx context.Context, src *driver.AzureImageSource) (driver.ImageConfig, error) {
+	name, _ := nameAfter(src.SnapshotID, snapshotsSegment)
+	if name == "" {
+		return driver.ImageConfig{}, cerrors.New(cerrors.InvalidArgument, "storageProfile.osDisk.snapshot.id is malformed")
+	}
+
+	snap, err := m.FindSnapshot(ctx, "", name)
+	if err != nil {
+		return driver.ImageConfig{}, cerrors.Newf(cerrors.NotFound, "source snapshot %s not found", name)
+	}
+
+	return imageOfDisk(snap.ID, snap.Size, src), nil
+}
+
+func (m *Mock) imageFromDisk(ctx context.Context, src *driver.AzureImageSource) (driver.ImageConfig, error) {
+	name, _ := nameAfter(src.DiskID, disksSegment)
+	if name == "" {
+		return driver.ImageConfig{}, cerrors.New(cerrors.InvalidArgument, "storageProfile.osDisk.managedDisk.id is malformed")
+	}
+
+	vol, err := m.FindDisk(ctx, src.ResourceGroup, name)
+	if err != nil {
+		return driver.ImageConfig{}, cerrors.Newf(cerrors.NotFound, "source disk %s not found", name)
+	}
+
+	return imageOfDisk(src.DiskID, vol.Size, src), nil
+}
+
+func imageOfDisk(id string, size int, src *driver.AzureImageSource) driver.ImageConfig {
+	return driver.ImageConfig{
+		OSDiskID: id, OSType: src.OSType, OSState: src.OSState,
+		DiskSizeGB: cmp.Or(max(size, 0), max(src.DiskSizeGB, 0), imageDiskSizeGB),
+	}
+}
+
+// requireLocation refuses a resource without a region.
+func requireLocation(location string) error {
+	if location != "" {
+		return nil
+	}
+
+	return cerrors.NewReason(cerrors.InvalidArgument, driver.AzureReasonLocationRequired,
+		"The location property is required for this definition.")
+}
+
+// nameAfter returns the name that follows segment in an ARM id. ok is false
+// when the id has no such segment.
+func nameAfter(id, segment string) (name string, ok bool) {
+	i := strings.LastIndex(id, segment)
+	if i < 0 {
+		return "", false
+	}
+
+	name, _, _ = strings.Cut(id[i+len(segment):], "/")
+
+	return name, true
+}
+
+// applyCreation fills in what the creationData of a disk decides: its size and
+// the tags that record it. It refuses an empty disk without a size.
+func (m *Mock) applyCreation(cfg *driver.VolumeConfig) error {
+	c := cfg.AzureCreation
+	if c == nil {
+		return nil
+	}
+
+	if cfg.Size == 0 {
+		cfg.Size = m.sourceSize(c.SourceID)
+	}
+
+	option := cmp.Or(c.CreateOption, createOptionEmpty)
+	if option == createOptionEmpty && cfg.Size == 0 {
+		return cerrors.New(cerrors.InvalidArgument,
+			"Required parameter 'diskSizeGB' is missing (null). It is required when creationData.createOption is 'Empty'.")
+	}
+
+	tags := map[string]string{createOptionTag: option}
+	if c.SourceID != "" {
+		tags[sourceIDTag] = c.SourceID
+	}
+
+	all := maps.Clone(cfg.Tags)
+	if all == nil {
+		all = tags
+	} else {
+		maps.Copy(all, tags)
+	}
+
+	cfg.Tags = all
+
+	return nil
+}
+
+// sourceSize is the size of the snapshot or disk an ARM id names, or 0.
+func (m *Mock) sourceSize(id string) int {
+	if name, _ := nameAfter(id, snapshotsSegment); name != "" {
+		for _, s := range m.snapshots.SortedValues() {
+			if named(s.Tags, snapshotNameTag, "", name) {
+				return s.Size
+			}
+		}
+	}
+
+	if name, _ := nameAfter(id, disksSegment); name != "" {
+		for _, v := range m.volumes.SortedValues() {
+			if named(v.Tags, diskNameTag, "", name) {
+				return v.Size
+			}
+		}
+	}
+
+	return 0
+}
+
+// fillStorageDefaults gives restored disks and images the values that a create
+// fills in.
+func (m *Mock) fillStorageDefaults() {
+	for _, id := range m.volumes.Keys() {
+		_, _ = m.volumes.Mutate(id, func(v **driver.VolumeInfo) error {
+			(*v).Location = cmp.Or((*v).Location, defaultLocation)
+
+			return nil
+		})
+	}
+
+	for _, id := range m.images.Keys() {
+		_, _ = m.images.Mutate(id, func(img **driver.ImageInfo) error {
+			fillImageDisk(*img)
+
+			return nil
+		})
+	}
+}
+
+// fillImageDisk gives the operating system disk of an image its defaults. The
+// one of a captured virtual machine is not recorded.
+func fillImageDisk(img *driver.ImageInfo) {
+	if img.OSDiskID == "" {
+		return
+	}
+
+	img.OSType = cmp.Or(img.OSType, osTypeLinux)
+	img.OSState = cmp.Or(img.OSState, osStateGeneralized)
+}

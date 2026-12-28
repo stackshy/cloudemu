@@ -1313,14 +1313,29 @@ services/compute/driver.AzureGalleries.ListGalleryImages(context.Context, string
 services/compute/driver.AzureGalleries.PutGallery(context.Context, AzureGallery) (*AzureGallery, error)
 services/compute/driver.AzureGalleries.PutGalleryImage(context.Context, AzureGalleryImage) (*AzureGalleryImage, error)
 services/compute/driver.AzureGalleries.PutGalleryImageVersion(context.Context, AzureGalleryImageVersion) (*AzureGalleryImageVersion, error)
+services/compute/driver.AzureNamedStorage.FindDisk(context.Context, string, string) (*VolumeInfo, error)
+services/compute/driver.AzureNamedStorage.FindImage(context.Context, string, string) (*ImageInfo, error)
+services/compute/driver.AzureNamedStorage.FindSnapshot(context.Context, string, string) (*SnapshotInfo, error)
+services/compute/driver.AzureNamedStorage.ImageSource(context.Context, AzureImageSource) (ImageConfig, error)
+services/compute/driver.AzureNamedStorage.SnapshotSource(context.Context, string) (string, error)
 services/compute/driver.AzureProximityPlacementGroups.DeleteProximityPlacementGroup(context.Context, string, string, string) error
 services/compute/driver.AzureProximityPlacementGroups.GetProximityPlacementGroup(context.Context, string, string, string) (*AzureProximityPlacementGroup, error)
 services/compute/driver.AzureProximityPlacementGroups.ListProximityPlacementGroups(context.Context, string, string) ([]AzureProximityPlacementGroup, error)
 services/compute/driver.AzureProximityPlacementGroups.PutProximityPlacementGroup(context.Context, AzureProximityPlacementGroup) (*AzureProximityPlacementGroup, error)
 services/compute/driver.AzureSSHKeyUpdater.UpdateKeyPair(context.Context, string, *string, map[string]string) (*KeyPairInfo, error)
+services/compute/driver.AzureScopedSSHKeys.DeleteKeyPairScoped(context.Context, string, string, string) error
+services/compute/driver.AzureScopedSSHKeys.GenerateKeyPairScoped(context.Context, string, string, string) (*KeyPairInfo, error)
+services/compute/driver.AzureScopedSSHKeys.GetKeyPairScoped(context.Context, string, string, string) (*KeyPairInfo, error)
+services/compute/driver.AzureScopedSSHKeys.UpdateKeyPairScoped(context.Context, string, string, string, *string, map[string]string) (*KeyPairInfo, error)
 services/compute/driver.AzureSnapshotController.GrantSnapshotAccess(context.Context, string, string, int) (string, error)
 services/compute/driver.AzureSnapshotController.RevokeSnapshotAccess(context.Context, string) error
 services/compute/driver.AzureSnapshotController.UpdateSnapshot(context.Context, string, map[string]string, int) (*SnapshotInfo, error)
+services/compute/driver.AzureVMActions.AssessPatches(context.Context, string) (time.Time, error)
+services/compute/driver.AzureVMActions.CheckCapture(context.Context, string) error
+services/compute/driver.AzureVMActions.CheckCommand(context.Context, string, AzureCommand) error
+services/compute/driver.AzureVMActions.Reapply(context.Context, string) error
+services/compute/driver.AzureVMActions.RunCommand(context.Context, string) (*AzureCommandOutput, error)
+services/compute/driver.AzureVMActions.SimulateEviction(context.Context, string) error
 services/compute/driver.AzureVMController.Deallocate(context.Context, string) error
 services/compute/driver.AzureVMController.GeneralizeInstance(context.Context, string) error
 services/compute/driver.AzureVMController.PatchInstance(context.Context, string, AzureVMPatch) error

@@ -10,6 +10,7 @@
 package disks
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -43,17 +44,6 @@ const (
 
 	// createOptionEmpty is the default disk createOption (an empty disk).
 	createOptionEmpty = "Empty"
-
-	// snapshotARMNameTag mirrors the ARM-name tag the snapshots handler stamps,
-	// so a Copy source snapshot can be resolved to its driver volume.
-	snapshotARMNameTag = "cloudemu:azureSnapshotName"
-
-	// accessLevelRead is the default disk SAS access level when none is given.
-	accessLevelRead = "Read"
-
-	// defaultAccessDuration is the SAS lifetime (seconds) applied when the
-	// request omits or zeroes durationInSeconds (Azure's own default is 3600).
-	defaultAccessDuration = 3600
 )
 
 // Handler serves Microsoft.Compute/disks requests.
@@ -147,7 +137,7 @@ func (h *Handler) beginGetAccess(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	vol, err := findDiskByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
+	vol, err := h.find(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -159,17 +149,7 @@ func (h *Handler) beginGetAccess(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	access := req.Access
-	if access == "" {
-		access = accessLevelRead
-	}
-
-	duration := req.DurationInSeconds
-	if duration <= 0 {
-		duration = defaultAccessDuration
-	}
-
-	sas, err := accessor.GrantDiskAccess(r.Context(), vol.ID, access, duration)
+	sas, err := accessor.GrantDiskAccess(r.Context(), vol.ID, req.Access, req.DurationInSeconds)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -189,7 +169,7 @@ func (h *Handler) endGetAccess(w http.ResponseWriter, r *http.Request, rp azurea
 		return
 	}
 
-	vol, err := findDiskByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
+	vol, err := h.find(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -250,29 +230,16 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	createOption, sourceID := creationParams(req.Properties.CreationData)
-
-	size := req.Properties.DiskSizeGB
-	if size == 0 && sourceID != "" {
-		size = h.sourceSize(r.Context(), sourceID)
-	}
-
-	if createOption == createOptionEmpty && size == 0 {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
-			"Required parameter 'diskSizeGB' is missing (null). It is required when creationData.createOption is 'Empty'."))
-
-		return
-	}
-
 	cfg := computedriver.VolumeConfig{
-		Size:             size,
+		Size:             req.Properties.DiskSizeGB,
 		VolumeType:       skuName(req.SKU),
 		IOPS:             req.Properties.DiskIOPSReadWrite,
 		Throughput:       req.Properties.DiskMBpsReadWrite,
 		Tier:             diskTier(req.Properties.Tier, skuTier(req.SKU)),
 		Location:         req.Location,
 		AvailabilityZone: firstZone(req.Zones),
-		Tags:             mergeDiskTags(req.Tags, rp.ResourceName, rp.ResourceGroup, rp.Subscription, createOption, sourceID),
+		Tags:             mergeDiskTags(req.Tags, rp.ResourceName, rp.ResourceGroup, rp.Subscription),
+		AzureCreation:    creationOf(req.Properties.CreationData),
 	}
 
 	// ARM CreateOrUpdate is idempotent: an existing disk is updated in place,
@@ -280,7 +247,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	// attachment, rather than delete+recreate, which would leave a duplicate
 	// phantom volume when the disk is attached (DeleteVolume rejects an attached
 	// disk) and churn the uniqueId/timeCreated on every re-PUT.
-	if existing, err := findDiskByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName); err == nil {
+	if existing, err := h.find(r.Context(), rp); err == nil {
 		vol, err := h.updateExistingDisk(r.Context(), existing, cfg)
 		if err != nil {
 			azurearm.WriteCErr(w, err)
@@ -341,74 +308,18 @@ func (h *Handler) writeDiskCreateResponse(
 	writeDiskAsync(w, r, body)
 }
 
-// creationParams extracts the createOption and source resource id from the
-// request's creationData, defaulting createOption to "Empty" when unset.
-func creationParams(c *creationData) (createOption, sourceID string) {
+// creationOf maps creationData as sent. The provider fills in the rest.
+func creationOf(c *creationData) *computedriver.AzureDiskCreation {
 	if c == nil {
-		return createOptionEmpty, ""
+		return &computedriver.AzureDiskCreation{}
 	}
 
-	opt := c.CreateOption
-	if opt == "" {
-		opt = createOptionEmpty
-	}
-
-	src := c.SourceResourceID
-	if src == "" {
-		src = c.SourceURI
-	}
-
-	return opt, src
-}
-
-// sourceSize resolves the size (GB) of a Copy/Restore source referenced by an
-// ARM snapshot or disk id, so a disk created from a source without an explicit
-// diskSizeGB inherits the source's size. Returns 0 when unresolved.
-func (h *Handler) sourceSize(ctx context.Context, sourceID string) int {
-	if name, ok := armName(sourceID, "/snapshots/"); ok {
-		snaps, err := h.compute.DescribeSnapshots(ctx, nil)
-		if err == nil {
-			for i := range snaps {
-				if tagOr(snaps[i].Tags, snapshotARMNameTag, "") == name {
-					return snaps[i].Size
-				}
-			}
-		}
-	}
-
-	if name, ok := armName(sourceID, "/disks/"); ok {
-		vols, err := h.compute.DescribeVolumes(ctx, nil)
-		if err == nil {
-			for i := range vols {
-				if tagOr(vols[i].Tags, armNameTag, "") == name {
-					return vols[i].Size
-				}
-			}
-		}
-	}
-
-	return 0
-}
-
-// armName extracts the trailing resource name from an ARM id after the given
-// "/{type}/" segment (e.g. "/snapshots/"). Reports false when absent.
-func armName(id, segment string) (string, bool) {
-	idx := strings.LastIndex(id, segment)
-	if idx < 0 {
-		return "", false
-	}
-
-	name := id[idx+len(segment):]
-	if i := strings.Index(name, "/"); i >= 0 {
-		name = name[:i]
-	}
-
-	return name, name != ""
+	return &computedriver.AzureDiskCreation{CreateOption: c.CreateOption, SourceID: cmp.Or(c.SourceResourceID, c.SourceURI)}
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	vol, err := findDiskByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
+	vol, err := h.find(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -419,7 +330,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp azurearm.Resour
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	vol, err := findDiskByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
+	vol, err := h.find(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -433,28 +344,24 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 	writeDiskAsync(w, r, nil)
 }
 
-// findDiskByName looks up a volume by its ARM-tagged name.
-func findDiskByName(ctx context.Context, c computedriver.Compute, resourceGroup, name string) (*computedriver.VolumeInfo, error) {
-	vols, err := c.DescribeVolumes(ctx, nil)
+// named returns the calls that find a disk, snapshot or image by ARM name.
+func (h *Handler) named() (computedriver.AzureNamedStorage, error) {
+	n, ok := h.compute.(computedriver.AzureNamedStorage)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "managed disks are not supported")
+	}
+
+	return n, nil
+}
+
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) find(ctx context.Context, rp azurearm.ResourcePath) (*computedriver.VolumeInfo, error) {
+	n, err := h.named()
 	if err != nil {
 		return nil, err
 	}
 
-	for i := range vols {
-		if tagOr(vols[i].Tags, armNameTag, "") != name {
-			continue
-		}
-
-		// A resource's identity in ARM is {subscription, resourceGroup, name};
-		// a same-named disk in another RG is a different resource.
-		if resourceGroup != "" && tagOr(vols[i].Tags, rgTag, "") != resourceGroup {
-			continue
-		}
-
-		return &vols[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "disk %s not found", name)
+	return n.FindDisk(ctx, rp.ResourceGroup, rp.ResourceName)
 }
 
 // toDiskResponse maps a driver VolumeInfo to an ARM disk JSON body.
@@ -467,10 +374,6 @@ func (h *Handler) toDiskResponse(
 	// created in (persisted on the volume) rather than always defaulting.
 	if location == "" {
 		location = vol.Location
-	}
-
-	if location == "" {
-		location = defaultLocation
 	}
 
 	name := tagOr(vol.Tags, armNameTag, rp.ResourceName)
@@ -604,10 +507,10 @@ func skuTier(s *diskSKU) string {
 }
 
 // diskExtraSlots is the headroom for the cloudemu-internal tags mergeDiskTags
-// inserts (name, resource group, createOption, source id).
-const diskExtraSlots = 4
+// inserts (name, resource group, subscription).
+const diskExtraSlots = 3
 
-func mergeDiskTags(in map[string]string, name, resourceGroup, subscription, createOption, sourceID string) map[string]string {
+func mergeDiskTags(in map[string]string, name, resourceGroup, subscription string) map[string]string {
 	out := make(map[string]string, len(in)+diskExtraSlots)
 
 	for k, v := range in {
@@ -622,14 +525,6 @@ func mergeDiskTags(in map[string]string, name, resourceGroup, subscription, crea
 
 	if subscription != "" {
 		out[subTag] = subscription
-	}
-
-	if createOption != "" {
-		out[createOptionTag] = createOption
-	}
-
-	if sourceID != "" {
-		out[sourceIDTag] = sourceID
 	}
 
 	return out

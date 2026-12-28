@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -155,9 +154,6 @@ func putGallery(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath
 		return
 	case r.Method == http.MethodPatch:
 		g = *cur
-	case req.Location == "":
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationRequired, msgLocationRequired))
-		return
 	default:
 		g = computedriver.AzureGallery{
 			Name: rp.ResourceName, Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup, Location: req.Location,

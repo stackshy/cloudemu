@@ -40,6 +40,10 @@ func clonePPG(in *driver.AzureProximityPlacementGroup) driver.AzureProximityPlac
 func (m *Mock) PutProximityPlacementGroup(
 	_ context.Context, ppg driver.AzureProximityPlacementGroup,
 ) (*driver.AzureProximityPlacementGroup, error) {
+	if err := requireLocation(ppg.Location); err != nil {
+		return nil, err
+	}
+
 	if ppg.Type == "" {
 		ppg.Type = ppgTypeStandard
 	}
@@ -105,6 +109,10 @@ func sortedClones[T any](all map[string]*T, clone func(*T) T, keep func(*T) bool
 // DeleteProximityPlacementGroup removes a proximity placement group.
 func (m *Mock) DeleteProximityPlacementGroup(ctx context.Context, subscription, resourceGroup, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.Compute/proximityPlacementGroups", name)
+
+	if err := m.checkPlacementGroupUnused(subscription, resourceGroup, name); err != nil {
+		return err
+	}
 
 	if !m.proximityPlacementGroups.Delete(scopedKey(subscription, resourceGroup, name)) {
 		return cerrors.Newf(cerrors.NotFound, "proximity placement group %q not found", name)

@@ -41,6 +41,10 @@ func cloneReservation(in *driver.AzureCapacityReservation) driver.AzureCapacityR
 func (m *Mock) PutCapacityReservationGroup(
 	_ context.Context, group driver.AzureCapacityReservationGroup,
 ) (*driver.AzureCapacityReservationGroup, error) {
+	if err := requireLocation(group.Location); err != nil {
+		return nil, err
+	}
+
 	key := scopedKey(group.Subscription, group.ResourceGroup, group.Name)
 
 	m.treeMu.Lock()
@@ -123,6 +127,10 @@ func (m *Mock) reservationsOf(subscription, resourceGroup, group string) []drive
 func (m *Mock) PutCapacityReservation(
 	_ context.Context, res driver.AzureCapacityReservation,
 ) (*driver.AzureCapacityReservation, error) {
+	if err := requireLocation(res.Location); err != nil {
+		return nil, err
+	}
+
 	m.treeMu.Lock()
 	defer m.treeMu.Unlock()
 
