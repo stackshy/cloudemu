@@ -2678,6 +2678,7 @@ services/iam/driver.TrustEvaluator.EvaluateTrust(context.Context, *TrustRequest)
 services/insights/driver.DiagnosticSettings.CreateOrUpdateDiagnosticSetting(context.Context, string, string, map[string]any) (*DiagnosticSetting, bool, error)
 services/insights/driver.DiagnosticSettings.DeleteDiagnosticSetting(context.Context, string, string) (bool, error)
 services/insights/driver.DiagnosticSettings.GetDiagnosticSetting(context.Context, string, string) (*DiagnosticSetting, error)
+services/insights/driver.DiagnosticSettings.GetDiagnosticSettingsCategory(context.Context, string, string) (*DiagnosticSettingsCategory, error)
 services/insights/driver.DiagnosticSettings.ListDiagnosticSettings(context.Context, string) ([]DiagnosticSetting, error)
 services/insights/driver.DiagnosticSettings.ListDiagnosticSettingsCategories(context.Context, string) ([]DiagnosticSettingsCategory, error)
 services/insights/driver.Insights embeds DiagnosticSettings

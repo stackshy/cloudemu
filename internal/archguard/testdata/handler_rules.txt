@@ -64,7 +64,7 @@ server/azure/images	debt	G1	G1-def-server-rules	12
 server/azure/keyvault	debt	G1	G1-def-server-rules	2
 server/azure/loadbalancer	debt	G1	G1-def-server-rules	16
 server/azure/logic	debt	G1	G1-def-server-rules
-server/azure/monitor	debt	G1	G1-def-server-rules	6
+server/azure/monitor	debt	G1	G1-def-server-rules	4
 server/azure/notificationhubs	debt	G1	G1-def-server-rules
 server/azure/privatedns	debt	G1	G1-def-server-rules
 server/azure/providers	debt	G1	G1-def-server-rules

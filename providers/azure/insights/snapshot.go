@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
 
 var _ snapshot.Versioned = (*Mock)(nil)
@@ -55,6 +56,15 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	if len(snap.Resources) > 0 {
 		if err := m.resources.LoadSnapshot(snap.Resources); err != nil {
 			return fmt.Errorf("insights: restore resources: %w", err)
+		}
+
+		// Older states hold only what the request named.
+		for _, key := range m.resources.Keys() {
+			m.resources.Update(key, func(res driver.Resource) driver.Resource {
+				fillDefaults(&res)
+
+				return res
+			})
 		}
 	}
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
 
@@ -134,4 +135,21 @@ func expandGroup(cats []driver.DiagnosticSettingsCategory, group string) []strin
 	}
 
 	return out
+}
+
+// GetDiagnosticSettingsCategory returns one category the type of resourceURI
+// can send, in any casing of its name.
+func (m *Mock) GetDiagnosticSettingsCategory(ctx context.Context, resourceURI, name string) (*driver.DiagnosticSettingsCategory, error) {
+	cats, err := m.ListDiagnosticSettingsCategories(ctx, resourceURI)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range cats {
+		if strings.EqualFold(cats[i].Name, name) {
+			return &cats[i], nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound, "The diagnostic settings category '%s' doesn't exist.", name)
 }
