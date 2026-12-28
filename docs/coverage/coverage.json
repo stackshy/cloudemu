@@ -20944,6 +20944,24 @@
         ]
       },
       {
+        "name": "FinalSnapshotClusters",
+        "doc": "FinalSnapshotClusters is FinalSnapshotInstances for clusters.",
+        "operations": [
+          {
+            "name": "DeleteClusterWithSnapshot"
+          }
+        ]
+      },
+      {
+        "name": "FinalSnapshotInstances",
+        "doc": "FinalSnapshotInstances is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "DeleteInstanceWithSnapshot"
+          }
+        ]
+      },
+      {
         "name": "FirewallRules",
         "doc": "FirewallRules is an OPTIONAL capability for managing server firewall rules,",
         "operations": [

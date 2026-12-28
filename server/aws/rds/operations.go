@@ -389,57 +389,20 @@ func (h *Handler) deleteDBInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(insts) == 0 {
-		writeErr(w, errInstanceNotFound(id))
-		return
-	}
-
 	last := insts[0]
 	last.State = rdsdriver.StateDeleting
 
-	// A deletion-protected instance cannot be deleted; the flag must be cleared
-	// via ModifyDBInstance first. Real RDS rejects with InvalidParameterCombination
-	// and leaves the instance untouched.
-	if last.DeletionProtection {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeInvalidParameterCombination,
-			"Cannot delete protected DB Instance, please disable deletion protection and try again."))
-
+	del, ok := h.db.(rdsdriver.FinalSnapshotInstances)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "final snapshots are not supported"))
 		return
 	}
 
-	// A standalone instance takes a final snapshot unless SkipFinalSnapshot is
-	// set. When a final snapshot is requested, FinalDBSnapshotIdentifier is
-	// mandatory (InvalidParameterCombination otherwise). Cluster members carry no
-	// final-snapshot semantics; that belongs to DeleteDBCluster.
-	var finalID string
-
-	if last.ClusterID == "" && !formBool(r.Form.Get("SkipFinalSnapshot")) {
-		finalID = r.Form.Get("FinalDBSnapshotIdentifier")
-		if finalID == "" {
-			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeInvalidParameterCombination,
-				"FinalDBSnapshotIdentifier is required unless SkipFinalSnapshot is true"))
-
-			return
-		}
-
-		if _, err := h.db.CreateSnapshot(r.Context(),
-			rdsdriver.SnapshotConfig{ID: finalID, InstanceID: id}); err != nil {
-			writeErr(w, err)
-			return
-		}
+	final := rdsdriver.FinalSnapshot{
+		Skip: formBool(r.Form.Get("SkipFinalSnapshot")), ID: r.Form.Get("FinalDBSnapshotIdentifier"),
 	}
-
-	if err := h.db.DeleteInstance(r.Context(), id); err != nil {
-		// The delete precondition (live read replicas, invalid state) is enforced
-		// inside DeleteInstance, so a rejection can land after the final snapshot
-		// was already written. Roll that snapshot back so a rejected delete leaves
-		// no phantom snapshot behind. Real RDS validates before taking it.
-		if finalID != "" {
-			_ = h.db.DeleteSnapshot(r.Context(), finalID)
-		}
-
+	if err := del.DeleteInstanceWithSnapshot(r.Context(), id, final); err != nil {
 		writeErr(w, err)
-
 		return
 	}
 
@@ -460,8 +423,8 @@ func (h *Handler) startDBInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	insts, err := h.db.DescribeInstances(r.Context(), []string{id})
-	if err != nil || len(insts) == 0 {
-		writeErr(w, errInstanceNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -482,8 +445,8 @@ func (h *Handler) stopDBInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	insts, err := h.db.DescribeInstances(r.Context(), []string{id})
-	if err != nil || len(insts) == 0 {
-		writeErr(w, errInstanceNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -504,8 +467,8 @@ func (h *Handler) rebootDBInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	insts, err := h.db.DescribeInstances(r.Context(), []string{id})
-	if err != nil || len(insts) == 0 {
-		writeErr(w, errInstanceNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -648,43 +611,19 @@ func (h *Handler) deleteDBCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(clusters) == 0 {
-		writeErr(w, errClusterNotFound(id))
-		return
-	}
-
 	last := clusters[0]
 	last.State = rdsdriver.StateDeleting
 
-	// A deletion-protected cluster cannot be deleted; the flag must be cleared via
-	// ModifyDBCluster first. Real RDS rejects with InvalidParameterCombination.
-	if last.DeletionProtection {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeInvalidParameterCombination,
-			"Cannot delete protected DB Cluster, please disable deletion protection and try again."))
-
+	del, ok := h.db.(rdsdriver.FinalSnapshotClusters)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "final snapshots are not supported"))
 		return
 	}
 
-	// A cluster takes a final snapshot unless SkipFinalSnapshot is set. When a
-	// final snapshot is requested, FinalDBSnapshotIdentifier is mandatory
-	// (InvalidParameterCombination otherwise), mirroring DeleteDBInstance.
-	if !formBool(r.Form.Get("SkipFinalSnapshot")) {
-		finalID := r.Form.Get("FinalDBSnapshotIdentifier")
-		if finalID == "" {
-			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeInvalidParameterCombination,
-				"FinalDBSnapshotIdentifier is required unless SkipFinalSnapshot is true"))
-
-			return
-		}
-
-		if _, err := h.db.CreateClusterSnapshot(r.Context(),
-			rdsdriver.ClusterSnapshotConfig{ID: finalID, ClusterID: id}); err != nil {
-			writeErr(w, err)
-			return
-		}
+	final := rdsdriver.FinalSnapshot{
+		Skip: formBool(r.Form.Get("SkipFinalSnapshot")), ID: r.Form.Get("FinalDBSnapshotIdentifier"),
 	}
-
-	if err := h.db.DeleteCluster(r.Context(), id); err != nil {
+	if err := del.DeleteClusterWithSnapshot(r.Context(), id, final); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -706,8 +645,8 @@ func (h *Handler) startDBCluster(w http.ResponseWriter, r *http.Request) {
 	}
 
 	clusters, err := h.db.DescribeClusters(r.Context(), []string{id})
-	if err != nil || len(clusters) == 0 {
-		writeErr(w, errClusterNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -728,8 +667,8 @@ func (h *Handler) stopDBCluster(w http.ResponseWriter, r *http.Request) {
 	}
 
 	clusters, err := h.db.DescribeClusters(r.Context(), []string{id})
-	if err != nil || len(clusters) == 0 {
-		writeErr(w, errClusterNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -780,15 +719,6 @@ func (h *Handler) describeDBSnapshots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A specific DBSnapshotIdentifier that matches nothing is a hard error in
-	// real RDS (DBSnapshotNotFoundFault), mirroring DescribeDBInstances /
-	// DescribeDBClusters; the provider's filter-style lookup returns an empty
-	// set instead, so surface the fault here.
-	if id != "" && len(snaps) == 0 {
-		writeErr(w, errSnapshotNotFound(id))
-		return
-	}
-
 	page, ok := paginateRDS(w, r, snaps, func(s *rdsdriver.Snapshot) string { return s.ID })
 	if !ok {
 		return
@@ -811,8 +741,8 @@ func (h *Handler) deleteDBSnapshot(w http.ResponseWriter, r *http.Request) {
 	id := r.Form.Get("DBSnapshotIdentifier")
 
 	snaps, err := h.db.DescribeSnapshots(r.Context(), []string{id}, "")
-	if err != nil || len(snaps) == 0 {
-		writeErr(w, errSnapshotNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -918,16 +848,19 @@ func (h *Handler) deleteDBClusterSnapshot(w http.ResponseWriter, r *http.Request
 	id := r.Form.Get("DBClusterSnapshotIdentifier")
 
 	snaps, err := h.db.DescribeClusterSnapshots(r.Context(), []string{id}, "")
-	if err != nil || len(snaps) == 0 {
-		writeErr(w, errClusterSnapshotNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
-
-	last := snaps[0]
 
 	if err := h.db.DeleteClusterSnapshot(r.Context(), id); err != nil {
 		writeErr(w, err)
 		return
+	}
+
+	last := rdsdriver.ClusterSnapshot{ID: id}
+	if len(snaps) > 0 {
+		last = snaps[0]
 	}
 
 	awsquery.WriteXMLResponse(w, deleteDBClusterSnapshotResponse{

@@ -237,45 +237,20 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(clusters) == 0 {
-		writeErr(w, errClusterNotFound(id))
-		return
-	}
-
 	last := clusters[0]
 	last.State = rdbdriver.StateDeleting
 
-	// Unless SkipFinalClusterSnapshot is set, real Redshift takes a final manual
-	// snapshot before removing the cluster and requires a
-	// FinalClusterSnapshotIdentifier to name it (InvalidParameterCombination
-	// otherwise). The snapshot is visible in DescribeClusterSnapshots afterwards.
-	var finalID string
-
-	if !formBool(r.Form.Get("SkipFinalClusterSnapshot")) {
-		finalID = r.Form.Get("FinalClusterSnapshotIdentifier")
-		if finalID == "" {
-			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeInvalidParameterCombination,
-				"FinalClusterSnapshotIdentifier is required unless SkipFinalClusterSnapshot is true"))
-
-			return
-		}
-
-		if _, err := h.db.CreateClusterSnapshot(r.Context(),
-			rdbdriver.ClusterSnapshotConfig{ID: finalID, ClusterID: id}); err != nil {
-			writeErr(w, err)
-			return
-		}
+	del, ok := h.db.(rdbdriver.FinalSnapshotClusters)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "final snapshots are not supported"))
+		return
 	}
 
-	if err := h.db.DeleteCluster(r.Context(), id); err != nil {
-		// DeleteCluster can still fail (engine deprovision, race); roll the final
-		// snapshot back so a rejected delete leaves no phantom snapshot behind.
-		if finalID != "" {
-			_ = h.db.DeleteClusterSnapshot(r.Context(), finalID)
-		}
-
+	final := rdbdriver.FinalSnapshot{
+		Skip: formBool(r.Form.Get("SkipFinalClusterSnapshot")), ID: r.Form.Get("FinalClusterSnapshotIdentifier"),
+	}
+	if err := del.DeleteClusterWithSnapshot(r.Context(), id, final); err != nil {
 		writeErr(w, err)
-
 		return
 	}
 
@@ -295,8 +270,8 @@ func (h *Handler) rebootCluster(w http.ResponseWriter, r *http.Request) {
 	}
 
 	clusters, err := h.db.DescribeClusters(r.Context(), []string{id})
-	if err != nil || len(clusters) == 0 {
-		writeErr(w, errClusterNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -371,16 +346,19 @@ func (h *Handler) deleteClusterSnapshot(w http.ResponseWriter, r *http.Request) 
 	id := r.Form.Get("SnapshotIdentifier")
 
 	snaps, err := h.db.DescribeClusterSnapshots(r.Context(), []string{id}, "")
-	if err != nil || len(snaps) == 0 {
-		writeErr(w, errClusterSnapshotNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
-
-	last := snaps[0]
 
 	if err := h.db.DeleteClusterSnapshot(r.Context(), id); err != nil {
 		writeErr(w, err)
 		return
+	}
+
+	last := rdbdriver.ClusterSnapshot{ID: id}
+	if len(snaps) > 0 {
+		last = snaps[0]
 	}
 
 	awsquery.WriteXMLResponse(w, deleteClusterSnapshotResponse{
@@ -422,9 +400,8 @@ func (h *Handler) describeLoggingStatus(w http.ResponseWriter, r *http.Request) 
 	id := r.Form.Get("ClusterIdentifier")
 
 	// The cluster must exist; ClusterNotFound (404) otherwise, matching AWS.
-	clusters, err := h.db.DescribeClusters(r.Context(), []string{id})
-	if err != nil || len(clusters) == 0 {
-		writeErr(w, errClusterNotFound(id))
+	if _, err := h.db.DescribeClusters(r.Context(), []string{id}); err != nil {
+		writeErr(w, err)
 		return
 	}
 

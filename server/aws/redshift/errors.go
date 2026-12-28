@@ -9,14 +9,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
-func errClusterNotFound(id string) error {
-	return cerrors.Newf(cerrors.NotFound, "Redshift cluster %q not found", id)
-}
-
-func errClusterSnapshotNotFound(id string) error {
-	return cerrors.Newf(cerrors.NotFound, "Redshift cluster snapshot %q not found", id)
-}
-
 const codeInvalidParameterCombination = "InvalidParameterCombination"
 
 // errorTable holds the Redshift error codes of err. The fault of a missing,

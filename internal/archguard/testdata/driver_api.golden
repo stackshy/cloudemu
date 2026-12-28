@@ -4286,6 +4286,8 @@ services/relationaldb/driver.FailoverGroups.FailoverFailoverGroup(context.Contex
 services/relationaldb/driver.FailoverGroups.GetFailoverGroup(context.Context, string, string) (*FailoverGroup, error)
 services/relationaldb/driver.FailoverGroups.ListFailoverGroups(context.Context, string) ([]FailoverGroup, error)
 services/relationaldb/driver.FailoverGroups.UpdateFailoverGroup(context.Context, FailoverGroupConfig) (*FailoverGroup, error)
+services/relationaldb/driver.FinalSnapshotClusters.DeleteClusterWithSnapshot(context.Context, string, FinalSnapshot) error
+services/relationaldb/driver.FinalSnapshotInstances.DeleteInstanceWithSnapshot(context.Context, string, FinalSnapshot) error
 services/relationaldb/driver.FirewallRules.CreateFirewallRule(context.Context, FirewallRuleConfig) (*FirewallRule, error)
 services/relationaldb/driver.FirewallRules.DeleteFirewallRule(context.Context, string, string) error
 services/relationaldb/driver.FirewallRules.GetFirewallRule(context.Context, string, string) (*FirewallRule, error)

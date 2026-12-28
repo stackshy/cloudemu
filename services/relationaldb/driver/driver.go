@@ -1172,6 +1172,25 @@ type ScopedDelete interface {
 	DeleteInstanceInScope(ctx context.Context, id string, filter scope.Scope) error
 }
 
+// FinalSnapshot says what a delete does with the data of the resource: take a
+// snapshot named ID, or none when Skip is set.
+type FinalSnapshot struct {
+	Skip bool
+	ID   string
+}
+
+// FinalSnapshotInstances is an OPTIONAL capability, discovered by type
+// assertion: a delete that takes a final snapshot first. A refused delete
+// leaves no snapshot.
+type FinalSnapshotInstances interface {
+	DeleteInstanceWithSnapshot(ctx context.Context, id string, final FinalSnapshot) error
+}
+
+// FinalSnapshotClusters is FinalSnapshotInstances for clusters.
+type FinalSnapshotClusters interface {
+	DeleteClusterWithSnapshot(ctx context.Context, id string, final FinalSnapshot) error
+}
+
 // VNetRuleConfig describes a virtual-network rule to create (Azure SQL).
 type VNetRuleConfig struct {
 	Server                string

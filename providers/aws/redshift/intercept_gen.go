@@ -194,6 +194,19 @@ func (a *API) DeleteClusterSubnetGroup(ctx context.Context, name string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteClusterSubnetGroup(ctx, name) })
 }
 
+func (a *API) DeleteClusterWithSnapshot(ctx context.Context, id string, final rdbdriver.FinalSnapshot) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteClusterWithSnapshot(ctx, id, final)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DeleteClusterWithSnapshot", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "final": final} },
+		func(ctx context.Context) error { return a.Mock.DeleteClusterWithSnapshot(ctx, id, final) })
+}
+
 func (a *API) DeleteEventSubscription(ctx context.Context, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
