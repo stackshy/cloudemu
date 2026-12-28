@@ -11,6 +11,15 @@ import (
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
+// registryAudiences are the resources of an Entra token a registry exchanges:
+// the registry's own, which the SDKs ask for, and the Resource Manager's, which
+// the Azure CLI uses.
+func registryAudiences() []string {
+	return []string{
+		"https://containerregistry.azure.net", "https://management.azure.com", "https://management.core.windows.net",
+	}
+}
+
 // registryAuthenticator checks the callers of a container registry: an access
 // token the registry issued, and at its token endpoints the token the caller
 // gives for a new one.

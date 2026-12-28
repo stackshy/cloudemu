@@ -166,7 +166,7 @@ What isn't there: API keys (`?key=`), public objects (`allUsers`), user credenti
 
 ## Azure in detail
 
-The audience of a token can be Resource Manager, Graph, a data-plane host such as `https://storage.azure.com`, or CloudEmu's own address. The token endpoint sets it from the `scope` or `resource` you ask for. Storage, Key Vault and Cosmos DB refuse a token for another service.
+The audience of a token can be Resource Manager, Graph, a data-plane host such as `https://storage.azure.com`, or CloudEmu's own address. The token endpoint sets it from the `scope` or `resource` you ask for. Storage, Key Vault, Cosmos DB, Event Grid and the container registry refuse a token for another service. The registry also takes one for Resource Manager.
 
 A wrong account key or a changed SAS token gets a 403 `AuthenticationFailed`, and so does a request signed more than 15 minutes ago. Anyone can read a container with public access. In any other container a read without credentials answers 401, or 404 if it names no `x-ms-version` or one before 2019-12-12. A SAS token needs an expiry time, and only the account key or an Entra token reads or sets an access policy. To copy a blob you also need access to the source: the key of the same account, an Entra token, a SAS token in the source URL, or a public container. If you turn off shared key access or public access for the account, its keys or the public reads stop working.
 

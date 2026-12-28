@@ -19,6 +19,9 @@ import (
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
+// eventGridAudience is the resource of an Entra token for Event Grid.
+const eventGridAudience = "https://eventgrid.azure.net"
+
 const (
 	headerSASKey   = "Aeg-Sas-Key"
 	headerSASToken = "Aeg-Sas-Token" //nolint:gosec // header name, not a credential
@@ -71,7 +74,7 @@ func (a eventGridAuthenticator) Scope(r *http.Request, c *server.Call) error {
 func (a eventGridAuthenticator) Authenticate(r *http.Request, c *server.Call) (context.Context, error) {
 	if r.Header.Get(headerSASKey) == "" && r.Header.Get(headerSASToken) == "" {
 		if token, ok := bearerToken(r); ok {
-			return bearerContext(r, a.tokens, token, "")
+			return bearerContext(r, a.tokens, token, eventGridAudience)
 		}
 
 		if auth := r.Header.Get("Authorization"); !strings.HasPrefix(auth, sasAuthPrefix) && !strings.HasPrefix(auth, sharedKeyPrefix) {

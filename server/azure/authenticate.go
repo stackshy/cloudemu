@@ -44,17 +44,17 @@ func (a bearerAuthenticator) Authenticate(r *http.Request, _ *server.Call) (cont
 		return nil, cerrors.NewReason(cerrors.Unauthenticated, reason, "Request is missing a Bearer authentication token")
 	}
 
-	return bearerContext(r, a.tokens, token, "")
+	return bearerContext(r, a.tokens, token)
 }
 
 // bearerContext checks token and returns the context of r with its caller. A
-// service with a resource of its own names it in audience: a token for another
+// service with a resource of its own names it in audiences: a token for another
 // Azure service is refused there. Such a token may also name the host the
 // request was sent to.
-func bearerContext(r *http.Request, tokens iamdriver.AzureTokens, token, audience string) (context.Context, error) {
+func bearerContext(r *http.Request, tokens iamdriver.AzureTokens, token string, audiences ...string) (context.Context, error) {
 	p, err := tokens.VerifyToken(token, r.Host)
-	if err == nil && audience != "" {
-		err = checkAudience(tokens, token, audience, "https://"+r.Host)
+	if err == nil && len(audiences) > 0 {
+		err = checkAudience(tokens, token, append(audiences, "https://"+r.Host)...)
 	}
 
 	if err != nil {
