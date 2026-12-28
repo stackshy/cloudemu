@@ -27,6 +27,7 @@ type OCIUser struct {
 // OCIUsers is where OCI keeps its users and their API keys.
 type OCIUsers interface {
 	CreateOCIUser(ctx context.Context, spec iamdriver.OCIPrincipalSpec) (*iamdriver.OCIPrincipalInfo, error)
+	ListOCIUsers(ctx context.Context, compartmentID string) ([]iamdriver.OCIPrincipalInfo, error)
 	UploadAPIKey(ctx context.Context, userID, keyPEM string) (*iamdriver.APIKeyInfo, error)
 }
 
@@ -48,21 +49,44 @@ func applyOCIUsers(ctx context.Context, users []OCIUser, d OCIUsers, ignoreExist
 	for i := range users {
 		u := &users[i]
 
-		made, err := d.CreateOCIUser(ctx, iamdriver.OCIPrincipalSpec{ID: u.ID, Name: u.Name, Description: u.Name})
-		if ignoreExisting && cerrors.IsAlreadyExists(err) {
-			continue
-		}
-
+		id, err := ociUserID(ctx, u, d, ignoreExisting)
 		if err != nil {
 			return fmt.Errorf("seed oci user %q: %w", u.Name, err)
 		}
 
 		for _, key := range u.APIKeys {
-			if _, err := d.UploadAPIKey(ctx, made.ID, key); err != nil {
+			if _, err := d.UploadAPIKey(ctx, id, key); err != nil && (!ignoreExisting || !cerrors.IsAlreadyExists(err)) {
 				return fmt.Errorf("seed oci user %q: API key: %w", u.Name, err)
 			}
 		}
 	}
 
 	return nil
+}
+
+// ociUserID creates u and returns its OCID. With ignoreExisting it returns that
+// of the user that is there already, so a key added to the fixtures later is
+// uploaded too.
+func ociUserID(ctx context.Context, u *OCIUser, d OCIUsers, ignoreExisting bool) (string, error) {
+	made, err := d.CreateOCIUser(ctx, iamdriver.OCIPrincipalSpec{ID: u.ID, Name: u.Name, Description: u.Name})
+	if err == nil {
+		return made.ID, nil
+	}
+
+	if !ignoreExisting || !cerrors.IsAlreadyExists(err) {
+		return "", err
+	}
+
+	users, listErr := d.ListOCIUsers(ctx, "")
+	if listErr != nil {
+		return "", listErr
+	}
+
+	for i := range users {
+		if users[i].ID == u.ID || users[i].Name == u.Name {
+			return users[i].ID, nil
+		}
+	}
+
+	return "", err
 }
