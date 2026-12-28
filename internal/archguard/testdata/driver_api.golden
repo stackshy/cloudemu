@@ -408,12 +408,16 @@ services/aps/driver.APS.TagResource(context.Context, string, map[string]string) 
 services/aps/driver.APS.UntagResource(context.Context, string, []string) error
 services/aps/driver.APS.UpdateLoggingConfiguration(context.Context, string, string) (*LoggingConfiguration, error)
 services/aps/driver.APS.UpdateWorkspaceAlias(context.Context, string, string) error
+services/armdeployments/driver.Deployments.CancelDeployment(context.Context, string, string, string) error
 services/armdeployments/driver.Deployments.CreateOrUpdateDeployment(context.Context, *Deployment) (bool, error)
 services/armdeployments/driver.Deployments.DeleteDeployment(context.Context, string, string, string) (bool, error)
 services/armdeployments/driver.Deployments.GetDeployment(context.Context, string, string, string) (*Deployment, error)
+services/armdeployments/driver.Deployments.GetDeploymentOperation(context.Context, string, string, string, string) (*Deployment, *Operation, error)
 services/armdeployments/driver.Deployments.ListDeployments(context.Context, string, string) ([]Deployment, error)
 services/armdeployments/driver.Deployments.WhatIf(context.Context, *WhatIfInput) (*WhatIfResult, error)
 services/armdeployments/driver.History.Recorded(string, string, string) (*Deployment, bool)
+services/armdeployments/driver.Rules.DeploymentLocation(string, string, string) (string, error)
+services/armdeployments/driver.Rules.DeploymentMode(string, string) (string, error)
 services/athena/driver.Athena embeds catalogAPI
 services/athena/driver.Athena embeds engineAPI
 services/athena/driver.Athena embeds namedQueryAPI

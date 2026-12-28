@@ -1,7 +1,7 @@
 // Package armdeployments holds Azure Resource Manager deployment records
 // (Microsoft.Resources/deployments) in a persisted store, so serve --persist
 // keeps a deployment's history, outputs and operations across a restart. The
-// ARM wire handler in server/azure/deployments owns request semantics, runs the
+// ARM wire handler in server/azure/deployments evaluates the templates, runs the
 // deployments and reads what a What-If preview compares; the comparison is here.
 package armdeployments
 
@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
@@ -21,6 +20,7 @@ import (
 var (
 	_ driver.Deployments = (*Mock)(nil)
 	_ driver.History     = (*Mock)(nil)
+	_ driver.Rules       = (*Mock)(nil)
 )
 
 // Mock is the deployment store, keyed case-insensitively by (subscription,
@@ -53,21 +53,19 @@ func (m *Mock) CreateOrUpdateDeployment(_ context.Context, d *driver.Deployment)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	stored := d.Clone()
+	fillOperations(&stored)
+
 	k := key(d.Subscription, d.ResourceGroup, d.Name)
 	existed = m.store.Has(k)
-	m.store.Set(k, d.Clone())
+	m.store.Set(k, stored)
 
 	return existed, nil
 }
 
 // GetDeployment returns the deployment at (sub, rg, name).
 func (m *Mock) GetDeployment(_ context.Context, sub, rg, name string) (*driver.Deployment, error) {
-	d, ok := m.Recorded(sub, rg, name)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Deployment '%s' could not be found.", name)
-	}
-
-	return d, nil
+	return m.deployment(sub, rg, name)
 }
 
 // Recorded returns the deployment at (sub, rg, name), if there is one.

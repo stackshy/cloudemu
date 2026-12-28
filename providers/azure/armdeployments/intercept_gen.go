@@ -27,6 +27,19 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) CancelDeployment(ctx context.Context, sub string, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CancelDeployment(ctx, sub, rg, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "armdeployments", Native: a.native, Operation: "CancelDeployment", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
+		func(ctx context.Context) error { return a.Mock.CancelDeployment(ctx, sub, rg, name) })
+}
+
 func (a *API) CreateOrUpdateDeployment(ctx context.Context, d *driver.Deployment) (bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -70,6 +83,21 @@ func (a *API) GetDeployment(ctx context.Context, sub string, rg string, name str
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "armdeployments", Native: a.native, Operation: "GetDeployment", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
 		func(ctx context.Context) (*driver.Deployment, error) { return a.Mock.GetDeployment(ctx, sub, rg, name) })
+}
+
+func (a *API) GetDeploymentOperation(ctx context.Context, sub string, rg string, name string, id string) (*driver.Deployment, *driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetDeploymentOperation(ctx, sub, rg, name, id)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "armdeployments", Native: a.native, Operation: "GetDeploymentOperation", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "id": id} },
+		func(ctx context.Context) (*driver.Deployment, *driver.Operation, error) {
+			return a.Mock.GetDeploymentOperation(ctx, sub, rg, name, id)
+		})
 }
 
 func (a *API) ListDeployments(ctx context.Context, sub string, rg string) ([]driver.Deployment, error) {

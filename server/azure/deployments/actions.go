@@ -2,7 +2,6 @@ package deployments
 
 import (
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	template "github.com/stackshy/cloudemu/v2/internal/armtemplate"
@@ -74,37 +73,32 @@ func (h *Handler) exportTemplate(w http.ResponseWriter, r *http.Request, rt *rou
 	}{tpl})
 }
 
-// cancel refuses to cancel a deployment: deployments here finish inside the
-// PUT, so every stored deployment is already in a terminal state, which real
-// ARM will not cancel.
+// cancel asks the store to cancel a deployment.
 func (h *Handler) cancel(w http.ResponseWriter, r *http.Request, rt *route) {
-	d, ok := h.stored(w, r, rt)
-	if !ok {
+	if err := h.store.CancelDeployment(r.Context(), rt.sub, rt.rg, rt.name); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonDeploymentCannotBeCancelled,
-		"The deployment '"+rt.name+"' cannot be canceled because it is in the terminal state '"+d.ProvisioningState+"'."))
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // operations lists the deployment operations, or returns one by id.
 func (h *Handler) operations(w http.ResponseWriter, r *http.Request, rt *route) {
-	d, ok := h.stored(w, r, rt)
-	if !ok {
+	if rt.id != "" {
+		d, op, err := h.store.GetDeploymentOperation(r.Context(), rt.sub, rt.rg, rt.name, rt.id)
+		if err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+
+		azurearm.WriteJSON(w, http.StatusOK, renderOperation(d, op))
+
 		return
 	}
 
-	if rt.id != "" {
-		for i := range d.Operations {
-			if strings.EqualFold(d.Operations[i].OperationID, rt.id) {
-				azurearm.WriteJSON(w, http.StatusOK, renderOperation(d, &d.Operations[i]))
-				return
-			}
-		}
-
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDeploymentOperationNotFound,
-			"The deployment operation '"+rt.id+"' could not be found."))
-
+	d, ok := h.stored(w, r, rt)
+	if !ok {
 		return
 	}
 

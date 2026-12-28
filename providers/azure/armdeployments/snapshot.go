@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 )
 
 var _ snapshot.Versioned = (*Mock)(nil)
@@ -31,6 +32,14 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	if err := m.store.LoadSnapshot(seg.State); err != nil {
 		return fmt.Errorf("armdeployments: restore store: %w", err)
+	}
+
+	for _, k := range m.store.Keys() {
+		_, _ = m.store.Mutate(k, func(d *driver.Deployment) error {
+			fillOperations(d)
+
+			return nil
+		})
 	}
 
 	return nil
