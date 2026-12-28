@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -49,8 +50,13 @@ func (m *Mock) BucketInOtherRegion(_ context.Context, name string) (string, erro
 
 // checkLocationConstraint refuses a LocationConstraint for another region. Only
 // the endpoint of us-east-1 creates buckets elsewhere.
-func (m *Mock) checkLocationConstraint(constraint string) error {
-	if constraint == "" || constraint == m.opts.Region || m.opts.Region == globalEndpointRegion {
+func (m *Mock) checkLocationConstraint(ctx context.Context, constraint string) error {
+	endpoint := m.opts.Region
+	if req, ok := scope.FromContext(ctx); ok && req.Region != "" {
+		endpoint = req.Region // one mock can stand behind the endpoints of all regions
+	}
+
+	if constraint == "" || constraint == endpoint || endpoint == globalEndpointRegion {
 		return nil
 	}
 
