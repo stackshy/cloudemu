@@ -1311,6 +1311,10 @@
         "doc": "GetAzureApplicationGateway returns the gateway identified by"
       },
       {
+        "name": "GetAzureApplicationGatewayChild",
+        "doc": "GetAzureApplicationGatewayChild returns the child named child of a nested"
+      },
+      {
         "name": "ListAzureApplicationGateways",
         "doc": "ListAzureApplicationGateways returns the gateways in rg, or all when rg is"
       },
@@ -1812,6 +1816,10 @@
     "interface": "Deployments",
     "operations": [
       {
+        "name": "CancelDeployment",
+        "doc": "CancelDeployment stops a running deployment. One that has finished is"
+      },
+      {
         "name": "CreateOrUpdateDeployment",
         "doc": "CreateOrUpdateDeployment stores a finished deployment and reports whether"
       },
@@ -1821,6 +1829,10 @@
       },
       {
         "name": "GetDeployment"
+      },
+      {
+        "name": "GetDeploymentOperation",
+        "doc": "GetDeploymentOperation returns an operation and its deployment. An id the"
       },
       {
         "name": "ListDeployments",
@@ -1839,6 +1851,20 @@
           {
             "name": "Recorded",
             "doc": "Recorded returns the stored deployment, if there is one."
+          }
+        ]
+      },
+      {
+        "name": "Rules",
+        "doc": "Rules checks a request before the template engine runs it. It takes no",
+        "operations": [
+          {
+            "name": "DeploymentLocation",
+            "doc": "DeploymentLocation returns the region a subscription deployment is stored"
+          },
+          {
+            "name": "DeploymentMode",
+            "doc": "DeploymentMode returns the mode in Azure's casing. Complete works for a"
           }
         ]
       }
@@ -2659,6 +2685,58 @@
     }
   },
   {
+    "service": "azurebatch",
+    "interface": "Batch",
+    "operations": [
+      {
+        "name": "CreateOrUpdateAccount"
+      },
+      {
+        "name": "CreateOrUpdatePool"
+      },
+      {
+        "name": "DeleteAccount"
+      },
+      {
+        "name": "DeletePool"
+      },
+      {
+        "name": "GetAccount"
+      },
+      {
+        "name": "GetPool"
+      },
+      {
+        "name": "ListAccountsByResourceGroup"
+      },
+      {
+        "name": "ListAccountsBySubscription"
+      },
+      {
+        "name": "ListKeys"
+      },
+      {
+        "name": "ListPoolsByAccount"
+      },
+      {
+        "name": "RegenerateKey"
+      },
+      {
+        "name": "Resize"
+      },
+      {
+        "name": "StopResize"
+      },
+      {
+        "name": "SyncAutoStorageKeys",
+        "doc": "SyncAutoStorageKeys reads the keys of the linked storage account again,"
+      }
+    ],
+    "providers": {
+      "azure": "Batch"
+    }
+  },
+  {
     "service": "azurefirewall",
     "interface": "AzureFirewalls",
     "operations": [
@@ -2680,7 +2758,7 @@
       },
       {
         "name": "DeleteFirewallPolicy",
-        "doc": "DeleteFirewallPolicy removes the policy, returning NotFound if it does not"
+        "doc": "DeleteFirewallPolicy removes the policy. It returns NotFound if it does not"
       },
       {
         "name": "DeleteRuleCollectionGroup"
@@ -3303,66 +3381,6 @@
     ],
     "providers": {
       "aws": "Batch"
-    }
-  },
-  {
-    "service": "batch-azure",
-    "interface": "provider-native",
-    "operations": [
-      {
-        "name": "AccountExists"
-      },
-      {
-        "name": "CreateOrUpdateAccount"
-      },
-      {
-        "name": "CreateOrUpdatePool"
-      },
-      {
-        "name": "DeleteAccount"
-      },
-      {
-        "name": "DeletePool"
-      },
-      {
-        "name": "DiscoverAccounts"
-      },
-      {
-        "name": "GetAccount"
-      },
-      {
-        "name": "GetPool"
-      },
-      {
-        "name": "Holds"
-      },
-      {
-        "name": "ListAccountsByResourceGroup"
-      },
-      {
-        "name": "ListAccountsBySubscription"
-      },
-      {
-        "name": "ListKeys"
-      },
-      {
-        "name": "ListPoolsByAccount"
-      },
-      {
-        "name": "Purge"
-      },
-      {
-        "name": "RegenerateKey"
-      },
-      {
-        "name": "Resize"
-      },
-      {
-        "name": "StopResize"
-      }
-    ],
-    "providers": {
-      "azure": "Batch"
     }
   },
   {
@@ -6516,6 +6534,29 @@
         ]
       },
       {
+        "name": "AzureNamedStorage",
+        "doc": "AzureNamedStorage are the Azure calls that find a disk, snapshot or image by",
+        "operations": [
+          {
+            "name": "FindDisk"
+          },
+          {
+            "name": "FindImage"
+          },
+          {
+            "name": "FindSnapshot"
+          },
+          {
+            "name": "ImageSource",
+            "doc": "ImageSource returns the part of the image configuration src decides."
+          },
+          {
+            "name": "SnapshotSource",
+            "doc": "SnapshotSource returns the volume a snapshot of sourceID is taken from. An"
+          }
+        ]
+      },
+      {
         "name": "AzureProximityPlacementGroups",
         "doc": "AzureProximityPlacementGroups is an optional Azure-only capability for",
         "operations": [
@@ -6546,6 +6587,24 @@
         ]
       },
       {
+        "name": "AzureScopedSSHKeys",
+        "doc": "AzureScopedSSHKeys are the calls on an SSH public key, whose name is unique",
+        "operations": [
+          {
+            "name": "DeleteKeyPairScoped"
+          },
+          {
+            "name": "GenerateKeyPairScoped"
+          },
+          {
+            "name": "GetKeyPairScoped"
+          },
+          {
+            "name": "UpdateKeyPairScoped"
+          }
+        ]
+      },
+      {
         "name": "AzureSnapshotController",
         "doc": "AzureSnapshotController is an optional Azure-only capability for the managed",
         "operations": [
@@ -6560,6 +6619,34 @@
           {
             "name": "UpdateSnapshot",
             "doc": "UpdateSnapshot replaces the snapshot's tags when tags is non-nil and grows"
+          }
+        ]
+      },
+      {
+        "name": "AzureVMActions",
+        "doc": "AzureVMActions are the ARM actions on a VM. Only the Azure VM mock",
+        "operations": [
+          {
+            "name": "AssessPatches",
+            "doc": "AssessPatches returns when the assessment started. The VM has to run."
+          },
+          {
+            "name": "CheckCapture",
+            "doc": "CheckCapture refuses to capture a VM that is not generalized."
+          },
+          {
+            "name": "CheckCommand",
+            "doc": "CheckCommand refuses a command the VM cannot run: it has to be running,"
+          },
+          {
+            "name": "Reapply"
+          },
+          {
+            "name": "RunCommand"
+          },
+          {
+            "name": "SimulateEviction",
+            "doc": "SimulateEviction deallocates a running Spot VM and refuses any other."
           }
         ]
       },
@@ -9820,6 +9907,24 @@
       }
     ],
     "optionalCapabilities": [
+      {
+        "name": "AzureZones",
+        "doc": "AzureZones are the calls of Azure DNS that the portable driver does not have.",
+        "operations": [
+          {
+            "name": "CheckRecordSetDelete",
+            "doc": "CheckRecordSetDelete refuses the SOA and NS record sets at the apex, which"
+          },
+          {
+            "name": "DeleteRecordAtomic",
+            "doc": "DeleteRecordAtomic deletes a record set whose ETag is ifMatch."
+          },
+          {
+            "name": "FindZone",
+            "doc": "FindZone returns the zone of that name, in any casing, in the resource"
+          }
+        ]
+      },
       {
         "name": "GCPExtras",
         "doc": "GCPExtras is the optional GCP Cloud DNS surface beyond the cross-cloud DNS",
@@ -15366,6 +15471,10 @@
             "name": "GetAzureLoadBalancer"
           },
           {
+            "name": "GetAzureLoadBalancerChild",
+            "doc": "GetAzureLoadBalancerChild returns the load balancer when it has a child of"
+          },
+          {
             "name": "ListAzureLoadBalancers"
           },
           {
@@ -18380,6 +18489,24 @@
           {
             "name": "SetAzureSubnetNSG",
             "doc": "SetAzureSubnetNSG puts the group with ARM id nsgID on a subnet; \"\" removes it."
+          }
+        ]
+      },
+      {
+        "name": "AzureSubnetRules",
+        "doc": "AzureSubnetRules are the ARM checks of a subnet. Only the Azure VNet mock",
+        "operations": [
+          {
+            "name": "CheckSubnetRanges",
+            "doc": "CheckSubnetRanges refuses the prefixes of a subnet that are no CIDR"
+          },
+          {
+            "name": "CheckSubnetUnused",
+            "doc": "CheckSubnetUnused refuses a subnet that a network interface still uses."
+          },
+          {
+            "name": "CheckSubnetsInSpace",
+            "doc": "CheckSubnetsInSpace refuses an address space for the virtual network that"
           }
         ]
       },
@@ -22392,6 +22519,10 @@
             "doc": "CheckAPIVersion refuses a request for a type with an api-version Azure"
           },
           {
+            "name": "CheckNamespace",
+            "doc": "CheckNamespace refuses a namespace Azure does not have with"
+          },
+          {
             "name": "GetProvider",
             "doc": "GetProvider returns one resource provider, false when Azure has none of"
           },
@@ -24520,6 +24651,14 @@
         "doc": "FunctionApps is an optional capability: the Azure state of a function app",
         "operations": [
           {
+            "name": "CheckSiteName",
+            "doc": "CheckSiteName refuses an empty name with ReasonBadRequest."
+          },
+          {
+            "name": "CheckSiteOwner",
+            "doc": "CheckSiteOwner refuses the name, with ReasonConflict, when a site of"
+          },
+          {
             "name": "CreateSiteFunction",
             "doc": "CreateSiteFunction adds a function to a site or replaces it."
           },
@@ -24570,6 +24709,10 @@
           {
             "name": "SetSiteState",
             "doc": "SetSiteState sets the running state of a site."
+          },
+          {
+            "name": "SiteConfigDocument",
+            "doc": "SiteConfigDocument returns one config/{kind} document of a site, or its"
           },
           {
             "name": "SiteNameOwnedElsewhere",

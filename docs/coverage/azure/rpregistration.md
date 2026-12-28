@@ -26,6 +26,7 @@ Admission is what the server asks on requests that are no registration
 Catalog is what Azure publishes about its resource providers: their types
 
 - `CheckAPIVersion`: CheckAPIVersion refuses a request for a type with an api-version Azure
+- `CheckNamespace`: CheckNamespace refuses a namespace Azure does not have with
 - `GetProvider`: GetProvider returns one resource provider, false when Azure has none of
 - `InitialState`: InitialState returns the spelling Azure uses for a namespace and the state
 - `LatestAPIVersion`: LatestAPIVersion returns the newest stable api-version of a full type,

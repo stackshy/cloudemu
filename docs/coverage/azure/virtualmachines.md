@@ -127,6 +127,16 @@ AzureGalleries is an optional Azure-only capability for Azure Compute
 - `PutGalleryImage`: PutGalleryImage creates or replaces an image definition. The gallery
 - `PutGalleryImageVersion`: PutGalleryImageVersion creates or replaces a version. The image
 
+### AzureNamedStorage
+
+AzureNamedStorage are the Azure calls that find a disk, snapshot or image by
+
+- `FindDisk`
+- `FindImage`
+- `FindSnapshot`
+- `ImageSource`: ImageSource returns the part of the image configuration src decides.
+- `SnapshotSource`: SnapshotSource returns the volume a snapshot of sourceID is taken from. An
+
 ### AzureProximityPlacementGroups
 
 AzureProximityPlacementGroups is an optional Azure-only capability for
@@ -142,6 +152,15 @@ AzureSSHKeyUpdater is an optional Azure-only capability for the sshPublicKeys
 
 - `UpdateKeyPair`: UpdateKeyPair updates the public key and/or tags of an existing key pair.
 
+### AzureScopedSSHKeys
+
+AzureScopedSSHKeys are the calls on an SSH public key, whose name is unique
+
+- `DeleteKeyPairScoped`
+- `GenerateKeyPairScoped`
+- `GetKeyPairScoped`
+- `UpdateKeyPairScoped`
+
 ### AzureSnapshotController
 
 AzureSnapshotController is an optional Azure-only capability for the managed
@@ -149,6 +168,17 @@ AzureSnapshotController is an optional Azure-only capability for the managed
 - `GrantSnapshotAccess`: GrantSnapshotAccess issues a time-bounded SAS URI for the snapshot.
 - `RevokeSnapshotAccess`: RevokeSnapshotAccess revokes any SAS previously granted on the snapshot.
 - `UpdateSnapshot`: UpdateSnapshot replaces the snapshot's tags when tags is non-nil and grows
+
+### AzureVMActions
+
+AzureVMActions are the ARM actions on a VM. Only the Azure VM mock
+
+- `AssessPatches`: AssessPatches returns when the assessment started. The VM has to run.
+- `CheckCapture`: CheckCapture refuses to capture a VM that is not generalized.
+- `CheckCommand`: CheckCommand refuses a command the VM cannot run: it has to be running,
+- `Reapply`
+- `RunCommand`
+- `SimulateEviction`: SimulateEviction deallocates a running Spot VM and refuses any other.
 
 ### AzureVMController
 

@@ -191,6 +191,14 @@ AzureSecurityGroupLinks is implemented by the Azure networking provider.
 - `ListAzureEffectiveNSGs`
 - `SetAzureSubnetNSG`: SetAzureSubnetNSG puts the group with ARM id nsgID on a subnet; "" removes it.
 
+### AzureSubnetRules
+
+AzureSubnetRules are the ARM checks of a subnet. Only the Azure VNet mock
+
+- `CheckSubnetRanges`: CheckSubnetRanges refuses the prefixes of a subnet that are no CIDR
+- `CheckSubnetUnused`: CheckSubnetUnused refuses a subnet that a network interface still uses.
+- `CheckSubnetsInSpace`: CheckSubnetsInSpace refuses an address space for the virtual network that
+
 ### NetworkInterfaceAttacher
 
 NetworkInterfaceAttacher is the AWS-specific ENI attach surface
