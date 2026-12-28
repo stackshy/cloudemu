@@ -60,9 +60,9 @@ Create the account and its key with the admin token:
 ```bash
 curl -X POST http://localhost:4569/v1/projects/cloudemu-local/serviceAccounts \
   -H "Authorization: Bearer devtoken" -H "Content-Type: application/json" \
-  -d '{"accountId":"app"}'
+  -d '{"accountId":"my-app"}'
 
-curl -X POST http://localhost:4569/v1/projects/cloudemu-local/serviceAccounts/app@cloudemu-local.iam.gserviceaccount.com/keys \
+curl -X POST http://localhost:4569/v1/projects/cloudemu-local/serviceAccounts/my-app@cloudemu-local.iam.gserviceaccount.com/keys \
   -H "Authorization: Bearer devtoken" | jq -r .privateKeyData | base64 -d > key.json
 
 export GOOGLE_APPLICATION_CREDENTIALS=$PWD/key.json
@@ -148,9 +148,9 @@ The `/token` endpoint works without `--enforce-auth` as well. It takes service a
 To check a signature, get the public keys of an account. You don't need a token for these:
 
 ```bash
-curl http://localhost:4569/service_accounts/v1/jwk/app@cloudemu-local.iam.gserviceaccount.com           # JSON Web Key Set
-curl http://localhost:4569/service_accounts/v1/metadata/x509/app@cloudemu-local.iam.gserviceaccount.com  # X.509 certificates
-curl http://localhost:4569/service_accounts/v1/metadata/raw/app@cloudemu-local.iam.gserviceaccount.com   # modulus and exponent
+curl http://localhost:4569/service_accounts/v1/jwk/my-app@cloudemu-local.iam.gserviceaccount.com           # JSON Web Key Set
+curl http://localhost:4569/service_accounts/v1/metadata/x509/my-app@cloudemu-local.iam.gserviceaccount.com  # X.509 certificates
+curl http://localhost:4569/service_accounts/v1/metadata/raw/my-app@cloudemu-local.iam.gserviceaccount.com   # modulus and exponent
 ```
 
 What isn't there: API keys (`?key=`), public objects (`allUsers`), user credentials, workload identity federation and ID tokens. A signed URL for Cloud Storage isn't verified, so with `--enforce-auth` it needs a token too. The gRPC port for Bigtable takes the same tokens as the REST port. Clients that use `BIGTABLE_EMULATOR_HOST` send none, so give them one yourself or run a server without `--enforce-auth`.

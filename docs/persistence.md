@@ -79,8 +79,8 @@ These commands work with a server that you started with `cloudemu start`. For `s
 Download the whole state, and put it back later:
 
 ```sh
-curl http://localhost:4566/_cloudemu/snapshot > state.json
-curl -X POST http://localhost:4566/_cloudemu/snapshot -T state.json
+curl http://localhost:4566/_cloudemu/snapshot > backup.json
+curl -X POST http://localhost:4566/_cloudemu/snapshot -T backup.json
 ```
 
 It doesn't matter which cloud's port you call. You always get everything.
