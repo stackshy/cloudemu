@@ -87,3 +87,15 @@ func TestGoogleManagedKeyIsKept(t *testing.T) {
 	assert.True(t, cerrors.IsFailedPrecondition(m.DeleteAccessKey(t.Context(), "sa", key.AccessKeyID)))
 	require.ErrorContains(t, m.DeleteAccessKey(t.Context(), "none", "k"), `service account "none" not found`)
 }
+
+// A role made by the portable API is not a custom role of a project, also when
+// its path is "/", as code written for AWS sends it.
+func TestPortableRoleName(t *testing.T) {
+	for _, path := range []string{"", "/"} {
+		_, err := newTestMock().CreateRole(t.Context(), driver.RoleConfig{Name: "app-role", Path: path, AssumeRolePolicyDoc: "{}"})
+		require.NoError(t, err, "path %q", path)
+	}
+
+	_, err := newTestMock().CreateRole(t.Context(), driver.RoleConfig{Name: "app-role", Path: "projects/p", AssumeRolePolicyDoc: "{}"})
+	require.ErrorContains(t, err, "Invalid role_id 'app-role'")
+}

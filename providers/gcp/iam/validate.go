@@ -64,9 +64,10 @@ func checkAccountText(tags map[string]string) error {
 }
 
 // checkNewRole checks a new custom role. Only a role with the project or
-// organization in Path is one; the portable API uses any name and document.
+// organization in Path is one; the portable API uses any name and document, and
+// "/" as the path, which is what AWS code sends.
 func checkNewRole(cfg *driver.RoleConfig) error {
-	if cfg.Path == "" {
+	if cfg.Path == "" || cfg.Path == "/" {
 		return nil
 	}
 
