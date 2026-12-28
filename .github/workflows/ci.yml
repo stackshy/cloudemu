@@ -935,7 +935,10 @@ jobs:
     if: ${{ !cancelled() }}
     steps:
       - name: legs result
+        env:
+          LEGS: ${{ needs.changes.outputs.terraform_legs }}
         run: |
+          echo "legs the change can break: ${LEGS:-all}. The summary of Detect changes says what was left out and why."
           echo "changes.result=${{ needs.changes.result }} contrib_terraform=${{ needs.changes.outputs.contrib_terraform }} terraform.result=${{ needs.terraform.result }}"
           [ "${{ needs.terraform.result }}" = success ] && exit 0
           [ "${{ needs.terraform.result }}" = skipped ] && [ "${{ needs.changes.result }}" = success ] && [ "${{ needs.changes.outputs.contrib_terraform }}" = false ] && exit 0
@@ -1046,7 +1049,10 @@ jobs:
     if: ${{ !cancelled() }}
     steps:
       - name: jobs result
+        env:
+          TESTS: ${{ needs.changes.outputs.tests }}
         run: |
+          echo "packages the change can break: ${TESTS:-all}. The summary of Detect changes says why."
           changes_result="${{ needs.changes.result }}"
           changes_root="${{ needs.changes.outputs.root }}"
           echo "changes.result=$changes_result changes.root=$changes_root"
@@ -1324,7 +1330,10 @@ jobs:
     if: ${{ !cancelled() }}
     steps:
       - name: legs result
+        env:
+          LEGS: ${{ needs.changes.outputs.legs }}
         run: |
+          echo "legs the change can break: ${LEGS:-all}. The summary of Detect changes says what was left out and why."
           echo "changes.result=${{ needs.changes.result }} changes.realuser=${{ needs.changes.outputs.realuser }}"
           failed=""
           for legs in "binary ${{ needs.realuser.result }}" "image ${{ needs.realuser-image.result }}"; do
