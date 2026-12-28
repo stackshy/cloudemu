@@ -44,29 +44,19 @@ func (f frozen) Encode(_ context.Context, e *snapshot.Encoder) error {
 		return errors.Join(err, e.Compact(rest))
 	}
 
-	const head = `{"` + keyOperations + `":[`
+	comma := []byte(",")
+	parts := [][]byte{[]byte(`{"` + keyOperations + `":[`), f.records[0].saved}
 
-	size := len(head) + len(f.records) + len(rest) + 1
-	for _, r := range f.records {
-		size += len(r.saved)
+	for _, r := range f.records[1:] {
+		parts = append(parts, comma, r.saved)
 	}
 
-	out := append(make([]byte, 0, size), head...)
-
-	for i, r := range f.records {
-		if i > 0 {
-			out = append(out, ',')
-		}
-
-		out = append(out, r.saved...)
-	}
-
-	out = append(out, ']')
+	parts = append(parts, []byte("]"))
 	if f.seq > 0 {
-		out = append(out, ',')
+		parts = append(parts, comma)
 	}
 
-	return e.Compact(append(out, rest[1:]...))
+	return e.Compact(bytes.Join(append(parts, rest[1:]), nil))
 }
 
 // Restore loads the records in their saved order. A registry with lower caps
