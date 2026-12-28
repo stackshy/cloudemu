@@ -153,7 +153,7 @@ A test of a provider or a handler sits next to the code. The others have places 
 
 - With real SDKs and CLIs, against `serve` and the image: `cmd/cloudemu/<feature>_test.go`
 - With Terraform: `contrib/terraform/`
-- Of the Go library as a whole: the root folder
+- Of the Go library as a whole: `internal/librarytest/<topic>_test.go`, one file per topic, such as `storage_test.go`. The root folder has no tests.
 - Of the in-process server: `internal/compat`
 - Of the architecture rules: `internal/archguard/`
 
@@ -166,4 +166,4 @@ And their helpers and data:
 - `testdata/errors.golden` next to a handler has the expected error answers. For the real-user tests they are in `cmd/cloudemu/testdata/errors/<row>.golden`.
 - `persist/testdata/snapshot_keys.golden` has the expected snapshot keys.
 
-[Testing like a real user](real-user-tests.md) explains how to write and run them.
+[Testing like a real user](contributing/testing.md) explains how to write and run them.

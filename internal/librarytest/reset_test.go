@@ -1,10 +1,11 @@
-package cloudemu
+package librarytest
 
 import (
 	"context"
 	"fmt"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -19,8 +20,8 @@ func TestLibraryCountersPerInstance(t *testing.T) {
 			name string
 			newC func() computedriver.Compute
 		}{
-			{"azure", func() computedriver.Compute { return NewAzure().VirtualMachines }},
-			{"gcp", func() computedriver.Compute { return NewGCP().GCE }},
+			{"azure", func() computedriver.Compute { return cloudemu.NewAzure().VirtualMachines }},
+			{"gcp", func() computedriver.Compute { return cloudemu.NewGCP().GCE }},
 		}
 
 		for _, c := range clouds {

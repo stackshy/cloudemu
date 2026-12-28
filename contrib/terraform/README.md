@@ -32,7 +32,7 @@ Without `CLOUDEMU_TF_LEG` all of them run, which takes long. `CLOUDEMU_TF_LEG=aw
 
 The Azure tests need Linux, because Go on macOS ignores `SSL_CERT_FILE`. On a Mac, build them with `GOOS=linux go test -c` and run them in a container with OpenTofu.
 
-[Testing like a real user](../../docs/real-user-tests.md#terraform) explains every step.
+[Testing like a real user](../../docs/contributing/testing.md#terraform) explains every step.
 
 ## Known limits
 

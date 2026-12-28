@@ -67,7 +67,7 @@ In a Go test, turn it on with `APIServer.SetLifecycleProgression(true)` before y
 
 Every operation is listed in the [coverage pages](coverage/README.md). The kubeconfig leads to `https://127.0.0.1:4570/k8s/<cluster id>`. If you use CloudEmu from another machine or container, set `--advertise-host` to the name it's reached by.
 
-With [persistence](persistence.md#kubernetes) on, clusters survive a restart and your kubeconfig stays valid. A watch that was open starts again with a fresh list.
+With [persistence](persistence.md) on, clusters survive a restart and your kubeconfig stays valid. A watch that was open starts again with a fresh list.
 
 ## OpenShift
 

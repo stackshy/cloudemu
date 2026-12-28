@@ -49,7 +49,7 @@ Other changes start somewhere else.
 - To change a check that applies to every service of a cloud, open `server/<cloud>/gates.go` and the file of that stage.
 - To let one service react to another, go to the factory. The services are connected there.
 - To add something that acts on every call, write an interceptor in `features/`.
-- To add an OCI service, read [oci-conventions.md](oci-conventions.md).
+- To add an OCI service, read [Adding an OCI service](contributing/oci.md).
 
 ## Request pipeline
 
@@ -186,7 +186,7 @@ In Go you own the engine you pass in, and you close it. `serve` closes its engin
 
 A few packages read more than one service. They use only the driver interfaces, so they work for every cloud.
 
-- `features/topology` answers whether one machine can reach another. It reads compute, networking and DNS. See [topology.md](topology.md).
+- `features/topology` answers whether one machine can reach another. It reads compute, networking and DNS. See [Can A reach B?](features.md#can-a-reach-b).
 - `services/resourcediscovery` lists everything a provider holds. AWS Resource Explorer, Azure Resource Graph, GCP Cloud Asset and `cloudemu cost` use it.
 
 ## Kubernetes and OCI
@@ -213,4 +213,4 @@ OCI is not finished. It is built like the other clouds, one service at a time. A
 
 Many of the rules on this page are checked by tests whose names start with `TestGuard`. The message says what is wrong and usually how to fix it. The full list of rules, together with the known problems and the gaps we left on purpose, is in [architecture-rules.md](architecture-rules.md).
 
-[real-user-tests.md](real-user-tests.md) explains the tests that run real SDKs, CLIs and Terraform.
+[Testing like a real user](contributing/testing.md) explains the tests that run real SDKs, CLIs and Terraform.

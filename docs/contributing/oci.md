@@ -1,6 +1,6 @@
 # Adding an OCI service
 
-OCI isn't complete yet. These services have a place reserved and no code: Functions, DNS, Load Balancer, Queue, Cache, Container Registry, Events and Database. This page is for you if you want to write one of them, or extend one that exists. It holds what is special about OCI. For everything else, read [adding an operation](architecture-details.md#adding-an-operation) and [structure and naming](STRUCTURE.md).
+OCI isn't complete yet. These services have a place reserved and no code: Functions, DNS, Load Balancer, Queue, Cache, Container Registry, Events and Database. This page is for you if you want to write one of them, or extend one that exists. It holds what is special about OCI. For everything else, read [adding an operation](../architecture-details.md#adding-an-operation) and [structure and naming](../STRUCTURE.md).
 
 A good service to copy from is VCN: `providers/oci/vcn` and `server/oci/vcn`.
 
@@ -10,7 +10,7 @@ A good service to copy from is VCN: `providers/oci/vcn` and `server/oci/vcn`.
 2. Write the handler in `server/oci/<service>/`.
 3. Run `go generate ./...`.
 4. Create the provider in `New` in `providers/oci/oci.go`, and add the handler to `server/oci/oci.go`. The fields are there already, so just fill them.
-5. Add the service to [OCI services](oci-services.md), with what it can't do.
+5. Add the service to [the OCI part of Services](../services.md#oracle-cloud), with what it can't do.
 
 Make one pull request per service. Leave the shared code alone, or say in the pull request why you had to change it.
 

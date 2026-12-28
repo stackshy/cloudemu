@@ -1,4 +1,4 @@
-package cloudemu
+package librarytest
 
 import (
 	"bytes"
@@ -21,6 +21,7 @@ import (
 	"github.com/oracle/oci-go-sdk/v65/common"
 	"github.com/oracle/oci-go-sdk/v65/objectstorage"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/chaos"
@@ -76,7 +77,7 @@ func TestLibraryFeatures(t *testing.T) {
 // libRecording is LIB-1: a call to a provider with a recorder is recorded.
 func libRecording(t *testing.T, ctx context.Context) {
 	rec := recorder.New(config.RealClock{})
-	b := NewAWS(config.WithInterceptors(rec)).S3
+	b := cloudemu.NewAWS(config.WithInterceptors(rec)).S3
 
 	if err := b.CreateBucket(ctx, "lib-recording"); err != nil {
 		t.Fatal(err)
@@ -90,7 +91,7 @@ func libRecording(t *testing.T, ctx context.Context) {
 // libMetrics is LIB-2: a call to a provider with a collector is counted.
 func libMetrics(t *testing.T, ctx context.Context) {
 	mc := metrics.NewCollector(config.RealClock{})
-	b := NewAWS(config.WithInterceptors(mc)).S3
+	b := cloudemu.NewAWS(config.WithInterceptors(mc)).S3
 
 	if err := b.CreateBucket(ctx, "lib-metrics"); err != nil {
 		t.Fatal(err)
@@ -109,7 +110,7 @@ func libMetrics(t *testing.T, ctx context.Context) {
 // Throttled.
 func libRateLimit(t *testing.T, ctx context.Context) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	b := NewAWS(config.WithClock(clock), config.WithInterceptors(ratelimit.New(1, 2, clock))).S3
+	b := cloudemu.NewAWS(config.WithClock(clock), config.WithInterceptors(ratelimit.New(1, 2, clock))).S3
 
 	for _, name := range []string{"lib-rate-1", "lib-rate-2"} {
 		if err := b.CreateBucket(ctx, name); err != nil {
@@ -128,7 +129,7 @@ func libInject(t *testing.T, ctx context.Context) {
 	inj := inject.NewInjector()
 	inj.Set(inject.Rule{Service: "storage", Operation: "CreateBucket"}, injected, inject.Always{})
 
-	b := NewAWS(config.WithInterceptors(inj)).S3
+	b := cloudemu.NewAWS(config.WithInterceptors(inj)).S3
 
 	if err := b.CreateBucket(ctx, "lib-inject"); !errors.Is(err, injected) {
 		t.Fatalf("CreateBucket: %v, want the injected error", err)
@@ -141,7 +142,7 @@ func libInjectedCodeSurvives(t *testing.T, ctx context.Context) {
 	inj := inject.NewInjector()
 	inj.Set(inject.Rule{Native: "vnet"}, cerrors.New(cerrors.Unavailable, "injected outage"), inject.Always{})
 
-	_, err := NewAzure(config.WithInterceptors(inj)).VNet.DescribeVPCs(ctx, nil)
+	_, err := cloudemu.NewAzure(config.WithInterceptors(inj)).VNet.DescribeVPCs(ctx, nil)
 	if code := cerrors.GetCode(err); code != cerrors.Unavailable {
 		t.Fatalf("DescribeVPCs: %v with code %s, want Unavailable", err, code)
 	}
@@ -155,7 +156,7 @@ func libChaos(t *testing.T, ctx context.Context) {
 
 	engine.Apply(chaos.ServiceOutage("storage", time.Minute))
 
-	b := NewAWS(config.WithInterceptors(engine)).S3
+	b := cloudemu.NewAWS(config.WithInterceptors(engine)).S3
 
 	if err := b.CreateBucket(ctx, "lib-chaos"); err == nil {
 		t.Fatal("CreateBucket during the outage succeeded")
@@ -171,7 +172,7 @@ func libLatencyPortable(t *testing.T, ctx context.Context) {
 	const latency = 50 * time.Millisecond
 
 	servetest.Expect(t, nil, "library/latency-portable", func() error {
-		b := NewAWS(config.WithLatency(latency)).S3
+		b := cloudemu.NewAWS(config.WithLatency(latency)).S3
 		start := time.Now()
 
 		if err := b.CreateBucket(ctx, "lib-latency"); err != nil {
@@ -189,7 +190,7 @@ func libLatencyPortable(t *testing.T, ctx context.Context) {
 // libLongRunningMethod is LIB-7: a Cloud SQL insert, which the wire server
 // answers as an operation, returns the instance directly to a Go caller.
 func libLongRunningMethod(t *testing.T, ctx context.Context) {
-	gcp := NewGCP()
+	gcp := cloudemu.NewGCP()
 
 	inst, err := gcp.CloudSQL.CreateInstance(ctx, rdsdriver.InstanceConfig{
 		ID: "lib-sql", Engine: "POSTGRES_15", InstanceClass: "db-f1-micro",
@@ -216,10 +217,10 @@ func libLongRunningMethod(t *testing.T, ctx context.Context) {
 // typed API: one create and one read of a bucket each.
 func libEveryProvider(t *testing.T, ctx context.Context) {
 	buckets := map[string]storagedriver.Bucket{
-		"aws":   NewAWS().S3,
-		"azure": NewAzure().BlobStorage,
-		"gcp":   NewGCP().GCS,
-		"oci":   NewOCI().ObjectStorage,
+		"aws":   cloudemu.NewAWS().S3,
+		"azure": cloudemu.NewAzure().BlobStorage,
+		"gcp":   cloudemu.NewGCP().GCS,
+		"oci":   cloudemu.NewOCI().ObjectStorage,
 	}
 
 	for name, b := range buckets {
@@ -248,7 +249,7 @@ func libChaosNotPropagated(t *testing.T, ctx context.Context) {
 
 	inj := inject.NewInjector()
 
-	p := NewAWS(config.WithInterceptors(engine, inj))
+	p := cloudemu.NewAWS(config.WithInterceptors(engine, inj))
 	outage := engine.Apply(chaos.ServiceOutage("monitoring", time.Minute))
 	injected := cerrors.New(cerrors.Unavailable, "injected")
 	inj.Set(inject.Rule{Service: "monitoring"}, injected, inject.Always{})
@@ -307,7 +308,7 @@ func wantInProcessBody(t *testing.T, cloud string, r io.Reader) {
 func libInProcessAWS(t *testing.T, ctx context.Context) { roundTripS3(t, ctx) }
 
 func roundTripS3(t *testing.T, ctx context.Context, opts ...config.Option) {
-	ts := httptest.NewServer(awsserver.NewFromProvider(NewAWS(opts...)))
+	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS(opts...)))
 	t.Cleanup(ts.Close)
 
 	cfg := sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", "")
@@ -338,7 +339,7 @@ func roundTripS3(t *testing.T, ctx context.Context, opts ...config.Option) {
 func libInProcessAzure(t *testing.T, ctx context.Context) { roundTripBlob(t, ctx) }
 
 func roundTripBlob(t *testing.T, ctx context.Context, opts ...config.Option) {
-	ts := httptest.NewServer(azureserver.NewFromProvider(NewAzure(opts...)))
+	ts := httptest.NewServer(azureserver.NewFromProvider(cloudemu.NewAzure(opts...)))
 	t.Cleanup(ts.Close)
 
 	clientOpts := &azblob.ClientOptions{ClientOptions: sdkconfig.AzureClientOptions(ts.URL, ts.Client()).ClientOptions}
@@ -370,7 +371,7 @@ func roundTripBlob(t *testing.T, ctx context.Context, opts ...config.Option) {
 func libInProcessGCP(t *testing.T, ctx context.Context) { roundTripGCS(t, ctx) }
 
 func roundTripGCS(t *testing.T, ctx context.Context, opts ...config.Option) {
-	ts := httptest.NewServer(gcpserver.NewFromProvider(NewGCP(opts...)))
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(opts...)))
 	t.Cleanup(ts.Close)
 
 	if err := sdkconfig.EnsureGCPProject(ctx, sdkconfig.GCP(ts.URL+"/", ts.Client(), ""), inProcessGCP); err != nil {
@@ -413,7 +414,7 @@ func roundTripGCS(t *testing.T, ctx context.Context, opts ...config.Option) {
 func libInProcessOCI(t *testing.T, ctx context.Context) { roundTripObjectStorage(t, ctx) }
 
 func roundTripObjectStorage(t *testing.T, ctx context.Context, opts ...config.Option) {
-	ts := httptest.NewServer(ociserver.New(ociserver.DriversFrom(NewOCI(opts...))))
+	ts := httptest.NewServer(ociserver.New(ociserver.DriversFrom(cloudemu.NewOCI(opts...))))
 	t.Cleanup(ts.Close)
 
 	cfg, err := sdkconfig.OCI()
@@ -556,7 +557,7 @@ func libRecorderAndInjectOnProvider(t *testing.T, ctx context.Context) {
 
 			inj.Set(inject.Rule{Cloud: "aws", Native: "s3", Operation: "CreateBucketWithOptions"}, injected, inject.NewCountdown(1))
 
-			ts := httptest.NewServer(awsserver.NewFromProvider(NewAWS(config.WithInterceptors(chain...))))
+			ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS(config.WithInterceptors(chain...))))
 			defer ts.Close()
 
 			cfg := sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", "")
@@ -596,7 +597,7 @@ func libGen2ProviderClock(t *testing.T, ctx context.Context) {
 		t.Fatal(err)
 	}
 
-	ts := httptest.NewServer(gcpserver.NewFromProvider(NewGCP(config.WithGCPProjects("p"), config.WithClock(config.NewFakeClock(at)))))
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithGCPProjects("p"), config.WithClock(config.NewFakeClock(at)))))
 	t.Cleanup(ts.Close)
 
 	c, err := functions.NewFunctionRESTClient(ctx, sdkconfig.GCP(ts.URL, ts.Client(), "")...)

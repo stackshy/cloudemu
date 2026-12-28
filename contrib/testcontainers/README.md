@@ -31,7 +31,7 @@ func TestMyApp(t *testing.T) {
 }
 ```
 
-The port is a free one, so ask for the address each time. For the other clouds there are `AzureEndpoint`, `GCPEndpoint` and `KubernetesEndpoint`. `Seed` takes a `seed.Fixtures` or anything that becomes the [same JSON](../../docs/standalone-server-reference.md#what-a-seed-can-hold).
+The port is a free one, so ask for the address each time. For the other clouds there are `AzureEndpoint`, `GCPEndpoint` and `KubernetesEndpoint`. `Seed` takes a `seed.Fixtures` or anything that becomes the [same JSON](../../docs/server.md#load-test-data).
 
 For a fixed version or an image of your own, pass `cloudemu.WithImage("...")` to `Run`.
 

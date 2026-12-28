@@ -2,7 +2,11 @@
 
 In a Go test you don't need a separate server. Start CloudEmu in the test itself and point your real SDK client at it. The test needs no container and no fixed port, and every test can have a cloud of its own.
 
-If your app is already running, or isn't written in Go, use [the server](standalone-server.md) instead.
+```bash
+go get github.com/stackshy/cloudemu/v2     # Go 1.25 or later
+```
+
+Import CloudEmu only from test files, never from the code you ship. If your app is already running, or isn't written in Go, use [the server](server.md) instead.
 
 ## AWS
 
@@ -46,6 +50,8 @@ func TestUpload(t *testing.T) {
 ```
 
 `NewFromProvider` serves every AWS service. The other clouds have the same function.
+
+If your own code creates the client, let it read the address from a variable ([how](getting-started.md#keep-production-as-it-is)) and set that in the test: `t.Setenv("CLOUDEMU_ENDPOINT", ts.URL)`.
 
 ## Google Cloud
 
@@ -145,12 +151,86 @@ ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Re
 
 If others could use it too, we'd love a pull request. [Architecture details](architecture-details.md) shows how a service is built.
 
+## Without an SDK
+
+Go code can also call the services directly. There is no HTTP at all:
+
+```go
+cloud := cloudemu.NewAWS()
+
+err := cloud.S3.CreateBucket(ctx, "photos")
+err = cloud.S3.PutObject(ctx, "photos", "hello.txt", []byte("Hello!"), "text/plain", nil)
+
+obj, err := cloud.S3.GetObject(ctx, "photos", "hello.txt")
+fmt.Printf("%s (%d bytes)\n", obj.Data, obj.Info.Size) // Hello! (6 bytes)
+```
+
+`NewAzure`, `NewGCP` and `NewOCI` make the other clouds. Each one is a struct with a field per service, such as `cloud.EC2` or `gcp.PubSub`, and your editor lists them all. The same kind of service has the same methods in every cloud: `CreateBucket` works on `aws.S3`, `azure.BlobStorage` and `gcp.GCS`.
+
+A machine and a table:
+
+```go
+import (
+	cdriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	ddriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+)
+
+vms, err := cloud.EC2.RunInstances(ctx, cdriver.InstanceConfig{
+	ImageID:      "ami-12345678",
+	InstanceType: "t2.micro",
+	Tags:         map[string]string{"Name": "my-server"},
+}, 1)
+fmt.Println(vms[0].ID, vms[0].State)
+
+err = cloud.DynamoDB.CreateTable(ctx, ddriver.TableConfig{
+	Name: "users", PartitionKey: "id", SortKey: "email",
+})
+err = cloud.DynamoDB.PutItem(ctx, "users", map[string]any{
+	"id": "u1", "email": "ada@example.com", "name": "Ada",
+})
+result, err := cloud.DynamoDB.Query(ctx, ddriver.QueryInput{
+	Table: "users",
+	KeyCondition: ddriver.KeyCondition{
+		PartitionKey: "id", PartitionVal: "u1",
+		SortOp: "BEGINS_WITH", SortVal: "ada",
+	},
+})
+fmt.Println(result.Count) // 1
+```
+
+Every cloud returns the same error codes, so you can check them without knowing which cloud it was:
+
+```go
+import cerrors "github.com/stackshy/cloudemu/v2/errors"
+
+_, err := cloud.S3.GetObject(ctx, "no-such-bucket", "key")
+missing := cerrors.IsNotFound(err)   // true
+code := cerrors.GetCode(err)         // cerrors.NotFound
+```
+
+## Options
+
+Pass options when you create a cloud, for a test with or without an SDK:
+
+```go
+cloud := cloudemu.NewAWS(config.WithRegion("eu-west-1"), config.WithClock(clock))
+```
+
+- `WithRegion` sets the region. Otherwise it's `us-east-1`.
+- `WithAccountID` sets the AWS account or Azure subscription, `123456789012` by default.
+- `WithProjectID` sets the GCP project, `mock-project` by default.
+- `WithAzureSubscriptions(ids...)` and `WithGCPProjects(ids...)` add more of them.
+- `WithClock` takes a clock you can [move](features.md#move-the-clock), so a test doesn't have to wait.
+- `WithLatency(d)` makes every call take that long.
+- `WithInterceptors(list...)` lets you [record, count or fail calls](features.md#watch-slow-down-or-break-your-calls-from-go).
+- `WithEnforceAuth()` checks credentials, which nobody does otherwise. See [Auth](auth.md).
+
+To run real databases, caches or functions, see [real engines](real-engines.md#from-go).
+
 ## Good to know
 
 - Which operations exist is in the [coverage list](coverage/README.md). Any other gets the cloud's own "not implemented" error, so you notice.
-- Nobody checks your credentials, unless you create the cloud with `config.WithEnforceAuth()`. See [Auth](auth.md).
 - Azure Service Bus has no AMQP, which the `azservicebus` client needs for messages. Managing namespaces and queues with `armservicebus` works, and so does sending and receiving over the REST API.
-- Cosmos DB queries have no `JOIN`, no spatial functions and no user-defined functions.
-- Azure Resource Graph answers a query with whole rows. It accepts `project`, `summarize` and `join`, and ignores them. A resource whose service doesn't track its resource group shows up in the group `default`.
+- Azure Resource Graph understands `where`, `project`, `order by`, `limit` and `count`. A query with anything else, such as `join` or `extend`, is a 400 `InvalidQuery`. A resource whose service doesn't track its resource group shows up in the group `default`.
 - Some lists come back as one page, whatever page size you ask for.
-- [Services](services.md) says what differs from the real cloud, service by service, and what a Kubernetes cluster can do.
+- [Services](services.md#what-isnt-real) says what differs from the real cloud, service by service.

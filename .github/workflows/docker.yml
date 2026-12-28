@@ -1,7 +1,7 @@
 name: Docker
 
 # Publish a container image to GHCR on every release tag. The image is the
-# standalone server (cmd/cloudemu serve) — see docs/standalone-server.md.
+# standalone server (cmd/cloudemu serve) — see docs/server.md.
 on:
   push:
     tags:
