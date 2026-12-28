@@ -19,10 +19,10 @@ server/aws/elbv2	debt	G1	G1-def-server-rules	13
 server/aws/eventbridge	debt	G1	G1-def-server-rules	2
 server/aws/guardduty	debt	G1	G1-def-server-rules
 server/aws/iam	debt	G1	G1-def-server-rules
-server/aws/keyspaces	debt	G1	G1-def-server-rules	5
+server/aws/keyspaces	debt	G1	G1-def-server-rules	4
 server/aws/kinesis	debt	G1	G1-def-server-rules
 server/aws/kinesisvideo	debt	G1	G1-def-server-rules
-server/aws/kms	debt	G1	G1-def-server-rules	5
+server/aws/kms	debt	G1	G1-def-server-rules	4
 server/aws/lambda	debt	G1	G1-def-server-rules	6
 server/aws/networkfirewall	debt	G1	G1-def-server-rules
 server/aws/rds	debt	G1	G1-def-server-rules
