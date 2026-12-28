@@ -198,6 +198,10 @@ func (m *Mock) ApplyRecordChanges(_ context.Context, zoneID string, changes []dr
 	m.recMu.Lock()
 	defer m.recMu.Unlock()
 
+	if err := m.checkChangeShape(zoneID, deletions, additions); err != nil {
+		return err
+	}
+
 	if err := m.checkDeletionsMatch(zoneID, deletions); err != nil {
 		return err
 	}

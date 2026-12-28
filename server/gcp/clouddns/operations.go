@@ -3,7 +3,6 @@ package clouddns
 import (
 	"bytes"
 	"encoding/json"
-	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -24,10 +23,6 @@ func (h *Handler) createZone(w http.ResponseWriter, r *http.Request, rt *route) 
 	}
 
 	if !validateZoneCreate(w, &req) {
-		return
-	}
-
-	if !validatePrivateConfig(w, privateFor(req.Visibility), forwardingFromJSON(req.ForwardingConfig), peeringFromJSON(req.PeeringConfig)) {
 		return
 	}
 
@@ -92,58 +87,6 @@ func validateZoneCreate(w http.ResponseWriter, req *managedZoneJSON) bool {
 
 		return false
 	}
-}
-
-// validatePrivateConfig enforces the private-zone-only settings and writes a
-// 400 on a violation.
-func validatePrivateConfig(w http.ResponseWriter, private bool, fwd *dnsdriver.ForwardingConfig, peer *dnsdriver.PeeringConfig) bool {
-	if msg := privateConfigError(private, fwd, peer); msg != "" {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, msg))
-		return false
-	}
-
-	return true
-}
-
-// privateConfigError returns why a zone's forwarding/peering settings are
-// invalid, or "" when they are fine. Forwarding and peering are valid only on
-// private zones and are mutually exclusive; forwarding targets need a valid IPv4
-// address and a known forwardingPath; peering needs a target network.
-func privateConfigError(private bool, fwd *dnsdriver.ForwardingConfig, peer *dnsdriver.PeeringConfig) string {
-	switch {
-	case (fwd != nil || peer != nil) && !private:
-		return "forwardingConfig and peeringConfig are only supported on private zones"
-	case fwd != nil && peer != nil:
-		return "forwardingConfig and peeringConfig cannot both be set on a zone"
-	case fwd != nil:
-		return forwardingError(fwd)
-	case peer != nil && peer.TargetNetworkURL == "":
-		return "peeringConfig.targetNetwork.networkUrl is required"
-	}
-
-	return ""
-}
-
-// forwardingPrivate is the forwardingPath that routes via the VPC network.
-const forwardingPrivate = "private"
-
-func forwardingError(fwd *dnsdriver.ForwardingConfig) string {
-	if len(fwd.TargetNameServers) == 0 {
-		return "forwardingConfig requires at least one targetNameServers entry"
-	}
-
-	for _, t := range fwd.TargetNameServers {
-		ip := net.ParseIP(t.IPv4Address)
-		if ip == nil || ip.To4() == nil || strings.Contains(t.IPv4Address, ":") {
-			return "invalid forwarding target ipv4Address " + strconv.Quote(t.IPv4Address)
-		}
-
-		if t.ForwardingPath != "" && t.ForwardingPath != "default" && t.ForwardingPath != forwardingPrivate {
-			return "forwardingPath must be one of default, private"
-		}
-	}
-
-	return ""
 }
 
 const (
@@ -294,12 +237,6 @@ func (h *Handler) patchZone(w http.ResponseWriter, r *http.Request, rt *route) {
 
 	cfg := zoneUpdateConfig(info, &req, raw, r.Method == http.MethodPut)
 
-	// Validate the zone as it will be after the update: a field the request
-	// does not touch keeps its stored value.
-	if !validatePrivateConfig(w, info.Private, effectiveForwarding(info, &cfg), effectivePeering(info, &cfg)) {
-		return
-	}
-
 	updated, uerr := h.dns.UpdateZone(r.Context(), cfg)
 	if uerr != nil {
 		gcprest.WriteCErr(w, uerr)
@@ -379,30 +316,6 @@ func setEmpty[T any](p **T, named bool) {
 	}
 }
 
-// effectiveForwarding is the forwarding config the zone will have after cfg.
-func effectiveForwarding(info *dnsdriver.ZoneInfo, cfg *dnsdriver.ZoneConfig) *dnsdriver.ForwardingConfig {
-	switch {
-	case cfg.ForwardingConfig == nil:
-		return info.ForwardingConfig
-	case len(cfg.ForwardingConfig.TargetNameServers) == 0:
-		return nil
-	default:
-		return cfg.ForwardingConfig
-	}
-}
-
-// effectivePeering is the peering config the zone will have after cfg.
-func effectivePeering(info *dnsdriver.ZoneInfo, cfg *dnsdriver.ZoneConfig) *dnsdriver.PeeringConfig {
-	switch {
-	case cfg.PeeringConfig == nil:
-		return info.PeeringConfig
-	case cfg.PeeringConfig.TargetNetworkURL == "":
-		return nil
-	default:
-		return cfg.PeeringConfig
-	}
-}
-
 // isReservedTag reports whether k is a cloudemu-internal zone tag (dnsName,
 // description) rather than a user label.
 func isReservedTag(k string) bool {
@@ -458,12 +371,6 @@ func (h *Handler) deleteZone(w http.ResponseWriter, r *http.Request, rt *route) 
 	gcprest.WriteJSON(w, http.StatusOK, struct{}{})
 }
 
-// isApexRRSet reports whether name/rtype is the zone's apex NS or SOA record set,
-// which Cloud DNS auto-creates and protects from direct deletion.
-func isApexRRSet(name, rtype, dnsName string) bool {
-	return name == dnsName && (rtype == typeNS || rtype == typeSOA)
-}
-
 // createChange applies a batch of record additions and deletions atomically,
 // mirroring Cloud DNS's Changes.create. Deletions are applied first so a
 // replace (delete old + add new) resolves cleanly.
@@ -473,8 +380,13 @@ func (h *Handler) createChange(w http.ResponseWriter, r *http.Request, rt *route
 		return
 	}
 
-	id, info, ok := h.zoneOf(w, r, rt)
-	if !ok || !h.checkChange(w, id, info, &req) {
+	id, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	if !h.checkRecordSets(w, id, &req) {
 		return
 	}
 
@@ -485,48 +397,6 @@ func (h *Handler) createChange(w http.ResponseWriter, r *http.Request, rt *route
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, change)
-}
-
-// zoneOf resolves the route's zone. On failure it has written the error.
-func (h *Handler) zoneOf(w http.ResponseWriter, r *http.Request, rt *route) (string, *dnsdriver.ZoneInfo, bool) {
-	id, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return "", nil, false
-	}
-
-	info, err := h.dns.GetZone(r.Context(), id)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return "", nil, false
-	}
-
-	return id, info, true
-}
-
-// checkChange applies the checks that need only the change and the zone's DNS
-// name: no record set named twice, valid additions within the zone, and the
-// apex NS/SOA kept. On failure it has written the error. The provider checks
-// the change against the zone's record sets when it applies it.
-func (h *Handler) checkChange(w http.ResponseWriter, id string, info *dnsdriver.ZoneInfo, req *changeJSON) bool {
-	dropEmptyTargets(req.Additions)
-	dropEmptyTargets(req.Deletions)
-
-	if name, rtype, dup := duplicateRRSet(req.Deletions); dup {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
-			"the change's deletions list the resource record set "+name+" ("+rtype+") more than once"))
-		return false
-	}
-
-	if name, rtype, dup := duplicateRRSet(req.Additions); dup {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
-			"the change's additions list the resource record set "+name+" ("+rtype+") more than once"))
-		return false
-	}
-
-	dnsName := apexDNSName(info)
-
-	return h.checkRecordSets(w, id, req) && checkApexDeletions(w, dnsName, req) && checkAdditionShapes(w, dnsName, req)
 }
 
 // commitChange applies a checked change through the provider, which checks it
@@ -577,6 +447,9 @@ func dropEmptyTargets(sets []resourceRecordSetJSON) {
 // checkRecordSets applies the provider's record set rules to every addition
 // before anything is mutated, so a bad batch leaves the zone untouched.
 func (h *Handler) checkRecordSets(w http.ResponseWriter, id string, req *changeJSON) bool {
+	dropEmptyTargets(req.Additions)
+	dropEmptyTargets(req.Deletions)
+
 	rules, ok := h.dns.(dnsdriver.GCPExtras)
 	if !ok {
 		return true
@@ -612,26 +485,6 @@ func recordConfigFrom(zoneID string, rr *resourceRecordSetJSON) dnsdriver.Record
 	}
 }
 
-// checkApexDeletions rejects a pure deletion of the apex NS/SOA (one not
-// paired with a re-adding of the same rrset), as Cloud DNS forbids removing
-// them.
-func checkApexDeletions(w http.ResponseWriter, dnsName string, req *changeJSON) bool {
-	adding := make(map[string]bool, len(req.Additions))
-	for i := range req.Additions {
-		adding[rrsetKey(req.Additions[i].Name, req.Additions[i].Type)] = true
-	}
-
-	for i := range req.Deletions {
-		d := &req.Deletions[i]
-		if isApexRRSet(d.Name, d.Type, dnsName) && !adding[rrsetKey(d.Name, d.Type)] {
-			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "the resource record set at the zone apex ("+d.Type+") cannot be deleted"))
-			return false
-		}
-	}
-
-	return true
-}
-
 // sameRouting compares two routing policies by their wire form, so a nil and an
 // empty list are equal.
 func sameRouting(a, b *dnsdriver.RoutingPolicy) bool {
@@ -639,64 +492,6 @@ func sameRouting(a, b *dnsdriver.RoutingPolicy) bool {
 	y, yerr := json.Marshal(b)
 
 	return xerr == nil && yerr == nil && bytes.Equal(x, y)
-}
-
-// completeAddition reports whether an addition has a name, type, ttl and data.
-func completeAddition(a *resourceRecordSetJSON) bool {
-	return a.Name != "" && a.Type != "" && (len(a.Rrdatas) > 0 || a.RoutingPolicy != nil) && a.TTL >= 0
-}
-
-// checkAdditionShapes checks every addition has a name, type, ttl and data,
-// and a name within the zone. The provider rejects one that collides with a
-// record set the change keeps.
-func checkAdditionShapes(w http.ResponseWriter, dnsName string, req *changeJSON) bool {
-	for i := range req.Additions {
-		a := &req.Additions[i]
-
-		if !completeAddition(a) {
-			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
-				"an addition must have a name, type, a non-negative ttl, and at least one rrdata"))
-			return false
-		}
-
-		// Cloud DNS requires every record set's name to be the zone's own DNS
-		// name or a subdomain of it; a name from an unrelated domain is rejected.
-		if !isWithinZone(a.Name, dnsName) {
-			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
-				"the resource record set name "+a.Name+" is not within the managed zone's DNS name "+dnsName))
-			return false
-		}
-	}
-
-	return true
-}
-
-// isWithinZone reports whether name is the zone's own DNS name or a subdomain
-// of it, matched on label boundaries (not a raw string suffix) so an unrelated
-// domain that merely ends with the same letters (e.g. "evilexample.com."
-// against zone dnsName "example.com.") is correctly rejected.
-func isWithinZone(name, dnsName string) bool {
-	return name == dnsName || strings.HasSuffix(name, "."+dnsName)
-}
-
-// duplicateRRSet returns the name and type of the first (name,type) pair that
-// appears more than once in sets, so a caller can reject a batch whose
-// additions or deletions name the same record set twice: applying such a
-// batch would half-succeed, since the driver has no way to apply two writes to
-// the same key as a single operation.
-func duplicateRRSet(sets []resourceRecordSetJSON) (name, rtype string, dup bool) {
-	seen := make(map[string]bool, len(sets))
-
-	for i := range sets {
-		k := rrsetKey(sets[i].Name, sets[i].Type)
-		if seen[k] {
-			return sets[i].Name, sets[i].Type, true
-		}
-
-		seen[k] = true
-	}
-
-	return "", "", false
 }
 
 // recordChange appends the change to the provider's per-zone log, which assigns
@@ -814,11 +609,6 @@ func (h *Handler) getChange(w http.ResponseWriter, r *http.Request, rt *route) {
 	}
 
 	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "change "+rt.changeID+" not found"))
-}
-
-// rrsetKey identifies a record set by name+type within a zone.
-func rrsetKey(name, rtype string) string {
-	return name + "|" + rtype
 }
 
 func (h *Handler) listRRSets(w http.ResponseWriter, r *http.Request, rt *route) {
