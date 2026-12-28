@@ -278,3 +278,75 @@ func TestCreateDuplicateLaunchTemplateErrors(t *testing.T) {
 		t.Fatalf("error code = %v, want InvalidLaunchTemplateName.AlreadyExistsException", err)
 	}
 }
+
+// TestLaunchTemplateByID: Describe and Delete take the id of a template, and
+// fail for a name or an id that does not exist.
+func TestLaunchTemplateByID(t *testing.T) {
+	ctx := t.Context()
+	client := newEC2(t)
+	ids := map[string]string{}
+
+	for _, name := range []string{"web", "db"} {
+		out, err := client.CreateLaunchTemplate(ctx, &ec2.CreateLaunchTemplateInput{
+			LaunchTemplateName: aws.String(name),
+			LaunchTemplateData: &ec2types.RequestLaunchTemplateData{ImageId: aws.String("ami-123")},
+		})
+		if err != nil {
+			t.Fatalf("CreateLaunchTemplate: %v", err)
+		}
+
+		ids[name] = aws.ToString(out.LaunchTemplate.LaunchTemplateId)
+	}
+
+	describe := func(in *ec2.DescribeLaunchTemplatesInput) ([]string, string) {
+		out, err := client.DescribeLaunchTemplates(ctx, in)
+		if err != nil {
+			return nil, apiErrorCode(err)
+		}
+
+		var names []string
+		for i := range out.LaunchTemplates {
+			names = append(names, aws.ToString(out.LaunchTemplates[i].LaunchTemplateName))
+		}
+
+		return names, ""
+	}
+
+	if got, code := describe(&ec2.DescribeLaunchTemplatesInput{LaunchTemplateIds: []string{ids["web"]}}); code != "" ||
+		len(got) != 1 || got[0] != "web" {
+		t.Errorf("Describe by id = %v, error code %q, want only web", got, code)
+	}
+
+	if _, code := describe(&ec2.DescribeLaunchTemplatesInput{LaunchTemplateNames: []string{"none"}}); code !=
+		"InvalidLaunchTemplateName.NotFoundException" {
+		t.Errorf("Describe of a missing name: error code %q", code)
+	}
+
+	del, err := client.DeleteLaunchTemplate(ctx, &ec2.DeleteLaunchTemplateInput{LaunchTemplateId: aws.String(ids["web"])})
+	if err != nil {
+		t.Fatalf("DeleteLaunchTemplate by id: %v", err)
+	}
+
+	if got := aws.ToString(del.LaunchTemplate.LaunchTemplateName); got != "web" {
+		t.Errorf("deleted template = %q, want web", got)
+	}
+
+	if _, code := describe(&ec2.DescribeLaunchTemplatesInput{LaunchTemplateIds: []string{ids["web"]}}); code !=
+		"InvalidLaunchTemplateId.NotFound" {
+		t.Errorf("Describe of a deleted id: error code %q", code)
+	}
+
+	if got, _ := describe(&ec2.DescribeLaunchTemplatesInput{}); len(got) != 1 || got[0] != "db" {
+		t.Errorf("templates left = %v, want only db", got)
+	}
+}
+
+// apiErrorCode is the AWS error code of err, or "" for another error.
+func apiErrorCode(err error) string {
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) {
+		return apiErr.ErrorCode()
+	}
+
+	return ""
+}

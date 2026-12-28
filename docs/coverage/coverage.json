@@ -6853,6 +6853,15 @@
         ]
       },
       {
+        "name": "LaunchTemplateFinder",
+        "doc": "LaunchTemplateFinder is an AWS-only optional capability: EC2 names a launch",
+        "operations": [
+          {
+            "name": "LaunchTemplateByID"
+          }
+        ]
+      },
+      {
         "name": "LaunchTemplateModifier",
         "doc": "LaunchTemplateModifier is an AWS-only optional capability implementing",
         "operations": [
@@ -13195,6 +13204,15 @@
         "operations": [
           {
             "name": "EvaluateRoleBoundary"
+          }
+        ]
+      },
+      {
+        "name": "SessionPolicyEvaluator",
+        "doc": "SessionPolicyEvaluator is an optional capability: an IAM implementation that",
+        "operations": [
+          {
+            "name": "EvaluateSessionPolicy"
           }
         ]
       },

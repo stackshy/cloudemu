@@ -674,6 +674,19 @@ func (a *API) ImportKeyPair(ctx context.Context, in driver.ImportKeyPairInput) (
 		func(ctx context.Context) (*driver.KeyPairInfo, error) { return a.Mock.ImportKeyPair(ctx, in) })
 }
 
+func (a *API) LaunchTemplateByID(ctx context.Context, id string) (*driver.LaunchTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.LaunchTemplateByID(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "LaunchTemplateByID", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.LaunchTemplate, error) { return a.Mock.LaunchTemplateByID(ctx, id) })
+}
+
 func (a *API) ListActive(ctx context.Context, at time.Time) ([]cost.Commitment, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

@@ -52,6 +52,7 @@ func requestReasons() map[string]awsquery.Entry {
 			codeInvalidInstanceID, codeTagLengthExceeded, codeTagLimitExceeded, "Client.CannotDelete", "InvalidAMIName.Duplicate",
 			codeAllocationNotFound, "InvalidAttachment.NotFound", "InvalidGroup.Duplicate", "InvalidInstanceType",
 			codeInternetGatewayNotFound, "InvalidKeyPair.Duplicate", "InvalidLaunchTemplateName.AlreadyExistsException",
+			"InvalidLaunchTemplateId.NotFound", "InvalidLaunchTemplateName.NotFoundException", "InvalidPermission.NotFound",
 			codeNatGatewayNotFound, "InvalidNetworkInterface.InUse", codeInvalidNetworkInterfaceID,
 			"InvalidParameterCombination", "InvalidPermission.Duplicate", "InvalidPlacementGroup.Duplicate", "InvalidRequest",
 			"InvalidRoute.NotFound", "InvalidRouteTableID.NotFound", codeSecurityGroupRuleNotFound, "InvalidSnapshot.InUse",

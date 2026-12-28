@@ -444,6 +444,12 @@ type LaunchTemplateVersioner interface {
 	GetLaunchTemplateData(ctx context.Context, instanceID string) (*InstanceConfig, error)
 }
 
+// LaunchTemplateFinder is an AWS-only optional capability: EC2 names a launch
+// template by its id as well as by its name. An id no template has is NotFound.
+type LaunchTemplateFinder interface {
+	LaunchTemplateByID(ctx context.Context, id string) (*LaunchTemplate, error)
+}
+
 // ModifyLaunchTemplateInput carries the parameters for ModifyLaunchTemplate.
 // Exactly one of Name/ID identifies the template; DefaultVersion is the version
 // number (or "$Latest"/"$Default") to promote to the template's default.

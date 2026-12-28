@@ -191,3 +191,22 @@ func TestCreateLaunchTemplateDuplicateIsAlreadyExists(t *testing.T) {
 	assertError(t, err, true)
 	assertTrue(t, cerrors.IsAlreadyExists(err), "duplicate name is AlreadyExists")
 }
+
+// TestLaunchTemplateByID: a template is found by its id, and an id or a name
+// no template has is refused with the EC2 error of its own.
+func TestLaunchTemplateByID(t *testing.T) {
+	m := newTestMock()
+
+	tmpl, err := m.CreateLaunchTemplate(t.Context(), driver.LaunchTemplateConfig{Name: "web"})
+	requireNoError(t, err)
+
+	got, err := m.LaunchTemplateByID(t.Context(), tmpl.ID)
+	requireNoError(t, err)
+	assertEqual(t, "web", got.Name)
+
+	_, err = m.LaunchTemplateByID(t.Context(), "lt-0123456789abcdef0")
+	assertEqual(t, "InvalidLaunchTemplateId.NotFound", cerrors.ReasonOf(err))
+
+	_, err = m.GetLaunchTemplate(t.Context(), "none")
+	assertEqual(t, "InvalidLaunchTemplateName.NotFoundException", cerrors.ReasonOf(err))
+}

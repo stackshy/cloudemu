@@ -13,6 +13,7 @@ import (
 var (
 	_ driver.LaunchTemplateVersioner = (*Mock)(nil)
 	_ driver.LaunchTemplateModifier  = (*Mock)(nil)
+	_ driver.LaunchTemplateFinder    = (*Mock)(nil)
 )
 
 // templateVersionKey is the store key for one launch-template version.
@@ -86,7 +87,21 @@ func (m *Mock) DeleteLaunchTemplate(_ context.Context, name string) error {
 func (m *Mock) GetLaunchTemplate(_ context.Context, name string) (*driver.LaunchTemplate, error) {
 	tmpl, ok := m.templates.Get(name)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "template %q not found", name)
+		return nil, cerrors.NewReasonf(cerrors.NotFound, "InvalidLaunchTemplateName.NotFoundException",
+			"The specified launch template, with template name %s, does not exist.", name)
+	}
+
+	result := *tmpl
+
+	return &result, nil
+}
+
+// LaunchTemplateByID implements driver.LaunchTemplateFinder.
+func (m *Mock) LaunchTemplateByID(_ context.Context, id string) (*driver.LaunchTemplate, error) {
+	tmpl, err := m.resolveTemplate("", id)
+	if err != nil {
+		return nil, cerrors.NewReasonf(cerrors.NotFound, "InvalidLaunchTemplateId.NotFound",
+			"The specified launch template, with template ID %s, does not exist.", id)
 	}
 
 	result := *tmpl
