@@ -137,8 +137,6 @@ func (m *Mock) AddEgressRule(_ context.Context, groupID string, rule driver.Secu
 
 // RemoveIngressRule removes a matching ingress rule from an NSG.
 func (m *Mock) RemoveIngressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
-	defaultSource(&rule)
-
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -156,8 +154,6 @@ func (m *Mock) RemoveIngressRule(_ context.Context, groupID string, rule driver.
 
 // RemoveEgressRule removes a matching egress rule from an NSG.
 func (m *Mock) RemoveEgressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
-	defaultSource(&rule)
-
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -222,6 +218,8 @@ func addRule(
 	rules []driver.SecurityRule, rule driver.SecurityRule, direction, groupID string,
 ) ([]driver.SecurityRule, error) {
 	for _, r := range rules {
+		defaultSource(&r)
+
 		if r.Equal(&rule) {
 			return nil, cerrors.Newf(cerrors.AlreadyExists,
 				"%s rule already exists in network security group %q", direction, groupID)
@@ -231,15 +229,27 @@ func addRule(
 	return append(rules, rule), nil
 }
 
-// dropRule removes the first rule equal to want, reporting whether it was there.
+// dropRule removes the rule equal to want, reporting whether it was there. A
+// restored rule can lack a source, so a rule that is equal only once both have
+// their default source counts too.
 func dropRule(rules []driver.SecurityRule, want driver.SecurityRule) ([]driver.SecurityRule, bool) {
-	for i, r := range rules {
-		if r.Equal(&want) {
-			return slices.Delete(rules, i, i+1), true
-		}
+	i := slices.IndexFunc(rules, func(r driver.SecurityRule) bool { return r.Equal(&want) })
+
+	if i < 0 {
+		defaultSource(&want)
+
+		i = slices.IndexFunc(rules, func(r driver.SecurityRule) bool {
+			defaultSource(&r)
+
+			return r.Equal(&want)
+		})
 	}
 
-	return rules, false
+	if i < 0 {
+		return rules, false
+	}
+
+	return slices.Delete(rules, i, i+1), true
 }
 
 func toNSGInfo(nsg *nsgData) driver.SecurityGroupInfo {
