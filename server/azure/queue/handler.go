@@ -25,6 +25,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -384,13 +385,19 @@ func (h *Handler) deleteQueue(w http.ResponseWriter, r *http.Request, queue stri
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// IsPeek reports whether a read of messages with the query q only looks at
+// them. The authenticate stage asks here too, so a token that may only read
+// never dequeues. The REST reference names no other spelling than true; the
+// case is ignored.
+func IsPeek(q url.Values) bool { return strings.EqualFold(q.Get("peekonly"), "true") }
+
 // messagesOp handles POST (enqueue) and GET (dequeue) on /{queue}/messages.
 func (h *Handler) messagesOp(w http.ResponseWriter, r *http.Request, queue string) {
 	switch r.Method {
 	case http.MethodPost:
 		h.enqueue(w, r, queue)
 	case http.MethodGet:
-		if r.URL.Query().Get("peekonly") == "true" {
+		if IsPeek(r.URL.Query()) {
 			h.peek(w, r, queue)
 			return
 		}

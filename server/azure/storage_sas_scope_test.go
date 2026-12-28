@@ -2,6 +2,8 @@ package azure
 
 import (
 	"context"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -11,6 +13,32 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
+
+// serviceBody sends a request to a service of the account and returns the
+// status and the body.
+func (e *storageAuthEnv) serviceBody(t *testing.T, service, method, target, body string) (status int, got string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(context.Background(), method, e.srv.URL+"/"+target, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Host = storageTestAccount + "." + service + ".core.windows.net"
+
+	resp, err := e.srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return resp.StatusCode, string(data)
+}
 
 // TestTableSASKeyRangeWithSelect: the key range of a table SAS holds for a
 // query that selects neither key, on every page of it.
@@ -84,5 +112,34 @@ func TestTableSASKeyRangeWithSelect(t *testing.T) {
 				t.Errorf("the query returned %q, want %q", s, tt.want)
 			}
 		})
+	}
+}
+
+// TestQueueReadSASNeverDequeues: with r alone a queue SAS peeks, however the
+// request writes true, and hides no message.
+func TestQueueReadSASNeverDequeues(t *testing.T) {
+	e := newStorageAuthEnv(t, true, config.RealClock{})
+	token := func(sp string) string { return e.signedQuery("ss", "q", "srt", "sco", "sp", sp) }
+
+	if status, body := e.serviceBody(t, "queue", http.MethodPut, "que?"+token("c"), ""); status != http.StatusCreated {
+		t.Fatalf("create queue: %d %s", status, body)
+	}
+
+	if status, body := e.serviceBody(t, "queue", http.MethodPost, "que/messages?"+token("a"),
+		"<QueueMessage><MessageText>hi</MessageText></QueueMessage>"); status != http.StatusCreated {
+		t.Fatalf("put message: %d %s", status, body)
+	}
+
+	for _, value := range []string{"true", "True", "TRUE"} {
+		status, body := e.serviceBody(t, "queue", http.MethodGet, "que/messages?peekonly="+value+"&"+token("r"), "")
+		if status != http.StatusOK || !strings.Contains(body, "hi") || strings.Contains(body, "PopReceipt") {
+			t.Errorf("peekonly=%s: %d %s, want the message without a pop receipt", value, status, body)
+		}
+	}
+
+	for _, value := range []string{"false", "1", ""} {
+		if status, body := e.serviceBody(t, "queue", http.MethodGet, "que/messages?peekonly="+value+"&"+token("r"), ""); status != http.StatusForbidden {
+			t.Errorf("peekonly=%q with r alone: %d %s, want 403", value, status, body)
+		}
 	}
 }

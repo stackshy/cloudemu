@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	azqueue "github.com/stackshy/cloudemu/v2/server/azure/queue"
 	"github.com/stackshy/cloudemu/v2/server/azure/tablestorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	tabledriver "github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
@@ -273,7 +274,7 @@ func messagePermission(r *storageRequest, rest string) string {
 
 	switch r.Method {
 	case http.MethodGet:
-		if strings.EqualFold(r.q.Get("peekonly"), "true") {
+		if azqueue.IsPeek(r.q) {
 			return sasRead
 		}
 
