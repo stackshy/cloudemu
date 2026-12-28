@@ -7,6 +7,12 @@ const (
 	granularityMonthly = "MONTHLY"
 )
 
+// currencyUSD is the unit of every amount.
+const currencyUSD = "USD"
+
+// metricUnblended is the metric of a request that names none.
+const metricUnblended = "UnblendedCost"
+
 // hoursPerMonth is AWS's billing convention (730 h/month). The estimator yields
 // a monthly figure; per-bucket amounts derive from it at this rate so HOURLY,
 // DAILY and MONTHLY granularities stay mutually consistent.
@@ -16,7 +22,7 @@ const hoursPerMonth = 730.0
 // requested metric (UsageQuantity, NormalizedUsageAmount) is a usage metric.
 // The emulator does not track metered usage, so it reports zero with unit N/A.
 var costMetrics = map[string]bool{ //nolint:gochecknoglobals // static lookup table
-	"UnblendedCost":    true,
+	metricUnblended:    true,
 	"BlendedCost":      true,
 	"AmortizedCost":    true,
 	"NetUnblendedCost": true,

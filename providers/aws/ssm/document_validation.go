@@ -8,6 +8,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 )
 
+// kindAutomation is both a document type and a resource type that can be tagged.
+const kindAutomation = "Automation"
+
 // maxTargetTypeLength is the TargetType length limit.
 const maxTargetTypeLength = 200
 
@@ -19,7 +22,7 @@ var (
 // documentTypes is the botocore DocumentType enum, in model order.
 func documentTypes() []string {
 	return []string{
-		"Command", "Policy", "Automation", "Session", "Package", "ApplicationConfiguration",
+		"Command", "Policy", kindAutomation, "Session", "Package", "ApplicationConfiguration",
 		"ApplicationConfigurationSchema", "DeploymentStrategy", "ChangeCalendar", "Automation.ChangeTemplate",
 		"ProblemAnalysis", "ProblemAnalysisTemplate", "CloudFormation", "ConformancePackTemplate",
 		"QuickSetup", "ManualApprovalPolicy", "AutoApprovalPolicy",

@@ -181,7 +181,7 @@ func (h *Handler) tagResources(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wire.WriteJSON(w, map[string]any{
-		"FailedResourcesMap": failedResources(errs),
+		failedResourcesKey: failedResources(errs),
 	})
 }
 
@@ -202,7 +202,7 @@ func (h *Handler) untagResources(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wire.WriteJSON(w, map[string]any{
-		"FailedResourcesMap": failedResources(errs),
+		failedResourcesKey: failedResources(errs),
 	})
 }
 
@@ -306,6 +306,9 @@ func toTagList(tags map[string]string) []map[string]string {
 
 	return out
 }
+
+// failedResourcesKey is the answer member of the ARNs that were not changed.
+const failedResourcesKey = "FailedResourcesMap"
 
 // failedResources renders the FailedResourcesMap of errs.
 func failedResources(errs map[string]error) map[string]map[string]string {

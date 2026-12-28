@@ -781,7 +781,9 @@ type utilBucket struct {
 }
 
 // GetSavingsPlansUtilization reports how much of the commitment was used.
-func (x *Explorer) GetSavingsPlansUtilization(ctx context.Context, in *SavingsPlansUtilizationInput) (*SavingsPlansUtilizationOutput, error) {
+func (x *Explorer) GetSavingsPlansUtilization(
+	ctx context.Context, in *SavingsPlansUtilizationInput,
+) (*SavingsPlansUtilizationOutput, error) {
 	q, err := x.prepare(ctx, in.TimePeriod, in.Granularity, in.Filter, utilizationFilterDims, in.SortBy, utilizationSortKeys)
 	if err != nil {
 		return nil, err
@@ -857,7 +859,9 @@ type planStats struct {
 }
 
 // GetSavingsPlansUtilizationDetails reports the use of each plan.
-func (x *Explorer) GetSavingsPlansUtilizationDetails(ctx context.Context, in *SavingsPlansUtilizationDetailsInput) (*SavingsPlansUtilizationDetailsOutput, error) {
+func (x *Explorer) GetSavingsPlansUtilizationDetails(
+	ctx context.Context, in *SavingsPlansUtilizationDetailsInput,
+) (*SavingsPlansUtilizationDetailsOutput, error) {
 	q, err := x.prepare(ctx, in.TimePeriod, "", in.Filter, detailsFilterDims, in.SortBy, detailsSortKeys)
 	if err != nil {
 		return nil, err

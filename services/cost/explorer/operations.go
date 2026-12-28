@@ -28,7 +28,7 @@ func (x *Explorer) GetCostAndUsage(ctx context.Context, in *CostAndUsageInput) (
 
 	metrics := in.Metrics
 	if len(metrics) == 0 {
-		metrics = []string{"UnblendedCost"}
+		metrics = []string{metricUnblended}
 	}
 
 	byService, err := cost.ServiceMonthly(ctx, x.inv)
@@ -126,7 +126,7 @@ func (x *Explorer) GetCostForecast(ctx context.Context, in *CostForecastInput) (
 	}
 
 	return &CostForecastOutput{
-		Total:                 MetricValue{Amount: formatAmount(total), Unit: "USD"},
+		Total:                 MetricValue{Amount: formatAmount(total), Unit: currencyUSD},
 		ForecastResultsByTime: forecasts,
 	}, nil
 }
@@ -192,7 +192,7 @@ func metricValuesFor(metrics []string, amount float64) map[string]MetricValue {
 
 	for _, m := range metrics {
 		if costMetrics[m] {
-			out[m] = MetricValue{Amount: formatAmount(amount), Unit: "USD"}
+			out[m] = MetricValue{Amount: formatAmount(amount), Unit: currencyUSD}
 
 			continue
 		}
