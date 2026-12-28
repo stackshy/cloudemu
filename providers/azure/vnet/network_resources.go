@@ -1,6 +1,7 @@
 package vnet
 
 import (
+	"cmp"
 	"context"
 	"net"
 	"strings"
@@ -226,6 +227,7 @@ func (m *Mock) ListAzureNetworkResources(
 //nolint:gocritic // hugeParam: returns a deep copy of the value.
 func cloneNetResource(res driver.AzureNetworkResource) driver.AzureNetworkResource {
 	out := res
+	out.Location = cmp.Or(out.Location, defaultLocation)
 	out.Tags = copyTags(res.Tags)
 	out.Properties = cloneJSONMap(res.Properties)
 

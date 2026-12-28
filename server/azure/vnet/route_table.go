@@ -80,14 +80,9 @@ func (h *Handler) createRouteTable(w http.ResponseWriter, r *http.Request, rp az
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	if meta, ok := h.azureMeta(); ok {
 		_ = meta.PutAzureRouteTableMetadata(r.Context(), info.ID, netdriver.AzureRouteTableMetadata{
-			Location:                   loc,
+			Location:                   req.Location,
 			Routes:                     azRoutes,
 			Tags:                       req.Tags,
 			DisableBgpRoutePropagation: req.Properties.DisableBgpRoutePropagation,
@@ -250,9 +245,7 @@ func (h *Handler) routeTableResponse(ctx context.Context, info *netdriver.RouteT
 
 	if meta, ok := h.azureMeta(); ok {
 		if md, found := meta.GetAzureRouteTableMetadata(ctx, info.ID); found {
-			if md.Location != "" {
-				location = md.Location
-			}
+			location = md.Location
 
 			routes = fromAzureRoutes(id, md.Routes)
 			tags = md.Tags

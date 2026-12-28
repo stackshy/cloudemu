@@ -396,7 +396,7 @@ func toAzureNIC(n *nicData) driver.AzureNIC {
 	return driver.AzureNIC{
 		Name:                   n.Name,
 		ResourceGroup:          n.ResourceGroup,
-		Location:               n.Location,
+		Location:               cmp.Or(n.Location, defaultLocation),
 		Tags:                   copyTags(n.Tags),
 		IPConfigs:              configs,
 		IPForwarding:           n.IPForwarding,

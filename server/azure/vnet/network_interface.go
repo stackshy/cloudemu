@@ -542,16 +542,11 @@ func ipConfigResourceID(sub, rg, nicName, configName string) string {
 
 //nolint:gocritic // rp is a request-scoped value
 func toNICResponse(nic *netdriver.AzureNIC, rp azurearm.ResourcePath) nicResponse {
-	loc := nic.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	out := nicResponse{
 		ID:       azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeNIC, rp.ResourceName),
 		Name:     rp.ResourceName,
 		Type:     providerName + "/" + typeNIC,
-		Location: loc,
+		Location: nic.Location,
 		Tags:     nic.Tags,
 		ETag:     nic.ETag,
 		Properties: nicResponseProps{
@@ -609,16 +604,4 @@ func toNICResponse(nic *netdriver.AzureNIC, rp azurearm.ResourcePath) nicRespons
 	}
 
 	return out
-}
-
-// VNetExists reports whether the virtual network with the given ARM id exists.
-func (h *Handler) VNetExists(ctx context.Context, id string) bool {
-	rp, ok := azurearm.ParsePath(id)
-	if !ok || !strings.EqualFold(rp.ResourceType, typeVNet) {
-		return false
-	}
-
-	_, err := findVNetInGroup(ctx, h.net, rp.ResourceGroup, rp.ResourceName)
-
-	return err == nil
 }

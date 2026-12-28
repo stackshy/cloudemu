@@ -34,9 +34,8 @@ type eipData struct {
 	Location string
 }
 
-// defaultPublicIPLocation is the region assumed when a public IP is created
-// without one (the portable API never sets Location).
-const defaultPublicIPLocation = "eastus"
+// defaultLocation is the region of a resource created without one.
+const defaultLocation = "eastus"
 
 // publicIPFQDN builds the DNS name real Azure assigns a public IP with a
 // domainNameLabel: <label>.<region>.cloudapp.azure.com, where region is the
@@ -49,7 +48,7 @@ func publicIPFQDN(label, location string) string {
 
 	region := strings.ToLower(strings.ReplaceAll(location, " ", ""))
 	if region == "" {
-		region = defaultPublicIPLocation
+		region = defaultLocation
 	}
 
 	return label + "." + region + ".cloudapp.azure.com"
@@ -94,7 +93,7 @@ func applyPublicIPDefaults(cfg driver.ElasticIPConfig) driver.ElasticIPConfig {
 	}
 
 	if cfg.Location == "" {
-		cfg.Location = defaultPublicIPLocation
+		cfg.Location = defaultLocation
 	}
 
 	return cfg

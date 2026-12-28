@@ -1,6 +1,7 @@
 package vnet
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -190,6 +191,7 @@ func (m *Mock) ListAzureVirtualNetworkGatewayConnections(
 //nolint:gocritic // hugeParam: gw mirrors the AzureNetworkGateways driver signature.
 func cloneVNG(gw driver.AzureVirtualNetworkGateway) driver.AzureVirtualNetworkGateway {
 	out := gw
+	out.Location = cmp.Or(out.Location, defaultLocation)
 	out.Tags = maybeCopyTags(gw.Tags)
 
 	if len(gw.IPConfigurations) > 0 {
@@ -204,6 +206,7 @@ func cloneVNG(gw driver.AzureVirtualNetworkGateway) driver.AzureVirtualNetworkGa
 //nolint:gocritic // hugeParam: gw mirrors the AzureNetworkGateways driver signature.
 func cloneLNG(gw driver.AzureLocalNetworkGateway) driver.AzureLocalNetworkGateway {
 	out := gw
+	out.Location = cmp.Or(out.Location, defaultLocation)
 	out.Tags = maybeCopyTags(gw.Tags)
 
 	if len(gw.AddressPrefixes) > 0 {
@@ -218,6 +221,7 @@ func cloneLNG(gw driver.AzureLocalNetworkGateway) driver.AzureLocalNetworkGatewa
 //nolint:gocritic // hugeParam: conn mirrors the AzureNetworkGateways driver signature.
 func cloneConn(conn driver.AzureVirtualNetworkGatewayConnection) driver.AzureVirtualNetworkGatewayConnection {
 	out := conn
+	out.Location = cmp.Or(out.Location, defaultLocation)
 	out.Tags = maybeCopyTags(conn.Tags)
 
 	return out

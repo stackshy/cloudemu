@@ -413,14 +413,9 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	if meta, ok := h.azureMeta(); ok {
 		_ = meta.PutAzureVNetMetadata(r.Context(), info.ID,
-			netdriver.AzureVNetMetadata{Location: loc, AddressPrefixes: prefixes})
+			netdriver.AzureVNetMetadata{Location: req.Location, AddressPrefixes: prefixes})
 	}
 
 	// Materialize any inline subnets so they become real, addressable children
@@ -1347,14 +1342,9 @@ func (h *Handler) createNSG(w http.ResponseWriter, r *http.Request, rp azurearm.
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	if meta, ok := h.azureMeta(); ok {
 		_ = meta.PutAzureNSGMetadata(r.Context(), info.ID, netdriver.AzureNSGMetadata{
-			Location:      loc,
+			Location:      req.Location,
 			SecurityRules: rules,
 		})
 	}
@@ -1839,9 +1829,7 @@ func (h *Handler) vnetLocationPrefixes(ctx context.Context, info *netdriver.VPCI
 		return location, prefixes
 	}
 
-	if md.Location != "" {
-		location = md.Location
-	}
+	location = md.Location
 
 	if len(md.AddressPrefixes) > 0 {
 		prefixes = md.AddressPrefixes
@@ -1922,9 +1910,7 @@ func (h *Handler) nsgResponse(ctx context.Context, info *netdriver.SecurityGroup
 
 	if meta, ok := h.azureMeta(); ok {
 		if md, found := meta.GetAzureNSGMetadata(ctx, info.ID); found {
-			if md.Location != "" {
-				location = md.Location
-			}
+			location = md.Location
 
 			rules = fromAzureNSGRules(id, md.SecurityRules)
 			resourceGUID = md.ResourceGUID
@@ -2062,15 +2048,13 @@ func nicResourceID(nsgARMID, nicResourceGroup, nicName string) string {
 func (h *Handler) toPublicIPResponse(
 	ctx context.Context, info *netdriver.ElasticIP, rp azurearm.ResourcePath,
 ) publicIPResponse {
-	location := orDefault(info.Location, defaultLoc)
-
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typePublicIP, rp.ResourceName)
 
 	out := publicIPResponse{
 		ID:       id,
 		Name:     rp.ResourceName,
 		Type:     providerName + "/" + typePublicIP,
-		Location: location,
+		Location: info.Location,
 		Tags:     stripInternal(info.Tags),
 		Zones:    info.Zones,
 		Properties: publicIPRespProps{
@@ -2184,15 +2168,6 @@ func tagOr(m map[string]string, key, fallback string) string {
 	}
 
 	return fallback
-}
-
-// orDefault returns v, or fallback when v is empty.
-func orDefault(v, fallback string) string {
-	if v == "" {
-		return fallback
-	}
-
-	return v
 }
 
 func stripInternal(in map[string]string) map[string]string {

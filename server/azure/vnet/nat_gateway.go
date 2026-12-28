@@ -290,7 +290,7 @@ func (h *Handler) natGatewayResponse(
 		ID:       id,
 		Name:     rp.ResourceName,
 		Type:     providerName + "/" + typeNATGateway,
-		Location: orDefault(info.Location, defaultLoc),
+		Location: info.Location,
 		Tags:     stripInternal(info.Tags),
 		Zones:    info.Zones,
 		Properties: natGatewayResponseProps{
