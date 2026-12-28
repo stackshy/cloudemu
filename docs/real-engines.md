@@ -7,22 +7,23 @@ docker run --rm -p 4566-4570:4566-4570 ghcr.io/stackshy/cloudemu:engines \
   --host 0.0.0.0 --functions=subprocess --cache=redis
 ```
 
-Now upload a Python or Node function to Lambda and invoke it. The answer comes from your code.
+Upload a Python or Node function to Lambda and invoke it. The answer comes from your code.
 
 ## Pick your engines
 
-All of them are off until you ask.
+All of them are off until you ask. These three run on their own:
 
-| Flag | What becomes real | Needs Docker |
-|---|---|---|
-| `--functions=subprocess` | Lambda, Azure Functions and Cloud Functions, in Python or Node | no |
-| `--cache=redis` | Redis caches | no |
-| `--db=postgres` | Postgres databases | no |
-| `--db=mysql`, `--db=both` | MySQL databases, or both kinds | yes |
-| `--containers=docker` | containers of ECS, Azure Container Instances and Cloud Run | yes |
-| `--compute=docker` | the boot scripts of virtual machines, each in a container | yes |
-| `--storage=localfs` | objects are files on your disk, in `--storage-dir` | no |
-| `--all-real` | everything above | yes |
+- `--functions=subprocess` runs the code of Lambda, Azure Functions and Cloud Functions, in Python or Node.
+- `--cache=redis` puts a Redis behind your caches.
+- `--db=postgres` puts a Postgres behind your databases.
+
+These need Docker:
+
+- `--db=mysql` gives you MySQL, and `--db=both` gives you Postgres and MySQL.
+- `--containers=docker` runs the containers of ECS, Azure Container Instances and Cloud Run.
+- `--compute=docker` runs the boot script of each virtual machine in a container.
+
+With `--storage=localfs`, the objects in your buckets are files on your disk, in `--storage-dir`. And `--all-real` turns on everything, with Postgres as the database.
 
 Each one also has a variable: `CLOUDEMU_FUNCTIONS`, `CLOUDEMU_CACHE`, `CLOUDEMU_DB`, `CLOUDEMU_CONTAINERS`, `CLOUDEMU_COMPUTE` and `CLOUDEMU_STORAGE`. All flags of [`cloudemu serve`](standalone-server-reference.md) work here too.
 

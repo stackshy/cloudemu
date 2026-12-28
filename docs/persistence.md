@@ -101,14 +101,13 @@ If you'd rather describe your starting point in a file than record it, look at [
 
 ## When does it save?
 
-Every 15 seconds if something changed, and once more when you stop it. So after a crash or a `kill -9` you lose 15 seconds of work at most. You can change that with `--persist-strategy`:
+Every 15 seconds if something changed, and once more when you stop it. So after a crash or a `kill -9` you lose 15 seconds of work at most. If that doesn't suit you, choose another `--persist-strategy`:
 
-| Strategy | Saves | A crash costs you |
-|---|---|---|
-| `scheduled` (default) | every `--persist-interval`, 15 seconds unless you change it | up to one interval |
-| `on-request` | right after a change, at least once a second while changes keep coming | about a second |
-| `on-shutdown` | when you stop it | everything since the start |
-| `manual` | never by itself, only when you take a snapshot | everything since your last snapshot |
+- `on-request` saves right after a change. While changes keep coming it still saves at least once a second, so a crash costs you about a second.
+- `on-shutdown` saves when you stop the server. A crash costs you everything since the start.
+- `manual` never saves by itself. You keep what is in your last snapshot.
+
+The default is called `scheduled`. To have it save more or less often, set `--persist-interval`.
 
 `CLOUDEMU_PERSIST_STRATEGY` and `CLOUDEMU_PERSIST_INTERVAL` do the same. The names will look familiar if you know LocalStack.
 

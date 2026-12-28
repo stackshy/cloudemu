@@ -8,15 +8,9 @@ That's handy until you want to know whether your IAM policy is right. Then start
 cloudemu serve --enforce-auth --admin-token devtoken
 ```
 
-Now every request needs valid credentials, and on AWS your policies decide what it may do.
+Every request then needs valid credentials, and on AWS your policies decide what it may do.
 
-| | Who are you? | What may you do? |
-|---|---|---|
-| AWS | checked | checked against IAM policies |
-| Azure | checked | not checked |
-| GCP | checked | not checked |
-| OCI | checked | not checked |
-| Kubernetes | checked | not checked |
+Azure, GCP, OCI and Kubernetes check who you are, but not yet what you may do. A valid login there can do everything.
 
 This is for testing. Don't use it to protect a server that others can reach.
 
@@ -101,12 +95,10 @@ Put the tenancy, the user OCID, the `fingerprint` from the answer and your priva
 
 Use the kubeconfig that the cloud gives you, as usual. Each kind of cluster takes the token its cloud hands out:
 
-| Cluster | Token |
-|---|---|
-| EKS | what `aws eks get-token` prints, valid for 15 minutes |
-| GKE | a Google access token, as `gke-gcloud-auth-plugin` gets one |
-| AKS | the one in the kubeconfig of `az aks get-credentials` |
-| ARO, ROSA | the one in the admin kubeconfig, or one from the cluster's OAuth server |
+- EKS takes what `aws eks get-token` prints. It's valid for 15 minutes.
+- GKE takes a Google access token, the kind `gke-gcloud-auth-plugin` gets for you.
+- AKS takes the one in the kubeconfig of `az aks get-credentials`.
+- ARO and ROSA take the one in the admin kubeconfig, or one from the OAuth server of the cluster.
 
 The real ARO and ROSA put a client certificate into the admin kubeconfig. CloudEmu uses a token there.
 
@@ -124,13 +116,24 @@ The rest of this page is for looking things up.
 
 Requests need a valid SigV4 signature and a clock that is at most 5 minutes off. The errors are 403, or 400 for services that speak the AWS JSON protocol, such as DynamoDB, SQS and KMS.
 
-How closely a policy is checked depends on the service:
+How closely a policy is checked depends on the service.
 
-| Services | Checked |
-|---|---|
-| query and JSON services (EC2, IAM, SQS, DynamoDB, KMS, ...) | the operation |
-| S3, Lambda, Route 53, CloudFront, and calls to API Gateway REST methods with `AWS_IAM` | the operation and the resource. For Lambda also the policy of the function |
-| other REST services, such as EKS | the whole service. Only a grant like `eks:*` passes |
+Services that speak the AWS query or JSON protocol, such as EC2, IAM, SQS, DynamoDB and KMS, check the operation: may you call `iam:CreateUser`? A denied EC2 call answers `UnauthorizedOperation`, the others `AccessDenied`.
+
+S3, Lambda, Route 53 and CloudFront also check the resource, so a policy for one bucket or one function works. Calls to an API Gateway REST method with `AWS_IAM` do too, and need `execute-api:Invoke`.
+
+The other REST services, such as EKS, are checked as a whole. You need a grant like `eks:*` on `*`. **A finer policy on one of them is denied**, and a `Deny` that touches the service denies every call to it.
+
+A few things behave in a way you may not expect:
+
+- **S3.** Bucket policies aren't evaluated. A copy also needs `s3:GetObject` on the source. If you delete many objects at once and may not delete one of them, the whole request is denied. The real S3 deletes the others. A bucket name in the host works for `<bucket>.s3.localhost`, `<bucket>.s3.localhost.localstack.cloud` and the names AWS uses. A presigned URL may live 7 days at most.
+- **Lambda.** The policy of the function counts too: it can let a user or a role session invoke it. A function URL without auth answers only if that policy allows everybody, as `aws lambda add-permission --principal '*'` does. Creating a function with tags needs `lambda:TagResource`, and with layers `lambda:GetLayerVersion`.
+- **Route 53 and CloudFront.** Making a private zone also needs `ec2:DescribeVpcs`. `CreateDistributionWithTags` also needs `cloudfront:TagResource` on `distribution/*`.
+- **Roles.** The trust policy decides who may assume a role, with conditions such as `sts:ExternalId`. If it names the whole account, the caller needs a policy that allows `sts:AssumeRole` as well. Session tags need `sts:TagSession`, and a source identity needs `sts:SetSourceIdentity`. If you delete a user and create another with the same name, the new one isn't trusted.
+- **Temporary credentials.** Those from `GetFederationToken` and `GetSessionToken` can't call IAM. In STS, both can call `GetCallerIdentity`, and a session token also `AssumeRole`. A role session can't ask for either kind.
+- **The account root** may do everything, like a user without a policy. A role session always needs its policies.
+
+Calls that AWS serves without credentials, such as a Cognito sign-in, need none here either. The policies of an API Gateway API are not evaluated.
 
 An `AssumeRoleWithWebIdentity` or `AssumeRoleWithSAML` call must not be signed, so a signed one is refused.
 
@@ -176,17 +179,16 @@ If you build a server in Go with `K8sAPI` and `EnforceAuth`, it knows only the t
 
 ## Stages per cloud
 
-A request passes the same checks in the same order in every cloud ([request pipeline](architecture-details.md#request-pipeline)). `--enforce-auth` turns on only the first and the fourth. The rest is always on.
+A request passes the same checks in the same order in every cloud ([request pipeline](architecture-details.md#request-pipeline)). The first and the fourth need `--enforce-auth`. The rest is always on:
 
-| Stage | AWS | Azure | GCP | OCI | Kubernetes |
-|---|---|---|---|---|---|
-| Authenticate | SigV4 | token claims | access token | request signature | cluster token |
-| Admit | | api-version of Resource Manager and Key Vault | | | |
-| Scope | region | subscription, resource group | project | compartment of a list | |
-| Authorize | IAM policies | | | | |
-| Containers | | provider registration, resource group | project exists | | |
-| Locks | | management locks | | | |
-| Audit | CloudTrail | Activity Log | Cloud Audit Logs | | |
+1. **Who is calling?** With `--enforce-auth`, CloudEmu checks the signature or the token.
+2. **Is the request well formed?** Resource Manager and Key Vault on Azure want an `api-version`.
+3. **Where does it belong?** That's the region on AWS, the subscription and resource group on Azure, the project on GCP and the compartment on OCI.
+4. **Is it allowed?** With `--enforce-auth`, AWS checks the IAM policies.
+5. **Does that place exist?** Azure wants the resource group to exist and the provider to be registered. GCP wants the project to exist.
+6. **Is it locked?** Azure has management locks.
+
+After that, AWS writes the call to CloudTrail, Azure to the Activity Log and GCP to the Cloud Audit Logs.
 
 CloudTrail has the calls that a service answered, failed ones included, and the ones IAM denied. The Activity Log has writes, deletes and actions, also when a lock or a missing resource group stopped them. A request with bad credentials isn't recorded anywhere.
 

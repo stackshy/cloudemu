@@ -21,12 +21,12 @@ cloudemu chaos list
 cloudemu chaos stop c-1     # one of them, or all of them without an id
 ```
 
-| Scenario | Also needs | Effect |
-|---|---|---|
-| `outage` | | every call returns `Unavailable` |
-| `latency` | `--latency 200ms` | every call takes that much longer |
-| `failure` | `--rate 0.2` | that share of the calls returns `Unavailable` |
-| `throttle` | `--rps 10` | calls above that number per second return `Throttled` |
+There are four things you can start:
+
+- `outage`: every call returns `Unavailable`.
+- `latency --latency 200ms`: every call takes that much longer.
+- `failure --rate 0.2`: one call in five returns `Unavailable`.
+- `throttle --rps 10`: more than ten calls a second, and the rest return `Throttled`.
 
 ### Precise faults
 
@@ -41,13 +41,9 @@ cloudemu inject clear --native s3     # or every rule without a filter
 
 If the call seems to hang for a moment, that's the AWS CLI. It retries throttled calls before it gives up, as it would against the real S3.
 
-By default the rule hits every matching call. `--policy` changes that:
+By default the rule hits every matching call. `--policy` changes that.
 
-| Policy | Fails |
-|---|---|
-| `--policy nth --n 3` | every third call |
-| `--policy countdown --n 3` | the first three calls. Good for testing retries |
-| `--policy probabilistic --p 0.5` | about half of them |
+To test your retries, fail only the first three calls with `--policy countdown --n 3`. `--policy nth --n 3` fails every third call, and `--policy probabilistic --p 0.5` about half of them.
 
 ### Which calls?
 
@@ -105,14 +101,14 @@ outage.Stop()                                // don't wait for the end
 
 An SDK that talks to a server built on this provider sees the same failures. With a `config.FakeClock` you decide when the outage is over, and delays don't really wait.
 
-| Scenario | Effect |
-|---|---|
-| `ServiceOutage(svc, duration)` | every call returns `Unavailable` |
-| `LatencySpike(svc, extra, duration)` | every call takes `extra` longer |
-| `ProbabilisticFailure(svc, op, err, p, duration)` | a share `p` of the calls returns `err` |
-| `Throttle(svc, op, qps, duration)` | more than `qps` calls per second return `Throttled` |
-| `Composite(scenarios...)` | several at once. Delays add up, the first error wins |
-| `Only(filter, scenario)` | the scenario, but only for some calls |
+You can start the same four from Go:
+
+- `ServiceOutage(svc, duration)`: every call returns `Unavailable`.
+- `LatencySpike(svc, extra, duration)`: every call takes `extra` longer.
+- `ProbabilisticFailure(svc, op, err, p, duration)`: a share `p` of the calls returns `err`.
+- `Throttle(svc, op, qps, duration)`: calls above `qps` per second return `Throttled`.
+
+`Composite(scenarios...)` runs several at once. Delays add up, and the first error wins. `Only(filter, scenario)` limits a scenario to some of the calls.
 
 `svc` is the kind of service, such as `storage`. Leave `svc` or `op` empty to match all of them. To hit one cloud only, wrap the scenario:
 
