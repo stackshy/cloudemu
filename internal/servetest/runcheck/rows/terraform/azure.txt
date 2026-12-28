@@ -28,6 +28,16 @@ contrib/terraform:TestTerraformLifecycle/azure-containers-events/serve/plan
 contrib/terraform:TestTerraformLifecycle/azure-containers-events/serve/plan-after-update
 contrib/terraform:TestTerraformLifecycle/azure-containers-events/serve/snapshot-restore
 contrib/terraform:TestTerraformLifecycle/azure-containers-events/serve/update
+contrib/terraform:TestTerraformLifecycle/azure-core-enforce-auth/serve/apply
+contrib/terraform:TestTerraformLifecycle/azure-core-enforce-auth/serve/destroy
+contrib/terraform:TestTerraformLifecycle/azure-core-enforce-auth/serve/import
+contrib/terraform:TestTerraformLifecycle/azure-core-enforce-auth/serve/import-missing
+contrib/terraform:TestTerraformLifecycle/azure-core-enforce-auth/serve/init
+contrib/terraform:TestTerraformLifecycle/azure-core-enforce-auth/serve/persist-restart
+contrib/terraform:TestTerraformLifecycle/azure-core-enforce-auth/serve/plan
+contrib/terraform:TestTerraformLifecycle/azure-core-enforce-auth/serve/plan-after-update
+contrib/terraform:TestTerraformLifecycle/azure-core-enforce-auth/serve/snapshot-restore
+contrib/terraform:TestTerraformLifecycle/azure-core-enforce-auth/serve/update
 contrib/terraform:TestTerraformLifecycle/azure-core/serve/apply
 contrib/terraform:TestTerraformLifecycle/azure-core/serve/destroy
 contrib/terraform:TestTerraformLifecycle/azure-core/serve/import

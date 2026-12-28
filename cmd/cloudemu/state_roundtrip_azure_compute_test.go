@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -30,6 +32,7 @@ import (
 func azureComputeRows() []servetest.Case {
 	return []servetest.Case{
 		azRow("azure/acr/registry+webhook+replication", "rt-rg-acr", azACRParts("rt-rg-acr")...),
+		acrTokenRow(),
 		azRow("azure/aks/cluster+agent-pool+maintenance", "rt-rg-aks", azAKSParts("rt-rg-aks")...),
 		azRow("azure/aks/aad-cluster", "rt-rg-aks-aad", azAKSEntraPart("rt-rg-aks-aad")),
 		azRow("azure/aro/cluster", "rt-rg-arocompute", azAROParts("rt-rg-arocompute")...),
@@ -206,6 +209,52 @@ const (
 	acrWebhook     = "rthook"
 	acrReplication = "westus2"
 )
+
+// acrTokenRow keeps a refresh token a registry client got before the round
+// trip: the registry still exchanges it for an access token that signs in.
+func acrTokenRow() servetest.Case {
+	token := func(ctx context.Context, e *servetest.Env, path, form, field string) (string, error) {
+		resp, err := rawCall(ctx, e.Inst, http.MethodPost, e.Inst.URL[servetest.Azure]+path, "service="+acrRegistry+".azurecr.io&"+form,
+			map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
+		if err != nil {
+			return "", err
+		}
+
+		// The registry does not know a token from before a reset.
+		if resp.Status == http.StatusUnauthorized && field == "access_token" {
+			return "", fmt.Errorf("%w: the token is unknown", servetest.ErrNotFound)
+		}
+
+		t, _ := resp.jsonField(field).(string)
+
+		return t, resp.want("POST "+path, http.StatusOK)
+	}
+
+	return servetest.Case{
+		Name: "azure/acr/refresh-token", EnforceAuth: true, Want: servetest.Observed{"catalog": "200"},
+		Gap: &servetest.Gap{Issues: []string{"D2"}, Symptom: `/oauth2/exchange: status 401`},
+		Create: func(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+			refresh, err := token(ctx, e, "/oauth2/exchange", "grant_type=access_token&access_token="+
+				azureJWT(armAudience, time.Now().Add(time.Hour)), "refresh_token")
+
+			return servetest.Ref{"token": refresh}, err
+		},
+		Read: func(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+			access, err := token(ctx, e, "/oauth2/token", "grant_type=refresh_token&refresh_token="+r["token"], "access_token")
+			if err != nil {
+				return nil, err
+			}
+
+			resp, err := rawCall(ctx, e.Inst, http.MethodGet, e.Inst.URL[servetest.Azure]+"/acr/v1/_catalog", "",
+				map[string]string{"Authorization": "Bearer " + access})
+			if err != nil {
+				return nil, err
+			}
+
+			return servetest.Observed{"catalog": strconv.Itoa(resp.Status)}, nil
+		},
+	}
+}
 
 func azACRParts(rg string) []azPart {
 	registry := armcontainerregistry.Registry{

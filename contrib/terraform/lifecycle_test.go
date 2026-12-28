@@ -157,6 +157,7 @@ func lifecycleRows() []lifecycleRow {
 			"azure/blobstorage", "azure/keyvault", "azure/operations", "azure/propertyoverlay", "azure/resourcegroups",
 			"azure/rpregistration", "azure/servicebus", "azure/vnet",
 		}},
+		{Name: "azure-core-enforce-auth", Fixture: "azure-core", EnforceAuth: true, Leg: legAzure, Backends: serve},
 		{Name: "azure-cosmosdb", Leg: legAzure, Backends: serve, Services: []string{"azure/cosmosdb"}},
 		{Name: "azure-deployment", Leg: legAzure, Backends: serve, Services: []string{"azure/armdeployments", "azure/vnet"}},
 		{Name: "azure-disk", Leg: legAzure, Backends: serve, Steps: stepsWithoutImport(), Services: []string{"azure/virtualmachines"}},

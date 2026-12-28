@@ -13,6 +13,11 @@ resource "azurerm_storage_account" "sa" {
   tags                     = { env = var.tag_value }
 }
 
+resource "azurerm_storage_container" "data" {
+  name               = "data"
+  storage_account_id = azurerm_storage_account.sa.id
+}
+
 resource "azurerm_virtual_network" "vnet" {
   name                = "cloudemu-tf-vnet"
   resource_group_name = azurerm_resource_group.rg.name

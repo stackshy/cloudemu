@@ -60,7 +60,7 @@ import (
 // TestServeEnforceAuth holds the --enforce-auth rows: each cloud's
 // authentication answers through real clients, and the admin control plane.
 func TestServeEnforceAuth(t *testing.T) {
-	runServeRows(t, enforceAuthRows())
+	runServeRows(t, slices.Concat(enforceAuthRows(), azureDataAuthRows()))
 }
 
 // enforceAuthRows are the rows of TestServeEnforceAuth.

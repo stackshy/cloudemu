@@ -4,6 +4,7 @@ cmd/cloudemu:TestAdminEndpointOnEveryListener/kubernetes_only
 cmd/cloudemu:TestAdminEndpointOnEveryListener/oci_only
 cmd/cloudemu:TestCLI/CL4/activity-log-failed
 cmd/cloudemu:TestCLI/CL4/keyvault-secret-missing
+cmd/cloudemu:TestCLI/CL4/storage-container-account-key
 cmd/cloudemu:TestCLI/CL4/subnet-delete-in-use
 cmd/cloudemu:TestCLI/CL4/vnet-show-unavailable
 cmd/cloudemu:TestCLIAdminCommandsUnderEnforceAuth
@@ -59,8 +60,16 @@ cmd/cloudemu:TestServeContainers/azure/container/missing-rg
 cmd/cloudemu:TestServeContainers/azure/container/rg-cascade
 cmd/cloudemu:TestServeContainers/azure/container/rg-lists
 cmd/cloudemu:TestServeContainers/azure/container/vm-missing-nic
+cmd/cloudemu:TestServeEnforceAuth/azure/auth/acr-exchange
+cmd/cloudemu:TestServeEnforceAuth/azure/auth/anonymous-private-container
+cmd/cloudemu:TestServeEnforceAuth/azure/auth/anonymous-public-container
 cmd/cloudemu:TestServeEnforceAuth/azure/auth/bearer
+cmd/cloudemu:TestServeEnforceAuth/azure/auth/cosmos-master-key
+cmd/cloudemu:TestServeEnforceAuth/azure/auth/eventgrid-publish-key
+cmd/cloudemu:TestServeEnforceAuth/azure/auth/key-vault-audience
 cmd/cloudemu:TestServeEnforceAuth/azure/auth/poll-url
+cmd/cloudemu:TestServeEnforceAuth/azure/auth/sharedkey
+cmd/cloudemu:TestServeEnforceAuth/azure/auth/tampered-sas
 cmd/cloudemu:TestServeEnforceAuth/azure/auth/unknown-route-unauthenticated
 cmd/cloudemu:TestServeEngineFlagSyntaxes
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/all-real
@@ -70,6 +79,7 @@ cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/storage-dir
 cmd/cloudemu:TestServeEnginesImage/auth/azure/auth/bearer
 cmd/cloudemu:TestServeEnginesImage/auth/azure/auth/poll-url
 cmd/cloudemu:TestServeEnginesImage/auth/azure/auth/unknown-route-unauthenticated
+cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/acr/refresh-token
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/activitylog/failed-event
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/ai/account+deployment
@@ -166,6 +176,7 @@ cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/virtualmachines/net
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/vnet/network+subnet
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/vnet/subnet-nsg
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/webpubsub/service
+cmd/cloudemu:TestServeEnginesImage/state/crash/azure/acr/refresh-token
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/activitylog/failed-event
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/ai/account+deployment
@@ -262,6 +273,7 @@ cmd/cloudemu:TestServeEnginesImage/state/crash/azure/virtualmachines/network
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/vnet/network+subnet
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/vnet/subnet-nsg
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/webpubsub/service
+cmd/cloudemu:TestServeEnginesImage/state/volume/azure/acr/refresh-token
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/activitylog/failed-event
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/ai/account+deployment
@@ -386,10 +398,13 @@ cmd/cloudemu:TestServeScope/azure/databricks/workspace-warehouse-isolation
 cmd/cloudemu:TestServeScope/azure/kusto/cluster-isolation
 cmd/cloudemu:TestServeScope/azure/kusto/unknown-database-and-recreate
 cmd/cloudemu:TestServeScope/azure/scope/delete-removes-extensions
+cmd/cloudemu:TestServeScope/azure/scope/queue-sas-out-of-scope
 cmd/cloudemu:TestServeScope/azure/scope/rg-move-with-extensions
 cmd/cloudemu:TestServeScope/azure/scope/subscription
+cmd/cloudemu:TestServeScope/azure/scope/table-sas-out-of-scope
 cmd/cloudemu:TestServeScope/azure/scope/tags-api-patch
 cmd/cloudemu:TestServeScope/azure/scope/unknown-subscription
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/acr/refresh-token
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/activitylog/failed-event
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/ai/account+deployment
@@ -486,6 +501,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/vnet/subnet-nsg
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/webpubsub/service
+cmd/cloudemu:TestServeStateRoundTrip/crash/azure/acr/refresh-token
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/activitylog/failed-event
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/ai/account+deployment
@@ -582,6 +598,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/vnet/subnet-nsg
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/webpubsub/service
+cmd/cloudemu:TestServeStateRoundTrip/volume/azure/acr/refresh-token
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/activitylog/failed-event
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/ai/account+deployment
