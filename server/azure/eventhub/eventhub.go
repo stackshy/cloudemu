@@ -3,6 +3,7 @@ package eventhub
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/eventhub/driver"
 )
@@ -46,7 +47,7 @@ func (h *Handler) serveEventHub(w http.ResponseWriter, r *http.Request, ep ehPat
 		existed, err := h.hubs.DeleteEventHub(r.Context(), ep.ref(), name)
 		writeDeleted(w, existed, err)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -80,7 +81,7 @@ func (h *Handler) getEventHub(w http.ResponseWriter, r *http.Request, ep ehPath,
 
 func (h *Handler) listEventHubs(w http.ResponseWriter, r *http.Request, ep ehPath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 

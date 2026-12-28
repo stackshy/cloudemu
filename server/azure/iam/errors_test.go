@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -61,43 +62,43 @@ func TestErrorsGolden(t *testing.T) {
 
 	pair("serveDenyAssignments", func(w http.ResponseWriter, r *http.Request) { serveDenyAssignments(w, r, "id") })
 	pair("writeARMError 400 InvalidArgument", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 400, "InvalidArgument", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeARMError 400 InvalidBody", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 400, "InvalidBody", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidBody", servetest.ErrorGoldenMessage))
 	})
 	pair("writeARMError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, servetest.ErrorGoldenMessage))
 	})
 	pair("writeARMError 400 InvalidRoleAssignmentId", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 400, "InvalidRoleAssignmentId", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidRoleAssignmentId", servetest.ErrorGoldenMessage))
 	})
 	pair("writeARMError 400 MissingProperty", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 400, "MissingProperty", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MissingProperty", servetest.ErrorGoldenMessage))
 	})
 	pair("writeARMError 400 RoleAssignmentUpdateNotPermitted", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 400, "RoleAssignmentUpdateNotPermitted", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.InvalidArgument, "RoleAssignmentUpdateNotPermitted", servetest.ErrorGoldenMessage))
 	})
 	pair("writeARMError 404 DenyAssignmentNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 404, "DenyAssignmentNotFound", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.NotFound, "DenyAssignmentNotFound", servetest.ErrorGoldenMessage))
 	})
 	pair("writeARMError 404 ResourceNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 404, "ResourceNotFound", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeARMError 404 RoleAssignmentNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 404, "RoleAssignmentNotFound", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.NotFound, "RoleAssignmentNotFound", servetest.ErrorGoldenMessage))
 	})
 	pair("writeARMError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("writeARMError 409 ResourceAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 409, "ResourceAlreadyExists", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("writeARMError 409 RoleAssignmentExists", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 409, "RoleAssignmentExists", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.AlreadyExists, "RoleAssignmentExists", servetest.ErrorGoldenMessage))
 	})
 	pair("writeARMError 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

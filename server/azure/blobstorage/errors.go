@@ -12,9 +12,7 @@ import (
 // errorTable holds the Blob Storage codes that differ from the shared ones.
 // https://learn.microsoft.com/en-us/rest/api/storageservices/blob-service-error-codes
 func errorTable() wire.Table[azurestorage.Entry] {
-	reasons := map[string]azurestorage.Entry{}
-
-	for status, names := range map[int][]string{
+	reasons := azurestorage.Reasons(map[int][]string{
 		http.StatusBadRequest: {
 			storagedriver.BlobReasonInvalidBlockList,
 			storagedriver.BlobReasonInvalidHeaderValue,
@@ -45,11 +43,7 @@ func errorTable() wire.Table[azurestorage.Entry] {
 		http.StatusRequestedRangeNotSatisfiable: {
 			storagedriver.BlobReasonInvalidPageRange,
 		},
-	} {
-		for _, name := range names {
-			reasons[name] = azurestorage.Entry{Status: status, Code: name}
-		}
-	}
+	})
 
 	return azurestorage.Errors().With(wire.Table[azurestorage.Entry]{
 		Codes: map[cerrors.Code]azurestorage.Entry{
@@ -59,10 +53,6 @@ func errorTable() wire.Table[azurestorage.Entry] {
 		},
 		Reasons: reasons,
 	})
-}
-
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	azurestorage.WriteError(w, status, code, msg)
 }
 
 // writeErr maps CloudEmu canonical errors to Azure Blob HTTP errors.

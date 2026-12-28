@@ -13,7 +13,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
-	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	insightsdriver "github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
@@ -118,7 +117,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -147,13 +146,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, &rp, st)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, st servedType) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -219,8 +218,8 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp *azurearm.Resou
 }
 
 func writeNotFound(w http.ResponseWriter, rp *azurearm.ResourcePath, st servedType) {
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-		"The Resource '"+st.armNS+"/"+st.typ+"/"+rp.ResourceName+"' under resource group '"+rp.ResourceGroup+"' was not found.")
+	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound,
+		"The Resource '"+st.armNS+"/"+st.typ+"/"+rp.ResourceName+"' under resource group '"+rp.ResourceGroup+"' was not found."))
 }
 
 // writeResourceErr writes the error of an operation on the resource rp names.
@@ -269,7 +268,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 // and stored like a PUT. Update on a missing resource is a 404.
 func (h *Handler) patch(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, st servedType) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -324,17 +323,4 @@ func (h *Handler) exists(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 	}
 
 	return true
-}
-
-// errorTable holds the ARM codes Azure Monitor answers its validation errors with.
-func errorTable() wire.Table[azurearm.Entry] {
-	return azurearm.Errors().With(wire.Table[azurearm.Entry]{Reasons: map[string]azurearm.Entry{
-		insightsdriver.ReasonInvalidDefinition: {Status: http.StatusBadRequest, Code: "BadRequest"},
-		insightsdriver.ReasonInvalidDataFlow:   {Status: http.StatusBadRequest, Code: "InvalidPayload"},
-	}})
-}
-
-// writeErr writes a store error.
-func writeErr(w http.ResponseWriter, err error) {
-	azurearm.WriteCErrFrom(w, errorTable(), err)
 }

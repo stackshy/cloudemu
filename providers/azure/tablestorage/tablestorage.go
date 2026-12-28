@@ -451,6 +451,10 @@ func afterContinuation(pk, rk, nextPK, nextRK string) bool {
 
 // ApplyBatch atomically applies an entity group transaction.
 func (m *Mock) ApplyBatch(_ context.Context, table string, ops []driver.BatchOp) ([]driver.BatchResult, error) {
+	if err := checkBatchEntities(ops); err != nil {
+		return nil, err
+	}
+
 	td, err := m.table(table)
 	if err != nil {
 		return nil, err
@@ -479,6 +483,29 @@ func (m *Mock) ApplyBatch(_ context.Context, table string, ops []driver.BatchOp)
 	}
 
 	return results, nil
+}
+
+// checkBatchEntities enforces the rules of an entity group transaction: every op
+// targets the same partition, and an entity appears at most once.
+// https://learn.microsoft.com/en-us/rest/api/storageservices/performing-entity-group-transactions
+func checkBatchEntities(ops []driver.BatchOp) error {
+	seen := make(map[string]struct{}, len(ops))
+
+	for i := range ops {
+		if ops[i].PartitionKey != ops[0].PartitionKey {
+			return errors.NewReason(errors.InvalidArgument, driver.ReasonBatchPartitions,
+				"all commands in a batch transaction must operate on the same partition key")
+		}
+
+		if _, dup := seen[ops[i].RowKey]; dup {
+			return errors.NewReason(errors.InvalidArgument, driver.ReasonBatchDuplicate,
+				"an entity can appear only once in a batch transaction")
+		}
+
+		seen[ops[i].RowKey] = struct{}{}
+	}
+
+	return nil
 }
 
 // applyOp applies a single batch op; td.mu must be held.

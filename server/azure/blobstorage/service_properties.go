@@ -4,7 +4,9 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -49,7 +51,7 @@ func (h *Handler) serviceOp(w http.ResponseWriter, r *http.Request, account stri
 
 		w.WriteHeader(http.StatusAccepted)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "UnsupportedHttpVerb", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonUnsupportedHTTPVerb, "method not allowed"))
 	}
 }
 

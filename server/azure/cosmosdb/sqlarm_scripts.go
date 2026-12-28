@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -71,13 +72,13 @@ func (a *ARMHandler) serveScripts(w http.ResponseWriter, r *http.Request, rp *az
 	table := qualify(rp.ResourceName, t.db, t.container)
 
 	if _, err := a.h.db.DescribeTable(r.Context(), table); err != nil {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "sql container "+t.container+" not found")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "sql container "+t.container+" not found"))
 		return
 	}
 
 	if t.kind == kindScriptList {
 		if r.Method != http.MethodGet {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
@@ -99,7 +100,7 @@ func (a *ARMHandler) serveScripts(w http.ResponseWriter, r *http.Request, rp *az
 	case http.MethodGet:
 		sc, err := a.h.db.Meta().GetScript(table, fam.kind, t.script)
 		if err != nil {
-			azurearm.WriteError(w, http.StatusNotFound, "NotFound", fam.segment+" "+t.script+" not found")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, fam.segment+" "+t.script+" not found"))
 			return
 		}
 
@@ -109,7 +110,7 @@ func (a *ARMHandler) serveScripts(w http.ResponseWriter, r *http.Request, rp *az
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -120,14 +121,13 @@ func (a *ARMHandler) putScript(w http.ResponseWriter, r *http.Request, rp *azure
 	}
 
 	if body.Properties == nil || body.Properties.Resource == nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "properties.resource is required")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "properties.resource is required"))
 		return
 	}
 
 	res := body.Properties.Resource
 	if res.ID != t.script {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter",
-			"properties.resource.id must match the resource name "+t.script)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "properties.resource.id must match the resource name "+t.script))
 
 		return
 	}

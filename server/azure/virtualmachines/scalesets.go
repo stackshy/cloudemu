@@ -105,7 +105,7 @@ func deleteScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.Resource
 //nolint:gocritic // rp is a request-scoped value
 func createScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 

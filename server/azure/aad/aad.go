@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"path"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
@@ -169,7 +170,7 @@ func LoginEndpoint(r *http.Request) string {
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	body, err := json.Marshal(v)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 
 		return
 	}

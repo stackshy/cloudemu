@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -48,8 +49,8 @@ func (h *Handler) runningVM(w http.ResponseWriter, r *http.Request, rp azurearm.
 	}
 
 	if inst.State != stateRunning {
-		azurearm.WriteError(w, http.StatusConflict, errOperationNotAllowed,
-			"Virtual machine '"+rp.ResourceName+"' is not running. This operation requires the VM to be in the running state.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonOperationNotAllowed,
+			"Virtual machine '"+rp.ResourceName+"' is not running. This operation requires the VM to be in the running state."))
 
 		return nil, false
 	}
@@ -81,7 +82,7 @@ func (h *Handler) runCommand(w http.ResponseWriter, r *http.Request, rp azurearm
 	}
 
 	if in.CommandID == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, errInvalidParameter, "Required parameter 'commandId' is missing (null).")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "Required parameter 'commandId' is missing (null)."))
 		return
 	}
 
@@ -91,14 +92,14 @@ func (h *Handler) runCommand(w http.ResponseWriter, r *http.Request, rp azurearm
 	}
 
 	if !containsFold(ids, in.CommandID) {
-		azurearm.WriteError(w, http.StatusBadRequest, errInvalidParameter,
-			"Run command id '"+in.CommandID+"' is not supported on "+osLabel(inst)+" virtual machines. Supported: "+strings.Join(ids, ", ")+".")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
+			"Run command id '"+in.CommandID+"' is not supported on "+osLabel(inst)+" virtual machines. Supported: "+strings.Join(ids, ", ")+"."))
 
 		return
 	}
 
 	if strings.HasPrefix(strings.ToLower(in.CommandID), "run") && len(in.Script) == 0 {
-		azurearm.WriteError(w, http.StatusBadRequest, errInvalidParameter, "Required parameter 'script' is missing (null).")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "Required parameter 'script' is missing (null)."))
 		return
 	}
 
@@ -195,8 +196,8 @@ func (h *Handler) simulateEviction(w http.ResponseWriter, r *http.Request, rp az
 	}
 
 	if !strings.EqualFold(inst.Priority, priorityTagSpot) {
-		azurearm.WriteError(w, http.StatusConflict, errOperationNotAllowed,
-			"Virtual machine '"+rp.ResourceName+"' is not an Azure Spot virtual machine. Simulate eviction is only supported for Spot VMs.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonOperationNotAllowed,
+			"Virtual machine '"+rp.ResourceName+"' is not an Azure Spot virtual machine. Simulate eviction is only supported for Spot VMs."))
 
 		return
 	}

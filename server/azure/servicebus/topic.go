@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
@@ -76,7 +77,7 @@ func (h *Handler) serveRuleSubtree(w http.ResponseWriter, r *http.Request, sp sb
 }
 
 func notImplemented(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "unsupported path")
+	azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "unsupported path"))
 }
 
 func (h *Handler) serveTopicCollection(w http.ResponseWriter, r *http.Request, sp sbPath) {
@@ -101,7 +102,7 @@ func (h *Handler) serveTopic(w http.ResponseWriter, r *http.Request, sp sbPath, 
 		existed, err := h.sb.DeleteTopic(r.Context(), sp.ref(), name)
 		writeDeleted(w, existed, err)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -142,7 +143,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil && err != io.EOF {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return false
 	}
 

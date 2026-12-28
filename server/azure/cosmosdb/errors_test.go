@@ -46,46 +46,46 @@ func TestErrorsGolden(t *testing.T) {
 	tooLarge := cerrors.NewReason(cerrors.InvalidArgument, dbdriver.CosmosDocumentTooLarge, "Request size is too large")
 	reason("writeErr cosmosdb.errDocumentTooLarge", func(w http.ResponseWriter, r *http.Request) { writeErr(w, tooLarge) })
 	pair("azurearm.WriteError 400 BadRequest", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "BadRequest", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 400 InvalidParameter", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "InvalidParameter", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 404 NotFound", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 404, "NotFound", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 404 ParentResourceNotFound", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 404, "ParentResourceNotFound", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 BadRequest", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "BadRequest", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 NotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "NotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 409 Conflict", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 409, "Conflict", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 412 PreconditionFailed", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 412, "PreconditionFailed", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 413 RequestEntityTooLarge", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 413, "RequestEntityTooLarge", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, dbdriver.CosmosDocumentTooLarge, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 500 InternalServerError", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 500, "InternalServerError", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 501, "NotImplemented", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

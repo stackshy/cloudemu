@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	insightsdriver "github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
@@ -22,14 +23,14 @@ func (h *Handler) serveActionGroupChild(w http.ResponseWriter, r *http.Request, 
 	switch {
 	case strings.EqualFold(rp.SubResource, subCreateNotifications) && rp.SubResourceName == "":
 		if r.Method != http.MethodPost {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return true
 		}
 
 		h.createNotifications(w, r, rp)
 	case strings.EqualFold(rp.SubResource, subNotificationStatus) && rp.SubResourceName != "":
 		if r.Method != http.MethodGet {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return true
 		}
 

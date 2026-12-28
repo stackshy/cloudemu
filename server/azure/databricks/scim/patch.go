@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -34,7 +35,7 @@ func (h *Handler) patch(w http.ResponseWriter, r *http.Request, kind driver.Prin
 	for _, op := range in.Operations {
 		more, ok := op.changes()
 		if !ok {
-			writeError(w, http.StatusBadRequest, codeInvalidParam, "unsupported patch operation: "+op.Op+" "+op.Path)
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "unsupported patch operation: "+op.Op+" "+op.Path))
 
 			return
 		}

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -204,7 +205,7 @@ func (h *Handler) putHostGroup(
 		g = *cur
 		req.mergeInto(&g)
 	case req.Location == "":
-		azurearm.WriteError(w, http.StatusBadRequest, codeLocationRequired, msgLocationRequired)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationRequired, msgLocationRequired))
 		return
 	default:
 		g = computedriver.AzureDedicatedHostGroup{
@@ -371,7 +372,7 @@ func putHost(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, s
 	case r.Method == http.MethodPatch:
 		host = *cur
 	case req.Location == "":
-		azurearm.WriteError(w, http.StatusBadRequest, codeLocationRequired, msgLocationRequired)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationRequired, msgLocationRequired))
 		return
 	default:
 		host = computedriver.AzureDedicatedHost{

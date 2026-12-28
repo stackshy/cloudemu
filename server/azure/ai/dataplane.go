@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	csdriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
@@ -66,7 +67,7 @@ func (h *DataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "threads":
 		h.serveThreads(w, r, account, parts)
 	default:
-		dpErr(w, http.StatusNotFound, "unknown data-plane resource: "+parts[0])
+		dpCErr(w, cerrors.New(cerrors.NotFound, "unknown data-plane resource: "+parts[0]))
 	}
 }
 
@@ -87,7 +88,7 @@ func (h *DataPlaneHandler) serveInference(w http.ResponseWriter, r *http.Request
 	// /openai/deployments/{deployment}/{action}
 	const minSegs = 3
 	if len(parts) < minSegs || r.Method != http.MethodPost {
-		dpErr(w, http.StatusNotFound, "unsupported inference path")
+		dpCErr(w, cerrors.New(cerrors.NotFound, "unsupported inference path"))
 
 		return
 	}
@@ -102,7 +103,7 @@ func (h *DataPlaneHandler) serveInference(w http.ResponseWriter, r *http.Request
 	case "embeddings":
 		h.embeddings(w, r, account, deployment)
 	default:
-		dpErr(w, http.StatusNotFound, "unknown inference action: "+action)
+		dpCErr(w, cerrors.New(cerrors.NotFound, "unknown inference action: "+action))
 	}
 }
 
@@ -254,14 +255,14 @@ func usageJSON(u csdriver.TokenUsage) map[string]any {
 
 func (h *DataPlaneHandler) score(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		dpErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		dpCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 
 		return
 	}
 
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxDPBody))
 	if err != nil {
-		dpErr(w, http.StatusBadRequest, "failed to read body")
+		dpCErr(w, cerrors.New(cerrors.InvalidArgument, "failed to read body"))
 
 		return
 	}
@@ -287,13 +288,13 @@ func (h *DataPlaneHandler) score(w http.ResponseWriter, r *http.Request) {
 func dpDecode(w http.ResponseWriter, r *http.Request, v any) bool {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxDPBody))
 	if err != nil {
-		dpErr(w, http.StatusBadRequest, "failed to read body")
+		dpCErr(w, cerrors.New(cerrors.InvalidArgument, "failed to read body"))
 
 		return false
 	}
 
 	if err := json.Unmarshal(body, v); err != nil {
-		dpErr(w, http.StatusBadRequest, "invalid JSON body")
+		dpCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON body"))
 
 		return false
 	}
@@ -305,30 +306,6 @@ func dpJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(v)
-}
-
-func dpErr(w http.ResponseWriter, status int, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	// Azure OpenAI / azcore.ResponseError treat error.code as a string identifier.
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"message": msg, "code": codeForStatus(status)}})
-}
-
-// codeForStatus maps an HTTP status to the string error-code identifier Azure
-// data-plane clients expect in error.code.
-func codeForStatus(status int) string {
-	switch status {
-	case http.StatusBadRequest:
-		return "BadRequest"
-	case http.StatusNotFound:
-		return "NotFound"
-	case http.StatusMethodNotAllowed:
-		return "MethodNotAllowed"
-	case http.StatusConflict:
-		return "Conflict"
-	default:
-		return "InternalServerError"
-	}
 }
 
 // dpCErr maps a typed cloud error to the OpenAI-style error envelope.

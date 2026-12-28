@@ -76,13 +76,13 @@ func (h *VaultARMHandler) serveDeletedVaults(w http.ResponseWriter, r *http.Requ
 	case rp.SubResourceName != "" && rp.SubResourceAction == "":
 		h.getDeletedVault(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "unsupported deleted vault path")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported deleted vault path"))
 	}
 }
 
 func (h *VaultARMHandler) listDeletedVaults(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -102,7 +102,7 @@ func (h *VaultARMHandler) listDeletedVaults(w http.ResponseWriter, r *http.Reque
 
 func (h *VaultARMHandler) getDeletedVault(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -119,7 +119,7 @@ func (h *VaultARMHandler) getDeletedVault(w http.ResponseWriter, r *http.Request
 // Location the SDK polls.
 func (h *VaultARMHandler) purgeDeletedVault(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -136,7 +136,7 @@ func (h *VaultARMHandler) purgeDeletedVault(w http.ResponseWriter, r *http.Reque
 // ConflictError, anything else follows the shared mapping.
 func writeDeletedVaultErr(w http.ResponseWriter, err error) {
 	if cerrors.IsFailedPrecondition(err) {
-		azurearm.WriteError(w, http.StatusConflict, "ConflictError", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonConflictError, err.Error()))
 		return
 	}
 

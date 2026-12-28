@@ -350,7 +350,7 @@ const dataPlaneGroup = "azure-cosmos-data-plane"
 // optional /{account} prefix that scopes the data plane to one account.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if name := h.unknownAccount(r); name != "" {
-		writeError(w, http.StatusNotFound, "NotFound", "The database account '"+name+"' does not exist.")
+		writeErr(w, cerrors.New(cerrors.NotFound, "The database account '"+name+"' does not exist."))
 		return
 	}
 
@@ -388,7 +388,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// /dbs/{db}/colls/{coll}/{docs|sprocs|triggers|udfs}[/{id}]
 		h.serveContainerChild(w, r, account, parts)
 	default:
-		writeError(w, http.StatusNotFound, "NotFound", "unsupported Cosmos path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported Cosmos path"))
 	}
 }
 
@@ -417,7 +417,7 @@ func (h *Handler) serveContainerChild(w http.ResponseWriter, r *http.Request, ac
 		return
 	}
 
-	writeError(w, http.StatusNotFound, "NotFound", "unsupported Cosmos path")
+	writeErr(w, cerrors.New(cerrors.NotFound, "unsupported Cosmos path"))
 }
 
 // Path-segment counts. Defined as constants so it's easy to reason about
@@ -489,7 +489,7 @@ func (h *Handler) databaseCollection(w http.ResponseWriter, r *http.Request, acc
 	case http.MethodGet:
 		h.writeDatabaseList(w, account)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -503,20 +503,19 @@ func (h *Handler) createDatabase(w http.ResponseWriter, r *http.Request, account
 	}
 
 	if body.ID == "" {
-		writeError(w, http.StatusBadRequest, "BadRequest", "database id required")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "database id required"))
 		return
 	}
 
 	if !validResourceID(body.ID) {
-		writeError(w, http.StatusBadRequest, "BadRequest", invalidResourceIDMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, invalidResourceIDMessage))
 		return
 	}
 
 	key := dbNS(account, body.ID)
 
 	if !h.registerDatabase(account, body.ID) {
-		writeError(w, http.StatusConflict, "Conflict",
-			"Database with specified id already exists.")
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, "Database with specified id already exists."))
 
 		return
 	}
@@ -561,7 +560,7 @@ func (h *Handler) databaseResource(w http.ResponseWriter, r *http.Request, accou
 	switch r.Method {
 	case http.MethodGet:
 		if !h.databaseExists(account, db) {
-			writeError(w, http.StatusNotFound, "NotFound", "database not found")
+			writeErr(w, cerrors.New(cerrors.NotFound, "database not found"))
 			return
 		}
 
@@ -569,7 +568,7 @@ func (h *Handler) databaseResource(w http.ResponseWriter, r *http.Request, accou
 	case http.MethodDelete:
 		h.deleteDatabase(w, r, account, db)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -628,13 +627,13 @@ func (h *Handler) containerCollection(w http.ResponseWriter, r *http.Request, ac
 	case http.MethodGet:
 		h.listContainers(w, r, account, db)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, account, db string) {
 	if !h.databaseExists(account, db) {
-		writeError(w, http.StatusNotFound, "NotFound", "database not found")
+		writeErr(w, cerrors.New(cerrors.NotFound, "database not found"))
 		return
 	}
 
@@ -645,12 +644,12 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, accoun
 	}
 
 	if body.ID == "" {
-		writeError(w, http.StatusBadRequest, "BadRequest", "container id required")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "container id required"))
 		return
 	}
 
 	if !validResourceID(body.ID) {
-		writeError(w, http.StatusBadRequest, "BadRequest", invalidResourceIDMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, invalidResourceIDMessage))
 		return
 	}
 
@@ -684,7 +683,7 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, accoun
 
 func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account, db string) {
 	if !h.databaseExists(account, db) {
-		writeError(w, http.StatusNotFound, "NotFound", "database not found")
+		writeErr(w, cerrors.New(cerrors.NotFound, "database not found"))
 		return
 	}
 
@@ -751,7 +750,7 @@ func (h *Handler) containerResource(w http.ResponseWriter, r *http.Request, acco
 		h.db.Meta().DeleteContainer(table)
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -928,7 +927,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequest", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return false
 	}
 
@@ -940,7 +939,7 @@ func decodeAnyJSON(w http.ResponseWriter, r *http.Request) (map[string]any, bool
 
 	out := map[string]any{}
 	if err := json.NewDecoder(r.Body).Decode(&out); err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequest", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return nil, false
 	}
 
@@ -951,17 +950,4 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	writeJSON(w, status, errorEnvelope{Code: code, Message: msg})
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	if cerrors.ReasonOf(err) == dbdriver.CosmosDocumentTooLarge {
-		writeError(w, http.StatusRequestEntityTooLarge, dbdriver.CosmosDocumentTooLarge, cerrors.Message(err))
-		return
-	}
-
-	azurearm.WriteJSONDataPlaneCErr(w, azurearm.CosmosErrors(), err)
 }

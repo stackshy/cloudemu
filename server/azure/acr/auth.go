@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
 )
 
@@ -50,7 +51,7 @@ const (
 // catalog when repo is empty).
 func challenge(w http.ResponseWriter, repo string) {
 	w.Header().Set("WWW-Authenticate", challengeFor(repo))
-	writeErr(w, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
+	writeCErr(w, cerrors.New(cerrors.Unauthenticated, "authentication required"))
 }
 
 // challengeFor returns the challenge for repo in the header shape

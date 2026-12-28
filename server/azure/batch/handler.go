@@ -91,7 +91,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -128,7 +128,7 @@ func (h *Handler) serveAccount(w http.ResponseWriter, r *http.Request, rp *azure
 	case http.MethodDelete:
 		h.deleteAccount(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -164,7 +164,7 @@ func (h *Handler) servePool(w http.ResponseWriter, r *http.Request, rp *azurearm
 	case http.MethodDelete:
 		h.deletePool(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -181,7 +181,7 @@ func (h *Handler) servePoolAction(w http.ResponseWriter, r *http.Request, rp *az
 
 func (h *Handler) createAccount(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -256,7 +256,7 @@ func (h *Handler) deleteAccount(w http.ResponseWriter, r *http.Request, rp *azur
 
 func (h *Handler) listAccounts(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -314,7 +314,7 @@ func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azur
 // real successful synchronize on an account whose auto-storage is unset.
 func (h *Handler) syncAutoStorageKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if !h.store.AccountExists(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "batch account "+rp.ResourceName+" not found")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "batch account "+rp.ResourceName+" not found"))
 		return
 	}
 
@@ -323,7 +323,7 @@ func (h *Handler) syncAutoStorageKeys(w http.ResponseWriter, r *http.Request, rp
 
 func (h *Handler) createPool(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -399,7 +399,7 @@ func (h *Handler) deletePool(w http.ResponseWriter, r *http.Request, rp *azurear
 
 func (h *Handler) listPools(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -459,7 +459,7 @@ func dispatchAction(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, action string, routes []actionRoute,
 ) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -470,7 +470,7 @@ func dispatchAction(
 		}
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType", "unknown action "+action)
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown action "+action))
 }
 
 // writeDeleteStatus writes the idempotent ARM DELETE result: 200 when the

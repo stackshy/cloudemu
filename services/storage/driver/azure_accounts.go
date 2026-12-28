@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"cmp"
 	"context"
 	"regexp"
 	"strings"
@@ -105,6 +106,14 @@ func SplitAzureContainerKey(key string) (account, name string) {
 	}
 
 	return "", key
+}
+
+// AzureOwner is SplitAzureContainerKey with the name of the default account for a
+// bare key.
+func AzureOwner(key string) (account, name string) {
+	account, name = SplitAzureContainerKey(key)
+
+	return cmp.Or(account, AzureDefaultStorageAccount), name
 }
 
 const (

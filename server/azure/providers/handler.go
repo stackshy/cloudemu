@@ -275,8 +275,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	e, ok := h.byKey[strings.ToLower(namespace)]
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceNamespace",
-			"The resource namespace '"+namespace+"' is invalid.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceNamespace,
+			"The resource namespace '"+namespace+"' is invalid."))
 
 		return
 	}

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -37,7 +38,7 @@ func (h *Handler) serveMe(w http.ResponseWriter, r *http.Request) {
 
 	body, err := selected(r, currentUserJSON(u))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, codeInternal, err.Error())
+		writeErr(w, cerrors.New(cerrors.Internal, err.Error()))
 
 		return
 	}

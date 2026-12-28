@@ -4,6 +4,9 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 )
 
 // SAS (service shared-access-signature) query parameter names. See
@@ -42,23 +45,21 @@ func enforceSAS(w http.ResponseWriter, r *http.Request, blob string) bool {
 
 	if st := q.Get(sasStart); st != "" {
 		if t, ok := parseSASTime(st); ok && now.Before(t) {
-			writeError(w, http.StatusForbidden, "AuthenticationFailed",
-				"Server failed to authenticate the request: the SAS start time (st) is in the future.")
+			writeErr(w, cerrors.New(cerrors.Unauthenticated, "Server failed to authenticate the request: the SAS start time (st) is in the future."))
 			return true
 		}
 	}
 
 	if se := q.Get(sasExpiry); se != "" {
 		if t, ok := parseSASTime(se); ok && !now.Before(t) {
-			writeError(w, http.StatusForbidden, "AuthenticationFailed",
-				"Server failed to authenticate the request: the SAS expiry time (se) is in the past.")
+			writeErr(w, cerrors.New(cerrors.Unauthenticated, "Server failed to authenticate the request: the SAS expiry time (se) is in the past."))
 			return true
 		}
 	}
 
 	if allowed := sasPermissionsFor(r, blob); len(allowed) > 0 && !hasAnySASPermission(q.Get(sasPerm), allowed) {
-		writeError(w, http.StatusForbidden, "AuthorizationPermissionMismatch",
-			"This request is not authorized to perform this operation using this permission.")
+		writeErr(w, cerrors.NewReason(cerrors.PermissionDenied, azurestorage.ReasonAuthorizationPermissionMismatch,
+			"This request is not authorized to perform this operation using this permission."))
 		return true
 	}
 

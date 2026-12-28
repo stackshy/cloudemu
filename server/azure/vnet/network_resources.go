@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -94,8 +95,7 @@ func (h *Handler) routeNetResource(w http.ResponseWriter, r *http.Request, rp az
 
 	svc, ok := h.netResourceCap()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			rp.ResourceType+" are not supported by this networking driver")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, rp.ResourceType+" are not supported by this networking driver"))
 
 		return true
 	}
@@ -126,7 +126,7 @@ func (h *Handler) routeNetResource(w http.ResponseWriter, r *http.Request, rp az
 		err := svc.DeleteAzureNetworkResource(r.Context(), rp.ResourceType, rp.ResourceGroup, rp.ResourceName)
 		writeDeleteResult(w, r, rp, err)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 
 	return true
@@ -153,7 +153,7 @@ func (*Handler) putNetResource(w http.ResponseWriter, r *http.Request, rp azurea
 	svc netdriver.AzureNetworkResources,
 ) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -188,7 +188,7 @@ func (*Handler) putNetResource(w http.ResponseWriter, r *http.Request, rp azurea
 // limit has its own ARM code.
 func writeNetResourceErr(w http.ResponseWriter, resourceType string, err error) {
 	if resourceType == netdriver.AzureTypeNetworkWatchers && cerrors.GetCode(err) == cerrors.ResourceExhausted {
-		azurearm.WriteError(w, http.StatusBadRequest, networkWatcherCountLimitCode, cerrors.Message(err))
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonNetworkWatcherCountLimitReached))
 		return
 	}
 
@@ -231,7 +231,7 @@ func (*Handler) listNetResources(w http.ResponseWriter, r *http.Request, rp azur
 	svc netdriver.AzureNetworkResources,
 ) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 

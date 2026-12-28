@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -145,8 +146,8 @@ func (h *Handler) putProximityPlacementGroup(
 	}
 
 	if req.Location == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "LocationRequired",
-			"The location property is required for this definition.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationRequired,
+			"The location property is required for this definition."))
 
 		return
 	}
@@ -217,9 +218,9 @@ func (h *Handler) deleteProximityPlacementGroup(
 
 	vms, sets := h.ppgMembers(r.Context(), rp.Subscription, id)
 	if len(vms)+len(sets) > 0 {
-		azurearm.WriteError(w, http.StatusConflict, codeOperationNotAllowed,
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonOperationNotAllowed,
 			"Proximity Placement Group '"+rp.ResourceName+"' cannot be deleted because it is in use by "+
-				"virtual machines or availability sets. Remove them from the group first.")
+				"virtual machines or availability sets. Remove them from the group first."))
 
 		return
 	}
@@ -294,7 +295,7 @@ func (h *Handler) ppgMembers(ctx context.Context, subscription, id string) (vms,
 // checkProximityPlacementGroup validates a proximityPlacementGroup reference
 // on a VM or availability set: the group must exist (404) and sit in the
 // resource's location (400 InvalidParameter). An empty reference is valid.
-func (h *Handler) checkProximityPlacementGroup(ctx context.Context, ref *subResource, location string) *armError {
+func (h *Handler) checkProximityPlacementGroup(ctx context.Context, ref *subResource, location string) *cerrors.Error {
 	if ref == nil || ref.ID == "" {
 		return nil
 	}
@@ -306,21 +307,18 @@ func (h *Handler) checkProximityPlacementGroup(ctx context.Context, ref *subReso
 
 	pp, ok := azurearm.ParsePath(ref.ID)
 	if !ok || pp.ResourceName == "" || !strings.EqualFold(pp.ResourceType, resourceTypeProximityPlacementGroups) {
-		return &armError{http.StatusBadRequest, codeInvalidParameter,
-			"Proximity placement group id '" + ref.ID + "' is malformed."}
+		return cerrors.New(cerrors.InvalidArgument, "Proximity placement group id '"+ref.ID+"' is malformed.")
 	}
 
 	ppg, err := store.GetProximityPlacementGroup(ctx, pp.Subscription, pp.ResourceGroup, pp.ResourceName)
 	if err != nil {
-		return &armError{http.StatusNotFound, codeResourceNotFound,
-			"The Resource 'Microsoft.Compute/proximityPlacementGroups/" + pp.ResourceName +
-				"' under resource group '" + pp.ResourceGroup + "' was not found."}
+		return cerrors.New(cerrors.NotFound, "The Resource 'Microsoft.Compute/proximityPlacementGroups/"+pp.ResourceName+
+			"' under resource group '"+pp.ResourceGroup+"' was not found.")
 	}
 
 	if location != "" && subscriptions.NormalizeLocation(ppg.Location) != subscriptions.NormalizeLocation(location) {
-		return &armError{http.StatusBadRequest, codeInvalidParameter,
-			"Proximity placement group '" + ref.ID + "' is in location '" + ppg.Location +
-				"', which differs from the resource location '" + location + "'."}
+		return cerrors.New(cerrors.InvalidArgument, "Proximity placement group '"+ref.ID+"' is in location '"+ppg.Location+
+			"', which differs from the resource location '"+location+"'.")
 	}
 
 	return nil

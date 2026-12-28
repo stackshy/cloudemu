@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -90,8 +91,8 @@ func hostResource(r *http.Request) string {
 func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	topic := hostResource(r)
 	if topic == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequest",
-			"publish host must be {topic}.{region}-1.eventgrid.azure.net")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequest,
+			"publish host must be {topic}.{region}-1.eventgrid.azure.net"))
 
 		return
 	}
@@ -100,7 +101,7 @@ func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	info, err := p.bus.GetEventBus(ctx, topic)
 	if err != nil {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "The topic "+topic+" was not found.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "The topic "+topic+" was not found."))
 		return
 	}
 
@@ -116,8 +117,8 @@ func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if strings.EqualFold(info.PublicNetworkAccess, "Disabled") {
-		azurearm.WriteError(w, http.StatusForbidden, "Forbidden", "Publishing to "+topic+
-			" is rejected because public network access is disabled for the topic.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.PermissionDenied, azurearm.ReasonForbidden, "Publishing to "+topic+
+			" is rejected because public network access is disabled for the topic."))
 
 		return
 	}
@@ -129,7 +130,7 @@ func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	events, msg := decodePublishedEvents(info.InputSchema, body, topic)
 	if msg != "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", msg)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, msg))
 		return
 	}
 
@@ -144,8 +145,8 @@ func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // writePublishUnauthorized answers a publish request that carries no valid
 // credential, with Event Grid's message.
 func writePublishUnauthorized(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusUnauthorized, "Unauthorized",
-		"Request must contain one of the following authorization signature: aeg-sas-token, aeg-sas-key.")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unauthenticated, azurearm.ReasonUnauthorized,
+		"Request must contain one of the following authorization signature: aeg-sas-token, aeg-sas-key."))
 }
 
 // readPublishBody reads at most maxPublishBytes. A larger batch is answered 413,
@@ -153,13 +154,13 @@ func writePublishUnauthorized(w http.ResponseWriter) {
 func readPublishBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxPublishBytes+1))
 	if err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", "could not read the request body")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, "could not read the request body"))
 		return nil, false
 	}
 
 	if len(body) > maxPublishBytes {
-		azurearm.WriteError(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge",
-			"The maximum size ("+strconv.Itoa(maxPublishBytes)+") has been exceeded.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonRequestEntityTooLarge,
+			"The maximum size ("+strconv.Itoa(maxPublishBytes)+") has been exceeded."))
 
 		return nil, false
 	}

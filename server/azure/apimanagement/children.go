@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
@@ -104,8 +105,8 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 
 // unsupportedChild answers a child path the emulator does not model.
 func unsupportedChild(w http.ResponseWriter, what string) {
-	azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType",
-		"unsupported API Management sub-resource "+what)
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType,
+		"unsupported API Management sub-resource "+what))
 }
 
 // writeChild writes a child resource with its ETag header.

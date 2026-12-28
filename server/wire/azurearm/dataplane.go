@@ -39,8 +39,15 @@ const (
 	codeDirectoryNotEmpty     = "DIRECTORY_NOT_EMPTY"
 	codeResourceDoesNotExist  = "RESOURCE_DOES_NOT_EXIST"
 	codeResourceAlreadyExists = "RESOURCE_ALREADY_EXISTS"
+	codeInvalidParameterValue = "INVALID_PARAMETER_VALUE"
 	fieldErrorCode            = "error_code"
 	fieldCode                 = "code"
+)
+
+// Reasons of a Databricks request refused before the workspace sees it.
+const (
+	ReasonDatabricksEndpointNotFound = "DatabricksEndpointNotFound"
+	ReasonDatabricksMalformedRequest = "DatabricksMalformedRequest"
 )
 
 // DataPlaneErrors holds the answers the data planes with a nested error share.
@@ -60,6 +67,8 @@ func DataPlaneErrors() wire.Table[DataPlaneEntry] {
 		cerrors.Unavailable:        {Status: http.StatusServiceUnavailable, Code: codeServiceUnavailable},
 		cerrors.Unauthenticated:    {Status: http.StatusUnauthorized, Code: codeUnauthorized},
 		cerrors.Aborted:            {Status: http.StatusPreconditionFailed, Code: codePreconditionFailed},
+	}, Reasons: map[string]DataPlaneEntry{
+		ReasonMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Code: ReasonMethodNotAllowed},
 	}}
 }
 
@@ -88,7 +97,7 @@ func DatabricksErrors() wire.Table[JSONDataPlaneEntry] {
 	return wire.Table[JSONDataPlaneEntry]{Codes: map[cerrors.Code]JSONDataPlaneEntry{
 		cerrors.NotFound:           {Status: http.StatusNotFound, Code: codeResourceDoesNotExist, Field: fieldErrorCode},
 		cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: codeResourceAlreadyExists, Field: fieldErrorCode},
-		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "INVALID_PARAMETER_VALUE", Field: fieldErrorCode},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: codeInvalidParameterValue, Field: fieldErrorCode},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: codeInvalidState, Field: fieldErrorCode},
 		cerrors.PermissionDenied:   {Status: http.StatusForbidden, Code: "PERMISSION_DENIED", Field: fieldErrorCode},
 		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Code: "REQUEST_LIMIT_EXCEEDED", Field: fieldErrorCode},
@@ -102,7 +111,10 @@ func DatabricksErrors() wire.Table[JSONDataPlaneEntry] {
 		"MetastoreDoesNotExist": {Status: http.StatusNotFound, Code: "METASTORE_DOES_NOT_EXIST", Field: fieldErrorCode},
 		codeDirectoryNotEmpty:   {Status: http.StatusBadRequest, Code: codeDirectoryNotEmpty, Field: fieldErrorCode},
 		// An unknown DBFS stream handle.
-		codeResourceDoesNotExist: {Status: http.StatusBadRequest, Code: codeResourceDoesNotExist, Field: fieldErrorCode},
+		codeResourceDoesNotExist:         {Status: http.StatusBadRequest, Code: codeResourceDoesNotExist, Field: fieldErrorCode},
+		ReasonDatabricksEndpointNotFound: {Status: http.StatusNotFound, Code: "ENDPOINT_NOT_FOUND", Field: fieldErrorCode},
+		ReasonDatabricksMalformedRequest: {Status: http.StatusBadRequest, Code: "MALFORMED_REQUEST", Field: fieldErrorCode},
+		ReasonMethodNotAllowed:           {Status: http.StatusMethodNotAllowed, Code: codeInvalidParameterValue, Field: fieldErrorCode},
 	}}
 }
 

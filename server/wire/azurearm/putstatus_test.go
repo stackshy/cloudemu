@@ -24,7 +24,7 @@ type putFake struct {
 func (f *putFake) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		if !f.exists {
-			WriteError(w, http.StatusNotFound, "ResourceNotFound", "missing")
+			WriteError(w, Entry{Status: http.StatusNotFound, Code: "ResourceNotFound"}, "missing")
 			return
 		}
 

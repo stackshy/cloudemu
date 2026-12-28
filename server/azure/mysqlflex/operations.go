@@ -33,7 +33,7 @@ func (h *Handler) lookupInScope(
 	}
 
 	if len(insts) == 0 || !insts[0].Scope.Matches(requestScope(rp)) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "server "+rp.ResourceName+" not found")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "server "+rp.ResourceName+" not found"))
 		return nil, false
 	}
 
@@ -55,8 +55,8 @@ func rejectInvalidHAMode(w http.ResponseWriter, body *armServer) bool {
 		return false
 	}
 
-	azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameterValue",
-		"invalid highAvailability.mode: "+mode)
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidParameterValue,
+		"invalid highAvailability.mode: "+mode))
 
 	return true
 }
@@ -154,8 +154,8 @@ func (h *Handler) upsertOnNameCollision(
 	}
 
 	if len(existing) == 0 || !existing[0].Scope.Matches(requestScope(rp)) {
-		azurearm.WriteError(w, http.StatusConflict, "Conflict",
-			"server name "+rp.ResourceName+" is already in use")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonConflict,
+			"server name "+rp.ResourceName+" is already in use"))
 		return nil, false
 	}
 

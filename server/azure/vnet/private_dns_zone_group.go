@@ -83,7 +83,7 @@ func (h *Handler) routeDNSZoneGroup(w http.ResponseWriter, r *http.Request, rp a
 	case http.MethodDelete:
 		writeDeleteResult(w, r, rp, svc.DeleteAzurePrivateDNSZoneGroup(ctx, rp.ResourceGroup, rp.ResourceName, rp.SubResourceName))
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -92,7 +92,7 @@ func (*Handler) listDNSZoneGroups(w http.ResponseWriter, r *http.Request, rp azu
 	svc netdriver.AzurePrivateDNSZoneGroups,
 ) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -172,5 +172,5 @@ func writePutChildErr(w http.ResponseWriter, err error) {
 		return
 	}
 
-	writeReasonErr(w, err)
+	azurearm.WriteCErr(w, err)
 }

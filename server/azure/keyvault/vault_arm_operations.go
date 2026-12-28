@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -20,9 +21,9 @@ func (h *VaultARMHandler) createOrUpdateVault(w http.ResponseWriter, r *http.Req
 	}
 
 	if !validVaultName(rp.ResourceName) {
-		azurearm.WriteError(w, http.StatusBadRequest, "VaultNameNotValid",
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonVaultNameNotValid,
 			"The vault name '"+rp.ResourceName+"' is invalid. The name must be 3-24 characters of letters, digits and hyphens, "+
-				"start with a letter, end with a letter or digit and have no consecutive hyphens.")
+				"start with a letter, end with a letter or digit and have no consecutive hyphens."))
 
 		return
 	}
@@ -35,15 +36,15 @@ func (h *VaultARMHandler) createOrUpdateVault(w http.ResponseWriter, r *http.Req
 	// relocate it. Real Key Vault answers 409 Conflict (GET/DELETE below 404 on
 	// the same scope mismatch).
 	if existed && !existing.Scope.Matches(scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}) {
-		azurearm.WriteError(w, http.StatusConflict, "Conflict",
-			"vault "+rp.ResourceName+" already exists in another resource group")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonConflict,
+			"vault "+rp.ResourceName+" already exists in another resource group"))
 		return
 	}
 
 	info, err := h.vaults.CreateOrUpdateVault(r.Context(), vaultConfigFromJSON(rp, &body))
 	if cerrors.IsAlreadyExists(err) {
 		// The name is soft-deleted and the request is not a recover.
-		azurearm.WriteError(w, http.StatusConflict, "ConflictError", cerrors.Message(err))
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonConflictError))
 		return
 	}
 
@@ -72,8 +73,7 @@ func (h *VaultARMHandler) getVault(w http.ResponseWriter, r *http.Request, rp *a
 	}
 
 	if !info.Scope.Matches(scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-			"vault "+rp.ResourceName+" not found in resource group "+rp.ResourceGroup)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "vault "+rp.ResourceName+" not found in resource group "+rp.ResourceGroup))
 		return
 	}
 
@@ -92,8 +92,7 @@ func (h *VaultARMHandler) deleteVault(w http.ResponseWriter, r *http.Request, rp
 	}
 
 	if !info.Scope.Matches(scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-			"vault "+rp.ResourceName+" not found in resource group "+rp.ResourceGroup)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "vault "+rp.ResourceName+" not found in resource group "+rp.ResourceGroup))
 		return
 	}
 

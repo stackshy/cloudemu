@@ -86,14 +86,14 @@ func (h *Handler) routeNATGateway(w http.ResponseWriter, r *http.Request, rp azu
 	case http.MethodDelete:
 		h.deleteNATGateway(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) createNATGateway(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -219,8 +219,8 @@ func (h *Handler) deleteNATGateway(w http.ResponseWriter, r *http.Request, rp az
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeNATGateway, rp.ResourceName)
 
 	if refs := h.natGatewaySubnetRefs(r.Context(), rp, id); len(refs) > 0 {
-		azurearm.WriteError(w, http.StatusBadRequest, "InUseNatGatewayCannotBeDeleted",
-			inUseMessage("Nat gateway", rp.ResourceName, refs))
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonInUseNatGatewayCannotBeDeleted,
+			inUseMessage("Nat gateway", rp.ResourceName, refs)))
 
 		return
 	}

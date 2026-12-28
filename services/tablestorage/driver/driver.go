@@ -132,6 +132,12 @@ type TableStorage interface {
 	ApplyBatch(ctx context.Context, table string, ops []BatchOp) ([]BatchResult, error)
 }
 
+// Reasons ApplyBatch refuses a change set with as a whole, before any op runs.
+const (
+	ReasonBatchPartitions = "CommandsInBatchActOnDifferentPartitions"
+	ReasonBatchDuplicate  = "InvalidDuplicateRow"
+)
+
 // BatchFailure is the detail of the error ApplyBatch returns: the zero-based
 // index of the op that failed. The error itself is the op's own. The Table
 // service echoes the index at the front of the error message and rolls the
