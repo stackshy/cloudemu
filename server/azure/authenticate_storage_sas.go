@@ -22,6 +22,9 @@ const (
 	sasProcess = "p"
 	sasTags    = "t"
 	sasFilter  = "f"
+
+	sasDeleteVersion = "x"
+	sasImmutable     = "i"
 )
 
 // The resource type letters of an account SAS.
@@ -93,53 +96,143 @@ func (a storageAuthenticator) neededBy(r *storageRequest) sasNeed {
 func isRead(method string) bool { return method == http.MethodGet || method == http.MethodHead }
 
 const (
-	compList        = "list"
-	compAppendBlock = "appendblock"
-	compACL         = "acl"
-	compTags        = "tags"
-	compFindBlobs   = "blobs"
-	compBlockList   = "blocklist"
+	compList         = "list"
+	compAppendBlock  = "appendblock"
+	compACL          = "acl"
+	compTags         = "tags"
+	compFindBlobs    = "blobs"
+	compBlock        = "block"
+	compBlockList    = "blocklist"
+	compSnapshot     = "snapshot"
+	compLease        = "lease"
+	compMetadata     = "metadata"
+	compImmutability = "immutabilityPolicies"
+	compLegalHold    = "legalhold"
 )
 
-// blobNeed asks for the permissions of blob tags only with tags set.
-func blobNeed(r *storageRequest, tags bool) sasNeed {
+// blobNeed is what an operation of the blob service needs. comp is not signed,
+// so under --enforce-auth it only counts where the handler looks at it.
+func blobNeed(r *storageRequest, enforce bool) sasNeed {
 	container, blob := r.container()
 	comp := r.q.Get("comp")
 
-	if blob == "" {
-		return containerNeed(r, container, comp, tags)
-	}
-
-	n := sasNeed{resource: sasTypeObject, any: managePermission(r.Method)}
-
 	switch {
-	case isRead(r.Method) && comp == compList:
-		n.any = sasList
-	case tags && comp == compTags:
-		n.any = sasTags
-	case r.Method == http.MethodPut && comp == compAppendBlock:
-		n.any = sasAdd + sasWrite
+	case blob == "" && enforce:
+		return containerNeed(r, container, comp)
+	case blob == "":
+		return looseContainerNeed(r, container, comp)
+	case !enforce:
+		return sasNeed{resource: sasTypeObject, any: looseBlobPermission(r.Method, comp)}
 	}
 
-	return n
+	return sasNeed{resource: sasTypeObject, any: blobPermission(r, comp)}
+}
+
+// blobPermission is the permission an operation on a blob needs.
+func blobPermission(r *storageRequest, comp string) string {
+	switch {
+	case r.Method == http.MethodPut:
+		return blobWritePermission(r, comp)
+	case r.Method == http.MethodGet && comp == compTags:
+		return sasTags
+	case r.Method == http.MethodDelete && comp == compImmutability:
+		return sasImmutable
+	case r.Method == http.MethodDelete && r.q.Get("versionid") != "":
+		return sasDeleteVersion
+	}
+
+	return managePermission(r.Method)
+}
+
+// blobWritePermission is the permission a PUT on a blob needs. Create is enough
+// only for what makes a blob, a block or a snapshot.
+func blobWritePermission(r *storageRequest, comp string) string {
+	switch comp {
+	case "", compBlock, compBlockList, compSnapshot:
+		return sasCreate + sasWrite
+	case compTags:
+		return sasTags
+	case compAppendBlock:
+		return sasAdd + sasWrite
+	case compImmutability, compLegalHold:
+		return sasImmutable
+	case compLease:
+		return leasePermission(r)
+	}
+
+	return sasWrite
+}
+
+// leasePermission is the permission for a lease. Delete is enough to break one.
+func leasePermission(r *storageRequest) string {
+	if strings.EqualFold(r.Header.Get("X-Ms-Lease-Action"), "break") {
+		return sasWrite + sasDelete
+	}
+
+	return sasWrite
 }
 
 // containerNeed is what an operation on a container, or on the account when
 // container is empty, needs.
-func containerNeed(r *storageRequest, container, comp string, tags bool) sasNeed {
+func containerNeed(r *storageRequest, container, comp string) sasNeed {
 	n := sasNeed{resource: sasTypeContainer}
+
+	// The handler lists and finds on the account whatever the method is.
+	reads := isRead(r.Method) || container == ""
+
 	if container == "" {
 		n.resource = sasTypeService
 	}
 
 	switch {
-	case isRead(r.Method) && comp == compList:
+	case reads && comp == compList:
 		n.any = sasList
-	case tags && isRead(r.Method) && comp == compFindBlobs:
+	case reads && comp == compFindBlobs:
 		n.any = sasFilter
 	default:
 		n.accountSAS = true
-		n.any = managePermission(r.Method)
+		n.any = containerPermission(r, container, comp)
+	}
+
+	return n
+}
+
+// containerPermission is the permission for the container itself or for the
+// settings of the account.
+func containerPermission(r *storageRequest, container, comp string) string {
+	switch {
+	case r.Method != http.MethodPut:
+		return managePermission(r.Method)
+	case container == "", comp == compMetadata:
+		return sasWrite
+	case comp == compLease:
+		return leasePermission(r)
+	}
+
+	return sasCreate + sasWrite
+}
+
+// looseBlobPermission is the permission for a blob without --enforce-auth.
+func looseBlobPermission(method, comp string) string {
+	switch {
+	case isRead(method) && comp == compList:
+		return sasList
+	case method == http.MethodPut && comp == compAppendBlock:
+		return sasAdd + sasWrite
+	}
+
+	return managePermission(method)
+}
+
+// looseContainerNeed is containerNeed without --enforce-auth.
+func looseContainerNeed(r *storageRequest, container, comp string) sasNeed {
+	n := sasNeed{resource: sasTypeContainer, any: managePermission(r.Method), accountSAS: true}
+	if container == "" {
+		n.resource = sasTypeService
+	}
+
+	if isRead(r.Method) && comp == compList {
+		n.any, n.accountSAS = sasList, false
 	}
 
 	return n
@@ -304,6 +397,25 @@ func checkKeys(r *storageRequest, open azurestorage.KeyRange) error {
 	}
 
 	if pk, rk, ok := tablestorage.EntityKeys(r.Request, r.path); !ok || !open.Contains(pk, rk) {
+		return errNotAuthorized()
+	}
+
+	return nil
+}
+
+// checkBlob checks what a SAS of the blob service only has under --enforce-auth.
+func (a storageAuthenticator) checkBlob(r *storageRequest, sas azurestorage.SAS, sp string) error {
+	if err := checkMoment(r, sas); err != nil {
+		return err
+	}
+
+	return a.checkOverwrite(r, sp)
+}
+
+// checkMoment holds a SAS for one snapshot or version of a blob to that one. The
+// handlers write to the blob itself, so it writes nothing.
+func checkMoment(r *storageRequest, sas azurestorage.SAS) error {
+	if sas.OnMoment() && (r.Method == http.MethodPut || !sas.NamesMoment()) {
 		return errNotAuthorized()
 	}
 

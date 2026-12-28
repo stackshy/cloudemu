@@ -15,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/data/aztables"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
 	azcontainer "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/sas"
@@ -502,6 +503,215 @@ func TestSignedSASWindowAndAddress(t *testing.T) {
 	}
 }
 
+// TestSnapshotAndVersionSAS: a container SAS of the SDK opens snapshots, and a
+// SAS for one snapshot or version opens nothing else.
+func TestSnapshotAndVersionSAS(t *testing.T) {
+	ctx := context.Background()
+	e := newStorageAuthEnv(t, true, config.RealClock{})
+
+	if err := e.cloud.BlobStorage.SetBlobServiceProperties(ctx, storageTestAccount,
+		storagedriver.BlobServiceProperties{IsVersioningEnabled: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	c := e.withBlob(t)
+
+	snap, err := c.ServiceClient().NewContainerClient("ctr").NewBlobClient("blob").CreateSnapshot(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	up, err := c.UploadBuffer(ctx, "ctr", "blob", []byte("live"), nil)
+	if err != nil || up.VersionID == nil {
+		t.Fatalf("upload of a version: %v, err = %v", up.VersionID, err)
+	}
+
+	taken, err := time.Parse("2006-01-02T15:04:05.0000000Z07:00", *snap.Snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cred, err := azblob.NewSharedKeyCredential(storageTestAccount, e.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	read := func(v sas.BlobSignatureValues, snapshot string) error {
+		v.ExpiryTime, v.Permissions, v.ContainerName = time.Now().UTC().Add(time.Hour), "r", "ctr"
+
+		q, err := v.SignWithSharedKey(cred)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		target := e.url() + "ctr/blob?" + q.Encode()
+		if snapshot != "" {
+			target += "&snapshot=" + url.QueryEscape(snapshot)
+		}
+
+		b, err := blob.NewClientWithNoCredential(target,
+			&blob.ClientOptions{ClientOptions: sdkconfig.AzureClientOptions(e.srv.URL, e.srv.Client()).ClientOptions})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, err = b.DownloadStream(ctx, nil)
+
+		return err
+	}
+
+	for _, tc := range []struct {
+		name     string
+		values   sas.BlobSignatureValues
+		snapshot string
+	}{
+		{"a container SAS reads the blob", sas.BlobSignatureValues{}, ""},
+		{"a container SAS reads a snapshot", sas.BlobSignatureValues{}, *snap.Snapshot},
+		{"a blob SAS reads the blob", sas.BlobSignatureValues{BlobName: "blob"}, ""},
+		{"a snapshot SAS reads the snapshot", sas.BlobSignatureValues{BlobName: "blob", SnapshotTime: taken}, *snap.Snapshot},
+	} {
+		if err := read(tc.values, tc.snapshot); err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+
+	snapshot := func(sp string) string { return e.signedQuery("sr", "bs", "sp", sp, "snapshot", *snap.Snapshot) }
+	version := func(sp string) string { return e.signedQuery("sr", "bv", "sp", sp, "versionid", *up.VersionID) }
+	other := "&versionid=" + url.QueryEscape(*up.VersionID)
+	block := map[string]string{"X-Ms-Blob-Type": "BlockBlob"}
+
+	const failed, failure = "AuthenticationFailed", "AuthorizationFailure"
+
+	for _, tc := range []struct {
+		name, method, query string
+		header              map[string]string
+		status              int
+		code                string
+	}{
+		{"a version SAS reads the version", http.MethodGet, version("r"), nil, http.StatusOK, ""},
+		{"a version SAS without its version", http.MethodGet, e.signedQuery("sr", "bv"), nil, http.StatusForbidden, failure},
+		{"a snapshot SAS without its snapshot", http.MethodGet, e.signedQuery("sr", "bs"), nil, http.StatusForbidden, failure},
+		{"a snapshot SAS on a version", http.MethodGet, snapshot("r") + other, nil, http.StatusForbidden, failure},
+		{"a version SAS on a snapshot", http.MethodGet, version("r") + "&snapshot=" + url.QueryEscape(*snap.Snapshot), nil,
+			http.StatusForbidden, failure},
+		{"a snapshot SAS writes no blob", http.MethodPut, snapshot("w"), block, http.StatusForbidden, failure},
+		{"a version SAS writes no metadata", http.MethodPut, "comp=metadata&" + version("w"), nil, http.StatusForbidden, failure},
+		{"a container SAS with another key", http.MethodGet, strings.Replace(e.signedQuery(), "sig=", "sig=A", 1), nil,
+			http.StatusForbidden, failed},
+	} {
+		if status, code := e.call(t, tc.method, "ctr/blob?"+tc.query, "new", tc.header); status != tc.status || code != tc.code {
+			t.Errorf("%s: %d %q, want %d %q", tc.name, status, code, tc.status, tc.code)
+		}
+	}
+}
+
+// TestBlobSASPermissions: under --enforce-auth the permission follows what the
+// handler does. comp is not signed, so it buys nothing where it is ignored.
+func TestBlobSASPermissions(t *testing.T) {
+	ctx := context.Background()
+	e := newStorageAuthEnv(t, true, config.RealClock{})
+
+	if err := e.cloud.BlobStorage.SetBlobServiceProperties(ctx, storageTestAccount,
+		storagedriver.BlobServiceProperties{IsVersioningEnabled: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	c := e.withBlob(t)
+
+	up, err := c.UploadBuffer(ctx, "ctr", "versioned", []byte("data"), nil)
+	if err != nil || up.VersionID == nil {
+		t.Fatalf("upload of a version: %v, err = %v", up.VersionID, err)
+	}
+
+	const mismatch = "AuthorizationPermissionMismatch"
+
+	block := map[string]string{"X-Ms-Blob-Type": "BlockBlob"}
+	tier := map[string]string{"X-Ms-Access-Tier": "Cool"}
+	acquire := map[string]string{"X-Ms-Lease-Action": "acquire", "X-Ms-Lease-Duration": "-1"}
+	breaking := map[string]string{"X-Ms-Lease-Action": "break"}
+	account := func(sp string) string { return "&" + e.signedQuery("ss", "b", "srt", "sco", "sp", sp) }
+	service := func(sp string) string { return "&" + e.signedQuery("sp", sp) }
+	version := "versionid=" + url.QueryEscape(*up.VersionID)
+
+	for _, tc := range []struct {
+		name, method, target, query, body string
+		header                            map[string]string
+		status                            int
+	}{
+		{"list reads no blob", http.MethodGet, "ctr/blob?comp=list", service("l"), "", nil, http.StatusForbidden},
+		{"list heads no blob", http.MethodHead, "ctr/blob?comp=list", service("l"), "", nil, http.StatusForbidden},
+		{"tags head no blob", http.MethodHead, "ctr/blob?comp=tags", service("t"), "", nil, http.StatusForbidden},
+		{"filter reads no blob", http.MethodGet, "ctr/blob?comp=blobs", service("f"), "", nil, http.StatusForbidden},
+		{"read with an ignored comp", http.MethodGet, "ctr/blob?comp=list", service("r"), "", nil, http.StatusOK},
+		{"read the block list", http.MethodGet, "ctr/blob?comp=blocklist", service("r"), "", nil, http.StatusOK},
+		{"write lists no containers", http.MethodPut, "?comp=list", account("w"), "", nil, http.StatusForbidden},
+		{"write finds no blobs", http.MethodPut, "?comp=blobs", account("w"), "", nil, http.StatusForbidden},
+		{"list lists containers", http.MethodGet, "?comp=list", account("l"), "", nil, http.StatusOK},
+
+		{"create sets no metadata", http.MethodPut, "ctr/blob?comp=metadata", service("c"), "", nil, http.StatusForbidden},
+		{"create sets no properties", http.MethodPut, "ctr/blob?comp=properties", service("c"), "", nil, http.StatusForbidden},
+		{"create sets no tier", http.MethodPut, "ctr/blob?comp=tier", service("c"), "", tier, http.StatusForbidden},
+		{"create takes no lease", http.MethodPut, "ctr/blob?comp=lease", service("c"), "", acquire, http.StatusForbidden},
+		{"create undeletes nothing", http.MethodPut, "ctr/blob?comp=undelete", service("c"), "", nil, http.StatusForbidden},
+		{"create writes no page", http.MethodPut, "ctr/blob?comp=page", service("c"), "", nil, http.StatusForbidden},
+		{"create sets no container metadata", http.MethodPut, "ctr?restype=container&comp=metadata", account("c"), "", nil, http.StatusForbidden},
+		{"create leases no container", http.MethodPut, "ctr?restype=container&comp=lease", account("c"), "", acquire, http.StatusForbidden},
+		{"create sets no service properties", http.MethodPut, "?restype=service&comp=properties", account("c"),
+			"<StorageServiceProperties/>", nil, http.StatusForbidden},
+		{"create makes a container", http.MethodPut, "fresh?restype=container", account("c"), "", nil, http.StatusCreated},
+		{"create stages a block", http.MethodPut, "ctr/blocks?comp=block&blockid=YQ%3D%3D", service("c"), "a", nil, http.StatusCreated},
+		{"create commits the blocks", http.MethodPut, "ctr/blocks?comp=blocklist", service("c"),
+			"<BlockList><Latest>YQ==</Latest></BlockList>", nil, http.StatusCreated},
+		{"create takes a snapshot", http.MethodPut, "ctr/blob?comp=snapshot", service("c"), "", nil, http.StatusCreated},
+		{"create puts a new blob", http.MethodPut, "ctr/new?x=1", service("c"), "new", block, http.StatusCreated},
+		{"write sets metadata", http.MethodPut, "ctr/blob?comp=metadata", service("w"), "", nil, http.StatusOK},
+
+		{"write takes a lease", http.MethodPut, "ctr/blob?comp=lease", service("w"), "", acquire, http.StatusCreated},
+		{"delete takes no lease", http.MethodPut, "ctr/blob?comp=lease", service("d"), "", acquire, http.StatusForbidden},
+		{"delete breaks a lease", http.MethodPut, "ctr/blob?comp=lease", service("d"), "", breaking, http.StatusAccepted},
+		{"write sets no legal hold", http.MethodPut, "ctr/blob?comp=legalhold", service("w"), "", nil, http.StatusForbidden},
+		{"the policy permission sets a legal hold", http.MethodPut, "ctr/blob?comp=legalhold", service("i"), "",
+			map[string]string{"X-Ms-Legal-Hold": "false"}, http.StatusOK},
+		{"delete removes no immutability policy", http.MethodDelete, "ctr/blob?comp=immutabilityPolicies", service("d"), "", nil,
+			http.StatusForbidden},
+		{"delete removes no version", http.MethodDelete, "ctr/versioned?" + version, service("d"), "", nil, http.StatusForbidden},
+		{"delete version removes a version", http.MethodDelete, "ctr/versioned?" + version, service("x"), "", nil, http.StatusAccepted},
+	} {
+		want := ""
+		if tc.status == http.StatusForbidden {
+			want = mismatch
+		}
+
+		if status, code := e.call(t, tc.method, tc.target+tc.query, tc.body, tc.header); status != tc.status || code != want {
+			t.Errorf("%s: %d %q, want %d %q", tc.name, status, code, tc.status, want)
+		}
+	}
+}
+
+// TestPublicContainerTags: a public container shows its blobs to everybody, but
+// not their tags. The REST reference asks for authorization there.
+func TestPublicContainerTags(t *testing.T) {
+	e := newStorageAuthEnv(t, true, config.RealClock{})
+	e.withBlob(t)
+
+	if err := e.cloud.BlobStorage.SetContainerAccessPolicy(context.Background(), storagedriver.AzureContainerKey(storageTestAccount, "ctr"),
+		publicContainer, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	for target, want := range map[string]int{
+		"ctr/blob":                         http.StatusOK,
+		"ctr?restype=container&comp=list":  http.StatusOK,
+		"ctr/blob?comp=tags":               http.StatusUnauthorized,
+		"ctr?restype=container&comp=blobs": http.StatusUnauthorized,
+	} {
+		status, _ := e.call(t, http.MethodGet, target, "", map[string]string{"X-Ms-Version": "2022-11-02"})
+		if status != want {
+			t.Errorf("anonymous GET %s: %d, want %d", target, status, want)
+		}
+	}
+}
+
 // TestCopySourceAuth: the caller of a copy must be able to read its source.
 func TestCopySourceAuth(t *testing.T) {
 	ctx := context.Background()
@@ -540,6 +750,10 @@ func TestCopySourceAuth(t *testing.T) {
 		{"a SAS for the target only", e.url() + "private/blob", http.StatusNotFound, "CannotVerifyCopySource"},
 		{"a source SAS for another container", e.url() + "private/blob?" + e.signedQuery(), http.StatusForbidden, "AuthenticationFailed"},
 		{"a source SAS that does not read", e.url() + "ctr/blob?" + e.signedQuery("sp", "l"), http.StatusForbidden, "AuthorizationPermissionMismatch"},
+		{"a list SAS with a comp", e.url() + "ctr/blob?comp=list&" + e.signedQuery("sp", "l"), http.StatusForbidden,
+			"AuthorizationPermissionMismatch"},
+		{"a tag SAS with a comp", e.url() + "ctr/blob?comp=tags&" + e.signedQuery("sp", "t"), http.StatusForbidden,
+			"AuthorizationPermissionMismatch"},
 		{"a source SAS", e.url() + "ctr/blob?" + e.signedQuery(), http.StatusAccepted, ""},
 	} {
 		if status, code := e.call(t, http.MethodPut, put, "", map[string]string{"X-Ms-Copy-Source": tc.source}); status != tc.status || code != tc.code {

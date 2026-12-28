@@ -36,8 +36,14 @@ const (
 	paramDelegatedObjectID = "skoid"
 )
 
-// blobVersion is the sr of a SAS for one version of a blob.
-const blobVersion = "bv"
+// The sr of a SAS for one snapshot and for one version of a blob, and the query
+// parameters that name them.
+const (
+	blobSnapshot     = "bs"
+	blobVersion      = "bv"
+	paramSnapshot    = "snapshot"
+	paramBlobVersion = "versionid"
+)
 
 // SAS is a shared access signature: the parameters of an account SAS or of a
 // service SAS. Resource is the canonicalized resource a service SAS is for.
@@ -135,6 +141,37 @@ func (s SAS) Table() string { return s.params.Get(paramTable) }
 // container.
 func (s SAS) OnContainer() bool { return s.params.Get(paramResource) == "c" }
 
+// OnMoment reports whether a service SAS of the blob service is for one snapshot
+// or version of a blob.
+func (s SAS) OnMoment() bool {
+	sr := s.params.Get(paramResource)
+
+	return !s.Account() && (sr == blobSnapshot || sr == blobVersion)
+}
+
+// NamesMoment reports whether the request of a SAS for one snapshot or version
+// names that one and no other.
+func (s SAS) NamesMoment() bool {
+	signed, other := s.moment()
+
+	return signed != "" && other == ""
+}
+
+// moment is the snapshot or the version s signs, and what the request names of
+// the other kind. A SAS for a blob or a container signs neither.
+func (s SAS) moment() (signed, other string) {
+	snapshot, version := s.params.Get(paramSnapshot), s.params.Get(paramBlobVersion)
+
+	switch s.params.Get(paramResource) {
+	case blobSnapshot:
+		return snapshot, version
+	case blobVersion:
+		return version, snapshot
+	}
+
+	return "", ""
+}
+
 // SignedWith reports whether the signature of s was made with key, for svc of
 // account.
 func (s SAS) SignedWith(svc Service, account, key string) bool {
@@ -176,12 +213,8 @@ func (s SAS) serviceString(svc Service) string {
 		f = append(f, k.StartPartition, k.StartRow, k.EndPartition, k.EndRow)
 	case BlobService:
 		if s.params.Get(paramVersion) >= sasVersionResource {
-			moment := "snapshot"
-			if s.params.Get(paramResource) == blobVersion {
-				moment = "versionid"
-			}
-
-			f = append(f, s.fields(paramResource, moment)...)
+			moment, _ := s.moment()
+			f = append(f, s.params.Get(paramResource), moment)
 		}
 
 		if s.params.Get(paramVersion) >= sasVersionEncryptionScope {

@@ -65,6 +65,12 @@ func TestSASVectors(t *testing.T) {
 		{name: "container", svc: azurestorage.BlobService, path: "ctr", token: blobToken(sas.BlobSignatureValues{
 			ContainerName: "ctr", ExpiryTime: expiry, Permissions: "rl", Protocol: sas.ProtocolHTTPS,
 		})},
+		{name: "container SAS on a snapshot", svc: azurestorage.BlobService, path: "ctr", token: blobToken(sas.BlobSignatureValues{
+			ContainerName: "ctr", ExpiryTime: expiry, Permissions: "r",
+		}) + "&snapshot=2026-01-02T03%3A04%3A05.0000000Z&versionid=v"},
+		{name: "snapshot", svc: azurestorage.BlobService, path: "ctr/b", token: blobToken(sas.BlobSignatureValues{
+			ContainerName: "ctr", BlobName: "b", SnapshotTime: start, ExpiryTime: expiry, Permissions: "r",
+		}) + "&snapshot=2026-01-02T03%3A04%3A05.0000000Z"},
 		{name: "stored access policy", svc: azurestorage.BlobService, path: "ctr", token: blobToken(sas.BlobSignatureValues{
 			ContainerName: "ctr", Identifier: "policy",
 		})},

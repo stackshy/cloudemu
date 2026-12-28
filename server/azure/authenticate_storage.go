@@ -156,7 +156,7 @@ func (a storageAuthenticator) checkGrant(r *storageRequest, sas azurestorage.SAS
 	case azurestorage.TableService:
 		return checkKeys(r, sas.KeyRange())
 	case azurestorage.BlobService:
-		return a.checkOverwrite(r, sp)
+		return a.checkBlob(r, sas, sp)
 	case azurestorage.QueueService:
 	}
 
@@ -436,11 +436,13 @@ func (a storageAuthenticator) anonymous(r *storageRequest) (context.Context, err
 }
 
 // checkPublicRead refuses a read that the public access level of the container
-// does not open. An access policy is for signed requests only.
+// does not open. The access policy and the tags of blobs ask for authorization.
+// https://learn.microsoft.com/en-us/rest/api/storageservices/get-blob-tags#authorization
 func (a storageAuthenticator) checkPublicRead(r *storageRequest) error {
 	level := ""
+	closed := slices.Contains([]string{compACL, compTags, compFindBlobs}, r.q.Get("comp"))
 
-	if a.accounts != nil && r.q.Get("comp") != compACL {
+	if a.accounts != nil && !closed {
 		level, _, _ = a.accounts.ContainerAccessPolicy(r.Context(), r.containerKey())
 
 		attrs, err := a.accounts.BucketAttributes(r.Context(), r.accountName())

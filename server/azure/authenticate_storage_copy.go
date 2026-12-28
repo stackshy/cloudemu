@@ -30,6 +30,7 @@ func (a storageAuthenticator) checkCopySource(r *storageRequest, c *server.Call)
 	}
 
 	src := storageRequest{account: account, path: container + "/" + blob, q: u.Query()}
+	src.q.Del("comp") // the handler reads the blob whatever its comp is
 	src.Request = (&http.Request{
 		Method: http.MethodGet, URL: u, Host: u.Host, Header: http.Header{}, RemoteAddr: r.RemoteAddr,
 	}).WithContext(r.Context())
