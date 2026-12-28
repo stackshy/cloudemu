@@ -24,13 +24,13 @@ Without Docker: `pip install cloudemu`, `npm install --save-dev cloudemu` or `br
 
 Search [coverage.json](docs/coverage/coverage.json), not the prose. It is a list of services. Each has `service`, `providers` (cloud to native name, such as `"aws": "DynamoDB"`), `operations` (a list with `name`) and sometimes `optionalCapabilities` (groups of more operations that only some of the clouds have). Names are those of the Go code, so search for a part of the name:
 
-`curl -s https://raw.githubusercontent.com/stackshy/cloudemu/development/docs/coverage/coverage.json | jq -r '.[] | . as $s | (.operations + [.optionalCapabilities[]?.operations[]])[] | select(.name | test("transact"; "i")) | "\(.name) \($s.providers)"'`
+`curl -s https://raw.githubusercontent.com/stackshy/cloudemu/development/docs/coverage/coverage.json | jq -r '.[] | . as $s | (.operations[].name), (.optionalCapabilities[]?.operations[].name + " (optional)") | select(test("transact"; "i")) | "\(.) \($s.providers)"'`
 
-If the search finds nothing, call the operation: the server answers 501 to what it does not have. The page of a service, such as [DynamoDB](docs/coverage/aws/dynamodb.md), shows what that cloud has.
+An operation marked `(optional)` is not in every cloud on its line. The page of a service, such as [DynamoDB](docs/coverage/aws/dynamodb.md), shows which ones that cloud has. If the search finds nothing, call the operation and see: the real API can have a name the list does not use.
 
 ## What it does not do
 
-- It runs no code, containers, virtual machines or database servers by default. A Lambda answers with its input, and an RDS database has no port to connect to. The image `ghcr.io/stackshy/cloudemu:engines` runs Lambda, Azure Functions and Cloud Functions code (Python and Node.js), Redis, Postgres, MySQL and containers: [Real engines](docs/real-engines.md).
+- It runs no code, containers, virtual machines or database servers by default. A Lambda answers with its input, and an RDS database has no port to connect to. The image `ghcr.io/stackshy/cloudemu:engines` runs Lambda, Azure Functions and Cloud Functions code (Python and Node.js), Redis, Postgres, MySQL and containers. Each engine has a flag, such as `--functions=subprocess` for Lambda: [Real engines](docs/real-engines.md).
 - It checks no credentials by default. With `--enforce-auth`, AWS checks signatures and IAM policies. Azure, GCP, OCI and Kubernetes only check who is calling, so roles and permissions there have no effect: [Auth](docs/auth.md).
 - State is in memory. When the server stops, everything is lost unless you use `--persist` or a snapshot: [Persistence](docs/persistence.md).
 - Pods show as Running, but no container starts: [Kubernetes](docs/kubernetes.md).
