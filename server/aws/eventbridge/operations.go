@@ -125,22 +125,6 @@ func (h *Handler) putRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Real EventBridge requires a rule to carry either an EventPattern or a
-	// ScheduleExpression; a rule with neither is rejected.
-	if req.EventPattern == "" && req.ScheduleExpression == "" {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Parameter(s) EventPattern or ScheduleExpression must be specified."))
-		return
-	}
-
-	// A structurally invalid event pattern is rejected up front with
-	// InvalidEventPatternException, the exact exception real EventBridge returns.
-	if req.EventPattern != "" {
-		if err := eventmatch.ValidatePattern(req.EventPattern); err != nil {
-			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidEventPatternException", err.Error()))
-			return
-		}
-	}
-
 	rule, err := h.bus.PutRule(r.Context(), &ebdriver.RuleConfig{
 		Name:               req.Name,
 		EventBus:           busNameOrDefault(req.EventBusName),
