@@ -120,7 +120,7 @@ Would you rather set it in code? This is all that changes:
 ```diff
 -gcs, _ := storage.NewClient(ctx)
 +gcs, _ := storage.NewClient(ctx,
-+    option.WithEndpoint("http://127.0.0.1:4569"),
++    option.WithEndpoint("http://127.0.0.1:4569/storage/v1/"),
 +    option.WithoutAuthentication())
 ```
 
@@ -189,7 +189,7 @@ You can also:
 To make an app use cloudemu:
 
 1. Run the server: `docker run -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 cloudemu/cloudemu`.
-2. Change only configuration: `AWS_ENDPOINT_URL=http://127.0.0.1:4566` with `AWS_ACCESS_KEY_ID=test` and `AWS_SECRET_ACCESS_KEY=test`. GCP: `option.WithEndpoint("http://127.0.0.1:4569")`. Azure ARM: `https://127.0.0.1:4568`.
+2. Change only configuration: `AWS_ENDPOINT_URL=http://127.0.0.1:4566` with `AWS_ACCESS_KEY_ID=test` and `AWS_SECRET_ACCESS_KEY=test`. GCP: `option.WithEndpoint("http://127.0.0.1:4569")` and `option.WithoutAuthentication()`; a Cloud Storage client needs `http://127.0.0.1:4569/storage/v1/`. Azure ARM: `https://127.0.0.1:4568`.
 3. Run the app as it normally runs (`go run`, `npm start`, `docker compose up`, Terraform).
 4. Check support in [`docs/coverage/coverage.json`](docs/coverage/coverage.json). Do not guess from prose.
 
