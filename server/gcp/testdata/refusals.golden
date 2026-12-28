@@ -592,3 +592,183 @@
 == storage HMAC key without an account
 400 application/json
 {"error":{"code":400,"message":"serviceAccountEmail query parameter required","errors":[{"message":"serviceAccountEmail query parameter required","domain":"global","reason":"invalid"}]}}
+== compute disk without a name
+400 application/json
+{"error":{"code":400,"message":"disk name required","errors":[{"message":"disk name required","domain":"global","reason":"invalid"}]}}
+== compute disk name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z]([-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z]([-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== compute disk that exists
+409 application/json
+{"error":{"code":409,"message":"disk refused-disk already exists","errors":[{"message":"disk refused-disk already exists","domain":"global","reason":"alreadyExists"}]}}
+== compute disk in an unknown zone
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/mars-1a' was not found","errors":[{"message":"The resource 'projects/demo/zones/mars-1a' was not found","domain":"global","reason":"notFound"}]}}
+== compute disk type
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/us-central1-a/diskTypes/none' was not found","errors":[{"message":"The resource 'projects/demo/zones/us-central1-a/diskTypes/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute disk of a missing image
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/global/images/none' was not found","errors":[{"message":"The resource 'projects/demo/global/images/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute disk of a missing family
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/global/images/family/none' was not found","errors":[{"message":"The resource 'projects/demo/global/images/family/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute disk of a missing snapshot
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/global/snapshots/none' was not found","errors":[{"message":"The resource 'projects/demo/global/snapshots/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute disk smaller than its image
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.sizeGb': '1'. Requested disk size cannot be smaller than the source size (10 GB).","errors":[{"message":"Invalid value for field 'resource.sizeGb': '1'. Requested disk size cannot be smaller than the source size (10 GB).","domain":"global","reason":"invalid"}]}}
+== compute missing disk
+404 application/json
+{"error":{"code":404,"message":"disk none not found","errors":[{"message":"disk none not found","domain":"global","reason":"notFound"}]}}
+== compute smaller disk
+400 application/json
+{"error":{"code":400,"message":"disk size cannot be reduced","errors":[{"message":"disk size cannot be reduced","domain":"global","reason":"invalid"}]}}
+== compute snapshot of a disk without a name
+400 application/json
+{"error":{"code":400,"message":"snapshot name required","errors":[{"message":"snapshot name required","domain":"global","reason":"invalid"}]}}
+== compute snapshot of a missing disk by path
+404 application/json
+{"error":{"code":404,"message":"disk none not found","errors":[{"message":"disk none not found","domain":"global","reason":"notFound"}]}}
+== compute snapshot without a name
+400 application/json
+{"error":{"code":400,"message":"snapshot name required","errors":[{"message":"snapshot name required","domain":"global","reason":"invalid"}]}}
+== compute snapshot without a disk
+400 application/json
+{"error":{"code":400,"message":"sourceDisk is required","errors":[{"message":"sourceDisk is required","domain":"global","reason":"invalid"}]}}
+== compute snapshot of a missing disk
+404 application/json
+{"error":{"code":404,"message":"source disk none not found","errors":[{"message":"source disk none not found","domain":"global","reason":"notFound"}]}}
+== compute missing snapshot
+404 application/json
+{"error":{"code":404,"message":"snapshot none not found","errors":[{"message":"snapshot none not found","domain":"global","reason":"notFound"}]}}
+== compute image without a name
+400 application/json
+{"error":{"code":400,"message":"image name required","errors":[{"message":"image name required","domain":"global","reason":"invalid"}]}}
+== compute image without a source
+400 application/json
+{"error":{"code":400,"message":"Required field 'resource.sourceDisk' not specified","errors":[{"message":"Required field 'resource.sourceDisk' not specified","domain":"global","reason":"invalid"}]}}
+== compute image of a missing disk
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/us-central1-a/disks/none' was not found","errors":[{"message":"The resource 'projects/demo/zones/us-central1-a/disks/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute missing image
+404 application/json
+{"error":{"code":404,"message":"image none not found","errors":[{"message":"image none not found","domain":"global","reason":"notFound"}]}}
+== compute instance without a name
+400 application/json
+{"error":{"code":400,"message":"instance name required","errors":[{"message":"instance name required","domain":"global","reason":"invalid"}]}}
+== compute instance that exists
+409 application/json
+{"error":{"code":409,"message":"The resource 'projects/demo/zones/us-central1-a/instances/refused-vm' already exists","errors":[{"message":"The resource 'projects/demo/zones/us-central1-a/instances/refused-vm' already exists","domain":"global","reason":"alreadyExists"}]}}
+== compute instance in an unknown zone
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/mars-1a' was not found","errors":[{"message":"The resource 'projects/demo/zones/mars-1a' was not found","domain":"global","reason":"notFound"}]}}
+== compute instance without a machine type
+400 application/json
+{"error":{"code":400,"message":"Required field 'resource.machineType' not specified","errors":[{"message":"Required field 'resource.machineType' not specified","domain":"global","reason":"invalid"}]}}
+== compute instance machine type
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/us-central1-a/machineTypes/none' was not found","errors":[{"message":"The resource 'projects/demo/zones/us-central1-a/machineTypes/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute instance hostname
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.hostname': 'short'. Hostname must be a fully qualified domain name.","errors":[{"message":"Invalid value for field 'resource.hostname': 'short'. Hostname must be a fully qualified domain name.","domain":"global","reason":"invalid"}]}}
+== compute instance disk type
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/us-central1-a/diskTypes/none' was not found","errors":[{"message":"The resource 'projects/demo/zones/us-central1-a/diskTypes/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute instance disk name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z]([-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z]([-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== compute instance with a missing disk
+404 application/json
+{"error":{"code":404,"message":"disk none not found","errors":[{"message":"disk none not found","domain":"global","reason":"notFound"}]}}
+== compute instance with an attached disk
+400 application/json
+{"error":{"code":400,"message":"disk \"refused-vm\" is already attached to another instance","errors":[{"message":"disk \"refused-vm\" is already attached to another instance","domain":"global","reason":"resourceInUseByAnotherResource"}]}}
+== compute provisioning model
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.scheduling.provisioningModel': 'NONE'. Must be STANDARD or SPOT.","errors":[{"message":"Invalid value for field 'resource.scheduling.provisioningModel': 'NONE'. Must be STANDARD or SPOT.","domain":"global","reason":"invalid"}]}}
+== compute host maintenance
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.scheduling.onHostMaintenance': 'NONE'. Must be MIGRATE or TERMINATE.","errors":[{"message":"Invalid value for field 'resource.scheduling.onHostMaintenance': 'NONE'. Must be MIGRATE or TERMINATE.","domain":"global","reason":"invalid"}]}}
+== compute termination action
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.scheduling.instanceTerminationAction': 'NONE'. Must be STOP or DELETE.","errors":[{"message":"Invalid value for field 'resource.scheduling.instanceTerminationAction': 'NONE'. Must be STOP or DELETE.","domain":"global","reason":"invalid"}]}}
+== compute termination action of a standard instance
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.scheduling.instanceTerminationAction': 'STOP'. instanceTerminationAction is only supported for SPOT instances.","errors":[{"message":"Invalid value for field 'resource.scheduling.instanceTerminationAction': 'STOP'. instanceTerminationAction is only supported for SPOT instances.","domain":"global","reason":"invalid"}]}}
+== compute spot instance that restarts
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.scheduling.automaticRestart': 'true'. Preemptible and Spot instances cannot be automatically restarted.","errors":[{"message":"Invalid value for field 'resource.scheduling.automaticRestart': 'true'. Preemptible and Spot instances cannot be automatically restarted.","domain":"global","reason":"invalid"}]}}
+== compute spot instance that migrates
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.scheduling.onHostMaintenance': 'MIGRATE'. Preemptible and Spot instances can only use TERMINATE.","errors":[{"message":"Invalid value for field 'resource.scheduling.onHostMaintenance': 'MIGRATE'. Preemptible and Spot instances can only use TERMINATE.","domain":"global","reason":"invalid"}]}}
+== compute missing instance
+404 application/json
+{"error":{"code":404,"message":"instance none not found","errors":[{"message":"instance none not found","domain":"global","reason":"notFound"}]}}
+== compute delete of a protected instance
+400 application/json
+{"error":{"code":400,"message":"The instance 'refused-locked' has deletionProtection field set to true, please set it to false before performing this operation.","errors":[{"message":"The instance 'refused-locked' has deletionProtection field set to true, please set it to false before performing this operation.","domain":"global","reason":"invalid"}]}}
+== compute machine type of a running instance
+400 application/json
+{"error":{"code":400,"message":"Instance refused-vm must be stopped before the machine type can be changed.","errors":[{"message":"Instance refused-vm must be stopped before the machine type can be changed.","domain":"global","reason":"conditionNotMet"}]}}
+== compute scheduling of a running instance
+400 application/json
+{"error":{"code":400,"message":"Instance refused-vm must be stopped before its preemptibility or provisioning model can be changed.","errors":[{"message":"Instance refused-vm must be stopped before its preemptibility or provisioning model can be changed.","domain":"global","reason":"conditionNotMet"}]}}
+== compute scheduling value
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.scheduling.onHostMaintenance': 'NONE'. Must be MIGRATE or TERMINATE.","errors":[{"message":"Invalid value for field 'resource.scheduling.onHostMaintenance': 'NONE'. Must be MIGRATE or TERMINATE.","domain":"global","reason":"invalid"}]}}
+== compute shielded config of a running instance
+400 application/json
+{"error":{"code":400,"message":"Instance refused-vm must be stopped before its shielded instance config can be changed.","errors":[{"message":"Instance refused-vm must be stopped before its shielded instance config can be changed.","domain":"global","reason":"conditionNotMet"}]}}
+== compute detach without a device
+400 application/json
+{"error":{"code":400,"message":"deviceName is required","errors":[{"message":"deviceName is required","domain":"global","reason":"invalid"}]}}
+== compute detach of another device
+400 application/json
+{"error":{"code":400,"message":"no attached disk with deviceName none","errors":[{"message":"no attached disk with deviceName none","domain":"global","reason":"invalid"}]}}
+== compute auto-delete without a device
+400 application/json
+{"error":{"code":400,"message":"Required field 'deviceName' not specified","errors":[{"message":"Required field 'deviceName' not specified","domain":"global","reason":"required"}]}}
+== compute auto-delete of another device
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'deviceName': 'none'. No disk with this device name is attached to the instance.","errors":[{"message":"Invalid value for field 'deviceName': 'none'. No disk with this device name is attached to the instance.","domain":"global","reason":"invalid"}]}}
+== compute delete of an unnamed access config
+400 application/json
+{"error":{"code":400,"message":"accessConfig is required","errors":[{"message":"accessConfig is required","domain":"global","reason":"invalid"}]}}
+== compute delete of another access config
+400 application/json
+{"error":{"code":400,"message":"no accessConfig named none","errors":[{"message":"no accessConfig named none","domain":"global","reason":"invalid"}]}}
+== compute update of another access config
+400 application/json
+{"error":{"code":400,"message":"no accessConfig named none","errors":[{"message":"no accessConfig named none","domain":"global","reason":"invalid"}]}}
+== compute access config of another interface
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'networkInterface': 'nic7'. No such network interface.","errors":[{"message":"Invalid value for field 'networkInterface': 'nic7'. No such network interface.","domain":"global","reason":"invalid"}]}}
+== compute rename with another current name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'currentName': 'none'. Must match the instance's current name.","errors":[{"message":"Invalid value for field 'currentName': 'none'. Must match the instance's current name.","domain":"global","reason":"invalid"}]}}
+== compute rename to a name in use
+409 application/json
+{"error":{"code":409,"message":"The resource 'projects/demo/zones/us-central1-a/instances/refused-locked' already exists","errors":[{"message":"The resource 'projects/demo/zones/us-central1-a/instances/refused-locked' already exists","domain":"global","reason":"alreadyExists"}]}}
+== compute resume of a running instance
+400 application/json
+{"error":{"code":400,"message":"Instance 'refused-vm' is in status 'RUNNING', which does not allow resume.","errors":[{"message":"Instance 'refused-vm' is in status 'RUNNING', which does not allow resume.","domain":"global","reason":"invalid"}]}}
+== compute template without a name
+400 application/json
+{"error":{"code":400,"message":"instance template name and properties are required","errors":[{"message":"instance template name and properties are required","domain":"global","reason":"invalid"}]}}
+== compute template without properties
+400 application/json
+{"error":{"code":400,"message":"instance template name and properties are required","errors":[{"message":"instance template name and properties are required","domain":"global","reason":"invalid"}]}}
+== compute missing template
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/global/instanceTemplates/none' was not found","errors":[{"message":"The resource 'projects/demo/global/instanceTemplates/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute group without a name
+400 application/json
+{"error":{"code":400,"message":"instance group manager name required","errors":[{"message":"instance group manager name required","domain":"global","reason":"invalid"}]}}
+== compute group without a template
+400 application/json
+{"error":{"code":400,"message":"Required field 'instanceTemplate' not specified: set instanceTemplate or versions[].instanceTemplate","errors":[{"message":"Required field 'instanceTemplate' not specified: set instanceTemplate or versions[].instanceTemplate","domain":"global","reason":"required"}]}}
+== compute group of a missing template
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/global/instanceTemplates/none' was not found","errors":[{"message":"The resource 'projects/demo/global/instanceTemplates/none' was not found","domain":"global","reason":"notFound"}]}}
