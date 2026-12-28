@@ -138,8 +138,8 @@ func TestPostObjectUnderEnforcedAuth(t *testing.T) {
 	}
 
 	forLambda := with("key", "functions/f/code")
-	forLambda["x-amz-credential"] = strings.Replace(fields["x-amz-credential"], "/s3/", "/lambda/", 1)
-	require.NotEqual(t, fields["x-amz-credential"], forLambda["x-amz-credential"])
+	forLambda["X-Amz-Credential"] = strings.Replace(fields["X-Amz-Credential"], "/s3/", "/lambda/", 1)
+	require.NotEqual(t, fields["X-Amz-Credential"], forLambda["X-Amz-Credential"])
 
 	reader := client("reader", strings.ReplaceAll(allowS3, "s3:*", "s3:GetObject"))
 
