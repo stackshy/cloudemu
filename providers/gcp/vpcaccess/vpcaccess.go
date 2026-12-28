@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -79,7 +80,7 @@ func (m *Mock) CreateConnector(_ context.Context, cfg *vpcdriver.Config) (
 	*vpcdriver.Resource, *vpcdriver.Operation, error,
 ) {
 	if cfg.ID == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, "connector id is required")
+		return nil, nil, gcperr.MissingID(connectorsColl)
 	}
 
 	if cfg.Location == "" {
