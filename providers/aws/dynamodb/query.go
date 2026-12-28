@@ -2,6 +2,7 @@ package dynamodb
 
 import (
 	"context"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/itemindex"
@@ -15,6 +16,10 @@ import (
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) Query(ctx context.Context, input driver.QueryInput) (*driver.QueryResult, error) {
+	if err := validateSelect(input.Select, input.IndexName, input.ProjectionRequested); err != nil {
+		return nil, err
+	}
+
 	return m.readTable(ctx, input.Table, opQuery, func(td *tableData) (*driver.QueryResult, error) {
 		return m.query(td, &input)
 	})
@@ -109,6 +114,47 @@ func finishPage(result *driver.QueryResult, node expr.Node, legacy []driver.Scan
 		for i, it := range result.Items {
 			result.Items[i] = projectToIndex(it, attrs)
 		}
+	}
+
+	return nil
+}
+
+// The Select modes of Query and Scan.
+const (
+	selectAllAttributes      = "ALL_ATTRIBUTES"
+	selectAllProjected       = "ALL_PROJECTED_ATTRIBUTES"
+	selectSpecificAttributes = "SPECIFIC_ATTRIBUTES"
+	selectCount              = "COUNT"
+)
+
+// validateSelect enforces the DynamoDB rules relating a Query/Scan Select mode
+// to ProjectionExpression and index use. An empty Select is always valid.
+//   - SPECIFIC_ATTRIBUTES requires a ProjectionExpression.
+//   - ALL_PROJECTED_ATTRIBUTES is only valid on an index query/scan.
+//   - A ProjectionExpression may only accompany SPECIFIC_ATTRIBUTES (so
+//     ALL_ATTRIBUTES/COUNT/ALL_PROJECTED_ATTRIBUTES with one is invalid).
+func validateSelect(sel, indexName string, hasProj bool) error {
+	up := strings.ToUpper(sel)
+
+	switch up {
+	case "", selectCount, selectAllAttributes, selectSpecificAttributes, selectAllProjected:
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument, "Unknown value for Select: %s", sel)
+	}
+
+	if up == selectSpecificAttributes && !hasProj {
+		return cerrors.New(cerrors.InvalidArgument,
+			"Select type SPECIFIC_ATTRIBUTES requires a ProjectionExpression to be specified")
+	}
+
+	if up == selectAllProjected && indexName == "" {
+		return cerrors.New(cerrors.InvalidArgument,
+			"Select type ALL_PROJECTED_ATTRIBUTES is only valid when querying or scanning an index")
+	}
+
+	if hasProj && up != "" && up != selectSpecificAttributes {
+		return cerrors.New(cerrors.InvalidArgument,
+			"Cannot specify both ProjectionExpression and Select, unless Select is SPECIFIC_ATTRIBUTES")
 	}
 
 	return nil

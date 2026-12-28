@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/drivertest"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
@@ -140,6 +141,23 @@ func TestUpdateItemConditionalOptimisticLockAtomic(t *testing.T) {
 	if got := final["ver"]; got != expr.Number(fmt.Sprintf("%d", rounds)) {
 		t.Fatalf("final version = %v, want %d (a lost update or double-advance occurred)", got, rounds)
 	}
+}
+
+func TestTransactWriteItemRules(t *testing.T) {
+	m := newTestMock()
+	newHashTable(m, "t")
+
+	write := func(ops ...driver.TransactOp) func() error {
+		return func() error { return m.TransactWrite(context.Background(), ops, "") }
+	}
+	one := driver.TransactOp{Kind: driver.TransactPut, Table: "t", Item: map[string]any{"pk": "a"}}
+
+	drivertest.RunRefusals(t, []drivertest.Refusal{
+		{Name: "one item twice", Message: "Transaction request cannot include multiple operations on one item",
+			Call: write(one, driver.TransactOp{Kind: driver.TransactDelete, Table: "t", Key: map[string]any{"pk": "a"}})},
+		{Name: "too long", Message: "1 validation error detected: Value at 'transactItems' failed to satisfy constraint: " +
+			"Member must have length less than or equal to 100", Call: write(make([]driver.TransactOp, 101)...)},
+	})
 }
 
 // TestTransactWriteAllOrNothing proves a transaction is all-or-nothing: one

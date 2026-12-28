@@ -28,11 +28,6 @@ func (h *Handler) scan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if serr := validateSelect(req.Select, req.ProjectionExpression, req.IndexName); serr != nil {
-		writeErr(w, serr)
-		return
-	}
-
 	vals := fromWireItem(req.ExpressionAttributeValues)
 
 	// Flow the raw FilterExpression to the driver, which parses and evaluates
@@ -46,6 +41,7 @@ func (h *Handler) scan(w http.ResponseWriter, r *http.Request) {
 		Limit:               req.Limit,
 		ExclusiveStartKey:   fromWireItem(req.ExclusiveStartKey),
 		ProjectionRequested: req.ProjectionExpression != "",
+		Select:              req.Select,
 		Segment:             req.Segment,
 		TotalSegments:       req.TotalSegments,
 	})

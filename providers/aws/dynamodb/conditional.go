@@ -217,6 +217,10 @@ func (m *Mock) UpdateItemConditional(
 ) (updated, old map[string]any, err error) {
 	start := m.opts.Clock.Now()
 
+	if err = expressAttributeUpdates(&input, &cond); err != nil {
+		return nil, nil, err
+	}
+
 	if cond, err = prepareCondition(cond); err != nil {
 		return nil, nil, err
 	}
@@ -287,6 +291,10 @@ func updateBaseImage(item map[string]any, present bool, key map[string]any) (bas
 func (m *Mock) TransactWrite(ctx context.Context, ops []driver.TransactOp, clientRequestToken string) error {
 	start := m.opts.Clock.Now()
 
+	if err := m.checkTransactItems(ops); err != nil {
+		return err
+	}
+
 	ops, err := prepareTransactOps(ops)
 	if err != nil {
 		return err
@@ -309,6 +317,46 @@ func (m *Mock) TransactWrite(ctx context.Context, ops []driver.TransactOp, clien
 		}
 
 		m.emitRequestLatency(ctx, table, opTransactWriteItems, start)
+	}
+
+	return nil
+}
+
+const maxTransactItems = 100
+
+// checkTransactItems refuses a transaction that is too long or has two
+// operations on one item.
+func (m *Mock) checkTransactItems(ops []driver.TransactOp) error {
+	if len(ops) > maxTransactItems {
+		return cerrors.Newf(cerrors.InvalidArgument, "1 validation error detected: Value at 'transactItems' "+
+			"failed to satisfy constraint: Member must have length less than or equal to %d", maxTransactItems)
+	}
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	type target struct{ table, partition, sort string }
+
+	seen := make(map[target]struct{}, len(ops))
+
+	for i := range ops {
+		td, ok := m.tables[ops[i].Table]
+		if !ok {
+			return cerrors.Newf(cerrors.NotFound, "table %s not found", ops[i].Table)
+		}
+
+		key := opKeySource(&ops[i])
+		id := target{table: ops[i].Table, partition: expr.CanonicalKey(key[td.config.PartitionKey])}
+
+		if td.config.SortKey != "" {
+			id.sort = expr.CanonicalKey(key[td.config.SortKey])
+		}
+
+		if _, dup := seen[id]; dup {
+			return cerrors.New(cerrors.InvalidArgument, "Transaction request cannot include multiple operations on one item")
+		}
+
+		seen[id] = struct{}{}
 	}
 
 	return nil
