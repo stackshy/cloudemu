@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -247,11 +247,7 @@ func TestSDKSQSSenderIDMatchesCallerIdentity(t *testing.T) {
 	require.NoError(t, err)
 
 	roleCfg := cfg.Copy()
-	roleCfg.Credentials = credentials.NewStaticCredentialsProvider(
-		aws.ToString(assumed.Credentials.AccessKeyId),
-		aws.ToString(assumed.Credentials.SecretAccessKey),
-		aws.ToString(assumed.Credentials.SessionToken),
-	)
+	roleCfg.Credentials = sdkconfig.AWS("", "", aws.ToString(assumed.Credentials.AccessKeyId), aws.ToString(assumed.Credentials.SecretAccessKey), aws.ToString(assumed.Credentials.SessionToken)).Credentials
 
 	// AssumedRoleId is the role's own RoleId plus the session name.
 	roleID := aws.ToString(assumed.AssumedRoleUser.AssumedRoleId)

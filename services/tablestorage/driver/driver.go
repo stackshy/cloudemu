@@ -58,6 +58,11 @@ type QueryOptions struct {
 	// page; results resume strictly after this (PartitionKey, RowKey).
 	NextPartitionKey string
 	NextRowKey       string
+	// Within, when set, limits the query to the keys it contains. An entity
+	// outside it neither counts toward Top nor starts the next page.
+	Within interface {
+		Contains(partitionKey, rowKey string) bool
+	}
 }
 
 // QueryResult is a single page of a QueryEntities call. NextPartitionKey and
@@ -131,6 +136,12 @@ type TableStorage interface {
 	// naming the failed op's index.
 	ApplyBatch(ctx context.Context, table string, ops []BatchOp) ([]BatchResult, error)
 }
+
+// Reasons ApplyBatch refuses a change set with as a whole, before any op runs.
+const (
+	ReasonBatchPartitions = "CommandsInBatchActOnDifferentPartitions"
+	ReasonBatchDuplicate  = "InvalidDuplicateRow"
+)
 
 // BatchFailure is the detail of the error ApplyBatch returns: the zero-based
 // index of the op that failed. The error itself is the op's own. The Table

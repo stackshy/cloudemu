@@ -60,11 +60,11 @@ func TestMIGAndTemplateSameNameTwoProjects(t *testing.T) {
 	m := newTestMock()
 
 	for _, p := range []string{"", "p-b"} {
-		if err := m.CreateInstanceTemplateGCP(t.Context(), InstanceTemplate{Project: p, Name: "it"}); err != nil {
+		if err := m.CreateInstanceTemplateGCP(t.Context(), driver.GCPInstanceTemplate{Project: p, Name: "it"}); err != nil {
 			t.Fatalf("template in %q: %v", p, err)
 		}
 
-		if err := m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{
+		if err := m.CreateInstanceGroupManagerGCP(t.Context(), driver.GCPInstanceGroupManager{
 			Project: p, Name: "mig", Zone: "z1", TargetSize: 1, InstanceTemplate: "it",
 		}); err != nil {
 			t.Fatalf("mig in %q: %v", p, err)
@@ -75,12 +75,12 @@ func TestMIGAndTemplateSameNameTwoProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if a, _ := m.GetInstanceGroupManagerGCP("", "z1", "mig"); a.TargetSize != 1 {
-		t.Errorf("default-project mig targetSize = %d after resizing p-b's, want 1", a.TargetSize)
+	if a, err := m.GetInstanceGroupManagerGCP(t.Context(), "", "z1", "mig"); err != nil || a.TargetSize != 1 {
+		t.Errorf("default-project mig = %+v, %v after resizing p-b's, want size 1", a, err)
 	}
 
-	if n := len(m.ListInstanceGroupManagersGCP("p-c", "z1")); n != 0 {
-		t.Errorf("p-c lists %d migs, want 0", n)
+	if list, err := m.ListInstanceGroupManagersGCP(t.Context(), "p-c", "z1"); err != nil || len(list) != 0 {
+		t.Errorf("p-c lists %v, %v, want no migs", list, err)
 	}
 
 	if err := m.DeleteInstanceGroupManagerGCP(t.Context(), "p-b", "z1", "mig"); err != nil {
@@ -91,7 +91,7 @@ func TestMIGAndTemplateSameNameTwoProjects(t *testing.T) {
 		t.Errorf("deleting p-b's template blocked by the default project's mig: %v", err)
 	}
 
-	if _, ok := m.GetInstanceTemplateGCP("", "", "it"); !ok {
+	if _, err := m.GetInstanceTemplateGCP(t.Context(), "", "", "it"); err != nil {
 		t.Error("default-project template gone after deleting p-b's")
 	}
 }

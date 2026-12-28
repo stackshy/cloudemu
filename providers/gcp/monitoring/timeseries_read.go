@@ -5,7 +5,6 @@ import (
 	"maps"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -35,19 +34,12 @@ type seriesID struct {
 }
 
 func (s *seriesID) key() string {
-	var b strings.Builder
-
-	b.WriteString(s.project + "|" + s.metricType + "|" + s.resourceType)
-
-	for _, labels := range []map[string]string{s.metricLabels, s.resourceLabels} {
-		b.WriteByte('|')
-
-		for _, k := range slices.Sorted(maps.Keys(labels)) {
-			b.WriteString(k + "=" + strconv.Quote(labels[k]) + ";")
-		}
+	ts := driver.GCPTimeSeries{
+		MetricType: s.metricType, MetricLabels: s.metricLabels,
+		ResourceType: s.resourceType, ResourceLabels: s.resourceLabels,
 	}
 
-	return b.String()
+	return s.project + "|" + ts.Key()
 }
 
 // seriesOf returns the identity of a stored series. A series another service

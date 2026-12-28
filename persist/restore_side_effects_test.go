@@ -12,6 +12,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/enginetest"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
@@ -40,7 +41,9 @@ func restoreEngineBackedHasNoSideEffects(t *testing.T) {
 
 	var srcRec enginetest.Recorder
 
-	src := cloudemu.NewAWS(append(srcRec.Options(), config.WithClock(clock))...)
+	objects := srcRec.Storage()
+
+	src := cloudemu.NewAWS(append(srcRec.Options(), config.WithStorageEngine(objects), config.WithClock(clock))...)
 	createEngineBackedResources(t, src)
 
 	for _, kind := range []string{"database.Provision", "cache.Provision", "function.Deploy", "compute.Provision", "container.Run", "storage.Put"} {
@@ -54,7 +57,14 @@ func restoreEngineBackedHasNoSideEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ps, err := persisttest.Save(ctx, srcServices, persist.Options{IncludeBodies: true})
+	ps, err := persisttest.Save(ctx, srcServices, persist.Options{
+		IncludeBodies: true,
+		LoadStored: func(ctx context.Context, ref memstore.StoredRef) ([]byte, error) {
+			obj, err := objects.Get(ctx, config.StorageRef(ref))
+
+			return obj.Data, err
+		},
+	})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}

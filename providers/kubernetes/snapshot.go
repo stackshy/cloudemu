@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/version"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // errIncompleteSnapshot is returned by Restore when a cluster snapshot is missing
@@ -65,15 +66,16 @@ type clusterSnapshot struct {
 	ServerVersion *version.Info `json:"serverVersion,omitempty"`
 	// Flavor is the served API surface. An OpenShift cluster must restore as
 	// OpenShift, or its *.openshift.io stores are skipped as unknown.
-	Flavor Flavor `json:"flavor,omitempty"`
+	Flavor k8sdriver.Flavor `json:"flavor,omitempty"`
 	// OAuthTokens maps each minted OAuth access token to its user, so a client
 	// that ran `oc login` still resolves to that user after a restore.
 	OAuthTokens map[string]string `json:"oauthTokens,omitempty"`
 	// Token is the bearer token of the cluster's kubeconfigs; Distribution and
 	// Name the control plane that created it and its name there.
-	Token        string       `json:"token"`
-	Distribution Distribution `json:"distribution"`
-	Name         string       `json:"name"`
+	Token        string                 `json:"token"`
+	Distribution k8sdriver.Distribution `json:"distribution"`
+	Name         string                 `json:"name"`
+	SignIn       k8sdriver.SignIn       `json:"signIn,omitzero"`
 
 	// ManagedNodes and NextNodeOrdinal carry the managed node pool state: that
 	// the bootstrap nodes were retired (strict scheduling) and the node IP
@@ -146,6 +148,7 @@ func (s *ClusterState) snapshot() clusterSnapshot {
 		Token:         s.token,
 		Distribution:  s.distribution,
 		Name:          s.name,
+		SignIn:        s.signIn,
 
 		ManagedNodes:    s.managedNodes,
 		NextNodeOrdinal: s.nextNodeOrdinal,
@@ -290,6 +293,7 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 	st.token = cs.Token
 	st.distribution = cs.Distribution
 	st.name = cs.Name
+	st.signIn = cs.SignIn
 
 	if cs.ServerVersion != nil {
 		st.serverVersion = *cs.ServerVersion

@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -39,7 +40,7 @@ func (a *API) CancelOperation(ctx context.Context, arg1 string, name string) err
 		func(ctx context.Context) error { return a.Mock.CancelOperation(ctx, arg1, name) })
 }
 
-func (a *API) CompleteIPRotation(ctx context.Context, location string, name string) (*Operation, error) {
+func (a *API) CompleteIPRotation(ctx context.Context, location string, name string) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -49,10 +50,12 @@ func (a *API) CompleteIPRotation(ctx context.Context, location string, name stri
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "CompleteIPRotation", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location, "name": name} },
-		func(ctx context.Context) (*Operation, error) { return a.Mock.CompleteIPRotation(ctx, location, name) })
+		func(ctx context.Context) (*gkedriver.Operation, error) {
+			return a.Mock.CompleteIPRotation(ctx, location, name)
+		})
 }
 
-func (a *API) CreateCluster(ctx context.Context, input *CreateClusterInput) (*Cluster, *Operation, error) {
+func (a *API) CreateCluster(ctx context.Context, input *gkedriver.CreateClusterInput) (*gkedriver.Cluster, *gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -62,10 +65,12 @@ func (a *API) CreateCluster(ctx context.Context, input *CreateClusterInput) (*Cl
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "CreateCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"input": input} },
-		func(ctx context.Context) (*Cluster, *Operation, error) { return a.Mock.CreateCluster(ctx, input) })
+		func(ctx context.Context) (*gkedriver.Cluster, *gkedriver.Operation, error) {
+			return a.Mock.CreateCluster(ctx, input)
+		})
 }
 
-func (a *API) CreateNodePool(ctx context.Context, location string, clusterName string, spec *NodePoolSpec) (*NodePool, *Operation, error) {
+func (a *API) CreateNodePool(ctx context.Context, location string, clusterName string, spec *gkedriver.NodePoolSpec) (*gkedriver.NodePool, *gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -77,12 +82,12 @@ func (a *API) CreateNodePool(ctx context.Context, location string, clusterName s
 		func() map[string]any {
 			return map[string]any{"location": location, "clusterName": clusterName, "spec": spec}
 		},
-		func(ctx context.Context) (*NodePool, *Operation, error) {
+		func(ctx context.Context) (*gkedriver.NodePool, *gkedriver.Operation, error) {
 			return a.Mock.CreateNodePool(ctx, location, clusterName, spec)
 		})
 }
 
-func (a *API) DeleteCluster(ctx context.Context, location string, name string) (*Operation, error) {
+func (a *API) DeleteCluster(ctx context.Context, location string, name string) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -92,10 +97,12 @@ func (a *API) DeleteCluster(ctx context.Context, location string, name string) (
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "DeleteCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location, "name": name} },
-		func(ctx context.Context) (*Operation, error) { return a.Mock.DeleteCluster(ctx, location, name) })
+		func(ctx context.Context) (*gkedriver.Operation, error) {
+			return a.Mock.DeleteCluster(ctx, location, name)
+		})
 }
 
-func (a *API) DeleteNodePool(ctx context.Context, location string, clusterName string, name string) (*Operation, error) {
+func (a *API) DeleteNodePool(ctx context.Context, location string, clusterName string, name string) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -107,12 +114,12 @@ func (a *API) DeleteNodePool(ctx context.Context, location string, clusterName s
 		func() map[string]any {
 			return map[string]any{"location": location, "clusterName": clusterName, "name": name}
 		},
-		func(ctx context.Context) (*Operation, error) {
+		func(ctx context.Context) (*gkedriver.Operation, error) {
 			return a.Mock.DeleteNodePool(ctx, location, clusterName, name)
 		})
 }
 
-func (a *API) GetCluster(ctx context.Context, location string, name string) (*Cluster, error) {
+func (a *API) GetCluster(ctx context.Context, location string, name string) (*gkedriver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -122,10 +129,10 @@ func (a *API) GetCluster(ctx context.Context, location string, name string) (*Cl
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "GetCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location, "name": name} },
-		func(ctx context.Context) (*Cluster, error) { return a.Mock.GetCluster(ctx, location, name) })
+		func(ctx context.Context) (*gkedriver.Cluster, error) { return a.Mock.GetCluster(ctx, location, name) })
 }
 
-func (a *API) GetNodePool(ctx context.Context, location string, clusterName string, name string) (*NodePool, error) {
+func (a *API) GetNodePool(ctx context.Context, location string, clusterName string, name string) (*gkedriver.NodePool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -137,12 +144,12 @@ func (a *API) GetNodePool(ctx context.Context, location string, clusterName stri
 		func() map[string]any {
 			return map[string]any{"location": location, "clusterName": clusterName, "name": name}
 		},
-		func(ctx context.Context) (*NodePool, error) {
+		func(ctx context.Context) (*gkedriver.NodePool, error) {
 			return a.Mock.GetNodePool(ctx, location, clusterName, name)
 		})
 }
 
-func (a *API) GetOperation(ctx context.Context, arg1 string, name string) (*Operation, error) {
+func (a *API) GetOperation(ctx context.Context, arg1 string, name string) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -152,10 +159,10 @@ func (a *API) GetOperation(ctx context.Context, arg1 string, name string) (*Oper
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "GetOperation", CanFail: true},
 		func() map[string]any { return map[string]any{"arg1": arg1, "name": name} },
-		func(ctx context.Context) (*Operation, error) { return a.Mock.GetOperation(ctx, arg1, name) })
+		func(ctx context.Context) (*gkedriver.Operation, error) { return a.Mock.GetOperation(ctx, arg1, name) })
 }
 
-func (a *API) ListClusters(ctx context.Context, location string) ([]Cluster, error) {
+func (a *API) ListClusters(ctx context.Context, location string) ([]gkedriver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -165,10 +172,10 @@ func (a *API) ListClusters(ctx context.Context, location string) ([]Cluster, err
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "ListClusters", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location} },
-		func(ctx context.Context) ([]Cluster, error) { return a.Mock.ListClusters(ctx, location) })
+		func(ctx context.Context) ([]gkedriver.Cluster, error) { return a.Mock.ListClusters(ctx, location) })
 }
 
-func (a *API) ListNodePools(ctx context.Context, location string, clusterName string) ([]NodePool, error) {
+func (a *API) ListNodePools(ctx context.Context, location string, clusterName string) ([]gkedriver.NodePool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -178,10 +185,12 @@ func (a *API) ListNodePools(ctx context.Context, location string, clusterName st
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "ListNodePools", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location, "clusterName": clusterName} },
-		func(ctx context.Context) ([]NodePool, error) { return a.Mock.ListNodePools(ctx, location, clusterName) })
+		func(ctx context.Context) ([]gkedriver.NodePool, error) {
+			return a.Mock.ListNodePools(ctx, location, clusterName)
+		})
 }
 
-func (a *API) ListOperations(ctx context.Context, location string) ([]Operation, error) {
+func (a *API) ListOperations(ctx context.Context, location string) ([]gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -191,10 +200,10 @@ func (a *API) ListOperations(ctx context.Context, location string) ([]Operation,
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "ListOperations", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location} },
-		func(ctx context.Context) ([]Operation, error) { return a.Mock.ListOperations(ctx, location) })
+		func(ctx context.Context) ([]gkedriver.Operation, error) { return a.Mock.ListOperations(ctx, location) })
 }
 
-func (a *API) RollbackNodePool(ctx context.Context, location string, clusterName string, name string) (*Operation, error) {
+func (a *API) RollbackNodePool(ctx context.Context, location string, clusterName string, name string) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -206,12 +215,12 @@ func (a *API) RollbackNodePool(ctx context.Context, location string, clusterName
 		func() map[string]any {
 			return map[string]any{"location": location, "clusterName": clusterName, "name": name}
 		},
-		func(ctx context.Context) (*Operation, error) {
+		func(ctx context.Context) (*gkedriver.Operation, error) {
 			return a.Mock.RollbackNodePool(ctx, location, clusterName, name)
 		})
 }
 
-func (a *API) SetAddons(ctx context.Context, location string, name string, addons map[string]json.RawMessage) (*Operation, error) {
+func (a *API) SetAddons(ctx context.Context, location string, name string, addons map[string]json.RawMessage) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -221,10 +230,12 @@ func (a *API) SetAddons(ctx context.Context, location string, name string, addon
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "SetAddons", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location, "name": name, "addons": addons} },
-		func(ctx context.Context) (*Operation, error) { return a.Mock.SetAddons(ctx, location, name, addons) })
+		func(ctx context.Context) (*gkedriver.Operation, error) {
+			return a.Mock.SetAddons(ctx, location, name, addons)
+		})
 }
 
-func (a *API) SetClusterLogging(ctx context.Context, location string, name string, service string) (*Operation, error) {
+func (a *API) SetClusterLogging(ctx context.Context, location string, name string, service string) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -234,12 +245,12 @@ func (a *API) SetClusterLogging(ctx context.Context, location string, name strin
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "SetClusterLogging", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location, "name": name, "service": service} },
-		func(ctx context.Context) (*Operation, error) {
+		func(ctx context.Context) (*gkedriver.Operation, error) {
 			return a.Mock.SetClusterLogging(ctx, location, name, service)
 		})
 }
 
-func (a *API) SetClusterMonitoring(ctx context.Context, location string, name string, service string) (*Operation, error) {
+func (a *API) SetClusterMonitoring(ctx context.Context, location string, name string, service string) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -249,12 +260,12 @@ func (a *API) SetClusterMonitoring(ctx context.Context, location string, name st
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "SetClusterMonitoring", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location, "name": name, "service": service} },
-		func(ctx context.Context) (*Operation, error) {
+		func(ctx context.Context) (*gkedriver.Operation, error) {
 			return a.Mock.SetClusterMonitoring(ctx, location, name, service)
 		})
 }
 
-func (a *API) SetLegacyAbac(ctx context.Context, location string, name string, enabled bool) (*Operation, error) {
+func (a *API) SetLegacyAbac(ctx context.Context, location string, name string, enabled bool) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -264,12 +275,12 @@ func (a *API) SetLegacyAbac(ctx context.Context, location string, name string, e
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "SetLegacyAbac", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location, "name": name, "enabled": enabled} },
-		func(ctx context.Context) (*Operation, error) {
+		func(ctx context.Context) (*gkedriver.Operation, error) {
 			return a.Mock.SetLegacyAbac(ctx, location, name, enabled)
 		})
 }
 
-func (a *API) SetLocations(ctx context.Context, location string, name string, locations []string) (*Operation, error) {
+func (a *API) SetLocations(ctx context.Context, location string, name string, locations []string) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -281,12 +292,12 @@ func (a *API) SetLocations(ctx context.Context, location string, name string, lo
 		func() map[string]any {
 			return map[string]any{"location": location, "name": name, "locations": locations}
 		},
-		func(ctx context.Context) (*Operation, error) {
+		func(ctx context.Context) (*gkedriver.Operation, error) {
 			return a.Mock.SetLocations(ctx, location, name, locations)
 		})
 }
 
-func (a *API) SetMaintenancePolicy(ctx context.Context, location string, name string, policy json.RawMessage) (*Operation, error) {
+func (a *API) SetMaintenancePolicy(ctx context.Context, location string, name string, policy json.RawMessage) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -296,12 +307,12 @@ func (a *API) SetMaintenancePolicy(ctx context.Context, location string, name st
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "SetMaintenancePolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location, "name": name, "policy": policy} },
-		func(ctx context.Context) (*Operation, error) {
+		func(ctx context.Context) (*gkedriver.Operation, error) {
 			return a.Mock.SetMaintenancePolicy(ctx, location, name, policy)
 		})
 }
 
-func (a *API) SetMasterAuth(ctx context.Context, location string, name string, username string) (*Operation, error) {
+func (a *API) SetMasterAuth(ctx context.Context, location string, name string, username string) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -311,12 +322,12 @@ func (a *API) SetMasterAuth(ctx context.Context, location string, name string, u
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "SetMasterAuth", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location, "name": name, "username": username} },
-		func(ctx context.Context) (*Operation, error) {
+		func(ctx context.Context) (*gkedriver.Operation, error) {
 			return a.Mock.SetMasterAuth(ctx, location, name, username)
 		})
 }
 
-func (a *API) SetNetworkPolicy(ctx context.Context, location string, name string, np NetworkPolicy) (*Operation, error) {
+func (a *API) SetNetworkPolicy(ctx context.Context, location string, name string, np gkedriver.NetworkPolicy) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -326,10 +337,12 @@ func (a *API) SetNetworkPolicy(ctx context.Context, location string, name string
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "SetNetworkPolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location, "name": name, "np": np} },
-		func(ctx context.Context) (*Operation, error) { return a.Mock.SetNetworkPolicy(ctx, location, name, np) })
+		func(ctx context.Context) (*gkedriver.Operation, error) {
+			return a.Mock.SetNetworkPolicy(ctx, location, name, np)
+		})
 }
 
-func (a *API) SetNodePoolAutoscaling(ctx context.Context, location string, clusterName string, name string, on bool, minNodes int64, maxNodes int64) (*Operation, error) {
+func (a *API) SetNodePoolAutoscaling(ctx context.Context, location string, clusterName string, name string, on bool, minNodes int64, maxNodes int64) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -341,12 +354,12 @@ func (a *API) SetNodePoolAutoscaling(ctx context.Context, location string, clust
 		func() map[string]any {
 			return map[string]any{"location": location, "clusterName": clusterName, "name": name, "on": on, "minNodes": minNodes, "maxNodes": maxNodes}
 		},
-		func(ctx context.Context) (*Operation, error) {
+		func(ctx context.Context) (*gkedriver.Operation, error) {
 			return a.Mock.SetNodePoolAutoscaling(ctx, location, clusterName, name, on, minNodes, maxNodes)
 		})
 }
 
-func (a *API) SetNodePoolManagement(ctx context.Context, location string, clusterName string, name string, autoUpgrade bool, autoRepair bool) (*Operation, error) {
+func (a *API) SetNodePoolManagement(ctx context.Context, location string, clusterName string, name string, autoUpgrade bool, autoRepair bool) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -358,12 +371,12 @@ func (a *API) SetNodePoolManagement(ctx context.Context, location string, cluste
 		func() map[string]any {
 			return map[string]any{"location": location, "clusterName": clusterName, "name": name, "autoUpgrade": autoUpgrade, "autoRepair": autoRepair}
 		},
-		func(ctx context.Context) (*Operation, error) {
+		func(ctx context.Context) (*gkedriver.Operation, error) {
 			return a.Mock.SetNodePoolManagement(ctx, location, clusterName, name, autoUpgrade, autoRepair)
 		})
 }
 
-func (a *API) SetNodePoolSize(ctx context.Context, location string, clusterName string, name string, count int64) (*Operation, error) {
+func (a *API) SetNodePoolSize(ctx context.Context, location string, clusterName string, name string, count int64) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -375,12 +388,12 @@ func (a *API) SetNodePoolSize(ctx context.Context, location string, clusterName 
 		func() map[string]any {
 			return map[string]any{"location": location, "clusterName": clusterName, "name": name, "count": count}
 		},
-		func(ctx context.Context) (*Operation, error) {
+		func(ctx context.Context) (*gkedriver.Operation, error) {
 			return a.Mock.SetNodePoolSize(ctx, location, clusterName, name, count)
 		})
 }
 
-func (a *API) SetResourceLabels(ctx context.Context, location string, name string, labels map[string]string, fingerprint string) (*Operation, error) {
+func (a *API) SetResourceLabels(ctx context.Context, location string, name string, labels map[string]string, fingerprint string) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -392,12 +405,12 @@ func (a *API) SetResourceLabels(ctx context.Context, location string, name strin
 		func() map[string]any {
 			return map[string]any{"location": location, "name": name, "labels": labels, "fingerprint": fingerprint}
 		},
-		func(ctx context.Context) (*Operation, error) {
+		func(ctx context.Context) (*gkedriver.Operation, error) {
 			return a.Mock.SetResourceLabels(ctx, location, name, labels, fingerprint)
 		})
 }
 
-func (a *API) StartIPRotation(ctx context.Context, location string, name string) (*Operation, error) {
+func (a *API) StartIPRotation(ctx context.Context, location string, name string) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -407,10 +420,12 @@ func (a *API) StartIPRotation(ctx context.Context, location string, name string)
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "StartIPRotation", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location, "name": name} },
-		func(ctx context.Context) (*Operation, error) { return a.Mock.StartIPRotation(ctx, location, name) })
+		func(ctx context.Context) (*gkedriver.Operation, error) {
+			return a.Mock.StartIPRotation(ctx, location, name)
+		})
 }
 
-func (a *API) UpdateCluster(ctx context.Context, location string, name string, req *UpdateClusterInput) (*Operation, error) {
+func (a *API) UpdateCluster(ctx context.Context, location string, name string, req *gkedriver.UpdateClusterInput) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -420,10 +435,12 @@ func (a *API) UpdateCluster(ctx context.Context, location string, name string, r
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "UpdateCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location, "name": name, "req": req} },
-		func(ctx context.Context) (*Operation, error) { return a.Mock.UpdateCluster(ctx, location, name, req) })
+		func(ctx context.Context) (*gkedriver.Operation, error) {
+			return a.Mock.UpdateCluster(ctx, location, name, req)
+		})
 }
 
-func (a *API) UpdateMaster(ctx context.Context, location string, name string, version string) (*Operation, error) {
+func (a *API) UpdateMaster(ctx context.Context, location string, name string, version string) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -433,12 +450,12 @@ func (a *API) UpdateMaster(ctx context.Context, location string, name string, ve
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "UpdateMaster", CanFail: true},
 		func() map[string]any { return map[string]any{"location": location, "name": name, "version": version} },
-		func(ctx context.Context) (*Operation, error) {
+		func(ctx context.Context) (*gkedriver.Operation, error) {
 			return a.Mock.UpdateMaster(ctx, location, name, version)
 		})
 }
 
-func (a *API) UpdateNodePool(ctx context.Context, location string, clusterName string, name string, input *UpdateNodePoolInput) (*Operation, error) {
+func (a *API) UpdateNodePool(ctx context.Context, location string, clusterName string, name string, input *gkedriver.UpdateNodePoolInput) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -450,7 +467,7 @@ func (a *API) UpdateNodePool(ctx context.Context, location string, clusterName s
 		func() map[string]any {
 			return map[string]any{"location": location, "clusterName": clusterName, "name": name, "input": input}
 		},
-		func(ctx context.Context) (*Operation, error) {
+		func(ctx context.Context) (*gkedriver.Operation, error) {
 			return a.Mock.UpdateNodePool(ctx, location, clusterName, name, input)
 		})
 }

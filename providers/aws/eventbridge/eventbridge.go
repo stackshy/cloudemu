@@ -358,7 +358,8 @@ func (m *Mock) PutRule(_ context.Context, cfg *driver.RuleConfig) (*driver.Rule,
 	}
 
 	// Preserve existing targets if updating.
-	if existing, exists := bd.rules.Get(cfg.Name); exists {
+	existing, exists := bd.rules.Get(cfg.Name)
+	if exists {
 		rule.Targets = existing.rule.Targets
 		rule.CreatedAt = existing.rule.CreatedAt
 	}
@@ -373,6 +374,10 @@ func (m *Mock) PutRule(_ context.Context, cfg *driver.RuleConfig) (*driver.Rule,
 	}
 
 	bd.rules.Set(cfg.Name, rd)
+
+	if !exists && len(cfg.Tags) > 0 {
+		m.tagsByARN.tag(m.ruleARN(busName, cfg.Name), cfg.Tags)
+	}
 
 	result := rule
 
@@ -405,6 +410,7 @@ func (m *Mock) DeleteRule(_ context.Context, eventBus, ruleName string) error {
 	}
 
 	bd.rules.Delete(ruleName)
+	m.tagsByARN.drop(m.ruleARN(busName, ruleName))
 
 	return nil
 }
@@ -625,7 +631,7 @@ func (m *Mock) deliverEnvelope(ctx context.Context, matched []driver.Rule, event
 	// delivery is asynchronous) while carrying forward the re-entrant delivery
 	// depth so a Lambda target that re-publishes an event stays bounded (the guard
 	// lives in lambda.InvokeExternal).
-	dctx := recursionguard.WithDepth(context.Background(), recursionguard.Depth(ctx))
+	dctx := context.WithoutCancel(ctx)
 
 	busName := event.EventBus
 	if busName == "" {

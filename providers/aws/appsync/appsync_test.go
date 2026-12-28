@@ -395,12 +395,12 @@ func TestTagInvalidARN(t *testing.T) {
 func assertException(t *testing.T, err error, want string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	if !errors.As(err, &apiErr) {
-		t.Fatalf("want APIError %s, got %v", want, err)
+		t.Fatalf("want exception %s, got %v", want, err)
 	}
 
-	if apiErr.Exception != want {
-		t.Fatalf("exception = %q, want %q", apiErr.Exception, want)
+	if apiErr.Reason != want {
+		t.Fatalf("exception = %q, want %q", apiErr.Reason, want)
 	}
 }

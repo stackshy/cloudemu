@@ -18,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // eksToken builds the token `aws eks get-token` prints: a presigned STS
@@ -77,7 +78,7 @@ func TestEKSTokenVerifier(t *testing.T) {
 	clock := config.NewFakeClock(signedAt)
 	sessions := enforcedSTS(clock)
 	verify := EKSTokenVerifier(cloud.IAM, sessions, tempTestAccount, clock)
-	cluster := k8s.ClusterCredentials{Distribution: k8s.DistributionEKS, Name: "prod"}
+	cluster := k8sdriver.ClusterCredentials{Distribution: k8sdriver.DistributionEKS, Name: "prod"}
 	creds := aws.Credentials{AccessKeyID: ak.AccessKeyID, SecretAccessKey: ak.SecretAccessKey}
 	req := httptest.NewRequest(http.MethodGet, "/k8s/x/api", http.NoBody)
 
@@ -87,7 +88,7 @@ func TestEKSTokenVerifier(t *testing.T) {
 		t.Fatal("a token for this cluster from a registered key was refused")
 	}
 
-	if verify(req, k8s.ClusterCredentials{Distribution: k8s.DistributionEKS, Name: "staging"}, token) {
+	if verify(req, k8sdriver.ClusterCredentials{Distribution: k8sdriver.DistributionEKS, Name: "staging"}, token) {
 		t.Fatal("a token for another cluster was accepted")
 	}
 
@@ -131,7 +132,7 @@ func TestEKSTokenVerifierSTSSession(t *testing.T) {
 	}
 
 	verify := EKSTokenVerifier(cloudemu.NewAWS().IAM, sessions, tempTestAccount, clock)
-	cluster := k8s.ClusterCredentials{Distribution: k8s.DistributionEKS, Name: "prod"}
+	cluster := k8sdriver.ClusterCredentials{Distribution: k8sdriver.DistributionEKS, Name: "prod"}
 	req := httptest.NewRequest(http.MethodGet, "/k8s/x/api", http.NoBody)
 	creds := aws.Credentials{AccessKeyID: issued.AccessKeyID, SecretAccessKey: issued.SecretAccessKey, SessionToken: issued.SessionToken}
 
@@ -162,7 +163,7 @@ func TestEKSClusterTakesTokenOnTheAWSServer(t *testing.T) {
 
 	api := k8s.NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	api.SetClusterOwner(uid, k8s.DistributionEKS, "prod")
+	api.SetClusterOwner(uid, k8sdriver.DistributionEKS, "prod")
 
 	d := DriversFrom(cloud)
 	d.EnforceAuth = true

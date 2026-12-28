@@ -5,6 +5,8 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // resourceProjectRequests is the create-only `oc new-project` verb. A
@@ -159,7 +161,7 @@ func newProjectObject(name, displayName, description string) *unstructured.Unstr
 // cluster and the Project is missing. On OpenShift a Project is the view of a
 // Namespace, so every namespace has one. Callers hold s.mu.
 func (s *ClusterState) syncProjectLocked(name string) {
-	if s.flavor != FlavorOpenShift {
+	if s.flavor != k8sdriver.FlavorOpenShift {
 		return
 	}
 
@@ -184,7 +186,7 @@ func (s *ClusterState) syncProjectLocked(name string) {
 // s.mu. A project that is already gone (the delete started from the project)
 // is a no-op.
 func (s *ClusterState) removeProjectLocked(name string) {
-	if s.flavor != FlavorOpenShift {
+	if s.flavor != k8sdriver.FlavorOpenShift {
 		return
 	}
 

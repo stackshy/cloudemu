@@ -43,6 +43,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -90,14 +91,6 @@ const (
 	actionAddVCNCIDR        = "addCidr"
 	actionRemoveVCNCIDR     = "removeCidr"
 	actionConnect           = "connect"
-)
-
-// Error codes the handler raises itself.
-const (
-	codeInvalidParameter = "InvalidParameter"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
 )
 
 // maxPathSegments is /{version}/{collection}/{id}/{sub}/{action}.
@@ -153,10 +146,6 @@ type Extras interface {
 type Handler struct {
 	net    netdriver.Networking
 	extras Extras
-	// checkCompartment fails when a compartment OCID does not exist. It is nil
-	// unless SetCompartmentChecker wires it from Identity; a nil checker skips
-	// the check so handlers built without identity keep working.
-	checkCompartment ocirest.CompartmentLookup
 }
 
 // New returns a VCN handler. work records the asynchronous compartment moves;
@@ -165,19 +154,6 @@ func New(n netdriver.Networking) *Handler {
 	extras, _ := n.(Extras)
 
 	return &Handler{net: n, extras: extras}
-}
-
-// SetCompartmentChecker wires a compartment-existence check so a create into
-// a resource group / compartment that does not exist is rejected with
-// 404 NotAuthorizedOrNotFound, as real OCI does. When unset (nil) the check
-// is skipped, so handlers constructed without identity keep working.
-func (h *Handler) SetCompartmentChecker(fn ocirest.CompartmentLookup) { h.checkCompartment = fn }
-
-// requireCompartment reports whether compartmentID exists; if not, or if the
-// check itself fails, it writes the error and returns false. A nil checker
-// allows the request.
-func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	return ocirest.RequireCompartment(w, r, h.checkCompartment, compartmentID)
 }
 
 // route is a parsed Core Networking path.
@@ -213,13 +189,12 @@ func (*Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parsePath(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "malformed networking path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed networking path"))
 		return
 	}
 
 	if h.extras == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"the wired networking driver does not implement OCI compartments")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "the wired networking driver does not implement OCI compartments"))
 
 		return
 	}
@@ -273,7 +248,7 @@ func (h *Handler) serveGatewayCollection(w http.ResponseWriter, r *http.Request,
 	case segDRGs, segDRGAttachments, segRemotePeerings:
 		unemulated(w, r, rt.Collection)
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown collection "+rt.Collection)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown collection "+rt.Collection))
 	}
 }
 
@@ -283,8 +258,8 @@ func (h *Handler) serveGatewayCollection(w http.ResponseWriter, r *http.Request,
 // with nothing behind them; local peering gateways carry the VCN-to-VCN
 // traffic CloudEmu does model.
 func unemulated(w http.ResponseWriter, r *http.Request, collection string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-		collection+" is not emulated; use localPeeringGateways for VCN-to-VCN connectivity")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+		collection+" is not emulated; use localPeeringGateways for VCN-to-VCN connectivity"))
 }
 
 // crud is one collection's five operations.
@@ -360,7 +335,7 @@ func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, id s
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -417,8 +392,8 @@ func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) ([]T, bo
 	if token := ocirest.Page(r); token != "" {
 		n, err := strconv.Atoi(token)
 		if err != nil || n < 0 {
-			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-				"page "+strconv.Quote(token)+" is not a page token this listing issued")
+			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
+				"page "+strconv.Quote(token)+" is not a page token this listing issued"))
 
 			return nil, false
 		}
@@ -441,7 +416,7 @@ func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) ([]T, bo
 
 // methodNotAllowed is the response for a verb a collection does not serve.
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed, "method not allowed")
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // scopedList filters a driver listing to the caller's compartment and, when

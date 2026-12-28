@@ -46,6 +46,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
@@ -89,14 +90,6 @@ const (
 
 	actionChangeCompartment = "changeCompartment"
 	actionLaunch            = "launch"
-)
-
-// Error codes the handler raises itself.
-const (
-	codeInvalidParameter = "InvalidParameter"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
 )
 
 // maxPathSegments is /{version}/{collection}/{id}/{sub}/{action}.
@@ -211,21 +204,8 @@ type Extras interface {
 
 // Handler serves OCI Core Compute and Block Volume against a compute driver.
 type Handler struct {
-	compute          computedriver.Compute
-	extras           Extras
-	checkCompartment ocirest.CompartmentLookup
-}
-
-// SetCompartmentChecker wires a compartment-existence check so a create or move
-// into a compartment that does not exist is rejected with 404
-// NotAuthorizedOrNotFound, as real OCI does. When unset the check is skipped.
-func (h *Handler) SetCompartmentChecker(fn ocirest.CompartmentLookup) { h.checkCompartment = fn }
-
-// requireCompartment reports whether compartmentID exists; if not, or if the
-// check itself fails, it writes the error and returns false. A nil checker
-// allows the request.
-func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	return ocirest.RequireCompartment(w, r, h.checkCompartment, compartmentID)
+	compute computedriver.Compute
+	extras  Extras
 }
 
 // New returns a compute handler. work records the asynchronous mutations; a
@@ -269,13 +249,12 @@ func (*Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parsePath(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "malformed compute path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed compute path"))
 		return
 	}
 
 	if h.extras == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"the wired compute driver does not implement OCI compartments")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "the wired compute driver does not implement OCI compartments"))
 
 		return
 	}
@@ -335,8 +314,7 @@ func (h *Handler) serveStorageCollection(w http.ResponseWriter, r *http.Request,
 // compute driver models no backup schedule, capacity reservation, dedicated
 // host or serial console, so each would be a shape with nothing behind it.
 func unemulated(w http.ResponseWriter, r *http.Request, collection string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-		collection+" is not emulated by CloudEmu's OCI Compute service")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, collection+" is not emulated by CloudEmu's OCI Compute service"))
 }
 
 // crud is one collection's five operations.
@@ -351,7 +329,7 @@ type crud struct {
 // serveCRUD maps method and path shape onto a collection's operations.
 func serveCRUD(w http.ResponseWriter, r *http.Request, rt route, c crud) {
 	if rt.Sub != "" {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown sub-collection "+rt.Sub)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown sub-collection "+rt.Sub))
 		return
 	}
 
@@ -417,18 +395,14 @@ func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, coll
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
 	// The OCID must name a resource of the collection in the path, so a
 	// volume cannot be moved through /instances.
 	if h.extras.Created(id) == "" || idgen.OCIDType(id) != strings.ToLower(strings.TrimSuffix(collection, "s")) {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "resource "+id+" not found")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "resource "+id+" not found"))
 		return
 	}
 
@@ -517,7 +491,7 @@ func writePage[T any](w http.ResponseWriter, r *http.Request, items []T) {
 
 // methodNotAllowed is the response for a verb a collection does not serve.
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed, "method not allowed")
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // scopedList filters a driver listing to the caller's compartment and writes

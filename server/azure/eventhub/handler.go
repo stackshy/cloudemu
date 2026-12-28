@@ -22,6 +22,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/eventhub/driver"
 )
@@ -162,7 +163,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ep, kind, ok := parseEHPath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -199,7 +200,7 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, ep ehPath) 
 }
 
 func notImplemented(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "unsupported path")
+	azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "unsupported path"))
 }
 
 func eq(a, b string) bool { return strings.EqualFold(a, b) }
@@ -208,7 +209,7 @@ func eq(a, b string) bool { return strings.EqualFold(a, b) }
 // BadRequest, not the InvalidParameter of the shared mapping.
 func writeErr(w http.ResponseWriter, err error) {
 	if cerrors.IsInvalidArgument(err) {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", cerrors.Message(err))
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonBadRequest))
 		return
 	}
 

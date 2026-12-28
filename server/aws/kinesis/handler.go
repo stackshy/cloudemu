@@ -11,8 +11,8 @@ import (
 	"context"
 	"net/http"
 	"strings"
-	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
@@ -25,21 +25,11 @@ const targetPrefix = "Kinesis_20131202."
 type Handler struct {
 	kinesis kinesisdriver.Kinesis
 	routes  map[string]http.HandlerFunc
-
-	// subscriptionLifetime bounds one SubscribeToShard connection and
-	// subscriptionPoll is how often it pushes newly arrived records; see
-	// streaming_ops.go. Tests shorten them so they never wait real minutes.
-	subscriptionLifetime time.Duration
-	subscriptionPoll     time.Duration
 }
 
 // New returns a Kinesis handler backed by d.
 func New(d kinesisdriver.Kinesis) *Handler {
-	h := &Handler{
-		kinesis:              d,
-		subscriptionLifetime: defaultSubscriptionLifetime,
-		subscriptionPoll:     defaultSubscriptionPoll,
-	}
+	h := &Handler{kinesis: d}
 	h.routes = map[string]http.HandlerFunc{
 		"CreateStream":                  h.createStream,
 		"DeleteStream":                  h.deleteStream,
@@ -103,8 +93,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
-		"unsupported Kinesis operation: "+r.Header.Get("X-Amz-Target"))
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unsupported Kinesis operation: "+r.Header.Get("X-Amz-Target")))
 }
 
 // resolveStreamIdentity returns the canonical StreamName and StreamARN for a

@@ -14,11 +14,11 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awselasticache "github.com/aws/aws-sdk-go-v2/service/elasticache"
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -118,7 +118,7 @@ func TestSDKCreateWithEarlyReply(t *testing.T) {
 	client := awselasticache.New(awselasticache.Options{
 		Region:       "us-east-1",
 		BaseEndpoint: aws.String(ts.URL),
-		Credentials:  credentials.NewStaticCredentialsProvider("test", "test", ""),
+		Credentials:  sdkconfig.AWS("", "", "test", "test", "").Credentials,
 		HTTPClient:   early,
 		Retryer:      aws.NopRetryer{},
 	})

@@ -169,6 +169,21 @@ func (a *API) ListAgentPools(ctx context.Context, rg string, cluster string) ([]
 		func(ctx context.Context) ([]driver.AgentPool, error) { return a.Mock.ListAgentPools(ctx, rg, cluster) })
 }
 
+func (a *API) ListClusterCredentials(ctx context.Context, rg string, name string, role driver.CredentialRole, format string) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListClusterCredentials(ctx, rg, name, role, format)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "ListClusterCredentials", CanFail: true},
+		func() map[string]any { return map[string]any{"rg": rg, "name": name, "role": role, "format": format} },
+		func(ctx context.Context) ([]byte, error) {
+			return a.Mock.ListClusterCredentials(ctx, rg, name, role, format)
+		})
+}
+
 func (a *API) ListClusters(ctx context.Context) ([]driver.ManagedCluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

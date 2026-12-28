@@ -201,23 +201,6 @@ func (m *Mock) patch(store *memstore.Store[ssmdriver.Resource], coll string, cfg
 	return &out, op, nil
 }
 
-// del removes a resource and returns the completed LRO.
-func (m *Mock) del(store *memstore.Store[ssmdriver.Resource], coll, project, location, id string) (
-	*ssmdriver.Operation, error,
-) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	key := resourceName(coll, project, location, id)
-	if !store.Has(key) {
-		return nil, notFoundErr(coll, project, location, id)
-	}
-
-	store.Delete(key)
-
-	return m.newOp(project, location, "delete", key, nil)
-}
-
 // CreateInstance provisions a new instance.
 func (m *Mock) CreateInstance(_ context.Context, cfg *ssmdriver.Config) (
 	*ssmdriver.Resource, *ssmdriver.Operation, error,

@@ -13,8 +13,8 @@ import (
 // key order (reversed for SortDescending). It reads only the page.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) Query(_ context.Context, input driver.QueryInput) (*driver.QueryResult, error) {
-	return m.readPage(input.Table, func(td *tableData, live func(item map[string]any) bool) (*itemindex.Page, error) {
+func (m *Mock) Query(ctx context.Context, input driver.QueryInput) (*driver.QueryResult, error) {
+	return m.readPage(ctx, input.Table, func(td *tableData, live func(item map[string]any) bool) (*itemindex.Page, error) {
 		view, ok := itemindex.Named(&td.config, input.IndexName)
 		if !ok {
 			return nil, cerrors.Newf(cerrors.NotFound, "index %s not found", input.IndexName)
@@ -38,8 +38,8 @@ func (m *Mock) Query(_ context.Context, input driver.QueryInput) (*driver.QueryR
 // match the filters. It reads only the page.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) Scan(_ context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
-	return m.readPage(input.Table, func(td *tableData, live func(item map[string]any) bool) (*itemindex.Page, error) {
+func (m *Mock) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
+	return m.readPage(ctx, input.Table, func(td *tableData, live func(item map[string]any) bool) (*itemindex.Page, error) {
 		table := itemindex.Table(&td.config)
 
 		return &itemindex.Page{
@@ -57,7 +57,7 @@ type pagePlan func(td *tableData, live func(item map[string]any) bool) (*itemind
 
 // readPage reads the page that plan describes for a container and meters it.
 // It deletes the expired items it met.
-func (m *Mock) readPage(table string, plan pagePlan) (*driver.QueryResult, error) {
+func (m *Mock) readPage(ctx context.Context, table string, plan pagePlan) (*driver.QueryResult, error) {
 	td, err := m.container(table)
 	if err != nil {
 		return nil, err
@@ -69,7 +69,7 @@ func (m *Mock) readPage(table string, plan pagePlan) (*driver.QueryResult, error
 	}
 
 	m.reap(td, expired)
-	m.emitMetric(table, map[string]float64{metricRequests: 1, metricRequestUnits: float64(len(result.Items))})
+	m.emitMetric(ctx, table, map[string]float64{metricRequests: 1, metricRequestUnits: float64(len(result.Items))})
 
 	return result, nil
 }

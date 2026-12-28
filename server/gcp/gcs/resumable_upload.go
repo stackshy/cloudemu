@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -22,6 +23,9 @@ const (
 
 	// rangeTotalUnknown marks a Content-Range whose total ("*") isn't yet known.
 	rangeTotalUnknown = -1
+
+	// rangeOpenEnd marks a Content-Range that runs to the end of the body ("N-*").
+	rangeOpenEnd = -2
 )
 
 // startResumable starts a resumable upload session: it captures the object name
@@ -30,7 +34,7 @@ const (
 // client PUTs chunks to.
 func (h *Handler) startResumable(w http.ResponseWriter, r *http.Request, bucket string) {
 	if h.resumable == nil {
-		writeError(w, http.StatusNotImplemented, "notImplemented", "resumable uploads not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "resumable uploads not supported"))
 		return
 	}
 
@@ -42,7 +46,7 @@ func (h *Handler) startResumable(w http.ResponseWriter, r *http.Request, bucket 
 	// init body carries no metadata name.
 	name := firstNonEmpty(q.Get("name"), meta.Name)
 	if name == "" {
-		writeError(w, http.StatusBadRequest, "invalid", "name required for resumable upload")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "name required for resumable upload"))
 		return
 	}
 
@@ -94,7 +98,7 @@ func (*Handler) readResumableMetadata(r *http.Request) uploadMetadata {
 // anything else brings a chunk or asks for the status.
 func (h *Handler) resumeUpload(w http.ResponseWriter, r *http.Request, id string) {
 	if h.resumable == nil {
-		writeError(w, http.StatusNotImplemented, "notImplemented", "resumable uploads not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "resumable uploads not supported"))
 		return
 	}
 
@@ -118,16 +122,16 @@ func (h *Handler) resumeUpload(w http.ResponseWriter, r *http.Request, id string
 func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, id string) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPutBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid", "could not read chunk body")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "could not read chunk body"))
 		return
 	}
 
-	// end is intentionally ignored: finality is decided by the stored length
+	// A given end is ignored: finality is decided by the stored length
 	// reaching the declared total, never by a chunk claiming to carry the last
 	// byte (which could arrive after a gap and truncate the object).
-	start, _, total, ok := parseContentRange(r.Header.Get("Content-Range"))
+	start, end, total, ok := parseContentRange(r.Header.Get("Content-Range"))
 	if !ok {
-		writeError(w, http.StatusBadRequest, "invalid", "malformed Content-Range")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "malformed Content-Range"))
 		return
 	}
 
@@ -135,6 +139,11 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, i
 	if err != nil {
 		writeErr(w, err)
 		return
+	}
+
+	// "N-*" streams the rest of the object, so the end of the body is its end.
+	if end == rangeOpenEnd && total == rangeTotalUnknown && stored == start+int64(len(data)) {
+		total = stored
 	}
 
 	if total == rangeTotalUnknown || stored < total {
@@ -179,8 +188,9 @@ func (h *Handler) commitResumable(w http.ResponseWriter, r *http.Request, id str
 }
 
 // parseContentRange parses a resumable-upload Content-Range: "bytes start-end/
-// total", "bytes start-end/*" (total unknown), or "bytes */total" (a size probe
-// with no bytes). total is rangeTotalUnknown for "*"; end is -1 when the range
+// total", "bytes start-end/*" (total unknown), "bytes start-*/total" (up to the
+// end of the body, end is rangeOpenEnd), or "bytes */total" (a size probe with
+// no bytes). total is rangeTotalUnknown for "*"; end is -1 when the range
 // numerator is "*". ok is false on a malformed header.
 func parseContentRange(header string) (start, end, total int64, ok bool) {
 	const prefix = "bytes "
@@ -218,6 +228,10 @@ func parseContentRange(header string) (start, end, total int64, ok bool) {
 	start, ok = parseNonNegInt64(rangePart[:dash])
 	if !ok {
 		return 0, 0, 0, false
+	}
+
+	if rangePart[dash+1:] == "*" {
+		return start, rangeOpenEnd, total, true
 	}
 
 	end, ok = parseNonNegInt64(rangePart[dash+1:])

@@ -85,10 +85,7 @@ func verifiedForSending(d *identityData) error {
 // messageRejected builds a MessageRejected-tagged error: real SES v2's
 // rejection path when the sending identity isn't a verified identity.
 func messageRejected(format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExMessageRejected,
-		Err:       cerrors.Newf(cerrors.InvalidArgument, format, args...),
-	}
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ExMessageRejected, format, args...)
 }
 
 // SendBulkEmail sends one templated message per entry, validating the shared

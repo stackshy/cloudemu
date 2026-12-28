@@ -104,10 +104,10 @@ func TestConditionalUpdateIfMatch(t *testing.T) {
 
 	etag := ent["odata.etag"].(string)
 
-	// Stale/incorrect ETag → FailedPrecondition.
+	// Stale/incorrect ETag → Aborted.
 	_, err = m.UpdateEntity(ctx, "t", "p", "r", driver.Entity{"V": 2.0}, driver.UpdateModeReplace, "W/\"stale\"")
-	if !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("stale If-Match error = %v, want FailedPrecondition", err)
+	if cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("stale If-Match error = %v, want Aborted", err)
 	}
 
 	// Correct ETag → succeeds and rotates the ETag.
@@ -144,6 +144,26 @@ func TestApplyBatchAtomicRollback(t *testing.T) {
 	// The first insert must have been rolled back.
 	if _, err := m.GetEntity(ctx, "t", "p", "fresh"); !cerrors.IsNotFound(err) {
 		t.Errorf("entity 'fresh' present after rollback (err=%v), want NotFound", err)
+	}
+}
+
+// TestApplyBatchRefusesChangeSet: a change set over two partitions or with an
+// entity twice is refused before any op runs, also when the table is missing.
+func TestApplyBatchRefusesChangeSet(t *testing.T) {
+	m := newMock(t)
+
+	op := func(pk, rk string) driver.BatchOp {
+		return driver.BatchOp{Type: driver.BatchInsert, PartitionKey: pk, RowKey: rk, Entity: driver.Entity{"PartitionKey": pk, "RowKey": rk}}
+	}
+
+	for reason, ops := range map[string][]driver.BatchOp{
+		driver.ReasonBatchPartitions: {op("p", "1"), op("q", "2")},
+		driver.ReasonBatchDuplicate:  {op("p", "1"), op("p", "1")},
+	} {
+		_, err := m.ApplyBatch(context.Background(), "missing", ops)
+		if cerrors.ReasonOf(err) != reason || !cerrors.IsInvalidArgument(err) {
+			t.Errorf("err = %v, want InvalidArgument with the reason %s", err, reason)
+		}
 	}
 }
 
@@ -208,5 +228,45 @@ func TestInt64TypedStoreFilter(t *testing.T) {
 		if e["Amount@odata.type"] != edmInt64 {
 			t.Errorf("projection dropped @odata.type companion: %v", e)
 		}
+	}
+}
+
+// partition is a set of keys of one partition.
+type partition string
+
+func (p partition) Contains(partitionKey, _ string) bool { return partitionKey == string(p) }
+
+// TestQueryWithin: a key set limits a query before Top counts and before the
+// projection takes the keys out.
+func TestQueryWithin(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	if err := m.CreateTable(ctx, "t"); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, pk := range []string{"a", "m", "z"} {
+		seed(t, m, "t", pk, "1", driver.Entity{"V": pk + "1"})
+		seed(t, m, "t", pk, "2", driver.Entity{"V": pk + "2"})
+	}
+
+	opts := driver.QueryOptions{Select: "V", Top: 1, Within: partition("m")}
+
+	for i, want := range []struct{ value, nextPK, nextRK string }{{"m1", "m", "2"}, {"m2", "", ""}} {
+		res, err := m.QueryEntities(ctx, "t", opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(res.Entities) != 1 || res.Entities[0]["V"] != want.value {
+			t.Fatalf("page %d = %v, want %s", i, res.Entities, want.value)
+		}
+
+		if res.NextPartitionKey != want.nextPK || res.NextRowKey != want.nextRK {
+			t.Errorf("page %d continues at %q, %q; want %q, %q", i, res.NextPartitionKey, res.NextRowKey, want.nextPK, want.nextRK)
+		}
+
+		opts.NextPartitionKey, opts.NextRowKey = res.NextPartitionKey, res.NextRowKey
 	}
 }

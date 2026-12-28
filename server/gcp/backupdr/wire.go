@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
@@ -123,7 +124,7 @@ type operationJSON struct {
 func decodeVault(w http.ResponseWriter, r *http.Request) (*vaultInput, bool) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "reading request body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "reading request body: "+err.Error()))
 		return nil, false
 	}
 
@@ -131,7 +132,7 @@ func decodeVault(w http.ResponseWriter, r *http.Request) (*vaultInput, bool) {
 	// the string fields below decode for every client.
 	raw, err = gcpenum.Normalize(raw, vaultEnums)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return nil, false
 	}
 
@@ -139,7 +140,7 @@ func decodeVault(w http.ResponseWriter, r *http.Request) (*vaultInput, bool) {
 
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, in); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed JSON body: "+err.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed JSON body: "+err.Error()))
 			return nil, false
 		}
 	}
@@ -181,7 +182,7 @@ func toVaultJSON(v *bdrdriver.BackupVault) vaultJSON {
 func writeVaultOperation(w http.ResponseWriter, op *bdrdriver.Operation, v *bdrdriver.BackupVault) {
 	raw, err := json.Marshal(vaultAny{Type: vaultTypeURL, vaultJSON: toVaultJSON(v)})
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 

@@ -4,7 +4,6 @@ package identity
 
 import (
 	"context"
-	"crypto/rsa"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
@@ -947,19 +946,6 @@ func (a *API) SetDefaultPolicyVersion(ctx context.Context, policyARN string, ver
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "SetDefaultPolicyVersion", CanFail: true},
 		func() map[string]any { return map[string]any{"policyARN": policyARN, "versionID": versionID} },
 		func(ctx context.Context) error { return a.Mock.SetDefaultPolicyVersion(ctx, policyARN, versionID) })
-}
-
-func (a *API) SigningKey(ctx context.Context, keyID string) (*rsa.PublicKey, bool) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.SigningKey(ctx, keyID)
-	}
-
-	return intercept.Call2N(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "SigningKey"},
-		func() map[string]any { return map[string]any{"keyID": keyID} },
-		func(ctx context.Context) (*rsa.PublicKey, bool) { return a.Mock.SigningKey(ctx, keyID) })
 }
 
 func (a *API) UpdateCompartment(ctx context.Context, id string, upd driver.OCIUpdate) (*driver.OCICompartmentInfo, error) {

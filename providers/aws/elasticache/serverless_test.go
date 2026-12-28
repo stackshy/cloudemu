@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -33,7 +34,7 @@ func TestServerlessLifecycle(t *testing.T) {
 	assert.Equal(t, "t", tags["env"])
 
 	_, err = m.CreateServerlessCache(ctx, &driver.ServerlessCacheConfig{Name: "cache1", Engine: "valkey"})
-	assert.Equal(t, FaultServerlessCacheAlreadyExists, faultCode(err))
+	assert.Equal(t, driver.FaultServerlessCacheAlreadyExists, cerrors.ReasonOf(err))
 
 	desc := "new"
 	retention := 7
@@ -51,7 +52,7 @@ func TestServerlessLifecycle(t *testing.T) {
 	assert.Equal(t, "deleting", del.Status)
 
 	_, err = m.DescribeServerlessCaches(ctx, "cache1")
-	assert.Equal(t, FaultServerlessCacheNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultServerlessCacheNotFound, cerrors.ReasonOf(err))
 
 	snaps, err := m.DescribeServerlessCacheSnapshots(ctx, "", "cache1", "")
 	require.NoError(t, err)
@@ -69,25 +70,25 @@ func TestServerlessValidation(t *testing.T) {
 		cfg  driver.ServerlessCacheConfig
 		code string
 	}{
-		{"bad engine", driver.ServerlessCacheConfig{Name: "a", Engine: "mysql"}, FaultInvalidParameterValue},
-		{"bad name", driver.ServerlessCacheConfig{Name: "1a", Engine: "redis"}, FaultInvalidParameterValue},
+		{"bad engine", driver.ServerlessCacheConfig{Name: "a", Engine: "mysql"}, driver.FaultInvalidParameterValue},
+		{"bad name", driver.ServerlessCacheConfig{Name: "1a", Engine: "redis"}, driver.FaultInvalidParameterValue},
 		{"storage out of range", driver.ServerlessCacheConfig{Name: "a", Engine: "redis",
-			UsageLimits: &driver.CacheUsageLimits{DataStorage: &driver.UsageLimit{Maximum: 9999}}}, FaultInvalidParameterValue},
+			UsageLimits: &driver.CacheUsageLimits{DataStorage: &driver.UsageLimit{Maximum: 9999}}}, driver.FaultInvalidParameterValue},
 		{"ecpu below min", driver.ServerlessCacheConfig{Name: "a", Engine: "redis",
-			UsageLimits: &driver.CacheUsageLimits{ECPU: &driver.UsageLimit{Maximum: 10}}}, FaultInvalidParameterValue},
+			UsageLimits: &driver.CacheUsageLimits{ECPU: &driver.UsageLimit{Maximum: 10}}}, driver.FaultInvalidParameterValue},
 		{"min above max", driver.ServerlessCacheConfig{Name: "a", Engine: "redis",
-			UsageLimits: &driver.CacheUsageLimits{ECPU: &driver.UsageLimit{Minimum: 5000, Maximum: 2000}}}, FaultInvalidParameterCombination},
-		{"retention", driver.ServerlessCacheConfig{Name: "a", Engine: "redis", SnapshotRetention: &seven}, FaultInvalidParameterValue},
-		{"snapshot time", driver.ServerlessCacheConfig{Name: "a", Engine: "redis", DailySnapshotTime: "25:99"}, FaultInvalidParameterValue},
-		{"missing user group", driver.ServerlessCacheConfig{Name: "a", Engine: "redis", UserGroupID: "g"}, FaultUserGroupNotFound},
-		{"memcached user group", driver.ServerlessCacheConfig{Name: "a", Engine: "memcached", UserGroupID: "g"}, FaultInvalidParameterCombination},
-		{"connection type", driver.ServerlessCacheConfig{Name: "a", Engine: "redis", ConnectionType: "x"}, FaultInvalidParameterValue},
+			UsageLimits: &driver.CacheUsageLimits{ECPU: &driver.UsageLimit{Minimum: 5000, Maximum: 2000}}}, driver.FaultInvalidParameterCombination},
+		{"retention", driver.ServerlessCacheConfig{Name: "a", Engine: "redis", SnapshotRetention: &seven}, driver.FaultInvalidParameterValue},
+		{"snapshot time", driver.ServerlessCacheConfig{Name: "a", Engine: "redis", DailySnapshotTime: "25:99"}, driver.FaultInvalidParameterValue},
+		{"missing user group", driver.ServerlessCacheConfig{Name: "a", Engine: "redis", UserGroupID: "g"}, driver.FaultUserGroupNotFound},
+		{"memcached user group", driver.ServerlessCacheConfig{Name: "a", Engine: "memcached", UserGroupID: "g"}, driver.FaultInvalidParameterCombination},
+		{"connection type", driver.ServerlessCacheConfig{Name: "a", Engine: "redis", ConnectionType: "x"}, driver.FaultInvalidParameterValue},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := m.CreateServerlessCache(ctx, &tt.cfg)
-			assert.Equal(t, tt.code, faultCode(err))
+			assert.Equal(t, tt.code, cerrors.ReasonOf(err))
 		})
 	}
 }
@@ -102,13 +103,13 @@ func TestServerlessSettleStates(t *testing.T) {
 	assert.Equal(t, "creating", sc.Status)
 
 	_, err = m.ModifyServerlessCache(ctx, &driver.ServerlessCacheChange{Name: "s"})
-	assert.Equal(t, FaultInvalidServerlessCacheState, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidServerlessCacheState, cerrors.ReasonOf(err))
 
 	_, err = m.CreateServerlessCacheSnapshot(ctx, "snap", "s", "", nil)
-	assert.Equal(t, FaultInvalidServerlessCacheState, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidServerlessCacheState, cerrors.ReasonOf(err))
 
 	_, err = m.DeleteServerlessCache(ctx, "s", "")
-	assert.Equal(t, FaultInvalidServerlessCacheState, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidServerlessCacheState, cerrors.ReasonOf(err))
 
 	fc.Advance(10 * time.Minute)
 
@@ -130,7 +131,7 @@ func TestServerlessUserGroup(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = m.CreateServerlessCache(ctx, &driver.ServerlessCacheConfig{Name: "s", Engine: "valkey", UserGroupID: "g"})
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err), "engine mismatch")
+	assert.Equal(t, driver.FaultInvalidParameterCombination, cerrors.ReasonOf(err), "engine mismatch")
 
 	sc, err := m.CreateServerlessCache(ctx, &driver.ServerlessCacheConfig{Name: "s", Engine: "redis", UserGroupID: "g"})
 	require.NoError(t, err)
@@ -140,14 +141,14 @@ func TestServerlessUserGroup(t *testing.T) {
 	assert.Equal(t, []string{"s"}, groups[0].ServerlessCaches)
 
 	_, err = m.ModifyServerlessCache(ctx, &driver.ServerlessCacheChange{Name: "s", RemoveUserGroup: true, UserGroupID: "g"})
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterCombination, cerrors.ReasonOf(err))
 
 	sc, err = m.ModifyServerlessCache(ctx, &driver.ServerlessCacheChange{Name: "s", RemoveUserGroup: true})
 	require.NoError(t, err)
 	assert.Empty(t, sc.UserGroupID)
 
 	_, err = m.ModifyServerlessCache(ctx, &driver.ServerlessCacheChange{Name: "s", Engine: "memcached"})
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterCombination, cerrors.ReasonOf(err))
 }
 
 func TestServerlessSnapshots(t *testing.T) {
@@ -164,10 +165,10 @@ func TestServerlessSnapshots(t *testing.T) {
 	assert.Equal(t, "s", snap.CacheName)
 
 	_, err = m.CreateServerlessCacheSnapshot(ctx, "snap1", "s", "", nil)
-	assert.Equal(t, FaultServerlessSnapshotAlreadyExists, faultCode(err))
+	assert.Equal(t, driver.FaultServerlessSnapshotAlreadyExists, cerrors.ReasonOf(err))
 
 	_, err = m.CreateServerlessCacheSnapshot(ctx, "x", "nope", "", nil)
-	assert.Equal(t, FaultServerlessCacheNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultServerlessCacheNotFound, cerrors.ReasonOf(err))
 
 	cp, err := m.CopyServerlessCacheSnapshot(ctx, "snap1", "copy1", "key-1", nil)
 	require.NoError(t, err)
@@ -175,37 +176,37 @@ func TestServerlessSnapshots(t *testing.T) {
 	assert.NotEqual(t, snap.ARN, cp.ARN)
 
 	_, err = m.CopyServerlessCacheSnapshot(ctx, "snap1", "copy1", "", nil)
-	assert.Equal(t, FaultServerlessSnapshotAlreadyExists, faultCode(err))
+	assert.Equal(t, driver.FaultServerlessSnapshotAlreadyExists, cerrors.ReasonOf(err))
 
 	_, err = m.CopyServerlessCacheSnapshot(ctx, "nope", "c2", "", nil)
-	assert.Equal(t, FaultServerlessSnapshotNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultServerlessSnapshotNotFound, cerrors.ReasonOf(err))
 
 	ex, err := m.ExportServerlessCacheSnapshot(ctx, "snap1", "bucket")
 	require.NoError(t, err)
 	assert.Equal(t, "exporting", ex.Status)
 
 	_, err = m.ExportServerlessCacheSnapshot(ctx, "snap1", "")
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, cerrors.ReasonOf(err))
 
 	list, err := m.DescribeServerlessCacheSnapshots(ctx, "", "s", "manual")
 	require.NoError(t, err)
 	assert.Len(t, list, 2)
 
 	_, err = m.DescribeServerlessCacheSnapshots(ctx, "", "ghost", "")
-	assert.Equal(t, FaultServerlessCacheNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultServerlessCacheNotFound, cerrors.ReasonOf(err))
 
 	_, err = m.DescribeServerlessCacheSnapshots(ctx, "ghost", "", "")
-	assert.Equal(t, FaultServerlessSnapshotNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultServerlessSnapshotNotFound, cerrors.ReasonOf(err))
 
 	del, err := m.DeleteServerlessCacheSnapshot(ctx, "copy1")
 	require.NoError(t, err)
 	assert.Equal(t, "deleting", del.Status)
 
 	_, err = m.DeleteServerlessCacheSnapshot(ctx, "copy1")
-	assert.Equal(t, FaultServerlessSnapshotNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultServerlessSnapshotNotFound, cerrors.ReasonOf(err))
 
 	_, err = m.DeleteServerlessCache(ctx, "s", "snap1")
-	assert.Equal(t, FaultServerlessSnapshotAlreadyExists, faultCode(err))
+	assert.Equal(t, driver.FaultServerlessSnapshotAlreadyExists, cerrors.ReasonOf(err))
 }
 
 func TestRegionShort(t *testing.T) {

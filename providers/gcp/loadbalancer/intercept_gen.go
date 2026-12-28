@@ -527,6 +527,19 @@ func (a *API) ListGCPServiceAttachments(ctx context.Context, region string) ([]d
 		})
 }
 
+func (a *API) ListSSLPolicyFeatures(ctx context.Context) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListSSLPolicyFeatures(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "ListSSLPolicyFeatures", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]string, error) { return a.Mock.ListSSLPolicyFeatures(ctx) })
+}
+
 func (a *API) ModifyListener(ctx context.Context, input driver.ModifyListenerInput) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

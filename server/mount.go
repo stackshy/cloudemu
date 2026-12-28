@@ -5,25 +5,39 @@ import (
 	"strings"
 )
 
-// Mounted returns the handler that puts s, a server with its own gates, under a
-// path prefix of another one. c writes the errors of the route.
-func Mounted(service, prefix string, c Codec, s *Server) Handler {
-	return &mounted{Server: s, route: Route{Service: service, Match: Match{PathPrefix: prefix}, Codec: c, Mount: s}}
+// Mounted returns the handler that puts s, a server with its own gates, under
+// paths of another one: each is a path prefix or a template. c writes the errors
+// of the routes.
+func Mounted(service string, c Codec, s *Server, paths ...Match) Handler {
+	m := &mounted{Server: s}
+	for i := range paths {
+		m.routes = append(m.routes, Route{Service: service, Match: paths[i], Codec: c, Mount: s})
+	}
+
+	return m
 }
 
 type mounted struct {
 	*Server
-	route Route
+	routes []Route
 }
 
 // Routes implements Handler.
-func (m *mounted) Routes() []Route { return []Route{m.route} }
+func (m *mounted) Routes() []Route { return m.routes }
 
 // mountOf returns the server mounted at the path of r, or nil. It takes the
 // request as it came in: a path that only a normalizer turns into one under a
 // mount does not reach the mounted server.
 func (rt *Router) mountOf(r *http.Request) *Server {
 	for _, e := range rt.tiers[tierMount] {
+		if e.hasTmpl {
+			if e.tmpl.match(splitPath(r.URL.Path)) {
+				return e.route.Mount
+			}
+
+			continue
+		}
+
 		if strings.HasPrefix(r.URL.Path, e.route.Match.PathPrefix) {
 			return e.route.Mount
 		}
@@ -46,11 +60,13 @@ func (p *Pipeline) serveMounted(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// mountsPrefix reports whether r sets only what a mount uses. The rest would be
-// ignored, since the mounted server runs its own stages.
-func (r *Route) mountsPrefix() bool {
-	prefix := (&Match{PathPrefix: r.Match.PathPrefix}).key()
+// mountsPath reports whether r sets only what a mount uses, a path prefix or a
+// template of a fixed shape. The rest would be ignored, since the mounted server
+// runs its own stages.
+func (r *Route) mountsPath() bool {
+	path := Match{PathPrefix: r.Match.PathPrefix, Template: r.Match.Template}
 
-	return r.Match.PathPrefix != "" && r.Match.key() == prefix && len(r.Match.Methods) == 0 &&
+	return path.PathPrefix+path.Template != "" && !strings.Contains(path.Template, "**") &&
+		r.Match.key() == path.key() && len(r.Match.Methods) == 0 &&
 		r.Owns == nil && !r.Catchall && r.Group == "" && r.Public == nil && r.Auth == "" && r.Locks == LockEnforced
 }

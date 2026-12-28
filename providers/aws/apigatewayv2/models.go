@@ -397,8 +397,8 @@ func (m *Mock) DeleteModel(_ context.Context, apiID, modelID string) error {
 
 // GetModelTemplate returns the Velocity mapping template that renders a payload
 // of the model's shape.
-func (m *Mock) GetModelTemplate(_ context.Context, apiID, modelID string) (string, error) {
-	md, err := m.GetModel(context.Background(), apiID, modelID)
+func (m *Mock) GetModelTemplate(ctx context.Context, apiID, modelID string) (string, error) {
+	md, err := m.GetModel(ctx, apiID, modelID)
 	if err != nil {
 		return "", err
 	}

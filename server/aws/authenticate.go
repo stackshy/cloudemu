@@ -186,6 +186,7 @@ func verifyTempCredential(
 			UserName:    sess.Owner.PolicyEntity,
 			ARN:         sess.Owner.ARN,
 			UserID:      sess.Owner.UserID,
+			Session:     string(sess.Owner.Kind),
 		}, true
 	}
 

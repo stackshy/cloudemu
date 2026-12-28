@@ -702,7 +702,7 @@ func (m *Mock) runInvocation(
 		}, nil
 	}
 
-	payload, err := h(ctx, input.Payload)
+	payload, err := h(lifecycle.WithoutBoundary(ctx), input.Payload)
 	duration := m.durationMillis(start)
 
 	if err != nil {

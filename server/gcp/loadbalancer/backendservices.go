@@ -11,7 +11,6 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -62,7 +61,7 @@ func (h *Handler) decodeWithRaw(w http.ResponseWriter, r *http.Request, collecti
 	}
 
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "Invalid JSON payload received.")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid JSON payload received."))
 		return nil, false
 	}
 
@@ -186,7 +185,7 @@ func (h *Handler) updateBackendService(w http.ResponseWriter, r *http.Request, r
 
 // replaceBackendService is applyBackendServicePatch for a full replace.
 func replaceBackendService(tg *lbdriver.TargetGroupInfo, req *backendServiceRequest, raw map[string]any) bool {
-	if req.Fingerprint != "" && !providerlb.SameFingerprint(req.Fingerprint, generationFingerprint(tg.Name, tg.Tags, bsGenerationTag)) {
+	if req.Fingerprint != "" && !lbdriver.SameGCPFingerprint(req.Fingerprint, generationFingerprint(tg.Name, tg.Tags, bsGenerationTag)) {
 		return true
 	}
 
@@ -217,7 +216,7 @@ func replaceBackendService(tg *lbdriver.TargetGroupInfo, req *backendServiceRequ
 func (h *Handler) setBackendServicePolicy(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	patcher, ok := h.lb.(lbdriver.GCPBackendServicePatcher)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver cannot patch backend services")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver cannot patch backend services"))
 		return
 	}
 

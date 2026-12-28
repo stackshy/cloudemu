@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -13,15 +12,10 @@ import (
 // gcpImageDescriptionTag round-trips an image's description.
 const gcpImageDescriptionTag = "cloudemu:gcpImageDescription"
 
-// imageDeprecator is the GCE Mock's images.deprecate capability.
-type imageDeprecator interface {
-	DeprecateImageGCP(ctx context.Context, imageID string, d *gcecompute.ImageDeprecation) error
-}
-
 // validateImage checks an images.insert body: it needs a source, and a source
 // in the caller's project must exist.
 func (h *Handler) validateImage(ctx context.Context, req *imageRequest, project string) error {
-	if err := gcecompute.ValidateResourceName(req.Name); err != nil {
+	if err := computedriver.ValidateGCPResourceName(req.Name); err != nil {
 		return err
 	}
 
@@ -53,7 +47,7 @@ func (h *Handler) validateImage(ctx context.Context, req *imageRequest, project 
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deprecateImage(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	var body gcecompute.ImageDeprecation
+	var body computedriver.GCPImageDeprecation
 	if !gcprest.DecodeJSON(w, r, &body) {
 		return
 	}
@@ -64,7 +58,7 @@ func (h *Handler) deprecateImage(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	deprecator, ok := h.compute.(imageDeprecator)
+	deprecator, ok := h.compute.(computedriver.GCPImages)
 	if !ok {
 		writeNotImplemented(w, "image deprecate")
 		return
@@ -100,7 +94,7 @@ func (h *Handler) patchImage(w http.ResponseWriter, r *http.Request, rp gcprest.
 		return
 	}
 
-	labeler, ok := h.compute.(resourceLabelMutator)
+	labeler, ok := h.compute.(computedriver.GCPResourceLabels)
 	if !ok {
 		writeNotImplemented(w, "image patch")
 		return
@@ -126,7 +120,7 @@ func imagePatchTags(
 ) (set map[string]string, remove []string) {
 	set = map[string]string{}
 
-	for tag, value := range map[string]*string{gcpImageDescriptionTag: description, gcecompute.ImageFamilyTag: family} {
+	for tag, value := range map[string]*string{gcpImageDescriptionTag: description, computedriver.GCPImageFamilyTag: family} {
 		switch {
 		case value == nil:
 		case strings.TrimSpace(*value) == "":

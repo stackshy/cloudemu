@@ -46,6 +46,11 @@ type ClusterUpdate struct {
 	APIServerVisibility string
 }
 
+// Credentials are the login of the cluster administrator.
+type Credentials struct {
+	Username, Password string
+}
+
 // ReasonPropertyChangeNotAllowed is an InvalidArgument for a change of a property
 // that ARM does not let a PUT or PATCH change.
 const ReasonPropertyChangeNotAllowed = "PropertyChangeNotAllowed"

@@ -24,7 +24,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
-	gcpcompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
+	gcpvpc "github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
@@ -9373,9 +9373,19 @@ func testTopologyCanConnect(
 
 	engine := topology.New(comp, net, dns)
 
-	v, err := net.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	v, err := net.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16", Tags: map[string]string{gcpvpc.NetworkNameTag: "topo"}})
 	if err != nil {
 		t.Fatalf("CreateVPC: %v", err)
+	}
+
+	// Google Cloud has firewall rules on the network and no security groups.
+	if fw, ok := net.(netdriver.GCPFirewalls); ok {
+		if _, err := fw.InsertGCPFirewall(ctx, &netdriver.GCPFirewallConfig{
+			Name: "allow-https", Network: "global/networks/topo", SourceRanges: []string{"0.0.0.0/0"},
+			Allowed: []netdriver.GCPFirewallRule{{Protocol: "tcp", Ports: []string{"443"}}},
+		}); err != nil {
+			t.Fatalf("InsertGCPFirewall: %v", err)
+		}
 	}
 
 	subnet, err := net.CreateSubnet(ctx, netdriver.SubnetConfig{
@@ -9778,7 +9788,7 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 
 				p := NewGCP(config.WithProjectID("p"))
 				if _, err := p.GCE.CreateVolume(t.Context(), computedriver.VolumeConfig{
-					Size: 10, AvailabilityZone: "us-east1-b", Tags: map[string]string{gcpcompute.DiskNameTag: "d1"},
+					Size: 10, AvailabilityZone: "us-east1-b", Tags: map[string]string{computedriver.GCPDiskNameTag: "d1"},
 				}); err != nil {
 					t.Fatal(err)
 				}

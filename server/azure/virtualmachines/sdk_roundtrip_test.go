@@ -14,17 +14,9 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
-
-// fakeCred is a static-token credential for tests. The real ARM endpoint
-// requires AAD tokens; our handler ignores the Authorization header, but the
-// SDK still demands a credential implementation.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 // sdkClientOptions builds the arm.ClientOptions shared by every armcompute
 // client in these tests: point Cloud.ResourceManager at the httptest server
@@ -55,7 +47,7 @@ func sdkClientOptions(ts *httptest.Server) *arm.ClientOptions {
 func newSDKClient(t *testing.T, ts *httptest.Server) *armcompute.VirtualMachinesClient {
 	t.Helper()
 
-	client, err := armcompute.NewVirtualMachinesClient("sub-1", fakeCred{}, sdkClientOptions(ts))
+	client, err := armcompute.NewVirtualMachinesClient("sub-1", sdkconfig.AzureCredential(), sdkClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

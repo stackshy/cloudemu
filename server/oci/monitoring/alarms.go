@@ -3,6 +3,7 @@ package monitoring
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -183,8 +184,7 @@ func acceptable(w http.ResponseWriter, r *http.Request, body *alarmDetails) bool
 		return true
 	}
 
-	ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-		"alarm "+unsupported+" is not supported by this emulator")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "alarm "+unsupported+" is not supported by this emulator"))
 
 	return false
 }

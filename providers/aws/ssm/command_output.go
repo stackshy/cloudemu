@@ -6,7 +6,8 @@ import (
 	"strings"
 	"time"
 
-	ssmdriver "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
 // OutputStore is the slice of the S3 mock Run Command writes output through.
@@ -49,8 +50,8 @@ type outputWrite struct {
 }
 
 // flushOutputs writes the output of every invocation that finished by now
-// and has not been written yet. The objects are written after cmdMu is
-// released, so an S3 notification target cannot deadlock on this mock. A
+// and has not been written yet. The objects are written once the call is over,
+// so an S3 notification target cannot deadlock on this mock. A
 // failed write (the bucket is missing, say) is dropped: real SSM reports the
 // command result regardless.
 func (m *Mock) flushOutputs(ctx context.Context, now time.Time) bool {
@@ -61,6 +62,7 @@ func (m *Mock) flushOutputs(ctx context.Context, now time.Time) bool {
 	var writes []outputWrite
 
 	m.cmdMu.Lock()
+	defer m.cmdMu.Unlock()
 
 	for id, r := range m.commands.All() {
 		if r.Command.OutputS3BucketName == "" {
@@ -99,11 +101,15 @@ func (m *Mock) flushOutputs(ctx context.Context, now time.Time) bool {
 		}
 	}
 
-	m.cmdMu.Unlock()
-
-	for _, w := range writes {
-		_ = m.outputStore.PutObject(ctx, w.bucket, w.key, []byte{}, "text/plain", nil)
+	if len(writes) == 0 {
+		return false
 	}
 
-	return len(writes) > 0
+	lifecycle.Defer(ctx, func(ctx context.Context) {
+		for _, w := range writes {
+			_ = m.outputStore.PutObject(ctx, w.bucket, w.key, []byte{}, "text/plain", nil)
+		}
+	})
+
+	return true
 }

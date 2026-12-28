@@ -62,6 +62,12 @@ type ManagedCluster struct {
 	OIDCIssuerEnabled bool
 	OIDCIssuerURL     string
 
+	// AADProfile is the Microsoft Entra integration, nil without one.
+	AADProfile *AADProfile `json:",omitempty"`
+	// DisableLocalAccounts mirrors properties.disableLocalAccounts: the static
+	// credentials of the cluster are refused and no longer handed out.
+	DisableLocalAccounts bool `json:",omitempty"`
+
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -177,6 +183,32 @@ func MaintenanceConfigResourceID(subscription, rg, cluster, name string) string 
 	return ClusterResourceID(subscription, rg, cluster) + "/maintenanceConfigurations/" + name
 }
 
+// AADProfile is the Microsoft Entra integration of a cluster.
+type AADProfile struct {
+	Managed             bool
+	EnableAzureRBAC     bool
+	AdminGroupObjectIDs []string
+	TenantID            string
+}
+
+// CredentialRole says whose kubeconfig ListClusterCredentials returns.
+type CredentialRole string
+
+// Credential roles.
+const (
+	CredentialAdmin          CredentialRole = "clusterAdmin"
+	CredentialUser           CredentialRole = "clusterUser"
+	CredentialMonitoringUser CredentialRole = "clusterMonitoringUser"
+)
+
+// CredentialFormatAzure is the kubeconfig format with the old azure auth
+// provider. Every other one runs kubelogin.
+const CredentialFormatAzure = "azure"
+
+// ReasonLocalAccountsDisabled is the reason of the FailedPrecondition error for
+// a static credential of a cluster without local accounts.
+const ReasonLocalAccountsDisabled = "LocalAccountsDisabled"
+
 // ClusterInput captures the mutable fields of a CreateOrUpdate call.
 type ClusterInput struct {
 	Subscription      string
@@ -209,6 +241,12 @@ type ClusterInput struct {
 	// OIDCIssuerEnabled mirrors properties.oidcIssuerProfile.enabled. Nil means
 	// "not submitted", which keeps the stored value (false on a create).
 	OIDCIssuerEnabled *bool
+	// AADProfile mirrors properties.aadProfile. Nil means "not submitted": the
+	// integration cannot be removed from a cluster.
+	AADProfile *AADProfile
+	// DisableLocalAccounts mirrors properties.disableLocalAccounts. Nil means
+	// "not submitted", which keeps the stored value (false on a create).
+	DisableLocalAccounts *bool
 	// AgentPools may be nil for an empty cluster; otherwise these are the
 	// pools shipped inline at create time (system pool typically).
 	AgentPools []AgentPoolInput

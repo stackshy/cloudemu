@@ -80,8 +80,8 @@ func TestTableStorageSnapshotKeepsTablesAndEntities(t *testing.T) {
 	upd := driver.Entity{"PartitionKey": "org", "RowKey": "alice", "Name": "Al"}
 
 	_, err = dst.UpdateEntity(t.Context(), "people", "org", "alice", upd, driver.UpdateModeMerge, "W/\"stale\"")
-	if !cerrors.IsFailedPrecondition(err) {
-		t.Errorf("update with a stale etag = %v, want FailedPrecondition", err)
+	if cerrors.GetCode(err) != cerrors.Aborted {
+		t.Errorf("update with a stale etag = %v, want Aborted", err)
 	}
 
 	if _, err := dst.UpdateEntity(t.Context(), "people", "org", "alice", upd, driver.UpdateModeMerge, etag); err != nil {

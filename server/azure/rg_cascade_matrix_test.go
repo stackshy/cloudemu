@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	casSub   = "sub-cas"
-	casAPI   = "?api-version=2023-01-01"
+	casSub = "sub-cas"
+	// Newer than any known version: every resource type takes it.
+	casAPI   = "?api-version=2099-01-01"
 	casSSHPK = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7 cas@example"
 )
 

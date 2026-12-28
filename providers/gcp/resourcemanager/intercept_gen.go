@@ -27,6 +27,19 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) CreateLien(ctx context.Context, in *driver.Lien) (*driver.Lien, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateLien(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "CreateLien", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.Lien, error) { return a.Mock.CreateLien(ctx, in) })
+}
+
 func (a *API) CreateProject(ctx context.Context, in *driver.CreateProjectInput) (*driver.Project, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -41,6 +54,19 @@ func (a *API) CreateProject(ctx context.Context, in *driver.CreateProjectInput) 
 		func(ctx context.Context, out *driver.Project) (opdriver.Start, bool) {
 			return a.Mock.createProjectOperation(ctx, in, out)
 		})
+}
+
+func (a *API) DeleteLien(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteLien(ctx, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "DeleteLien", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteLien(ctx, name) })
 }
 
 func (a *API) DeleteProject(ctx context.Context, id string) (*driver.Project, error) {
@@ -72,6 +98,19 @@ func (a *API) GetAncestry(ctx context.Context, id string) ([]driver.ResourceID, 
 		func(ctx context.Context) ([]driver.ResourceID, error) { return a.Mock.GetAncestry(ctx, id) })
 }
 
+func (a *API) GetLien(ctx context.Context, name string) (*driver.Lien, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetLien(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "GetLien", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.Lien, error) { return a.Mock.GetLien(ctx, name) })
+}
+
 func (a *API) GetOperation(ctx context.Context, name string) (driver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -96,6 +135,19 @@ func (a *API) GetProject(ctx context.Context, id string) (*driver.Project, error
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "GetProject", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
 		func(ctx context.Context) (*driver.Project, error) { return a.Mock.GetProject(ctx, id) })
+}
+
+func (a *API) ListLiens(ctx context.Context, parent string) ([]*driver.Lien, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListLiens(ctx, parent)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "ListLiens", CanFail: true},
+		func() map[string]any { return map[string]any{"parent": parent} },
+		func(ctx context.Context) ([]*driver.Lien, error) { return a.Mock.ListLiens(ctx, parent) })
 }
 
 func (a *API) ListProjects(ctx context.Context, in *driver.ListProjectsInput) ([]*driver.Project, error) {

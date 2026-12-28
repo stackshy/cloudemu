@@ -31,11 +31,13 @@ const (
 // is filled while the provider is built and only read after that.
 type Registry struct {
 	policy     Policy
-	members    []scope.Member
+	holders    []scope.Holder
+	purgers    []scope.Purger
 	validators []scope.Validator
 	extensions []scope.ExtensionMember
 	movers     []scope.Mover
 	treeMovers []scope.TreeMover
+	guards     []scope.DeleteGuard
 	owner      scope.Containers
 }
 
@@ -43,11 +45,19 @@ type Registry struct {
 func NewRegistry(p Policy) *Registry { return &Registry{policy: p} }
 
 // Register adds m in every role it implements: the owner of the containers
-// (scope.Containers), a scope.Member, a scope.Mover, a scope.ExtensionMember, a
-// scope.TreeMover or a scope.Validator.
+// (scope.Containers), a scope.DeleteGuard, a scope.Holder, a scope.Purger,
+// a scope.Mover, a scope.ExtensionMember, a scope.TreeMover or a scope.Validator.
 func (r *Registry) Register(m any) {
 	if o, ok := m.(scope.Containers); ok {
 		r.owner = o
+	}
+
+	if g, ok := m.(scope.DeleteGuard); ok {
+		r.guards = append(r.guards, g)
+	}
+
+	if h, ok := m.(scope.Holder); ok {
+		r.holders = append(r.holders, h)
 	}
 
 	if v, ok := m.(scope.Validator); ok {
@@ -66,14 +76,14 @@ func (r *Registry) Register(m any) {
 		r.treeMovers = append(r.treeMovers, t)
 	}
 
-	if mb, ok := m.(scope.Member); ok {
-		r.members = append(r.members, mb)
+	if p, ok := m.(scope.Purger); ok {
+		r.purgers = append(r.purgers, p)
 		// Stable, so members of one phase run in the order they joined.
-		slices.SortStableFunc(r.members, func(a, b scope.Member) int { return cmp.Compare(phase(a), phase(b)) })
+		slices.SortStableFunc(r.purgers, func(a, b scope.Purger) int { return cmp.Compare(phase(a), phase(b)) })
 	}
 }
 
-func phase(m scope.Member) int {
+func phase(m scope.Purger) int {
 	if p, ok := m.(scope.PurgePhaser); ok {
 		return p.PurgePhase()
 	}
@@ -81,11 +91,17 @@ func phase(m scope.Member) int {
 	return scope.PurgePhaseDefault
 }
 
-// Delete deletes the container s by the policy. mark stores a state of the
+// Delete deletes the container s by the policy, unless a guard refuses. mark stores a state of the
 // container; it takes and releases the owner's lock itself, because the members
 // are called between two marks and may read the container. When a member fails
 // the container is marked active again and the error is returned.
 func (r *Registry) Delete(ctx context.Context, s scope.Scope, mark func(scope.State) error) error {
+	for _, g := range r.guards {
+		if err := g.CheckDelete(ctx, s); err != nil {
+			return err
+		}
+	}
+
 	if r.policy == SoftDelete {
 		return mark(scope.StateDeleteRequested)
 	}
@@ -106,6 +122,17 @@ func (r *Registry) Delete(ctx context.Context, s scope.Scope, mark func(scope.St
 	return mark(scope.StateDeleted)
 }
 
+// PurgeDue deletes what the members keep in the containers due, whose retention
+// is over.
+func (r *Registry) PurgeDue(ctx context.Context, due []scope.Scope) error {
+	errs := make([]error, 0, len(due))
+	for _, s := range due {
+		errs = append(errs, r.purge(ctx, s))
+	}
+
+	return errors.Join(errs...)
+}
+
 // purge runs every member, also after one fails: what can be deleted is. What
 // other services keep on the deleted resources and on the group goes too.
 func (r *Registry) purge(ctx context.Context, s scope.Scope) error {
@@ -113,7 +140,7 @@ func (r *Registry) purge(ctx context.Context, s scope.Scope) error {
 
 	var errs []error
 
-	for _, m := range r.members {
+	for _, m := range r.purgers {
 		if err := m.Purge(collecting, s); err != nil {
 			errs = append(errs, err)
 		}
@@ -129,8 +156,8 @@ func (r *Registry) purge(ctx context.Context, s scope.Scope) error {
 }
 
 func (r *Registry) empty(ctx context.Context, s scope.Scope) error {
-	for _, m := range r.members {
-		id, err := m.Holds(ctx, s)
+	for _, h := range r.holders {
+		id, err := h.Holds(ctx, s)
 		if err != nil {
 			return fmt.Errorf("read the resources of the container: %w", err)
 		}

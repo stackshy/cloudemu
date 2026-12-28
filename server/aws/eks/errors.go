@@ -1,7 +1,6 @@
 package eks
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -9,9 +8,17 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
+// Exceptions that answer more than one error.
+const (
+	excInvalidRequest = "InvalidRequestException"
+)
+
 const (
 	excResourceInUse = "ResourceInUseException"
 	excInvalidState  = "InvalidStateException"
+
+	// reasonTagMethod is a method the tags path does not take.
+	reasonTagMethod = "TagMethodNotAllowed"
 )
 
 // errorBody is the JSON body shape EKS returns for failures. The SDK reads
@@ -22,23 +29,21 @@ type errorBody struct {
 	Message string `json:"message"`
 }
 
-// writeError writes a restJson1 error response with the given exception type.
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	awsjson.WriteRESTError(w, status, errType, msg, errorBody{Code: errType, Message: msg})
-}
-
 // errorTable holds the EKS exceptions that differ from the shared ones.
 // https://docs.aws.amazon.com/eks/latest/APIReference/CommonErrors.html
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.ByType(awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
 		cerrors.AlreadyExists:      {Status: http.StatusConflict, Type: excResourceInUse},
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: "InvalidParameterException"},
-		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: "InvalidRequestException"},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: excInvalidRequest},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "ServerException"},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: "ResourceLimitExceededException"},
 		cerrors.Aborted:            {Status: http.StatusConflict, Type: excResourceInUse},
 	}, Reasons: map[string]awsjson.Entry{
-		excInvalidState: {Status: http.StatusBadRequest, Type: excInvalidState},
+		excInvalidState:                {Status: http.StatusBadRequest, Type: excInvalidState},
+		awsjson.ReasonMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Type: "MethodNotAllowed"},
+		reasonTagMethod:                {Status: http.StatusMethodNotAllowed, Type: excInvalidRequest},
+		awsjson.ReasonNotSupported:     {Status: http.StatusNotImplemented, Type: excInvalidRequest},
 	}}))
 }
 
@@ -46,11 +51,6 @@ func errorTable() wire.Table[awsjson.Entry] {
 // its code does not: a cluster with node groups attached is
 // ResourceInUseException.
 func writeErr(w http.ResponseWriter, err error) {
-	var ex interface{ EKSException() string }
-	if errors.As(err, &ex) {
-		err = wire.WithReason(err, ex.EKSException())
-	}
-
-	e := errorTable().Resolve(err)
-	writeError(w, e.Status, e.Type, cerrors.Message(err))
+	e, msg := errorTable().Resolve(err), cerrors.Message(err)
+	awsjson.WriteRESTError(w, e, msg, errorBody{Code: e.Type, Message: msg})
 }

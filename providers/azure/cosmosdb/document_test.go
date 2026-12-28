@@ -89,7 +89,7 @@ func TestDocumentIfMatch(t *testing.T) {
 	for name, err := range map[string]error{
 		"replace": replaceErr, "upsert": upsertErr, "patch": patchErr, "delete": deleteErr,
 	} {
-		assert.True(t, cerrors.IsFailedPrecondition(err), "%s: %v", name, err)
+		assert.True(t, cerrors.GetCode(err) == cerrors.Aborted, "%s: %v", name, err)
 		assert.Equal(t, driver.CosmosPreconditionFailed, cerrors.ReasonOf(err), name)
 	}
 

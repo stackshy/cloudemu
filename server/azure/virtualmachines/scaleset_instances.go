@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -271,14 +272,13 @@ func scaleSetRollingUpgradeLatest(w http.ResponseWriter, r *http.Request, rp azu
 
 	for i := range sets {
 		if strings.EqualFold(sets[i].Name, rp.ResourceName) && inScaleSetScope(&sets[i], rp) {
-			azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-				"no rolling upgrade has been run for virtualMachineScaleSet "+rp.ResourceName)
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound,
+				"no rolling upgrade has been run for virtualMachineScaleSet "+rp.ResourceName))
 			return
 		}
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-		"virtualMachineScaleSet "+rp.ResourceName+" not found")
+	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "virtualMachineScaleSet "+rp.ResourceName+" not found"))
 }
 
 // scaleSetLocation resolves a scale set's location for rendering its VMs'

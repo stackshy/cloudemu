@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
 
@@ -61,7 +62,7 @@ func (h *Handler) serveAccountResource(w http.ResponseWriter, r *http.Request) {
 }
 
 func notImplemented(w http.ResponseWriter) {
-	writeError(w, http.StatusNotFound, "NotFoundException", "unsupported API Gateway path")
+	writeErr(w, cerrors.New(cerrors.NotFound, "unsupported API Gateway path"))
 }
 
 // serveListOf writes a paged list: GET collection of a family.
@@ -143,7 +144,7 @@ func (h *Handler) serveRestAPIImport(w http.ResponseWriter, r *http.Request, id 
 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusRequestEntityTooLarge, excBadRequest, err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, reasonImportTooLarge, err.Error()))
 		return
 	}
 

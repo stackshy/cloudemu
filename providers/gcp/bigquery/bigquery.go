@@ -53,13 +53,9 @@ func New(opts *config.Options) *Mock {
 	}
 }
 
-// now returns the provider clock's current time (real clock when unset).
+// now returns the provider clock's current time.
 func (m *Mock) now() time.Time {
-	if m.opts != nil && m.opts.Clock != nil {
-		return m.opts.Clock.Now().UTC()
-	}
-
-	return time.Now().UTC()
+	return m.opts.Clock.Now().UTC()
 }
 
 // newEtag returns a fresh opaque optimistic-concurrency tag.

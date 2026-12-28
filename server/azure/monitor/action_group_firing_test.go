@@ -14,6 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/monitor/armmonitor"
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azmonitor "github.com/stackshy/cloudemu/v2/providers/azure/monitor"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -80,7 +81,7 @@ func TestSDKAlarmBreachFiresActionGroup(t *testing.T) {
 
 	ctx := context.Background()
 
-	agClient, err := armmonitor.NewActionGroupsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	agClient, err := armmonitor.NewActionGroupsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +104,7 @@ func TestSDKAlarmBreachFiresActionGroup(t *testing.T) {
 
 	const agID = "/subscriptions/sub-1/resourceGroups/rg-1/providers/microsoft.insights/actionGroups/ops-ag"
 
-	alertClient, err := armmonitor.NewMetricAlertsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	alertClient, err := armmonitor.NewMetricAlertsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +157,7 @@ func TestSDKDimensionScopedAlertIgnoresOtherResource(t *testing.T) {
 
 	ctx := context.Background()
 
-	alertClient, err := armmonitor.NewMetricAlertsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	alertClient, err := armmonitor.NewMetricAlertsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +233,7 @@ func createWebhookAlert(t *testing.T, ts *httptest.Server, webhookURL string) st
 
 	ctx := context.Background()
 
-	agClient, err := armmonitor.NewActionGroupsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	agClient, err := armmonitor.NewActionGroupsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +253,7 @@ func createWebhookAlert(t *testing.T, ts *httptest.Server, webhookURL string) st
 
 	const agID = "/subscriptions/sub-1/resourceGroups/rg-1/providers/microsoft.insights/actionGroups/ops-ag"
 
-	alertClient, err := armmonitor.NewMetricAlertsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	alertClient, err := armmonitor.NewMetricAlertsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -171,7 +172,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed Eventarc v1 path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed Eventarc v1 path"))
 		return
 	}
 
@@ -197,7 +198,7 @@ func (h *Handler) serveTrigger(w http.ResponseWriter, r *http.Request, rt *route
 
 func (h *Handler) serveTriggerIAM(w http.ResponseWriter, r *http.Request, rt *route) {
 	if !gcpiam.IsVerb(rt.verb) {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported method "+rt.verb)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported method "+rt.verb))
 		return
 	}
 

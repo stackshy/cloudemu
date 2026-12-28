@@ -1,153 +1,81 @@
-# OCI Service Conventions
+# Adding an OCI service
 
-The contract every OCI service implementation follows. One service per branch,
-one PR to `development`. Read this before writing a service; it exists so
-seventeen independently-built services come out looking like one codebase.
+OCI isn't complete yet. These services have a place reserved and no code: Functions, DNS, Load Balancer, Queue, Cache, Container Registry, Events and Database. This page is for you if you want to write one of them, or extend one that exists. It holds what is special about OCI. For everything else, read [adding an operation](architecture-details.md#adding-an-operation) and [structure and naming](STRUCTURE.md).
 
-The foundation this builds on (`config` identity, `internal/idgen` OCIDs,
-`scope.Compartment`, `server/wire/ocirest`, `internal/ociwork`, the
-`Provider` and `Drivers` bundles) is already on `development`. Do not modify it
-without saying so in your PR, because every other service depends on it.
+A good service to copy from is VCN: `providers/oci/vcn` and `server/oci/vcn`.
 
-## Scope of one branch
+## The steps
 
-| Branch | Adds |
-|---|---|
-| `feat/oci-<service>` | `providers/oci/<service>/` and `server/oci/<service>/` |
+1. Write the provider in `providers/oci/<service>/`. It implements the interface in `services/<capability>/driver`, which is the same for all clouds.
+2. Write the handler in `server/oci/<service>/`.
+3. Run `go generate ./...`.
+4. Create the provider in `New` in `providers/oci/oci.go`, and add the handler to `server/oci/oci.go`. The fields are there already, so just fill them.
+5. Add the service to [OCI services](oci-services.md), with what it can't do.
 
-Assign your slot in `providers/oci/oci.go` `New()` and `server/oci/oci.go`
-`New()`, and map it in `server/oci/from_provider.go`. The struct fields already
-exist: fill them in, do not restructure them. Those three one-line edits are
-the only shared files a service branch touches.
+Make one pull request per service. Leave the shared code alone, or say in the pull request why you had to change it.
 
-## The three layers
+## What only OCI has
 
-A service implements the portable driver interface that already exists in
-`services/<name>/driver`. Do not define a new driver interface, and do not add
-an OCI-only one to that package: `coveragegen` renders every interface it finds
-under `services/<svc>/driver` against every provider implementing the service,
-so anything OCI-specific placed there is documented as an AWS, Azure and GCP
-capability too.
+Sometimes OCI needs something that the shared interface doesn't have, such as a compartment. Don't add it to `services/<capability>/driver`. The coverage pages are generated from there, and they would claim that AWS has it too.
 
-| Layer | Path | Contains |
-|---|---|---|
-| Provider mock | `providers/oci/<service>/` | `Mock` over `memstore.Store[V]`, implements the driver; OCI-only value types |
-| Wire handler | `server/oci/<service>/` | `Routes`/`ServeHTTP`, speaks OCI REST; the `Extras` capability interface |
-
-Start the mock with a compile-time interface check, as every other provider does:
+Write an interface called `Extras` next to the handler instead, and put its types in the provider package. The handler asks the driver whether it has these methods, and answers `501` if not:
 
 ```go
-var _ driver.Bucket = (*Mock)(nil)
-```
-
-### OCI-only capabilities
-
-What OCI needs and the portable interface cannot express goes consumer-side:
-declare an `Extras` interface in `server/oci/<service>`, put its value types in
-`providers/oci/<service>`, and have the handler discover it by type assertion,
-serving `501` when the wired driver does not satisfy it. `server/oci/vcn` is the
-reference; `server/oci/monitoring` and `server/oci/identity` follow it, the
-latter with one interface per resource family. The compile-time check that the
-mock satisfies the interface lives in the handler's test, where the import
-direction allows it:
-
-```go
+// in the test of the handler: the provider really has them
 var _ ocivcn.Extras = (*vcnprovider.Mock)(nil)
 ```
 
-Importing the provider package from the handler for those types is the
-established shape; `server/azure/aks` and `server/gcp/gke` do the same.
+## Who and where
 
-## Identity
+Take the tenancy and the region from the options. Never write one into the code.
 
-Read identity off `*config.Options`. Never hard-code a tenancy, compartment or
-realm.
+- `o.TenancyOCID` is the tenancy, which is also the root compartment.
+- `o.CompartmentID` is where a resource goes if the caller doesn't say.
+- `o.Realm` is `oc1` for the commercial cloud.
+- `o.OCIRegion()` is the region. Don't use `o.Region`: it can be `us-east-1`, which OCI doesn't have.
 
-| Field | Meaning |
-|---|---|
-| `o.TenancyOCID` | Root compartment |
-| `o.CompartmentID` | Where a resource lands when the caller names none |
-| `o.Realm` | `oc1` commercial, `oc2`/`oc3` government |
-| `o.OCIRegion()` | Region, substituting an OCI region for the AWS default |
-
-Use `o.OCIRegion()`, not `o.Region`. The latter defaults to `us-east-1`, which
-is not an OCI region and mints OCIDs with a nonsense region code.
-
-## OCIDs
-
-Generate every identifier with `idgen`, never by hand.
+Make an OCID with `idgen`:
 
 ```go
-idgen.OCID("instance", o.Realm, o.OCIRegion())  // ocid1.instance.oc1.iad.aaaaaaaa…
-idgen.GlobalOCID("compartment", o.Realm)        // ocid1.compartment.oc1..aaaaaaaa…
+idgen.OCID("instance", o.Realm, o.OCIRegion())   // ocid1.instance.oc1.iad.aaaaaaaa...
+idgen.GlobalOCID("compartment", o.Realm)         // ocid1.compartment.oc1..aaaaaaaa...
 ```
 
-Identity resources (compartments, users, groups, policies, dynamic groups)
-are region-agnostic and use `GlobalOCID`. Everything else is region-scoped.
-The resource type segment is the lowercase OCI resource name (`instance`,
-`vcn`, `subnet`, `bucket`, `vault`, `cluster`).
+Compartments, users, groups and policies are global. Everything else belongs to a region.
 
 ## Compartments
 
-`compartmentId` is required on nearly every OCI list call. Record it at create
-time and filter lists by it:
+Almost every list in OCI needs a `compartmentId`. Save it when the resource is created, and return only what is in exactly that compartment. Don't look into the ones below it, unless the caller sets `compartmentIdInSubtree`.
 
-```go
-scope.Scope{Compartment: compartmentID}
-```
+`ocirest.RequireCompartmentID(w, r)` reads the parameter and answers 400 if it isn't there. `ocirest.RequireCompartment` answers 404 for a compartment that doesn't exist.
 
-Matching is exact. Real OCI only descends the compartment tree when the caller
-passes `compartmentIdInSubtree=true`. Handlers get the parameter with
-`ocirest.RequireCompartmentID(w, r)`, which writes the 400 for you when it is
-missing. Use it on every list endpoint; do not fall back to listing across all
-compartments, which real OCI never does.
+## Writing the answer
 
-## Wire handlers
+Use `server/wire/ocirest` for every answer. It keeps the `opc-request-id` and turns an error into the one OCI would send. For example, "not found" and "not allowed" are both `404 NotAuthorizedOrNotFound`, so nobody can find out what exists.
 
-Use `server/wire/ocirest` for everything that touches the response:
+Read the body of a request with `DecodeJSON`. If the body is broken, it answers 400 by itself and returns `false`. Answer with `WriteJSON` when all went well, with `WriteDriverError` when the provider returned an error, and with `WriteError` when the handler found the mistake itself.
 
-| Helper | Use |
-|---|---|
-| `WriteJSON(w, r, status, v)` | Success. Stamps `opc-request-id` |
-| `WriteDriverError(w, r, err)` | Driver errors. Maps the canonical code to OCI's status and code |
-| `WriteError(w, r, status, code, msg)` | Errors raised in the handler itself |
-| `DecodeJSON(w, r, &v)` | Request bodies. Returns false once it has written the 400 |
-| `RequireCompartmentID(w, r)` | The required list parameter |
-| `Limit(r)` / `Page(r)` / `SetNextPage(w, tok)` | Pagination. `Limit` caps at `MaxLimit` |
-| `AcceptWorkRequest(w, r)` | Async mutations |
+For a list that comes in pages, use `Limit`, `Page` and `SetNextPage`. For a call that works in the background, use `AcceptWorkRequest`.
 
-The write helpers take the `*http.Request` so they can echo the caller's
-`opc-request-id`, which SDKs and logs correlate on, and mint one only when the
-caller sent none. Pass the request through; do not pass nil.
+A provider returns the shared codes, as in `errors.New(errors.NotFound, ...)`. It knows nothing about the error names of OCI.
 
-Never write an error body by hand. `WriteDriverError` is what keeps
-`NotFound` and `PermissionDenied` collapsing into the single
-`404 NotAuthorizedOrNotFound` that real OCI returns, so callers cannot probe
-across a compartment boundary.
+You don't check signatures. The server does that for every handler if somebody starts it with `--enforce-auth`.
 
-Do not verify request signatures. No provider in this repo authenticates, and
-the OCI SDK's signing is ignored the same way.
+Make your routes as narrow as you can. All OCI services share one port, so a route that is too wide takes the calls of another service. Two services with the same route stop the server from starting.
 
-### Routes
-
-Declare the narrowest routes that identify your service, by path template where
-one can say it. The router takes the most specific route, and building the
-server fails when two routes declare the same keys. A broad `Owns` predicate
-still swallows another service's traffic. If your paths overlap another
-service's, say so in the `Drivers` field comment. The GCP bundle
-does this for AlloyDB and GKE.
+If OCI has something you didn't build, claim the path and answer `501` with a sentence about what is missing. That's kinder than a 404.
 
 ## Work requests
 
-Mutations that are asynchronous in real OCI return `202` with an
-`opc-work-request-id` header. Mark the provider method and describe its work
-request; the interceptor chain records it once the call succeeds:
+OCI does many things in the background. It answers `202` with an `opc-work-request-id`, and the SDK polls until the work is done. In CloudEmu the work is done already, so the first poll says `SUCCEEDED`.
+
+Mark the method in the provider and describe the work next to it:
 
 ```go
 // CreateVolume creates a block volume.
 //
 //cloudemu:operation workrequest
-func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
+func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driver.VolumeInfo, error)
 
 func (m *Mock) createVolumeOperation(_ context.Context, _ driver.VolumeConfig, out *driver.VolumeInfo) (opdriver.Start, bool) {
     return ociwork.Request(m.opts, "compute", m.Scope(out.ID).Compartment, "CREATE_VOLUME",
@@ -155,67 +83,26 @@ func (m *Mock) createVolumeOperation(_ context.Context, _ driver.VolumeConfig, o
 }
 ```
 
-Run `go generate ./...` after adding a marker. The handler only stamps the
-header:
+Then run `go generate ./...`. In the handler you add the header and answer:
 
 ```go
 ocirest.AcceptWorkRequest(w, r)
 ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
 ```
 
-Every CloudEmu mutation completes synchronously, so the request is already
-`SUCCEEDED` when the waiter first polls. The envelope exists to satisfy SDK
-waiters and to carry the created resource's OCID back to them. The shared
-poller declares the `/workRequests` routes; do not serve them yourself.
+The `/workRequests` paths are served for you.
 
 ## Metrics
 
-If the service produces metrics, give the mock a `SetMonitoring` method:
-
-```go
-func (m *Mock) SetMonitoring(mon mondriver.Monitoring) { m.mon = mon }
-```
-
-`providers/oci.New` finds it by type assertion and wires it. Add the service to
-the slice in `wireMonitoring` if it belongs there.
-
-## Errors
-
-Return `errors.New(errors.<Code>, msg)` / `errors.Newf` from drivers. Use the
-canonical codes; the wire layer maps them. Do not return OCI error strings
-from a driver; the driver is provider-agnostic and the same code path serves
-the portable API.
-
-## Comments
-
-Match the density of the file next to yours. Struct fields are usually bare;
-where a comment earns its place it is one or two lines stating a fact. Type and
-function doc comments are typically a single sentence. No multi-paragraph
-rationale blocks, no embedded code samples in doc comments.
+If the service has metrics, write a `SetMonitoring` method and call it in `providers/oci/oci.go`, next to the others.
 
 ## Tests
 
-`go build ./... && go test ./...` and `golangci-lint run` must be clean before
-the PR. Table-driven tests with `testify`, matching the existing files.
+Test the provider, and test the handler with the real `oci-go-sdk`. Don't forget:
 
-Cover, at minimum:
+- a resource in another compartment isn't in the list
+- something that doesn't exist, and something that exists already
+- the OCIDs have the right type in them
+- which paths the handler takes, and which it leaves to others
 
-- Driver CRUD, including the not-found and already-exists paths
-- Compartment filtering: a resource in another compartment must not list
-- OCID shape for each resource type the service mints
-- Handler routing: what the routes claim and, importantly, what they do not
-- The wire response for one success and one error per operation family
-
-An SDK-compat test using `github.com/oracle/oci-go-sdk` against
-`httptest.NewServer` is the strongest evidence the handler is right. Add one
-where the SDK makes it practical.
-
-## Definition of done
-
-- [ ] Driver interface fully implemented, compile-time check present
-- [ ] Wire handler registered in `server/oci/oci.go`
-- [ ] Slot assigned in `providers/oci/oci.go` and `server/oci/from_provider.go`
-- [ ] `go build ./...` clean
-- [ ] `go test ./...` clean (the whole suite, not just your package)
-- [ ] `golangci-lint run` clean for the packages you touched
-- [ ] Operations added to `docs/services.md`
+Before you open the pull request, `go build ./...`, `go test ./...` and `golangci-lint run ./...` must be clean.

@@ -18,12 +18,11 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awscw "github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	cwprovider "github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	cwserver "github.com/stackshy/cloudemu/v2/server/aws/cloudwatch"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -292,12 +291,7 @@ func TestWidgetImageCBORAndJSON(t *testing.T) {
 	ts := newWidgetServer(t, 1)
 	widget := widgetJSON(t, basicWidget(nil))
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")))
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	c := awscw.NewFromConfig(cfg, func(o *awscw.Options) { o.BaseEndpoint = aws.String(ts.URL) })
 
@@ -351,9 +345,7 @@ func TestWidgetImageCBORAndJSON(t *testing.T) {
 func TestSearchCappedAt500(t *testing.T) {
 	ts := newWidgetServer(t, 520)
 
-	cfg, _ := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")))
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 	c := awscw.NewFromConfig(cfg, func(o *awscw.Options) { o.BaseEndpoint = aws.String(ts.URL) })
 
 	now := time.Now()

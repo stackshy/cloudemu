@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
+	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
 // Compile-time check that Mock satisfies the optional AzureVersionedBlob
@@ -102,13 +103,18 @@ func (m *Mock) getVersion(container, blob, versionID string) (*blobObject, error
 }
 
 // GetBlobVersion reads a specific version of a blob (GET ?versionid=…).
-func (m *Mock) GetBlobVersion(_ context.Context, container, blob, versionID string) (*driver.Object, error) {
+func (m *Mock) GetBlobVersion(ctx context.Context, container, blob, versionID string) (*driver.Object, error) {
 	ver, err := m.getVersion(container, blob, versionID)
 	if err != nil {
 		return nil, err
 	}
 
-	return &driver.Object{Info: objectInfo(ver), Data: ver.Data.Bytes()}, nil
+	data, err := storageengine.Load(ctx, m.opts.StorageEngine, ver.Data)
+	if err != nil {
+		return nil, err
+	}
+
+	return &driver.Object{Info: objectInfo(ver), Data: data}, nil
 }
 
 // HeadBlobVersion returns a specific version's info (HEAD ?versionid=…).
@@ -126,7 +132,7 @@ func (m *Mock) HeadBlobVersion(_ context.Context, container, blob, versionID str
 // DeleteBlobVersion permanently removes a specific version (DELETE
 // ?versionid=…). Removing the version that is currently the base blob's version
 // also removes the base blob, so a later base read returns NotFound.
-func (m *Mock) DeleteBlobVersion(_ context.Context, container, blob, versionID string) error {
+func (m *Mock) DeleteBlobVersion(ctx context.Context, container, blob, versionID string) error {
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
@@ -138,11 +144,13 @@ func (m *Mock) DeleteBlobVersion(_ context.Context, container, blob, versionID s
 			"blob %q version %q not found in container %q", blob, versionID, container)
 	}
 
-	ctr.versions.Delete(key)
+	m.editBlob(ctx, ctr, blob, func() {
+		ctr.versions.Delete(key)
 
-	if base, ok := ctr.objects.Get(blob); ok && base.VersionID == versionID {
-		ctr.objects.Delete(blob)
-	}
+		if base, ok := ctr.objects.Get(blob); ok && base.VersionID == versionID {
+			ctr.objects.Delete(blob)
+		}
+	})
 
 	return nil
 }

@@ -563,6 +563,7 @@ func TestCreateNATGatewayAllocationAlreadyAssociated(t *testing.T) {
 	_, err = m.CreateNATGateway(ctx, driver.NATGatewayConfig{AllocationID: eip.AllocationID})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "already associated")
+	assert.Equal(t, driver.AzureCodePublicIPAddressInUse, cerrors.ReasonOf(err))
 }
 
 // TestDeleteNATGatewayReleasesAllocation guards the DeleteNATGateway fix: the

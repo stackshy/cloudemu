@@ -23,12 +23,28 @@ type Containers interface {
 	State(ctx context.Context, s Scope) (State, bool)
 }
 
-// Member is a service that keeps resources in containers.
-type Member interface {
+// Holder is a service that keeps resources in containers.
+type Holder interface {
 	// Holds returns the id of a resource the service has in s, or "".
 	Holds(ctx context.Context, s Scope) (string, error)
+}
+
+// DeleteGuard can keep a container from being deleted, as a GCP lien does.
+type DeleteGuard interface {
+	// CheckDelete returns the error of a delete of s that must not happen.
+	CheckDelete(ctx context.Context, s Scope) error
+}
+
+// Purger is a service whose resources go with their container.
+type Purger interface {
 	// Purge deletes what the service has in s.
 	Purge(ctx context.Context, s Scope) error
+}
+
+// Member is a service that says what it has in a container and deletes it.
+type Member interface {
+	Holder
+	Purger
 }
 
 // Mover is a Member whose resources can move to another resource group, which

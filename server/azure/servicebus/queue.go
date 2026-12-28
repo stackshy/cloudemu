@@ -3,6 +3,7 @@ package servicebus
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
@@ -54,7 +55,7 @@ func (h *Handler) serveQueue(w http.ResponseWriter, r *http.Request, sp sbPath) 
 		existed, err := h.sb.DeleteNamespaceQueue(r.Context(), sp.ref(), name)
 		writeDeleted(w, existed, err)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 

@@ -213,7 +213,7 @@ func (m *Mock) startBackground(
 
 	m.emitStartedMetric(ctx, in.StateMachineArn, now)
 
-	awaitParked(ctx, m.launch(ctx, ed, h, spec, ""))
+	awaitParked(ctx, m.launch(ed, h, spec, ""))
 
 	// The run has recorded its first event by now.
 	if cur, ok := m.executions.Get(arn); ok {
@@ -239,19 +239,27 @@ func awaitParked(ctx context.Context, ch <-chan struct{}) {
 // marked running and owned by h) and returns a channel closed once its first history
 // event is recorded and its RUNNING status event published. prefix is the
 // close-metric prefix ("" or redrivenPrefix).
-func (m *Mock) launch(ctx context.Context, ed *execData, h *runHandle, spec *runSpec, prefix string) <-chan struct{} {
+func (m *Mock) launch(ed *execData, h *runHandle, spec *runSpec, prefix string) <-chan struct{} {
 	first := make(chan struct{})
 	in := spec.input
 	in.Integrations = m.integrations()
 	in.Now = m.now
-	announce := m.streamHistory(context.WithoutCancel(ctx), ed, h, &in, func() { close(first) })
 
 	// h still counts in its group, so the group's loops are open.
 	h.group.loops.Start(func(context.Context) {
 		defer m.runs.end(h)
+
+		// The run's own write scope, not the one of the request that started it.
+		// The run parks it while it waits, and between two states.
+		ctx, exit := m.opts.StateGate.EnterOwned(h.ctx, h.group.ctx.Done(), "sfn execution")
+		defer exit()
+
+		in.BetweenStates = func() { snapshot.Park(ctx)() }
+
+		announce := m.streamHistory(context.WithoutCancel(ctx), ed, h, &in, func() { close(first) })
 		defer announce()
 
-		res := interpret(h.ctx, spec.definition, &in)
+		res := interpret(ctx, spec.definition, &in)
 
 		announce()
 		m.finishBackground(context.WithoutCancel(ctx), ed.exec.ARN, h, res, prefix)

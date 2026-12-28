@@ -156,7 +156,7 @@ func (m *Mock) dropDeliveries() {
 	m.ReleaseTriggerLeases()
 }
 
-// functionInvoker is the Cloud Functions handler. A failing function does not
+// functionInvoker is Cloud Functions. A failing function does not
 // fail the publish.
 type functionInvoker = interface {
 	InvokeForTopic(ctx context.Context, project, topic string, event []byte)

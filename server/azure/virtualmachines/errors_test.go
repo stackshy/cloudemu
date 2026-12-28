@@ -69,34 +69,34 @@ func TestErrorsGolden(t *testing.T) {
 		azurearm.WriteChildNotImplemented(w, new(azurearm.ResourcePath))
 	})
 	pair("azurearm.WriteError 400 InvalidParameter", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "InvalidParameter", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 400 LocationRequired", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "LocationRequired", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationRequired, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 400 NicInUse", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "NicInUse", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonNicInUse, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 404 NotFound", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 404, "NotFound", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 404 ResourceNotFound", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 404, "ResourceNotFound", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 409 OperationNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 409, "OperationNotAllowed", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonOperationNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 409 PropertyChangeNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 409, "PropertyChangeNotAllowed", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonPropertyChangeNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 501, "NotImplemented", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("writeNotImplemented", func(w http.ResponseWriter, r *http.Request) { writeNotImplemented(w, "what") })
 

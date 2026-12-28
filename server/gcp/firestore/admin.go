@@ -209,7 +209,7 @@ func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	p, ok := parseAdminPath(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown firestore admin path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown firestore admin path"))
 		return
 	}
 
@@ -238,7 +238,7 @@ func (h *AdminHandler) serveDatabasesCollection(w http.ResponseWriter, r *http.R
 	case http.MethodGet:
 		h.listDatabases(w, r, p)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -252,7 +252,7 @@ func (h *AdminHandler) serveDatabaseResource(w http.ResponseWriter, r *http.Requ
 	case http.MethodDelete:
 		h.deleteDatabase(w, r, p)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -362,7 +362,7 @@ func decodeAdminBody(w http.ResponseWriter, r *http.Request) (map[string]any, bo
 			return map[string]any{}, true
 		}
 
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 
 		return nil, false
 	}

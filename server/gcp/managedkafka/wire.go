@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
 )
@@ -335,13 +336,13 @@ func fromDriverTopic(t *mkdriver.Topic) topicJSON {
 func writeOperation(w http.ResponseWriter, op *mkdriver.Operation, v any, typeURL string) {
 	resp, err := gcprest.TypedAny(v, typeURL)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
 	meta, err := operationMetadata(op)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 

@@ -66,16 +66,15 @@ func (h *Handler) requireParent(
 		return true
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "ParentResourceNotFound",
-		"Can not perform requested operation on nested resource. Parent resource '"+name+"' not found.")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound,
+		"Can not perform requested operation on nested resource. Parent resource '"+name+"' not found."))
 
 	return false
 }
 
 // writeNotFound writes ARM's ResourceNotFound for a namespace or a hub.
 func writeNotFound(w http.ResponseWriter, rp *azurearm.ResourcePath, typedName string) {
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-		azurearm.ResourceNotFoundMessage(providerName+"/"+typedName, rp.ResourceGroup))
+	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, azurearm.ResourceNotFoundMessage(providerName+"/"+typedName, rp.ResourceGroup)))
 }
 
 func writeNamespaceNotFound(w http.ResponseWriter, rp *azurearm.ResourcePath) {

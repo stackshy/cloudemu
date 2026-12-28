@@ -63,7 +63,8 @@ func (d *denyAll) take() []config.Call {
 // has the provider's cloud), the field's native label (natives[field], else
 // the package name) and the method name, and must stop there: a method with
 // an error result returns the interceptor's error, and none runs the mock.
-// Lifecycle plumbing and //cloudemu:nointercept methods are skipped.
+// Lifecycle plumbing and //cloudemu:nointercept methods are skipped. A field
+// that holds a raw mock fails, also behind a driver interface.
 func RunEveryCallIntercepted(t *testing.T, newProvider func(...config.Option) any, natives map[string]string) {
 	t.Helper()
 
@@ -73,6 +74,10 @@ func RunEveryCallIntercepted(t *testing.T, newProvider func(...config.Option) an
 
 	if len(fields) == 0 {
 		t.Fatal("the provider has no API field")
+	}
+
+	for _, name := range rawMockFields(t, provider) {
+		t.Errorf("%s holds a raw mock: the calls of the service never run the interceptors. Hold its API", name)
 	}
 
 	calls := 0
@@ -129,6 +134,48 @@ func apiFields(v reflect.Value) []apiField {
 	}
 
 	return out
+}
+
+// rawMockFields returns the exported fields of the provider struct v that hold
+// the Mock of a provider package, whatever type the field has. A mock without
+// a method the interceptors run on has no API and may stay.
+func rawMockFields(t *testing.T, v reflect.Value) []string {
+	t.Helper()
+
+	var out []string
+
+	for i := range v.NumField() {
+		f, field := v.Field(i), v.Type().Field(i)
+		if f.Kind() == reflect.Interface {
+			f = f.Elem()
+		}
+
+		if !field.IsExported() || f.Kind() != reflect.Pointer || f.IsNil() {
+			continue
+		}
+
+		pkg := f.Type().Elem().PkgPath()
+		if f.Type().Elem().Name() != "Mock" || !strings.HasPrefix(pkg, providersPath) {
+			continue
+		}
+
+		if runsInterceptors(f, noIntercept(t, pkg)) {
+			out = append(out, field.Name)
+		}
+	}
+
+	return out
+}
+
+// runsInterceptors reports whether mock has a method the interceptors run on.
+func runsInterceptors(mock reflect.Value, skip map[string]bool) bool {
+	for j := range mock.NumMethod() {
+		if name := mock.Type().Method(j).Name; !driverscan.LifecycleMethod(name) && !skip[name] && ctxFirst(mock.Method(j).Type()) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // checkIntercepted calls m and checks the deny-all interceptor stopped it.

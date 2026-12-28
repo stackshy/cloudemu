@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
@@ -61,7 +62,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := wsfsSplit(r.URL.Path)
 	if len(parts) < minPathSegs {
-		wsfsError(w, http.StatusNotFound, "ENDPOINT_NOT_FOUND", "unsupported path")
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDatabricksEndpointNotFound, "unsupported path"))
 
 		return
 	}
@@ -80,7 +81,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "get-status":
 		h.serveGetStatus(w, r)
 	default:
-		wsfsError(w, http.StatusNotFound, "ENDPOINT_NOT_FOUND", "unknown action: "+parts[3])
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDatabricksEndpointNotFound, "unknown action: "+parts[3]))
 	}
 }
 
@@ -99,7 +100,7 @@ func wsfsDecode(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, wsfsMaxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		wsfsError(w, http.StatusBadRequest, "MALFORMED_REQUEST", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonDatabricksMalformedRequest, "invalid JSON: "+err.Error()))
 
 		return false
 	}
@@ -113,20 +114,13 @@ func wsfsJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// wsfsErrorBody is the Databricks error envelope shape.
-type wsfsErrorBody struct {
-	ErrorCode string `json:"error_code"`
-	Message   string `json:"message"`
-}
-
-func wsfsError(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(wsfsErrorBody{ErrorCode: code, Message: msg})
+// writeErr writes err as the API answers it.
+func writeErr(w http.ResponseWriter, err error) {
+	azurearm.WriteJSONDataPlaneCErr(w, azurearm.DatabricksErrors(), err)
 }
 
 func wsfsMethodNotAllowed(w http.ResponseWriter) {
-	wsfsError(w, http.StatusMethodNotAllowed, "INVALID_PARAMETER_VALUE", "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // normalizePath trims trailing slashes (except for root) so paths compare

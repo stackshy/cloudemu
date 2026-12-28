@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // TestUpdateMIGDuringDelete deletes the group while an update of it is being
@@ -11,18 +12,18 @@ import (
 func TestUpdateMIGDuringDelete(t *testing.T) {
 	m := newTestMock()
 
-	if err := m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{Name: "g", Zone: "z1", TargetSize: 1}); err != nil {
+	if err := m.CreateInstanceGroupManagerGCP(t.Context(), driver.GCPInstanceGroupManager{Name: "g", Zone: "z1", TargetSize: 1}); err != nil {
 		t.Fatal(err)
 	}
 
-	err := m.UpdateInstanceGroupManagerGCP(t.Context(), "", "z1", "g", func(igm InstanceGroupManager) (InstanceGroupManager, error) {
+	err := m.UpdateInstanceGroupManagerGCP(t.Context(), "", "z1", "g", func(igm driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
 		igm.BaseInstanceName = "vm"
 
 		return igm, m.DeleteInstanceGroupManagerGCP(t.Context(), "", "z1", "g")
 	})
 
-	if _, present := m.GetInstanceGroupManagerGCP("", "z1", "g"); !cerrors.IsNotFound(err) || present {
-		t.Fatalf("update after a delete: err %v, group present %v, want NotFound and no group", err, present)
+	if g, getErr := m.GetInstanceGroupManagerGCP(t.Context(), "", "z1", "g"); !cerrors.IsNotFound(err) || !cerrors.IsNotFound(getErr) {
+		t.Fatalf("update after a delete: err %v, group %v, want NotFound and no group", err, g)
 	}
 }
 
@@ -31,13 +32,13 @@ func TestUpdateMIGDuringDelete(t *testing.T) {
 func TestUpdateMIGDuringResize(t *testing.T) {
 	m := newTestMock()
 
-	if err := m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{Name: "g", Zone: "z1", TargetSize: 1}); err != nil {
+	if err := m.CreateInstanceGroupManagerGCP(t.Context(), driver.GCPInstanceGroupManager{Name: "g", Zone: "z1", TargetSize: 1}); err != nil {
 		t.Fatal(err)
 	}
 
 	edits := 0
 
-	err := m.UpdateInstanceGroupManagerGCP(t.Context(), "", "z1", "g", func(igm InstanceGroupManager) (InstanceGroupManager, error) {
+	err := m.UpdateInstanceGroupManagerGCP(t.Context(), "", "z1", "g", func(igm driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
 		igm.BaseInstanceName = "vm"
 
 		if edits++; edits > 1 {
@@ -50,7 +51,7 @@ func TestUpdateMIGDuringResize(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if g, _ := m.GetInstanceGroupManagerGCP("", "z1", "g"); g.TargetSize != 5 || g.BaseInstanceName != "vm" {
-		t.Fatalf("targetSize %d baseInstanceName %q, want the resize to 5 and the new name", g.TargetSize, g.BaseInstanceName)
+	if g, err := m.GetInstanceGroupManagerGCP(t.Context(), "", "z1", "g"); err != nil || g.TargetSize != 5 || g.BaseInstanceName != "vm" {
+		t.Fatalf("group %+v, err %v, want the resize to 5 and the new name", g, err)
 	}
 }

@@ -122,12 +122,12 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
 
-func (m *Mock) emitMetric(name string, value float64, table string) {
+func (m *Mock) emitMetric(ctx context.Context, name string, value float64, table string) {
 	if m.monitoring == nil {
 		return
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
+	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{{
 		Namespace: metricNamespace, MetricName: name, Value: value, Unit: "Count",
 		Dimensions: map[string]string{"tableName": table}, Timestamp: m.opts.Clock.Now(),
 	}})

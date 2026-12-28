@@ -1,7 +1,7 @@
 // Package driver defines the contract for Azure Synapse Analytics
 // (Microsoft.Synapse/workspaces): workspaces and their dedicated SQL pools,
-// Spark (big data) pools, integration runtimes and managed identity SQL
-// control setting.
+// Spark (big data) pools, integration runtimes, IP firewall rules and managed
+// identity SQL control setting.
 //
 // Synapse is Azure-only, so AWS and GCP have no counterpart. The contract is
 // the ARM control plane; no SQL or Spark query runs.
@@ -25,4 +25,5 @@ type Synapse interface {
 	BigDataPools
 	IntegrationRuntimes
 	SQLControls
+	FirewallRules
 }

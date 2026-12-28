@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
@@ -50,8 +51,8 @@ func createThreeAZCluster(t *testing.T, m *kafka.Mock, name string) *driver.Clus
 func wantException(t *testing.T, err error, ex string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != ex {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != ex {
 		t.Fatalf("want %s, got %v", ex, err)
 	}
 }

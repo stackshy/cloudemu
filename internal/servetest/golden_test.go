@@ -60,6 +60,23 @@ func TestKeyPathsAbstractsNamesAndIDs(t *testing.T) {
 	}
 }
 
+// TestKeyPathsAbstractsIDsWithoutDigit: a random id can come out with letters
+// only. It is still no field name. The ids are put together here, so that no
+// source file has them as a word.
+func TestKeyPathsAbstractsIDsWithoutDigit(t *testing.T) {
+	for _, id := range []string{"EXQJ" + "ZKVWPNRTBD", "qxzj" + "vkwpgh", "fade" + "decafbad"} {
+		got, err := KeyPaths([]byte(`{"state":{"` + id + `":{"Name":"x","URL":"y","mixedCase":1}}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		want := []string{"/ object", "/state object", "/state/* object", "/state/*/Name string", "/state/*/URL string", "/state/*/mixedCase number"}
+		if !slices.Equal(got, want) {
+			t.Errorf("KeyPaths with the id %s = %q, want %q", id, got, want)
+		}
+	}
+}
+
 // TestShiftTimes: the times a document took on move by the same whole seconds
 // in every shape a snapshot writes (RFC 3339 with its zone and fraction, epoch
 // seconds and milliseconds), also the ones set to end later. The zero time, a

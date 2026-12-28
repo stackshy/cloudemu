@@ -3,12 +3,17 @@ package lifecycle
 import (
 	"context"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
 // CallWithTimeout runs fn, giving up with timedOut=true when d (0 = none)
 // elapses first. The abandoned call keeps running until it sees its context
 // end, but its result is dropped, so fn must not touch the caller's state. A
 // panic in fn is raised again here, on the caller's goroutine.
+//
+// With a timeout fn runs in a write scope of its own, because it may outlive
+// the caller's, and the caller's is parked meanwhile: the caller holds no lock.
 func CallWithTimeout[T any](ctx context.Context, d time.Duration, fn func(context.Context) T) (res T, timedOut bool) {
 	if d <= 0 {
 		return fn(ctx), false
@@ -24,7 +29,13 @@ func CallWithTimeout[T any](ctx context.Context, d time.Duration, fn func(contex
 
 	ch := make(chan outcome, 1)
 
+	resume := snapshot.Park(ctx)
+	defer resume()
+
 	go func() {
+		fctx, exit := snapshot.Detach(cctx)
+		defer exit()
+
 		var o outcome
 
 		defer func() {
@@ -32,7 +43,7 @@ func CallWithTimeout[T any](ctx context.Context, d time.Duration, fn func(contex
 			ch <- o
 		}()
 
-		o.res = fn(cctx)
+		o.res = fn(fctx)
 	}()
 
 	select {

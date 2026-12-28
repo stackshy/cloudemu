@@ -1,25 +1,42 @@
 # AGENTS.md
 
-Guidance for AI agents working in the cloudemu repository. (Human contributors: see [CONTRIBUTING.md](CONTRIBUTING.md).)
+This page is for AI agents that change the cloudemu repository. People start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
-> **Integrating cloudemu into an existing service = an endpoint override on the already-running service** (`AWS_ENDPOINT_URL` / `o.BaseEndpoint`, `option.WithEndpoint`, or the Azure ARM endpoint override). Server mode (run the binary/Docker image and point real code at the printed endpoints) is the default for integration/E2E; library/in-process mode (`httptest.NewServer`, typed Go API) is for Go unit tests written inside cloudemu-aware code. Details: [docs/integration.md](docs/integration.md).
+> **Do you only want an app to use cloudemu?** Then don't change this repository. Run the binary or the Docker image and change the endpoint of the app's SDK (`AWS_ENDPOINT_URL` or `o.BaseEndpoint`, `option.WithEndpoint`, or the Azure ARM endpoint). [llms.txt](llms.txt) has the exact settings, and [docs/integration.md](docs/integration.md) the details. Running cloudemu inside the process (`httptest.NewServer` or the typed Go API) is only for Go unit tests in code that already imports it.
 
 ## What cloudemu is
 
-A local, in-memory emulator for the AWS, Azure, GCP, OCI, and Kubernetes **APIs**. It runs three ways: as a standalone server (the `cloudemu serve` binary or the `ghcr.io/stackshy/cloudemu` Docker image) that any app in any language points at, and in-process from Go via either the SDK-compat HTTP server or the typed Go API. It emulates control surfaces, not a real cloud — by default it does not run workloads/containers, authenticate requests, or enforce quotas. `--enforce-auth` turns on authentication, and the `:engines` image runs real workloads. State is in-memory and resettable, so it is ephemeral by default (lost on process exit unless saved); persistence is opt-in — the whole emulator's state can be snapshotted to one JSON file (`snapshot save`/`load`, the `/_cloudemu/snapshot` endpoint, the `persist` package) or kept in a state directory that each save updates (`--persist`), and restored identity-preservingly across all four providers. See the [README](README.md) for the full framing and scope.
+cloudemu is a local emulator of the AWS, Azure, GCP, OCI and Kubernetes **APIs**. It runs as a server that any app in any language can use (`cloudemu serve` or the Docker image `ghcr.io/stackshy/cloudemu`), as an HTTP server inside a Go process, or through the typed Go API. It follows the rules of the real services and keeps their state in memory, but by default it runs no workloads or containers, checks no credentials and enforces no quotas.
+
+`--enforce-auth` turns on the credential check, and the `:engines` image runs real workloads. State is gone on exit unless you save it: to one JSON file (`snapshot save` and `load`, the `/_cloudemu/snapshot` endpoint, the `persist` package) or to a state directory that each save updates (`--persist`). A restore brings back all four providers with the same IDs. The [README](README.md) has the full scope.
 
 ## Where the capabilities are
 
-Do not scrape prose to answer "what can cloudemu do." Use the generated, can't-drift sources:
+To find out what cloudemu can do, read the generated files, not the prose:
 
-- [docs/coverage/README.md](docs/coverage/README.md) — human index: every service, every operation, native name per provider.
-- [docs/coverage/coverage.json](docs/coverage/coverage.json) — the full capability set, machine-readable (parse this instead of scraping the docs).
+- [docs/coverage/coverage.json](docs/coverage/coverage.json) has every service, operation and provider. Parse this one.
+- [docs/coverage/README.md](docs/coverage/README.md) is the same for people, with the native name in each cloud.
 
-These are produced from the driver interfaces in `services/*/driver` by `go generate`, so they never promise a capability the code lacks.
+`go generate` makes them from the driver interfaces in `services/*/driver`, so they never list something the code lacks. No cloud is complete: `coverage.json` lists the services and operations each one has. OCI (`providers/oci/`) has the fewest; a service that is not built yet is a `nil` field there.
 
-## Architecture (one paragraph)
+## How a call travels
 
-Three layers: a driver interface per service (`services/<svc>/driver/`), the interceptors around every driver call (`features/intercept`, generated into `intercept_gen.go`), and a provider per cloud that does the work and keeps the state in memory (`providers/{aws,azure,gcp,oci}/<native>/`). The wire handlers in `server/<cloud>/<native>/` translate HTTP into driver calls and hold no rules or state. AWS, Azure, and GCP are fully implemented. OCI (`providers/oci/`) is in progress — its foundation is in place and services land one at a time, so a service not yet built reads as `nil`; consult `docs/coverage/` for which ones exist rather than any prose. Full detail: [docs/architecture.md](docs/architecture.md).
+1. The server (`server/`) finds the handler of the service and does the checks that every service needs.
+2. The handler (`server/<cloud>/<native>/`) translates HTTP into a driver call. It holds no rules and no state.
+3. The driver (`services/<svc>/driver/`) is the Go interface of the service.
+4. The interceptors (`features/intercept`, generated into `intercept_gen.go`) run around every driver call. They record, delay or fail it.
+5. The provider (`providers/{aws,azure,gcp,oci}/<native>/`) does the work and keeps the state in memory.
+
+Go code that uses cloudemu as a library starts at step 3. More: [docs/architecture.md](docs/architecture.md).
+
+## Where a change goes
+
+- A wrong field name or status code in the answer: the handler.
+- Behavior that differs from the real cloud, such as validation, defaults and not-found checks: the provider.
+- A missing operation: the driver first, then the provider, then the handler.
+- Something that has to happen on every call: an interceptor.
+
+[Architecture details](docs/architecture-details.md) shows how to add an operation step by step, and [Structure](docs/STRUCTURE.md) says what files are called. If a test named `TestGuard...` fails, look it up in [Architecture rules](docs/architecture-rules.md).
 
 ## Build, test, lint
 
@@ -29,15 +46,20 @@ go test ./...
 golangci-lint run --timeout=9m ./...
 ```
 
-Run all three before proposing a change. Lint must be clean (0 issues).
+Run all three before you propose a change. Lint must report 0 issues.
 
 ## Tests that protect every fix
 
-Every PR adds or keeps the tests that pin what it changes: real-user tests (real SDKs, CLIs and Terraform against the `cloudemu serve` binary and the Docker image, the in-process server, the typed Go library, and persistence round trips) and guard tests for the architecture rules. A broken rule or a broken real-user flow fails CI; no check is report-only. How to write and run them: [Testing like a real user](docs/real-user-tests.md).
+Every PR adds or keeps the tests for what it changes. There are two kinds:
+
+- Real-user tests run real SDKs, CLIs and Terraform against the `cloudemu serve` binary and the Docker image. They also cover the in-process server, the typed Go library, and saving and restoring state.
+- Guard tests check the architecture rules.
+
+A broken rule or a broken real-user flow fails CI; no check is report-only. How to write and run them: [Testing like a real user](docs/real-user-tests.md).
 
 ## Conventions that matter
 
-- **Mirror across providers.** A behavior added to one provider should be added to AWS, Azure, and GCP unless the capability genuinely doesn't exist there.
-- **Regenerate coverage after interface or wiring changes.** If you touch a `services/*/driver` interface or wire a service into a provider factory, run `go generate ./...` and commit the updated `docs/coverage/` output.
-- **Per-service non-goals** are hand-maintained in `docs/coverage/nongoals/<service>.md` and inlined by the generator; the rest of `docs/coverage/` is generated — do not edit it by hand.
-- **Deterministic time** via `config.FakeClock` for time-dependent tests.
+- **Do it for all clouds.** Behavior you add to one provider goes into AWS, Azure and GCP, unless the capability doesn't exist there.
+- **Regenerate coverage.** If you change a `services/*/driver` interface or wire a service into a provider factory, run `go generate ./...` and commit the new `docs/coverage/`.
+- **Limits of a service** are written by hand in `docs/coverage/nongoals/<service>.md`, and the generator copies them into the page. Everything else in `docs/coverage/` is generated. Do not edit it by hand.
+- **Use `config.FakeClock`** in tests that depend on time.

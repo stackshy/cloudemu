@@ -1,6 +1,6 @@
 // Package synapse serves the Azure Synapse Analytics ARM control-plane API
 // (Microsoft.Synapse/workspaces and their sqlPools, bigDataPools,
-// integrationRuntimes and managedIdentitySqlControlSettings). Real azure-sdk-for-go armsynapse clients drive this
+// integrationRuntimes, firewallRules and managedIdentitySqlControlSettings). Real azure-sdk-for-go armsynapse clients drive this
 // surface the same way they hit management.azure.com.
 //
 // Workspaces own their child pools and runtimes; deleting a workspace cascades
@@ -35,12 +35,16 @@ const (
 	childBigData    = "bigDataPools"
 	childIntRuntime = "integrationRuntimes"
 	childSQLControl = "managedIdentitySqlControlSettings"
+	childFirewall   = "firewallRules"
 
 	actionPause  = "pause"
 	actionResume = "resume"
 	actionStart  = "start"
 	actionStop   = "stop"
 
+	actionReplaceAllFirewallRules = "replaceAllIpFirewallRules" // on the workspace
+
+	wsActionDepth       = 2 // workspaces/{w}/{action}
 	childMaxDepth       = 3 // workspaces/{w}/{child}/{name}
 	childActionDepth    = 4 // ... /{name}/{action}
 	sqlPoolSettingDepth = 5 // workspaces/{w}/sqlPools/{p}/{setting}/{settingName}
@@ -73,7 +77,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -109,6 +113,10 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 		h.serveIntRuntime(w, r, rp)
 	case strings.EqualFold(rp.SubResource, childSQLControl):
 		h.serveSQLControl(w, r, rp)
+	case strings.EqualFold(rp.SubResource, childFirewall):
+		h.serveFirewallRule(w, r, rp)
+	case strings.EqualFold(rp.SubResource, actionReplaceAllFirewallRules):
+		h.replaceAllFirewallRules(w, r, rp)
 	default:
 		azurearm.WriteUnknownType(w, r, rp)
 	}
@@ -203,5 +211,5 @@ func onlyGet(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }

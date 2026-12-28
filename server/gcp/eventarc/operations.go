@@ -11,7 +11,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	eaprov "github.com/stackshy/cloudemu/v2/providers/gcp/eventarc"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -26,15 +25,14 @@ const (
 
 const defaultContentType = "application/json"
 
-// triggerBusName is the backing event bus of a project's location. Triggers
-// persisted before buses were per project live on the location-only name.
+// busFor is the backing event bus of a project's location.
 func (h *Handler) busFor(ctx context.Context, project, location string) string {
-	legacy := "eventarc-" + location
+	name, legacy := ebdriver.EventarcBusNames(project, location)
 	if info, err := h.bus.GetEventBus(ctx, legacy); err == nil && info.Scope.Project == project {
 		return legacy
 	}
 
-	return legacy + "." + project
+	return name
 }
 
 // rule returns the stored trigger, reporting a missing one under its own name.
@@ -51,7 +49,7 @@ func (h *Handler) rule(ctx context.Context, rt *route) (*ebdriver.Rule, error) {
 func (h *Handler) createTrigger(w http.ResponseWriter, r *http.Request, rt *route) {
 	triggerID := r.URL.Query().Get("triggerId")
 	if triggerID == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "triggerId is required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "triggerId is required"))
 		return
 	}
 
@@ -206,19 +204,19 @@ func (h *Handler) newMeta(ctx context.Context, rt *route, body *triggerJSON) (tr
 	}
 
 	base := "projects/" + rt.project
-	meta.Subscription = base + "/subscriptions/" + eaprov.TransportName(rt.location+"-"+rt.id+"-sub", meta.UID)
+	meta.Subscription = base + "/subscriptions/" + ebdriver.EventarcTransportName(rt.location+"-"+rt.id+"-sub", meta.UID)
 
 	if body.Transport == nil || body.Transport.Pubsub == nil || body.Transport.Pubsub.Topic == "" {
-		meta.Topic = base + "/topics/" + eaprov.TransportName(rt.location+"-"+rt.id, meta.UID)
+		meta.Topic = base + "/topics/" + ebdriver.EventarcTransportName(rt.location+"-"+rt.id, meta.UID)
 		meta.OwnsTopic = true
 
 		return meta, nil
 	}
 
 	meta.Topic = body.Transport.Pubsub.Topic
-	if typ, _ := filterValue(body.EventFilters, filterAttrType); typ != eventTypePubsubPublished {
+	if typ, _ := filterValue(body.EventFilters, filterAttrType); typ != ebdriver.EventarcPubsubPublished {
 		return meta, cerrors.Newf(cerrors.InvalidArgument,
-			"transport.pubsub.topic can only be set for %s triggers", eventTypePubsubPublished)
+			"transport.pubsub.topic can only be set for %s triggers", ebdriver.EventarcPubsubPublished)
 	}
 
 	if h.transport != nil && !h.transport.TopicExists(ctx, meta.Topic) {
@@ -234,7 +232,7 @@ func (h *Handler) newMeta(ctx context.Context, rt *route, body *triggerJSON) (tr
 func (h *Handler) admit(ctx context.Context, rt *route, body *triggerJSON) (ebdriver.Target, error) {
 	var none ebdriver.Target
 
-	if !eaprov.ValidResourceID(rt.id) {
+	if !ebdriver.ValidEventarcID(rt.id) {
 		return none, cerrors.Newf(cerrors.InvalidArgument, "invalid resource id %q", rt.id)
 	}
 
@@ -294,11 +292,11 @@ func (h *Handler) listTriggers(w http.ResponseWriter, r *http.Request, rt *route
 		return
 	}
 
-	page, perr := pagination.PaginateSorted(rules,
-		func(a, b ebdriver.Rule) bool { return a.Name < b.Name },
+	page, perr := pagination.KeyedPage(rules,
+		func(v ebdriver.Rule) []string { return []string{v.Name} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r, maxTriggerPageSize))
 	if perr != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 

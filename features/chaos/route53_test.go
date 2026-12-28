@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/route53"
 	r53types "github.com/aws/aws-sdk-go-v2/service/route53/types"
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/chaos"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -29,7 +29,7 @@ func TestSDKUpsertObservesChaos(t *testing.T) {
 
 	client := route53.New(route53.Options{
 		Region: "us-east-1", BaseEndpoint: aws.String(ts.URL), RetryMaxAttempts: 1,
-		Credentials: credentials.NewStaticCredentialsProvider("t", "t", ""),
+		Credentials: sdkconfig.AWS("", "", "t", "t", "").Credentials,
 	})
 	ctx := context.Background()
 

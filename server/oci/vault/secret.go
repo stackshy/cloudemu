@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -95,16 +96,12 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
 	if req.SecretContent == nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "secretContent is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "secretContent is required"))
 		return
 	}
 
@@ -199,7 +196,7 @@ func (h *Handler) updateSecret(w http.ResponseWriter, r *http.Request, id string
 
 	// UpdateSecretDetails has no keyId: a secret's key is fixed at creation.
 	if req.KeyID != "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "keyId cannot be changed on update")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "keyId cannot be changed on update"))
 		return
 	}
 
@@ -344,16 +341,15 @@ func (h *Handler) cancelSecretVersionDeletion(w http.ResponseWriter, r *http.Req
 // decodeContent reads a secretContent payload, which OCI base64-encodes.
 func decodeContent(w http.ResponseWriter, r *http.Request, sc *secretContent) ([]byte, bool) {
 	if sc.ContentType != "" && sc.ContentType != contentTypeBase64 {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"secretContent.contentType "+sc.ContentType+" is not supported; only "+contentTypeBase64+" is")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
+			"secretContent.contentType "+sc.ContentType+" is not supported; only "+contentTypeBase64+" is"))
 
 		return nil, false
 	}
 
 	content, err := base64.StdEncoding.DecodeString(sc.Content)
 	if err != nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"secretContent.content is not valid base64")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "secretContent.content is not valid base64"))
 
 		return nil, false
 	}

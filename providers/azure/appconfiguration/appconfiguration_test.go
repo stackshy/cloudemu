@@ -3,6 +3,7 @@ package appconfiguration_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -292,5 +293,23 @@ func TestDiscoverConfigurationStores(t *testing.T) {
 	items, err := m.DiscoverConfigurationStores(ctx)
 	if err != nil || len(items) != 1 {
 		t.Fatalf("discover: err=%v n=%d", err, len(items))
+	}
+}
+
+func TestCreationDateUsesClock(t *testing.T) {
+	fc := config.NewFakeClock(time.Date(2023, 3, 4, 5, 6, 7, 0, time.UTC))
+	m := appconfiguration.New(config.NewOptions(config.WithClock(fc)))
+
+	for range 2 { // the second call is an update and keeps the date
+		s, _, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "store", standardInput())
+		if err != nil {
+			t.Fatalf("CreateOrUpdate: %v", err)
+		}
+
+		if s.CreationDate != "2023-03-04T05:06:07Z" {
+			t.Fatalf("CreationDate = %q, want 2023-03-04T05:06:07Z", s.CreationDate)
+		}
+
+		fc.Advance(time.Hour)
 	}
 }

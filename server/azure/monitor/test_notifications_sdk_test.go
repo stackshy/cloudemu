@@ -17,6 +17,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/monitor/armmonitor"
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -67,7 +68,7 @@ func TestTestNotificationIDsAreNumericAndUnique(t *testing.T) {
 	opts := armClientOptions(ts)
 	opts.PerCallPolicies = append(opts.PerCallPolicies, rec)
 
-	c, err := armmonitor.NewActionGroupsClient("sub-1", fakeCred{}, opts)
+	c, err := armmonitor.NewActionGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

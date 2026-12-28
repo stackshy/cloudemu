@@ -62,7 +62,7 @@ func (h *Handler) serveSQLPoolSetting(w http.ResponseWriter, r *http.Request, rp
 			})
 		}
 	case !strings.EqualFold(rp.Rest, s.name):
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", s.segment+" not found: "+rp.Rest)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, s.segment+" not found: "+rp.Rest))
 	case r.Method == http.MethodPut:
 		var req sqlPoolSettingRequest
 		if !azurearm.DecodeJSON(w, r, &req) {

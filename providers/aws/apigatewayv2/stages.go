@@ -9,7 +9,7 @@ import (
 
 // CreateStage creates a Stage on an API. StageName is the stage's identity, so
 // a duplicate name is a conflict.
-func (m *Mock) CreateStage(_ context.Context, apiID string, in *driver.CreateStageInput) (*driver.Stage, error) {
+func (m *Mock) CreateStage(ctx context.Context, apiID string, in *driver.CreateStageInput) (*driver.Stage, error) {
 	ad, err := m.getAPI(apiID)
 	if err != nil {
 		return nil, err
@@ -27,7 +27,7 @@ func (m *Mock) CreateStage(_ context.Context, apiID string, in *driver.CreateSta
 		return nil, err
 	}
 
-	if err := m.validateAccessLog(in.AccessLogSettings); err != nil {
+	if err := m.validateAccessLog(ctx, in.AccessLogSettings); err != nil {
 		return nil, err
 	}
 
@@ -96,7 +96,7 @@ func (m *Mock) GetStages(_ context.Context, apiID string, page *driver.PageInput
 }
 
 // UpdateStage applies the non-nil fields of in to a stored Stage (PATCH).
-func (m *Mock) UpdateStage(_ context.Context, apiID, stageName string, in *driver.UpdateStageInput) (*driver.Stage, error) {
+func (m *Mock) UpdateStage(ctx context.Context, apiID, stageName string, in *driver.UpdateStageInput) (*driver.Stage, error) {
 	ad, err := m.getAPI(apiID)
 	if err != nil {
 		return nil, err
@@ -113,7 +113,7 @@ func (m *Mock) UpdateStage(_ context.Context, apiID, stageName string, in *drive
 		return nil, err
 	}
 
-	if err := m.validateAccessLog(in.AccessLogSettings); err != nil {
+	if err := m.validateAccessLog(ctx, in.AccessLogSettings); err != nil {
 		return nil, err
 	}
 

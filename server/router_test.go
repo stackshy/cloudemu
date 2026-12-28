@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,7 @@ import (
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // routed is a handler that declares the routes it is given.
@@ -195,6 +197,29 @@ func TestRouterResolveTiers(t *testing.T) {
 
 	rt = newRouter(t, &routed{name: "path", routes: []server.Route{route("path", server.Match{PathPrefix: "/a/"})}})
 	checkProbes(t, rt, []probe{{name: "unknown", target: "/b", want: "<nil>"}})
+}
+
+// TestRouterGRPCService checks that a gRPC call reaches only the route of its
+// service, and an HTTP request to the same path never does.
+func TestRouterGRPCService(t *testing.T) {
+	rt := newRouter(t,
+		&routed{name: "path", routes: []server.Route{route("path", server.Match{PathPrefix: "/"})}},
+		&routed{name: "grpc", routes: []server.Route{route("grpc", server.Match{GRPCService: "a.v1.Tables"})}},
+	)
+
+	for _, tt := range []struct{ service, want string }{{"a.v1.Tables", "grpc"}, {"a.v1.Other", "<nil>"}, {"", "path"}} {
+		r := httptest.NewRequest(http.MethodPost, "/a.v1.Tables/Create", http.NoBody)
+		if tt.service != "" {
+			r = r.WithContext(server.WithGRPCCall(r.Context(), server.GRPCCall{Service: tt.service, Method: "Create"}))
+		}
+
+		got := "<nil>"
+		if _, _, h := rt.Resolve(r); h != nil {
+			got = nameOf(h)
+		}
+
+		assert.Equal(t, tt.want, got, "service %q", tt.service)
+	}
 }
 
 // TestRouterARMNestedTypes checks that a nested ARM type matches the type
@@ -392,6 +417,7 @@ func TestRouterRejectsBadRoutes(t *testing.T) {
 		"relative template":      {Service: "s", Match: server.Match{Template: "a/b"}},
 		"segment after optional": {Service: "s", Match: server.Match{Template: "/a/{b?}/c"}},
 		"optional and rest":      {Service: "s", Match: server.Match{Template: "/a/**/{b?}"}},
+		"grpc and path":          {Service: "s", Match: server.Match{GRPCService: "a.B", PathPrefix: "/"}},
 		"bad segment":            {Service: "s", Match: server.Match{Template: "/a/b*"}},
 		"empty segment":          {Service: "s", Match: server.Match{Template: "/a//b"}},
 	}
@@ -535,6 +561,8 @@ func declaredServers(t *testing.T) map[string][]server.Handler {
 func TestGuardRoutesDeclared(t *testing.T) {
 	t.Run("kubernetes mounts", checkKubernetesMounts)
 
+	t.Run("azure data planes", checkAzureDataPlaneAuth)
+
 	own := map[string][]string{"aws": {"apigateway.invocationCodec", "apigatewayv2.invocationCodec"}}
 
 	for name, hs := range declaredServers(t) {
@@ -546,6 +574,36 @@ func TestGuardRoutesDeclared(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+// checkAzureDataPlaneAuth fails when a route of an Azure data plane does not
+// say how its callers sign in. The data planes of entraOnly take the bearer
+// tokens of Resource Manager and nothing else (D2-def-azure-data-plane-keys).
+func checkAzureDataPlaneAuth(t *testing.T) {
+	t.Helper()
+
+	entraOnly := []string{
+		scope.DataPlaneCognitive, scope.DataPlaneDatabricks, scope.DataPlaneKusto,
+		scope.DataPlaneNotificationHubs, scope.DataPlaneSearch, scope.DataPlaneServiceBus,
+	}
+	checked := 0
+
+	srv, ok := azureserver.New(azureserver.DriversFrom(cloudemu.NewAzure())).(*server.Server)
+	require.True(t, ok)
+
+	for _, h := range server.HandlersOf(srv) {
+		for _, r := range h.Routes() {
+			if r.DataPlane == "" || slices.Contains(entraOnly, r.DataPlane) {
+				continue
+			}
+
+			checked++
+
+			assert.NotEmpty(t, r.Auth, "%T: a %s route names no Auth", h, r.DataPlane)
+		}
+	}
+
+	assert.NotZero(t, checked)
 }
 
 // checkKubernetesMounts fails when a cloud's server serves /k8s/ itself rather

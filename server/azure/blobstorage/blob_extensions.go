@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -24,7 +25,7 @@ func (h *Handler) stageBlock(w http.ResponseWriter, r *http.Request, ext blobExt
 
 	blockID := r.URL.Query().Get("blockid")
 	if blockID == "" {
-		writeError(w, http.StatusBadRequest, "InvalidQueryParameterValue", "missing blockid")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidQueryParameterValue, "missing blockid"))
 		return
 	}
 
@@ -59,7 +60,7 @@ func (h *Handler) commitBlockList(w http.ResponseWriter, r *http.Request, ext bl
 
 	blocks, err := parseBlockListXML(body)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidBlockList", err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidBlockList, err.Error()))
 		return
 	}
 
@@ -124,7 +125,7 @@ func (h *Handler) setBlobProperties(w http.ResponseWriter, r *http.Request, ext 
 func (h *Handler) setBlobTier(w http.ResponseWriter, r *http.Request, ext blobExt, container, blob string) {
 	tier := r.Header.Get("x-ms-access-tier")
 	if tier == "" {
-		writeError(w, http.StatusBadRequest, "MissingRequiredHeader", "x-ms-access-tier is required")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonMissingRequiredHeader, "x-ms-access-tier is required"))
 		return
 	}
 
@@ -237,8 +238,8 @@ func appendConditions(w http.ResponseWriter, r *http.Request) (storagedriver.App
 
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 {
-			writeError(w, http.StatusBadRequest, "InvalidHeaderValue",
-				"The value for one of the HTTP headers is not in the correct format.")
+			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidHeaderValue,
+				"The value for one of the HTTP headers is not in the correct format."))
 			return cond, false
 		}
 
@@ -252,7 +253,7 @@ func appendConditions(w http.ResponseWriter, r *http.Request) (storagedriver.App
 func (h *Handler) setContainerMetadata(w http.ResponseWriter, r *http.Request, container string) {
 	ext, ok := h.bucket.(blobExt)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "container metadata not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "container metadata not supported"))
 		return
 	}
 
@@ -298,7 +299,7 @@ func blobContentType(r *http.Request) string {
 func readLimitedBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPutBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "could not read body")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "could not read body"))
 		return nil, false
 	}
 

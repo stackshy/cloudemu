@@ -131,6 +131,15 @@ func Deferrals() ([]Deferral, error) {
 	return out, err
 }
 
+// ParseDeferrals is Deferrals on doc, the text of a revision of
+// docs/architecture-rules.md.
+func ParseDeferrals(doc string) ([]Deferral, error) {
+	return parseDeferrals(strings.NewReader(doc))
+}
+
+// IsDeferralID reports whether id has the form of an id of the Deferrals table.
+func IsDeferralID(id string) bool { return deferralIDPattern().MatchString(id) }
+
 func withRulesDoc(fn func(io.Reader) error) error {
 	root, err := RepoRoot()
 	if err != nil {

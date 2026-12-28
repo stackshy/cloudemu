@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -14,6 +15,8 @@ const fieldInstanceSubnetwork = "resource.networkInterfaces[0].subnetwork"
 // ResolveGCPInterface finds the network and subnetwork an instance attaches to.
 // With only a network it is the network's own subnetwork in the region, with
 // only a subnetwork that one's network, and with neither the default network.
+// A custom mode network needs the subnetwork.
+// https://cloud.google.com/compute/docs/reference/rest/v1/instances/insert
 //
 //cloudemu:nointercept a lookup for the instance call that needs it
 func (m *Mock) ResolveGCPInterface(ctx context.Context, nic *driver.GCPInterface) (*driver.GCPMembership, error) {
@@ -38,6 +41,10 @@ func (m *Mock) ResolveGCPInterface(ctx context.Context, nic *driver.GCPInterface
 	}
 
 	switch {
+	case sub == nil && customMode(v):
+		return nil, cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonGCPSubnetworkRequired,
+			"Invalid value for field 'resource.networkInterfaces[0]': '%s'. "+
+				"Subnetwork should be specified for custom subnetmode network", out.NetworkID)
 	case sub == nil:
 		sub = m.regionSubnet(v, nic.Region)
 	case sub.VPCID != out.VPCID:
@@ -108,6 +115,12 @@ func (m *Mock) interfaceNetwork(project, ref string) (*vpcData, error) {
 	}
 
 	return nil, subnetNotFound(path)
+}
+
+// customMode reports whether v is a network of the Compute Engine API without
+// auto mode. One the portable API made has no mode.
+func customMode(v *vpcData) bool {
+	return v.Tags[NetworkNameTag] != "" && v.Tags[driver.GCPAutoModeTag] != tagTrue
 }
 
 // regionSubnet is the subnetwork of v in region that an auto mode network has:

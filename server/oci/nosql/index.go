@@ -44,8 +44,8 @@ func (h *Handler) createIndex(w http.ResponseWriter, r *http.Request, tableID st
 
 	for _, k := range req.Keys {
 		if k.JSONPath != "" || k.JSONFieldType != "" {
-			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-				"JSON-path index keys (jsonPath, jsonFieldType) are not supported; CloudEmu indexes declared columns")
+			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
+				"JSON-path index keys (jsonPath, jsonFieldType) are not supported; CloudEmu indexes declared columns"))
 
 			return
 		}

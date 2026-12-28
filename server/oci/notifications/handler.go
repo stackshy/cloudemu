@@ -62,15 +62,6 @@ const (
 	actionChangeCompartment = "changeCompartment"
 )
 
-// Error codes the handler raises itself.
-const (
-	codeInvalidParameter = "InvalidParameter"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
-	codeNoEtagMatch      = "NoEtagMatch"
-)
-
 // maxPathSegments is /{version}/{collection}/{id}/{sub}/{action}.
 const maxPathSegments = 5
 
@@ -86,7 +77,7 @@ type Extras interface {
 		ctx context.Context, cfg notifdriver.TopicConfig, ifMatch string,
 	) (*notifdriver.TopicInfo, error)
 	UpdateTopicAttributes(
-		ctx context.Context, id string, description *string, tags map[string]string, ifMatch string,
+		ctx context.Context, id string, description *string, tags map[string]string, definedTags map[string]map[string]string, ifMatch string,
 	) (*notifdriver.TopicInfo, error)
 	DeleteTopicIfMatch(ctx context.Context, id, ifMatch string) (*notifdriver.TopicInfo, error)
 
@@ -113,10 +104,6 @@ type Extras interface {
 type Handler struct {
 	notif  notifdriver.Notification
 	extras Extras
-	// checkCompartment fails when a compartment OCID does not exist. It is nil
-	// unless SetCompartmentChecker wires it from Identity; a nil checker skips
-	// the check so handlers built without identity keep working.
-	checkCompartment ocirest.CompartmentLookup
 }
 
 // New returns a Notifications handler. work records the asynchronous topic
@@ -125,19 +112,6 @@ func New(n notifdriver.Notification) *Handler {
 	extras, _ := n.(Extras)
 
 	return &Handler{notif: n, extras: extras}
-}
-
-// SetCompartmentChecker wires a compartment-existence check so a create or move
-// into a compartment that does not exist is rejected with 404
-// NotAuthorizedOrNotFound, as real OCI does. When unset (nil) the check is
-// skipped, so handlers constructed without identity keep working.
-func (h *Handler) SetCompartmentChecker(fn ocirest.CompartmentLookup) { h.checkCompartment = fn }
-
-// requireCompartment reports whether compartmentID exists; if not, or if the
-// check itself fails, it writes the error and returns false. A nil checker
-// allows the request.
-func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	return ocirest.RequireCompartment(w, r, h.checkCompartment, compartmentID)
 }
 
 // route is a parsed Notifications path.
@@ -164,13 +138,12 @@ const routeService = "ons"
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parsePath(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "malformed notifications path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed notifications path"))
 		return
 	}
 
 	if h.extras == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"the wired notification driver does not implement OCI Notifications")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "the wired notification driver does not implement OCI Notifications"))
 
 		return
 	}
@@ -219,26 +192,12 @@ func apiEndpoint(r *http.Request) string {
 	return scheme + "://" + r.Host
 }
 
-// refuseDefinedTags rejects a body carrying defined tags, which CloudEmu does
-// not model. Echoing them back empty would leave a caller's tags looking
-// applied.
-func refuseDefinedTags(w http.ResponseWriter, r *http.Request, tags definedTags) bool {
-	if len(tags) == 0 {
-		return true
-	}
-
-	ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-		"definedTags are not modeled by this emulator; use freeformTags")
-
-	return false
-}
-
 // writeError renders a driver error, turning a failed if-match precondition
 // into ONS's 412 NoEtagMatch. The provider compares the etag under the same
 // lock as the write, so exactly one of several racing writers wins.
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, notifdriver.ErrOCINoEtagMatch) {
-		ocirest.WriteError(w, r, http.StatusPreconditionFailed, codeNoEtagMatch, cerrors.Message(err))
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Aborted, cerrors.Message(err)))
 		return
 	}
 
@@ -256,10 +215,10 @@ func setEtag(w http.ResponseWriter, etag string) {
 }
 
 func notFound(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown notifications path "+r.URL.Path)
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown notifications path "+r.URL.Path))
 }
 
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed,
-		r.Method+" is not allowed on "+r.URL.Path)
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed,
+		r.Method+" is not allowed on "+r.URL.Path))
 }

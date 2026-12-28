@@ -73,19 +73,19 @@ func TestErrorsGolden(t *testing.T) {
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w, r) })
 	pair("notFound", func(w http.ResponseWriter, r *http.Request) { notFound(w, r) })
 	pair("ocirest.WriteError 400 InvalidParameter", func(w http.ResponseWriter, r *http.Request) {
-		ocirest.WriteError(w, r, 400, "InvalidParameter", servetest.ErrorGoldenMessage)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("ocirest.WriteError 404 NotAuthorizedOrNotFound", func(w http.ResponseWriter, r *http.Request) {
-		ocirest.WriteError(w, r, 404, "NotAuthorizedOrNotFound", servetest.ErrorGoldenMessage)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("ocirest.WriteError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		ocirest.WriteError(w, r, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+		ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("ocirest.WriteError 412 NoEtagMatch", func(w http.ResponseWriter, r *http.Request) {
-		ocirest.WriteError(w, r, 412, "NoEtagMatch", servetest.ErrorGoldenMessage)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Aborted, servetest.ErrorGoldenMessage))
 	})
 	pair("ocirest.WriteError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
-		ocirest.WriteError(w, r, 501, "NotImplemented", servetest.ErrorGoldenMessage)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("rejectDefinedTags", func(w http.ResponseWriter, r *http.Request) { rejectDefinedTags(w, r, nil) })
 	pair("rejectUnmodelled", func(w http.ResponseWriter, r *http.Request) { rejectUnmodelled(w, r, "field", false) })

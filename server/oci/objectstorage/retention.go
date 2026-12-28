@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -121,8 +122,7 @@ func decodeRule(w http.ResponseWriter, r *http.Request) (driver.OCIRetentionRule
 	if req.TimeRuleLocked != "" {
 		locked, err := time.Parse(time.RFC3339, req.TimeRuleLocked)
 		if err != nil {
-			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-				"timeRuleLocked must be an RFC3339 timestamp: "+err.Error())
+			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "timeRuleLocked must be an RFC3339 timestamp: "+err.Error()))
 
 			return driver.OCIRetentionRuleSpec{}, false
 		}

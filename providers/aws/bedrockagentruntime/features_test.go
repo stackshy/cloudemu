@@ -974,9 +974,8 @@ func TestLambdaResponseContract(t *testing.T) {
 	_, err = turn("s2", `{"response":{"functionResponse":{"responseState":"FAILURE","responseBody":{"TEXT":{"body":"card declined"}}}}}`)
 	require.Equal(t, cerrors.Unavailable, cerrors.GetCode(err))
 
-	var re *driver.ResourceError
-	require.ErrorAs(t, err, &re)
-	assert.Equal(t, fn, re.ResourceName)
+	failed, _ := cerrors.DetailOf[driver.ErrorDetails](err)
+	assert.Equal(t, fn, failed.ResourceName)
 	assert.Contains(t, err.Error(), "card declined")
 
 	res, err = turn("s3", `{"response":{"functionResponse":{"responseState":"REPROMPT","responseBody":{"TEXT":{"body":"need order id"}}}}}`)

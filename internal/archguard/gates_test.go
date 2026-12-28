@@ -10,7 +10,7 @@ import (
 )
 
 // stageFile matches the files that hold the adapters of a cloud's stages.
-var stageFile = regexp.MustCompile(`^server/(aws|azure|gcp|oci)/(gates|authenticate(_[a-z]+)?|admit|scope|authorize|containers|locks|audit)\.go$`)
+var stageFile = regexp.MustCompile(`^server/(aws|azure|gcp|oci|openshift)/(gates|authenticate(_[a-z]+)?|admit|scope|authorize|containers|locks|audit)\.go$`)
 
 // servicePath is a string literal that names the path of one service.
 var servicePath = regexp.MustCompile(`^/[A-Za-z0-9._$-]+/?`)

@@ -16,6 +16,7 @@ var _ driver.ServiceNetworking = (*Mock)(nil)
 type Mock struct {
 	connections *memstore.Store[driver.Connection]
 	opts        *config.Options
+	projectID   func(number string) (string, bool) // see SetProjectNumberResolver
 
 	writes *memstore.Counter // of the whole state, for Generation
 }

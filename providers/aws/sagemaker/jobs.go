@@ -109,9 +109,9 @@ func (m *Mock) CreateTrainingJob(ctx context.Context, cfg driver.TrainingJobConf
 	}
 
 	m.setTags(arn, cfg.Tags)
-	m.emitJobUtilization("Training", cfg.JobName, cfg.Resources, now)
+	m.emitJobUtilization(ctx, "Training", cfg.JobName, cfg.Resources, now)
 
-	out := m.observeTrainingJob(job)
+	out := m.observeTrainingJob(ctx, job)
 	m.emitTrainingEvents(ctx, out, driver.JobInProgress, driver.JobCompleted)
 
 	return out, nil
@@ -119,7 +119,7 @@ func (m *Mock) CreateTrainingJob(ctx context.Context, cfg driver.TrainingJobConf
 
 // observeTrainingJob returns a deep copy of a stored training job with its
 // status, history and times as observed now.
-func (m *Mock) observeTrainingJob(j *driver.TrainingJob) *driver.TrainingJob {
+func (m *Mock) observeTrainingJob(ctx context.Context, j *driver.TrainingJob) *driver.TrainingJob {
 	out := *j
 	out.HyperParameters = copyStrMap(j.HyperParameters)
 	out.InputChannels = copyChannels(j.InputChannels)
@@ -149,26 +149,28 @@ func (m *Mock) observeTrainingJob(j *driver.TrainingJob) *driver.TrainingJob {
 		out.TrainingTimeSeconds, out.BillableTimeSeconds = secs, secs
 	}
 
-	m.publishSettled(j.JobARN, out.Status, p.terminal(), func(state string) { m.emitTrainingEvents(context.Background(), &out, state) })
+	m.publishSettled(j.JobARN, out.Status, p.terminal(), func(state string) { m.emitTrainingEvents(ctx, &out, state) })
 
 	return &out
 }
 
-func (m *Mock) DescribeTrainingJob(_ context.Context, name string) (*driver.TrainingJob, error) {
+func (m *Mock) DescribeTrainingJob(ctx context.Context, name string) (*driver.TrainingJob, error) {
 	job, ok := m.trainingJobs.Get(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "training job %q not found", name)
 	}
 
-	return m.observeTrainingJob(job), nil
+	return m.observeTrainingJob(ctx, job), nil
 }
 
 // ListTrainingJobs lists training jobs; filters and sort apply to each job's
 // observed state.
 //
 //nolint:dupl,gocritic // per-resource shim mirrors the SDK shape; large value params mirror the driver interface
-func (m *Mock) ListTrainingJobs(_ context.Context, opts driver.ListOptions) (driver.ListPage[driver.TrainingJob], error) {
-	return listObserved(m.trainingJobs, m.observeTrainingJob, listSpec[driver.TrainingJob]{
+func (m *Mock) ListTrainingJobs(ctx context.Context, opts driver.ListOptions) (driver.ListPage[driver.TrainingJob], error) {
+	observe := func(j *driver.TrainingJob) *driver.TrainingJob { return m.observeTrainingJob(ctx, j) }
+
+	return listObserved(m.trainingJobs, observe, listSpec[driver.TrainingJob]{
 		name:     func(t *driver.TrainingJob) string { return t.JobName },
 		status:   func(t *driver.TrainingJob) string { return t.Status },
 		created:  func(t *driver.TrainingJob) string { return t.CreationTime },
@@ -190,7 +192,7 @@ func (m *Mock) StopTrainingJob(ctx context.Context, name string) error {
 	}
 
 	if job, ok := m.trainingJobs.Get(name); ok {
-		m.emitTrainingEvents(ctx, m.observeTrainingJob(job), driver.JobStopping, driver.JobStopped)
+		m.emitTrainingEvents(ctx, m.observeTrainingJob(ctx, job), driver.JobStopping, driver.JobStopped)
 	}
 
 	return nil
@@ -234,15 +236,15 @@ func (m *Mock) CreateProcessingJob(ctx context.Context, cfg driver.ProcessingJob
 	}
 
 	m.setTags(arn, cfg.Tags)
-	m.emitJobUtilization("Processing", cfg.JobName, cfg.Resources, now)
+	m.emitJobUtilization(ctx, "Processing", cfg.JobName, cfg.Resources, now)
 
-	out := m.observeProcessingJob(job)
+	out := m.observeProcessingJob(ctx, job)
 	m.emitProcessingEvents(ctx, out, driver.JobInProgress, driver.JobCompleted)
 
 	return out, nil
 }
 
-func (m *Mock) observeProcessingJob(j *driver.ProcessingJob) *driver.ProcessingJob {
+func (m *Mock) observeProcessingJob(ctx context.Context, j *driver.ProcessingJob) *driver.ProcessingJob {
 	out := *j
 	out.Inputs = copyChannels(j.Inputs)
 	out.Tags = copyTags(j.Tags)
@@ -254,7 +256,7 @@ func (m *Mock) observeProcessingJob(j *driver.ProcessingJob) *driver.ProcessingJ
 	out.LastModifiedTime = fmtTime(p.modified)
 	out.ProcessingEndTime = endTime(p)
 
-	m.publishSettled(j.JobARN, out.Status, p.terminal(), func(state string) { m.emitProcessingEvents(context.Background(), &out, state) })
+	m.publishSettled(j.JobARN, out.Status, p.terminal(), func(state string) { m.emitProcessingEvents(ctx, &out, state) })
 
 	return &out
 }
@@ -270,18 +272,20 @@ func endTime(p projection) string {
 	return ""
 }
 
-func (m *Mock) DescribeProcessingJob(_ context.Context, name string) (*driver.ProcessingJob, error) {
+func (m *Mock) DescribeProcessingJob(ctx context.Context, name string) (*driver.ProcessingJob, error) {
 	job, ok := m.processingJobs.Get(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "processing job %q not found", name)
 	}
 
-	return m.observeProcessingJob(job), nil
+	return m.observeProcessingJob(ctx, job), nil
 }
 
 //nolint:dupl,gocritic // per-resource shim mirrors the SDK shape; large value params mirror the driver interface
-func (m *Mock) ListProcessingJobs(_ context.Context, opts driver.ListOptions) (driver.ListPage[driver.ProcessingJob], error) {
-	return listObserved(m.processingJobs, m.observeProcessingJob, listSpec[driver.ProcessingJob]{
+func (m *Mock) ListProcessingJobs(ctx context.Context, opts driver.ListOptions) (driver.ListPage[driver.ProcessingJob], error) {
+	observe := func(j *driver.ProcessingJob) *driver.ProcessingJob { return m.observeProcessingJob(ctx, j) }
+
+	return listObserved(m.processingJobs, observe, listSpec[driver.ProcessingJob]{
 		name:     func(t *driver.ProcessingJob) string { return t.JobName },
 		status:   func(t *driver.ProcessingJob) string { return t.Status },
 		created:  func(t *driver.ProcessingJob) string { return t.CreationTime },
@@ -301,7 +305,7 @@ func (m *Mock) StopProcessingJob(ctx context.Context, name string) error {
 	}
 
 	if job, ok := m.processingJobs.Get(name); ok {
-		m.emitProcessingEvents(ctx, m.observeProcessingJob(job), driver.JobStopping, driver.JobStopped)
+		m.emitProcessingEvents(ctx, m.observeProcessingJob(ctx, job), driver.JobStopping, driver.JobStopped)
 	}
 
 	return nil
@@ -349,16 +353,16 @@ func (m *Mock) CreateTransformJob(ctx context.Context, cfg driver.TransformJobCo
 	}
 
 	m.setTags(arn, cfg.Tags)
-	m.emitJobUtilization("Transform", cfg.JobName,
+	m.emitJobUtilization(ctx, "Transform", cfg.JobName,
 		driver.ResourceConfig{InstanceType: cfg.InstanceType, InstanceCount: cfg.InstanceCount}, now)
 
-	out := m.observeTransformJob(job)
+	out := m.observeTransformJob(ctx, job)
 	m.emitTransformEvents(ctx, out, driver.JobInProgress, driver.JobCompleted)
 
 	return out, nil
 }
 
-func (m *Mock) observeTransformJob(j *driver.TransformJob) *driver.TransformJob {
+func (m *Mock) observeTransformJob(ctx context.Context, j *driver.TransformJob) *driver.TransformJob {
 	out := *j
 	out.Tags = copyTags(j.Tags)
 	out.Echo = cloneEcho(j.Echo)
@@ -369,23 +373,25 @@ func (m *Mock) observeTransformJob(j *driver.TransformJob) *driver.TransformJob 
 	out.LastModifiedTime = fmtTime(p.modified)
 	out.TransformEndTime = endTime(p)
 
-	m.publishSettled(j.JobARN, out.Status, p.terminal(), func(state string) { m.emitTransformEvents(context.Background(), &out, state) })
+	m.publishSettled(j.JobARN, out.Status, p.terminal(), func(state string) { m.emitTransformEvents(ctx, &out, state) })
 
 	return &out
 }
 
-func (m *Mock) DescribeTransformJob(_ context.Context, name string) (*driver.TransformJob, error) {
+func (m *Mock) DescribeTransformJob(ctx context.Context, name string) (*driver.TransformJob, error) {
 	job, ok := m.transformJobs.Get(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "transform job %q not found", name)
 	}
 
-	return m.observeTransformJob(job), nil
+	return m.observeTransformJob(ctx, job), nil
 }
 
 //nolint:gocritic // per-resource shim mirrors the SDK shape; large value params mirror the driver interface
-func (m *Mock) ListTransformJobs(_ context.Context, opts driver.ListOptions) (driver.ListPage[driver.TransformJob], error) {
-	return listObserved(m.transformJobs, m.observeTransformJob, listSpec[driver.TransformJob]{
+func (m *Mock) ListTransformJobs(ctx context.Context, opts driver.ListOptions) (driver.ListPage[driver.TransformJob], error) {
+	observe := func(j *driver.TransformJob) *driver.TransformJob { return m.observeTransformJob(ctx, j) }
+
+	return listObserved(m.transformJobs, observe, listSpec[driver.TransformJob]{
 		name:     func(t *driver.TransformJob) string { return t.JobName },
 		status:   func(t *driver.TransformJob) string { return t.Status },
 		created:  func(t *driver.TransformJob) string { return t.CreationTime },
@@ -407,7 +413,7 @@ func (m *Mock) StopTransformJob(ctx context.Context, name string) error {
 	}
 
 	if job, ok := m.transformJobs.Get(name); ok {
-		m.emitTransformEvents(ctx, m.observeTransformJob(job), driver.JobStopping, driver.JobStopped)
+		m.emitTransformEvents(ctx, m.observeTransformJob(ctx, job), driver.JobStopping, driver.JobStopped)
 	}
 
 	return nil
@@ -450,13 +456,13 @@ func (m *Mock) CreateHyperParameterTuningJob(
 
 	m.setTags(arn, cfg.Tags)
 
-	out := m.observeTuningJob(job)
+	out := m.observeTuningJob(ctx, job)
 	m.emitTuningEvents(ctx, out, driver.JobInProgress, driver.JobCompleted)
 
 	return out, nil
 }
 
-func (m *Mock) observeTuningJob(j *driver.HyperParameterTuningJob) *driver.HyperParameterTuningJob {
+func (m *Mock) observeTuningJob(ctx context.Context, j *driver.HyperParameterTuningJob) *driver.HyperParameterTuningJob {
 	out := *j
 	out.Tags = copyTags(j.Tags)
 	out.Echo = cloneEcho(j.Echo)
@@ -481,23 +487,27 @@ func (m *Mock) observeTuningJob(j *driver.HyperParameterTuningJob) *driver.Hyper
 		out.TrainingJobCounts["InProgress"] = minInt(maxInt(j.MaxParallelJobs, 1), total)
 	}
 
-	m.publishSettled(j.JobARN, out.Status, p.terminal(), func(state string) { m.emitTuningEvents(context.Background(), &out, state) })
+	m.publishSettled(j.JobARN, out.Status, p.terminal(), func(state string) { m.emitTuningEvents(ctx, &out, state) })
 
 	return &out
 }
 
-func (m *Mock) DescribeHyperParameterTuningJob(_ context.Context, name string) (*driver.HyperParameterTuningJob, error) {
+func (m *Mock) DescribeHyperParameterTuningJob(ctx context.Context, name string) (*driver.HyperParameterTuningJob, error) {
 	job, ok := m.tuningJobs.Get(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "tuning job %q not found", name)
 	}
 
-	return m.observeTuningJob(job), nil
+	return m.observeTuningJob(ctx, job), nil
 }
 
 //nolint:dupl,gocritic,lll // per-resource shim mirrors the SDK shape; large value params mirror the driver interface; SDK-shaped literal
-func (m *Mock) ListHyperParameterTuningJobs(_ context.Context, opts driver.ListOptions) (driver.ListPage[driver.HyperParameterTuningJob], error) {
-	return listObserved(m.tuningJobs, m.observeTuningJob, listSpec[driver.HyperParameterTuningJob]{
+func (m *Mock) ListHyperParameterTuningJobs(ctx context.Context, opts driver.ListOptions) (driver.ListPage[driver.HyperParameterTuningJob], error) {
+	observe := func(j *driver.HyperParameterTuningJob) *driver.HyperParameterTuningJob {
+		return m.observeTuningJob(ctx, j)
+	}
+
+	return listObserved(m.tuningJobs, observe, listSpec[driver.HyperParameterTuningJob]{
 		name:     func(t *driver.HyperParameterTuningJob) string { return t.JobName },
 		status:   func(t *driver.HyperParameterTuningJob) string { return t.Status },
 		created:  func(t *driver.HyperParameterTuningJob) string { return t.CreationTime },
@@ -517,7 +527,7 @@ func (m *Mock) StopHyperParameterTuningJob(ctx context.Context, name string) err
 	}
 
 	if job, ok := m.tuningJobs.Get(name); ok {
-		m.emitTuningEvents(ctx, m.observeTuningJob(job), driver.JobStopping, driver.JobStopped)
+		m.emitTuningEvents(ctx, m.observeTuningJob(ctx, job), driver.JobStopping, driver.JobStopped)
 	}
 
 	return nil

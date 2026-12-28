@@ -113,7 +113,7 @@ func (m *Mock) CreateDBInstanceReadReplica(ctx context.Context, cfg rdsdriver.Re
 	src.ReadReplicaTargets = append(src.ReadReplicaTargets, cfg.ID)
 	m.instances.Set(src.ID, src)
 
-	m.emitInstanceMetrics(replica.ID, replica.Engine, cpuMetricRunning, connectionsRunning)
+	m.emitInstanceMetrics(ctx, replica.ID, replica.Engine, cpuMetricRunning, connectionsRunning)
 
 	out := replica
 

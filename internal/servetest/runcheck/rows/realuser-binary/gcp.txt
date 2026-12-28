@@ -12,6 +12,7 @@ cmd/cloudemu:TestCLIRestart/gcloud-asset-feed
 cmd/cloudemu:TestCLIRestart/gcloud-billing-project
 cmd/cloudemu:TestCLIRestart/gcloud-compute-operation
 cmd/cloudemu:TestCLIRestart/gcloud-filestore
+cmd/cloudemu:TestCLIRestart/gcloud-functions-deploy
 cmd/cloudemu:TestCLIRestart/gcloud-gke-cluster
 cmd/cloudemu:TestCLIRestart/gcloud-pubsub-pull
 cmd/cloudemu:TestCLIRestart/gcloud-pubsub-seek
@@ -27,6 +28,7 @@ cmd/cloudemu:TestDockerLine
 cmd/cloudemu:TestEnginesHintSharedBetweenServeAndDoctor
 cmd/cloudemu:TestGuardEveryPersistStrategyRestarts
 cmd/cloudemu:TestGuardLeanBuildsHaveNoTestSupport
+cmd/cloudemu:TestGuardRowsRunInEveryMode
 cmd/cloudemu:TestGuardStateRowsCoverSnapshotKeys/gcp
 cmd/cloudemu:TestHostPortOf
 cmd/cloudemu:TestKillChildReaps
@@ -40,17 +42,22 @@ cmd/cloudemu:TestProcessAliveIgnoresZombies
 cmd/cloudemu:TestReadEndpointsDialsLoopback
 cmd/cloudemu:TestReadEndpointsPrunesEmpty
 cmd/cloudemu:TestReadStateMissing
+cmd/cloudemu:TestRestoreRejectsInconsistentBundle/lease-without-holder
+cmd/cloudemu:TestRowsRunInEveryModeCatches
 cmd/cloudemu:TestRunDir
 cmd/cloudemu:TestRunLifecycleUnknown
 cmd/cloudemu:TestRunStartAlreadyRunning
 cmd/cloudemu:TestRunStopStaleState
 cmd/cloudemu:TestServeAccountIDValueIsNotAnEngineFlag
 cmd/cloudemu:TestServeChaos/serve/chaos-gcs-latency
+cmd/cloudemu:TestServeContainers/gcp/container/lien
 cmd/cloudemu:TestServeContainers/gcp/container/never-created-project
 cmd/cloudemu:TestServeContainers/gcp/container/pending-deletion
 cmd/cloudemu:TestServeDelivery/serve/eventarc-http-delivers
 cmd/cloudemu:TestServeDelivery/serve/gcp-alert-webhook-delivers
 cmd/cloudemu:TestServeEnforceAuth/gcp/auth/bearer
+cmd/cloudemu:TestServeEnforceAuth/gcp/auth/grpc
+cmd/cloudemu:TestServeEnforceAuth/gcp/auth/grpc-token-after-reset
 cmd/cloudemu:TestServeEnforceAuth/gcp/auth/unknown-route-unauthenticated
 cmd/cloudemu:TestServeEngineFlagSyntaxes
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/all-real
@@ -59,6 +66,7 @@ cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/env-only
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/storage-dir
 cmd/cloudemu:TestServeLatency/serve/latency-grpc
 cmd/cloudemu:TestServeListing/gcp/gcs-page-token
+cmd/cloudemu:TestServeManagementEvents/gcp/audit/grpc-create-table
 cmd/cloudemu:TestServeManagementEvents/gcp/audit/status
 cmd/cloudemu:TestServeMetrics/serve/gcp-alert-policy-fires
 cmd/cloudemu:TestServeMetrics/serve/gcp-createtimeseries-rate
@@ -142,6 +150,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/pubsub/schema
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/pubsub/seek
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/scheduler/job
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/securesourcemanager/instance+repository+rule
@@ -223,6 +232,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/pubsub/schema
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/pubsub/seek
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/scheduler/job
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/securesourcemanager/instance+repository+rule
@@ -304,6 +314,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/pubsub/schema
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/pubsub/seek
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/scheduler/job
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/securesourcemanager/instance+repository+rule
@@ -385,6 +396,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/pubsub/schema
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/pubsub/seek
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/scheduler/job
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/securesourcemanager/instance+repository+rule
@@ -466,6 +478,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/pubsub/schema
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/pubsub/seek
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/scheduler/job
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/securesourcemanager/instance+repository+rule
@@ -495,12 +508,18 @@ cmd/cloudemu:TestServeWireErrors/x16/gcp-oneplatform/shape
 cmd/cloudemu:TestServeWireErrors/x17/gcp-oneplatform/reached
 cmd/cloudemu:TestServeWireErrors/x17/gcp-oneplatform/shape
 cmd/cloudemu:TestServeWorkers/gcp/pubsub/push-after-reset
+cmd/cloudemu:TestServeWorkers/serve/cloudlogging-under-lock
 cmd/cloudemu:TestSnapshotListReadsHeaderOnly
 cmd/cloudemu:TestSnapshotSaveDaemonDown
 cmd/cloudemu:TestSnapshotSaveListLoadDelete
 cmd/cloudemu:TestSnapshotSaveRejectsBundleWithoutEnd
 cmd/cloudemu:TestSplitHomeFlag
 cmd/cloudemu:TestStateRoundTrip
+cmd/cloudemu:TestStateRowsCoverSnapshotKeysCatches/all-covered
+cmd/cloudemu:TestStateRowsCoverSnapshotKeysCatches/key-without-row
+cmd/cloudemu:TestStateRowsCoverSnapshotKeysCatches/no-rows
+cmd/cloudemu:TestStateRowsCoverSnapshotKeysCatches/server-made-no-row
+cmd/cloudemu:TestStateRowsCoverSnapshotKeysCatches/server-made-row
 cmd/cloudemu:TestStripFlag
 cmd/cloudemu:TestValidSnapshotName
 cmd/cloudemu:TestWaitExit
@@ -580,6 +599,7 @@ internal/servetest:TestIssuesParse/issues-no-table.md
 internal/servetest:TestIssuesParse/issues-no-title.md
 internal/servetest:TestIssuesParse/issues-short-row.md
 internal/servetest:TestIssuesParse/issues-unsorted.md
+internal/servetest:TestKeyPathsAbstractsIDsWithoutDigit
 internal/servetest:TestKeyPathsAbstractsNamesAndIDs
 internal/servetest:TestLegAndJobSkips/heavy
 internal/servetest:TestLegAndJobSkips/other-leg

@@ -43,34 +43,32 @@ Say SQS had no `PurgeQueue` yet. These are the places you would touch:
 
 5. **The tests.** Write one for the provider and one that uses the real AWS SDK against the handler. If the operation changes a Terraform resource, extend its fixture in `contrib/terraform` as well.
 
-Other changes start here:
+Other changes start somewhere else.
 
-| You want to | Look at |
-|---|---|
-| add a service | [STRUCTURE.md](STRUCTURE.md#6-where-new-code-goes), then the factory `providers/<cloud>/<cloud>.go` and the handler list `server/<cloud>/<cloud>.go` |
-| change a check that applies to every service of a cloud | `server/<cloud>/gates.go` and the file of that stage |
-| let one service react to another | the factory, where the services are connected |
-| add something that acts on every call | an interceptor in `features/` |
-| add an OCI service | [oci-conventions.md](oci-conventions.md) |
+- To add a service, read [STRUCTURE.md](STRUCTURE.md#6-where-new-code-goes). Then look at the factory `providers/<cloud>/<cloud>.go` and the handler list `server/<cloud>/<cloud>.go`.
+- To change a check that applies to every service of a cloud, open `server/<cloud>/gates.go` and the file of that stage.
+- To let one service react to another, go to the factory. The services are connected there.
+- To add something that acts on every call, write an interceptor in `features/`.
+- To add an OCI service, read [oci-conventions.md](oci-conventions.md).
 
 ## Request pipeline
 
 Every HTTP request goes through the same stages in the same order. (Calls to the gRPC port of Bigtable do not yet.) The first one that fails answers the request, in the error format of the service that was called.
 
-| Stage | What it does |
-|---|---|
-| slot | prepares a place for the operation a slow call starts |
-| route | finds the handler |
-| authenticate | checks the credentials, only with `--enforce-auth` |
-| admit | refuses what the cloud refuses at the door, such as an Azure call without an api-version |
-| scope | finds the region, subscription or project |
-| choose | picks the handler again when it depends on the scope |
-| authorize | checks IAM policies, on AWS and only with `--enforce-auth` |
-| containers | checks that the place of a resource exists: the subscription, the resource group and the registered provider on Azure, the project on GCP |
-| locks | checks Azure management locks |
-| handler | serves the request |
+1. **slot** prepares a place for the operation a slow call starts.
+2. **route** finds the handler.
+3. **authenticate** checks the credentials, only with `--enforce-auth`.
+4. **admit** refuses what the cloud refuses at the door, such as an Azure call without an api-version.
+5. **scope** finds the region, subscription or project.
+6. **choose** picks the handler again when it depends on the scope.
+7. **authorize** checks IAM policies, on AWS and only with `--enforce-auth`.
+8. **containers** checks that the place of a resource exists: the subscription, the resource group and the registered provider on Azure, the project on GCP.
+9. **locks** checks Azure management locks.
+10. **handler** serves the request.
 
 Two cases are special. A route can be public, such as a token endpoint, and then needs no credentials. A request that no handler knows is refused after admit, so under `--enforce-auth` a caller has to sign in before CloudEmu tells it what is missing.
+
+On Azure the admit stage asks `providers/azure/rpregistration` whether the resource type has the api-version. Its catalog, `api_versions.json`, comes from the specifications Azure publishes. To update it, check out [azure-rest-api-specs](https://github.com/Azure/azure-rest-api-specs) and run `go run ./internal/azurespecgen -specs <checkout>`.
 
 Each cloud fills in the stages in `server/<cloud>/gates.go`. The code there knows nothing about a single service. When a service is different, the difference is a field of its `Route`.
 
@@ -127,7 +125,7 @@ p.EC2.SetMonitoring(p.CloudWatch.Mock)
 
 With this line a new instance shows up in CloudWatch with metrics. SNS delivers to SQS and S3 events reach Lambda in the same way. The connection uses the `.Mock` inside the API, so a call between services does not run the interceptors a second time.
 
-Each service field has a tag, such as `snapshot:"sqs"`. It is the name of the service in a saved state.
+Each service field has a tag, such as `snapshot:"sqs"`. It is the name of the service in a saved state, so you can rename the field and old snapshots still load. A global AWS service, such as IAM or Route 53, has `,global` in its tag. It is saved once, and all the others once per region.
 
 ## State
 
@@ -180,7 +178,7 @@ So a request steps aside while it waits. We call that parking. It happens by its
 
 ## Real engines
 
-By default everything stays in memory. An option such as `config.WithDatabaseEngine` puts a real program behind one part of a service: a database, a cache, a function runtime, containers, or files on disk for object bytes. The code is in the modules `contrib/realengine` and `contrib/dockerengine`.
+By default everything stays in memory. An option such as `config.WithDatabaseEngine` puts something real behind one part of a service: a database, a cache, a function runtime, containers, or files on disk for objects. The code is in the modules `contrib/realengine` and `contrib/dockerengine`.
 
 In Go you own the engine you pass in, and you close it. `serve` closes its engines itself. See [real-engines.md](real-engines.md).
 
@@ -193,30 +191,21 @@ A few packages read more than one service. They use only the driver interfaces, 
 
 ## Kubernetes and OCI
 
-The Kubernetes API behind EKS, AKS, GKE and OpenShift clusters is one engine for all clouds, `providers/kubernetes`. Its HTTP side is `server/kubernetes`, which runs the same pipeline.
+The Kubernetes API behind EKS, AKS, GKE and OpenShift clusters is one engine for all clouds, `providers/kubernetes`. Its HTTP side is `server/kubernetes`, which runs the same pipeline. See [kubernetes.md](kubernetes.md) for what it can do.
 
 OCI is not finished. It is built like the other clouds, one service at a time. A field of `providers/oci.Provider` whose service does not exist yet is `nil`. Resource discovery does not return native OCIDs yet. The [coverage pages](coverage/README.md) list what exists, for OCI and for every other cloud.
 
 ## Package map
 
-| Package | What is in it |
-|---|---|
-| `config` | the options of a provider, the `Clock` and the `FakeClock` |
-| `errors` | the error codes, such as `NotFound` and `AlreadyExists`. Most files import it as `cerrors` |
-| `features/` | the interceptors, `topology`, record and replay (`vcr`), named states (`timetravel`) |
-| `internal/memstore` | the store behind every provider |
-| `internal/idgen` | ARNs, Azure resource ids, GCP links and OCIDs |
-| `internal/lifecycle` | background work and deferred calls |
-| `internal/outbound` | HTTP requests that leave the process |
-| `internal/snapshot` | what a service implements to be saved |
-| `internal/statemachine` | the states of a virtual machine |
-| `internal/pagination` | page tokens |
-| `persist`, `seed` | saving and restoring the state, and loading fixtures |
-| `providers/operations` | the records of long-running operations |
-| `server` | the pipeline, the router and `Gates` |
-| `server/wire` | the formats of each cloud: AWS query and JSON, Azure ARM, GCP REST, OCI REST |
-| `server/serverkit` | the listeners, TLS, saving and restoring for `serve` |
-| `services/cost`, `services/pricing` | the price tables and the cost estimate |
+**What every service uses.** `config` has the options of a provider, the `Clock` and the `FakeClock`. `errors` has the error codes, such as `NotFound` and `AlreadyExists`. Most files import it as `cerrors`. State is in an `internal/memstore`, and `internal/idgen` makes ARNs, Azure resource ids, GCP links and OCIDs. Lists get their page tokens from `internal/pagination`, and `internal/statemachine` knows the states of a virtual machine.
+
+**Slow and outgoing work.** `internal/lifecycle` runs background work and deferred calls. `internal/outbound` makes the HTTP requests that leave the process. `providers/operations` keeps the records of long-running operations.
+
+**The server.** `server` has the pipeline, the router and `Gates`. `server/wire` has the formats of each cloud: AWS query and JSON, Azure ARM, GCP REST and OCI REST. `server/serverkit` has the listeners, TLS, and the saving and restoring for `serve`.
+
+**Saving.** `persist` saves and restores the state, and `seed` loads fixtures. `internal/snapshot` is what a service implements to be saved.
+
+**Extras.** `features/` has the interceptors, `topology`, record and replay (`vcr`) and named states (`timetravel`). `services/cost` and `services/pricing` have the price tables and the cost estimate.
 
 [STRUCTURE.md](STRUCTURE.md) has the naming rules and the full layout.
 

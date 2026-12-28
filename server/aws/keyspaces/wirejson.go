@@ -7,8 +7,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 // writeJSON encodes v as an Amazon Keyspaces response body. The AWS SDK models
@@ -20,13 +20,13 @@ import (
 func writeJSON(w http.ResponseWriter, v any) {
 	raw, err := json.Marshal(v)
 	if err != nil {
-		awsjson.WriteError(w, http.StatusInternalServerError, typeInternalServer, err.Error())
+		writeErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
 	var decoded any
 	if err := json.Unmarshal(raw, &decoded); err != nil {
-		awsjson.WriteError(w, http.StatusInternalServerError, typeInternalServer, err.Error())
+		writeErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 

@@ -1,7 +1,6 @@
 package emr
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -20,16 +19,14 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: typeInvalidRequest},
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: typeInvalidRequest},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: typeInvalidRequest},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			driver.ExValidation,
+		},
+	})})
 }
 
 // writeErr maps a store/validation error to the closest EMR JSON error type.
 func writeErr(w http.ResponseWriter, err error) {
-	var verr *driver.ValidationError
-	if errors.As(err, &verr) {
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", verr.Error())
-		return
-	}
-
 	awsjson.WriteCErr(w, errorTable(), err)
 }

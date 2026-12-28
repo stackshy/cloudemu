@@ -8,8 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
-	ssmdriver "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
-	"github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -139,7 +138,7 @@ func (a *API) DescribeInstanceInformation(ctx context.Context, filters []ssmdriv
 		})
 }
 
-func (a *API) DescribeParameters(ctx context.Context) ([]driver.ParameterMetadata, error) {
+func (a *API) DescribeParameters(ctx context.Context) ([]ssmdriver.ParameterMetadata, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -149,7 +148,9 @@ func (a *API) DescribeParameters(ctx context.Context) ([]driver.ParameterMetadat
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "parameterstore", Native: a.native, Operation: "DescribeParameters", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]driver.ParameterMetadata, error) { return a.Mock.DescribeParameters(ctx) })
+		func(ctx context.Context) ([]ssmdriver.ParameterMetadata, error) {
+			return a.Mock.DescribeParameters(ctx)
+		})
 }
 
 func (a *API) GetCommandInvocation(ctx context.Context, commandID string, instanceID string, pluginName string) (*ssmdriver.CommandInvocation, error) {
@@ -184,7 +185,7 @@ func (a *API) GetDocument(ctx context.Context, ref ssmdriver.DocumentRef, format
 		})
 }
 
-func (a *API) GetParameter(ctx context.Context, name string, withDecryption bool) (*driver.Parameter, error) {
+func (a *API) GetParameter(ctx context.Context, name string, withDecryption bool) (*ssmdriver.Parameter, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -194,12 +195,12 @@ func (a *API) GetParameter(ctx context.Context, name string, withDecryption bool
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "parameterstore", Native: a.native, Operation: "GetParameter", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "withDecryption": withDecryption} },
-		func(ctx context.Context) (*driver.Parameter, error) {
+		func(ctx context.Context) (*ssmdriver.Parameter, error) {
 			return a.Mock.GetParameter(ctx, name, withDecryption)
 		})
 }
 
-func (a *API) GetParameterHistory(ctx context.Context, name string, withDecryption bool) ([]driver.Parameter, error) {
+func (a *API) GetParameterHistory(ctx context.Context, name string, withDecryption bool) ([]ssmdriver.Parameter, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -209,12 +210,12 @@ func (a *API) GetParameterHistory(ctx context.Context, name string, withDecrypti
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "parameterstore", Native: a.native, Operation: "GetParameterHistory", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "withDecryption": withDecryption} },
-		func(ctx context.Context) ([]driver.Parameter, error) {
+		func(ctx context.Context) ([]ssmdriver.Parameter, error) {
 			return a.Mock.GetParameterHistory(ctx, name, withDecryption)
 		})
 }
 
-func (a *API) GetParameters(ctx context.Context, names []string, withDecryption bool) ([]driver.Parameter, []string, error) {
+func (a *API) GetParameters(ctx context.Context, names []string, withDecryption bool) ([]ssmdriver.Parameter, []string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -224,12 +225,12 @@ func (a *API) GetParameters(ctx context.Context, names []string, withDecryption 
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "parameterstore", Native: a.native, Operation: "GetParameters", CanFail: true},
 		func() map[string]any { return map[string]any{"names": names, "withDecryption": withDecryption} },
-		func(ctx context.Context) ([]driver.Parameter, []string, error) {
+		func(ctx context.Context) ([]ssmdriver.Parameter, []string, error) {
 			return a.Mock.GetParameters(ctx, names, withDecryption)
 		})
 }
 
-func (a *API) GetParametersByPath(ctx context.Context, in driver.GetByPathInput) ([]driver.Parameter, error) {
+func (a *API) GetParametersByPath(ctx context.Context, in ssmdriver.GetByPathInput) ([]ssmdriver.Parameter, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -239,10 +240,10 @@ func (a *API) GetParametersByPath(ctx context.Context, in driver.GetByPathInput)
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "parameterstore", Native: a.native, Operation: "GetParametersByPath", CanFail: true},
 		func() map[string]any { return map[string]any{"in": in} },
-		func(ctx context.Context) ([]driver.Parameter, error) { return a.Mock.GetParametersByPath(ctx, in) })
+		func(ctx context.Context) ([]ssmdriver.Parameter, error) { return a.Mock.GetParametersByPath(ctx, in) })
 }
 
-func (a *API) GetServiceSetting(ctx context.Context, settingID string) (*driver.ServiceSetting, error) {
+func (a *API) GetServiceSetting(ctx context.Context, settingID string) (*ssmdriver.ServiceSetting, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -252,7 +253,7 @@ func (a *API) GetServiceSetting(ctx context.Context, settingID string) (*driver.
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "parameterstore", Native: a.native, Operation: "GetServiceSetting", CanFail: true},
 		func() map[string]any { return map[string]any{"settingID": settingID} },
-		func(ctx context.Context) (*driver.ServiceSetting, error) {
+		func(ctx context.Context) (*ssmdriver.ServiceSetting, error) {
 			return a.Mock.GetServiceSetting(ctx, settingID)
 		})
 }
@@ -369,7 +370,7 @@ func (a *API) ModifyDocumentPermission(ctx context.Context, in *ssmdriver.Modify
 		func(ctx context.Context) error { return a.Mock.ModifyDocumentPermission(ctx, in) })
 }
 
-func (a *API) PutParameter(ctx context.Context, cfg driver.PutConfig) (int64, string, error) {
+func (a *API) PutParameter(ctx context.Context, cfg ssmdriver.PutConfig) (int64, string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -382,7 +383,7 @@ func (a *API) PutParameter(ctx context.Context, cfg driver.PutConfig) (int64, st
 		func(ctx context.Context) (int64, string, error) { return a.Mock.PutParameter(ctx, cfg) })
 }
 
-func (a *API) ResetServiceSetting(ctx context.Context, settingID string) (*driver.ServiceSetting, error) {
+func (a *API) ResetServiceSetting(ctx context.Context, settingID string) (*ssmdriver.ServiceSetting, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -392,7 +393,7 @@ func (a *API) ResetServiceSetting(ctx context.Context, settingID string) (*drive
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "parameterstore", Native: a.native, Operation: "ResetServiceSetting", CanFail: true},
 		func() map[string]any { return map[string]any{"settingID": settingID} },
-		func(ctx context.Context) (*driver.ServiceSetting, error) {
+		func(ctx context.Context) (*ssmdriver.ServiceSetting, error) {
 			return a.Mock.ResetServiceSetting(ctx, settingID)
 		})
 }

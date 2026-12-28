@@ -13,9 +13,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	sqsprov "github.com/stackshy/cloudemu/v2/providers/aws/sqs"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 // queryNamespace is the XML namespace of SQS query replies and errors.
@@ -99,7 +99,7 @@ func jsonRequest(r *http.Request, action string, ref queueRef) ([]byte, error) {
 // and leave out the QueueUrl parameter.
 func pathQueueURL(r *http.Request) string {
 	u := wire.RequestScheme(r) + "://" + r.Host + strings.TrimSuffix(r.URL.Path, "/")
-	if _, _, _, ok := sqsprov.SplitQueueURL(u); !ok {
+	if _, _, _, ok := driver.SplitQueueURL(u); !ok {
 		return ""
 	}
 

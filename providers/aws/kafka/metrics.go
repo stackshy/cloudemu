@@ -63,7 +63,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 // check uses now, not the options clock. Library mode never calls it, so tests
 // drive it with a FakeClock. Each cluster is sampled in its own edit and
 // everything is published after all edits are done.
-func (m *Mock) Tick(_ context.Context, now time.Time) bool {
+func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
 	arns := m.clusters.Keys()
 	sort.Strings(arns)
 
@@ -89,7 +89,7 @@ func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	}
 
 	if len(data) > 0 {
-		_ = m.monitoring.PutMetricData(context.Background(), data)
+		_ = m.monitoring.PutMetricData(ctx, data)
 	}
 
 	return reaped || len(data) > 0

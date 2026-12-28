@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -45,8 +45,7 @@ func (h *Handler) routeBackups(w http.ResponseWriter, r *http.Request, op string
 func (h *Handler) backuper(w http.ResponseWriter) (dbdriver.Backuper, bool) {
 	b, ok := h.db.(dbdriver.Backuper)
 	if !ok {
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"UnknownOperationException", "backups are not supported by this driver")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "backups are not supported by this driver"))
 
 		return nil, false
 	}

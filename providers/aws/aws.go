@@ -42,7 +42,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/ecs"
 	"github.com/stackshy/cloudemu/v2/providers/aws/efs"
 	"github.com/stackshy/cloudemu/v2/providers/aws/eks"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
 	"github.com/stackshy/cloudemu/v2/providers/aws/elbv2"
 	"github.com/stackshy/cloudemu/v2/providers/aws/emr"
@@ -91,6 +90,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/vpclattice"
 	"github.com/stackshy/cloudemu/v2/providers/aws/wafv2"
 	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
@@ -224,7 +224,7 @@ type Provider struct {
 	RDS                 *rds.API                  `snapshot:"rds"`
 	Redshift            *redshift.API             `snapshot:"redshift"`
 	EKS                 *eks.API                  `snapshot:"eks"`
-	EMR                 *emr.Mock                 `snapshot:"emr"`
+	EMR                 *emr.API                  `snapshot:"emr"`
 	Bedrock             *bedrock.API              `snapshot:"bedrock"`
 	BedrockAgent        *bedrockagent.API         `snapshot:"bedrockagent"`
 	BedrockAgentRuntime *bedrockagentruntime.API  `snapshot:"bedrockagentruntime"`
@@ -414,7 +414,7 @@ func newProviderMocks(o *config.Options, chain *intercept.Chain, g *GlobalServic
 		RDS:                 rds.NewAPI(rds.New(o), chain, "rds"),
 		Redshift:            redshift.NewAPI(redshift.New(o), chain, "redshift"),
 		EKS:                 eks.NewAPI(eks.New(o), chain, "eks"),
-		EMR:                 emr.New(o),
+		EMR:                 emr.NewAPI(emr.New(o), chain, "emr"),
 		Bedrock:             bedrock.NewAPI(bedrock.New(o), chain, "bedrock"),
 		BedrockAgent:        bedrockagent.NewAPI(bedrockagent.New(o), chain, "bedrockagent"),
 		BedrockAgentRuntime: bedrockagentruntime.NewAPI(bedrockagentruntime.New(o), chain, "bedrockagentruntime"),
@@ -661,7 +661,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 
 	p.ResourceDiscovery = resourcediscovery.New(
 		resourcediscovery.ProviderAWS, o.AccountID, o.Region, awsDrivers(p),
-	)
+	).Intercepted(chain, "resourcegroupstaggingapi")
 
 	return p
 }

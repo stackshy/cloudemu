@@ -49,3 +49,11 @@ func (x Instance) Clone() Instance {
 
 	return x
 }
+
+// Clone returns a deep copy of x.
+func (x RedshiftParameterGroup) Clone() RedshiftParameterGroup {
+	x.Parameters = maps.Clone(x.Parameters)
+	x.Tags = maps.Clone(x.Tags)
+
+	return x
+}

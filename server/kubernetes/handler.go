@@ -17,6 +17,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // API is the Kubernetes engine the handler serves. *k8s.APIServer implements it.
@@ -26,10 +27,10 @@ type API interface {
 	Exec(ctx context.Context, cluster string, req k8s.ExecRequest, open func() (k8s.Streams, error)) error
 	Discovery(ctx context.Context, cluster string) (k8s.Discovery, error)
 	Lookup(uid string) *k8s.ClusterState
-	Credentials(uid string) (k8s.ClusterCredentials, bool)
+	Credentials(uid string) (k8sdriver.ClusterCredentials, bool)
 	VerifyToken(uid, token string) bool
 	OAuthTokenUser(uid, token string) string
-	MintOAuthToken(uid, user string) string
+	Login(uid, user, password string) (token string, ok bool)
 	Clock() config.Clock
 }
 
@@ -93,7 +94,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// /apis/apps/v1/...) without the cluster prefix.
 	r.URL.Path = rest
 
-	if cluster.Flavor == k8s.FlavorOpenShift && isOAuthPath(rest) {
+	if cluster.Flavor == k8sdriver.FlavorOpenShift && isOAuthPath(rest) {
 		h.serveOAuth(w, r, uid, wire.RequestScheme(r)+"://"+r.Host+k8s.PathPrefix+uid)
 
 		return

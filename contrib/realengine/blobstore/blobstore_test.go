@@ -24,6 +24,29 @@ func put(t *testing.T, s *blobstore.Store, ref config.StorageRef, body string) e
 	})
 }
 
+// filesIn returns the content of each file in dir, none when dir is missing.
+func filesIn(t *testing.T, dir string) []string {
+	t.Helper()
+
+	paths, err := filepath.Glob(filepath.Join(dir, "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var out []string
+
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		out = append(out, string(data))
+	}
+
+	return out
+}
+
 // TestNamespacesKeepSeparateFiles stores one bucket and key under two
 // namespaces: each has its own file below ns/<escaped namespace>, and copying
 // or deleting in one leaves the other alone.

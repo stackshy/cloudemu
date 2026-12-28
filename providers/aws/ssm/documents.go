@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	ssmdriver "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
 var _ ssmdriver.Documents = (*Mock)(nil)

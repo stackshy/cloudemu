@@ -295,7 +295,7 @@ func (a *API) ListTargets(ctx context.Context, eventBus string, ruleName string)
 		func(ctx context.Context) ([]driver.Target, error) { return a.Mock.ListTargets(ctx, eventBus, ruleName) })
 }
 
-func (a *API) MatchingTriggers(ctx context.Context, event *driver.Event) []TriggerRef {
+func (a *API) MatchingTriggers(ctx context.Context, event *driver.Event) []driver.EventarcTriggerRef {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -305,7 +305,7 @@ func (a *API) MatchingTriggers(ctx context.Context, event *driver.Event) []Trigg
 
 	return intercept.Call1N(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "MatchingTriggers"},
 		func() map[string]any { return map[string]any{"event": event} },
-		func(ctx context.Context) []TriggerRef { return a.Mock.MatchingTriggers(ctx, event) })
+		func(ctx context.Context) []driver.EventarcTriggerRef { return a.Mock.MatchingTriggers(ctx, event) })
 }
 
 func (a *API) PutEventarcTrigger(ctx context.Context, w driver.EventarcTriggerWrite) (*driver.Rule, error) {

@@ -51,6 +51,9 @@ type Mock struct {
 	// mu serializes compound read-modify-write mutations (workgroup update,
 	// recursive delete) that span more than one store operation.
 	mu sync.Mutex
+	// settling is set while a call runs the statements of due executions, so
+	// they run once and in order. Guarded by mu.
+	settling bool
 
 	// tokenMu guards the client-request-token idempotency index.
 	tokenMu sync.Mutex

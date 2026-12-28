@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 // gateStages are the stages of the gate chain every listener runs, in
@@ -25,7 +27,9 @@ const servetestFile = "internal/servetest/servetest.go"
 // testdata/gate_stages.txt for each stage of the contract (authenticate,
 // scope, authorize, parent, lock, audit), keyed <listener>:<stage>. A stage
 // line names the function that runs the stage, which must be declared in a
-// non-test file of that package and used there outside its own declaration;
+// non-test file of that package and used there outside its own declaration. A
+// stage that does nothing says so after the function, "no-op: <why>": a row of
+// the Deferrals table for authorize and audit, or that the cloud has no locks;
 // a missing stage is a debt line of an open issue. A new listener without
 // its lines, a stage whose function is gone or no longer wired, and a new
 // debt line fail.
@@ -44,6 +48,11 @@ func TestGuardEveryListenerRunsEveryStage(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	deferrals, err := servetest.Deferrals()
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	pkgs := map[string]*goPkg{}
 
 	for _, l := range lines {
@@ -51,7 +60,12 @@ func TestGuardEveryListenerRunsEveryStage(t *testing.T) {
 			continue
 		}
 
-		dir, fn, _ := strings.Cut(l.Note, ".")
+		runs, reason, _ := strings.Cut(l.Note, " ")
+		if msg := badStageReason(l.Path, reason, deferrals); msg != "" {
+			t.Errorf("testdata/gate_stages.txt:%d: %s: %s", l.Line, l.Path, msg)
+		}
+
+		dir, fn, _ := strings.Cut(runs, ".")
 		if _, seen := pkgs[dir]; !seen {
 			pkgs[dir] = nil
 
@@ -67,6 +81,37 @@ func TestGuardEveryListenerRunsEveryStage(t *testing.T) {
 				"stage back, or name the function that runs it now", l.Line, l.Path, l.Note, msg)
 		}
 	}
+}
+
+// noLocks is the reason of a lock stage of a cloud that has none.
+const noLocks = "no-op: the cloud has no management locks"
+
+// badStageReason returns what is wrong with the text after the function of a
+// stage line, "" when nothing is: there is none, or it says why the stage of
+// site does nothing.
+func badStageReason(site, reason string, deferrals []servetest.Deferral) string {
+	if reason == "" {
+		return ""
+	}
+
+	id, ok := strings.CutPrefix(reason, "no-op: ")
+	if !ok {
+		return "the text after the function must be \"no-op: <why>\""
+	}
+
+	if strings.HasSuffix(site, ":lock") {
+		if reason != noLocks {
+			return "a lock stage does nothing only for a cloud without locks: write \"" + noLocks + "\""
+		}
+
+		return ""
+	}
+
+	if !slices.ContainsFunc(deferrals, func(d servetest.Deferral) bool { return d.ID == id }) {
+		return id + " is no row of the Deferrals table"
+	}
+
+	return ""
 }
 
 // listenerStageSites returns a site <listener>:<stage> for every
@@ -183,6 +228,24 @@ func TestEveryListenerRunsEveryStageFixtures(t *testing.T) {
 		"gone": "not declared", "g.gone": "not declared"} {
 		if got := stageWired(p, fn); (want == "" && got != "") || !strings.Contains(got, want) {
 			t.Errorf("stageWired(%s) = %q, want %q", fn, got, want)
+		}
+	}
+
+	rows := []servetest.Deferral{{ID: "D1-def-x"}}
+
+	for _, c := range []struct {
+		site, reason string
+		bad          bool
+	}{
+		{"a:scope", "", false},
+		{"a:audit", "no-op: D1-def-x", false},
+		{"a:audit", "no-op: D1-def-y", true},
+		{"a:audit", "nothing to do", true},
+		{"a:lock", noLocks, false},
+		{"a:lock", "no-op: D1-def-x", true},
+	} {
+		if got := badStageReason(c.site, c.reason, rows); (got != "") != c.bad {
+			t.Errorf("badStageReason(%s, %q) = %q, bad = %v", c.site, c.reason, got, c.bad)
 		}
 	}
 

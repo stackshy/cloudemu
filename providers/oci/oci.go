@@ -26,6 +26,7 @@ import (
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -120,6 +121,13 @@ func New(opts ...config.Option) *Provider {
 	// modeling an interface of its own.
 	p.Compute.SetNetworking(vcnMock)
 
+	// What a service keeps in a compartment blocks the compartment's delete.
+	for _, h := range []scope.Holder{
+		objectStorageMock, vcnMock, computeMock, notificationsMock, nosqlMock, vaultMock, monitoringMock, loggingMock,
+	} {
+		identityMock.AddHolder(h)
+	}
+
 	// Every metric-producing service reports to the monitoring service.
 	p.ObjectStorage.SetMonitoring(monitoringMock)
 	p.Compute.SetMonitoring(monitoringMock)
@@ -135,7 +143,7 @@ func New(opts ...config.Option) *Provider {
 			Storage:    objectStorageMock,
 			Database:   nosqlMock,
 		},
-	)
+	).Intercepted(chain, "resourcesearch")
 
 	return p
 }

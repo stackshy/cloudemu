@@ -148,22 +148,22 @@ func slotRange(shard, total int) string {
 }
 
 // validateClusterRefs checks that a referenced ACL/parameter-group/subnet-group
-// exists. A dangling reference surfaces as a kind-tagged NotFoundError so the
+// exists. A dangling reference surfaces as a NotFound error of its kind so the
 // wire layer can answer with the specific fault the AWS SDK models
 // (ACLNotFoundFault / SubnetGroupNotFoundFault / ParameterGroupNotFoundFault)
 // rather than a generic InvalidParameterValueException. The caller holds the
 // lock.
 func (m *Mock) validateClusterRefs(aclName, paramGroup, subnetGroup string) error {
 	if aclName != "" && !m.acls.Has(aclName) {
-		return &mdbdriver.NotFoundError{Kind: "ACL", Name: aclName}
+		return mdbdriver.NotFound("ACL", aclName)
 	}
 
 	if paramGroup != "" && !m.parameterGroups.Has(paramGroup) {
-		return &mdbdriver.NotFoundError{Kind: "ParameterGroup", Name: paramGroup}
+		return mdbdriver.NotFound("ParameterGroup", paramGroup)
 	}
 
 	if subnetGroup != "" && !m.subnetGroups.Has(subnetGroup) {
-		return &mdbdriver.NotFoundError{Kind: "SubnetGroup", Name: subnetGroup}
+		return mdbdriver.NotFound("SubnetGroup", subnetGroup)
 	}
 
 	return nil
@@ -250,7 +250,7 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg mdbdriver.CreateClusterCon
 	release := m.engineOps.HoldKeys(ctx, cfg.Name)
 	defer release()
 
-	reserved, err := m.reserveCluster(&cfg)
+	reserved, err := m.reserveCluster(ctx, &cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +279,7 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg mdbdriver.CreateClusterCon
 // stores it, links its ACL and multi-region membership, and emits the create
 // metrics/event, all under the provider lock. It returns a clone of the stored
 // cluster.
-func (m *Mock) reserveCluster(cfg *mdbdriver.CreateClusterConfig) (*mdbdriver.Cluster, error) {
+func (m *Mock) reserveCluster(ctx context.Context, cfg *mdbdriver.CreateClusterConfig) (*mdbdriver.Cluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -370,7 +370,7 @@ func (m *Mock) reserveCluster(cfg *mdbdriver.CreateClusterConfig) (*mdbdriver.Cl
 		m.registerMRCMember(cfg.MultiRegionClusterName, cfg.Name, cluster.ARN)
 	}
 
-	m.emitClusterMetrics(cfg.Name)
+	m.emitClusterMetrics(ctx, cfg.Name)
 	m.recordClusterEvent(cfg.Name, "Cluster created")
 
 	// Under AsyncSettle a fresh cluster reports creating until the window elapses,
@@ -632,7 +632,7 @@ func (m *Mock) FailoverShard(_ context.Context, clusterName, shardName string) (
 	}
 
 	if shard < 0 {
-		return nil, &mdbdriver.NotFoundError{Kind: "Shard", Name: shardName}
+		return nil, mdbdriver.NotFound("Shard", shardName)
 	}
 
 	if c.Shards[shard].NumberOfNodes < minNodesForFailover {

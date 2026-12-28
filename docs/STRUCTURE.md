@@ -1,306 +1,169 @@
-# Repository Structure & Naming Convention
+# Structure and naming
 
-This page defines how code in cloudemu is named and where it goes. The goal is that a
-service has the same name in every layer, files are where you expect them, and new
-code has an obvious place. Read it before adding a service, a resource or a
-sub-surface.
+Where does a new file go, and what do you call it? This page tells you. If you wonder how the parts work together, read [architecture.md](architecture.md) instead.
 
-[architecture.md](architecture.md) explains how the parts work together.
-This page only covers naming and placement.
-
----
-
-## 1. The three layers
-
-Every service spans up to three layers, in three parallel trees:
+Take S3 as the example. Its code is in three places:
 
 ```
-services/<capability>/driver/    # driver interface (cross-cloud abstraction)
-providers/<cloud>/<service>/     # in-memory mock for one cloud
-server/<cloud>/<service>/        # SDK-compat wire handler for one cloud
+services/storage/driver/    the interface that every cloud implements
+providers/aws/s3/           the state and the rules of S3
+server/aws/s3/              the HTTP side of S3
 ```
 
-- `<cloud>` is one of `aws`, `azure`, `gcp`, `oci`, `openshift`.
-- Cloud-neutral providers: `kubernetes`, `operations`. They belong to no single cloud.
-  `providers/kubernetes` is the in-memory Kubernetes data plane (the API engine and its state);
-  EKS, AKS, GKE, OKE, ARO and ROSA clusters all register with it. It speaks no HTTP:
-  `server/kubernetes` owns the routes, media types, watch and exec streams, the discovery and
-  OpenAPI documents and the OpenShift OAuth endpoints. `providers/operations` is
-  the one registry of long-running operation records that every cloud renders in its own wire shape;
-  its contract is `services/operations/driver`, and `server/wire/{azurearm,gcprest,ocirest}/operation.go`
-  render the records.
-- Not every service has all three layers. A product-specific mock (e.g. `bedrock`)
-  may have no cross-cloud `services/` abstraction, and some services have no wire
-  handler yet. The naming rules below still apply to whichever layers exist.
+Once you know this pattern you can find any service. The rest of the page is the exact rules. Tests check most of them, so you'll hear about it if you miss one.
 
-### Folder rules
+## 1. Folders
 
-- A directory directly under `providers/` is a `<cloud>` or a cloud-neutral provider
-  (`kubernetes`, `operations`).
-- A directory directly under `server/` is a `<cloud>`, `kubernetes`, or a shared package:
-  `admin`, `authctx`, `grpc`, `serveflags`, `serverkit`, `wire`.
-- The top-level folders are fixed: `cmd`, `compat`, `config`, `contrib`, `docs`, `errors`,
-  `examples`, `features`, `internal`, `persist`, `providers`, `seed`, `server`, `services`.
-  New code, test suites included, goes inside one of them; there is no new `tests/` or `e2e/` root.
+`<cloud>` is `aws`, `azure`, `gcp`, `oci` or `openshift`.
 
-### Sibling modules under `contrib/`
+- **`services/<capability>/`** has a `driver/` package with the interface.
+- **`providers/`** has the clouds, `kubernetes` and `operations`.
+- **`server/`** has the clouds, `kubernetes`, and the shared packages `admin`, `authctx`, `grpc`, `serveflags`, `serverkit` and `wire`.
+- **`contrib/`** has separate Go modules, for things with big dependencies.
 
-Large opt-in add-ons live in their own Go modules under `contrib/`, so their
-dependencies stay out of the core `cloudemu` module:
+`providers/kubernetes` is the Kubernetes engine behind the clusters of every cloud, and `server/kubernetes` is its HTTP side. `providers/operations` keeps the records of long-running operations for all clouds. The way each cloud writes them is in `server/wire/{azurearm,gcprest,ocirest}/operation.go`. `services/kubernetescluster` has only a driver: the types that EKS, AKS, GKE and the server share about a cluster.
 
-```
-contrib/realengine/       # opt-in real engines, no Docker (embedded-postgres, miniredis, subprocess)
-contrib/dockerengine/     # opt-in real engines, Docker required (mysql, compute, containers, azure functions)
-contrib/server/           # the `cloudemu-server` binary (real engines wired onto the wire servers)
-contrib/testcontainers/   # a Testcontainers Go module
-```
+The top level is fixed: `cmd`, `compat`, `config`, `contrib`, `docs`, `errors`, `examples`, `features`, `internal`, `persist`, `providers`, `seed`, `server` and `services`. Put new code, tests included, into one of these.
 
-A real-engine implementation goes in the matching `contrib/<realengine|dockerengine>/<capability>/`
-subpackage and satisfies the `config.<X>Engine` interface from `config/engine.go`.
+A real engine, such as a Postgres that runs behind RDS, goes to `contrib/realengine` if it works without Docker, and to `contrib/dockerengine` if it needs it. It implements an interface from `config/engine.go`. `contrib/server` builds the `cloudemu-server` binary that has them all.
 
----
+## 2. Names of services
 
-## 2. Naming (the rule)
+### 2.1 In `services/`: what it does
 
-cloudemu is an SDK-compat emulator, so pointing a real SDK or CLI at it should feel
-natural. The provider and wire layers keep the name that cloud's own SDK uses, and the
-shared abstraction uses a generic capability name.
+Use a general word that fits every cloud: `storage`, `compute`, `networking`, `database`, `serverless`, `messagequeue`.
 
-### 2.1 `services/<capability>`: generic capability name
-The shared abstraction is named for the capability, never a product:
-`storage`, `compute`, `networking`, `loadbalancer`, `iam`, `database`,
-`relationaldb`, `dns`, `monitoring`, `logging`, `secrets`, `messagequeue`,
-`eventbus`, `serverless`, `cache`, `containerregistry`, `notification`.
+If only one cloud has the thing, use the name of the product: `bedrock`, `vertexai`, `databricks`, `ecs`. That's why `services/azureai` and `services/azuresearch` have `azure` in their name. It belongs to the product.
 
-Product-specific services with no cross-cloud abstraction keep their product name
-everywhere (`bedrock`, `vertexai`, `databricks`, `bigtable`, `ecs`, `sagemaker`, …).
+### 2.2 In `providers/` and `server/`: what that cloud calls it
 
-### 2.2 `providers/<cloud>/<service>` and `server/<cloud>/<service>`: short service name, no cloud prefix
-The mock and wire layers use the service's own short name, without a cloud prefix.
-That is the real SDK/CLI name where a service clearly has one (`s3`, `ec2`, `elbv2`),
-and a short capability name otherwise (`cache`, `dns`, `monitor`, `sql`). Azure's SDK
-calls these `armredis`/`armdns`/`armmonitor`, but the short form reads better and has
-no prefix:
+Use the short name people know, in small letters:
 
-| Capability | AWS | Azure | GCP |
-|---|---|---|---|
-| Storage | `s3` | `blobstorage` | `gcs` |
-| Compute | `ec2` | `virtualmachines` | `compute` |
-| Networking | `vpc` | `vnet` | `vpc` |
-| IAM | `iam` | `iam` | `iam` |
-| Load balancer | `elbv2` | `loadbalancer` | `loadbalancer` |
-| Database (NoSQL) | `dynamodb` | `cosmosdb` | `firestore` |
-| DNS | `route53` | `dns` | `clouddns` |
-| Cache | `elasticache` | `cache` | `memorystore` |
-| Monitoring | `cloudwatch` | `monitor` | `monitoring` |
+- **AWS**: `s3`, `ec2`, `vpc`, `iam`, `elbv2`, `dynamodb`, `route53`, `elasticache`, `cloudwatch`
+- **Azure**: `blobstorage`, `virtualmachines`, `vnet`, `iam`, `loadbalancer`, `cosmosdb`, `dns`, `cache`, `monitor`
+- **GCP**: `gcs`, `compute`, `vpc`, `iam`, `loadbalancer`, `firestore`, `clouddns`, `memorystore`, `monitoring`
 
-Two hard rules:
+Don't repeat the cloud. The folder above already says it, so it's `providers/azure/cache` and not `providers/azure/azurecache`.
 
-- No redundant cloud prefix. The parent directory already names the cloud, so an
-  `aws`/`azure`/`gcp` prefix on the leaf adds nothing. Drop it:
-  `awsiam` → `iam`, `azurecache` → `cache`, `azuredns` → `dns`, `azureiam` → `iam`,
-  `azurelb` → `loadbalancer`, `azuremonitor` → `monitor`, `azuresql` → `sql`,
-  `azureai` → `ai`, `azuresearch` → `search`, `gcpiam` → `iam`, `gcplb` → `loadbalancer`,
-  `gcpvpc` → `vpc`.
-- Provider and wire names match within a cloud. For a given cloud, the
-  `providers/<cloud>/X` and `server/<cloud>/X` directories have the same name `X`, so the
-  two layers of a service line up by name (e.g. `providers/azure/blobstorage` ↔
-  `server/azure/blobstorage`).
+Use the same name in `providers/<cloud>` and `server/<cloud>`. There is one exception: `providers/aws/vpc` is served by `server/aws/ec2`, because VPC calls are part of the EC2 API.
 
-> Names don't have to be identical across clouds at the provider/wire layer.
-> `s3` / `blobstorage` / `gcs` each read naturally for their own cloud, and that is the
-> intent. The cross-cloud name lives only in `services/`.
+## 3. Names of files
 
-Exceptions to the "provider and wire share a name" rule:
-- AWS `providers/aws/vpc` ↔ `server/aws/ec2`. AWS's own SDK puts VPC operations under
-  the EC2 service, so the wire handler lives in `ec2`, while the mock keeps the clearer
-  `vpc` name. This is intentional.
-- `services/azureai` / `services/azuresearch` keep `azure` in their name, while their
-  providers dropped it (`providers/azure/ai`, `providers/azure/search`). They are
-  product-specific services (Azure AI, Azure AI Search) with no cross-cloud abstraction,
-  so per §2.1 the product name, including the `azure` that is part of it, is kept at the
-  `services/` layer.
+Use `snake_case` and whole words: `nat_gateway.go`, not `natgw.go`.
 
----
+A feature has the same file name in every layer. So `elastic_ip.go` in the provider and `elastic_ip.go` in the server are about the same thing, and one search finds both.
 
-## 3. File naming (the rule)
+Some names are in use already: `nat_gateway.go`, `internet_gateway.go`, `network_interface.go`, `traffic_mirror.go`, and `elastic_ip.go`, which is also the file for public IPs.
 
-- `snake_case`, full words, no abbreviations, in every layer.
-  `natgw.go` → `nat_gateway.go`, `eip.go` → `elastic_ip.go`, `eni.go` → `network_interface.go`,
-  `igw.go` → `internet_gateway.go`, `trafficmirror.go` → `traffic_mirror.go`.
-- A feature uses the same filename in all three layers, so one `grep` (or one
-  filename) finds the interface, the mock and the wire handler for that feature.
+The test for `<feature>.go` is `<feature>_test.go`, right next to it. Name a file after its feature. `misc`, `common`, `e2e_` and `audit_` say nothing and aren't allowed.
 
-| Feature | Filename (all layers) |
-|---|---|
-| NAT gateway | `nat_gateway.go` |
-| Internet gateway | `internet_gateway.go` |
-| Elastic IP / public IP | `elastic_ip.go` |
-| Network interface | `network_interface.go` |
-| Traffic mirroring | `traffic_mirror.go` |
+## 4. What is in a folder
 
-Test files sit next to what they test: `<feature>_test.go`.
-
----
-
-## 4. Per-directory layout (the template)
-
-### `services/<capability>/`
-```
-driver/driver.go        # the driver interface(s), always in a driver/ subpackage
-driver/<feature>.go     # optional: one file per feature area
-<x>engine/              # optional: the driver as an opt-in real engine sees it
-```
-
-### `providers/<cloud>/<service>/`
-```
-<service>.go            # store + core CRUD
-<service>_test.go
-<feature>.go            # one file per feature (same filename as the wire layer's)
-clone.go                # optional: copy-on-write helpers
-clone_gen.go            # generated by internal/clonegen: Clone for the stored types
-tags.go                 # optional: tagging, if the service is tagged
-intercept_gen.go        # generated by internal/interceptgen: the interceptor API
-```
-
-### `server/<cloud>/<service>/`
-```
-handler.go              # routing (Routes) and dispatch (ServeHTTP)
-errors.go               # optional: the service's own error codes
-types.go                # wire DTOs + mapping to/from the driver
-<feature>.go            # one wire file per feature (same filename as the provider's)
-```
-
-### `server/` and `server/<cloud>/`
-```
-server.go  router.go  route.go   # server/: the server, the router, the route type
-pipeline.go  gates.go            # server/: the request stages and their adapters
-<cloud>.go                       # the cloud's handler list and server assembly
-gates.go                         # the cloud's gates: one adapter per request stage
-<stage>.go                       # one file per request stage, for example authenticate.go, locks.go
-data_plane_scope.go              # Azure: how a data-plane request names its parent (kinds of `services/scope/data_plane_scope.go`)
-```
-
-`server/kubernetes` is the HTTP layer of the Kubernetes data plane. Every cloud's
-server mounts it, so it is not under one cloud; its engine is `providers/kubernetes`.
-
-### The `driver/` subpackage rule
-Every service in `services/` puts its interface in a `driver/` subpackage and holds no
-other code: no type there wraps a driver. The engine views
-are the only packages next to a `driver/`: `cache/cacheengine`, `compute/computeengine`,
-`container/containerengine`, `relationaldb/dbengine`, `serverless/funcengine` and
-`storage/storageengine`. These packages are not services, so they have no `driver/`:
-
-- `services/resourcediscovery`: a cross-service engine that consumes other drivers.
-- `services/cloudformation`: the CloudFormation stack engine, which creates the resources of a template through other drivers.
-- `services/azureidentity`, `services/pricing`, `services/scope`: cross-cutting utilities, not a cloud capability (`azureidentity` is the managed identity block of Azure resources, `pricing` is the rate-table lookup that feeds the `services/cost` estimate model).
-
-`services/cost` is such a utility too. Its `driver/` holds only the Azure Cost Management query, which `providers/azure/costmanagement` implements over the estimate.
-
-The template engines of the deployment services hold no state and wrap no driver: `services/cloudformation` and `internal/armtemplate`.
-
-A new service must have `driver/`. `services/operations` has only its `driver/`:
-providers start operations and handlers read them, so there is no portable API to wrap.
-
-Code that several providers share but that is not a driver contract lives in
-`internal/`, not under `services/`. The alarm evaluation, alarm rule and metric-math
-code of the monitoring providers is `internal/monitoring/{alarmeval,alarmrule,metricmath}`.
-
-Cross-cutting behaviors (not capabilities) live under `features/` instead:
-`intercept` (the chain around every driver call), its interceptors `recorder`, `metrics`,
-`ratelimit`, `inject` and `chaos`, and `topology`, `vcr` (wire record/replay) and
-`timetravel` (named state save/rewind/fork). These have no `driver/` either.
-
----
-
-## 5. Sub-surfaces → same-named subdirectories
-
-When a service grows a large or self-contained sub-surface, move it into a subdirectory
-with the same name in each layer instead of keeping many flat files. The example below
-is only an illustration. No service is laid out this way today (see the note on flat
-exceptions below); traffic mirroring is currently the flat
-`providers/aws/vpc/traffic_mirror.go` / `server/aws/ec2/traffic_mirror.go`:
+The interface, `services/<capability>/`:
 
 ```
-services/networking/traffic_mirror/        # interface fragment
-providers/aws/networking/traffic_mirror/   # mock
-server/aws/networking/traffic_mirror/      # wire
+driver/driver.go        the interface
+driver/<feature>.go     more of it, one file per feature
+<x>engine/              the interface as a real engine sees it (a few services)
 ```
 
-Rule of thumb: a sub-surface with more than about 5 files, or a self-contained sub-API,
-gets its own same-named subdirectory in the layers it touches. Smaller sub-surfaces stay
-as flat `<feature>.go` files. Either way the file or directory name is the same in every
-layer, so each feature has one home.
+The provider, `providers/<cloud>/<service>/`:
 
-### This rule is for new services; existing coupled mocks stay flat
-Subdirectories are for new services designed that way from the start, where each
-sub-surface owns its own state. They are not retrofitted onto existing large
-single-`Mock` providers such as `providers/aws/vpc` and `providers/azure/databricks`,
-which stay flat on purpose. In Go a directory is a package, so moving a sub-surface
-out would mean splitting one `Mock` (vpc: 256 methods, 57 fields under a single mutex)
-into sub-packages. That needs a shared internal helper package, callbacks between
-surfaces, and a change to the single-lock concurrency model. The behavior risk isn't
-worth it, since the per-feature `snake_case` files (§3) already make the code easy to
-navigate. For these services, keep one package with one `<feature>.go` per sub-surface.
+```
+<service>.go            the store, create, read, update, delete
+<feature>.go            one file per feature
+tags.go                 tags, if the service has them
+clone.go                helpers that copy values
+clone_gen.go            generated
+intercept_gen.go        generated
+```
 
----
+The HTTP side, `server/<cloud>/<service>/`:
+
+```
+handler.go              the routes and where each call goes
+types.go                the JSON or XML types
+errors.go               the error codes of this service, if it has its own
+<feature>.go            one file per feature
+```
+
+The parts that every service shares, `server/` and `server/<cloud>/`:
+
+```
+server.go  router.go  route.go   server/: the server, the router, a route
+pipeline.go  gates.go            server/: the stages of a request
+<cloud>.go                       the list of handlers of this cloud
+gates.go                         what this cloud does in each stage
+<stage>.go                       one file per stage, such as authenticate.go or locks.go
+data_plane_scope.go              Azure: how a data request names its parent
+```
+
+### Only interfaces in `services/`
+
+A folder in `services/` has a `driver/` package and no other code. Don't write a type there that wraps a driver. Rules belong in the provider, and what should happen on every call belongs in an interceptor.
+
+A few packages are different, and tests know them by name. If you add one, add it to the list in the test and here:
+
+- `resourcediscovery` lists the resources of a provider, and `cloudformation` creates the resources of a template. Both use the drivers of other services.
+- `scope`, `pricing`, `cost` and `azureidentity` are helpers. `cost` also has a `driver/` for the query of Azure Cost Management.
+- The engine views: `cache/cacheengine`, `compute/computeengine`, `container/containerengine`, `relationaldb/dbengine`, `serverless/funcengine` and `storage/storageengine`.
+
+Code that several providers share goes to `internal/`, such as the alarm rules in `internal/monitoring` or the ARM templates in `internal/armtemplate`. What works across all services goes to `features/`: the interceptors, `topology`, `vcr` and `timetravel`.
+
+## 5. When a service gets big
+
+Give a new service subfolders if a part of it has its own API and its own state, or more than about five files. Use the same folder name in each layer.
+
+Leave the big old providers flat, such as `providers/aws/vpc` and `providers/azure/databricks`. In Go a folder is a package, and all their parts share one lock. To split them you would have to change how they lock, and one file per feature is easy enough to read.
 
 ## 6. Where new code goes
 
-A new resource on an existing service: add `<feature>.go` (same filename) to the
-provider mock and the wire handler, and add its methods to the `driver/` interface.
-`go generate ./...` then rewrites `intercept_gen.go` and `clone_gen.go`; never edit those by hand. Add `<feature>_test.go`
-next to each.
+For a **new resource** in a service that exists:
 
-A new service: create `services/<capability>/driver/driver.go`, then `providers/<cloud>/<service>/` and
-`server/<cloud>/<service>/` for each cloud you implement, all following §2 to §4. Wire it
-into the provider factory (`providers/<cloud>/<cloud>.go`) and `SetMonitoring()` if it
-emits metrics.
+1. Add the methods to the interface in `driver/`.
+2. Add `<feature>.go` to the provider and to the server, each with its test.
+3. Run `go generate ./...`. It writes `intercept_gen.go`, `clone_gen.go` and the coverage pages. Never edit those by hand.
 
----
+For a **new service**:
 
-## 7. Migration policy (for existing drift)
+1. Write `services/<capability>/driver/driver.go`.
+2. Write `providers/<cloud>/<service>/` and `server/<cloud>/<service>/` for each cloud that has it.
+3. Create it in the factory, `providers/<cloud>/<cloud>.go`, and add the handler in `server/<cloud>/<cloud>.go`. Call `SetMonitoring` there if it has metrics.
+4. Run `go generate ./...`.
 
-The rules above are the target. Older code that predates them is brought in line a
-little at a time, not all at once:
+[Adding an operation](architecture-details.md#adding-an-operation) shows the code, step by step.
 
-- One service per PR. A rename is a mechanical `git mv` plus import fixes and a factory
-  rename, with no behavior change in that PR.
-- Start with the clearest wins (drop the cloud prefixes in §2.2; the `snake_case`
-  filename fixes in §3).
-- Keep each PR small so it rebases cleanly on top of other work in progress. Almost
-  every branch edits the factory and wire files, so a repo-wide rename would conflict
-  with everything.
+## 7. Old names
 
-The `Structure` CI job runs `TestGuardStructure` (`internal/archguard`). It fails on
-a cloud-prefixed directory under any of the five cloud trees (aws, azure, gcp, oci,
-openshift), on a directory under `providers/` or `server/` that is not a cloud or a
-listed shared package, on a new top-level folder, on any file left at a moved package
-path, on a new file named `misc` or `common` or starting with `e2e_` or `audit_`, and
-on a new provider file with no same-named file in its cloud's wire layer. The files
-that predate the last two rules are `drift` lines in
-`internal/archguard/testdata/file_names.txt` and `same_file_name.txt`; the lists only
-shrink, so a rename removes its line and no line is added.
+Some files are older than these rules. They're listed in `internal/archguard/testdata/file_names.txt` and `same_file_name.txt`. The lists may only get shorter: when you rename a file, delete its line, and never add one.
 
----
+Rename one service per pull request and change nothing else in it. Many branches touch the same files, and a big rename would get in everybody's way.
 
-## 8. Where tests live
+The `Structure` job in CI runs `TestGuardStructure`. It fails if:
 
-| Kind | Where |
-|---|---|
-| Serve harness: start the binary or the image, ports, TLS, admin client, CLI environment, gaps, issue parser, listeners, legs and skip markers, round-trip runner | `internal/servetest/` (standard library only, so `contrib/terraform` can import it) |
-| CI row check: fails a real-user `go test -json` step on a failure, an unexpected skip, a lost or unlisted row or too few rows, with the names and the minimum of the rows per step and leg | `internal/servetest/runcheck/` (`runcheck.go`, `rows.go`, `rows/<step>/<leg>.txt`, `rows.txt`) |
-| SDK client builders, `EnsureGCPProject`, `EnsureAzureSubscription` | `internal/sdkconfig/` |
-| Moving state through a real snapshot bundle or state directory in a test | `persist/persisttest/` |
-| Real-user tests against serve and the image | `cmd/cloudemu/<feature>_test.go`, one file per feature, named like the feature's source file where it has one (`snapshot.go` and `snapshot_test.go`) |
-| Thin client wrappers for rows | `cmd/cloudemu/clients_test.go` (calls `internal/sdkconfig` only) |
-| Error goldens | `cmd/cloudemu/testdata/errors/<row>.golden` |
-| Error goldens per server package | `errors_test.go` (`TestErrorsGolden`) and `testdata/errors.golden` next to the handler |
-| Terraform | `contrib/terraform/` |
-| Typed Go library rows | root package: `library_features_test.go`, `concurrency_test.go`, `reset_test.go`, `latency_test.go` |
-| In-process SDK-compat server | `internal/compat` (the compat suite) and the Terraform `inprocess` backend |
-| Static guards | `internal/archguard/` (`doc.go` and `_test.go` files only) |
-| Snapshot key golden | `persist/snapshot_keys_test.go`, `persist/testdata/snapshot_keys.golden` |
+- a folder repeats the name of its cloud
+- there is an unknown folder in `providers/`, `server/` or at the top level
+- a file is left where a package used to be, such as `services/kubernetes`
+- a new file is called `misc`, `common`, `e2e_...` or `audit_...`
+- a new file in a provider has no file of the same name in `server/<cloud>/`
 
-How to run them, and the rules for rows and gaps, are in
-[real-user-tests.md](real-user-tests.md).
+## 8. Where tests go
+
+A test of a provider or a handler sits next to the code. The others have places of their own:
+
+- With real SDKs and CLIs, against `serve` and the image: `cmd/cloudemu/<feature>_test.go`
+- With Terraform: `contrib/terraform/`
+- Of the Go library as a whole: the root folder
+- Of the in-process server: `internal/compat`
+- Of the architecture rules: `internal/archguard/`
+
+And their helpers and data:
+
+- `internal/servetest/` starts servers and has the ports, TLS and the admin client. It uses only the standard library, so `contrib/terraform` can import it.
+- `internal/servetest/runcheck/` has the lists of rows that CI expects.
+- `internal/sdkconfig/` has the SDK clients, `EnsureGCPProject` and `EnsureAzureSubscription`. `cmd/cloudemu/clients_test.go` has thin wrappers around them.
+- `persist/persisttest/` moves state through a snapshot in a test.
+- `testdata/errors.golden` next to a handler has the expected error answers. For the real-user tests they are in `cmd/cloudemu/testdata/errors/<row>.golden`.
+- `persist/testdata/snapshot_keys.golden` has the expected snapshot keys.
+
+[Testing like a real user](real-user-tests.md) explains how to write and run them.

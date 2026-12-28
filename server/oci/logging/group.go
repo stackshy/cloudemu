@@ -3,6 +3,7 @@ package logging
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -37,7 +38,7 @@ func (h *Handler) serveGroupCRUD(w http.ResponseWriter, r *http.Request, rt *rou
 // serveGroupAction serves the one action OCI defines on a log group.
 func (h *Handler) serveGroupAction(w http.ResponseWriter, r *http.Request, rt *route) {
 	if rt.SubID != actionChangeComp {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown action "+rt.SubID)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown action "+rt.SubID))
 		return
 	}
 
@@ -59,11 +60,7 @@ func (h *Handler) createGroup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -155,11 +152,7 @@ func (h *Handler) moveGroup(w http.ResponseWriter, r *http.Request, id string) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 

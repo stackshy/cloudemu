@@ -3,7 +3,6 @@ package aks
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -64,6 +63,8 @@ func buildClusterInput(body *armManagedCluster, rp *azurearm.ResourcePath) drive
 		in.NodeResourceGroup = body.Properties.NodeResourceGroup
 		in.EnableRBAC = body.Properties.EnableRBAC
 		in.NetworkProfile = networkProfileInput(body.Properties.NetworkProfile)
+		in.AADProfile = body.Properties.AADProfile.toDriver()
+		in.DisableLocalAccounts = body.Properties.DisableLocalAccounts
 		in.AgentPools = inlineAgentPoolInputs(body.Properties.AgentPoolProfiles)
 
 		if body.Properties.OIDCIssuerProfile != nil {
@@ -359,40 +360,7 @@ func (h *Handler) listMaintenanceConfigs(w http.ResponseWriter, r *http.Request,
 	azurearm.WriteJSON(w, http.StatusOK, armList[armMaintenanceConfig]{Value: out})
 }
 
-// ---- Credential listing + cert rotation ----
-
-// listClusterCredentials returns a stub kubeconfig that points at the
-// data-plane-not-implemented sentinel host. Wave 2 will replace this with a
-// real cloudemu-served Kubernetes API endpoint.
-func (h *Handler) listClusterCredentials(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if _, err := h.be.GetCluster(r.Context(), rp.ResourceGroup, rp.ResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	kubeconfig := h.be.Kubeconfig(rp.ResourceGroup, rp.ResourceName)
-
-	azurearm.WriteJSON(w, http.StatusOK, armCredentialResults{
-		Kubeconfigs: []armCredentialResult{
-			{Name: credentialName(rp.SubResource), Value: kubeconfig},
-		},
-	})
-}
-
-// credentialName maps the listCluster*Credential action verb onto the
-// kubeconfig entry name real AKS returns in kubeconfigs[].name. Real Azure
-// uses the short "clusterAdmin" / "clusterUser" / "clusterMonitoringUser"
-// forms, not the ARM action-path segment itself.
-func credentialName(action string) string {
-	switch {
-	case strings.EqualFold(action, "listClusterAdminCredential"):
-		return "clusterAdmin"
-	case strings.EqualFold(action, "listClusterMonitoringUserCredential"):
-		return "clusterMonitoringUser"
-	default:
-		return "clusterUser"
-	}
-}
+// ---- Cert rotation ----
 
 func (h *Handler) rotateClusterCertificates(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if err := h.be.RotateClusterCertificates(r.Context(), rp.ResourceGroup, rp.ResourceName); err != nil {

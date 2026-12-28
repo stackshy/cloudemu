@@ -330,7 +330,7 @@ func (m *Mock) DeleteRecord(ctx context.Context, zoneID, name, recordType string
 }
 
 // DeleteRecordAtomic implements Azure DNS RecordSets.Delete's optional If-Match
-// precondition: a non-empty ifMatch rejects the delete with FailedPrecondition
+// precondition: a non-empty ifMatch rejects the delete with Aborted
 // if the record set's current ETag does not equal it, checked and acted on
 // under the same recordsMu lock as every other record-set write so the check
 // cannot be raced by a concurrent update. Like UpsertRecordAtomic, it is
@@ -358,7 +358,7 @@ func (m *Mock) deleteRecordLocked(zoneID, name, recordType, ifMatch string) erro
 
 	if existing, ok := m.records.Get(key); ok {
 		if ifMatch != "" && existing.ETag != ifMatch {
-			return cerrors.Newf(cerrors.FailedPrecondition,
+			return cerrors.Newf(cerrors.Aborted,
 				"etag mismatch for record set %q of type %q in zone %q", name, recordType, zoneID)
 		}
 
@@ -481,9 +481,9 @@ const wildcardETag = "*"
 // UpsertRecordAtomic implements Azure DNS RecordSets.CreateOrUpdate's ETag
 // optimistic-concurrency semantics in a single atomic step: an empty
 // ifNoneMatch/ifMatch pair is an unconditional upsert; ifNoneMatch == "*"
-// makes the call create-only, rejecting it with FailedPrecondition if a record
+// makes the call create-only, rejecting it with Aborted if a record
 // set already exists at the key; a non-empty ifMatch makes it a conditional
-// update, rejecting it with FailedPrecondition if the record set is missing or
+// update, rejecting it with Aborted if the record set is missing or
 // its current ETag does not equal ifMatch. It is Azure-specific: If-Match/
 // If-None-Match preconditions are an ARM wire concept with no AWS Route 53 or
 // GCP Cloud DNS equivalent, so it lives outside the shared driver.DNS
@@ -511,7 +511,7 @@ func (m *Mock) UpsertRecordAtomic(
 	existing, exists := m.records.Get(key)
 
 	if ifNoneMatch == wildcardETag && exists {
-		return nil, false, cerrors.Newf(cerrors.FailedPrecondition,
+		return nil, false, cerrors.Newf(cerrors.Aborted,
 			"record set %q of type %q already exists in zone %q", cfg.Name, cfg.Type, cfg.ZoneID)
 	}
 
@@ -522,7 +522,7 @@ func (m *Mock) UpsertRecordAtomic(
 		}
 
 		if existing.ETag != ifMatch {
-			return nil, false, cerrors.Newf(cerrors.FailedPrecondition,
+			return nil, false, cerrors.Newf(cerrors.Aborted,
 				"etag mismatch for record set %q of type %q in zone %q", cfg.Name, cfg.Type, cfg.ZoneID)
 		}
 	}

@@ -26,10 +26,7 @@ func emptyRaw() []json.RawMessage { return []json.RawMessage{} }
 // The emulator does not host managed rule sets (those belong to AWS-managed and
 // Marketplace vendors), so Get/Put/Update against them return WAFNonexistent.
 func nonexistentManagedRuleSet(name string) error {
-	return &wafdriver.APIError{
-		Exception: wafdriver.ExNonexistentItem,
-		Err:       cerrors.Newf(cerrors.NotFound, "managed rule set %q not found", name),
-	}
+	return cerrors.NewReasonf(cerrors.NotFound, wafdriver.ExNonexistentItem, "managed rule set %q not found", name)
 }
 
 func (h *Handler) describeAllManagedProducts(w http.ResponseWriter, r *http.Request) {

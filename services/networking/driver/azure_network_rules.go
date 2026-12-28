@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"context"
 	"net"
 	"strings"
 
@@ -101,4 +102,53 @@ func OverlappingAzurePrefixes(local, remote []string) []string {
 	}
 
 	return out
+}
+
+// AzureDefaultNSGRules returns the six rules of every network security group,
+// which a caller can neither change nor remove.
+func AzureDefaultNSGRules() []AzureNSGRule {
+	const (
+		in, out, allow, deny = "Inbound", "Outbound", "Allow", "Deny"
+		anything, vnet       = "*", AzureTagVirtualNetwork
+
+		allowNetwork, allowSpecial, denyAll = 65000, 65001, 65500
+	)
+
+	rule := func(name string, priority int, direction, access, src, dst string) AzureNSGRule {
+		return AzureNSGRule{
+			Name: name, Priority: priority, Direction: direction, Access: access, Protocol: anything,
+			SourceAddressPrefix: src, DestinationAddressPrefix: dst, SourcePortRange: anything, DestinationPortRange: anything,
+		}
+	}
+
+	return []AzureNSGRule{
+		rule("AllowVnetInBound", allowNetwork, in, allow, vnet, vnet),
+		rule("AllowAzureLoadBalancerInBound", allowSpecial, in, allow, "AzureLoadBalancer", anything),
+		rule("DenyAllInBound", denyAll, in, deny, anything, anything),
+		rule("AllowVnetOutBound", allowNetwork, out, allow, vnet, vnet),
+		rule("AllowInternetOutBound", allowSpecial, out, allow, anything, "Internet"),
+		rule("DenyAllOutBound", denyAll, out, deny, anything, anything),
+	}
+}
+
+// AzureTagVirtualNetwork is the service tag of a virtual network's address space
+// and that of its peers.
+const AzureTagVirtualNetwork = "VirtualNetwork"
+
+// AzureEffectiveNSG is a network security group that applies to a network
+// interface, through the interface or through its subnet.
+type AzureEffectiveNSG struct {
+	ID string
+	// SubnetID is the ARM id of the subnet the group is on, "" for a group on the
+	// interface.
+	SubnetID string
+	// Rules are the caller's rules; AzureDefaultNSGRules apply after them.
+	Rules []AzureNSGRule
+}
+
+// AzureSecurityGroupLinks is implemented by the Azure networking provider.
+type AzureSecurityGroupLinks interface {
+	// SetAzureSubnetNSG puts the group with ARM id nsgID on a subnet; "" removes it.
+	SetAzureSubnetNSG(ctx context.Context, subnetID, nsgID string) error
+	ListAzureEffectiveNSGs(ctx context.Context, resourceGroup, name string) ([]AzureEffectiveNSG, error)
 }

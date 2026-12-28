@@ -37,6 +37,8 @@ type subnetData struct {
 	AvailabilityZone string
 	State            string
 	Tags             map[string]string
+	// NetworkSecurityGroupID is the ARM id of the group on the subnet.
+	NetworkSecurityGroupID string `json:",omitempty"`
 }
 
 type sgData struct {
@@ -289,6 +291,8 @@ func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver
 		AvailabilityZone: cfg.AvailabilityZone,
 		State:            "available",
 		Tags:             tags,
+
+		NetworkSecurityGroupID: cfg.NetworkSecurityGroupID,
 	}
 	m.subnets.Set(id, s)
 	info := toSubnetInfo(s)
@@ -677,6 +681,8 @@ func toSubnetInfo(s *subnetData) driver.SubnetInfo {
 		AvailabilityZone: s.AvailabilityZone,
 		State:            s.State,
 		Tags:             copyTags(s.Tags),
+
+		NetworkSecurityGroupID: s.NetworkSecurityGroupID,
 	}
 }
 

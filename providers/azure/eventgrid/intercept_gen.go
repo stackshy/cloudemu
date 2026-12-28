@@ -5,6 +5,7 @@ package eventgrid
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
@@ -108,6 +109,47 @@ func (a *API) DeleteEventBus(ctx context.Context, name string) error {
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "DeleteEventBus", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) error { return a.Mock.DeleteEventBus(ctx, name) })
+}
+
+func (a *API) DeleteNamespace(ctx context.Context, arg1 driver.EventGridRef) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteNamespace(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "DeleteNamespace", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": arg1} },
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteNamespace(ctx, arg1) })
+}
+
+func (a *API) DeleteNamespaceSubscription(ctx context.Context, arg1 driver.EventGridRef, topic string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteNamespaceSubscription(ctx, arg1, topic, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "DeleteNamespaceSubscription", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": arg1, "topic": topic, "name": name} },
+		func(ctx context.Context) (bool, error) {
+			return a.Mock.DeleteNamespaceSubscription(ctx, arg1, topic, name)
+		})
+}
+
+func (a *API) DeleteNamespaceTopic(ctx context.Context, arg1 driver.EventGridRef, topic string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteNamespaceTopic(ctx, arg1, topic)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "DeleteNamespaceTopic", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": arg1, "topic": topic} },
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteNamespaceTopic(ctx, arg1, topic) })
 }
 
 func (a *API) DeleteRule(ctx context.Context, eventBus string, ruleName string) error {
@@ -266,6 +308,49 @@ func (a *API) GetEventHistory(ctx context.Context, eventBus string, limit int) (
 		func(ctx context.Context) ([]driver.Event, error) { return a.Mock.GetEventHistory(ctx, eventBus, limit) })
 }
 
+func (a *API) GetNamespace(ctx context.Context, arg1 driver.EventGridRef) (*driver.EventGridNamespace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetNamespace(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "GetNamespace", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": arg1} },
+		func(ctx context.Context) (*driver.EventGridNamespace, error) { return a.Mock.GetNamespace(ctx, arg1) })
+}
+
+func (a *API) GetNamespaceSubscription(ctx context.Context, arg1 driver.EventGridRef, topic string, name string) (*driver.EventGridNamespaceChild, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetNamespaceSubscription(ctx, arg1, topic, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "GetNamespaceSubscription", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": arg1, "topic": topic, "name": name} },
+		func(ctx context.Context) (*driver.EventGridNamespaceChild, error) {
+			return a.Mock.GetNamespaceSubscription(ctx, arg1, topic, name)
+		})
+}
+
+func (a *API) GetNamespaceTopic(ctx context.Context, arg1 driver.EventGridRef, topic string) (*driver.EventGridNamespaceChild, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetNamespaceTopic(ctx, arg1, topic)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "GetNamespaceTopic", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": arg1, "topic": topic} },
+		func(ctx context.Context) (*driver.EventGridNamespaceChild, error) {
+			return a.Mock.GetNamespaceTopic(ctx, arg1, topic)
+		})
+}
+
 func (a *API) GetRule(ctx context.Context, eventBus string, ruleName string) (*driver.Rule, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -367,6 +452,51 @@ func (a *API) ListEventBuses(ctx context.Context, filter scope.Scope) ([]driver.
 		func(ctx context.Context) ([]driver.EventBusInfo, error) { return a.Mock.ListEventBuses(ctx, filter) })
 }
 
+func (a *API) ListNamespaceSubscriptions(ctx context.Context, arg1 driver.EventGridRef, topic string) ([]driver.EventGridNamespaceChild, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListNamespaceSubscriptions(ctx, arg1, topic)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "ListNamespaceSubscriptions", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": arg1, "topic": topic} },
+		func(ctx context.Context) ([]driver.EventGridNamespaceChild, error) {
+			return a.Mock.ListNamespaceSubscriptions(ctx, arg1, topic)
+		})
+}
+
+func (a *API) ListNamespaceTopics(ctx context.Context, arg1 driver.EventGridRef) ([]driver.EventGridNamespaceChild, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListNamespaceTopics(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "ListNamespaceTopics", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": arg1} },
+		func(ctx context.Context) ([]driver.EventGridNamespaceChild, error) {
+			return a.Mock.ListNamespaceTopics(ctx, arg1)
+		})
+}
+
+func (a *API) ListNamespaces(ctx context.Context, sub string, rg string) ([]driver.EventGridNamespace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListNamespaces(ctx, sub, rg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "ListNamespaces", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
+		func(ctx context.Context) ([]driver.EventGridNamespace, error) {
+			return a.Mock.ListNamespaces(ctx, sub, rg)
+		})
+}
+
 func (a *API) ListRules(ctx context.Context, eventBus string) ([]driver.Rule, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -453,6 +583,32 @@ func (a *API) MoveScopedSubscriptions(ctx context.Context, mv scope.Move) error 
 		func(ctx context.Context) error { return a.Mock.MoveScopedSubscriptions(ctx, mv) })
 }
 
+func (a *API) NamespaceKeys(ctx context.Context, arg1 driver.EventGridRef) (*driver.EventGridKeys, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.NamespaceKeys(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "NamespaceKeys", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": arg1} },
+		func(ctx context.Context) (*driver.EventGridKeys, error) { return a.Mock.NamespaceKeys(ctx, arg1) })
+}
+
+func (a *API) NamespaceKeysByName(ctx context.Context, name string) (*driver.EventGridKeys, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.NamespaceKeysByName(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "NamespaceKeysByName", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.EventGridKeys, error) { return a.Mock.NamespaceKeysByName(ctx, name) })
+}
+
 func (a *API) PublishResourceEvents(ctx context.Context, op *driver.ResourceOperation) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -464,6 +620,19 @@ func (a *API) PublishResourceEvents(ctx context.Context, op *driver.ResourceOper
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "PublishResourceEvents", CanFail: true},
 		func() map[string]any { return map[string]any{"op": op} },
 		func(ctx context.Context) error { return a.Mock.PublishResourceEvents(ctx, op) })
+}
+
+func (a *API) PublishToNamespaceTopic(ctx context.Context, nsName string, topic string, events []driver.EventGridPublishedEvent) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PublishToNamespaceTopic(ctx, nsName, topic, events)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "PublishToNamespaceTopic", CanFail: true},
+		func() map[string]any { return map[string]any{"nsName": nsName, "topic": topic, "events": events} },
+		func(ctx context.Context) error { return a.Mock.PublishToNamespaceTopic(ctx, nsName, topic, events) })
 }
 
 func (a *API) PutDomainTopic(ctx context.Context, domain driver.EventGridRef, topic string) error {
@@ -490,6 +659,53 @@ func (a *API) PutEvents(ctx context.Context, events []driver.Event) (*driver.Pub
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "PutEvents", CanFail: true},
 		func() map[string]any { return map[string]any{"events": events} },
 		func(ctx context.Context) (*driver.PublishResult, error) { return a.Mock.PutEvents(ctx, events) })
+}
+
+func (a *API) PutNamespace(ctx context.Context, arg1 driver.EventGridRef, in driver.EventGridNamespaceInput) (*driver.EventGridNamespace, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutNamespace(ctx, arg1, in)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "PutNamespace", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": arg1, "in": in} },
+		func(ctx context.Context) (*driver.EventGridNamespace, bool, error) {
+			return a.Mock.PutNamespace(ctx, arg1, in)
+		})
+}
+
+func (a *API) PutNamespaceSubscription(ctx context.Context, arg1 driver.EventGridRef, topic string, name string, props json.RawMessage) (*driver.EventGridNamespaceChild, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutNamespaceSubscription(ctx, arg1, topic, name, props)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "PutNamespaceSubscription", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"ref": arg1, "topic": topic, "name": name, "props": props}
+		},
+		func(ctx context.Context) (*driver.EventGridNamespaceChild, bool, error) {
+			return a.Mock.PutNamespaceSubscription(ctx, arg1, topic, name, props)
+		})
+}
+
+func (a *API) PutNamespaceTopic(ctx context.Context, arg1 driver.EventGridRef, topic string, props json.RawMessage) (*driver.EventGridNamespaceChild, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutNamespaceTopic(ctx, arg1, topic, props)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "PutNamespaceTopic", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": arg1, "topic": topic, "props": props} },
+		func(ctx context.Context) (*driver.EventGridNamespaceChild, bool, error) {
+			return a.Mock.PutNamespaceTopic(ctx, arg1, topic, props)
+		})
 }
 
 func (a *API) PutRule(ctx context.Context, cfg *driver.RuleConfig) (*driver.Rule, error) {
@@ -548,6 +764,23 @@ func (a *API) PutTargets(ctx context.Context, eventBus string, ruleName string, 
 		func(ctx context.Context) error { return a.Mock.PutTargets(ctx, eventBus, ruleName, targets) })
 }
 
+func (a *API) ReceiveFromNamespaceSubscription(ctx context.Context, nsName string, topic string, name string, maxEvents int) ([]driver.EventGridReceivedEvent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ReceiveFromNamespaceSubscription(ctx, nsName, topic, name, maxEvents)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "ReceiveFromNamespaceSubscription", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"nsName": nsName, "topic": topic, "name": name, "maxEvents": maxEvents}
+		},
+		func(ctx context.Context) ([]driver.EventGridReceivedEvent, error) {
+			return a.Mock.ReceiveFromNamespaceSubscription(ctx, nsName, topic, name, maxEvents)
+		})
+}
+
 func (a *API) RegenerateDomainKey(ctx context.Context, arg1 driver.EventGridRef, keyName string) (*driver.EventGridKeys, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -560,6 +793,21 @@ func (a *API) RegenerateDomainKey(ctx context.Context, arg1 driver.EventGridRef,
 		func() map[string]any { return map[string]any{"ref": arg1, "keyName": keyName} },
 		func(ctx context.Context) (*driver.EventGridKeys, error) {
 			return a.Mock.RegenerateDomainKey(ctx, arg1, keyName)
+		})
+}
+
+func (a *API) RegenerateNamespaceKey(ctx context.Context, arg1 driver.EventGridRef, keyName string) (*driver.EventGridKeys, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RegenerateNamespaceKey(ctx, arg1, keyName)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "RegenerateNamespaceKey", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": arg1, "keyName": keyName} },
+		func(ctx context.Context) (*driver.EventGridKeys, error) {
+			return a.Mock.RegenerateNamespaceKey(ctx, arg1, keyName)
 		})
 }
 
@@ -620,6 +868,23 @@ func (a *API) SetSystemTopicTags(ctx context.Context, arg1 driver.EventGridRef, 
 		func() map[string]any { return map[string]any{"ref": arg1, "tags": tags} },
 		func(ctx context.Context) (*driver.EventGridSystemTopic, error) {
 			return a.Mock.SetSystemTopicTags(ctx, arg1, tags)
+		})
+}
+
+func (a *API) SettleNamespaceEvents(ctx context.Context, nsName string, topic string, name string, action string, tokens []string, delay time.Duration) ([]string, []string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SettleNamespaceEvents(ctx, nsName, topic, name, action, tokens, delay)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "SettleNamespaceEvents", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"nsName": nsName, "topic": topic, "name": name, "action": action, "tokens": tokens, "delay": delay}
+		},
+		func(ctx context.Context) ([]string, []string, error) {
+			return a.Mock.SettleNamespaceEvents(ctx, nsName, topic, name, action, tokens, delay)
 		})
 }
 

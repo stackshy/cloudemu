@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -16,16 +15,11 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/mongocluster/armmongocluster"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/providers/azure/mongocluster"
 	mongoclustersrv "github.com/stackshy/cloudemu/v2/server/azure/mongocluster"
 	"github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(context.Context, policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func newSDKClients(t *testing.T) (*armmongocluster.FirewallRulesClient, *armmongocluster.MongoClustersClient, *mongocluster.Mock) {
 	t.Helper()
@@ -42,12 +36,12 @@ func newSDKClients(t *testing.T) (*armmongocluster.FirewallRulesClient, *armmong
 		Retry:     policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	rules, err := armmongocluster.NewFirewallRulesClient("sub1", fakeCred{}, opts)
+	rules, err := armmongocluster.NewFirewallRulesClient("sub1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	clusters, err := armmongocluster.NewMongoClustersClient("sub1", fakeCred{}, opts)
+	clusters, err := armmongocluster.NewMongoClustersClient("sub1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

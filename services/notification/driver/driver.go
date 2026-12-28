@@ -68,6 +68,8 @@ type TopicConfig struct {
 	// Region is the geographic location the resource is created in (Azure
 	// location). Empty for AWS and unscoped portable callers.
 	Region string
+	// DefinedTags are the namespaced tags of an OCI topic.
+	DefinedTags map[string]map[string]string
 }
 
 // TopicInfo describes a notification topic.

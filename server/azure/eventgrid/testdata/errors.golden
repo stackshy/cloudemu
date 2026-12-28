@@ -189,6 +189,7 @@ Content-Type: application/json
 ## writePublishUnauthorized
 status: 401
 Content-Type: application/json
+Www-Authenticate: Bearer authorization_uri="https://login.microsoftonline.com/common"
 
 {
   "error": {

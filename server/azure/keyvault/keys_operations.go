@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -60,7 +61,7 @@ func (h *KeysHandler) importKey(w http.ResponseWriter, r *http.Request, name str
 
 	jwk, err := decodeImportJWK(&req.Key)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "BadParameter", err.Error())
+		writeCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 

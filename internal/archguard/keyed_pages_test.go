@@ -23,7 +23,8 @@ const paginationImport = modulePath + "/internal/pagination"
 // the API defines uses pagination.SortedPage (a page after the position of
 // the previous page's last item). A site stops the search, so its callers
 // are not sites. There is no debt class: an allow line names a site that
-// pages a computed result, not a listing.
+// pages a computed result, not a listing. A handler in server/** calls no offset
+// pager at all: it pages with pagination.KeyedPage or SortedPage.
 func TestGuardKeyedPages(t *testing.T) {
 	s := repo(t)
 
@@ -35,6 +36,13 @@ func TestGuardKeyedPages(t *testing.T) {
 	}
 
 	checkRatchetClasses(t, "keyed_pages", sites, classAllow)
+
+	for _, p := range s.packages(t, prodFiles(s.files, []string{"server/"})) {
+		for _, o := range offsetPagerSites(p) {
+			t.Errorf("%s: %s pages by offset, an item deleted between two pages makes the next one skip an item; "+
+				"use pagination.KeyedPage", o.pos, o.key)
+		}
+	}
 }
 
 func TestKeyedPagesFixtures(t *testing.T) {
@@ -43,11 +51,49 @@ func TestKeyedPagesFixtures(t *testing.T) {
 
 		var out []site
 		for _, p := range pkgs {
-			out = append(out, keyedPageSites(p, pagers)...)
+			if strings.HasPrefix(p.dir, "server/") {
+				out = append(out, offsetPagerSites(p)...)
+			} else {
+				out = append(out, keyedPageSites(p, pagers)...)
+			}
 		}
 
 		return out
 	})
+}
+
+// offsetPagerSites returns the functions of p that name an offset pager.
+func offsetPagerSites(p *goPkg) []site {
+	var out []site
+
+	for _, name := range slices.Sorted(maps.Keys(p.files)) {
+		f := p.files[name]
+		pagName := importName(f, paginationImport)
+
+		for _, d := range f.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+
+			found := false
+
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if e, ok := n.(ast.Expr); ok {
+					sel, ok := isPkgSel(e, pagName)
+					found = found || (ok && strings.HasPrefix(sel, "Paginate"))
+				}
+
+				return !found
+			})
+
+			if found {
+				out = append(out, site{key: declKey(name, fn), pos: p.pos(fn.Name)})
+			}
+		}
+	}
+
+	return out
 }
 
 // pageRole is what a function does with a whole store: read it, page a

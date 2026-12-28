@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 // advertisedPKI returns the CA of an EKS service and the trust store a caller

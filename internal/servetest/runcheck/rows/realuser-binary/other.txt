@@ -15,6 +15,9 @@ cmd/cloudemu:TestCLICost/cli/cost-oci-compute
 cmd/cloudemu:TestCLINet/cli/net-accepts-azure-gcp-oci-ids/azure
 cmd/cloudemu:TestCLINet/cli/net-accepts-azure-gcp-oci-ids/gcp
 cmd/cloudemu:TestCLINet/cli/net-accepts-azure-gcp-oci-ids/oci
+cmd/cloudemu:TestCLINet/cli/net-nsg-firewall-security-list/azure-nsg
+cmd/cloudemu:TestCLINet/cli/net-nsg-firewall-security-list/gcp-firewall
+cmd/cloudemu:TestCLINet/cli/net-nsg-firewall-security-list/oci-security-list
 cmd/cloudemu:TestCLINet/cli/net-provider-not-running
 cmd/cloudemu:TestCLISnapshot/CL6-oci
 cmd/cloudemu:TestCaptureUnderLoadRace
@@ -42,6 +45,7 @@ cmd/cloudemu:TestGuardInjectReachesEveryListener/gcp_grpc
 cmd/cloudemu:TestGuardInjectReachesEveryListener/kubernetes
 cmd/cloudemu:TestGuardInjectReachesEveryListener/oci
 cmd/cloudemu:TestGuardLeanBuildsHaveNoTestSupport
+cmd/cloudemu:TestGuardRowsRunInEveryMode
 cmd/cloudemu:TestGuardStateRowsCoverSnapshotKeys/other
 cmd/cloudemu:TestHostPortOf
 cmd/cloudemu:TestKillChildReaps
@@ -73,6 +77,8 @@ cmd/cloudemu:TestReadStateMissing
 cmd/cloudemu:TestResetLeavesCarriedStateAlone
 cmd/cloudemu:TestRestoreEmptyDataPlaneSection
 cmd/cloudemu:TestRestoreInstallsClusterCA
+cmd/cloudemu:TestRestoreRejectsInconsistentBundle/cluster-without-dataplane
+cmd/cloudemu:TestRowsRunInEveryModeCatches
 cmd/cloudemu:TestRunDir
 cmd/cloudemu:TestRunLifecycleUnknown
 cmd/cloudemu:TestRunStartAlreadyRunning
@@ -80,8 +86,13 @@ cmd/cloudemu:TestRunStopStaleState
 cmd/cloudemu:TestSameBodyStoredOnce
 cmd/cloudemu:TestSecondServerRefusesStateInUse
 cmd/cloudemu:TestServeAccountIDValueIsNotAnEngineFlag
+cmd/cloudemu:TestServeContainers/oci/container/non-empty-compartment
 cmd/cloudemu:TestServeEnforceAuth/admin/auth
 cmd/cloudemu:TestServeEnforceAuth/k8s/auth/after-restore
+cmd/cloudemu:TestServeEnforceAuth/k8s/auth/aks-aad-token
+cmd/cloudemu:TestServeEnforceAuth/k8s/auth/aks-aad-token-on-local-cluster
+cmd/cloudemu:TestServeEnforceAuth/k8s/auth/aks-aad-token-wrong-audience
+cmd/cloudemu:TestServeEnforceAuth/k8s/auth/aks-local-accounts-off
 cmd/cloudemu:TestServeEnforceAuth/k8s/auth/anonymous
 cmd/cloudemu:TestServeEnforceAuth/k8s/auth/cloud-port
 cmd/cloudemu:TestServeEnforceAuth/k8s/auth/eks-get-token
@@ -92,6 +103,9 @@ cmd/cloudemu:TestServeEnforceAuth/oci/auth/public-bucket
 cmd/cloudemu:TestServeEnforceAuth/oci/auth/signed-key
 cmd/cloudemu:TestServeEnforceAuth/oci/auth/unsigned
 cmd/cloudemu:TestServeEnforceAuth/openshift/auth/oauth
+cmd/cloudemu:TestServeEnforceAuth/openshift/auth/oauth-htpasswd-user
+cmd/cloudemu:TestServeEnforceAuth/openshift/auth/oauth-kubeadmin
+cmd/cloudemu:TestServeEnforceAuth/openshift/auth/oauth-wrong-password
 cmd/cloudemu:TestServeEngineFlagSyntaxes
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/all-real
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/db-flag
@@ -130,8 +144,11 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/k8s/cluster-ca/eks
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/k8s/cluster-ca/gke
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/k8s/cluster-token
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/k8s/deployment
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/compute/iscsi-attachment
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/identity/api-key
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/identity/compartment-deleting
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/logging/log
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/monitoring/metrics
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/nosql/table
@@ -142,6 +159,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/vault/secret
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/vcn
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/work-request
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/openshift/aro-dataplane
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/openshift/ocm/token
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/openshift/rosa-dataplane
 cmd/cloudemu:TestServeStateRoundTrip/crash/k8s/cluster-ca/aks
 cmd/cloudemu:TestServeStateRoundTrip/crash/k8s/cluster-ca/aro
@@ -149,8 +167,11 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/k8s/cluster-ca/eks
 cmd/cloudemu:TestServeStateRoundTrip/crash/k8s/cluster-ca/gke
 cmd/cloudemu:TestServeStateRoundTrip/crash/k8s/cluster-token
 cmd/cloudemu:TestServeStateRoundTrip/crash/k8s/deployment
+cmd/cloudemu:TestServeStateRoundTrip/crash/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/compute/iscsi-attachment
+cmd/cloudemu:TestServeStateRoundTrip/crash/oci/identity/api-key
+cmd/cloudemu:TestServeStateRoundTrip/crash/oci/identity/compartment-deleting
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/logging/log
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/monitoring/metrics
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/nosql/table
@@ -161,6 +182,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/oci/vault/secret
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/vcn
 cmd/cloudemu:TestServeStateRoundTrip/crash/oci/work-request
 cmd/cloudemu:TestServeStateRoundTrip/crash/openshift/aro-dataplane
+cmd/cloudemu:TestServeStateRoundTrip/crash/openshift/ocm/token
 cmd/cloudemu:TestServeStateRoundTrip/crash/openshift/rosa-dataplane
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/k8s/cluster-ca/aks
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/k8s/cluster-ca/aro
@@ -168,8 +190,11 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/k8s/cluster-ca/eks
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/k8s/cluster-ca/gke
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/k8s/cluster-token
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/k8s/deployment
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/compute/iscsi-attachment
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/identity/api-key
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/identity/compartment-deleting
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/logging/log
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/monitoring/metrics
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/nosql/table
@@ -180,6 +205,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/vault/secret
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/vcn
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/work-request
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/openshift/aro-dataplane
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/openshift/ocm/token
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/openshift/rosa-dataplane
 cmd/cloudemu:TestServeStateRoundTrip/graceful/k8s/cluster-ca/aks
 cmd/cloudemu:TestServeStateRoundTrip/graceful/k8s/cluster-ca/aro
@@ -187,8 +213,11 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/k8s/cluster-ca/eks
 cmd/cloudemu:TestServeStateRoundTrip/graceful/k8s/cluster-ca/gke
 cmd/cloudemu:TestServeStateRoundTrip/graceful/k8s/cluster-token
 cmd/cloudemu:TestServeStateRoundTrip/graceful/k8s/deployment
+cmd/cloudemu:TestServeStateRoundTrip/graceful/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/compute/iscsi-attachment
+cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/identity/api-key
+cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/identity/compartment-deleting
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/logging/log
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/monitoring/metrics
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/nosql/table
@@ -199,6 +228,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/vault/secret
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/vcn
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/work-request
 cmd/cloudemu:TestServeStateRoundTrip/graceful/openshift/aro-dataplane
+cmd/cloudemu:TestServeStateRoundTrip/graceful/openshift/ocm/token
 cmd/cloudemu:TestServeStateRoundTrip/graceful/openshift/rosa-dataplane
 cmd/cloudemu:TestServeStateRoundTrip/rewind/k8s/cluster-ca/aks
 cmd/cloudemu:TestServeStateRoundTrip/rewind/k8s/cluster-ca/aro
@@ -206,8 +236,11 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/k8s/cluster-ca/eks
 cmd/cloudemu:TestServeStateRoundTrip/rewind/k8s/cluster-ca/gke
 cmd/cloudemu:TestServeStateRoundTrip/rewind/k8s/cluster-token
 cmd/cloudemu:TestServeStateRoundTrip/rewind/k8s/deployment
+cmd/cloudemu:TestServeStateRoundTrip/rewind/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/compute/iscsi-attachment
+cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/identity/api-key
+cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/identity/compartment-deleting
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/logging/log
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/monitoring/metrics
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/nosql/table
@@ -218,6 +251,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/vault/secret
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/vcn
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/work-request
 cmd/cloudemu:TestServeStateRoundTrip/rewind/openshift/aro-dataplane
+cmd/cloudemu:TestServeStateRoundTrip/rewind/openshift/ocm/token
 cmd/cloudemu:TestServeStateRoundTrip/rewind/openshift/rosa-dataplane
 cmd/cloudemu:TestServeWireErrors/k8s/error/not-found-message
 cmd/cloudemu:TestServeWireErrors/oci/error/injected-unauthenticated
@@ -242,6 +276,11 @@ cmd/cloudemu:TestSnapshotStreamsBothWays
 cmd/cloudemu:TestSplitHomeFlag
 cmd/cloudemu:TestStateFileChangedOnDiskIsNotOverwritten
 cmd/cloudemu:TestStateRoundTrip
+cmd/cloudemu:TestStateRowsCoverSnapshotKeysCatches/all-covered
+cmd/cloudemu:TestStateRowsCoverSnapshotKeysCatches/key-without-row
+cmd/cloudemu:TestStateRowsCoverSnapshotKeysCatches/no-rows
+cmd/cloudemu:TestStateRowsCoverSnapshotKeysCatches/server-made-no-row
+cmd/cloudemu:TestStateRowsCoverSnapshotKeysCatches/server-made-row
 cmd/cloudemu:TestStopWithOpenRequests/on-request/kubernetes-informer
 cmd/cloudemu:TestStopWithOpenRequests/on-request/kubernetes-watch
 cmd/cloudemu:TestStopWithOpenRequests/on-request/sqs-long-poll
@@ -338,6 +377,7 @@ internal/servetest:TestIssuesParse/issues-no-title.md
 internal/servetest:TestIssuesParse/issues-short-row.md
 internal/servetest:TestIssuesParse/issues-unsorted.md
 internal/servetest:TestK8sTLSWithDescribeClusterCA
+internal/servetest:TestKeyPathsAbstractsIDsWithoutDigit
 internal/servetest:TestKeyPathsAbstractsNamesAndIDs
 internal/servetest:TestLegAndJobSkips/heavy
 internal/servetest:TestLegAndJobSkips/other-leg

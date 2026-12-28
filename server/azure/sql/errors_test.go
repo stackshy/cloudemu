@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
@@ -30,25 +31,25 @@ func TestErrorsGolden(t *testing.T) {
 		azurearm.WriteChildNotImplemented(w, new(azurearm.ResourcePath))
 	})
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 400 OperationNotSupported", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "OperationNotSupported", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonOperationNotSupported, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 400 TargetElasticPoolDoesNotExist", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "TargetElasticPoolDoesNotExist", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonTargetElasticPoolDoesNotExist, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 404 NotFound", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 404, "NotFound", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 404 ResourceNotFound", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 404, "ResourceNotFound", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 404 SourceDatabaseNotFound", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 404, "SourceDatabaseNotFound", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonSourceDatabaseNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("writeMethodNotAllowed", func(w http.ResponseWriter, r *http.Request) { writeMethodNotAllowed(w) })
 	pair("writeUnsupported", func(w http.ResponseWriter, r *http.Request) { writeUnsupported(w, "what") })

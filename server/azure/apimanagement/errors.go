@@ -12,7 +12,6 @@ import (
 // ones.
 func errorTable() wire.Table[azurearm.Entry] {
 	return azurearm.Errors().With(wire.Table[azurearm.Entry]{Codes: map[cerrors.Code]azurearm.Entry{
-		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "ValidationError"},
-		cerrors.FailedPrecondition: {Status: http.StatusPreconditionFailed, Code: "PreconditionFailed"},
+		cerrors.InvalidArgument: {Status: http.StatusBadRequest, Code: "ValidationError"},
 	}})
 }

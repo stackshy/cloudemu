@@ -30,16 +30,12 @@ func (h *Handler) createServiceGateway(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
 	if len(req.Services) == 0 {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "at least one service is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "at least one service is required"))
 		return
 	}
 

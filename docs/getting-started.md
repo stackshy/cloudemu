@@ -1,92 +1,54 @@
-# Getting Started
+# Getting started
 
-## Integrate with an existing app (start here)
+In five minutes you have a cloud on your laptop and your app is talking to it.
 
-To use cloudemu with an existing application, run it as a server and point your SDK's endpoint at it. Your app's normal code path then runs against cloudemu. Library mode (further down) is for Go unit tests.
-
-Start the server, then change the endpoint on the client your app already builds:
+## 1. Start it
 
 ```bash
-docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 \
-  cloudemu/cloudemu   # Apple Silicon: add --platform linux/amd64 if needed
+docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 cloudemu/cloudemu
 ```
 
+If the image does not start on Apple Silicon, add `--platform linux/amd64`. No Docker? [Install the binary](standalone-server.md#install--run) and run `cloudemu serve`.
+
+It prints one address per cloud. AWS is on `http://127.0.0.1:4566`.
+
+## 2. Try it
+
+Open a second terminal. Any key and secret will do:
+
 ```bash
-# AWS CLI or any SDK: no code change, only the endpoint
 export AWS_ENDPOINT_URL=http://127.0.0.1:4566
 export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1
-aws s3 mb s3://demo && aws s3 ls
+
+aws s3 mb s3://demo
+echo "hello" | aws s3 cp - s3://demo/hello.txt
+aws s3 cp s3://demo/hello.txt -
 ```
 
-[integration.md](integration.md) shows where to set the endpoint in each SDK (AWS `BaseEndpoint`, GCP `option.WithEndpoint`, Azure ARM override) and how to make it configurable in your app. Server flags, ports and TLS are in [standalone-server.md](standalone-server.md).
+The last command prints `hello`. The bucket never left your laptop.
 
-The rest of this page covers library mode: the typed Go API and the in-process server, for Go unit tests.
+## 3. Run your app
 
-## Installation
+Start your app from the same terminal, as you always do. A current AWS SDK reads `AWS_ENDPOINT_URL` by itself, so there is nothing to change in the code.
+
+For Azure, Google Cloud and older AWS SDKs you set the address where your app creates its client. [Connect your app](integration.md) shows how.
+
+## 4. Start over
+
+```bash
+curl -X POST http://127.0.0.1:4566/_cloudemu/reset
+```
+
+Everything you created is gone, in every cloud. Tests often do this before they start.
+
+## Without a server, from Go
+
+Go code can also use CloudEmu as a library. There is no port and no container, which is handy for unit tests. You need Go 1.25 or later:
 
 ```bash
 go get github.com/stackshy/cloudemu/v2
 ```
 
-Requires Go 1.25.0 or later.
-
-## Creating Providers
-
-There is one factory function per cloud. Each returns a provider struct with every supported service set up.
-
-### AWS
-
-```go
-package main
-
-import (
-    "context"
-
-    "github.com/stackshy/cloudemu/v2"
-)
-
-func main() {
-    ctx := context.Background()
-    aws := cloudemu.NewAWS()
-
-    // All services are available, e.g.:
-    // aws.S3, aws.EC2, aws.DynamoDB, aws.Lambda, aws.VPC,
-    // aws.CloudWatch, aws.IAM, aws.Route53, aws.ELB, aws.SQS,
-    // aws.ElastiCache, aws.MemoryDB, aws.Keyspaces,
-    // aws.SecretsManager, aws.CloudWatchLogs,
-    // aws.SNS, aws.ECR, aws.EventBridge,
-    // aws.RDS, aws.Redshift, aws.EKS, aws.ECS
-    _ = ctx
-}
-```
-
-### Azure
-
-```go
-azure := cloudemu.NewAzure()
-
-// azure.BlobStorage, azure.VirtualMachines, azure.CosmosDB,
-// azure.Functions, azure.VNet, azure.Monitor, azure.IAM,
-// azure.DNS, azure.LB, azure.ServiceBus, azure.Cache,
-// azure.KeyVault, azure.LogAnalytics, azure.NotificationHubs,
-// azure.ACR, azure.EventGrid
-```
-
-### GCP
-
-```go
-gcp := cloudemu.NewGCP()
-
-// gcp.GCS, gcp.GCE, gcp.Firestore, gcp.CloudFunctions,
-// gcp.VPC, gcp.CloudMonitoring, gcp.IAM, gcp.CloudDNS,
-// gcp.LB, gcp.PubSub, gcp.Memorystore, gcp.SecretManager,
-// gcp.CloudLogging, gcp.FCM, gcp.ArtifactRegistry, gcp.Eventarc
-```
-
-## Basic Storage Example
-
-Create a bucket, store an object, and retrieve it.
-
 ```go
 package main
 
@@ -99,360 +61,102 @@ import (
 
 func main() {
     ctx := context.Background()
-    aws := cloudemu.NewAWS()
+    cloud := cloudemu.NewAWS()
 
-    // Create a bucket
-    err := aws.S3.CreateBucket(ctx, "my-bucket")
+    if err := cloud.S3.CreateBucket(ctx, "photos"); err != nil {
+        panic(err)
+    }
+
+    err := cloud.S3.PutObject(ctx, "photos", "hello.txt", []byte("Hello!"), "text/plain", nil)
     if err != nil {
         panic(err)
     }
 
-    // Store an object
-    data := []byte("Hello, CloudEmu!")
-    err = aws.S3.PutObject(ctx, "my-bucket", "greeting.txt", data, "text/plain", nil)
+    obj, err := cloud.S3.GetObject(ctx, "photos", "hello.txt")
     if err != nil {
         panic(err)
     }
 
-    // Retrieve it
-    obj, err := aws.S3.GetObject(ctx, "my-bucket", "greeting.txt")
-    if err != nil {
-        panic(err)
-    }
-
-    fmt.Printf("Content: %s\n", obj.Data)
-    fmt.Printf("Size: %d bytes\n", obj.Info.Size)
-    fmt.Printf("Content-Type: %s\n", obj.Info.ContentType)
+    fmt.Printf("%s (%d bytes)\n", obj.Data, obj.Info.Size) // Hello! (6 bytes)
 }
 ```
 
-## Basic Compute Example
+`NewAzure`, `NewGCP` and `NewOCI` make the other clouds. Each one is a struct with a field per service, such as `cloud.EC2`, `cloud.DynamoDB` or `gcp.PubSub`, and your editor lists them all. The same kind of service has the same methods in every cloud: `CreateBucket` works on `aws.S3`, `azure.BlobStorage` and `gcp.GCS`.
 
-Launch an instance, describe it, and terminate it.
+If your code uses a real SDK, you don't have to rewrite it for this. Put a small HTTP server in front and point the SDK at it: see [SDK server](sdk-server.md).
+
+### A machine and a table
 
 ```go
-package main
-
 import (
-    "context"
-    "fmt"
-
-    "github.com/stackshy/cloudemu/v2"
     cdriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
-)
-
-func main() {
-    ctx := context.Background()
-    aws := cloudemu.NewAWS()
-
-    // Launch an instance
-    instances, err := aws.EC2.RunInstances(ctx, cdriver.InstanceConfig{
-        ImageID:      "ami-12345678",
-        InstanceType: "t2.micro",
-        Tags: map[string]string{
-            "Name": "my-server",
-            "Env":  "test",
-        },
-    }, 1)
-    if err != nil {
-        panic(err)
-    }
-
-    instanceID := instances[0].ID
-    fmt.Printf("Launched: %s (state: %s)\n", instanceID, instances[0].State)
-
-    // Describe instances
-    described, err := aws.EC2.DescribeInstances(ctx, []string{instanceID}, nil)
-    if err != nil {
-        panic(err)
-    }
-    fmt.Printf("State: %s, IP: %s\n", described[0].State, described[0].PrivateIP)
-
-    // Stop, then terminate
-    _ = aws.EC2.StopInstances(ctx, []string{instanceID})
-    _ = aws.EC2.TerminateInstances(ctx, []string{instanceID})
-}
-```
-
-## Basic Database Example
-
-Create a table, put an item, and get it back.
-
-```go
-package main
-
-import (
-    "context"
-    "fmt"
-
-    "github.com/stackshy/cloudemu/v2"
     ddriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
-func main() {
-    ctx := context.Background()
-    aws := cloudemu.NewAWS()
+vms, err := cloud.EC2.RunInstances(ctx, cdriver.InstanceConfig{
+    ImageID:      "ami-12345678",
+    InstanceType: "t2.micro",
+    Tags:         map[string]string{"Name": "my-server"},
+}, 1)
+fmt.Println(vms[0].ID, vms[0].State)
 
-    // Create a table with partition key and sort key
-    err := aws.DynamoDB.CreateTable(ctx, ddriver.TableConfig{
-        Name:         "users",
-        PartitionKey: "userID",
-        SortKey:      "email",
-    })
-    if err != nil {
-        panic(err)
-    }
+err = cloud.DynamoDB.CreateTable(ctx, ddriver.TableConfig{
+    Name: "users", PartitionKey: "id", SortKey: "email",
+})
+err = cloud.DynamoDB.PutItem(ctx, "users", map[string]any{
+    "id": "u1", "email": "ada@example.com", "name": "Ada",
+})
+result, err := cloud.DynamoDB.Query(ctx, ddriver.QueryInput{
+    Table: "users",
+    KeyCondition: ddriver.KeyCondition{
+        PartitionKey: "id", PartitionVal: "u1",
+        SortOp: "BEGINS_WITH", SortVal: "ada",
+    },
+})
+fmt.Println(result.Count) // 1
+```
 
-    // Put an item
-    err = aws.DynamoDB.PutItem(ctx, "users", map[string]any{
-        "userID": "u-001",
-        "email":  "alice@example.com",
-        "name":   "Alice",
-        "age":    30,
-    })
-    if err != nil {
-        panic(err)
-    }
+### Errors
 
-    // Get the item
-    item, err := aws.DynamoDB.GetItem(ctx, "users", map[string]any{
-        "userID": "u-001",
-        "email":  "alice@example.com",
-    })
-    if err != nil {
-        panic(err)
-    }
+Every cloud returns the same error codes, so you can check them without knowing which cloud it was:
 
-    fmt.Printf("Name: %s, Age: %v\n", item["name"], item["age"])
+```go
+import cerrors "github.com/stackshy/cloudemu/v2/errors"
 
-    // Query by partition key with sort key condition
-    result, err := aws.DynamoDB.Query(ctx, ddriver.QueryInput{
-        Table: "users",
-        KeyCondition: ddriver.KeyCondition{
-            PartitionKey: "userID",
-            PartitionVal: "u-001",
-            SortOp:       "BEGINS_WITH",
-            SortVal:      "alice",
-        },
-    })
-    if err != nil {
-        panic(err)
-    }
+_, err := cloud.S3.GetObject(ctx, "no-such-bucket", "key")
+if cerrors.IsNotFound(err) {
+    // ...
+}
 
-    fmt.Printf("Found %d items\n", result.Count)
+if cerrors.GetCode(err) == cerrors.PermissionDenied {
+    // ...
 }
 ```
 
-## Configuration Options
+### Options
 
-All three factory functions accept `config.Option` values.
+Pass options when you create a cloud. A fake clock is the most useful one in tests, because time stands still until you move it:
 
 ```go
-import (
-    "time"
+clock := config.NewFakeClock(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
 
-    "github.com/stackshy/cloudemu/v2"
-    "github.com/stackshy/cloudemu/v2/config"
-)
-
-// Custom region
-aws := cloudemu.NewAWS(config.WithRegion("eu-west-1"))
-
-// Custom account ID
-aws = cloudemu.NewAWS(config.WithAccountID("987654321098"))
-
-// Custom project ID (primarily for GCP)
-gcp := cloudemu.NewGCP(config.WithProjectID("my-gcp-project"))
-
-// Simulated latency on all operations
-aws = cloudemu.NewAWS(config.WithLatency(10 * time.Millisecond))
-
-// Deterministic time for testing
-clock := config.NewFakeClock(time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC))
-aws = cloudemu.NewAWS(config.WithClock(clock))
-
-// Combine multiple options
-aws = cloudemu.NewAWS(
-    config.WithRegion("us-west-2"),
-    config.WithAccountID("111222333444"),
+cloud := cloudemu.NewAWS(
+    config.WithRegion("eu-west-1"),
     config.WithClock(clock),
 )
+
+clock.Advance(time.Hour)
 ```
 
-### Available Options
+`WithRegion` sets the region, which is `us-east-1` if you don't say. `WithAccountID` sets the AWS account or Azure subscription (`123456789012`), and `WithProjectID` the GCP project (`mock-project`).
 
-| Option | Default | Description |
-|--------|---------|-------------|
-| `WithClock(clock)` | `RealClock{}` | Clock implementation for timestamps |
-| `WithRegion(region)` | `"us-east-1"` | Cloud region string |
-| `WithAccountID(id)` | `"123456789012"` | AWS account ID / Azure subscription ID |
-| `WithProjectID(id)` | `"mock-project"` | GCP project ID |
-| `WithGCPProjects(ids...)` | none | More GCP projects that exist from the start |
-| `WithLatency(d)` | `0` | Simulated latency added to all operations |
+A test that crosses accounts can add more of them with `WithAzureSubscriptions(ids...)` and `WithGCPProjects(ids...)`. `WithLatency(d)` makes every call take that long. `WithInterceptors(list...)` lets you [record, count or fail calls](features.md).
 
-### Real-engine options (opt-in)
+To run real databases, caches or functions behind the library, see [real engines](real-engines.md#from-go).
 
-By default every driver is in-memory. To back a capability with a real
-engine (real SQL, Redis or function code), pass one of the `With<X>Engine`
-options. Leaving it unset or `nil` keeps the in-memory default:
+## Where next
 
-| Option | Backs |
-|--------|-------|
-| `WithDatabaseEngine(e)` | relational database → real Postgres/MySQL |
-| `WithCacheEngine(e)` | cache → real Redis |
-| `WithFunctionEngine(e)` | functions → real code execution |
-| `WithComputeEngine(e)` | compute → Docker containers as VMs |
-| `WithContainerEngine(e)` | containers → Docker |
-| `WithStorageEngine(e)` | object storage → filesystem-backed bytes |
-
-```go
-pg, _ := postgres.New()                          // contrib/realengine/postgres
-aws := cloudemu.NewAWS(config.WithDatabaseEngine(pg))
-defer aws.Close()                                 // tears down every wired engine
-```
-
-See [features.md: Real Data-Plane Engines](features.md#11-real-data-plane-engines-opt-in) for the list of engines and the `cloudemu-server` binary.
-
-## Error Handling
-
-Errors carry canonical codes from the `errors` package. Use the helper functions to check them.
-
-```go
-import (
-    cerrors "github.com/stackshy/cloudemu/v2/errors"
-)
-
-// Try to get a non-existent bucket
-_, err := aws.S3.GetObject(ctx, "nonexistent", "key")
-if cerrors.IsNotFound(err) {
-    fmt.Println("Object not found")
-}
-
-// Try to create a duplicate
-err = aws.S3.CreateBucket(ctx, "my-bucket")
-err = aws.S3.CreateBucket(ctx, "my-bucket")
-if cerrors.IsAlreadyExists(err) {
-    fmt.Println("Bucket already exists")
-}
-
-// Extract the error code
-code := cerrors.GetCode(err)
-switch code {
-case cerrors.NotFound:
-    // handle not found
-case cerrors.AlreadyExists:
-    // handle duplicate
-case cerrors.InvalidArgument:
-    // handle bad input
-case cerrors.FailedPrecondition:
-    // handle illegal state transition
-case cerrors.PermissionDenied:
-    // handle access denied
-case cerrors.Throttled:
-    // handle rate limit
-default:
-    // handle other errors
-}
-```
-
-## Using the Topology Engine
-
-The topology engine works out network reachability from the current state of the compute, networking and DNS services.
-
-```go
-aws := cloudemu.NewAWS()
-ctx := context.Background()
-
-// Set up network infrastructure
-vpc, _ := aws.VPC.CreateVPC(ctx, ndriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
-subnet, _ := aws.VPC.CreateSubnet(ctx, ndriver.SubnetConfig{
-    VPCID:     vpc.ID,
-    CIDRBlock: "10.0.1.0/24",
-})
-sg, _ := aws.VPC.CreateSecurityGroup(ctx, ndriver.SecurityGroupConfig{
-    Name:  "web-sg",
-    VPCID: vpc.ID,
-})
-
-// Allow inbound HTTP
-aws.VPC.AddIngressRule(ctx, sg.ID, ndriver.SecurityRule{
-    Protocol: "tcp",
-    FromPort: 80,
-    ToPort:   80,
-    CIDR:     "10.0.0.0/16",
-})
-
-// Launch instances
-instances, _ := aws.EC2.RunInstances(ctx, cdriver.InstanceConfig{
-    ImageID:        "ami-12345678",
-    InstanceType:   "t2.micro",
-    SubnetID:       subnet.ID,
-    SecurityGroups: []string{sg.ID},
-}, 2)
-
-// Now use the topology engine to check connectivity
-// between instances, evaluate security groups, etc.
-```
-
-## Running Tests
-
-```bash
-# Compile all packages
-go build ./...
-
-# Run static analysis
-go vet ./...
-
-# Run all tests
-go test -v ./...
-
-# Run a specific test
-go test -v -run TestAWSS3Operations ./...
-
-# Run tests with coverage
-go test -covermode=atomic -coverprofile=coverage.out ./...
-go tool cover -func=coverage.out
-```
-
-### Writing Tests with CloudEmu
-
-```go
-package myapp_test
-
-import (
-    "context"
-    "testing"
-    "time"
-
-    "github.com/stackshy/cloudemu/v2"
-    "github.com/stackshy/cloudemu/v2/config"
-    sdriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
-    "github.com/stretchr/testify/assert"
-    "github.com/stretchr/testify/require"
-)
-
-func TestStorageWorkflow(t *testing.T) {
-    clock := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
-    aws := cloudemu.NewAWS(config.WithClock(clock))
-    ctx := context.Background()
-
-    // Create bucket
-    err := aws.S3.CreateBucket(ctx, "test-bucket")
-    require.NoError(t, err)
-
-    // Put object
-    err = aws.S3.PutObject(ctx, "test-bucket", "file.txt", []byte("data"), "text/plain", nil)
-    require.NoError(t, err)
-
-    // Verify object
-    obj, err := aws.S3.GetObject(ctx, "test-bucket", "file.txt")
-    require.NoError(t, err)
-    assert.Equal(t, []byte("data"), obj.Data)
-    assert.Equal(t, "text/plain", obj.Info.ContentType)
-
-    // List objects
-    result, err := aws.S3.ListObjects(ctx, "test-bucket", sdriver.ListOptions{})
-    require.NoError(t, err)
-    assert.Len(t, result.Objects, 1)
-}
-```
+- [Connect your app](integration.md): the endpoint in each SDK
+- [The server](standalone-server.md): run it in the background, load test data, save the state
+- [Terraform](terraform.md)
+- [What is covered](coverage/README.md): every service and operation

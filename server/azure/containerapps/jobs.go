@@ -7,6 +7,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
@@ -307,8 +308,7 @@ func writeExecutions(w http.ResponseWriter, execs []driver.JobExecution) {
 // writeJobErr writes ARM's ResourceNotFound for a missing job.
 func writeJobErr(w http.ResponseWriter, rp *azurearm.ResourcePath, err error) {
 	if cerrors.IsNotFound(err) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-			azurearm.ResourceNotFoundMessage(armTypeJob+"/"+rp.ResourceName, rp.ResourceGroup))
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, azurearm.ResourceNotFoundMessage(armTypeJob+"/"+rp.ResourceName, rp.ResourceGroup)))
 		return
 	}
 
@@ -319,7 +319,7 @@ func writeJobErr(w http.ResponseWriter, rp *azurearm.ResourcePath, err error) {
 func (h *Handler) writeExecutionErr(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, err error) {
 	_, jobErr := h.store.GetJob(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 	if jobErr == nil && cerrors.IsNotFound(err) {
-		azurearm.WriteError(w, http.StatusNotFound, codeExecutionMissing, cerrors.Message(err))
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonJobExecutionNotFound))
 		return
 	}
 

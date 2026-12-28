@@ -83,18 +83,12 @@ var (
 	}
 )
 
-// apiError is a Cost Explorer error carrying its own wire code and status.
-type apiError struct {
-	code string
-	msg  string
+func dataUnavailable(msg string) error {
+	return cerrors.NewReason(cerrors.NotFound, codeDataUnavailable, msg)
 }
 
-func (e *apiError) Error() string { return e.msg }
-
-func dataUnavailable(msg string) error { return &apiError{code: "DataUnavailableException", msg: msg} }
-
 func invalidNextToken() error {
-	return &apiError{code: "InvalidNextTokenException", msg: "The NextToken is invalid."}
+	return cerrors.NewReason(cerrors.InvalidArgument, codeInvalidNextToken, "The NextToken is invalid.")
 }
 
 func invalid(format string, args ...any) error {

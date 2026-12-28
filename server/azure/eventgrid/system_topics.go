@@ -3,6 +3,7 @@ package eventgrid
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
@@ -73,7 +74,7 @@ func (h *Handler) serveSystemTopics(w http.ResponseWriter, r *http.Request, rp *
 	case subEventSubscriptions:
 		h.serveSystemTopicSubscription(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "unsupported system topic sub-resource")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "unsupported system topic sub-resource"))
 	}
 }
 

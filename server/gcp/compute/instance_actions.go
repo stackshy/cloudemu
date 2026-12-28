@@ -5,8 +5,9 @@ import (
 	"net/http"
 	"strings"
 
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // setLabels handles POST .../instances/{name}/setLabels: it replaces the
@@ -85,13 +86,13 @@ func (h *Handler) setTags(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 		return
 	}
 
-	updater, ok := h.compute.(instanceUpdater)
+	updater, ok := h.compute.(computedriver.GCPInstances)
 	if !ok {
 		writeNotImplemented(w, "instance setTags")
 		return
 	}
 
-	h.finishInstanceOp(w, r, updater.UpdateInstanceGCP(r.Context(), inst.ID, &gcecompute.InstanceUpdateGCP{NetworkTags: &body.Items}))
+	h.finishInstanceOp(w, r, updater.UpdateInstanceGCP(r.Context(), inst.ID, &computedriver.GCPInstanceUpdate{NetworkTags: &body.Items}))
 }
 
 // setMachineType handles POST .../instances/{name}/setMachineType.
@@ -112,8 +113,8 @@ func (h *Handler) setMachineType(w http.ResponseWriter, r *http.Request, rp gcpr
 	// Real GCP rejects changing the machine type of an instance that is not
 	// TERMINATED (stopped) with a 400. The VM must be stopped first.
 	if gcpStatusFor(inst.State) != statusTerminated {
-		gcprest.WriteError(w, http.StatusBadRequest, "conditionNotMet",
-			"Instance "+rp.ResourceName+" must be stopped before the machine type can be changed.")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonStateNotMet,
+			"Instance "+rp.ResourceName+" must be stopped before the machine type can be changed."))
 
 		return
 	}
@@ -145,7 +146,7 @@ func (h *Handler) attachDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 
 	existing := decodeDisks(inst.Tags)
 
-	attacher, ok := h.compute.(instanceDiskAttacher)
+	attacher, ok := h.compute.(computedriver.GCPDisks)
 	if !ok {
 		writeNotImplemented(w, "instance attachDisk")
 		return
@@ -171,7 +172,7 @@ func (h *Handler) attachDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 func (h *Handler) detachDisk(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	device := r.URL.Query().Get("deviceName")
 	if device == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "deviceName is required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "deviceName is required"))
 		return
 	}
 
@@ -196,7 +197,7 @@ func (h *Handler) detachDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 	}
 
 	if detached == nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "no attached disk with deviceName "+device)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "no attached disk with deviceName "+device))
 		return
 	}
 
@@ -267,7 +268,7 @@ func (h *Handler) addAccessConfig(w http.ResponseWriter, r *http.Request, rp gcp
 func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	name := r.URL.Query().Get("accessConfig")
 	if name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "accessConfig is required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "accessConfig is required"))
 		return
 	}
 
@@ -292,7 +293,7 @@ func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp 
 	}
 
 	if !found {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "no accessConfig named "+name)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "no accessConfig named "+name))
 		return
 	}
 
@@ -331,7 +332,7 @@ func (h *Handler) setDeletionProtection(w http.ResponseWriter, r *http.Request, 
 func (h *Handler) applyMutation(
 	w http.ResponseWriter, r *http.Request, instanceID string, set map[string]string, remove []string, machineType string,
 ) {
-	mutator, ok := h.compute.(instanceMutator)
+	mutator, ok := h.compute.(computedriver.GCPInstances)
 	if !ok {
 		writeNotImplemented(w, "instance mutation")
 		return
@@ -350,12 +351,12 @@ func (h *Handler) applyMutation(
 // fingerprint skips the check, matching real GCP's leniency when a client omits
 // it.
 func fingerprintMatches(incoming, current string) bool {
-	return incoming == "" || gcecompute.SameFingerprint(incoming, current)
+	return incoming == "" || computedriver.SameGCPFingerprint(incoming, current)
 }
 
 // writeConditionNotMet responds with GCP's 412 conditionNotMet, returned when a
 // stale fingerprint loses the optimistic-concurrency check on an update verb.
 func writeConditionNotMet(w http.ResponseWriter, what string) {
-	gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet",
-		what+" does not match; the resource was modified concurrently")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Aborted, gcprest.ReasonConditionNotMet,
+		what+" does not match; the resource was modified concurrently"))
 }

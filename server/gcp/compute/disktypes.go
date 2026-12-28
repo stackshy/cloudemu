@@ -5,9 +5,10 @@ import (
 	"strconv"
 	"strings"
 
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // diskTypeSpec is one entry in the disk type catalog. Like machineTypes,
@@ -29,7 +30,7 @@ const (
 
 // zonalDiskTypes is the provider's zonal catalog in wire form.
 func zonalDiskTypes() []diskTypeSpec {
-	types := gcecompute.ZonalDiskTypes()
+	types := computedriver.GCPZonalDiskTypes()
 	out := make([]diskTypeSpec, 0, len(types))
 
 	for _, t := range types {
@@ -109,8 +110,8 @@ func serveDiskTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.Reso
 		}
 	}
 
-	gcprest.WriteError(w, http.StatusNotFound, "notFound",
-		"The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"/diskTypes/"+rp.ResourceName+"' was not found")
+	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound,
+		"The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"/diskTypes/"+rp.ResourceName+"' was not found"))
 }
 
 // diskTypeScopeKnown reports whether rp addresses a zone or region in the
@@ -163,7 +164,7 @@ func listDiskTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePa
 //nolint:gocritic // rp is a request-scoped value
 func aggregatedListDiskTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	host := hostFromRequest(r)
-	all := make([]gcplist.Scoped[diskTypeResponse], 0, len(regionCatalog)*avgZonesPerRegion*len(gcecompute.ZonalDiskTypes()))
+	all := make([]gcplist.Scoped[diskTypeResponse], 0, len(regionCatalog)*avgZonesPerRegion*len(computedriver.GCPZonalDiskTypes()))
 
 	for _, region := range regionCatalog {
 		for _, zone := range region.zoneNames() {

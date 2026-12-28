@@ -3,12 +3,11 @@ package databricks_test
 import (
 	"context"
 	"testing"
-	"time"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/databricks/armdatabricks"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 const (
@@ -17,18 +16,12 @@ const (
 	managed = "/subscriptions/sub-1/resourceGroups/databricks-managed-rg"
 )
 
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
-
 func newWorkspacesClient(t *testing.T) *armdatabricks.WorkspacesClient {
 	t.Helper()
 
 	opts, sub := newARMOptions(t)
 
-	client, err := armdatabricks.NewWorkspacesClient(sub, fakeCred{}, opts)
+	client, err := armdatabricks.NewWorkspacesClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}

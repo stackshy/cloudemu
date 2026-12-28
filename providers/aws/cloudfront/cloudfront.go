@@ -96,11 +96,7 @@ func New(opts *config.Options) *Mock {
 }
 
 func (m *Mock) now() time.Time {
-	if m.opts != nil && m.opts.Clock != nil {
-		return m.opts.Clock.Now()
-	}
-
-	return time.Now()
+	return m.opts.Clock.Now()
 }
 
 func (m *Mock) accountID() string {

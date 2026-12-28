@@ -20,10 +20,12 @@ var (
 
 // BodyRef stands for an object body in a service's state. The bytes are in the
 // snapshot's BodyTable under the digests in Chunks. A ref with a size and no
-// chunks is a body that was left out (Options.IncludeBodies is false).
+// chunks is a body that was left out (Options.IncludeBodies is false), unless
+// Engine says where the storage engine of the server keeps it.
 type BodyRef struct {
-	Size   int64    `json:"size"`
-	Chunks []string `json:"chunks,omitempty"`
+	Size   int64               `json:"size"`
+	Chunks []string            `json:"chunks,omitempty"`
+	Engine *memstore.StoredRef `json:"engine,omitempty"`
 
 	body memstore.Body // the body of a ref from Bodies.Ref; it gives Chunks
 }
@@ -32,7 +34,7 @@ type BodyRef struct {
 func (r *BodyRef) MarshalJSON() ([]byte, error) {
 	type plain BodyRef
 
-	out := plain{Size: r.Size, Chunks: r.Chunks}
+	out := plain{Size: r.Size, Chunks: r.Chunks, Engine: r.Engine}
 	for _, c := range r.body.Chunks() {
 		out.Chunks = append(out.Chunks, c.Digest())
 	}
@@ -53,6 +55,10 @@ type BodyTable map[string]*memstore.Chunk
 
 // Open implements BodySource.
 func (t BodyTable) Open(ref BodyRef) (memstore.Body, error) {
+	if ref.Engine != nil {
+		return memstore.StoredBody(*ref.Engine, ref.Size), nil
+	}
+
 	if len(ref.Chunks) == 0 && ref.Size > 0 {
 		return memstore.Body{}, ErrBodyOmitted
 	}
@@ -85,13 +91,23 @@ func (t BodyTable) Open(ref BodyRef) (memstore.Body, error) {
 // are hashed when the state is encoded, so writers never wait for that.
 type Bodies struct {
 	Options
-	held []memstore.Body
+	held   []memstore.Body
+	stored []*BodyRef // the refs of the bodies a storage engine holds
 }
 
 // Ref returns the ref of b. Without IncludeBodies it holds the size only and b
-// is not kept, unless the destination has all of b already.
+// is not kept, unless the destination has all of b already. A body in a
+// storage engine stays there, so its place is always kept.
 func (s *Bodies) Ref(b memstore.Body) *BodyRef {
 	ref := &BodyRef{Size: b.Len()}
+
+	if at, ok := b.Stored(); ok {
+		ref.Engine = &at
+		s.stored = append(s.stored, ref)
+
+		return ref
+	}
+
 	if s.keeps(b) {
 		ref.body = b
 		s.held = append(s.held, b)
@@ -114,6 +130,10 @@ func (s *Bodies) Kept(b memstore.Body) *BodyRef {
 // destination has every chunk already. It hashes nothing: a chunk that has no
 // digest yet was never saved.
 func (s *Bodies) keeps(b memstore.Body) bool {
+	if _, ok := b.Stored(); ok {
+		return true
+	}
+
 	if s.IncludeBodies || s.Saved == nil {
 		return s.IncludeBodies
 	}
@@ -151,18 +171,54 @@ func (s *Bodies) PiecesOf(pieces map[string][]byte) map[string]*BodyRef {
 // Frozen returns the state v, which holds refs from Ref, as a Frozen. v is
 // encoded later: it must hold only copies and values that writers replace
 // whole.
-func (s *Bodies) Frozen(v any) Frozen { return frozenBodies{held: s.held, state: v} }
+func (s *Bodies) Frozen(v any) Frozen {
+	return frozenBodies{held: s.held, stored: s.stored, load: s.LoadStored, state: v}
+}
 
 type frozenBodies struct {
-	held  []memstore.Body
-	state any
+	held   []memstore.Body
+	stored []*BodyRef
+	load   func(context.Context, memstore.StoredRef) ([]byte, error)
+	state  any
 }
 
 // Encode implements Frozen.
-func (f frozenBodies) Encode(_ context.Context, e *Encoder) error {
+func (f frozenBodies) Encode(ctx context.Context, e *Encoder) error {
 	for _, b := range f.held {
 		e.Body(b)
 	}
 
+	for _, ref := range f.stored {
+		if err := f.encodeStored(ctx, e, ref); err != nil {
+			return err
+		}
+	}
+
 	return e.State(f.state)
+}
+
+// encodeStored keeps the place of a body in the storage engine, or takes its
+// bytes when the destination asks for them.
+func (f frozenBodies) encodeStored(ctx context.Context, e *Encoder, ref *BodyRef) error {
+	switch {
+	case ref.Engine == nil: // taken by an earlier Encode
+		e.Body(ref.body)
+	case f.load == nil:
+		e.stored = append(e.stored, *ref.Engine)
+	default:
+		data, err := f.load(ctx, *ref.Engine)
+		if err != nil {
+			return fmt.Errorf("%w: %s/%s in the storage engine: %w", ErrBodyMissing, ref.Engine.Bucket, ref.Engine.Key, err)
+		}
+
+		if int64(len(data)) != ref.Size {
+			return fmt.Errorf("%w: %s/%s in the storage engine has %d bytes, want %d",
+				ErrBodyMissing, ref.Engine.Bucket, ref.Engine.Key, len(data), ref.Size)
+		}
+
+		ref.body, ref.Engine = memstore.NewBody(data), nil
+		e.Body(ref.body)
+	}
+
+	return nil
 }

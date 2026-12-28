@@ -208,7 +208,7 @@ func notReported() map[string][]string {
 	return map[string][]string{
 		"data plane: the item has no ARM id": {
 			"acr.DeleteImage", "acr.DeleteRepository", "acr.DeleteTag", "ai.DeleteAssistant", "ai.DeleteThread",
-			"blobstorage.DeleteBlobSnapshots", "blobstorage.DeleteBlobVersion", "blobstorage.DeleteObject",
+			"blobstorage.DeleteBlobSnapshot", "blobstorage.DeleteBlobSnapshots", "blobstorage.DeleteBlobVersion", "blobstorage.DeleteObject",
 			"blobstorage.ReleaseContainerLease", "blobstorage.ReleaseLease", "cache.Delete", "cosmosdb.DeleteDocument", "cosmosdb.DeleteItem",
 			"databricks.DeleteCatalog", "databricks.DeleteCluster", "databricks.DeleteClusterPolicy", "databricks.DeleteDBFS",
 			"databricks.DeleteExternalLocation", "databricks.DeleteGitCredential", "databricks.DeleteInstancePool",

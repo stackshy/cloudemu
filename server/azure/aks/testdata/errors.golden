@@ -32,7 +32,7 @@ Content-Type: application/json
 
 {
   "error": {
-    "code": "PreconditionFailed",
+    "code": "Conflict",
     "message": "golden \"msg\" & <tag>"
   }
 }

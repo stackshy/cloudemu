@@ -24,6 +24,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -68,7 +69,7 @@ func (e *nsEnv) clientOpts() *arm.ClientOptions {
 func (e *nsEnv) accounts(sub string) *armstorage.AccountsClient {
 	e.t.Helper()
 
-	c, err := armstorage.NewAccountsClient(sub, fakeCred{}, e.clientOpts())
+	c, err := armstorage.NewAccountsClient(sub, sdkconfig.AzureCredential(), e.clientOpts())
 	require.NoError(e.t, err)
 
 	return c
@@ -77,7 +78,7 @@ func (e *nsEnv) accounts(sub string) *armstorage.AccountsClient {
 func (e *nsEnv) containers(sub string) *armstorage.BlobContainersClient {
 	e.t.Helper()
 
-	c, err := armstorage.NewBlobContainersClient(sub, fakeCred{}, e.clientOpts())
+	c, err := armstorage.NewBlobContainersClient(sub, sdkconfig.AzureCredential(), e.clientOpts())
 	require.NoError(e.t, err)
 
 	return c

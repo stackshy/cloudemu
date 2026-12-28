@@ -9,11 +9,11 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
-	"github.com/stackshy/cloudemu/v2/providers/aws/s3"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 const (
@@ -144,8 +144,8 @@ func TestS3NotificationNonDefaultRegion(t *testing.T) {
 	if err := west.S3.CreateBucket(ctx, "west-bucket"); err != nil {
 		t.Fatalf("create west bucket: %v", err)
 	}
-	if err := west.S3.PutBucketNotification(ctx, "west-bucket", []s3.BucketNotification{{
-		ID: "n1", Target: s3.NotifyQueue, ARN: westQ.ARN, Events: []string{"s3:ObjectCreated:*"},
+	if err := west.S3.PutBucketNotification(ctx, "west-bucket", []driver.BucketNotification{{
+		ID: "n1", Target: driver.NotifyQueue, ARN: westQ.ARN, Events: []string{"s3:ObjectCreated:*"},
 	}}); err != nil {
 		t.Fatalf("put notification: %v", err)
 	}

@@ -49,6 +49,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -182,7 +183,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Data Fusion path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Data Fusion path"))
 		return
 	}
 
@@ -190,7 +191,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case instancesSeg:
 		h.serveInstances(w, r, &rt)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported resource: "+rt.resource)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported resource: "+rt.resource))
 	}
 }
 
@@ -229,7 +230,7 @@ func (h *Handler) serveInstances(w http.ResponseWriter, r *http.Request, rt *rou
 // serveVerb dispatches an instance custom verb (:restart).
 func (h *Handler) serveVerb(w http.ResponseWriter, r *http.Request, rt *route) {
 	if rt.verb != restartVerb {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported verb: "+rt.verb)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported verb: "+rt.verb))
 		return
 	}
 
@@ -242,5 +243,5 @@ func (h *Handler) serveVerb(w http.ResponseWriter, r *http.Request, rt *route) {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }

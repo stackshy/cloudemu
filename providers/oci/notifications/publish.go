@@ -49,7 +49,7 @@ func (m *Mock) Publish(ctx context.Context, input driver.PublishInput) (*driver.
 
 // PublishMessage publishes a message to a topic, delivering it to every ACTIVE
 // subscription. A subscription still PENDING receives nothing.
-func (m *Mock) PublishMessage(_ context.Context, topicID string, spec driver.OCIMessageSpec) (*driver.OCIMessage, error) {
+func (m *Mock) PublishMessage(ctx context.Context, topicID string, spec driver.OCIMessageSpec) (*driver.OCIMessage, error) {
 	if spec.Body == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "message body is required")
 	}
@@ -71,8 +71,8 @@ func (m *Mock) PublishMessage(_ context.Context, topicID string, spec driver.OCI
 
 	// Emitted outside the lock: the monitoring backend is another driver, and
 	// holding mu across it would make the two mocks lock-ordered.
-	m.emitMetric(compartmentID, topicID, "PublishedMessages", 1)
-	m.emitMetric(compartmentID, topicID, "DeliveredMessages", float64(delivered))
+	m.emitMetric(ctx, compartmentID, topicID, "PublishedMessages", 1)
+	m.emitMetric(ctx, compartmentID, topicID, "DeliveredMessages", float64(delivered))
 
 	return msg, nil
 }

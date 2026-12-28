@@ -21,6 +21,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/services/aro/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -117,11 +118,7 @@ func copyTags(src map[string]string) map[string]string {
 }
 
 func (m *Mock) now() time.Time {
-	if m.opts != nil && m.opts.Clock != nil {
-		return m.opts.Clock.Now().UTC()
-	}
-
-	return time.Now().UTC()
+	return m.opts.Clock.Now().UTC()
 }
 
 // CreateOrUpdateCluster provisions (or updates) an ARO cluster. On first
@@ -215,11 +212,12 @@ func (m *Mock) syncDataPlaneLocked(key, location, version string) {
 		return
 	}
 
-	uid, _ := m.k8sAPI.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
+	uid, _ := m.k8sAPI.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 	m.k8sUIDs[key] = uid
 
 	m.k8sAPI.SetInfrastructurePlatform(uid, "Azure", location)
 	m.k8sAPI.SetOpenShiftVersion(uid, version)
+	m.k8sAPI.SetKubeadminPassword(uid, kubeadminPassword)
 }
 
 // apiServerURL is the URL `oc login` should use: the data-plane endpoint when

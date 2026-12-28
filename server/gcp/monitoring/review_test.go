@@ -416,3 +416,48 @@ func TestDistributionBucketLimits(t *testing.T) {
 		}
 	}
 }
+
+// Two stored series that are one series of the API hold points with the same
+// end time; a page cut between them loses none.
+func TestPagePointsWithOneEndTime(t *testing.T) {
+	cloudP := cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring}))
+	t.Cleanup(ts.Close)
+
+	svc := newClient(t, ts)
+	end := time.Now().Truncate(time.Second)
+	datum := func(value float64, at time.Time, dims map[string]string) mondriver.MetricDatum {
+		return mondriver.MetricDatum{
+			Namespace: "custom.googleapis.com", MetricName: "twice", Value: value, Timestamp: at, Dimensions: dims,
+		}
+	}
+
+	if err := cloudP.CloudMonitoring.PutMetricData(t.Context(), []mondriver.MetricDatum{
+		datum(1, end.Add(-time.Minute), map[string]string{"a": "1"}),
+		datum(2, end, map[string]string{"a": "1"}),
+		datum(3, end, map[string]string{"a": "1", "project_id": "mock-project"}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	list := func(size int64) (points int) {
+		call := svc.Projects.TimeSeries.List("projects/mock-project").Filter(`metric.type="custom.googleapis.com/twice"`).
+			IntervalStartTime(rfc(end.Add(-time.Hour))).IntervalEndTime(rfc(end)).PageSize(size)
+
+		if err := call.Pages(t.Context(), func(page *monitoring.ListTimeSeriesResponse) error {
+			for _, s := range page.TimeSeries {
+				points += len(s.Points)
+			}
+
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		return points
+	}
+
+	if all, paged := list(100), list(1); all != 3 || paged != all {
+		t.Fatalf("%d points in one page, %d in pages of one, want 3", all, paged)
+	}
+}

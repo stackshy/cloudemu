@@ -268,7 +268,7 @@ func (m *Mock) renameClusterLocked(cluster *rdbdriver.Cluster, newID string) {
 			continue
 		}
 
-		m.eventSubs.Update(name, func(cur EventSubscription) EventSubscription {
+		m.eventSubs.Update(name, func(cur rdbdriver.RedshiftEventSubscription) rdbdriver.RedshiftEventSubscription {
 			ids := make([]string, len(cur.SourceIDs))
 			for i, src := range cur.SourceIDs {
 				ids[i] = src

@@ -104,7 +104,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -141,13 +141,13 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	switch {
 	case errors.Is(err, driver.ErrLocationMismatch):
-		azurearm.WriteError(w, http.StatusConflict, "InvalidResourceLocation", msg)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonInvalidResourceLocation, msg))
 	case errors.Is(err, driver.ErrNameNotAvailable):
-		azurearm.WriteError(w, http.StatusConflict, "ServiceAlreadyExists", msg)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.AlreadyExists, azurearm.ReasonServiceAlreadyExists, msg))
 	case errors.Is(err, driver.ErrSoftDeleted):
-		azurearm.WriteError(w, http.StatusConflict, "ServiceAlreadyExistsInSoftDeletedState", msg)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.AlreadyExists, azurearm.ReasonServiceAlreadyExistsInSoftDeletedState, msg))
 	case errors.Is(err, driver.ErrTierNotSupported):
-		azurearm.WriteError(w, http.StatusBadRequest, "MethodNotAllowedInPricingTier", msg)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonMethodNotAllowedInPricingTier, msg))
 	default:
 		azurearm.WriteCErrFrom(w, errorTable(), err)
 	}
@@ -155,7 +155,7 @@ func writeErr(w http.ResponseWriter, err error) {
 
 // methodNotAllowed writes the ARM 405.
 func methodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // serveService routes the top-level service CRUD surface.
@@ -176,7 +176,7 @@ func (h *Handler) serveService(w http.ResponseWriter, r *http.Request, rp *azure
 
 func (h *Handler) createService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -323,8 +323,8 @@ func (h *Handler) checkNameAvailability(w http.ResponseWriter, r *http.Request) 
 // that name is soft-deleted there.
 func (h *Handler) serveDeletedService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.SubResourceName == "" || rp.SubResourceAction != "" {
-		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType",
-			"unsupported API Management deleted-services path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType,
+			"unsupported API Management deleted-services path"))
 
 		return
 	}

@@ -8,11 +8,12 @@ import (
 
 // ARM resource type strings reported in response bodies.
 const (
-	armTypeWorkspace   = providerName + "/workspaces"
-	armTypeSQLPool     = providerName + "/workspaces/sqlPools"
-	armTypeBigDataPool = providerName + "/workspaces/bigDataPools"
-	armTypeIntRuntime  = providerName + "/workspaces/integrationRuntimes"
-	armTypeSQLControl  = providerName + "/workspaces/managedIdentitySqlControlSettings"
+	armTypeWorkspace    = providerName + "/workspaces"
+	armTypeSQLPool      = providerName + "/workspaces/sqlPools"
+	armTypeBigDataPool  = providerName + "/workspaces/bigDataPools"
+	armTypeIntRuntime   = providerName + "/workspaces/integrationRuntimes"
+	armTypeSQLControl   = providerName + "/workspaces/managedIdentitySqlControlSettings"
+	armTypeFirewallRule = providerName + "/workspaces/firewallRules"
 )
 
 // listEnvelope is the ARM {value:[...]} collection response. nextLink is omitted:
@@ -231,4 +232,35 @@ type sqlControlProps struct {
 type sqlControlGrant struct {
 	DesiredState driver.SettingState `json:"desiredState"`
 	ActualState  driver.SettingState `json:"actualState"`
+}
+
+// --- IP firewall rules ---
+
+type firewallRuleProps struct {
+	StartIPAddress string `json:"startIpAddress"`
+	EndIPAddress   string `json:"endIpAddress"`
+}
+
+type firewallRuleRequest struct {
+	Properties firewallRuleProps `json:"properties"`
+}
+
+type firewallRuleRespProps struct {
+	firewallRuleProps
+	ProvisioningState string `json:"provisioningState"`
+}
+
+type firewallRuleResponse struct {
+	ID         string                `json:"id"`
+	Name       string                `json:"name"`
+	Type       string                `json:"type"`
+	Properties firewallRuleRespProps `json:"properties"`
+}
+
+type replaceAllFirewallRulesRequest struct {
+	IPFirewallRules map[string]firewallRuleProps `json:"ipFirewallRules"`
+}
+
+type replaceAllFirewallRulesResponse struct {
+	OperationID string `json:"operationId"`
 }

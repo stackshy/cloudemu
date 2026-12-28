@@ -76,16 +76,16 @@ func TestBucketNotificationIsolation(t *testing.T) {
 
 	requireNoError(t, m.CreateBucket(ctx, "iso"))
 
-	edit := func(n *BucketNotification) {
+	edit := func(n *driver.BucketNotification) {
 		n.ID = "changed"
 		n.Events[0] = "changed"
 		n.Filters[0].Value = "changed"
 	}
 
-	in := []BucketNotification{{
-		ID: "n1", Target: NotifyQueue, ARN: "arn:aws:sqs:us-east-1:000000000000:q",
+	in := []driver.BucketNotification{{
+		ID: "n1", Target: driver.NotifyQueue, ARN: "arn:aws:sqs:us-east-1:000000000000:q",
 		Events:  []string{"s3:ObjectCreated:*"},
-		Filters: []NotificationFilterRule{{Name: "prefix", Value: "in/"}},
+		Filters: []driver.NotificationFilterRule{{Name: "prefix", Value: "in/"}},
 	}}
 	requireNoError(t, m.PutBucketNotification(ctx, "iso", in))
 	edit(&in[0])

@@ -25,6 +25,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	cloudkube "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -226,7 +227,7 @@ func newAKSClusterClient(t *testing.T, ts *httptest.Server) *armcontainerservice
 	opts.Cloud = myCloud
 	opts.Transport = ts.Client()
 
-	c, err := armcontainerservice.NewManagedClustersClient("sub-1", fakeCred{}, opts)
+	c, err := armcontainerservice.NewManagedClustersClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewManagedClustersClient: %v", err)
 	}

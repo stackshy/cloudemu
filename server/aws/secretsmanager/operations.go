@@ -2,13 +2,12 @@ package secretsmanager
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"regexp"
 	"sort"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -25,8 +24,8 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 	// Apply the public API rule here: internal services such as EventBridge
 	// create their own secrets with names containing "!" through the driver.
 	if len(req.Name) > maxSecretNameLen || !secretNamePattern.MatchString(req.Name) {
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
-			fmt.Sprintf("Invalid name. Use 1-%d characters: letters, digits, and /_+=.@-.", maxSecretNameLen))
+		writeErr(w, cerrors.NewReasonf(cerrors.InvalidArgument,
+			"ValidationException", "Invalid name. Use 1-%d characters: letters, digits, and /_+=.@-.", maxSecretNameLen))
 
 		return
 	}
@@ -426,8 +425,7 @@ func (h *Handler) putSecretValue(w http.ResponseWriter, r *http.Request) {
 	// Real Secrets Manager requires exactly one of SecretString/SecretBinary;
 	// PutSecretValue exists only to add a new version's content.
 	if req.SecretString == "" && len(req.SecretBinary) == 0 {
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"InvalidParameterException", "You must provide a value for either SecretString or SecretBinary")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "You must provide a value for either SecretString or SecretBinary"))
 
 		return
 	}

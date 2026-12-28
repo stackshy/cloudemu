@@ -10,6 +10,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
@@ -33,7 +34,12 @@ func (a *App) install(fill func(context.Context, *providerSet) error) (warnings 
 
 	ctx := context.Background()
 
-	fresh, err := a.buildSet(a.sel, a.newDataPlane(a.k8sBackend != nil), &a.engines)
+	engines := a.engines
+	if a.reaper != nil {
+		engines.Storage = a.reaper
+	}
+
+	fresh, err := a.buildSet(a.sel, a.newDataPlane(a.k8sBackend != nil), &engines)
 	if err == nil && fill != nil {
 		err = fill(ctx, fresh)
 	}
@@ -73,6 +79,11 @@ func (a *App) installSet(ctx context.Context, fresh *providerSet, filled bool) (
 	defer cancel()
 
 	warnings = a.retireSet(ctx, old)
+	// The old set is closed, so none of its deletes can come after this.
+	if a.reaper != nil {
+		a.reaper.Restored(fresh.stored)
+	}
+
 	if filled {
 		warnings = append(warnings, reconcileSet(ctx, fresh)...)
 	}
@@ -274,7 +285,45 @@ func (s *providerSet) restoreInto(ctx context.Context, state *persist.Capture) e
 		return err
 	}
 
-	return persist.Apply(ctx, state, targets, s.awsRegionEnsure())
+	s.stored = state.Stored
+
+	if err := persist.Apply(ctx, state, targets, s.awsRegionEnsure()); err != nil {
+		return err
+	}
+
+	return s.validate(ctx)
+}
+
+// validate asks every service of a set that was just loaded whether its state
+// fits the others (snapshot.Validator), and returns every refusal in one
+// *persist.RestoreError.
+func (s *providerSet) validate(ctx context.Context) error {
+	// Again: the load may have created AWS regions.
+	targets, err := s.persistTargets()
+	if err != nil {
+		return err
+	}
+
+	var failures []error
+
+	for _, p := range slices.Sorted(maps.Keys(targets)) {
+		for _, name := range slices.Sorted(maps.Keys(targets[p])) {
+			v, ok := targets[p][name].(snapshot.Validator)
+			if !ok {
+				continue
+			}
+
+			if err := v.ValidateRestored(ctx); err != nil {
+				failures = append(failures, fmt.Errorf("%s/%s: %w", p, name, err))
+			}
+		}
+	}
+
+	if len(failures) > 0 {
+		return &persist.RestoreError{Failures: failures}
+	}
+
+	return nil
 }
 
 // sectionOf returns the provider a snapshot key belongs to: "aws" for "aws"

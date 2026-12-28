@@ -15,6 +15,7 @@ import (
 	providergke "github.com/stackshy/cloudemu/v2/providers/gcp/gke"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	gke "github.com/stackshy/cloudemu/v2/server/gcp/gke"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 func TestHandlerMatchesScopesOperationClaims(t *testing.T) {
@@ -26,7 +27,7 @@ func TestHandlerMatchesScopesOperationClaims(t *testing.T) {
 	m := providergke.New(opts, operations.New(opts.Clock, operations.Limits{}))
 	h := gke.New(m)
 
-	_, op, err := m.CreateCluster(context.Background(), &providergke.CreateClusterInput{
+	_, op, err := m.CreateCluster(context.Background(), &gkedriver.CreateClusterInput{
 		Name:     "k1",
 		Location: "us-central1",
 	})

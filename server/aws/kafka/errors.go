@@ -2,7 +2,6 @@ package kafka
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 
@@ -24,11 +23,6 @@ type errorBody struct {
 	Message string `json:"message"`
 }
 
-// writeError writes a restJson1 error response with the given exception type.
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	awsjson.WriteRESTError(w, status, errType, msg, errorBody{Type: errType, Message: msg})
-}
-
 // errorTable holds the MSK exceptions that differ from the shared ones.
 // https://docs.aws.amazon.com/msk/1.0/apireference/clusters.html
 func errorTable() wire.Table[awsjson.Entry] {
@@ -43,26 +37,23 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: driver.ExInternalServer},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: driver.ExBadRequest},
 		cerrors.Unauthenticated:    awsjson.Unauthorized(),
+	}, Reasons: map[string]awsjson.Entry{
+		awsjson.ReasonMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Type: driver.ExBadRequest},
 	}}))
 }
 
 // writeErr writes err as MSK answers it.
 func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *driver.APIError
-	if errors.As(err, &apiErr) {
-		err = wire.WithReason(err, apiErr.Exception)
-	}
-
-	e := errorTable().Resolve(err)
-	writeError(w, e.Status, e.Type, cerrors.Message(err))
+	e, msg := errorTable().Resolve(err), cerrors.Message(err)
+	awsjson.WriteRESTError(w, e, msg, errorBody{Type: e.Type, Message: msg})
 }
 
 func notFoundPath(w http.ResponseWriter, path string) {
-	writeError(w, http.StatusNotFound, driver.ExNotFound, "unsupported path: "+path)
+	writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+path))
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, driver.ExBadRequest, "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // readBody reads and returns the request body (capped), or writes an error and
@@ -70,7 +61,7 @@ func methodNotAllowed(w http.ResponseWriter) {
 func readBody(w http.ResponseWriter, r *http.Request) (body []byte, ok bool) {
 	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, driver.ExBadRequest, "read body: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "read body: "+err.Error()))
 
 		return nil, false
 	}
@@ -88,7 +79,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) (body []byte, ok 
 
 	if len(b) > 0 {
 		if err := json.Unmarshal(b, v); err != nil {
-			writeError(w, http.StatusBadRequest, driver.ExBadRequest, "invalid JSON: "+err.Error())
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 
 			return nil, false
 		}

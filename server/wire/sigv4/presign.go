@@ -17,6 +17,12 @@ const (
 	s3Service = "s3"
 )
 
+// IsPresigned reports whether r carries its signature in the query, as a
+// presigned URL does. It does not check the signature.
+func IsPresigned(r *http.Request) bool {
+	return r.URL.Query().Get("X-Amz-Signature") != ""
+}
+
 // presignExpires validates the X-Amz-Expires of a presigned URL and returns
 // it. S3 requires the parameter, as a whole number of seconds from 1 to
 // 604800; anything else is AuthorizationQueryParametersError (400), so a

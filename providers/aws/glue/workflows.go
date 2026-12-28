@@ -117,7 +117,7 @@ func (m *Mock) ListWorkflows(_ context.Context, page driver.TablePagination) ([]
 // BatchGetWorkflows returns the found workflows and the names that did not exist.
 //
 //nolint:dupl // near-identical list/batch body per resource; separate is clearer than reflection
-func (m *Mock) BatchGetWorkflows(_ context.Context, names []string) ([]driver.Workflow, []string, error) {
+func (m *Mock) BatchGetWorkflows(ctx context.Context, names []string) ([]driver.Workflow, []string, error) {
 	if len(names) > maxBatchGet {
 		return nil, nil, invalidInput("cannot request more than %d workflows", maxBatchGet)
 	}
@@ -127,7 +127,7 @@ func (m *Mock) BatchGetWorkflows(_ context.Context, names []string) ([]driver.Wo
 	var notFound []string
 
 	for _, n := range names {
-		w, err := m.GetWorkflow(context.Background(), n)
+		w, err := m.GetWorkflow(ctx, n)
 		if err != nil {
 			notFound = append(notFound, n)
 
@@ -225,12 +225,12 @@ func (m *Mock) StopWorkflowRun(_ context.Context, name, runID string) error {
 }
 
 // ResumeWorkflowRun starts a fresh run to represent the resume, returning its ID.
-func (m *Mock) ResumeWorkflowRun(_ context.Context, name, runID string, _ []string) (string, error) {
+func (m *Mock) ResumeWorkflowRun(ctx context.Context, name, runID string, _ []string) (string, error) {
 	if _, err := m.getWorkflowRunData(name, runID); err != nil {
 		return "", err
 	}
 
-	return m.StartWorkflowRun(context.Background(), name)
+	return m.StartWorkflowRun(ctx, name)
 }
 
 // GetWorkflowRunProperties returns a copy of a run's properties.

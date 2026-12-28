@@ -15,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/monitor/armmonitor"
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -77,7 +78,7 @@ func TestSDKScheduledQueryRuleLifecycle(t *testing.T) {
 	ts := newFullServer(t)
 	ctx := context.Background()
 
-	c, err := armmonitor.NewScheduledQueryRulesClient("sub-1", fakeCred{}, armClientOptions(ts))
+	c, err := armmonitor.NewScheduledQueryRulesClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +138,7 @@ func TestSDKDataCollectionRuleLifecycle(t *testing.T) {
 	ts := newFullServer(t)
 	ctx := context.Background()
 
-	c, err := armmonitor.NewDataCollectionRulesClient("sub-1", fakeCred{}, armClientOptions(ts))
+	c, err := armmonitor.NewDataCollectionRulesClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +175,7 @@ func TestSDKActionGroupShortNameAndTestNotifications(t *testing.T) {
 	ts := newFullServer(t)
 	ctx := context.Background()
 
-	c, err := armmonitor.NewActionGroupsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	c, err := armmonitor.NewActionGroupsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +224,7 @@ func TestSDKDiagnosticSettingsCategoriesAndRules(t *testing.T) {
 	ts := newFullServer(t)
 	ctx := context.Background()
 
-	cats, err := armmonitor.NewDiagnosticSettingsCategoryClient(fakeCred{}, armClientOptions(ts))
+	cats, err := armmonitor.NewDiagnosticSettingsCategoryClient(sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +239,7 @@ func TestSDKDiagnosticSettingsCategoriesAndRules(t *testing.T) {
 		t.Fatalf("Get Audit = %v %+v", err, audit)
 	}
 
-	ds, err := armmonitor.NewDiagnosticSettingsClient(fakeCred{}, armClientOptions(ts))
+	ds, err := armmonitor.NewDiagnosticSettingsClient(sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +288,7 @@ func TestSDKMetricsRegionTimespanAndNamespaces(t *testing.T) {
 
 	ctx := context.Background()
 
-	c, err := armmonitor.NewMetricsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	c, err := armmonitor.NewMetricsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +318,7 @@ func TestSDKMetricsRegionTimespanAndNamespaces(t *testing.T) {
 	_, err = c.List(ctx, vmURI, &armmonitor.MetricsClientListOptions{Metricnames: to.Ptr("Percentage CPU"), Interval: to.Ptr("PT7Q")})
 	wantARMError(t, err, http.StatusBadRequest, "BadRequest")
 
-	ns, err := armmonitor.NewMetricNamespacesClient(fakeCred{}, armClientOptions(ts))
+	ns, err := armmonitor.NewMetricNamespacesClient(sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +332,7 @@ func TestSDKMetricsRegionTimespanAndNamespaces(t *testing.T) {
 func TestSDKRedisMetricDefinitionsFromCatalog(t *testing.T) {
 	ts := newFullServer(t)
 
-	c, err := armmonitor.NewMetricDefinitionsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	c, err := armmonitor.NewMetricDefinitionsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

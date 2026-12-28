@@ -2,12 +2,12 @@ package deployments
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"regexp"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	template "github.com/stackshy/cloudemu/v2/internal/armtemplate"
 	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -60,8 +60,8 @@ func decode(w http.ResponseWriter, r *http.Request) (*deploymentRequest, bool) {
 	}
 
 	if req.Properties == nil {
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidContent,
-			"The request content was invalid and could not be deserialized: 'Required property 'properties' not found in JSON.'.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent,
+			"The request content was invalid and could not be deserialized: 'Required property 'properties' not found in JSON.'."))
 
 		return nil, false
 	}
@@ -79,7 +79,7 @@ var unquotedTemplateKey = regexp.MustCompile(`([,{]\s*)template(\s*:)`)
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, azurearm.MaxBodyBytes))
 	if err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidContent, err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return false
 	}
 
@@ -90,7 +90,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 			return true
 		}
 
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidContent, err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 
 		return false
 	}
@@ -229,12 +229,7 @@ func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*
 // invalidTemplate wraps a template failure in the InvalidTemplateDeployment
 // error real ARM returns for a template that fails validation.
 func invalidTemplate(rt *route, err error) *apiError {
-	code, msg := template.CodeInvalidTemplate, err.Error()
-
-	var terr *template.Error
-	if errors.As(err, &terr) {
-		code, msg = terr.Code, terr.Message
-	}
+	code, msg := template.CodeOf(err)
 
 	e := newAPIError(http.StatusBadRequest, "InvalidTemplateDeployment",
 		"The template deployment "+template.Quote(rt.name)+" is not valid according to the validation procedure. "+
@@ -415,12 +410,7 @@ func anyFailed(ids []string, failed map[string]bool) bool {
 func evaluateOutputs(p *prepared, d *driver.Deployment) {
 	outs, err := p.session.Outputs()
 	if err != nil {
-		inner, msg := template.CodeInvalidTemplate, err.Error()
-
-		var terr *template.Error
-		if errors.As(err, &terr) {
-			inner, msg = terr.Code, terr.Message
-		}
+		inner, msg := template.CodeOf(err)
 
 		d.ErrorCode = "DeploymentOutputEvaluationFailed"
 		d.ErrorMessage = "Unable to evaluate template outputs: '" + msg + "'. Please see the details for more information."
@@ -468,12 +458,7 @@ func (h *Handler) deployResource(r *http.Request, rt *route, p *prepared, res *t
 func (h *Handler) createResource(r *http.Request, p *prepared, res *template.Resource) (status int, code, msg string) {
 	body, err := p.session.Body(res)
 	if err != nil {
-		code, msg = template.CodeInvalidTemplate, err.Error()
-
-		var terr *template.Error
-		if errors.As(err, &terr) {
-			code, msg = terr.Code, terr.Message
-		}
+		code, msg = template.CodeOf(err)
 
 		return http.StatusBadRequest, code, msg
 	}

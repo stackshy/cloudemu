@@ -13,6 +13,7 @@ import (
 	statesnapshot "github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcppubsub "github.com/stackshy/cloudemu/v2/providers/gcp/pubsub"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 // call sends a request to the handler and decodes the answer into out.
@@ -62,7 +63,7 @@ func TestPruneBoundsLogAndAckMaps(t *testing.T) {
 
 	drain := func(n int) {
 		for range n {
-			h.PublishMessage(context.Background(), "demo", "ttt", []byte("x"), nil)
+			src.PublishEvent(context.Background(), "demo", "ttt", &mqdriver.PubSubMessage{Data: "x"})
 
 			for _, m := range pullAll(t, h) {
 				call(t, h, http.MethodPost, "subscriptions/sss:acknowledge", acknowledgeRequest{AckIDs: []string{m.AckID}}, nil)
@@ -84,7 +85,7 @@ func TestPruneBoundsLogAndAckMaps(t *testing.T) {
 	}
 
 	call(t, h, http.MethodDelete, "snapshots/keep", nil, nil)
-	h.PublishMessage(context.Background(), "demo", "ttt", []byte("kept"), nil)
+	src.PublishEvent(context.Background(), "demo", "ttt", &mqdriver.PubSubMessage{Data: "kept"})
 
 	cursor, err := src.SubscriptionCursor("demo", "sss")
 	if err != nil || len(cursor.Acked) != 0 {

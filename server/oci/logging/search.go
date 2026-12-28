@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -25,13 +26,13 @@ func (h *Handler) serveSearch(w http.ResponseWriter, r *http.Request) {
 
 	start, err := parseTime(req.TimeStart, "timeStart")
 	if err != nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, err.Error())
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 
 	end, err := parseTime(req.TimeEnd, "timeEnd")
 	if err != nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, err.Error())
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 

@@ -1,6 +1,7 @@
 package emr
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"time"
@@ -147,7 +148,7 @@ func recordBootstrap(c *driver.Cluster, actions []driver.BootstrapActionConfigIn
 
 // AddInstanceGroups appends driver.Instance groups to a live driver.Cluster (AddInstanceGroups).
 func (s *Mock) AddInstanceGroups(
-	clusterID string, groups []driver.InstanceGroupConfigInput,
+	_ context.Context, clusterID string, groups []driver.InstanceGroupConfigInput,
 ) (result *driver.Cluster, groupIDs []string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -181,7 +182,7 @@ func (s *Mock) AddInstanceGroups(
 
 // ModifyInstanceGroups resizes and reconfigures driver.Instance groups by id
 // (ModifyInstanceGroups).
-func (s *Mock) ModifyInstanceGroups(configs []driver.InstanceGroupModifyInput) error {
+func (s *Mock) ModifyInstanceGroups(_ context.Context, configs []driver.InstanceGroupModifyInput) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -273,7 +274,7 @@ func (s *Mock) clusterOf(groupID string) *driver.Cluster {
 }
 
 // ListInstanceGroups returns a driver.Cluster's driver.Instance groups (ListInstanceGroups).
-func (s *Mock) ListInstanceGroups(clusterID string) ([]*driver.InstanceGroup, error) {
+func (s *Mock) ListInstanceGroups(_ context.Context, clusterID string) ([]*driver.InstanceGroup, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -292,7 +293,7 @@ func (s *Mock) ListInstanceGroups(clusterID string) ([]*driver.InstanceGroup, er
 
 // ListInstances returns a driver.Cluster's instances, filtered by group id/type and
 // state (ListInstances).
-func (s *Mock) ListInstances(clusterID string, f driver.InstanceFilter) ([]*driver.Instance, error) {
+func (s *Mock) ListInstances(_ context.Context, clusterID string, f driver.InstanceFilter) ([]*driver.Instance, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -319,7 +320,7 @@ func (s *Mock) ListInstances(clusterID string, f driver.InstanceFilter) ([]*driv
 }
 
 // ListBootstrapActions returns a driver.Cluster's bootstrap actions (ListBootstrapActions).
-func (s *Mock) ListBootstrapActions(clusterID string) ([]driver.BootstrapAction, error) {
+func (s *Mock) ListBootstrapActions(_ context.Context, clusterID string) ([]driver.BootstrapAction, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 

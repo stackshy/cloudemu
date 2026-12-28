@@ -15,7 +15,6 @@ package costexplorer
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -82,8 +81,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
-		"unsupported Cost Explorer operation: "+r.Header.Get("X-Amz-Target"))
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, codeUnknownOperation,
+		"unsupported Cost Explorer operation: "+r.Header.Get("X-Amz-Target")))
 }
 
 // dispatch decodes a JSON request of type Req, invokes call, and writes the
@@ -105,26 +104,6 @@ func dispatch[Req any](
 	}
 
 	wire.WriteJSON(w, out)
-}
-
-// writeErr maps a driver/validation error to the closest Cost Explorer JSON
-// error type.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	var ae *apiError
-	if errors.As(err, &ae) {
-		awsjson.WriteError(w, http.StatusBadRequest, ae.code, ae.msg)
-
-		return
-	}
-
-	switch {
-	case cerrors.IsInvalidArgument(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
-	default:
-		awsjson.WriteError(w, http.StatusInternalServerError, "InternalFailure", msg)
-	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

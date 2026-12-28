@@ -14,6 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/operationalinsights/armoperationalinsights"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -73,7 +74,7 @@ func TestSDKWorkspaceLocationSKUCustomerID(t *testing.T) {
 	opts := newTestOptions(t)
 	ctx := context.Background()
 
-	client, err := armoperationalinsights.NewWorkspacesClient(testSub, fakeCred{}, opts)
+	client, err := armoperationalinsights.NewWorkspacesClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewWorkspacesClient: %v", err)
 	}
@@ -114,14 +115,14 @@ func TestSDKSavedSearchLifecycle(t *testing.T) {
 	opts := newTestOptions(t)
 	ctx := context.Background()
 
-	wsClient, err := armoperationalinsights.NewWorkspacesClient(testSub, fakeCred{}, opts)
+	wsClient, err := armoperationalinsights.NewWorkspacesClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewWorkspacesClient: %v", err)
 	}
 
 	createWorkspace(t, wsClient, "ws-ss", "eastus")
 
-	ssClient, err := armoperationalinsights.NewSavedSearchesClient(testSub, fakeCred{}, opts)
+	ssClient, err := armoperationalinsights.NewSavedSearchesClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewSavedSearchesClient: %v", err)
 	}
@@ -170,14 +171,14 @@ func TestSDKSharedKeys(t *testing.T) {
 	opts := newTestOptions(t)
 	ctx := context.Background()
 
-	wsClient, err := armoperationalinsights.NewWorkspacesClient(testSub, fakeCred{}, opts)
+	wsClient, err := armoperationalinsights.NewWorkspacesClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewWorkspacesClient: %v", err)
 	}
 
 	createWorkspace(t, wsClient, "ws-keys", "eastus")
 
-	skClient, err := armoperationalinsights.NewSharedKeysClient(testSub, fakeCred{}, opts)
+	skClient, err := armoperationalinsights.NewSharedKeysClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewSharedKeysClient: %v", err)
 	}

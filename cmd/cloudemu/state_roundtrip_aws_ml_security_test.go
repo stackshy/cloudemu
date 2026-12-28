@@ -4,8 +4,10 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -17,6 +19,8 @@ import (
 	agenttypes "github.com/aws/aws-sdk-go-v2/service/bedrockagent/types"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime"
 	runtimetypes "github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime/types"
+	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
+	cttypes "github.com/aws/aws-sdk-go-v2/service/cloudtrail/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	logstypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
 	cognito "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
@@ -29,6 +33,9 @@ import (
 	hltypes "github.com/aws/aws-sdk-go-v2/service/healthlake/types"
 	"github.com/aws/aws-sdk-go-v2/service/kendra"
 	kendratypes "github.com/aws/aws-sdk-go-v2/service/kendra/types"
+	"github.com/aws/aws-sdk-go-v2/service/kms"
+	kmstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sagemaker"
 	smtypes "github.com/aws/aws-sdk-go-v2/service/sagemaker/types"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
@@ -57,6 +64,8 @@ func awsMLSecurityRows() []servetest.Case {
 		{Name: "aws/cognito/user-pool", Create: cognitoCreate, Read: cognitoRead, Check: cognitoCheckSignIn, Want: cognitoWant()},
 		{Name: "aws/secretsmanager/secret", Create: awsSecretCreate, Read: awsSecretRead, Want: awsSecretWant()},
 		{Name: "aws/ssm/parameter", Create: awsSSMCreate, Read: awsSSMRead, Want: awsSSMWant()},
+		{Name: "aws/kms/key", Create: kmsKeyCreate, Read: kmsKeyRead, Check: kmsKeyCheck, Want: kmsKeyWant()},
+		{Name: "aws/cloudtrail/trail", Create: trailCreate, Read: trailRead, Want: trailWant()},
 	}
 }
 
@@ -328,13 +337,20 @@ func sageMakerCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, erro
 			Image: aws.String("000000000000.dkr.ecr.us-east-1.amazonaws.com/rt:1"), ModelDataUrl: aws.String("s3://rt-models/model.tar.gz"),
 			Environment: map[string]string{"MODE": "prod"},
 		},
-		Tags: tags,
+		EnableNetworkIsolation: aws.Bool(true),
+		VpcConfig:              &smtypes.VpcConfig{SecurityGroupIds: []string{"sg-rt"}, Subnets: []string{"subnet-rt"}},
+		Tags:                   tags,
 	}); err != nil {
 		return nil, err
 	}
 
 	if _, err := c.CreateEndpointConfig(ctx, &sagemaker.CreateEndpointConfigInput{
-		EndpointConfigName: aws.String("rt-endpoint-config"), Tags: tags,
+		EndpointConfigName: aws.String("rt-endpoint-config"), Tags: tags, KmsKeyId: aws.String(rowKMSARN),
+		DataCaptureConfig: &smtypes.DataCaptureConfig{
+			EnableCapture: aws.Bool(true), InitialSamplingPercentage: aws.Int32(25), DestinationS3Uri: aws.String("s3://rt-models/capture"),
+			CaptureOptions:           []smtypes.CaptureOption{{CaptureMode: smtypes.CaptureModeInput}},
+			CaptureContentTypeHeader: &smtypes.CaptureContentTypeHeader{JsonContentTypes: []string{"application/json"}},
+		},
 		ProductionVariants: []smtypes.ProductionVariant{{
 			VariantName: aws.String("main"), ModelName: aws.String("rt-model"), InstanceType: smtypes.ProductionVariantInstanceTypeMlM5Large,
 			InitialInstanceCount: aws.Int32(2), InitialVariantWeight: aws.Float32(0.5),
@@ -356,11 +372,17 @@ func sageMakerCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, erro
 
 func sageMakerWant() servetest.Observed {
 	return servetest.Observed{
+		"config.DataCaptureConfig.CaptureContentTypeHeader.JsonContentTypes.0": `"application/json"`,
+		"config.DataCaptureConfig.CaptureOptions.0.CaptureMode":                `"Input"`,
+		"config.DataCaptureConfig.InitialSamplingPercentage":                   `25`,
+		"config.KmsKeyId": quoted(rowKMSARN),
 		"config.ProductionVariants.0.InitialVariantWeight":   `0.5`,
 		"endpoint.EndpointConfigName":                        `"rt-endpoint-config"`,
 		"endpoint.EndpointStatus":                            `"InService"`,
 		"endpoint.ProductionVariants.0.CurrentInstanceCount": `2`,
+		"model.EnableNetworkIsolation":                       `true`,
 		"model.PrimaryContainer.Environment.MODE":            `"prod"`,
+		"model.VpcConfig.Subnets.0":                          `"subnet-rt"`,
 		"tags.Tags.0.Value":                                  `"prod"`,
 	}
 }
@@ -789,6 +811,7 @@ func logsWant() servetest.Observed {
 	return servetest.Observed{
 		"events.Events.0.Message":                             `"ERROR for **************"`,
 		"events.Events.1.Message":                             `"second"`,
+		"group.LogGroups.0.MetricFilterCount":                 `1`,
 		"group.LogGroups.0.RetentionInDays":                   `14`,
 		"metric.MetricFilters.0.FilterPattern":                `"ERROR"`,
 		"metric.MetricFilters.0.MetricTransformations.0.Unit": `"Count"`,
@@ -1028,6 +1051,8 @@ func awsSSMWant() servetest.Observed {
 		"document.Document.TargetType":        `"/AWS::EC2::Instance"`,
 		"document.Document.VersionName":       `"v1"`,
 		"history.Parameters.0.AllowedPattern": `"^[a-z]+$"`,
+		"history.Parameters.0.Description":    `"first"`,
+		"history.Parameters.0.Tier":           `"Standard"`,
 		"history.Parameters.1.Description":    `"second"`,
 		"history.Parameters.0.Labels.0":       `"stable"`,
 		"history.Parameters.0.Value":          `"one"`,
@@ -1052,4 +1077,151 @@ func awsSSMRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servete
 		awsGet(ctx, obs, "document", c.DescribeDocument, &ssm.DescribeDocumentInput{Name: document}),
 		awsGet(ctx, obs, "content", c.GetDocument, &ssm.GetDocumentInput{Name: document}),
 	)
+}
+
+// kmsKeyPlain is what kmsKeyCreate encrypts; kmsKeyCheck decrypts it.
+const kmsKeyPlain = "kept across the round trip"
+
+func kmsKeyCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsKMS(e.Inst)
+
+	key, err := c.CreateKey(ctx, &kms.CreateKeyInput{
+		Description: aws.String("rt key"), Tags: []kmstypes.Tag{{TagKey: aws.String("env"), TagValue: aws.String("prod")}},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	id := key.KeyMetadata.KeyId
+
+	if _, err := c.CreateAlias(ctx, &kms.CreateAliasInput{AliasName: aws.String("alias/rt-key"), TargetKeyId: id}); err != nil {
+		return nil, err
+	}
+
+	if _, err := c.EnableKeyRotation(ctx, &kms.EnableKeyRotationInput{KeyId: id}); err != nil {
+		return nil, err
+	}
+
+	sealed, err := c.Encrypt(ctx, &kms.EncryptInput{KeyId: id, Plaintext: []byte(kmsKeyPlain)})
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"key": aws.ToString(id), "sealed": base64.StdEncoding.EncodeToString(sealed.CiphertextBlob)}, nil
+}
+
+// kmsKeyWant is what kmsKeyCreate wrote, as kmsKeyRead reports it.
+func kmsKeyWant() servetest.Observed {
+	return servetest.Observed{
+		"key.Description": `"rt key"`, "key.KeyState": `"Enabled"`, "key.Origin": `"AWS_KMS"`, "key.KeyUsage": `"ENCRYPT_DECRYPT"`,
+		"rotation": "true", "tags": "env=prod",
+	}
+}
+
+func kmsKeyRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c := awsKMS(e.Inst)
+	alias, id := aws.String("alias/rt-key"), aws.String(r["key"])
+
+	out, err := c.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: alias})
+	if err != nil {
+		return nil, notFound(err, "NotFoundException")
+	}
+
+	rotation, err := c.GetKeyRotationStatus(ctx, &kms.GetKeyRotationStatusInput{KeyId: id})
+	if err != nil {
+		return nil, err
+	}
+
+	tags, err := c.ListResourceTags(ctx, &kms.ListResourceTagsInput{KeyId: id})
+	if err != nil {
+		return nil, err
+	}
+
+	obs := servetest.Observed{"rotation": strconv.FormatBool(rotation.KeyRotationEnabled)}
+	for _, t := range tags.Tags {
+		obs["tags"] += aws.ToString(t.TagKey) + "=" + aws.ToString(t.TagValue)
+	}
+
+	return obs, observe(obs, "key", out.KeyMetadata)
+}
+
+// kmsKeyCheck decrypts with the key what it encrypted before the round trip.
+func kmsKeyCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	sealed, err := base64.StdEncoding.DecodeString(r["sealed"])
+	if err != nil {
+		return err
+	}
+
+	out, err := awsKMS(e.Inst).Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: sealed})
+	if err != nil {
+		return err
+	}
+
+	if string(out.Plaintext) != kmsKeyPlain {
+		return fmt.Errorf("%w: Decrypt gives %q, want %q", errMismatch, out.Plaintext, kmsKeyPlain)
+	}
+
+	return nil
+}
+
+const (
+	trailRow       = "rt-trail"
+	trailRowBucket = "rt-trail-bucket"
+)
+
+func trailCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if _, err := awsS3(e.Inst).CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(trailRowBucket)}); err != nil {
+		return nil, err
+	}
+
+	c := cloudtrail.NewFromConfig(rowConfig(e))
+
+	if _, err := c.CreateTrail(ctx, &cloudtrail.CreateTrailInput{
+		Name: aws.String(trailRow), S3BucketName: aws.String(trailRowBucket), S3KeyPrefix: aws.String("audit"),
+		IsMultiRegionTrail: aws.Bool(true), EnableLogFileValidation: aws.Bool(true),
+		TagsList: []cttypes.Tag{{Key: aws.String("env"), Value: aws.String("prod")}},
+	}); err != nil {
+		return nil, err
+	}
+
+	_, err := c.StartLogging(ctx, &cloudtrail.StartLoggingInput{Name: aws.String(trailRow)})
+
+	return servetest.Ref{}, err
+}
+
+// trailWant is what trailCreate wrote, as trailRead reports it.
+func trailWant() servetest.Observed {
+	return servetest.Observed{
+		"trail.Name": `"rt-trail"`, "trail.S3BucketName": `"rt-trail-bucket"`, "trail.S3KeyPrefix": `"audit"`,
+		"trail.IsMultiRegionTrail": "true", "trail.LogFileValidationEnabled": "true", "logging": "true", "tags": "env=prod",
+	}
+}
+
+func trailRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	c := cloudtrail.NewFromConfig(rowConfig(e))
+
+	out, err := c.GetTrail(ctx, &cloudtrail.GetTrailInput{Name: aws.String(trailRow)})
+	if err != nil {
+		return nil, notFound(err, "TrailNotFoundException")
+	}
+
+	status, err := c.GetTrailStatus(ctx, &cloudtrail.GetTrailStatusInput{Name: aws.String(trailRow)})
+	if err != nil {
+		return nil, err
+	}
+
+	tags, err := c.ListTags(ctx, &cloudtrail.ListTagsInput{ResourceIdList: []string{aws.ToString(out.Trail.TrailARN)}})
+	if err != nil {
+		return nil, err
+	}
+
+	obs := servetest.Observed{"logging": strconv.FormatBool(aws.ToBool(status.IsLogging))}
+
+	for _, l := range tags.ResourceTagList {
+		for _, t := range l.TagsList {
+			obs["tags"] += aws.ToString(t.Key) + "=" + aws.ToString(t.Value)
+		}
+	}
+
+	return obs, observe(obs, "trail", out.Trail)
 }

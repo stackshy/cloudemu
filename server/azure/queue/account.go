@@ -18,12 +18,12 @@ func (h *Handler) WithAccounts(accounts storagedriver.AzureStorageAccounts) *Han
 	return h
 }
 
-// resolve returns the account a request targets and the path below it. The
+// Address returns the account a request targets and the path below it. The
 // {account}.queue host names the account when it is an existing storage
 // account; otherwise a path-style /{account}/ prefix does. The default account
 // "cloudemu" and the bare host map to the default namespace (""), which also
 // holds every queue from before accounts were modeled.
-func (h *Handler) resolve(r *http.Request) (account, path string) {
+func (h *Handler) Address(r *http.Request) (account, path string) {
 	if acct, svc, ok := azurearm.StorageHost(r.Host); ok && svc == azurearm.StorageServiceQueue && h.accountExists(r, acct) {
 		return acct, r.URL.Path
 	}
@@ -82,14 +82,14 @@ var queueSDKProducts = []string{
 	"azsdk-net-storage.queues",
 }
 
-// isQueueClient reports whether a request on a host that does not name its
+// IsClient reports whether a request on a host that does not name its
 // service comes from an Azure SDK Queue client. List Queues and the
 // account-level service calls have the same shape as their Blob counterparts,
 // so on a bare host only a product token of the User-Agent (such as
 // "azsdk-go-azqueue/v1.0.0") picks Queue. Free text such as an application id
 // is ignored, and anything else goes to Blob. Other Queue clients should use
 // the {account}.queue host or the path-style /{account}/ form.
-func isQueueClient(r *http.Request) bool {
+func IsClient(r *http.Request) bool {
 	for _, token := range strings.Fields(strings.ToLower(r.UserAgent())) {
 		product, _, _ := strings.Cut(token, "/")
 

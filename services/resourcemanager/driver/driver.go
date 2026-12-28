@@ -98,7 +98,8 @@ type ResourceManager interface {
 	UpdateProject(ctx context.Context, id string, in *UpdateProjectInput) (*Project, error)
 	// MoveProject puts an ACTIVE project under parent.
 	MoveProject(ctx context.Context, id string, parent ResourceID) (*Project, error)
-	// DeleteProject moves the project to DELETE_REQUESTED. It is idempotent.
+	// DeleteProject moves the project to DELETE_REQUESTED. It is idempotent. A
+	// project with a lien is not deleted (ReasonProjectHasLien).
 	DeleteProject(ctx context.Context, id string) (*Project, error)
 	// UndeleteProject returns a DELETE_REQUESTED project to ACTIVE.
 	UndeleteProject(ctx context.Context, id string) (*Project, error)
@@ -107,6 +108,13 @@ type ResourceManager interface {
 	// SearchProjects returns the created projects a v3 query matches, in id
 	// order.
 	SearchProjects(ctx context.Context, query string) ([]*Project, error)
+
+	// CreateLien puts a lien on the project in.Parent names.
+	CreateLien(ctx context.Context, in *Lien) (*Lien, error)
+	GetLien(ctx context.Context, name string) (*Lien, error)
+	// ListLiens returns the liens of the project parent names, oldest first.
+	ListLiens(ctx context.Context, parent string) ([]*Lien, error)
+	DeleteLien(ctx context.Context, name string) error
 
 	// RecordOperation stores a completed operation that no change above left,
 	// and returns its name.

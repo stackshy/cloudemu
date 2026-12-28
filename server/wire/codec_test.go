@@ -18,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcsxml"
 	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
+	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocmrest"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
@@ -112,6 +113,7 @@ func TestCodecNotImplemented(t *testing.T) {
 		{"gcprest.OnePlatform", gcprest.OnePlatform, http.StatusNotImplemented, "UNIMPLEMENTED"},
 		{"gcprest.LegacyAPI", gcprest.LegacyAPI, http.StatusNotImplemented, `"domain":"global"`},
 		{"gcsxml", gcsxml.Codec{}, http.StatusNotImplemented, "<Error>"},
+		{"oauth2", oauth2.Codec{}, http.StatusBadRequest, `"error":"unsupported_grant_type"`},
 		{"ocirest.OCI", ocirest.OCI, http.StatusNotImplemented, "NotImplemented"},
 		{"k8sstatus", k8sstatus.Codec{}, http.StatusNotImplemented, `"kind":"Status"`},
 		{"ocmrest.OCM", ocmrest.OCM, http.StatusNotImplemented, `"kind":"Error"`},

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -109,16 +110,12 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
 	if req.KeyShape == nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "keyShape is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "keyShape is required"))
 		return
 	}
 
@@ -180,8 +177,7 @@ func (h *Handler) updateKey(w http.ResponseWriter, r *http.Request, id string) {
 	}
 
 	if req.KeyShape != nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"keyShape cannot be changed after a key is created")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "keyShape cannot be changed after a key is created"))
 
 		return
 	}

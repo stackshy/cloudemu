@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -23,13 +22,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
-
-// fakeCred is a no-op bearer-token credential for driving real ARM SDK clients.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func armClientOptions(ts *httptest.Server) *arm.ClientOptions {
 	return &arm.ClientOptions{
@@ -237,7 +229,7 @@ func newSearchClientFactory(t *testing.T) *armsearch.ClientFactory {
 
 	ensureRG(t, ts.Client(), ts.URL, sub, rg)
 
-	cf, err := armsearch.NewClientFactory(sub, fakeCred{}, armClientOptions(ts))
+	cf, err := armsearch.NewClientFactory(sub, sdkconfig.AzureCredential(), armClientOptions(ts))
 	require.NoError(t, err)
 
 	return cf

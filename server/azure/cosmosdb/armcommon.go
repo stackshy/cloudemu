@@ -55,21 +55,21 @@ func serveARMSubtree(
 ) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
 	target, ok := parseDBSubtree(armTail(r.URL.Path, rp.ResourceName), dbSeg, childSeg)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", notFound)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, notFound))
 		return
 	}
 
 	// Every operation is scoped to a database account; a missing account is
 	// ARM's ParentResourceNotFound.
 	if !h.isAccount(rp.ResourceName) {
-		azurearm.WriteError(w, http.StatusNotFound, "ParentResourceNotFound",
-			"database account "+rp.ResourceName+" not found")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound,
+			"database account "+rp.ResourceName+" not found"))
 
 		return
 	}
@@ -97,7 +97,7 @@ func armDispatch(
 	case kindDBMigrate, kindContainerMigrate:
 		armMigrateThroughput(h, w, r, rp, t, spec)
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", notFound)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, notFound))
 	}
 }
 
@@ -114,7 +114,7 @@ func armDatabaseResource(
 		armCreateOrUpdateDatabase(h, w, r, rp, db, spec)
 	case http.MethodGet:
 		if !h.databaseExists(rp.ResourceName, db) {
-			azurearm.WriteError(w, http.StatusNotFound, "NotFound", "database "+db+" not found")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "database "+db+" not found"))
 			return
 		}
 
@@ -124,7 +124,7 @@ func armDatabaseResource(
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -139,14 +139,14 @@ func armCreateOrUpdateDatabase(
 	}
 
 	if body.Properties == nil || body.Properties.Resource == nil || body.Properties.Resource.ID == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "properties.resource.id is required")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "properties.resource.id is required"))
 		return
 	}
 
 	// The stored name is the one in the URL path, so check it as well as the
 	// body id: a client can send a valid body id with an invalid path name.
 	if !validResourceID(body.Properties.Resource.ID) || !validResourceID(db) {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", invalidResourceIDMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, invalidResourceIDMessage))
 		return
 	}
 
@@ -166,7 +166,7 @@ func armCreateOrUpdateDatabase(
 // databases set; a single-API account only ever holds one API's databases).
 func armListDatabases(h *Handler, w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, spec *armAPISpec) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -250,7 +250,7 @@ func armServeChild(
 		h.db.Meta().DeleteContainer(table)
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -262,12 +262,12 @@ func armListChildren(
 	render func(ctx context.Context, rp *azurearm.ResourcePath, db, child string) (any, error),
 ) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	if !h.databaseExists(rp.ResourceName, db) {
-		azurearm.WriteError(w, http.StatusNotFound, "ParentResourceNotFound", notFound)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound, notFound))
 		return
 	}
 
@@ -309,8 +309,8 @@ func armServeThroughput(
 	case http.MethodGet:
 		st, ok := h.getOffer(key)
 		if !ok {
-			azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-				"resource does not have dedicated throughput (shared or serverless)")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound,
+				"resource does not have dedicated throughput (shared or serverless)"))
 
 			return
 		}
@@ -319,7 +319,7 @@ func armServeThroughput(
 	case http.MethodPut:
 		armUpdateThroughput(h, w, r, rp, t, key, resType, spec)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -338,14 +338,13 @@ func armUpdateThroughput(
 	}
 
 	if res == nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "properties.resource is required")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "properties.resource is required"))
 		return
 	}
 
 	st, ok := offerFromThroughput(res.Throughput, res.AutoscaleSettings)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter",
-			"either throughput or autoscaleSettings.maxThroughput is required")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "either throughput or autoscaleSettings.maxThroughput is required"))
 
 		return
 	}
@@ -357,7 +356,7 @@ func armMigrateThroughput(
 	h *Handler, w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, t *sqlTarget, spec *armAPISpec,
 ) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -369,8 +368,8 @@ func armMigrateThroughput(
 
 	st, ok := h.getOffer(key)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-			"resource does not have dedicated throughput to migrate")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound,
+			"resource does not have dedicated throughput to migrate"))
 
 		return
 	}
@@ -383,8 +382,7 @@ func armMigrateThroughput(
 // writeThroughputTargetError answers a failed armThroughputTarget.
 func writeThroughputTargetError(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "parent resource not found")
-		return
+		err = cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "parent resource not found")
 	}
 
 	azurearm.WriteCErr(w, err)

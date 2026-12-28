@@ -7,6 +7,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // answerField reads a nested string of an engine answer.
@@ -30,17 +31,17 @@ func answerField(t *testing.T, res *Result, path ...string) string {
 func TestOpenShiftVirtualResources(t *testing.T) {
 	ctx := context.Background()
 	api := NewAPIServer()
-	uid, _ := api.RegisterClusterWithFlavor(FlavorOpenShift)
+	uid, _ := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 	plain, _ := api.RegisterCluster()
 
-	token := api.MintOAuthToken(uid, "alice")
+	token, _ := api.mintOAuthToken(uid, loginProvider{name: "test"}, "alice")
 	alice := api.OAuthTokenUser(uid, token)
 
 	if alice != "alice" || api.OAuthTokenUser(uid, "other") != "" || api.OAuthTokenUser(plain, token) != "" {
 		t.Fatalf("token of alice belongs to %q", alice)
 	}
 
-	if api.MintOAuthToken("none", "alice") != "" || api.OAuthTokenUser("none", token) != "" {
+	if _, unknown := api.mintOAuthToken("none", loginProvider{name: "test"}, "alice"); unknown || api.OAuthTokenUser("none", token) != "" {
 		t.Fatal("an unknown cluster has OAuth tokens")
 	}
 

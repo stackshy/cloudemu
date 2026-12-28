@@ -280,7 +280,7 @@ func parseInputs(r *http.Request) (signInputs, error) {
 		return parseHeader(r, auth)
 	}
 
-	if r.URL.Query().Get("X-Amz-Signature") != "" {
+	if IsPresigned(r) {
 		return parsePresigned(r)
 	}
 

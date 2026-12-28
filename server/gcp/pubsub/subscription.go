@@ -131,7 +131,8 @@ func (h *Handler) listTopicSubscriptions(w http.ResponseWriter, r *http.Request,
 		names = append(names, subscriptionName(subs[i].Project, subs[i].Name))
 	}
 
-	page, err := pagination.Paginate(names, r.URL.Query().Get("pageToken"), pageSize(r))
+	page, err := pagination.KeyedPage(names, func(n string) []string { return []string{n} }, pagination.Ascending,
+		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
 		return

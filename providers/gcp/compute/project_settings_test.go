@@ -12,24 +12,35 @@ import (
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
+func settingsOf(t *testing.T, m *Mock, project string) *driver.GCPProjectSettings {
+	t.Helper()
+
+	st, err := m.GetProjectSettingsGCP(t.Context(), project)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return st
+}
+
 func TestProjectSettingsDefaults(t *testing.T) {
 	m := newTestMock()
 
-	st := m.GetProjectSettingsGCP("p1")
-	if len(st.Items) != 0 || st.NetworkTier != NetworkTierPremium || st.Fingerprint() == "" {
+	st := settingsOf(t, m, "p1")
+	if len(st.Items) != 0 || st.NetworkTier != driver.GCPNetworkTierPremium || st.Fingerprint() == "" {
 		t.Fatalf("defaults = %+v", st)
 	}
 }
 
 func TestSetCommonInstanceMetadataFingerprint(t *testing.T) {
 	m := newTestMock()
-	items := []MetadataItem{{Key: "k", Value: "v"}}
+	items := []driver.GCPMetadataItem{{Key: "k", Value: "v"}}
 
 	if err := m.SetCommonInstanceMetadataGCP(t.Context(), "p1", "", items); err != nil {
 		t.Fatal(err)
 	}
 
-	cur := m.GetProjectSettingsGCP("p1")
+	cur := settingsOf(t, m, "p1")
 	if len(cur.Items) != 1 || cur.Items[0].Value != "v" {
 		t.Fatalf("items = %+v", cur.Items)
 	}
@@ -38,7 +49,7 @@ func TestSetCommonInstanceMetadataFingerprint(t *testing.T) {
 		t.Fatalf("stale fingerprint err = %v, want %s", err, netdriver.GCPReasonConditionNotMet)
 	}
 
-	if got := m.GetProjectSettingsGCP("p1"); len(got.Items) != 1 {
+	if got := settingsOf(t, m, "p1"); len(got.Items) != 1 {
 		t.Fatalf("stale write changed state: %+v", got.Items)
 	}
 
@@ -46,11 +57,11 @@ func TestSetCommonInstanceMetadataFingerprint(t *testing.T) {
 		t.Fatalf("matching fingerprint: %v", err)
 	}
 
-	if m.GetProjectSettingsGCP("p1").Fingerprint() == cur.Fingerprint() {
+	if settingsOf(t, m, "p1").Fingerprint() == cur.Fingerprint() {
 		t.Fatal("fingerprint did not change after write")
 	}
 
-	if len(m.GetProjectSettingsGCP("p2").Items) != 0 {
+	if len(settingsOf(t, m, "p2").Items) != 0 {
 		t.Fatal("settings leaked across projects")
 	}
 }
@@ -62,7 +73,7 @@ func TestSetDefaultNetworkTier(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if m.GetProjectSettingsGCP("p1").NetworkTier != "STANDARD" {
+	if settingsOf(t, m, "p1").NetworkTier != "STANDARD" {
 		t.Fatal("tier not stored")
 	}
 
@@ -75,9 +86,9 @@ func TestProjectSettingsSurviveSnapshotRestore(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_ = m.SetCommonInstanceMetadataGCP(t.Context(), "p1", "", []MetadataItem{{Key: "a", Value: "b"}})
+	_ = m.SetCommonInstanceMetadataGCP(t.Context(), "p1", "", []driver.GCPMetadataItem{{Key: "a", Value: "b"}})
 	_ = m.SetDefaultNetworkTierGCP(t.Context(), "p1", "STANDARD")
-	want := m.GetProjectSettingsGCP("p1").Fingerprint()
+	want := settingsOf(t, m, "p1").Fingerprint()
 
 	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
@@ -93,7 +104,7 @@ func TestProjectSettingsSurviveSnapshotRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := m2.GetProjectSettingsGCP("p1")
+	got := settingsOf(t, m2, "p1")
 	if got.NetworkTier != "STANDARD" || len(got.Items) != 1 || got.Fingerprint() != want {
 		t.Fatalf("restored = %+v", got)
 	}
@@ -207,7 +218,7 @@ func TestFailedPreconditionReason(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stale := &InstanceUpdateGCP{Precondition: func(*driver.Instance) bool { return false }}
+	stale := &driver.GCPInstanceUpdate{Precondition: func(*driver.Instance) bool { return false }}
 
 	for _, tt := range []struct {
 		name string

@@ -3,6 +3,7 @@ package compute
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -26,17 +27,13 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
 	if req.InstanceID == "" {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"only instanceId-sourced images are emulated; imageSourceDetails imports from Object Storage")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+			"only instanceId-sourced images are emulated; imageSourceDetails imports from Object Storage"))
 
 		return
 	}

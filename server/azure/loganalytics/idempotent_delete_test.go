@@ -14,6 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/operationalinsights/armoperationalinsights"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -57,7 +58,7 @@ func TestSDKWorkspaceDeleteMissingIsIdempotent(t *testing.T) {
 	_, opts := newLogAnalyticsServer(t)
 	ctx := context.Background()
 
-	client, err := armoperationalinsights.NewWorkspacesClient(testSub, fakeCred{}, opts)
+	client, err := armoperationalinsights.NewWorkspacesClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewWorkspacesClient: %v", err)
 	}
@@ -81,7 +82,7 @@ func TestChildDeleteMissingStatusMatchesAzure(t *testing.T) {
 	ts, opts := newLogAnalyticsServer(t)
 	ctx := context.Background()
 
-	client, err := armoperationalinsights.NewWorkspacesClient(testSub, fakeCred{}, opts)
+	client, err := armoperationalinsights.NewWorkspacesClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewWorkspacesClient: %v", err)
 	}

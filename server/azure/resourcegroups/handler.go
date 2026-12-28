@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	azrg "github.com/stackshy/cloudemu/v2/providers/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegraph"
@@ -31,15 +32,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/resourcegroups/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
-
-// templateAPIVersion is the apiVersion stamped onto every resource entry in an
-// exported template. Real ARM resolves this per resource type from the
-// provider's registered API versions; the emulator has no such registry, so,
-// mirroring the same fixed-apiVersion approach the VM capture template already
-// uses (server/azure/virtualmachines/instances.go's captureResult), every
-// entry gets one reasonable, recent Resource Manager API version rather than a
-// second per-type table to maintain.
-const templateAPIVersion = "2021-04-01"
 
 const resourceGroupType = "Microsoft.Resources/resourceGroups"
 
@@ -67,6 +59,14 @@ type Handler struct {
 	// from. Nil disables exportTemplate's resource enumeration (it still
 	// returns a valid, empty template): callers that don't wire discovery.
 	engine *resourcediscovery.Engine
+	// latestVersion names the newest api-version of a resource type for
+	// exportTemplate. Nil leaves apiVersion empty.
+	latestVersion func(resourceType string) string
+}
+
+// SetAPIVersions installs the lookup of a resource type's newest api-version.
+func (h *Handler) SetAPIVersions(latest func(resourceType string) string) {
+	h.latestVersion = latest
 }
 
 // New returns a resource-group handler. engine is the cross-service inventory
@@ -173,13 +173,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case kindValidateMove:
 		h.serveMove(w, r, sub, name, false)
 	case kindNone:
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown resource-group path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unknown resource-group path"))
 	}
 }
 
 func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, sub string) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -199,7 +199,7 @@ func (h *Handler) serveGroup(w http.ResponseWriter, r *http.Request, sub, name s
 	case http.MethodDelete:
 		h.remove(w, r, sub, name)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -210,9 +210,9 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request, sub, name string) 
 	}
 
 	if !validGroupName(name) {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidResourceGroupName",
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidResourceGroupName,
 			"Resource group name '"+name+"' is invalid. The name must be 1 to 90 characters of "+
-				"alphanumerics, underscores, hyphens, periods and parentheses, and cannot end with a period.")
+				"alphanumerics, underscores, hyphens, periods and parentheses, and cannot end with a period."))
 
 		return
 	}
@@ -221,16 +221,16 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request, sub, name string) 
 	// ARM rejects a create/update with no location.
 	loc, _ := body["location"].(string)
 	if strings.TrimSpace(loc) == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "LocationRequired",
-			"The location property is required for this definition.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationRequired,
+			"The location property is required for this definition."))
 
 		return
 	}
 
 	if !subscriptions.IsRegion(loc) {
-		azurearm.WriteError(w, http.StatusBadRequest, "LocationNotAvailableForResourceGroup",
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationNotAvailableForResourceGroup,
 			"The provided location '"+loc+"' is not available for resource group. "+
-				"List of available regions can be found at the locations API.")
+				"List of available regions can be found at the locations API."))
 
 		return
 	}
@@ -320,7 +320,7 @@ func (h *Handler) checkExistence(w http.ResponseWriter, r *http.Request, sub, na
 	}
 
 	if !exists {
-		w.WriteHeader(http.StatusNotFound)
+		w.WriteHeader(azurearm.Errors().Codes[cerrors.NotFound].Status)
 		return
 	}
 
@@ -358,13 +358,13 @@ type exportTemplateRequest struct {
 
 func (h *Handler) serveExport(w http.ResponseWriter, r *http.Request, sub, name string) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "POST required")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "POST required"))
 		return
 	}
 
 	if !h.store.Exists(sub, name) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound",
-			"Resource group '"+name+"' could not be found.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonResourceGroupNotFound,
+			"Resource group '"+name+"' could not be found."))
 
 		return
 	}
@@ -435,7 +435,7 @@ func (h *Handler) exportResources(ctx context.Context, group string, filter []st
 			continue
 		}
 
-		out = append(out, exportResourceEntry(res))
+		out = append(out, h.exportResourceEntry(res))
 	}
 
 	return out, nil
@@ -476,10 +476,15 @@ func containsFold(list []string, want string) bool {
 // not part of a template resource: a template is meant to be redeployable
 // under any subscription/resource group). properties defaults to an empty
 // object rather than being omitted, matching the shape of a real response.
-func exportResourceEntry(r *resourcediscovery.Resource) map[string]any {
+func (h *Handler) exportResourceEntry(r *resourcediscovery.Resource) map[string]any {
+	typ, version := resourcediscovery.AzureType(r.Service, r.Type), ""
+	if h.latestVersion != nil {
+		version = h.latestVersion(typ)
+	}
+
 	entry := map[string]any{
-		"type":       resourcediscovery.AzureType(r.Service, r.Type),
-		"apiVersion": templateAPIVersion,
+		"type":       typ,
+		"apiVersion": version,
 		"name":       r.ID,
 		"properties": map[string]any{},
 	}

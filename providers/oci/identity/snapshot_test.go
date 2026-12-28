@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // TestSnapshotRestoreRoundTripAllStores seeds every identity store, snapshots,
@@ -111,5 +113,30 @@ func TestSnapshotRestoreEmptyNilSafe(t *testing.T) {
 	require.NoError(t, dst.Restore(ctx, data))
 
 	_, err = dst.CreateOCIUser(ctx, driver.OCIPrincipalSpec{CompartmentID: tenancy, Name: "bob"})
+	require.NoError(t, err)
+}
+
+// TestRestoreCompartmentWithoutState: a compartment saved before compartments
+// had a state is active after a restore.
+func TestRestoreCompartmentWithoutState(t *testing.T) {
+	ctx := t.Context()
+	src := newMock(t)
+	comp := newCompartment(t, src, tenancy, "team")
+
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	require.NoError(t, err)
+
+	older := bytes.ReplaceAll(seg.State, []byte(`"State":"ACTIVE"`), []byte(`"State":""`))
+	require.NotEqual(t, string(seg.State), string(older))
+
+	seg.State = older
+	dst := newMock(t)
+	require.NoError(t, dst.Restore(ctx, seg))
+
+	st, ok := dst.State(ctx, scope.Scope{Compartment: comp})
+	require.True(t, ok)
+	assert.Equal(t, scope.StateActive, st)
+
+	_, err = dst.DeleteCompartment(ctx, comp)
 	require.NoError(t, err)
 }

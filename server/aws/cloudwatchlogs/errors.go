@@ -11,6 +11,9 @@ import (
 // typeServiceUnavailable answers more than one error.
 const typeServiceUnavailable = "ServiceUnavailableException"
 
+// codeMalformedQuery answers a query that does not compile.
+const codeMalformedQuery = "MalformedQueryException"
+
 // errorTable holds the CloudWatch Logs exceptions that differ from the shared ones.
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.Errors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
@@ -20,7 +23,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: typeServiceUnavailable},
 		cerrors.Unavailable:        {Status: http.StatusServiceUnavailable, Type: typeServiceUnavailable},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: "OperationAbortedException"},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{http.StatusBadRequest: {codeMalformedQuery}})})
 }
 
 // writeErr maps canonical cloudemu errors to CloudWatch Logs JSON error

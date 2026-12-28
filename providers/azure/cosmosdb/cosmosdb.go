@@ -201,7 +201,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
 
-func (m *Mock) emitMetric(container string, metrics map[string]float64) {
+func (m *Mock) emitMetric(ctx context.Context, container string, metrics map[string]float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -220,7 +220,7 @@ func (m *Mock) emitMetric(container string, metrics map[string]float64) {
 		})
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), data)
+	_ = m.monitoring.PutMetricData(ctx, data)
 }
 
 // New creates a new Cosmos DB mock.
@@ -341,7 +341,7 @@ func (m *Mock) PutItem(ctx context.Context, table string, item map[string]any) e
 }
 
 // GetItem retrieves an item from a container by key.
-func (m *Mock) GetItem(_ context.Context, table string, key map[string]any) (map[string]any, error) {
+func (m *Mock) GetItem(ctx context.Context, table string, key map[string]any) (map[string]any, error) {
 	td, err := m.container(table)
 	if err != nil {
 		return nil, err
@@ -352,7 +352,7 @@ func (m *Mock) GetItem(_ context.Context, table string, key map[string]any) (map
 		return nil, cerrors.New(cerrors.NotFound, "item not found")
 	}
 
-	m.emitMetric(table, map[string]float64{metricRequests: 1, metricRequestUnits: 1})
+	m.emitMetric(ctx, table, map[string]float64{metricRequests: 1, metricRequestUnits: 1})
 
 	return item, nil
 }

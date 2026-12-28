@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	idsdriver "github.com/stackshy/cloudemu/v2/services/cloudids/driver"
@@ -34,12 +35,12 @@ func (h *Handler) createEndpoint(w http.ResponseWriter, r *http.Request, rt rout
 	}
 
 	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", endpointIDParam+" is required")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, endpointIDParam+" is required"))
 		return
 	}
 
 	if msg, valid := validateSeverity(fields); !valid {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", msg)
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, msg))
 		return
 	}
 
@@ -76,11 +77,11 @@ func (h *Handler) listEndpoints(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b idsdriver.Resource) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v idsdriver.Resource) []string { return []string{v.ID, v.Location} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -89,7 +90,7 @@ func (h *Handler) listEndpoints(w http.ResponseWriter, r *http.Request, rt route
 	for i := range page.Items {
 		raw, mErr := toResourceJSON(&page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 

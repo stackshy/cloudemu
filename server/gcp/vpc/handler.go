@@ -208,7 +208,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rp, ok := gcprest.ParsePath(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed path"))
 		return
 	}
 
@@ -242,7 +242,7 @@ func (h *Handler) routeNetworks(w http.ResponseWriter, r *http.Request, rp gcpre
 		case http.MethodGet:
 			h.listNetworks(w, r, rp)
 		default:
-			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		}
 
 		return
@@ -261,7 +261,7 @@ func (h *Handler) routeNetworks(w http.ResponseWriter, r *http.Request, rp gcpre
 	case http.MethodDelete:
 		h.deleteNetwork(w, r, rp)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -279,7 +279,7 @@ func (h *Handler) routeSubnetworks(w http.ResponseWriter, r *http.Request, rp gc
 		case http.MethodGet:
 			h.listSubnetworks(w, r, rp)
 		default:
-			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		}
 
 		return
@@ -298,7 +298,7 @@ func (h *Handler) routeSubnetworks(w http.ResponseWriter, r *http.Request, rp gc
 	case http.MethodDelete:
 		h.deleteSubnetwork(w, r, rp)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -312,7 +312,7 @@ func (h *Handler) routeSubnetworksAggregated(w http.ResponseWriter, r *http.Requ
 	case r.Method == http.MethodGet:
 		h.aggregatedListSubnetworks(w, r, rp)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -331,7 +331,7 @@ func (h *Handler) routeSubnetworkAction(w http.ResponseWriter, r *http.Request, 
 	}
 
 	if r.Method != http.MethodPost {
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -341,7 +341,7 @@ func (h *Handler) routeSubnetworkAction(w http.ResponseWriter, r *http.Request, 
 	case setPGAAction:
 		h.setSubnetPrivateIPGoogleAccess(w, r, rp)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown subnetwork action "+rp.Action)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown subnetwork action "+rp.Action))
 	}
 }
 
@@ -354,14 +354,14 @@ func (h *Handler) routeFirewalls(w http.ResponseWriter, r *http.Request, rp gcpr
 		case http.MethodGet:
 			h.listFirewalls(w, r, rp)
 		default:
-			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		}
 
 		return
 	}
 
 	if rp.Action != "" {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown firewall action "+rp.Action)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown firewall action "+rp.Action))
 		return
 	}
 
@@ -375,7 +375,7 @@ func (h *Handler) routeFirewalls(w http.ResponseWriter, r *http.Request, rp gcpr
 	case http.MethodDelete:
 		h.deleteFirewall(w, r, rp)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -384,7 +384,7 @@ func (h *Handler) routeFirewalls(w http.ResponseWriter, r *http.Request, rp gcpr
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertNetwork(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if rp.Scope != gcprest.ScopeGlobal {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "networks are global")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "networks are global"))
 		return
 	}
 
@@ -399,8 +399,7 @@ func (h *Handler) insertNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 	}
 
 	if _, err := findNetByName(r.Context(), h.net, req.Name); err == nil {
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
-			"network "+req.Name+" already exists")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists, "network "+req.Name+" already exists"))
 
 		return
 	}
@@ -533,17 +532,17 @@ func (h *Handler) deleteNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 	}
 
 	if user != "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource",
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonResourceInUse,
 			"The network resource 'projects/"+rp.Project+"/global/networks/"+rp.ResourceName+
-				"' is already being used by '"+user+"'")
+				"' is already being used by '"+user+"'"))
 
 		return
 	}
 
 	if err := h.net.DeleteVPC(r.Context(), v.ID); err != nil {
 		if cerrors.ReasonOf(err) == netdriver.GCPReasonResourceInUse {
-			gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource",
-				h.networkInUseMessage(r.Context(), v.ID, rp.ResourceName, err))
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonResourceInUse,
+				h.networkInUseMessage(r.Context(), v.ID, rp.ResourceName, err)))
 
 			return
 		}
@@ -615,7 +614,7 @@ func networkPatchTags(req *networkRequest) map[string]string {
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertSubnetwork(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if rp.Scope != gcprest.ScopeRegions {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "subnetworks are regional")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "subnetworks are regional"))
 		return
 	}
 
@@ -633,8 +632,7 @@ func (h *Handler) insertSubnetwork(w http.ResponseWriter, r *http.Request, rp gc
 	// region must 409. Without this the shadow subnet leaks. Get/delete resolve
 	// only the first match, so the second one can never be reached or removed.
 	if _, err := findSubnetByName(r.Context(), h.net, req.Name, rp.ScopeName); err == nil {
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
-			"subnetwork "+req.Name+" already exists")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists, "subnetwork "+req.Name+" already exists"))
 
 		return
 	}
@@ -817,7 +815,7 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 // and any new secondary ranges free of overlap.
 func (h *Handler) checkSubnetPatch(w http.ResponseWriter, r *http.Request, s *netdriver.SubnetInfo, req *subnetworkRequest) bool {
 	if req.Fingerprint != "" && !netdriver.GCPSameFingerprint(req.Fingerprint, subnetFingerprint(s)) {
-		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet", "Precondition Failed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Aborted, gcprest.ReasonConditionNotMet, "Precondition Failed"))
 		return false
 	}
 
@@ -931,7 +929,7 @@ func (h *Handler) expandSubnetIPCIDR(w http.ResponseWriter, r *http.Request, rp 
 	}
 
 	if req.IPCIDRRange == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "ipCidrRange required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "ipCidrRange required"))
 		return
 	}
 

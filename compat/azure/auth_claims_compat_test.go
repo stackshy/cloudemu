@@ -56,14 +56,6 @@ func validClaims() map[string]any {
 	}
 }
 
-// staticJWTCred is an azcore.TokenCredential that always returns the same
-// pre-built JWT, so a real Azure SDK client injects it as the bearer token.
-type staticJWTCred struct{ token string }
-
-func (c staticJWTCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: c.token, ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
-
 // armClientOptions points an ARM client at the emulator's TLS endpoint with the
 // ARM audience configured. ARM is a bearer-token API, so it runs over TLS.
 func armClientOptions(sess *compat.AzureSession) *arm.ClientOptions {
@@ -122,7 +114,7 @@ func TestCompatAzureClaimsAuthEnabledValid(t *testing.T) {
 	provider := cloudemu.NewAzure()
 	sess := compat.BootAzureTLS(t, azureserver.Drivers{IAM: provider.IAM, Tokens: provider.IAM, EnforceAuth: true})
 
-	cred := staticJWTCred{token: makeJWT(t, validClaims())}
+	cred := sdkconfig.AzureTokenCredential(makeJWT(t, validClaims()))
 	if err := listRoleDefinitions(context.Background(), sess, cred); err != nil {
 		t.Fatalf("ARM call with a valid bearer token should succeed, got: %v", err)
 	}

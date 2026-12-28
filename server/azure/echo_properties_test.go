@@ -323,7 +323,7 @@ func TestEchoDoesNotLeakFlexServerPassword(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ts, c := echoTestServer(t)
-			url := ts.URL + "/subscriptions/sub1/resourceGroups/rg1" + tc.path + "?api-version=2023-12-30"
+			url := ts.URL + "/subscriptions/sub1/resourceGroups/rg1" + tc.path + "?api-version=2099-01-01"
 
 			created := putJSON(t, c, url, map[string]any{
 				"location": "eastus",
@@ -975,8 +975,8 @@ func ensureNIC(t *testing.T, c *http.Client, vmURL string) string {
 	const vmSeg = "/Microsoft.Compute/virtualMachines/"
 
 	i := strings.Index(vmURL, vmSeg)
-	name, query, _ := strings.Cut(vmURL[i+len(vmSeg):], "?")
-	nicURL := vmURL[:i] + "/Microsoft.Network/networkInterfaces/nic-" + name + "?" + query
+	name, _, _ := strings.Cut(vmURL[i+len(vmSeg):], "?")
+	nicURL := vmURL[:i] + "/Microsoft.Network/networkInterfaces/nic-" + name + "?api-version=2023-09-01"
 
 	putJSON(t, c, nicURL, map[string]any{"location": "eastus", "properties": map[string]any{
 		"ipConfigurations": []any{map[string]any{"name": "ip", "properties": map[string]any{"primary": true}}},

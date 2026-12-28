@@ -17,6 +17,9 @@ const (
 	errorsPath = "/api/clusters_mgmt/v1/errors/"
 )
 
+// ReasonMethodNotAllowed is a method the path does not take.
+const ReasonMethodNotAllowed = "MethodNotAllowed"
+
 // Entry is how OCM answers one error: the HTTP status, which is also the error
 // id, and the code built from it.
 type Entry struct {
@@ -43,6 +46,8 @@ func Errors() wire.Table[Entry] {
 		cerrors.Unavailable:        entry(http.StatusServiceUnavailable),
 		cerrors.Unauthenticated:    entry(http.StatusUnauthorized),
 		cerrors.Aborted:            entry(http.StatusConflict),
+	}, Reasons: map[string]Entry{
+		ReasonMethodNotAllowed: entry(http.StatusMethodNotAllowed),
 	}}
 }
 
@@ -54,18 +59,14 @@ type errorBody struct {
 	Reason string `json:"reason"`
 }
 
-// WriteError writes an OCM error. The reason is the text rosa prints.
-func WriteError(w http.ResponseWriter, status int, reason string) {
-	e := entry(status)
-	id := strconv.Itoa(status)
+// WriteCErr writes the answer Errors holds for err. Its message is the text rosa
+// prints.
+func WriteCErr(w http.ResponseWriter, err error) {
+	e, reason := Errors().Resolve(err), cerrors.Message(err)
+	id := strconv.Itoa(e.Status)
 
 	wire.NoteError(w, e.Code, reason)
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
+	w.WriteHeader(e.Status)
 	_ = json.NewEncoder(w).Encode(errorBody{Kind: "Error", ID: id, Href: errorsPath + id, Code: e.Code, Reason: reason})
-}
-
-// WriteCErr writes the answer Errors holds for err.
-func WriteCErr(w http.ResponseWriter, err error) {
-	WriteError(w, Errors().Resolve(err).Status, cerrors.Message(err))
 }

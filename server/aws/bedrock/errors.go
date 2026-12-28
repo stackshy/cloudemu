@@ -18,11 +18,6 @@ type errorBody struct {
 	Message string `json:"message"`
 }
 
-// writeError writes a restJson1 error response with the given exception type.
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	awsjson.WriteRESTError(w, status, errType, msg, errorBody{Type: errType, Message: msg})
-}
-
 // errorTable holds the Bedrock exceptions that differ from the shared ones.
 // https://docs.aws.amazon.com/bedrock/latest/APIReference/API_CreateGuardrail.html
 func errorTable() wire.Table[awsjson.Entry] {
@@ -31,15 +26,19 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: excConflict},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: "ServiceQuotaExceededException"},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: excConflict},
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusConflict: {excConflict},
+	})}).With(wire.Table[awsjson.Entry]{Reasons: map[string]awsjson.Entry{
+		awsjson.ReasonMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Type: "ValidationException"},
 	}})
 }
 
 // writeErr writes err as Bedrock answers it.
 func writeErr(w http.ResponseWriter, err error) {
-	e := errorTable().Resolve(err)
-	writeError(w, e.Status, e.Type, cerrors.Message(err))
+	e, msg := errorTable().Resolve(err), cerrors.Message(err)
+	awsjson.WriteRESTError(w, e, msg, errorBody{Type: e.Type, Message: msg})
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, "ValidationException", "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }

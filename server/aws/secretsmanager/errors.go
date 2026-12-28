@@ -21,7 +21,16 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: typeInvalidRequest},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalServiceError"},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: typeInvalidRequest},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			"DecryptionFailure",
+			"EncryptionFailure",
+			"InvalidNextTokenException",
+			"MalformedPolicyDocumentException",
+			"PublicPolicyException",
+			"ValidationException",
+		},
+	})})
 }
 
 // writeErr maps canonical cloudemu errors to Secrets Manager JSON error
@@ -33,9 +42,9 @@ func writeErr(w http.ResponseWriter, err error) {
 		// A secret whose KMS key is disabled/pending deletion can't be read;
 		// real Secrets Manager answers the dedicated DecryptionFailure
 		// exception, not the one of the shared table.
-		awsjson.WriteError(w, http.StatusBadRequest, "DecryptionFailure", msgDecryptionFailure)
+		awsjson.WriteCErr(w, errorTable(), cerrors.NewReason(cerrors.InvalidArgument, "DecryptionFailure", msgDecryptionFailure))
 	case errors.Is(err, secretsdriver.ErrEncryptionFailure):
-		awsjson.WriteError(w, http.StatusBadRequest, "EncryptionFailure", msgEncryptionFailure)
+		awsjson.WriteCErr(w, errorTable(), cerrors.NewReason(cerrors.InvalidArgument, "EncryptionFailure", msgEncryptionFailure))
 	default:
 		awsjson.WriteCErr(w, errorTable(), err)
 	}

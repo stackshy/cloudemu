@@ -12,7 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
-	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
+	"github.com/stackshy/cloudemu/v2/server/openshift"
 )
 
 // TestROSAClusterThroughOCMSurvivesRestore creates a ROSA cluster with the OCM
@@ -91,7 +91,7 @@ func awsWithOCM(t *testing.T, p *awsprovider.Provider) *httptest.Server {
 	t.Helper()
 
 	d := awsserver.DriversFrom(p)
-	d.OCM = ocmserver.New(p.OCM)
+	d.OCM = openshift.NewServer(p.OCM, p.Clock, openshift.Access{})
 
 	ts := httptest.NewServer(awsserver.New(d))
 	t.Cleanup(ts.Close)

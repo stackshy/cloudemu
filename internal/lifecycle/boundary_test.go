@@ -184,3 +184,19 @@ func TestBoundaryPerPoolJob(t *testing.T) {
 
 	tr.want(t, "after both jobs", "first job", "effect", "second job")
 }
+
+func TestWithoutBoundaryMakesEachCallItsOwn(t *testing.T) {
+	var tr trace
+
+	outer, outerDone := Boundary(context.Background())
+	Defer(outer, tr.effect("outer"))
+
+	call, callDone := Boundary(WithoutBoundary(outer))
+	Defer(call, tr.effect("inner"))
+	tr.want(t, "inside the inner call")
+	callDone()
+	tr.want(t, "after the inner call", "inner")
+
+	outerDone()
+	tr.want(t, "after the outer call", "inner", "outer")
+}

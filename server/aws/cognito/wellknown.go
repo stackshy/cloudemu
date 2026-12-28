@@ -2,7 +2,6 @@ package cognito
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"regexp"
 
@@ -115,8 +114,7 @@ func requestBase(r *http.Request) string {
 func writeWellKnownError(rw http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 
-	var apiErr *cognitodriver.APIError
-	if errors.As(err, &apiErr) && apiErr.Exception == cognitodriver.ExResourceNotFound {
+	if cerrors.ReasonOf(err) == cognitodriver.ExResourceNotFound {
 		status = http.StatusNotFound
 	}
 

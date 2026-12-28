@@ -2,6 +2,7 @@ package sfn
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,6 +37,44 @@ func (m *Mock) ListStateMachineVersions(_ context.Context, arn string) ([]driver
 	}
 
 	return append([]driver.Version(nil), sd.sm.PublishedVersions...), nil
+}
+
+// splitVersionARN returns the state machine ARN of a version ARN
+// ("<stateMachineArn>:<number>"), and false for any other ARN.
+func splitVersionARN(arn string) (string, bool) {
+	idx := strings.LastIndex(arn, ":")
+	if idx < 0 || !validStateMachineARN(arn[:idx]) {
+		return "", false
+	}
+
+	_, err := strconv.ParseUint(arn[idx+1:], 10, 64)
+
+	return arn[:idx], err == nil
+}
+
+// describeVersion returns the state machine smArn as it was when versionArn was
+// published.
+func (m *Mock) describeVersion(smArn, versionArn string) (*driver.StateMachine, error) {
+	sd, err := m.getSM(smArn)
+	if err != nil {
+		return nil, smNotFound(versionArn)
+	}
+
+	for i := range sd.sm.PublishedVersions {
+		v := &sd.sm.PublishedVersions[i]
+		if v.ARN != versionArn {
+			continue
+		}
+
+		out := copySM(&sd.sm)
+		out.ARN, out.Description, out.CreationDate = v.ARN, v.Description, v.CreationDate
+		out.Definition, out.RoleArn, out.RevisionID = v.Definition, v.RoleArn, v.RevisionID
+		out.LoggingConfigJSON, out.TracingConfigJSON, out.EncryptionCfgJSON = v.LoggingConfigJSON, v.TracingConfigJSON, v.EncryptionCfgJSON
+
+		return &out, nil
+	}
+
+	return nil, smNotFound(versionArn)
 }
 
 // DeleteStateMachineVersion removes a published version. The version ARN is

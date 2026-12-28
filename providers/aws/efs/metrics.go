@@ -67,7 +67,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 // config.Tickable signature of the shared serve scheduler; library mode never
 // calls it, so tests drive it with a FakeClock. Each file system is sampled in
 // its own store write and everything is published after the writes.
-func (m *Mock) Tick(_ context.Context, now time.Time) bool {
+func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
 	var (
 		data    []mondriver.MetricDatum
 		changed bool
@@ -88,7 +88,7 @@ func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	}
 
 	if len(data) > 0 {
-		_ = m.monitoring.PutMetricData(context.Background(), data)
+		_ = m.monitoring.PutMetricData(ctx, data)
 
 		changed = true
 	}

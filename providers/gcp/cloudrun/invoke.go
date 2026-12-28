@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -55,7 +56,7 @@ func (m *Mock) Invoke(ctx context.Context, name string, req driver.InvokeRequest
 		return &resp, nil
 	}
 
-	resp, err := h(ctx, req)
+	resp, err := h(lifecycle.WithoutBoundary(ctx), req)
 	if err != nil {
 		return &driver.InvokeResponse{StatusCode: invokeStatusError, Body: []byte(err.Error())}, nil
 	}

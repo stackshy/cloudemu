@@ -16,8 +16,8 @@ import (
 func assertException(t *testing.T, err error, exception, wantMsg string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != exception {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != exception {
 		t.Fatalf("expected %s, got %v", exception, err)
 	}
 

@@ -20,3 +20,11 @@ func (m *Mock) IssueToken(g driver.AzureTokenGrant) driver.AzureAccessToken {
 func (m *Mock) VerifyToken(token, ownHost string) (driver.AzureTokenPrincipal, error) {
 	return m.tokens.VerifyToken(token, ownHost)
 }
+
+// VerifyTokenFor is VerifyToken for a service that takes only tokens for one
+// application.
+//
+//cloudemu:nointercept the auth gate's check before the intercepted call; no Azure operation
+func (m *Mock) VerifyTokenFor(token, application string) (driver.AzureTokenPrincipal, error) {
+	return m.tokens.VerifyTokenFor(token, application)
+}

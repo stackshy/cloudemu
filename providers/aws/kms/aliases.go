@@ -134,7 +134,7 @@ const reservedTagPrefix = "aws:"
 func validateTags(tags map[string]string) error {
 	for k := range tags {
 		if strings.HasPrefix(strings.ToLower(k), reservedTagPrefix) {
-			return driver.NewAPIError(driver.ExTag, errors.InvalidArgument,
+			return errors.NewReasonf(errors.InvalidArgument, driver.ExTag,
 				"Tag key %q is invalid: the aws: prefix is reserved for AWS use", k)
 		}
 	}

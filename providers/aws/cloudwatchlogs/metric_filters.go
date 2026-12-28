@@ -247,7 +247,7 @@ func filterPeriodKey(group, filter string) string { return group + "\x00" + filt
 
 // evaluateMetricFilters turns the events of one PutLogEvents batch into
 // CloudWatch metric data, one PutMetricData call per metric filter.
-func (m *Mock) evaluateMetricFilters(g *logGroup, events []driver.LogEvent) {
+func (m *Mock) evaluateMetricFilters(ctx context.Context, g *logGroup, events []driver.LogEvent) {
 	if m.monitoring == nil {
 		return
 	}
@@ -262,7 +262,7 @@ func (m *Mock) evaluateMetricFilters(g *logGroup, events []driver.LogEvent) {
 		}
 
 		if len(data) > 0 {
-			_ = m.monitoring.PutMetricData(context.Background(), data)
+			_ = m.monitoring.PutMetricData(ctx, data)
 		}
 	}
 }

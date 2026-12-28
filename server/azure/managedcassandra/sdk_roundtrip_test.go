@@ -7,17 +7,16 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/cloud"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmos/armcosmos/v3"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -29,12 +28,6 @@ func deref(p *string) string {
 	}
 
 	return *p
-}
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
 }
 
 func newFactory(t *testing.T) *armcosmos.ClientFactory {
@@ -57,7 +50,7 @@ func newFactory(t *testing.T) *armcosmos.ClientFactory {
 
 	ensureRG(t, ts, subID, "rg1")
 
-	f, err := armcosmos.NewClientFactory(subID, fakeCred{}, opts)
+	f, err := armcosmos.NewClientFactory(subID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("client factory: %v", err)
 	}

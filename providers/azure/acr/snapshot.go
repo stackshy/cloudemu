@@ -25,6 +25,8 @@ type acrSnapshot struct {
 	Registries   map[string]*registryDataSnapshot `json:"registries,omitempty"`
 	Webhooks     json.RawMessage                  `json:"webhooks,omitempty"`
 	Replications json.RawMessage                  `json:"replications,omitempty"`
+	// TokenKey signs the registry tokens; absent until the first one.
+	TokenKey []byte `json:"tokenKey,omitempty"`
 }
 
 // repoDataSnapshot is the exported form of repoData.
@@ -157,6 +159,7 @@ func (m *Mock) snapshotStores(snap *acrSnapshot) error {
 		return fmt.Errorf("acr: snapshot replications: %w", err)
 	}
 
+	snap.TokenKey, _ = m.signingKeys.Get(signingKeyID)
 	snap.Webhooks = wh
 	snap.Replications = rp
 
@@ -182,6 +185,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	for key, rs := range snap.Registries {
 		m.registries.Set(key, &registryData{reg: rs.Reg, password: rs.Password, password2: rs.Password2})
+	}
+
+	if len(snap.TokenKey) > 0 {
+		m.signingKeys.Set(signingKeyID, snap.TokenKey)
 	}
 
 	return m.restoreStores(&snap)

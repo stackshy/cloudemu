@@ -452,6 +452,12 @@ Content-Type: application/json
 {
   "error": {
     "code": 403,
+    "errors": [
+      {
+        "message": "Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).",
+        "reason": "forbidden"
+      }
+    ],
     "message": "Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).",
     "status": "PERMISSION_DENIED"
   }

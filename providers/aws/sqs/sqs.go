@@ -19,7 +19,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -198,12 +197,12 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
 
-func (m *Mock) emitMetric(metricName string, value float64, unit string, dims map[string]string) {
+func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64, unit string, dims map[string]string) {
 	if m.monitoring == nil {
 		return
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
+	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{{
 		Namespace: metricsNamespace, MetricName: metricName, Value: value, Unit: unit,
 		Dimensions: dims, Timestamp: m.opts.Clock.Now(),
 	}})
@@ -685,8 +684,8 @@ func (m *Mock) SendMessage(ctx context.Context, input driver.SendMessageInput) (
 	}
 
 	dims := map[string]string{"QueueName": qd.info.Name}
-	m.emitMetric("NumberOfMessagesSent", 1, "Count", dims)
-	m.emitMetric("SentMessageSize", float64(len(input.Body)), "Bytes", dims)
+	m.emitMetric(ctx, "NumberOfMessagesSent", 1, "Count", dims)
+	m.emitMetric(ctx, "SentMessageSize", float64(len(input.Body)), "Bytes", dims)
 
 	// Deliver to any Lambda event-source-mapping targeting this queue. Runs
 	// outside the queue's runtime lock so a handler that calls back into SQS
@@ -708,20 +707,19 @@ func (m *Mock) SendMessage(ctx context.Context, input driver.SendMessageInput) (
 // visible set is snapshotted once so the sweep is bounded regardless of a
 // per-message outcome. A no-op when no invoker is wired.
 //
-// callerCtx is SendMessage's own context, used only to read the re-entrant
-// delivery depth (internal/recursionguard): a mapped handler commonly
+// callerCtx is SendMessage's own context. It carries the re-entrant delivery
+// depth (internal/recursionguard): a mapped handler commonly
 // re-sends to the very queue that triggered it, re-entering here through the
 // same synchronous call chain (SendMessage -> deliver -> Invoke -> handler ->
-// SendMessage -> ...). Delivery itself always runs on a fresh background
-// context, decoupled from callerCtx's cancellation/deadline (delivery must
-// still complete once the SendMessage call has already returned), carrying
-// forward only the depth so the chain stays bounded.
+// SendMessage -> ...). Delivery itself is decoupled from callerCtx's
+// cancellation/deadline (delivery must still complete once the SendMessage call
+// has already returned).
 func (m *Mock) deliverToESM(callerCtx context.Context, qd *queueData) {
 	if m.esmInvoker == nil {
 		return
 	}
 
-	ctx := recursionguard.WithDepth(context.Background(), recursionguard.Depth(callerCtx))
+	ctx := context.WithoutCancel(callerCtx)
 
 	now := m.opts.Clock.Now()
 	messages := qd.rt.Load().messages
@@ -782,7 +780,7 @@ func (m *Mock) deliverMessageToESM(ctx context.Context, qd *queueData, id string
 			return
 		}
 
-		if m.commitESMReceive(qd, id, trial, deliverErr) {
+		if m.commitESMReceive(ctx, qd, id, trial, deliverErr) {
 			return
 		}
 	}
@@ -830,7 +828,7 @@ func esmTrial(qd *queueData, id string) (trial, dlqMsg *sqsMessage, ok bool) {
 // stored message, then resolves the outcome: delete on success, DLQ-redrive
 // once exceedsMaxReceive, leave in place with no DLQ configured, or signal
 // the caller to retry. It reports whether deliverToESM's loop should stop.
-func (m *Mock) commitESMReceive(qd *queueData, id string, trial *sqsMessage, deliverErr error) (done bool) {
+func (m *Mock) commitESMReceive(ctx context.Context, qd *queueData, id string, trial *sqsMessage, deliverErr error) (done bool) {
 	var (
 		gone, deleted bool
 		dlqMsg        *sqsMessage
@@ -881,7 +879,7 @@ func (m *Mock) commitESMReceive(qd *queueData, id string, trial *sqsMessage, del
 	case gone:
 		return true
 	case deleted:
-		m.emitMetric("NumberOfMessagesDeleted", 1, "Count", map[string]string{"QueueName": cur.info.Name})
+		m.emitMetric(ctx, "NumberOfMessagesDeleted", 1, "Count", map[string]string{"QueueName": cur.info.Name})
 
 		return true
 	case dlqMsg != nil:
@@ -1062,7 +1060,7 @@ func (m *Mock) ReceiveMessages(ctx context.Context, input driver.ReceiveMessageI
 		return nil, err
 	}
 
-	m.emitReceiveMetrics(qd, len(results))
+	m.emitReceiveMetrics(ctx, qd, len(results))
 
 	return results, nil
 }
@@ -1163,12 +1161,12 @@ func (m *Mock) receive(qd *queueData, maxMessages, visibilityTimeout int) []driv
 }
 
 // emitReceiveMetrics records the CloudWatch receive counters for a single receive call.
-func (m *Mock) emitReceiveMetrics(qd *queueData, count int) {
+func (m *Mock) emitReceiveMetrics(ctx context.Context, qd *queueData, count int) {
 	dims := map[string]string{"QueueName": qd.info.Name}
 	if count > 0 {
-		m.emitMetric("NumberOfMessagesReceived", float64(count), "Count", dims)
+		m.emitMetric(ctx, "NumberOfMessagesReceived", float64(count), "Count", dims)
 	} else {
-		m.emitMetric("NumberOfEmptyReceives", 1, "Count", dims)
+		m.emitMetric(ctx, "NumberOfEmptyReceives", 1, "Count", dims)
 	}
 }
 
@@ -1357,7 +1355,7 @@ func (m *Mock) moveToDLQ(dlqURL, sourceURL string, msg *sqsMessage) {
 }
 
 // DeleteMessage deletes a message from the specified queue using its receipt handle.
-func (m *Mock) DeleteMessage(_ context.Context, queueURL, receiptHandle string) error {
+func (m *Mock) DeleteMessage(ctx context.Context, queueURL, receiptHandle string) error {
 	qd, ok := m.accessQueue(queueURL)
 	if !ok {
 		return errors.Newf(errors.NotFound, "queue %q not found", queueURL)
@@ -1389,7 +1387,7 @@ func (m *Mock) DeleteMessage(_ context.Context, queueURL, receiptHandle string) 
 	// is published after the lock is released, since an alarm on it may
 	// deliver back into this queue.
 	if deleted {
-		m.emitMetric("NumberOfMessagesDeleted", 1, "Count", map[string]string{"QueueName": qd.info.Name})
+		m.emitMetric(ctx, "NumberOfMessagesDeleted", 1, "Count", map[string]string{"QueueName": qd.info.Name})
 	}
 
 	return nil
@@ -1532,7 +1530,7 @@ func (m *Mock) DeleteMessageBatch(
 
 // ReceiveMessagesWithOptions receives messages with configurable options.
 func (m *Mock) ReceiveMessagesWithOptions(
-	_ context.Context, queue string, opts driver.ReceiveOptions,
+	ctx context.Context, queue string, opts driver.ReceiveOptions,
 ) ([]driver.Message, error) {
 	qd, ok := m.accessQueue(queue)
 	if !ok {
@@ -1556,7 +1554,7 @@ func (m *Mock) ReceiveMessagesWithOptions(
 	}
 
 	// Published after the lock is released, like ReceiveMessages.
-	m.emitReceiveMetrics(qd, len(results))
+	m.emitReceiveMetrics(ctx, qd, len(results))
 
 	return results, nil
 }

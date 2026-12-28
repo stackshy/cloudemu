@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -39,19 +40,21 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("WriteCErr", func(w http.ResponseWriter, r *http.Request, err error) { WriteCErr(w, err) })
 	pair("WriteError 400 invalid", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 400, "invalid", servetest.ErrorGoldenMessage)
+		WriteCErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("WriteError 404 notFound", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 404, "notFound", servetest.ErrorGoldenMessage)
+		WriteCErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("WriteError 409 alreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 409, "alreadyExists", servetest.ErrorGoldenMessage)
+		WriteCErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("WriteError 409 conditionNotMet", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 409, "conditionNotMet", servetest.ErrorGoldenMessage)
+		WriteCErrFrom(w, Errors().With(wire.Table[Entry]{Reasons: map[string]Entry{
+			ReasonConditionNotMet: {HTTP: 409, Status: codeFailedPrecondition, Reason: ReasonConditionNotMet},
+		}}), cerrors.NewReason(cerrors.FailedPrecondition, ReasonConditionNotMet, servetest.ErrorGoldenMessage))
 	})
 	pair("WriteError 500 internalError", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, 500, "internalError", servetest.ErrorGoldenMessage)
+		WriteCErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

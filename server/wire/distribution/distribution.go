@@ -44,6 +44,12 @@ type Entry struct {
 	Code   string
 }
 
+// Reasons returns the entries of the reasons that are error codes themselves,
+// listed by the status they answer with.
+func Reasons(codes map[int][]string) map[string]Entry {
+	return wire.Reasons(codes, func(status int, code string) Entry { return Entry{Status: status, Code: code} })
+}
+
 // Errors holds the answers registries share. A registry replaces the ones its
 // provider tells apart, such as a missing blob from a missing repository.
 func Errors() wire.Table[Entry] {
@@ -69,25 +75,19 @@ type errorEntry struct {
 	Detail  any    `json:"detail,omitempty"`
 }
 
-// WriteError writes the {"errors":[...]} envelope of a registry error.
-func WriteError(w http.ResponseWriter, status int, code, msg string) {
-	WriteErrorDetail(w, status, code, msg, nil)
-}
-
-// WriteErrorDetail is WriteError with the detail some codes carry, such as the
-// digest of a missing blob.
-func WriteErrorDetail(w http.ResponseWriter, status int, code, msg string, detail any) {
-	wire.NoteError(w, code, msg)
+// WriteErrorDetail writes the {"errors":[...]} envelope of the answer e, with
+// the detail some codes carry, such as the digest of a missing blob.
+func WriteErrorDetail(w http.ResponseWriter, e Entry, msg string, detail any) {
+	wire.NoteError(w, e.Code, msg)
 
 	w.Header().Set(headerAPIVersion, apiVersion)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
+	w.WriteHeader(e.Status)
 
-	_ = json.NewEncoder(w).Encode(map[string][]errorEntry{"errors": {{Code: code, Message: msg, Detail: detail}}})
+	_ = json.NewEncoder(w).Encode(map[string][]errorEntry{"errors": {{Code: e.Code, Message: msg, Detail: detail}}})
 }
 
 // WriteCErr writes the answer errs holds for err.
 func WriteCErr(w http.ResponseWriter, errs wire.Table[Entry], err error) {
-	e := errs.Resolve(err)
-	WriteError(w, e.Status, e.Code, cerrors.Message(err))
+	WriteErrorDetail(w, errs.Resolve(err), cerrors.Message(err), nil)
 }

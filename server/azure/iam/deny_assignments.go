@@ -1,6 +1,11 @@
 package iam
 
-import "net/http"
+import (
+	"net/http"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+)
 
 // Deny assignments are created only by Azure itself (Blueprints, Managed
 // Applications, system-protected assignments); no customer API writes them.
@@ -18,8 +23,8 @@ type denyAssignmentList struct {
 // deny assignments are read-only over the wire.
 func serveDenyAssignments(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
-		writeARMError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-			"denyAssignments is a read-only surface: "+r.Method+" is not supported")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed,
+			"denyAssignments is a read-only surface: "+r.Method+" is not supported"))
 		return
 	}
 
@@ -28,6 +33,5 @@ func serveDenyAssignments(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	writeARMError(w, http.StatusNotFound, "DenyAssignmentNotFound",
-		"deny assignment "+id+" not found")
+	writeCErr(w, cerrors.NewReason(cerrors.NotFound, "DenyAssignmentNotFound", "deny assignment "+id+" not found"))
 }

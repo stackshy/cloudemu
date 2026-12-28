@@ -14,6 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -48,7 +49,7 @@ func TestSDKVMCostFields(t *testing.T) {
 
 	ensureRG(t, ts, "sub-1", "rg-1")
 
-	client, err := armcompute.NewVirtualMachinesClient("sub-1", fakeCred{}, armOptions(t, ts))
+	client, err := armcompute.NewVirtualMachinesClient("sub-1", sdkconfig.AzureCredential(), armOptions(t, ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +118,7 @@ func TestSDKVMSSCostFields(t *testing.T) {
 
 	ensureRG(t, ts, "sub-1", "rg-1")
 
-	client, err := armcompute.NewVirtualMachineScaleSetsClient("sub-1", fakeCred{}, armOptions(t, ts))
+	client, err := armcompute.NewVirtualMachineScaleSetsClient("sub-1", sdkconfig.AzureCredential(), armOptions(t, ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +183,7 @@ func TestSDKVMSSScaleToZero(t *testing.T) {
 
 	ensureRG(t, ts, "sub-1", "rg-1")
 
-	client, err := armcompute.NewVirtualMachineScaleSetsClient("sub-1", fakeCred{}, armOptions(t, ts))
+	client, err := armcompute.NewVirtualMachineScaleSetsClient("sub-1", sdkconfig.AzureCredential(), armOptions(t, ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +229,7 @@ func TestSDKVMSSCapacityDefaultsWhenOmitted(t *testing.T) {
 
 	ensureRG(t, ts, "sub-1", "rg-1")
 
-	client, err := armcompute.NewVirtualMachineScaleSetsClient("sub-1", fakeCred{}, armOptions(t, ts))
+	client, err := armcompute.NewVirtualMachineScaleSetsClient("sub-1", sdkconfig.AzureCredential(), armOptions(t, ts))
 	if err != nil {
 		t.Fatal(err)
 	}

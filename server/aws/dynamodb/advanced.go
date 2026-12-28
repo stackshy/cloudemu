@@ -9,7 +9,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
@@ -183,9 +182,8 @@ func (h *Handler) batchWriteItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if total > maxBatchWriteItems {
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
-			"1 validation error detected: Value at 'requestItems' failed to satisfy constraint: "+
-				"Member must have length less than or equal to 25")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "1 validation error detected: Value at 'requestItems' failed to satisfy constraint: "+
+			"Member must have length less than or equal to 25"))
 
 		return
 	}
@@ -335,8 +333,7 @@ func (h *Handler) batchGetItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if total > maxBatchGetItems {
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
-			"Too many items requested for the BatchGetItem call")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Too many items requested for the BatchGetItem call"))
 
 		return
 	}
@@ -543,9 +540,8 @@ func (h *Handler) transactWriteItems(w http.ResponseWriter, r *http.Request) {
 // writeTransactItemsTooLong rejects a transaction whose TransactItems array
 // exceeds the 100-operation limit, matching real DynamoDB's ValidationException.
 func writeTransactItemsTooLong(w http.ResponseWriter) {
-	awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
-		"1 validation error detected: Value at 'transactItems' failed to satisfy constraint: "+
-			"Member must have length less than or equal to 100")
+	writeErr(w, cerrors.New(cerrors.InvalidArgument, "1 validation error detected: Value at 'transactItems' failed to satisfy constraint: "+
+		"Member must have length less than or equal to 100"))
 }
 
 // toDriverTransactOps maps the decoded wire operations onto the provider's
@@ -676,13 +672,15 @@ func (h *Handler) checkTransactDuplicates(ctx context.Context, ops []txOp) error
 // per-operation CancellationReasons array, which SDK clients read to learn which
 // condition failed.
 func writeTransactionCancelled(w http.ResponseWriter, reasons []map[string]any) {
+	e := errorTable().Reasons[codeTransactionCanceled]
+
 	w.Header().Set("Content-Type", "application/x-amz-json-1.0")
-	w.WriteHeader(http.StatusBadRequest)
+	w.WriteHeader(e.Status)
 
 	// "cancelled" is DynamoDB's exact message spelling; keep it verbatim.
 	//nolint:errcheck,misspell // best-effort response; verbatim AWS message
 	json.NewEncoder(w).Encode(map[string]any{
-		"__type":              "com.amazonaws.dynamodb.v20120810#TransactionCanceledException",
+		"__type":              e.Type,
 		"Message":             "Transaction cancelled, please refer cancellation reasons for specific reasons",
 		"CancellationReasons": reasons,
 	})

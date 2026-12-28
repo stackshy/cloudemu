@@ -290,6 +290,8 @@ func byFile(pos []string) string {
 // in the site or keep "fix it".
 func ratchetRules() map[string]string {
 	return map[string]string{
+		"chain_operations": "an operation a handler calls is declared in a services/*/driver interface, not in one of " +
+			"the handler. Add it to the driver interface and use that",
 		"error_as": "a handler reads a provider error through cerrors. Return cerrors.NewReason with a " +
 			"detail from the provider and read it with cerrors.ReasonOf and cerrors.DetailOf",
 		"gate_stages": "every listener runs every gate stage. Wire the stage into the listener's gate " +
@@ -427,8 +429,8 @@ type shrinkFile struct {
 
 // shrinkFiles lists every ratchet file: the archguard ratchets, the driver
 // API break list (only the owner adds to it), the snapshot completeness
-// ratchet, the snapshot keys without a state row, the listeners without auth
-// and the known catch-alls.
+// ratchet, the services without a Terraform fixture, the listeners without
+// auth and the known catch-alls.
 func shrinkFiles(t *testing.T, root string) []shrinkFile {
 	t.Helper()
 
@@ -462,7 +464,7 @@ func archguardRatchet(name string) shrinkFile {
 func ratchetsElsewhere() []shrinkFile {
 	return []shrinkFile{
 		{"persist/testdata/completeness.txt", ratchetDebts},
-		{"cmd/cloudemu/testdata/snapshot_keys_without_row.txt", fieldDebts(" ")},
+		{"contrib/terraform/testdata/services_without_fixture.txt", ratchetDebts},
 		{listenerAuthFile, fieldDebts("\t")},
 		{servetest.CatchAllFile, fieldDebts("\t")},
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -39,7 +40,7 @@ func (h *CertsHandler) createCertificate(w http.ResponseWriter, r *http.Request,
 	if len(req.Policy) > 0 {
 		var policy certPolicyParse
 		if err := json.Unmarshal(req.Policy, &policy); err != nil {
-			writeErr(w, http.StatusBadRequest, "BadParameter", "invalid certificate policy")
+			writeCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid certificate policy"))
 			return
 		}
 
@@ -135,7 +136,7 @@ func (h *CertsHandler) updateCertificateOperation(w http.ResponseWriter, r *http
 	}
 
 	if req.CancellationRequested == nil {
-		writeErr(w, http.StatusBadRequest, "BadParameter", "cancellation_requested is required")
+		writeCErr(w, cerrors.New(cerrors.InvalidArgument, "cancellation_requested is required"))
 		return
 	}
 

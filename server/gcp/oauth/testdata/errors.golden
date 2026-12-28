@@ -3,6 +3,7 @@
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -13,6 +14,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -23,6 +25,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -33,6 +36,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -43,6 +47,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -53,6 +58,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -63,6 +69,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -73,6 +80,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -83,6 +91,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -93,6 +102,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -103,6 +113,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -113,6 +124,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -124,6 +136,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -134,6 +147,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -145,6 +159,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -155,6 +170,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "invalid_request",
@@ -165,6 +181,7 @@ Content-Type: application/json
 status: 400
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "unsupported_grant_type",
@@ -175,6 +192,7 @@ Content-Type: application/json
 status: 401
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "unauthorized_client",
@@ -185,6 +203,7 @@ Content-Type: application/json
 status: 500
 Cache-Control: no-store
 Content-Type: application/json
+Pragma: no-cache
 
 {
   "error": "server_error",

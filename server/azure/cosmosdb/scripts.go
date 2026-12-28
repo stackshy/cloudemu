@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -73,16 +75,15 @@ func (h *Handler) serveScripts(w http.ResponseWriter, r *http.Request, table, se
 
 		w.WriteHeader(http.StatusNoContent)
 	case http.MethodPost:
-		writeError(w, http.StatusNotImplemented, "NotImplemented",
-			"Executing server-side scripts is not supported by the emulator.")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "Executing server-side scripts is not supported by the emulator."))
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) scriptCollection(w http.ResponseWriter, r *http.Request, table, seg string, fam scriptFamily) {
 	switch {
-	case r.Method == http.MethodGet || (r.Method == http.MethodPost && isQuery(r)):
+	case r.Method == http.MethodGet || IsQuery(r):
 		if r.Method == http.MethodPost {
 			_, _ = decodeQueryBody(w, r)
 		}
@@ -98,7 +99,7 @@ func (h *Handler) scriptCollection(w http.ResponseWriter, r *http.Request, table
 	case r.Method == http.MethodPost:
 		h.writeScriptRequest(w, r, table, seg, fam, "")
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -121,7 +122,7 @@ func (h *Handler) writeScriptRequest(
 		mode = dbdriver.CosmosScriptReplace
 
 		if body.ID != urlID {
-			writeError(w, http.StatusBadRequest, "BadRequest", "The id in the body must match the id in the request URI.")
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "The id in the body must match the id in the request URI."))
 			return
 		}
 	}

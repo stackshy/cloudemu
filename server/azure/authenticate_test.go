@@ -625,3 +625,104 @@ func TestUnknownOperationNeedsToken(t *testing.T) {
 		})
 	}
 }
+
+const (
+	authTestSubscription = "11111111-2222-3333-4444-555555555555"
+	armTokenAudience     = "https://management.azure.com"
+)
+
+// dataPlaneAuthEnv is a server with the data planes that keep keys of their own.
+type dataPlaneAuthEnv struct {
+	t   *testing.T
+	srv *httptest.Server
+	rg  string
+}
+
+func newDataPlaneAuthEnv(t *testing.T, enforce bool) *dataPlaneAuthEnv {
+	t.Helper()
+
+	d := DriversFrom(azureprovider.New(config.WithAzureSubscriptions(authTestSubscription)))
+	d.EnforceAuth = enforce
+
+	e := &dataPlaneAuthEnv{t: t, srv: httptest.NewTLSServer(New(d)), rg: "/subscriptions/" + authTestSubscription + "/resourceGroups/rg-1"}
+	t.Cleanup(e.srv.Close)
+	e.arm(http.MethodPut, "", "2021-04-01", `{"location":"eastus"}`)
+
+	return e
+}
+
+// token returns an Entra token for audience.
+func (e *dataPlaneAuthEnv) token(audience string) string {
+	e.t.Helper()
+
+	return jwtWith(e.t, map[string]any{"aud": audience, "oid": "user-1", "exp": time.Now().Add(time.Hour).Unix()})
+}
+
+// arm calls the Resource Manager on path below the resource group and returns the decoded answer.
+func (e *dataPlaneAuthEnv) arm(method, path, version, body string) map[string]any {
+	e.t.Helper()
+
+	status, answer := e.call(method, e.srv.URL+e.rg+path+"?api-version="+version, body,
+		map[string]string{"Authorization": "Bearer " + e.token(armTokenAudience), "Content-Type": "application/json"})
+	if status >= http.StatusMultipleChoices {
+		e.t.Fatalf("%s %s = %d: %s", method, path, status, answer)
+	}
+
+	out := map[string]any{}
+	if err := json.Unmarshal([]byte(answer), &out); err != nil {
+		e.t.Fatalf("%s %s: decode %q: %v", method, path, answer, err)
+	}
+
+	return out
+}
+
+// call sends a request to the server, whatever host target names.
+func (e *dataPlaneAuthEnv) call(method, target, body string, header map[string]string) (status int, answer string) {
+	e.t.Helper()
+
+	req, err := http.NewRequestWithContext(context.Background(), method, target, strings.NewReader(body))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+
+	for name, value := range header {
+		req.Header.Set(name, value)
+	}
+
+	resp, err := e.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+
+	return resp.StatusCode, string(raw)
+}
+
+// Do implements policy.Transporter: the request keeps its host and goes to the server.
+func (e *dataPlaneAuthEnv) Do(req *http.Request) (*http.Response, error) {
+	out := req.Clone(req.Context())
+	out.Host = req.URL.Host
+	out.URL.Host = strings.TrimPrefix(e.srv.URL, "https://")
+
+	return e.srv.Client().Do(out)
+}
+
+// sdkStatus is the HTTP status of an SDK call: 200 without an error, 0 for an error of another kind.
+func sdkStatus(err error) int {
+	if err == nil {
+		return http.StatusOK
+	}
+
+	var re *azcore.ResponseError
+	if errors.As(err, &re) {
+		return re.StatusCode
+	}
+
+	return 0
+}

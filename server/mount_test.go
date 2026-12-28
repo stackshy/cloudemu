@@ -25,6 +25,7 @@ import (
 	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // cloudAdminToken is the admin token of the GCP and OCI servers under test.
@@ -94,8 +95,8 @@ func TestClusterTokenOnEveryCloudServer(t *testing.T) {
 func TestSigV4DoesNotReachACluster(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	require.True(t, api.SetClusterOwner(uid, kubernetes.DistributionEKS, "prod"))
-	require.True(t, api.SetClusterVersion(uid, kubernetes.DistributionEKS, "1.33"))
+	require.True(t, api.SetClusterOwner(uid, k8sdriver.DistributionEKS, "prod"))
+	require.True(t, api.SetClusterVersion(uid, k8sdriver.DistributionEKS, "1.33"))
 
 	cloud := cloudemu.NewAWS(config.WithEnforceAuth())
 	d := awsserver.DriversFrom(cloud)
@@ -128,11 +129,11 @@ func TestSigV4DoesNotReachACluster(t *testing.T) {
 func TestOneVerifierInstance(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	require.True(t, api.SetClusterOwner(uid, kubernetes.DistributionEKS, "prod"))
+	require.True(t, api.SetClusterOwner(uid, k8sdriver.DistributionEKS, "prod"))
 
 	asked := 0
 	verifiers := &kubeserver.Verifiers{}
-	verifiers.Register(kubernetes.DistributionEKS, func(_ *http.Request, c kubernetes.ClusterCredentials, token string) bool {
+	verifiers.Register(k8sdriver.DistributionEKS, func(_ *http.Request, c k8sdriver.ClusterCredentials, token string) bool {
 		asked++
 
 		return c.Name == "prod" && token == "eks-token"

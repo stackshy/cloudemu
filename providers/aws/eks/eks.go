@@ -24,10 +24,12 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -686,7 +688,7 @@ func nodegroupDefaults(cfg *eksdriver.NodegroupConfig) (instanceTypes []string, 
 	return instanceTypes, amiType, diskSize
 }
 
-func (m *Mock) emitClusterMetrics(name string) {
+func (m *Mock) emitClusterMetrics(ctx context.Context, name string) {
 	if m.monitoring == nil {
 		return
 	}
@@ -694,7 +696,7 @@ func (m *Mock) emitClusterMetrics(name string) {
 	now := m.opts.Clock.Now()
 	dims := map[string]string{"ClusterName": name}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{
 			Namespace: namespaceEKS, MetricName: "CPUUtilization", Value: metricClusterCPU,
 			Unit: "Percent", Dimensions: dims, Timestamp: now,
@@ -715,7 +717,9 @@ func (m *Mock) emitClusterMetrics(name string) {
 			Namespace: namespaceEKS, MetricName: "apiserver_request_total", Value: metricClusterAPIErrors,
 			Unit: "Count", Dimensions: dims, Timestamp: now,
 		},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // CreateCluster creates a new cluster.
@@ -725,6 +729,8 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "cluster name is required")
 	}
+
+	vpcID := m.resolveVpcID(ctx, cfg.VPCConfig.SubnetIDs)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -769,7 +775,7 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (
 			EndpointPrivateAccess:  cfg.VPCConfig.EndpointPrivateAccess,
 			PublicAccessCidrs:      copyStrings(cfg.VPCConfig.PublicAccessCidrs),
 			ClusterSecurityGroupID: m.clusterSecurityGroupID(cfg.Name),
-			VpcID:                  m.resolveVpcID(ctx, cfg.VPCConfig.SubnetIDs),
+			VpcID:                  vpcID,
 		},
 		Logging:       resolveClusterLogging(cfg.Logging),
 		NetworkConfig: resolveNetworkConfig(cfg.NetworkConfig),
@@ -787,14 +793,14 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (
 		uid, _ := m.k8sAPI.RegisterCluster()
 		m.k8sUIDs[cfg.Name] = uid
 		// The EKS authenticate stage binds a token to this name.
-		m.k8sAPI.SetClusterOwner(uid, kubernetes.DistributionEKS, cfg.Name)
-		m.k8sAPI.SetClusterVersion(uid, kubernetes.DistributionEKS, serverPatchVersion(version))
+		m.k8sAPI.SetClusterOwner(uid, k8sdriver.DistributionEKS, cfg.Name)
+		m.k8sAPI.SetClusterVersion(uid, k8sdriver.DistributionEKS, serverPatchVersion(version))
 	}
 
 	m.clusters.Set(cfg.Name, cluster)
 	m.bootstrapCreatorEntryLocked(&cluster)
 
-	m.emitClusterMetrics(cfg.Name)
+	m.emitClusterMetrics(ctx, cfg.Name)
 
 	// Under AsyncSettle a fresh cluster reports CREATING until the window
 	// elapses, matching real EKS (CreateCluster -> CREATING -> ACTIVE). With
@@ -1081,7 +1087,7 @@ func (m *Mock) UpdateClusterVersion(
 	m.clusters.Set(name, c)
 
 	if uid, ok := m.k8sUIDs[name]; ok && m.k8sAPI != nil {
-		m.k8sAPI.SetClusterVersionAt(uid, kubernetes.DistributionEKS, serverPatchVersion(version), m.opts.Clock, now.Add(d))
+		m.k8sAPI.SetClusterVersionAt(uid, k8sdriver.DistributionEKS, serverPatchVersion(version), m.opts.Clock, now.Add(d))
 	}
 
 	m.clusterSettle.Begin(name, eksdriver.ClusterStatusUpdating, now, d)
@@ -1204,7 +1210,7 @@ func (m *Mock) ListUpdates(_ context.Context, clusterName, nodegroupName, addonN
 // CreateNodegroup creates a new managed node group.
 //
 //nolint:gocritic // cfg matches the driver interface signature; copied once on entry.
-func (m *Mock) CreateNodegroup(_ context.Context, cfg eksdriver.NodegroupConfig) (*eksdriver.Nodegroup, error) {
+func (m *Mock) CreateNodegroup(ctx context.Context, cfg eksdriver.NodegroupConfig) (*eksdriver.Nodegroup, error) {
 	if cfg.ClusterName == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "clusterName is required")
 	}
@@ -1212,6 +1218,8 @@ func (m *Mock) CreateNodegroup(_ context.Context, cfg eksdriver.NodegroupConfig)
 	if cfg.NodegroupName == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "nodegroupName is required")
 	}
+
+	zones := m.subnetZones(ctx, cfg.Subnets)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1275,7 +1283,7 @@ func (m *Mock) CreateNodegroup(_ context.Context, cfg eksdriver.NodegroupConfig)
 
 	m.nodegroups.Set(key, ng)
 	m.addNodeEntryLocked(&parent, ng.NodeRole, nodegroupEntryType(ng.AmiType))
-	m.syncNodegroupNodesLocked(&ng, ng.ScalingConfig.DesiredSize)
+	m.syncNodegroupNodesLocked(&ng, zones, ng.ScalingConfig.DesiredSize)
 
 	// Under AsyncSettle a fresh nodegroup reports CREATING until the window
 	// elapses, matching real EKS. With the default (AsyncSettle off)
@@ -1334,9 +1342,11 @@ func (m *Mock) ListNodegroups(_ context.Context, clusterName string) ([]string, 
 //
 //nolint:gocritic // upd matches the driver interface signature; copied once on entry.
 func (m *Mock) UpdateNodegroupConfig(
-	_ context.Context, clusterName, nodegroupName string,
+	ctx context.Context, clusterName, nodegroupName string,
 	upd eksdriver.NodegroupConfigUpdate,
 ) (*eksdriver.ClusterUpdate, error) {
+	zones := m.nodegroupSubnetZones(ctx, clusterName, nodegroupName)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1376,7 +1386,7 @@ func (m *Mock) UpdateNodegroupConfig(
 	ng.ModifiedAt = m.opts.Clock.Now().UTC()
 
 	m.nodegroups.Set(key, ng)
-	m.syncNodegroupNodesLocked(&ng, ng.ScalingConfig.DesiredSize)
+	m.syncNodegroupNodesLocked(&ng, zones, ng.ScalingConfig.DesiredSize)
 
 	d := m.opts.SettleDuration(settle.DefaultClusterSettle)
 	m.nodegroupSettle.Begin(key, eksdriver.NodegroupStatusUpdating, m.opts.Clock.Now(), d)
@@ -1393,9 +1403,11 @@ func (m *Mock) UpdateNodegroupConfig(
 
 // UpdateNodegroupVersion bumps the Kubernetes version of a nodegroup.
 func (m *Mock) UpdateNodegroupVersion(
-	_ context.Context, clusterName, nodegroupName string, upd eksdriver.NodegroupVersionUpdate,
+	ctx context.Context, clusterName, nodegroupName string, upd eksdriver.NodegroupVersionUpdate,
 ) (*eksdriver.ClusterUpdate, error) {
 	version, releaseVersion := upd.Version, upd.ReleaseVersion
+
+	zones := m.nodegroupSubnetZones(ctx, clusterName, nodegroupName)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1447,7 +1459,7 @@ func (m *Mock) UpdateNodegroupVersion(
 	ng.ModifiedAt = m.opts.Clock.Now().UTC()
 
 	m.nodegroups.Set(key, ng)
-	m.syncNodegroupNodesLocked(&ng, ng.ScalingConfig.DesiredSize)
+	m.syncNodegroupNodesLocked(&ng, zones, ng.ScalingConfig.DesiredSize)
 
 	m.nodegroupSettle.Begin(key, eksdriver.NodegroupStatusUpdating, now, d)
 
@@ -1480,7 +1492,7 @@ func (m *Mock) DeleteNodegroup(_ context.Context, clusterName, nodegroupName str
 	m.nodegroupSettle.Clear(key)
 	delete(m.nodegroupOldVersions, key)
 	m.removeNodeEntryLocked(clusterName, ng.NodeRole)
-	m.syncNodegroupNodesLocked(&ng, 0)
+	m.syncNodegroupNodesLocked(&ng, nil, 0)
 
 	out := ng
 

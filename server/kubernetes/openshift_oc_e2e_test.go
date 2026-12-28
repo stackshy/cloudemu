@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // ocBinary returns the path to a real `oc` CLI to exercise: OC_BIN, else a
@@ -40,7 +41,8 @@ func TestOpenShift_OcLoginE2E(t *testing.T) {
 	oc := ocBinary(t)
 
 	api := kubernetes.NewAPIServer()
-	uid, _ := api.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
+	uid, _ := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
+	addUsers(t, api, uid, "anything", "developer")
 	// oc's OAuth challenge path assumes an HTTPS endpoint (real clusters always
 	// are) and dereferences the TLS transport, so serve over TLS. Use the REAL
 	// serving cert (PKI.ServingTLSConfig) rather than httptest's own cert, so

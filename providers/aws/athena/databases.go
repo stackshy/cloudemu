@@ -165,7 +165,7 @@ func catalogFailure(err error) error {
 		ex = driver.ExInvalidRequest
 	}
 
-	return &driver.APIError{Exception: ex, Err: cerrors.New(code, cerrors.Message(err))}
+	return cerrors.NewReason(code, ex, cerrors.Message(err))
 }
 
 func databaseFromGlue(db *gluedriver.Database) driver.Database {

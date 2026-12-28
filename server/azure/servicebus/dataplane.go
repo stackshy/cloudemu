@@ -156,7 +156,7 @@ func parseEntityScope(segs []string, mi int) dataPlaneTarget {
 func (h *Handler) serveDataPlane(w http.ResponseWriter, r *http.Request) {
 	tgt, ok := parseDataPlanePath(r.URL.Path)
 	if !ok || tgt.entity == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed data-plane path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed data-plane path"))
 		return
 	}
 
@@ -190,8 +190,8 @@ func (h *Handler) serveEntityData(w http.ResponseWriter, r *http.Request, tgt *d
 	}
 
 	if tgt.head || len(tgt.lock) == lockTokenParts {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidOperation",
-			"cannot receive directly from a topic; address a topic subscription")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonInvalidOperation,
+			"cannot receive directly from a topic; address a topic subscription"))
 
 		return
 	}
@@ -221,8 +221,8 @@ func (h *Handler) serveSubscriptionData(w http.ResponseWriter, r *http.Request, 
 	case tgt.head:
 		h.serveHead(w, r, ep.URL, tgt)
 	default:
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidOperation",
-			"cannot send to a subscription; send to the parent topic")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonInvalidOperation,
+			"cannot send to a subscription; send to the parent topic"))
 	}
 }
 
@@ -248,7 +248,7 @@ func (h *Handler) routeQueueOps(w http.ResponseWriter, r *http.Request, ep *mqdr
 // entity's dead-letter sub-queue. Sending to the DLQ is rejected.
 func (h *Handler) serveDeadLetter(w http.ResponseWriter, r *http.Request, dlqURL string, lockSecs int, tgt *dataPlaneTarget) {
 	if dlqURL == "" {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "dead-letter queue not found")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "dead-letter queue not found"))
 		return
 	}
 
@@ -258,8 +258,8 @@ func (h *Handler) serveDeadLetter(w http.ResponseWriter, r *http.Request, dlqURL
 	case tgt.head:
 		h.serveHead(w, r, dlqURL, tgt)
 	default:
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidOperation",
-			"cannot send to the dead-letter sub-queue")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonInvalidOperation,
+			"cannot send to the dead-letter sub-queue"))
 	}
 }
 
@@ -283,8 +283,8 @@ func (h *Handler) serveHead(w http.ResponseWriter, r *http.Request, url string, 
 	case http.MethodPost:
 		h.dataPlanePeekLock(w, r, url, tgt)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-			"messages/head accepts DELETE (receive-and-delete) or POST (peek-lock)")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed,
+			"messages/head accepts DELETE (receive-and-delete) or POST (peek-lock)"))
 	}
 }
 
@@ -315,14 +315,14 @@ func (h *Handler) serveLockedMessage(w http.ResponseWriter, r *http.Request, url
 
 		writeEmpty(w, http.StatusOK)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-			"locked message accepts DELETE (complete), PUT (abandon) or POST (renew-lock)")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed,
+			"locked message accepts DELETE (complete), PUT (abandon) or POST (renew-lock)"))
 	}
 }
 
 func (h *Handler) dataPlaneSend(w http.ResponseWriter, r *http.Request, ep *mqdriver.AzureEntityEndpoint) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "send requires POST")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "send requires POST"))
 		return
 	}
 
@@ -348,7 +348,7 @@ func (h *Handler) dataPlaneSend(w http.ResponseWriter, r *http.Request, ep *mqdr
 // is accepted and dropped), matching Azure.
 func (h *Handler) dataPlaneTopicSend(w http.ResponseWriter, r *http.Request, tgt *dataPlaneTarget, maxBytes int64) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "send requires POST")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "send requires POST"))
 		return
 	}
 
@@ -547,7 +547,7 @@ func readSendBody(w http.ResponseWriter, r *http.Request) (string, bool) {
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		azurearm.WriteError(w, http.StatusRequestEntityTooLarge, "PayloadTooLarge", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonPayloadTooLarge, err.Error()))
 		return "", false
 	}
 
@@ -564,8 +564,9 @@ func readMessageBody(w http.ResponseWriter, r *http.Request, limit int64) (strin
 	}
 
 	if int64(len(body)) > limit {
-		writeDataPlaneError(w, http.StatusForbidden,
+		tooLarge := cerrors.New(cerrors.PermissionDenied,
 			"The message size exceeds the maximum of "+strconv.FormatInt(limit, 10)+" bytes the entity accepts.")
+		writeDataPlaneError(w, azurearm.DataPlaneErrors().Resolve(tooLarge).Status, cerrors.Message(tooLarge))
 
 		return "", false
 	}

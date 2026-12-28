@@ -16,13 +16,13 @@ import (
 // object has it.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) ListObjects(_ context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
+func (m *Mock) ListObjects(ctx context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
 	items, prefixes, next, err := listPage(m, bucket, &opts, infoOf)
 	if err != nil {
 		return nil, err
 	}
 
-	m.emitMetric("ListRequests", 1, "Count", bucket)
+	m.emitMetric(ctx, "ListRequests", 1, "Count", bucket)
 
 	return &driver.ListResult{Objects: items, CommonPrefixes: prefixes, NextPageToken: next, IsTruncated: next != ""}, nil
 }

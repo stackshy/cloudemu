@@ -14,6 +14,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventgrid/armeventgrid/v2"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
@@ -294,4 +297,60 @@ func writeOnce(ctx context.Context, c awsClients, name string) error {
 	_, err := c.sqs.CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String(name)})
 
 	return err
+}
+
+// TestRestoreRejectsOrphanInProcess: a bundle that holds an Event Grid topic but
+// not its resource group is refused with both names, and what runs stays.
+func TestRestoreRejectsOrphanInProcess(t *testing.T) {
+	const (
+		sub          = "00000000-0000-0000-0000-000000000000"
+		group, topic = "orphan-rg", "orphan-topic"
+	)
+
+	ctx := t.Context()
+	app := newTestApp(t, Config{Providers: []string{"azure"}, Host: "127.0.0.1", Ports: map[string]string{"azure": "0"}, Admin: true,
+		AzureSubscriptions: []string{sub}})
+	srv := httptest.NewTLSServer(app.handlerFor(app.backends["azure"], nil))
+	t.Cleanup(srv.Close)
+
+	opts := sdkconfig.AzureClientOptions(srv.URL, srv.Client())
+
+	groups, err := armresources.NewResourceGroupsClient(sub, sdkconfig.AzureCredential(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := groups.CreateOrUpdate(ctx, group, armresources.ResourceGroup{Location: to.Ptr("eastus")}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	topics, err := armeventgrid.NewTopicsClient(sub, sdkconfig.AzureCredential(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := topics.BeginCreateOrUpdate(ctx, group, topic, armeventgrid.Topic{Location: to.Ptr("eastus")}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.PollUntilDone(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	state := mustExport(t, srv)
+	if code, answer := postAdmin(t, srv, "snapshot", bundled(t, state)); code != http.StatusOK {
+		t.Fatalf("restore of the untouched export = %d %s", code, answer)
+	}
+
+	state.Providers["azure"]["resourcegroups"] = json.RawMessage(`{}`)
+
+	code, answer := postAdmin(t, srv, "snapshot", bundled(t, state))
+	if code != http.StatusBadRequest || !strings.Contains(answer, group) || !strings.Contains(answer, topic) {
+		t.Fatalf("restore without the group = %d %s, want 400 naming both", code, answer)
+	}
+
+	if _, err := topics.Get(ctx, group, topic, nil); err != nil {
+		t.Errorf("the running topic after a refused restore: %v", err)
+	}
 }

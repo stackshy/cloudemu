@@ -20,7 +20,7 @@ import (
 
 // TestTimeCreatedFollowsClock: the bucket insert response carries the
 // provider's creation time, and an object notification's eventTime comes from
-// the server clock, not the wall clock.
+// the provider clock, not the wall clock.
 func TestTimeCreatedFollowsClock(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2022, 6, 7, 8, 9, 10, 0, time.UTC))
 	cloud := cloudemu.NewGCP(config.WithGCPProjects("p1"), config.WithClock(fc))

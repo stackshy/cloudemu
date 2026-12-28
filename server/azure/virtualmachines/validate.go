@@ -1,22 +1,15 @@
 package virtualmachines
 
 import (
-	"net/http"
 	"strings"
-)
 
-// errInvalidParameter is the ARM error code real Compute returns for a
-// request body that fails schema validation.
-const errInvalidParameter = "InvalidParameter"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+)
 
 // missingParam builds the ARM "required property is missing" error real
 // Compute returns for an absent mandatory VM property.
-func missingParam(target string) *armError {
-	return &armError{
-		status:  http.StatusBadRequest,
-		code:    errInvalidParameter,
-		message: "Required parameter '" + target + "' is missing (null).",
-	}
+func missingParam(target string) *cerrors.Error {
+	return cerrors.New(cerrors.InvalidArgument, "Required parameter '"+target+"' is missing (null).")
 }
 
 // validateVMBody checks the properties real Compute requires on a VM PUT:
@@ -26,7 +19,7 @@ func missingParam(target string) *armError {
 // A scale-set Flex member inherits its model from the scale set, so a body that
 // names virtualMachineScaleSet is not held to the standalone-VM rules. It
 // returns nil when the body is complete.
-func validateVMBody(p *vmRequestProps) *armError {
+func validateVMBody(p *vmRequestProps) *cerrors.Error {
 	if p.VirtualMachineScaleSet != nil && p.VirtualMachineScaleSet.ID != "" {
 		return nil
 	}
@@ -49,7 +42,7 @@ func validateVMBody(p *vmRequestProps) *armError {
 // validateStorageProfile requires an image reference or an attached OS disk,
 // and an osProfile for a marketplace image. An image referenced by id (gallery
 // version or managed image) may be specialized, so it needs no osProfile.
-func validateStorageProfile(p *vmRequestProps) *armError {
+func validateStorageProfile(p *vmRequestProps) *cerrors.Error {
 	sp := p.StorageProfile
 	if sp == nil {
 		return missingParam("storageProfile")

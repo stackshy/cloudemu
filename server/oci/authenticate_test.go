@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/drivertest"
 	ociprovider "github.com/stackshy/cloudemu/v2/providers/oci"
 	ociidentity "github.com/stackshy/cloudemu/v2/providers/oci/identity"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
@@ -146,6 +147,25 @@ func TestEnforcedOCITakesSignedRequests(t *testing.T) {
 
 	_, err = vcn.GetVcn(ctx, core.GetVcnRequest{VcnId: created.Id, RequestMetadata: sdkMeta})
 	assertServiceError(t, err, http.StatusUnauthorized, "NotAuthenticated")
+}
+
+// TestSigningKeyLookupIsNotIntercepted: the interceptors see the call of the
+// user, not the key lookup of the auth gate.
+func TestSigningKeyLookupIsNotIntercepted(t *testing.T) {
+	spy := &drivertest.Spy{}
+	p := ociprovider.New(config.WithEnforceAuth(), config.WithInterceptors(spy))
+
+	ts := httptest.NewServer(ociserver.New(ociserver.DriversFrom(p)))
+	t.Cleanup(ts.Close)
+
+	cp, _ := signerFor(t, p.Identity.Mock)
+
+	_, err := createVCN(t.Context(), vcnClient(t, cp, ts.URL))
+	require.NoError(t, err)
+
+	calls := spy.Take()
+	assert.NotEmpty(t, calls)
+	assert.NotContains(t, calls, "SigningKey")
 }
 
 func TestEnforcedOCIRefusesUnknownSigners(t *testing.T) {

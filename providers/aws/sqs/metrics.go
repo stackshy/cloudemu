@@ -114,7 +114,7 @@ func countsForAge(fifo bool, msg *sqsMessage) bool {
 // Each queue is sampled under its own lock and everything is published after
 // all locks are released, because a CloudWatch alarm on a gauge may notify an
 // SNS topic that delivers straight back into a queue.
-func (m *Mock) Tick(_ context.Context, now time.Time) bool {
+func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
 	if m.monitoring == nil {
 		return false
 	}
@@ -135,7 +135,7 @@ func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 		return false
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), data)
+	_ = m.monitoring.PutMetricData(ctx, data)
 
 	return true
 }

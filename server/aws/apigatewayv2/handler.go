@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
@@ -128,7 +129,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case segsNestedI:
 		h.serveNestedItem(w, r, segs)
 	default:
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported apigatewayv2 path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported apigatewayv2 path"))
 	}
 }
 
@@ -235,7 +236,7 @@ func (h *Handler) serveSubCollection(w http.ResponseWriter, r *http.Request, api
 	case subModels:
 		h.serveModels(w, r, apiID)
 	default:
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported apigatewayv2 path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported apigatewayv2 path"))
 	}
 }
 
@@ -257,7 +258,7 @@ func (h *Handler) serveSubItem(w http.ResponseWriter, r *http.Request, apiID, su
 	case subExports:
 		h.exportAPI(w, r, apiID, item)
 	default:
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported apigatewayv2 path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported apigatewayv2 path"))
 	}
 }
 
@@ -327,7 +328,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, excBadRequest, err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return false
 	}
 
@@ -341,7 +342,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, excBadRequest, "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

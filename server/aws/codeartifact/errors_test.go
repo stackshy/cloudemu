@@ -45,128 +45,132 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeErrNoNotFound", func(w http.ResponseWriter, r *http.Request, err error) { writeErrNoNotFound(w, err) })
 	codes("writeUploadError", func(w http.ResponseWriter, r *http.Request, err error) { writeUploadError(w, err) })
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=\"\"}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: ""})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: ""}))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=asset}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: "asset"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "asset"}))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=domain}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: "domain"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "domain"}))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=package}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: "package"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "package"}))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=package-version}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: "package-version"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "package-version"}))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=repository}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: "repository"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "repository"}))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=ConflictException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType=\"\"}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: ""})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: ""}))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType=asset}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: "asset"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "asset"}))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType=domain}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: "domain"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "domain"}))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType=package}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: "package"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "package"}))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType=package-version}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: "package-version"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "package-version"}))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType=repository}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: "repository"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "repository"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Reason=FIELD_VALIDATION_FAILED}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Reason: "FIELD_VALIDATION_FAILED"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{Reason: "FIELD_VALIDATION_FAILED"}))
 	})
 	reason("writeErr APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage), Exception: "ServiceQuotaExceededException"})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "ServiceQuotaExceededException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType=asset}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage), Exception: "ServiceQuotaExceededException", ResourceType: "asset"})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "ServiceQuotaExceededException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "asset"}))
 	})
 	reason("writeErr APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType=domain}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage), Exception: "ServiceQuotaExceededException", ResourceType: "domain"})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "ServiceQuotaExceededException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "domain"}))
 	})
 	reason("writeErr APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType=repository}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage), Exception: "ServiceQuotaExceededException", ResourceType: "repository"})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "ServiceQuotaExceededException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "repository"}))
 	})
 	reason("writeErrNoNotFound APIError{Err=NotFound Exception=ResourceNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErrNoNotFound APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=\"\"}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: ""})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: ""}))
 	})
 	reason("writeErrNoNotFound APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=asset}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: "asset"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "asset"}))
 	})
 	reason("writeErrNoNotFound APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=domain}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: "domain"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "domain"}))
 	})
 	reason("writeErrNoNotFound APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=package}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: "package"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "package"}))
 	})
 	reason("writeErrNoNotFound APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=package-version}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: "package-version"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "package-version"}))
 	})
 	reason("writeErrNoNotFound APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=repository}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: "repository"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "repository"}))
 	})
 	reason("writeErrNoNotFound APIError{Err=AlreadyExists Exception=ConflictException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErrNoNotFound APIError{Err=AlreadyExists Exception=ConflictException ResourceType=\"\"}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: ""})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: ""}))
 	})
 	reason("writeErrNoNotFound APIError{Err=AlreadyExists Exception=ConflictException ResourceType=asset}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: "asset"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "asset"}))
 	})
 	reason("writeErrNoNotFound APIError{Err=AlreadyExists Exception=ConflictException ResourceType=domain}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: "domain"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "domain"}))
 	})
 	reason("writeErrNoNotFound APIError{Err=AlreadyExists Exception=ConflictException ResourceType=package}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: "package"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "package"}))
 	})
 	reason("writeErrNoNotFound APIError{Err=AlreadyExists Exception=ConflictException ResourceType=package-version}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: "package-version"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "package-version"}))
 	})
 	reason("writeErrNoNotFound APIError{Err=AlreadyExists Exception=ConflictException ResourceType=repository}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: "repository"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "repository"}))
 	})
 	reason("writeErrNoNotFound APIError{Err=InvalidArgument Exception=ValidationException Reason=FIELD_VALIDATION_FAILED}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Reason: "FIELD_VALIDATION_FAILED"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{Reason: "FIELD_VALIDATION_FAILED"}))
 	})
 	reason("writeErrNoNotFound APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage), Exception: "ServiceQuotaExceededException"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.ResourceExhausted, "ServiceQuotaExceededException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErrNoNotFound APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType=asset}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage), Exception: "ServiceQuotaExceededException", ResourceType: "asset"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.ResourceExhausted, "ServiceQuotaExceededException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "asset"}))
 	})
 	reason("writeErrNoNotFound APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType=domain}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage), Exception: "ServiceQuotaExceededException", ResourceType: "domain"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.ResourceExhausted, "ServiceQuotaExceededException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "domain"}))
 	})
 	reason("writeErrNoNotFound APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType=repository}", func(w http.ResponseWriter, r *http.Request) {
-		writeErrNoNotFound(w, &driver.APIError{Err: cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage), Exception: "ServiceQuotaExceededException", ResourceType: "repository"})
+		writeErrNoNotFound(w, cerrors.NewReason(cerrors.ResourceExhausted, "ServiceQuotaExceededException", servetest.ErrorGoldenMessage).WithDetails(driver.ResourceDetail{ResourceType: "repository"}))
 	})
 	reason("writeUploadError MaxBytesError{}", func(w http.ResponseWriter, r *http.Request) { writeUploadError(w, &http.MaxBytesError{}) })
 	pair("notFoundPath", func(w http.ResponseWriter, r *http.Request) { notFoundPath(w, "path") })
-	pair("writeError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) { writeError(w, 400, "ValidationException", errorBody{}) })
-	pair("writeError 402 ServiceQuotaExceededException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 402, "ServiceQuotaExceededException", errorBody{})
+	pair("writeError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, errorTable().Reasons["ValidationException"], errorBody{})
 	})
-	pair("writeError 403 AccessDeniedException", func(w http.ResponseWriter, r *http.Request) { writeError(w, 403, "AccessDeniedException", errorBody{}) })
+	pair("writeError 402 ServiceQuotaExceededException", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, errorTable().Reasons["ServiceQuotaExceededException"], errorBody{})
+	})
+	pair("writeError 403 AccessDeniedException", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, errorTable().Reasons["AccessDeniedException"], errorBody{})
+	})
 	pair("writeError 404 ResourceNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "ResourceNotFoundException", errorBody{})
+		writeError(w, errorTable().Reasons["ResourceNotFoundException"], errorBody{})
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

@@ -43,9 +43,12 @@ func TestCLI(t *testing.T) {
 		{Name: "CL2/get-missing-configmap", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)},
 			Run: cliKubectlMissingConfigMap},
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
+		{Name: "CL4/subnet-delete-in-use", Leg: servetest.LegAzure, Run: cliAzSubnetInUse},
 		{Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable},
 		{Name: "CL4/keyvault-secret-missing", Leg: servetest.LegAzure, Run: cliAzKeyVaultSecretMissing},
 		{Name: "CL4/activity-log-failed", Leg: servetest.LegAzure, Run: cliAzActivityFailed},
+		{Name: "CL4/storage-container-account-key", Leg: servetest.LegAzure, Run: cliAzContainerAccountKey,
+			Opts: []servetest.Option{servetest.WithEnforceAuth("")}},
 		{Name: "CL5", Leg: servetest.LegGCP, Run: cliGcloud},
 		{Name: "CL5/storage-ls-missing", Leg: servetest.LegGCP, Run: cliGcloudMissingBucket},
 		{Name: "CL5/disk-delete-attached", Leg: servetest.LegGCP, Run: cliGcloudDeleteAttachedDisk},
@@ -364,6 +367,47 @@ func TestCLIRestart(t *testing.T) {
 			want: `/locations/us-central1-a/instances/cli-nfs\s+BASIC_HDD\s+READY`,
 		},
 		{
+			name: "az-eventhubs-namespace", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{
+				{"az", "group", "create", "-n", "cli-eh-rg", "-l", "eastus"},
+				{"az", "eventhubs", "namespace", "create", "-g", "cli-eh-rg", "-n", "cli-eh-ns", "-l", "eastus", "--sku", "Standard", "--capacity", "2"},
+			},
+			after: [][]string{{
+				"az", "eventhubs", "namespace", "show", "-g", "cli-eh-rg", "-n", "cli-eh-ns",
+				"--query", "[name,sku.name,to_string(sku.capacity),provisioningState]", "-o", "tsv",
+			}},
+			want: `^cli-eh-ns\s+Standard\s+2\s+Succeeded\s*$`,
+		},
+		{
+			name: "az-synapse-workspace", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{
+				{"az", "group", "create", "-n", "cli-syn-rg", "-l", "eastus"},
+				{"az", "storage", "account", "create", "-g", "cli-syn-rg", "-n", "clisynstore", "-l", "eastus", "--hns", "true"},
+				{
+					"az", "synapse", "workspace", "create", "-g", "cli-syn-rg", "-n", "cli-syn-ws", "-l", "eastus",
+					"--storage-account", "clisynstore", "--file-system", "data",
+					"--sql-admin-login-user", "sqladmin", "--sql-admin-login-password", "Not-a-real-1",
+				},
+			},
+			after: [][]string{{
+				"az", "synapse", "workspace", "show", "-g", "cli-syn-rg", "-n", "cli-syn-ws",
+				"--query", "[name,sqlAdministratorLogin,defaultDataLakeStorage.filesystem,provisioningState]", "-o", "tsv",
+			}},
+			want: `^cli-syn-ws\s+sqladmin\s+data\s+Succeeded\s*$`,
+		},
+		{
+			name: "az-servicebus-namespace", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{
+				{"az", "group", "create", "-n", "cli-sb-rg", "-l", "eastus"},
+				{"az", "servicebus", "namespace", "create", "-g", "cli-sb-rg", "-n", "cli-sb-ns", "-l", "eastus", "--sku", "Standard"},
+			},
+			after: [][]string{{
+				"az", "servicebus", "namespace", "show", "-g", "cli-sb-rg", "-n", "cli-sb-ns",
+				"--query", "[name,sku.name,provisioningState]", "-o", "tsv",
+			}},
+			want: `^cli-sb-ns\s+Standard\s+Succeeded\s*$`,
+		},
+		{
 			// Cloud Build is not served, so a new project has it disabled.
 			name: "gcloud-services", leg: servetest.LegGCP, tools: []string{"gcloud"},
 			before: [][]string{
@@ -396,6 +440,7 @@ func TestCLIRestart(t *testing.T) {
 			}},
 			want: `(?m)^cli-run\s+True$`,
 		},
+		cliFunctionsDeployRow(t),
 		cliWhatIfRow(t),
 	})
 }
@@ -560,6 +605,32 @@ func cliMultipartRow(t *testing.T) cliRestartRow {
 			s3api("head-object", "--query", "ContentLength", "--output", "text"),
 		},
 		want: `(?m)^` + strconv.Itoa(len(body)) + `$`,
+	}
+}
+
+// cliFunctionsDeployRow deploys a function from a local folder: gcloud asks for
+// an upload URL, uploads the zipped folder and waits for the operation.
+func cliFunctionsDeployRow(t *testing.T) cliRestartRow {
+	t.Helper()
+
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "main.py"), []byte("def hello(request):\n    return 'hello'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return cliRestartRow{
+		name: "gcloud-functions-deploy", leg: servetest.LegGCP, tools: []string{"gcloud"},
+		before: [][]string{{"gcloud", "services", "enable", "cloudbuild.googleapis.com"}, {
+			"gcloud", "functions", "deploy", "cli-hello", "--no-gen2", "--region", "us-central1", "--runtime", "python312",
+			"--entry-point", "hello", "--trigger-http", "--no-allow-unauthenticated", "--memory", "512MB", "--source", src, "--quiet",
+			// Without it gcloud asks Cloud Build for the default account, an API CloudEmu does not serve.
+			"--build-service-account", "projects/" + defaultProject + "/serviceAccounts/build@" + defaultProject + ".iam.gserviceaccount.com",
+		}},
+		after: [][]string{{
+			"gcloud", "functions", "describe", "cli-hello", "--no-gen2", "--region", "us-central1",
+			"--format", "value(name.basename(),status,runtime,entryPoint,availableMemoryMb)",
+		}},
+		want: `^cli-hello\s+ACTIVE\s+python312\s+hello\s+512\s*$`,
 	}
 }
 
@@ -1464,6 +1535,32 @@ func cliAz(t *testing.T, inst *servetest.Instance) error {
 	return nil
 }
 
+// cliAzSubnetInUse deletes a subnet an interface still uses: az prints the code
+// Azure documents for it.
+func cliAzSubnetInUse(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	if err := attachNIC(ctx, inst, newCapture(inst)); err != nil {
+		return err
+	}
+
+	az, err := azCLI(ctx, t, inst)
+	if err != nil {
+		return err
+	}
+
+	r, err := az.fails(ctx, "network", "vnet", "subnet", "delete", "-n", conflictSubnet, "--vnet-name", conflictVNet, "-g", conflictRG)
+	if err != nil {
+		return err
+	}
+
+	if !strings.Contains(r.errOut, "InUseSubnetCannotBeDeleted") {
+		return fmt.Errorf("%w: az network vnet subnet delete exited %d: %s", errUnexpected, r.code, r.errOut)
+	}
+
+	return nil
+}
+
 // cliAzVNetUnavailable shows a virtual network while the VNet service is
 // down. It goes through az rest because the command group's client retries a
 // 5xx ten times with a growing wait, seven minutes in all.
@@ -1499,6 +1596,54 @@ func cliAzVNetUnavailable(t *testing.T, inst *servetest.Instance) error {
 
 	if !strings.Contains(r.errOut, `"ServiceUnavailable"`) || !strings.Contains(r.errOut, "injected outage") {
 		return fmt.Errorf("%w: az rest of the vnet: %s", errUnexpected, r.errOut)
+	}
+
+	return nil
+}
+
+// cliAzContainerAccountKey creates a blob container under --enforce-auth with
+// the account key az reads from ARM, and fails with another key.
+func cliAzContainerAccountKey(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
+		return err
+	}
+
+	az, err := azCLI(ctx, t, inst)
+	if err != nil {
+		return err
+	}
+
+	for _, args := range [][]string{
+		{"group", "create", "-n", "cl4-key-rg", "-l", "eastus"},
+		{"storage", "account", "create", "-n", "cl4keyacct", "-g", "cl4-key-rg", "-l", "eastus", "--sku", "Standard_LRS"},
+	} {
+		if _, err := az.ok(ctx, args...); err != nil {
+			return err
+		}
+	}
+
+	var keys []struct{ Value string }
+	if err := az.json(ctx, &keys, "storage", "account", "keys", "list", "-n", "cl4keyacct", "-g", "cl4-key-rg", "-o", "json"); err != nil {
+		return err
+	}
+
+	if len(keys) == 0 {
+		return fmt.Errorf("%w: storage account keys list is empty", errUnexpected)
+	}
+
+	create := []string{"storage", "container", "create", "-n", "ctr", "--account-name", "cl4keyacct", "--account-key"}
+	if _, err := az.ok(ctx, append(create, keys[0].Value)...); err != nil {
+		return err
+	}
+
+	r, err := az.fails(ctx, append(create, wrongDataKey)...)
+	if err != nil {
+		return err
+	}
+
+	if !strings.Contains(r.errOut, "AuthenticationFailed") && !strings.Contains(r.errOut, "Authentication failure") {
+		return fmt.Errorf("%w: az storage container create with a wrong key: %s", errUnexpected, r.errOut)
 	}
 
 	return nil
@@ -1623,6 +1768,7 @@ func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli
 	gcp := inst.URL[servetest.GCP]
 	gcloud := cli{path: servetest.RequireTool(t, "gcloud"), env: append(servetest.CLIEnv(t, inst, servetest.GCP),
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDFUNCTIONS="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_REDIS="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_FILE="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",

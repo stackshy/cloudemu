@@ -104,8 +104,7 @@ type nicListResponse struct {
 func (h *Handler) routeNIC(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	svc, ok := h.net.(netdriver.AzureNetworkInterfaces)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"network interfaces are not supported by this networking driver")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "network interfaces are not supported by this networking driver"))
 
 		return
 	}
@@ -120,7 +119,7 @@ func (h *Handler) routeNIC(w http.ResponseWriter, r *http.Request, rp azurearm.R
 	// switch so it never falls through to createNIC/getNIC/deleteNIC.
 	if strings.EqualFold(rp.SubResource, subResEffectiveNSGs) && rp.SubResourceName == "" {
 		if r.Method != http.MethodPost {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
@@ -131,7 +130,7 @@ func (h *Handler) routeNIC(w http.ResponseWriter, r *http.Request, rp azurearm.R
 
 	if strings.EqualFold(rp.SubResource, subResEffectiveRoutes) && rp.SubResourceName == "" {
 		if r.Method != http.MethodPost {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
@@ -159,7 +158,7 @@ func (h *Handler) routeNIC(w http.ResponseWriter, r *http.Request, rp azurearm.R
 	case http.MethodDelete:
 		h.deleteNIC(w, r, rp, svc)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -168,7 +167,7 @@ func (h *Handler) createNIC(w http.ResponseWriter, r *http.Request, rp azurearm.
 	svc netdriver.AzureNetworkInterfaces,
 ) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -180,13 +179,7 @@ func (h *Handler) createNIC(w http.ResponseWriter, r *http.Request, rp azurearm.
 
 	ipConfigs, err := h.buildIPConfigs(r.Context(), rp.ResourceGroup, rp.ResourceName, req.Properties.IPConfigurations)
 	if err != nil {
-		if cerrors.IsFailedPrecondition(err) {
-			azurearm.WriteError(w, http.StatusBadRequest, "PublicIPAddressCannotBeAssignedToMultipleIpConfigs", cerrors.Message(err))
-			return
-		}
-
 		azurearm.WriteCErr(w, err)
-
 		return
 	}
 
@@ -195,7 +188,7 @@ func (h *Handler) createNIC(w http.ResponseWriter, r *http.Request, rp azurearm.
 	if req.Properties.NetworkSecurityGroup != nil {
 		nsgRP, ok := azurearm.ParsePath(req.Properties.NetworkSecurityGroup.ID)
 		if !ok || nsgRP.ResourceType != typeNSG {
-			azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "malformed networkSecurityGroup id")
+			azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed networkSecurityGroup id"))
 			return
 		}
 
@@ -217,7 +210,7 @@ func (h *Handler) createNIC(w http.ResponseWriter, r *http.Request, rp azurearm.
 
 	nic, err := svc.CreateOrUpdateNetworkInterface(r.Context(), rp.ResourceGroup, rp.ResourceName, cfg)
 	if err != nil {
-		writeReasonErr(w, err)
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -255,8 +248,8 @@ func (*Handler) getNICIPConfigs(w http.ResponseWriter, r *http.Request, rp azure
 		}
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-		"ipConfiguration '"+rp.SubResourceName+"' of network interface '"+rp.ResourceName+"' not found")
+	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound,
+		"ipConfiguration '"+rp.SubResourceName+"' of network interface '"+rp.ResourceName+"' not found"))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -281,9 +274,9 @@ func (*Handler) deleteNIC(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 		// WriteCErr would emit.
 		if inUse, ok := cerrors.DetailOf[netdriver.AzureNICHolder](err); ok {
 			nicID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeNIC, rp.ResourceName)
-			azurearm.WriteError(w, http.StatusBadRequest, "NicInUse", "Network Interface "+nicID+
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonNicInUse, "Network Interface "+nicID+
 				" is used by existing resource "+inUse.VMID+". In order to delete the network interface, it must be"+
-				" dissociated from the resource. To learn more, see aka.ms/deletenic.")
+				" dissociated from the resource. To learn more, see aka.ms/deletenic."))
 
 			return
 		}
@@ -368,7 +361,7 @@ func (h *Handler) buildIPConfigs(
 			if kind, owner, claimed := h.publicIPClaimant(
 				ctx, p.PublicIPAddress.ID, pip.AllocationID, claimKindNIC, rg, nicName,
 			); claimed {
-				return nil, cerrors.Newf(cerrors.FailedPrecondition,
+				return nil, cerrors.NewReasonf(cerrors.FailedPrecondition, azurearm.ReasonPublicIPAddressCannotBeAssignedToMultipleIPConfigs,
 					"public IP %q is already associated with %s %q", p.PublicIPAddress.ID, kind, owner)
 			}
 
@@ -616,17 +609,6 @@ func toNICResponse(nic *netdriver.AzureNIC, rp azurearm.ResourcePath) nicRespons
 	}
 
 	return out
-}
-
-// writeReasonErr answers a refused rule with 400 and the ARM code the provider
-// gave as the reason, and any other error like WriteCErr.
-func writeReasonErr(w http.ResponseWriter, err error) {
-	if reason := cerrors.ReasonOf(err); reason != "" && (cerrors.IsInvalidArgument(err) || cerrors.IsFailedPrecondition(err)) {
-		azurearm.WriteError(w, http.StatusBadRequest, reason, cerrors.Message(err))
-		return
-	}
-
-	azurearm.WriteCErr(w, err)
 }
 
 // VNetExists reports whether the virtual network with the given ARM id exists.

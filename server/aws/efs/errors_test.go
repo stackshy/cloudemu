@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/efs/driver"
 )
 
@@ -43,49 +44,55 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr ResourceError{Err=NotFound Kind=AccessPoint}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.ResourceError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Kind: "AccessPoint"})
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetails{Kind: "AccessPoint"}))
 	})
 	reason("writeErr ResourceError{Err=NotFound Kind=FileSystem}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.ResourceError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Kind: "FileSystem"})
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetails{Kind: "FileSystem"}))
 	})
 	reason("writeErr ResourceError{Err=NotFound Kind=MountTarget}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.ResourceError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Kind: "MountTarget"})
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetails{Kind: "MountTarget"}))
 	})
 	reason("writeErr ResourceError{Err=NotFound Kind=Policy}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.ResourceError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Kind: "Policy"})
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetails{Kind: "Policy"}))
 	})
 	reason("writeErr ResourceError{Err=NotFound Kind=Replication}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.ResourceError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Kind: "Replication"})
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetails{Kind: "Replication"}))
 	})
 	reason("writeErr ResourceError{Err=AlreadyExists Kind=Conflict}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.ResourceError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Kind: "Conflict"})
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetails{Kind: "Conflict"}))
 	})
 	reason("writeErr ResourceError{Err=AlreadyExists Kind=FileSystem}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.ResourceError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Kind: "FileSystem"})
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetails{Kind: "FileSystem"}))
 	})
 	reason("writeErr ResourceError{Err=AlreadyExists Kind=MountTarget}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.ResourceError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Kind: "MountTarget"})
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetails{Kind: "MountTarget"}))
 	})
 	reason("writeErr ResourceError{Err=AlreadyExists Kind=Replication}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.ResourceError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Kind: "Replication"})
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetails{Kind: "Replication"}))
 	})
 	reason("writeErr ResourceError{Err=InvalidArgument Kind=AvailabilityZone}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.ResourceError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Kind: "AvailabilityZone"})
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetails{Kind: "AvailabilityZone"}))
 	})
 	reason("writeErr ResourceError{Err=InvalidArgument Kind=Validation}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.ResourceError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Kind: "Validation"})
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetails{Kind: "Validation"}))
 	})
 	reason("writeErr ResourceError{Err=FailedPrecondition Kind=FileSystem}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.ResourceError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Kind: "FileSystem"})
+		writeErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetails{Kind: "FileSystem"}))
 	})
 	reason("writeErr ResourceError{Err=FailedPrecondition Kind=FileSystemState}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.ResourceError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Kind: "FileSystemState"})
+		writeErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetails{Kind: "FileSystemState"}))
 	})
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
 	pair("notFound", func(w http.ResponseWriter, r *http.Request) { notFound(w, "path") })
-	pair("writeError 400", func(w http.ResponseWriter, r *http.Request) { writeError(w, 400, servetest.ErrorGoldenMessage) })
-	pair("writeError 404", func(w http.ResponseWriter, r *http.Request) { writeError(w, 404, servetest.ErrorGoldenMessage) })
-	pair("writeError 405", func(w http.ResponseWriter, r *http.Request) { writeError(w, 405, servetest.ErrorGoldenMessage) })
+	pair("writeError 400", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
+	})
+	pair("writeError 404", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, awsjson.ReasonUnknownPath, servetest.ErrorGoldenMessage))
+	})
+	pair("writeError 405", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
+	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }

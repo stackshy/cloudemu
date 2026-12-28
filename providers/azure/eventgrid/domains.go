@@ -27,7 +27,7 @@ type domainData struct {
 }
 
 func refKey(ref driver.EventGridRef) string {
-	return namespaceKey(ref.Subscription, ref.ResourceGroup, ref.Name)
+	return namespaceKey(ref)
 }
 
 // CreateOrUpdateDomain creates or replaces a domain.

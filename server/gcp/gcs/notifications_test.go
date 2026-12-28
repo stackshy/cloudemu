@@ -417,7 +417,7 @@ func TestNotificationNilPubSubStillUploads(t *testing.T) {
 		t.Fatalf("AddNotification: %v", err)
 	}
 
-	// Object CRUD must still succeed with no Pub/Sub publisher wired.
+	// Object CRUD must still succeed when the topic does not exist.
 	uploadObject(t, b, "safe.txt", "ok")
 
 	rd, err := b.Object("safe.txt").NewReader(ctx)

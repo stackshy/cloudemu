@@ -74,7 +74,7 @@ func (h *AdminHandler) serveIndexCollection(w http.ResponseWriter, r *http.Reque
 	case http.MethodGet:
 		h.listIndexes(w, r, p)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -86,7 +86,7 @@ func (h *AdminHandler) serveIndexResource(w http.ResponseWriter, r *http.Request
 	case http.MethodDelete:
 		h.deleteIndex(w, r, p)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 

@@ -298,6 +298,8 @@ func couldMatchService(pattern, svc string) bool {
 // req.ResourceKnown it is exactly CheckPermissionWithContext's evaluation;
 // without it the resource is treated as unknown (see evaluatePolicyConservative).
 // It implements driver.PermissionEvaluator.
+//
+//cloudemu:nointercept the auth gate's check before the intercepted call; no IAM operation
 func (m *Mock) EvaluatePermission(_ context.Context, req driver.EvalRequest) driver.Decision {
 	mode := evalUnknownResource
 	if req.ResourceKnown {
@@ -336,6 +338,8 @@ func (m *Mock) EvaluateRoleBoundary(_ context.Context, req driver.EvalRequest) d
 
 // EvaluateServiceWide reports whether principal may perform every action of
 // service on every resource. It implements driver.PermissionEvaluator.
+//
+//cloudemu:nointercept the auth gate's check before the intercepted call; no IAM operation
 func (m *Mock) EvaluateServiceWide(
 	_ context.Context, principal, service string, condCtx map[string]string,
 ) driver.Decision {

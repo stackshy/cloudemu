@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -16,10 +15,10 @@ import (
 
 // gcpDiskNameTag is the tag key used to round-trip the GCP disk name through
 // the underlying compute driver, since the driver indexes by its own ID.
-const gcpDiskNameTag = gcecompute.DiskNameTag
+const gcpDiskNameTag = computedriver.GCPDiskNameTag
 
 // gcpSnapshotNameTag is the tag we round-trip the snapshot name through.
-const gcpSnapshotNameTag = gcecompute.SnapshotNameTag
+const gcpSnapshotNameTag = computedriver.GCPSnapshotNameTag
 
 // gcpDiskSourceImageTag round-trips the sourceImage URL the caller created the
 // disk from, so a read echoes it (real GCP retains sourceImage/sourceImageId).
@@ -69,7 +68,7 @@ type diskListResponse struct {
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertDisk(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if rp.Scope != gcprest.ScopeZones {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "disks must be created in a zone")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "disks must be created in a zone"))
 		return
 	}
 
@@ -84,7 +83,7 @@ func (h *Handler) insertDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 	}
 
 	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "disk name required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "disk name required"))
 		return
 	}
 
@@ -185,8 +184,8 @@ func (h *Handler) deleteDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 	host := hostFromRequest(r)
 	if users := h.diskUsersByName(r.Context(), host, rp.Project); len(users[rp.ResourceName]) > 0 {
 		diskLink := gcprest.SelfLink(host, rp.Project, gcprest.ScopeZones, rp.ScopeName, "disks", rp.ResourceName)
-		gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource",
-			"The disk resource '"+diskLink+"' is already being used by '"+users[rp.ResourceName][0]+"'")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonResourceInUse,
+			"The disk resource '"+diskLink+"' is already being used by '"+users[rp.ResourceName][0]+"'"))
 
 		return
 	}
@@ -208,12 +207,6 @@ type diskResizeRequest struct {
 	SizeGb flexInt `json:"sizeGb,omitempty"`
 }
 
-// volumeResizer is the GCP-local grow-a-disk capability the GCE Mock implements;
-// reached via a type assertion so the shared compute driver stays unchanged.
-type volumeResizer interface {
-	ResizeVolumeGCP(ctx context.Context, volumeID string, sizeGb int) error
-}
-
 // resizeDisk handles POST .../disks/{name}/resize, growing the disk to the
 // requested size and returning a DONE Operation (GCP forbids shrinking).
 //
@@ -232,11 +225,11 @@ func (h *Handler) resizeDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 
 	newSize := int(req.SizeGb)
 	if newSize < vol.Size {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "disk size cannot be reduced")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "disk size cannot be reduced"))
 		return
 	}
 
-	resizer, ok := h.compute.(volumeResizer)
+	resizer, ok := h.compute.(computedriver.GCPDisks)
 	if !ok {
 		writeNotImplemented(w, "disk resize")
 		return
@@ -248,15 +241,6 @@ func (h *Handler) resizeDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 	}
 
 	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
-}
-
-// resourceLabelMutator is the GCP-local capability the GCE Mock implements to
-// replace user labels on disks, images, and snapshots (the setLabels verb).
-// Reached via a type assertion so the shared compute driver stays unchanged.
-type resourceLabelMutator interface {
-	SetVolumeLabelsGCP(ctx context.Context, id string, set map[string]string, remove []string) error
-	SetImageLabelsGCP(ctx context.Context, id string, set map[string]string, remove []string) error
-	SetSnapshotLabelsGCP(ctx context.Context, id string, set map[string]string, remove []string) error
 }
 
 // applyResourceSetLabels enforces the labelFingerprint optimistic-concurrency
@@ -305,7 +289,7 @@ func (h *Handler) setDiskLabels(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	labeler, ok := h.compute.(resourceLabelMutator)
+	labeler, ok := h.compute.(computedriver.GCPResourceLabels)
 	if !ok {
 		writeNotImplemented(w, "disk setLabels")
 		return
@@ -330,7 +314,7 @@ func (h *Handler) createSnapshotFromDisk(w http.ResponseWriter, r *http.Request,
 	}
 
 	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "snapshot name required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "snapshot name required"))
 		return
 	}
 
@@ -571,13 +555,13 @@ func mergeDiskTags(in map[string]string, name, sourceImage string) map[string]st
 // kept as given.
 func canonicalSourceImage(ref string) string {
 	project := scope.FromPath(ref)
-	if !gcecompute.IsPublicImageProject(project) {
+	if !computedriver.IsGCPPublicImageProject(project) {
 		return ref
 	}
 
-	img, ok := gcecompute.GetPublicImage(project, lastSegment(ref))
+	img, ok := computedriver.GetGCPPublicImage(project, lastSegment(ref))
 	if strings.Contains(ref, "/global/images/family/") {
-		img, ok = gcecompute.PublicImageFromFamily(project, lastSegment(ref))
+		img, ok = computedriver.GCPPublicImageFromFamily(project, lastSegment(ref))
 	}
 
 	if !ok {
@@ -593,7 +577,7 @@ func canonicalSourceImage(ref string) string {
 func conflictIfExists(w http.ResponseWriter, findErr error, msg string) bool {
 	switch {
 	case findErr == nil:
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists", msg)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists, msg))
 		return true
 	case !cerrors.IsNotFound(findErr):
 		gcprest.WriteCErr(w, findErr)

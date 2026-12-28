@@ -232,7 +232,7 @@ func newNodeIDs(current []string, n int) []string {
 }
 
 func invalidParamValue(format string, args ...any) error {
-	return newFault(cerrors.InvalidArgument, FaultInvalidParameterValue, format, args...)
+	return newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterValue, format, args...)
 }
 
 // recordClusterCreated logs a new cluster and one node-added event per node.

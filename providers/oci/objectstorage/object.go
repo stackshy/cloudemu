@@ -4,10 +4,10 @@ import (
 	"context"
 	"maps"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
+	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
 // defaultListLimit is the page size OCI applies when the caller names none.
@@ -42,8 +42,8 @@ func (m *Mock) PutObjectWith(
 		return nil, err
 	}
 
-	m.emitMetric("PutRequests", 1, "Count", bucket)
-	m.emitMetric("StoredBytes", float64(len(data)), "Bytes", bucket)
+	m.emitMetric(ctx, "PutRequests", 1, "Count", bucket)
+	m.emitMetric(ctx, "StoredBytes", float64(len(data)), "Bytes", bucket)
 
 	return details, nil
 }
@@ -54,7 +54,7 @@ func (m *Mock) storeNew(
 	release := m.bucketOps.HoldKeys(ctx, bucket)
 	defer release()
 
-	bkt, obj, err := m.planPut(bucket, key, data, opts)
+	obj, err := m.planPut(bucket, key, data, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -63,25 +63,30 @@ func (m *Mock) storeNew(
 		return nil, err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	storeObjectLocked(bkt, obj)
-
 	details := detailsOf(obj)
 
-	return &details, nil
+	return &details, m.storeObject(ctx, bucket, obj)
+}
+
+// storeObject makes obj the current version of its name. The caller holds the
+// bucket's key.
+func (m *Mock) storeObject(ctx context.Context, bucket string, obj *objectData) error {
+	return m.editObjects(ctx, bucket, func(bkt *bucketData) error {
+		storeObjectLocked(bkt, obj)
+
+		return nil
+	}, obj.Name)
 }
 
 // planPut builds the object a put stores, once its preconditions and the
 // bucket's retention rules allow it.
-func (m *Mock) planPut(bucket, key string, data []byte, opts *driver.OCIPutOptions) (*bucketData, *objectData, error) {
+func (m *Mock) planPut(bucket, key string, data []byte, opts *driver.OCIPutOptions) (*objectData, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	bkt, err := m.bucketLocked(bucket)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	existing, exists := bkt.objects.Get(key)
@@ -92,11 +97,11 @@ func (m *Mock) planPut(bucket, key string, data []byte, opts *driver.OCIPutOptio
 	}
 
 	if err := checkETag(currentETag, opts.IfMatch, opts.IfNoneMatch); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	if err := retentionBlocksLocked(bkt, key, m.opts.Clock.Now()); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	now := m.now()
@@ -120,7 +125,7 @@ func (m *Mock) planPut(bucket, key string, data []byte, opts *driver.OCIPutOptio
 	}
 	stampVersionLocked(bkt, obj)
 
-	return bkt, obj, nil
+	return obj, nil
 }
 
 func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Object, error) {
@@ -129,7 +134,7 @@ func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Objec
 		return nil, err
 	}
 
-	m.emitMetric("GetRequests", 1, "Count", bucket)
+	m.emitMetric(ctx, "GetRequests", 1, "Count", bucket)
 
 	return out, nil
 }
@@ -138,12 +143,12 @@ func (m *Mock) loadObject(ctx context.Context, bucket, key string) (*driver.Obje
 	release := m.bucketOps.ShareKey(ctx, bucket)
 	defer release()
 
-	info, inMemory, err := m.objectRecord(bucket, key)
+	info, body, err := m.objectRecord(bucket, key)
 	if err != nil {
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, m.engineRef(bucket, key, info.VersionID), inMemory, info.Size)
+	data, err := storageengine.Load(ctx, m.opts.StorageEngine, body)
 	if err != nil {
 		return nil, err
 	}
@@ -151,8 +156,7 @@ func (m *Mock) loadObject(ctx context.Context, bucket, key string) (*driver.Obje
 	return &driver.Object{Info: info, Data: data}, nil
 }
 
-// objectRecord returns a current object's info and its bytes when they are on
-// the heap.
+// objectRecord returns a current object's info and body.
 func (m *Mock) objectRecord(bucket, key string) (driver.ObjectInfo, memstore.Body, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -215,7 +219,7 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 		return err
 	}
 
-	m.emitMetric("DeleteRequests", 1, "Count", bucket)
+	m.emitMetric(ctx, "DeleteRequests", 1, "Count", bucket)
 
 	return nil
 }
@@ -234,52 +238,48 @@ func (m *Mock) RenameObject(ctx context.Context, bucket, sourceName, newName str
 	release := m.bucketOps.HoldKeys(ctx, bucket)
 	defer release()
 
-	bkt, moved, from, err := m.planRename(bucket, sourceName, newName)
+	moved, err := m.planRename(bucket, sourceName, newName)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := m.moveObject(ctx, from, bucket, moved); err != nil {
+	// A versioned bucket keeps the source as a version, so the two cannot share
+	// bytes.
+	if err := m.copyBytes(ctx, bucket, moved); err != nil {
 		return nil, err
 	}
 
-	m.mu.Lock()
-	storeObjectLocked(bkt, moved)
-	vid, marker, _ := m.deleteCurrentLocked(bkt, sourceName)
 	details := detailsOf(moved)
-	m.mu.Unlock()
 
-	m.purgeDeleted(ctx, bucket, sourceName, vid, marker)
+	return &details, m.editObjects(ctx, bucket, func(bkt *bucketData) error {
+		storeObjectLocked(bkt, moved)
+		m.deleteCurrentLocked(bkt, sourceName)
 
-	return &details, nil
+		return nil
+	}, sourceName, newName)
 }
 
-// planRename builds the object a rename stores and returns the reference its
-// bytes are at now.
-func (m *Mock) planRename(bucket, sourceName, newName string) (*bucketData, *objectData, config.StorageRef, error) {
+// planRename builds the object a rename stores, with the body of the source.
+func (m *Mock) planRename(bucket, sourceName, newName string) (*objectData, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	fail := func(err error) (*bucketData, *objectData, config.StorageRef, error) {
-		return nil, nil, config.StorageRef{}, err
-	}
-
 	bkt, err := m.bucketLocked(bucket)
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
 
 	src, err := objectLocked(bkt, sourceName)
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
 
 	if bkt.objects.Has(newName) {
-		return fail(cerrors.Newf(cerrors.AlreadyExists, "object %q already exists in bucket %q", newName, bucket))
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "object %q already exists in bucket %q", newName, bucket)
 	}
 
 	if err := retentionBlocksLocked(bkt, sourceName, m.opts.Clock.Now()); err != nil {
-		return fail(err)
+		return nil, err
 	}
 
 	moved := *src
@@ -289,7 +289,7 @@ func (m *Mock) planRename(bucket, sourceName, newName string) (*bucketData, *obj
 
 	stampVersionLocked(bkt, &moved)
 
-	return bkt, &moved, m.engineRef(bucket, sourceName, src.VersionID), nil
+	return &moved, nil
 }
 
 // CopyObject copies an object between buckets in this namespace. OCI runs the
@@ -314,48 +314,38 @@ func (m *Mock) CopyObjectWith(ctx context.Context, spec driver.OCICopySpec) erro
 	release := m.bucketOps.HoldKeys(ctx, spec.SourceBucket, spec.DestinationBucket)
 	defer release()
 
-	dstBkt, dstObj, from, err := m.planCopy(spec)
+	dstObj, err := m.planCopy(spec)
 	if err != nil {
 		return err
 	}
 
-	if err := m.moveObject(ctx, from, spec.DestinationBucket, dstObj); err != nil {
+	if err := m.copyBytes(ctx, spec.DestinationBucket, dstObj); err != nil {
 		return err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	storeObjectLocked(dstBkt, dstObj)
-
-	return nil
+	return m.storeObject(ctx, spec.DestinationBucket, dstObj)
 }
 
-// planCopy builds the object a copy stores and returns the reference its bytes
-// come from.
+// planCopy builds the object a copy stores, with the body of the source.
 //
 //nolint:gocritic // mirrors CopyObjectWith's by-value spec.
-func (m *Mock) planCopy(spec driver.OCICopySpec) (*bucketData, *objectData, config.StorageRef, error) {
+func (m *Mock) planCopy(spec driver.OCICopySpec) (*objectData, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	fail := func(err error) (*bucketData, *objectData, config.StorageRef, error) {
-		return nil, nil, config.StorageRef{}, err
-	}
-
 	srcBkt, err := m.bucketLocked(spec.SourceBucket)
 	if err != nil {
-		return fail(cerrors.Newf(cerrors.NotFound, "source bucket %q not found", spec.SourceBucket))
+		return nil, cerrors.Newf(cerrors.NotFound, "source bucket %q not found", spec.SourceBucket)
 	}
 
 	src, err := copySourceLocked(srcBkt, spec)
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
 
 	dstBkt, err := m.copyDestinationLocked(spec, src.etag)
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
 
 	metadata := maps.Clone(src.metadata)
@@ -379,7 +369,7 @@ func (m *Mock) planCopy(spec driver.OCICopySpec) (*bucketData, *objectData, conf
 	}
 	stampVersionLocked(dstBkt, dstObj)
 
-	return dstBkt, dstObj, m.engineRef(spec.SourceBucket, spec.SourceObject, src.versionID), nil
+	return dstObj, nil
 }
 
 // copyDestinationLocked resolves a copy's destination bucket once both sides'

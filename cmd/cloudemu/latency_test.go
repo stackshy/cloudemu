@@ -164,7 +164,7 @@ func serveLatencyOnRejected(t *testing.T, inst *servetest.Instance) error {
 		{"azure resource group PUT", raw("azure resource group PUT", http.MethodPut, armURL(inst, rg, "2021-04-01"),
 			`{"location":"eastus"}`, armHeaders(), http.StatusOK, http.StatusCreated)},
 		{"unknown azure provider", raw("unknown azure provider", http.MethodPut,
-			armURL(inst, rg+"/providers/Microsoft.Frob/things/x", "2023-01-01"), `{"location":"eastus"}`, armHeaders(),
+			armURL(inst, rg+"/providers/Microsoft.Quantum/workspaces/x", "2025-12-15-preview"), `{"location":"eastus"}`, armHeaders(),
 			http.StatusNotImplemented)},
 	})
 }

@@ -16,7 +16,14 @@ func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
 		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: typeValidation},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: typeValidation},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusNotFound: {
+			"ResourceNotFoundException",
+		},
+		http.StatusInternalServerError: {
+			"InternalServerException",
+		},
+	})})
 }
 
 // writeErr answers err as Savings Plans does.

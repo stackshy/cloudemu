@@ -25,6 +25,7 @@ type compartment struct {
 	Name         string
 	Description  string
 	TimeCreated  string
+	State        scope.State
 	Scope        scope.Scope
 	FreeformTags map[string]string
 }
@@ -55,6 +56,7 @@ func (m *Mock) CreateCompartment(_ context.Context, spec driver.OCICompartmentSp
 		Name:         spec.Name,
 		Description:  spec.Description,
 		TimeCreated:  m.now(),
+		State:        scope.StateActive,
 		Scope:        scope.Scope{Compartment: parentID},
 		FreeformTags: copyTags(spec.FreeformTags),
 	}
@@ -117,6 +119,10 @@ func (m *Mock) UpdateCompartment(
 		return nil, cerrors.Newf(cerrors.NotFound, "compartment %q not found", id)
 	}
 
+	if c.State != scope.StateActive {
+		return nil, compartmentState(c)
+	}
+
 	if upd.Name != "" && upd.Name != c.Name {
 		if err := validateName(kindCompartment, upd.Name); err != nil {
 			return nil, err
@@ -151,76 +157,49 @@ func (m *Mock) UpdateCompartment(
 	return out, nil
 }
 
-// DeleteCompartment deletes an empty compartment. Real OCI refuses while
-// anything still lives in it. It returns the compartment it deleted.
+// DeleteCompartment starts the work request that deletes a compartment. OCI
+// deletes only an empty one: while the compartment holds something the work
+// request fails, DeleteFailure of the result says why, and the compartment is
+// ACTIVE again. A deleted compartment stays readable as DELETED.
 //
 //cloudemu:operation workrequest
-func (m *Mock) DeleteCompartment(_ context.Context, id string) (*driver.OCICompartmentInfo, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *Mock) DeleteCompartment(ctx context.Context, id string) (*driver.OCICompartmentInfo, error) {
+	accepted := false
+	failed := m.holders.Delete(ctx, scope.Scope{Compartment: id}, func(st scope.State) error {
+		err := m.markCompartment(id, st)
+		accepted = accepted || err == nil
+
+		return err
+	})
+
+	if !accepted {
+		return nil, failed
+	}
+
+	out, err := m.GetCompartment(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	if failed != nil {
+		out.DeleteFailure = cerrors.Message(failed)
+	}
+
+	return out, nil
+}
+
+// AddHolder makes the resources of h keep their compartment from being deleted.
+func (m *Mock) AddHolder(h scope.Holder) { m.holders.Register(h) }
+
+// compartmentExists reports whether id names an ACTIVE compartment.
+func (m *Mock) compartmentExists(id string) bool {
+	if m.builtIn(id) {
+		return true
+	}
 
 	c, ok := m.compartments.Get(id)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "compartment %q not found", id)
-	}
 
-	if occupant := m.occupantOf(id); occupant != "" {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition,
-			"compartment %q still contains %s", id, occupant)
-	}
-
-	m.compartments.Delete(id)
-
-	return toCompartmentInfo(c), nil
-}
-
-// occupantOf names the first resource still living in a compartment, or "" if
-// it is empty.
-func (m *Mock) occupantOf(id string) string {
-	filter := scope.Scope{Compartment: id}
-
-	for _, c := range m.compartments.SortedValues() {
-		if c.Scope.Matches(filter) {
-			return "compartment " + c.Name
-		}
-	}
-
-	for _, p := range m.policies.SortedValues() {
-		if p.Scope.Matches(filter) {
-			return "policy " + p.Name
-		}
-	}
-
-	return m.principalOccupant(filter)
-}
-
-// principalOccupant names the first user, group or dynamic group still in the
-// compartment.
-func (m *Mock) principalOccupant(filter scope.Scope) string {
-	for _, p := range m.users.SortedValues() {
-		if p.Scope.Matches(filter) {
-			return "user " + p.Name
-		}
-	}
-
-	for _, p := range m.groups.SortedValues() {
-		if p.Scope.Matches(filter) {
-			return "group " + p.Name
-		}
-	}
-
-	for _, dg := range m.dynamicGroups.SortedValues() {
-		if dg.Scope.Matches(filter) {
-			return "dynamic group " + dg.Name
-		}
-	}
-
-	return ""
-}
-
-// compartmentExists reports whether id names a compartment or the tenancy.
-func (m *Mock) compartmentExists(id string) bool {
-	return id == m.opts.TenancyOCID || m.compartments.Has(id)
+	return ok && c.State == scope.StateActive
 }
 
 // childNamed returns the child compartment of parentID with the given name.
@@ -300,7 +279,7 @@ func toCompartmentInfo(c *compartment) *driver.OCICompartmentInfo {
 		Name:           c.Name,
 		Description:    c.Description,
 		TimeCreated:    c.TimeCreated,
-		LifecycleState: lifecycleActive,
+		LifecycleState: string(c.State),
 		FreeformTags:   copyTags(c.FreeformTags),
 	}
 }

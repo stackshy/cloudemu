@@ -145,7 +145,7 @@ func serveImageCatalog(w http.ResponseWriter, r *http.Request, subscription, loc
 		c.writePublishers(w)
 	case len(segs) < minOfferSegs || !strings.EqualFold(segs[1], "artifacttypes") || !strings.EqualFold(segs[2], imageArtifactType) ||
 		!strings.EqualFold(segs[3], "offers"):
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "unknown image catalog path "+r.URL.Path)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown image catalog path "+r.URL.Path))
 	default:
 		c.serveOfferPath(w, r, segs[0], segs[minOfferSegs:])
 	}

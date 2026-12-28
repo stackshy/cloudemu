@@ -2,7 +2,6 @@ package efs_test
 
 import (
 	"context"
-	stderrors "errors"
 	"strconv"
 	"sync"
 	"testing"
@@ -51,8 +50,7 @@ func disable(t *testing.T, m *efs.Mock, id string) {
 func wantKind(t *testing.T, err error, kind string, check func(error) bool) {
 	t.Helper()
 
-	var re *driver.ResourceError
-	if !stderrors.As(err, &re) || re.Kind != kind || !check(err) {
+	if d, _ := errors.DetailOf[driver.ErrorDetails](err); d.Kind != kind || !check(err) {
 		t.Fatalf("want kind %q, got %v", kind, err)
 	}
 }

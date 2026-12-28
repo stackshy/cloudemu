@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
-	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -45,7 +45,7 @@ func (*TokenHandler) claims(r *http.Request) bool {
 func (h *TokenHandler) Routes() []server.Route {
 	post := []string{http.MethodPost}
 
-	return server.WithCodec(azurearm.ARM, []server.Route{
+	return server.WithCodec(oauth2.Codec{}, []server.Route{
 		{Service: entraService, Match: server.Match{Template: "/**" + tokenSuffixV2, Methods: post}, Owns: h.claims, Public: server.Always},
 		{Service: entraService, Match: server.Match{Template: "/**" + tokenSuffixV1, Methods: post}, Owns: h.claims, Public: server.Always},
 	})
@@ -59,12 +59,16 @@ func (h *TokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	}
 
-	if err := r.ParseForm(); err == nil {
-		grant.AppID = r.PostFormValue("client_id")
+	if err := r.ParseForm(); err != nil {
+		oauth2.WriteError(w, oauth2.InvalidRequest, "The request body is malformed or too large.")
 
-		if aud := requestedAudience(r.PostFormValue("scope"), r.PostFormValue("resource")); aud != "" {
-			grant.Audience = aud
-		}
+		return
+	}
+
+	grant.AppID = r.PostFormValue("client_id")
+
+	if aud := requestedAudience(r.PostFormValue("scope"), r.PostFormValue("resource")); aud != "" {
+		grant.Audience = aud
 	}
 
 	issued := h.tokens.IssueToken(grant)

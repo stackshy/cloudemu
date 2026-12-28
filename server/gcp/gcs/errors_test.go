@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcsxml"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -121,37 +122,37 @@ func TestErrorsGolden(t *testing.T) {
 		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 invalid", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "invalid", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 parseError", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "parseError", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, reasonParseError, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 required", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "required", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 notFound", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "notFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 405 methodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 405, "methodNotAllowed", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 409 conflict", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 409, "conflict", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 409 notEmpty", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 409, "notEmpty", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonNotEmpty, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 412 conditionNotMet", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 412, "conditionNotMet", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonConditionNotMet, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 416 requestedRangeNotSatisfiable", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 416, "requestedRangeNotSatisfiable", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcsxml.ReasonRange, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 500 internalError", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 500, "internalError", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 501 notImplemented", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 501, "notImplemented", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

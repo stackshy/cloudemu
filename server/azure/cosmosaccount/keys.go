@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -52,6 +53,16 @@ func accountKey(name, role string, versions map[string]int) string {
 	return base64.StdEncoding.EncodeToString(sum[:])
 }
 
+// MasterKeys returns the keys of account name that open its data plane:
+// readWrite holds the primary and secondary key, readOnly the two that only
+// read. attrs is the state of the account, which counts key rotations.
+func MasterKeys(name string, attrs *dbdriver.AccountAttributes) (readWrite, readOnly []string) {
+	v := attrs.KeyVersions
+
+	return []string{accountKey(name, rolePrimary, v), accountKey(name, roleSecondary, v)},
+		[]string{accountKey(name, rolePrimaryReadonly, v), accountKey(name, roleSecondaryReadonly, v)}
+}
+
 // keyVersions returns the account's key regeneration counts.
 func (h *Handler) keyVersions(r *http.Request, name string) map[string]int {
 	if h.attrs == nil {
@@ -77,8 +88,8 @@ func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azur
 
 	role, ok := keyRole(body.KeyKind)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest",
-			"Invalid keyKind '"+body.KeyKind+"'. Valid values are primary, secondary, primaryReadonly and secondaryReadonly.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest,
+			"Invalid keyKind '"+body.KeyKind+"'. Valid values are primary, secondary, primaryReadonly and secondaryReadonly."))
 
 		return
 	}

@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 // newAsyncMock builds a GKE mock with AsyncSettle enabled and a FakeClock so
@@ -32,7 +33,7 @@ func TestAsyncSettleClusterCreate(t *testing.T) {
 	m, fc := newAsyncMock()
 	ctx := context.Background()
 
-	c, op, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "prod", Location: "us-central1"})
+	c, op, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "prod", Location: "us-central1"})
 	requireNoError(t, err)
 
 	if c.Status != statusProvisioning {
@@ -98,12 +99,12 @@ func TestAsyncSettleNodePoolCreate(t *testing.T) {
 	m, fc := newAsyncMock()
 	ctx := context.Background()
 
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "host", Location: "us-central1"})
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "host", Location: "us-central1"})
 	requireNoError(t, err)
 
 	fc.Advance(settle.DefaultGKEClusterSettle)
 
-	np, op, err := m.CreateNodePool(ctx, "us-central1", "host", &NodePoolSpec{Name: "extra", InitialNodeCount: int64Ptr(1)})
+	np, op, err := m.CreateNodePool(ctx, "us-central1", "host", &gkedriver.NodePoolSpec{Name: "extra", InitialNodeCount: int64Ptr(1)})
 	requireNoError(t, err)
 
 	if np.Status != statusProvisioning {
@@ -131,7 +132,7 @@ func TestAsyncSettleNodePoolResize(t *testing.T) {
 	m, fc := newAsyncMock()
 	ctx := context.Background()
 
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "host", Location: "us-central1", InitialNodeCount: int64Ptr(1)})
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "host", Location: "us-central1", InitialNodeCount: int64Ptr(1)})
 	requireNoError(t, err)
 
 	fc.Advance(settle.DefaultGKEClusterSettle)
@@ -172,7 +173,7 @@ func TestAsyncSettleCancelSupersedesWindow(t *testing.T) {
 	m, _ := newAsyncMock()
 	ctx := context.Background()
 
-	_, op, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "prod", Location: "us-central1"})
+	_, op, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "prod", Location: "us-central1"})
 	requireNoError(t, err)
 
 	if err := m.CancelOperation(ctx, "us-central1", op.Name); err != nil {
@@ -194,7 +195,7 @@ func TestAsyncSettleDefaultOff(t *testing.T) {
 	m := newTestMock() // no WithAsyncSettle
 	ctx := context.Background()
 
-	c, op, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "prod", Location: "us-central1"})
+	c, op, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "prod", Location: "us-central1"})
 	requireNoError(t, err)
 
 	if c.Status != statusRunning {
@@ -205,7 +206,7 @@ func TestAsyncSettleDefaultOff(t *testing.T) {
 		t.Fatalf("create response op.Status = %q, want %q (settle off)", op.Status, opStatusDone)
 	}
 
-	np, npOp, err := m.CreateNodePool(ctx, "us-central1", "prod", &NodePoolSpec{Name: "extra"})
+	np, npOp, err := m.CreateNodePool(ctx, "us-central1", "prod", &gkedriver.NodePoolSpec{Name: "extra"})
 	requireNoError(t, err)
 
 	if np.Status != statusRunning || npOp.Status != opStatusDone {

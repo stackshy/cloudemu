@@ -7,8 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
-	"github.com/stackshy/cloudemu/v2/services/cognito/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -45,115 +43,115 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	codes("writeWellKnownError", func(w http.ResponseWriter, r *http.Request, err error) { writeWellKnownError(w, err) })
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=UserNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "UserNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "UserNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=AliasExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "AliasExistsException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "AliasExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=GroupExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "GroupExistsException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "GroupExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=UsernameExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "UsernameExistsException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "UsernameExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=CodeMismatchException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "CodeMismatchException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "CodeMismatchException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ExpiredCodeException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ExpiredCodeException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ExpiredCodeException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=InvalidParameterException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "InvalidParameterException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameterException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=InvalidPasswordException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "InvalidPasswordException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPasswordException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=UnsupportedTokenTypeException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "UnsupportedTokenTypeException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "UnsupportedTokenTypeException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=NotAuthorizedException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "NotAuthorizedException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "NotAuthorizedException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=PasswordResetRequiredException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "PasswordResetRequiredException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "PasswordResetRequiredException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=UnsupportedOperationException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "UnsupportedOperationException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "UnsupportedOperationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=UnsupportedUserStateException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "UnsupportedUserStateException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "UnsupportedUserStateException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=UserNotConfirmedException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "UserNotConfirmedException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "UserNotConfirmedException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=PermissionDenied Exception=UnauthorizedException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage), Exception: "UnauthorizedException"})
+		writeErr(w, cerrors.NewReason(cerrors.PermissionDenied, "UnauthorizedException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=NotFound Exception=ResourceNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=NotFound Exception=UserNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "UserNotFoundException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.NotFound, "UserNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=AlreadyExists Exception=AliasExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "AliasExistsException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.AlreadyExists, "AliasExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=AlreadyExists Exception=GroupExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "GroupExistsException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.AlreadyExists, "GroupExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=AlreadyExists Exception=UsernameExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "UsernameExistsException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.AlreadyExists, "UsernameExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=InvalidArgument Exception=CodeMismatchException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "CodeMismatchException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.InvalidArgument, "CodeMismatchException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=InvalidArgument Exception=ExpiredCodeException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ExpiredCodeException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.InvalidArgument, "ExpiredCodeException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=InvalidArgument Exception=InvalidParameterException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "InvalidParameterException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameterException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=InvalidArgument Exception=InvalidPasswordException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "InvalidPasswordException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPasswordException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=InvalidArgument Exception=UnsupportedTokenTypeException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "UnsupportedTokenTypeException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.InvalidArgument, "UnsupportedTokenTypeException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=FailedPrecondition Exception=NotAuthorizedException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "NotAuthorizedException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.FailedPrecondition, "NotAuthorizedException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=FailedPrecondition Exception=PasswordResetRequiredException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "PasswordResetRequiredException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.FailedPrecondition, "PasswordResetRequiredException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=FailedPrecondition Exception=UnsupportedOperationException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "UnsupportedOperationException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.FailedPrecondition, "UnsupportedOperationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=FailedPrecondition Exception=UnsupportedUserStateException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "UnsupportedUserStateException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.FailedPrecondition, "UnsupportedUserStateException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=FailedPrecondition Exception=UserNotConfirmedException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "UserNotConfirmedException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.FailedPrecondition, "UserNotConfirmedException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeWellKnownError APIError{Err=PermissionDenied Exception=UnauthorizedException}", func(w http.ResponseWriter, r *http.Request) {
-		writeWellKnownError(w, &driver.APIError{Err: cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage), Exception: "UnauthorizedException"})
+		writeWellKnownError(w, cerrors.NewReason(cerrors.PermissionDenied, "UnauthorizedException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 InvalidParameterException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidParameterException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ResourceNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ResourceNotFoundException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 TooManyRequestsException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "TooManyRequestsException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Throttled, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "UnknownOperationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 500 InternalErrorException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 500, "InternalErrorException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

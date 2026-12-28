@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -95,8 +96,8 @@ func contentMD5Holds(w http.ResponseWriter, r *http.Request, data []byte) bool {
 		return true
 	}
 
-	ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-		"the Content-MD5 "+strconv.Quote(want)+" does not match the MD5 of the request body")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
+		"the Content-MD5 "+strconv.Quote(want)+" does not match the MD5 of the request body"))
 
 	return false
 }
@@ -105,13 +106,13 @@ func contentMD5Holds(w http.ResponseWriter, r *http.Request, data []byte) bool {
 func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	data, err := io.ReadAll(io.LimitReader(r.Body, maxObjectSize+1))
 	if err != nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "cannot read request body: "+err.Error())
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "cannot read request body: "+err.Error()))
 		return nil, false
 	}
 
 	if len(data) > maxObjectSize {
-		ocirest.WriteError(w, r, http.StatusRequestEntityTooLarge, codeInvalidParameter,
-			"object exceeds the emulator's "+strconv.Itoa(maxObjectSize)+" byte limit")
+		ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.InvalidArgument, ocirest.ReasonTooLarge,
+			"object exceeds the emulator's "+strconv.Itoa(maxObjectSize)+" byte limit"))
 
 		return nil, false
 	}
@@ -159,8 +160,8 @@ func (h *Handler) getObject(w http.ResponseWriter, r *http.Request, bucket, obje
 // HTTP and OCI's GetObject and HeadObject define it.
 func readPreconditionsHold(w http.ResponseWriter, r *http.Request, etag string) bool {
 	if ifMatch := r.Header.Get("If-Match"); ifMatch != "" && ifMatch != "*" && ifMatch != etag {
-		ocirest.WriteError(w, r, http.StatusPreconditionFailed, codeIfMatchFailed,
-			"the if-match ETag "+strconv.Quote(ifMatch)+" does not match the current ETag")
+		ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.FailedPrecondition, ocirest.ReasonIfMatchFailed,
+			"the if-match ETag "+strconv.Quote(ifMatch)+" does not match the current ETag"))
 
 		return false
 	}
@@ -183,16 +184,15 @@ func writeRange(w http.ResponseWriter, r *http.Request, spec, contentType string
 
 	start, end, ok, multi := parseRange(spec, size)
 	if multi {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"only a single byte range is supported, got "+strconv.Quote(spec))
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "only a single byte range is supported, got "+strconv.Quote(spec)))
 
 		return
 	}
 
 	if !ok {
 		w.Header().Set("Content-Range", "bytes */"+strconv.FormatInt(size, 10))
-		ocirest.WriteError(w, r, http.StatusRequestedRangeNotSatisfiable, codeInvalidRange,
-			"range "+strconv.Quote(spec)+" is not satisfiable for an object of "+strconv.FormatInt(size, 10)+" bytes")
+		ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.InvalidArgument, ocirest.ReasonInvalidRange,
+			"range "+strconv.Quote(spec)+" is not satisfiable for an object of "+strconv.FormatInt(size, 10)+" bytes"))
 
 		return
 	}
@@ -389,7 +389,7 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket stri
 	}
 
 	if msg := h.copyDestinationProblem(&req); msg != "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, msg)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, msg))
 		return
 	}
 
@@ -439,8 +439,7 @@ func (h *Handler) updateStorageTier(w http.ResponseWriter, r *http.Request, buck
 	}
 
 	if req.ObjectName == "" || req.StorageTier == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"objectName and storageTier are required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "objectName and storageTier are required"))
 
 		return
 	}

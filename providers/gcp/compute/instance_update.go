@@ -9,25 +9,9 @@ import (
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// InstanceUpdateGCP is a change to the parts of an instance that live on the
-// record. Set entries are merged into the tag map and Remove keys deleted; an
-// empty MachineType and nil NetworkTags or ServiceAccount keep the current value.
-type InstanceUpdateGCP struct {
-	Set         map[string]string
-	Remove      []string
-	MachineType string
-	// NetworkTags replaces the network tags.
-	NetworkTags *[]string
-	// ServiceAccount replaces the service account; one with no email detaches it.
-	ServiceAccount *ServiceAccountGCP
-	// NetworkID, SubnetworkID and PrivateIP are where MoveInstanceNICGCP moves
-	// the interface.
-	NetworkID    string
-	SubnetworkID string
-	PrivateIP    string
-	// Precondition, when set, is checked against the stored instance under the
-	// write lock; false refuses the change as a stale read.
-	Precondition func(*driver.Instance) bool
+// instanceUpdate is a change with what a NIC move adds to it.
+type instanceUpdate struct {
+	driver.GCPInstanceUpdate
 
 	// member is where a NIC move ends.
 	member *netdriver.GCPMembership
@@ -37,21 +21,11 @@ type InstanceUpdateGCP struct {
 	replaced ipLease
 }
 
-// ServiceAccountGCP is the service account of an instance and its OAuth scopes.
-type ServiceAccountGCP struct {
-	Email  string
-	Scopes []string
-}
-
-// ErrStaleInstance reports that an instance changed since the caller read it.
-var ErrStaleInstance = cerrors.NewReason(cerrors.FailedPrecondition, netdriver.GCPReasonConditionNotMet,
-	"Supplied fingerprint does not match current fingerprint.")
-
 // UpdateInstanceGCP applies a change that is allowed in any state.
 //
 //cloudemu:operation compute
-func (m *Mock) UpdateInstanceGCP(_ context.Context, instanceID string, u *InstanceUpdateGCP) error {
-	return m.updateInstance(instanceID, u, nil)
+func (m *Mock) UpdateInstanceGCP(_ context.Context, instanceID string, u *driver.GCPInstanceUpdate) error {
+	return m.updateInstance(instanceID, &instanceUpdate{GCPInstanceUpdate: *u}, nil)
 }
 
 // UpdateStoppedInstanceGCP applies a change GCE only allows on a TERMINATED
@@ -60,7 +34,11 @@ func (m *Mock) UpdateInstanceGCP(_ context.Context, instanceID string, u *Instan
 // cannot slip between them. what names the refused change in the error.
 //
 //cloudemu:operation compute
-func (m *Mock) UpdateStoppedInstanceGCP(_ context.Context, instanceID, what string, u *InstanceUpdateGCP) error {
+func (m *Mock) UpdateStoppedInstanceGCP(_ context.Context, instanceID, what string, u *driver.GCPInstanceUpdate) error {
+	return m.updateStopped(instanceID, what, &instanceUpdate{GCPInstanceUpdate: *u})
+}
+
+func (m *Mock) updateStopped(instanceID, what string, u *instanceUpdate) error {
 	return m.updateInstance(instanceID, u, func(old *instanceData) error {
 		if old.State != driver.StateStopped && old.State != driver.StateTerminated {
 			return cerrors.Newf(cerrors.FailedPrecondition, "The instance must be stopped before its %s can be changed.", what)
@@ -71,7 +49,7 @@ func (m *Mock) UpdateStoppedInstanceGCP(_ context.Context, instanceID, what stri
 }
 
 // updateInstance writes u under the store lock once allowed accepts the record.
-func (m *Mock) updateInstance(instanceID string, u *InstanceUpdateGCP, allowed func(*instanceData) error) error {
+func (m *Mock) updateInstance(instanceID string, u *instanceUpdate, allowed func(*instanceData) error) error {
 	found, err := m.instances.Mutate(instanceID, func(p **instanceData) error {
 		inst := *p
 
@@ -84,7 +62,7 @@ func (m *Mock) updateInstance(instanceID string, u *InstanceUpdateGCP, allowed f
 		if u.Precondition != nil {
 			current := toInstance(inst)
 			if !u.Precondition(&current) {
-				return ErrStaleInstance
+				return driver.ErrGCPStaleInstance
 			}
 		}
 
@@ -94,15 +72,7 @@ func (m *Mock) updateInstance(instanceID string, u *InstanceUpdateGCP, allowed f
 			inst.InstanceType = u.MachineType
 		}
 
-		if u.lease != nil {
-			u.replaced = inst.lease()
-			inst.LeasedIP, inst.LeaseHolder = u.lease.ip, u.lease.holder
-		}
-
-		if u.member != nil {
-			inst.VPCID, inst.NetworkID = u.member.VPCID, u.member.NetworkID
-			inst.SubnetworkID, inst.SubnetID = u.member.SubnetworkID, u.member.SubnetworkID
-		}
+		u.moveNetwork(inst)
 
 		if u.NetworkTags != nil {
 			inst.NetworkTags = slices.Clone(*u.NetworkTags)
@@ -125,7 +95,20 @@ func (m *Mock) updateInstance(instanceID string, u *InstanceUpdateGCP, allowed f
 	return err
 }
 
-func (d *instanceData) setServiceAccount(a *ServiceAccountGCP) {
+// moveNetwork gives inst the address lease and the network of u, if it has them.
+func (u *instanceUpdate) moveNetwork(inst *instanceData) {
+	if u.lease != nil {
+		u.replaced = inst.lease()
+		inst.LeasedIP, inst.LeaseHolder = u.lease.ip, u.lease.holder
+	}
+
+	if u.member != nil {
+		inst.VPCID, inst.NetworkID = u.member.VPCID, u.member.NetworkID
+		inst.SubnetworkID, inst.SubnetID = u.member.SubnetworkID, u.member.SubnetworkID
+	}
+}
+
+func (d *instanceData) setServiceAccount(a *driver.GCPServiceAccount) {
 	d.ServiceAccounts, d.ServiceAccountScopes = nil, nil
 	if a.Email != "" {
 		d.ServiceAccounts, d.ServiceAccountScopes = []string{a.Email}, slices.Clone(a.Scopes)

@@ -17,7 +17,11 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: errInvalidParameter},
 		cerrors.Throttled:          {Status: http.StatusBadRequest, Type: "ThrottledException"},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalServiceException"},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			"ValidationException",
+		},
+	})})
 }
 
 // writeErr answers err as the tagging API does.

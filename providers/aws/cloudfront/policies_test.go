@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudfront"
@@ -182,7 +183,7 @@ func TestPolicySnapshotRestore(t *testing.T) {
 		t.Fatalf("Snapshot: %v", err)
 	}
 
-	restored := cloudfront.New(nil)
+	restored := cloudfront.New(config.NewOptions())
 	if err = restored.Restore(ctx, data); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}

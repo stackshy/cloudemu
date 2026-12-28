@@ -31,7 +31,7 @@ const defaultDiskSizeGb = "10"
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if rp.Scope != gcprest.ScopeZones {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instances must be created in a zone")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "instances must be created in a zone"))
 		return
 	}
 
@@ -72,7 +72,7 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 	}
 
 	if len(instances) == 0 {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", "driver returned zero instances")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, "driver returned zero instances"))
 		return
 	}
 
@@ -96,14 +96,14 @@ func (h *Handler) prepareInsert(
 	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, req *instanceRequest,
 ) bool {
 	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instance name required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "instance name required"))
 		return false
 	}
 
 	// Real GCP rejects a duplicate name in the same zone with 409 alreadyExists.
 	if existing, err := findInZone(r.Context(), h.compute, req.Name, rp.ScopeName); err == nil && existing != nil {
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
-			"The resource 'projects/"+rp.Project+"/zones/"+rp.ScopeName+"/instances/"+req.Name+"' already exists")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists,
+			"The resource 'projects/"+rp.Project+"/zones/"+rp.ScopeName+"/instances/"+req.Name+"' already exists"))
 
 		return false
 	}
@@ -135,16 +135,6 @@ func (h *Handler) prepareInsert(
 	return true
 }
 
-// instanceDiskAttacher is a GCP-local capability the GCE Mock implements: it
-// attaches an existing disk (by driver volume ID) to an instance, flipping the
-// driver volume to in-use and recording the attachment-scoped auto-delete flag
-// (autoDelete ⟷ VolumeInfo.DeleteOnTermination). The same path backs both
-// instances.insert boot/data disks and instances.attachDisk, so the disk store
-// and the instance's disks[] view stay consistent.
-type instanceDiskAttacher interface {
-	AttachDiskGCP(ctx context.Context, instanceID, volumeID, device string, autoDelete bool) error
-}
-
 // driverVolumeInUse is the driver VolumeInfo.State value for an attached disk.
 const driverVolumeInUse = "in-use"
 
@@ -156,7 +146,7 @@ const driverVolumeInUse = "in-use"
 // pre-flight. Skipped when the driver is not a GCE mock (materialization is a
 // no-op there anyway).
 func (h *Handler) validateDiskSources(ctx context.Context, disks []attachedDisk, zone string) error {
-	if _, ok := h.compute.(instanceDiskAttacher); !ok {
+	if _, ok := h.compute.(computedriver.GCPDisks); !ok {
 		return nil
 	}
 
@@ -195,8 +185,8 @@ func (h *Handler) materializeInsertDisks(
 		return nil
 	}
 
-	attacher, ok := h.compute.(instanceDiskAttacher)
-	mutator, mok := h.compute.(instanceMutator)
+	attacher, ok := h.compute.(computedriver.GCPDisks)
+	mutator, mok := h.compute.(computedriver.GCPInstances)
 
 	if !ok || !mok {
 		return nil
@@ -219,7 +209,7 @@ func (h *Handler) materializeInsertDisks(
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) resolveAndAttachDisk(
 	ctx context.Context, instanceID, instanceName string, index int, d *attachedDisk,
-	rp gcprest.ResourcePath, host string, attacher instanceDiskAttacher,
+	rp gcprest.ResourcePath, host string, attacher computedriver.GCPDisks,
 ) error {
 	if d.DeviceName == "" {
 		d.DeviceName = deviceNameFor(d.Boot, instanceName, index)
@@ -435,9 +425,8 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 	// returning 400 until the caller clears it (setDeletionProtection or a
 	// fresh instances.update).
 	if deletionProtection(inst.Tags) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"The instance '"+rp.ResourceName+"' has deletionProtection field set to true,"+
-				" please set it to false before performing this operation.")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "The instance '"+rp.ResourceName+"' has deletionProtection field set to true,"+
+			" please set it to false before performing this operation."))
 
 		return
 	}
@@ -445,7 +434,7 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 	// GCP instances.delete removes the resource (a subsequent GET is 404),
 	// unlike EC2 terminate which leaves a TERMINATED tombstone. Hard-remove
 	// when the driver supports it; fall back to terminate otherwise.
-	if remover, ok := h.compute.(instanceRemover); ok {
+	if remover, ok := h.compute.(computedriver.GCPInstances); ok {
 		if err := remover.RemoveInstance(r.Context(), inst.ID); err != nil {
 			gcprest.WriteCErr(w, err)
 			return
@@ -514,7 +503,7 @@ func (h *Handler) getSerialPortOutput(w http.ResponseWriter, r *http.Request, rp
 
 	reader, ok := h.compute.(computedriver.ConsoleReader)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "serial port output is not supported")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "serial port output is not supported"))
 		return
 	}
 
@@ -532,21 +521,6 @@ func (h *Handler) getSerialPortOutput(w http.ResponseWriter, r *http.Request, rp
 		Next:     strconv.Itoa(len(out)),
 		SelfLink: gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, "instances", rp.ResourceName) + "/serialPort",
 	})
-}
-
-// instanceRemover is the GCP-local hard-delete capability (removes the
-// instance rather than tombstoning it). The GCE provider Mock implements it.
-type instanceRemover interface {
-	RemoveInstance(ctx context.Context, instanceID string) error
-}
-
-// instanceMutator is a GCP-local capability the GCE Mock implements: it mutates
-// an already-running instance (setLabels/setMetadata/setTags/setMachineType/
-// attachDisk/detachDisk all apply to running VMs, unlike ModifyInstance which
-// requires a stopped instance). set entries are merged into the tag map,
-// remove keys are deleted, and machineType is set when non-empty.
-type instanceMutator interface {
-	MutateInstanceGCP(ctx context.Context, instanceID string, set map[string]string, remove []string, machineType string) error
 }
 
 // startupScript extracts the GCE boot script from instance metadata.

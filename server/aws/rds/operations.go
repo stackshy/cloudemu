@@ -19,8 +19,8 @@ import (
 func paginateRDS[T any](w http.ResponseWriter, r *http.Request,
 	items []T, key func(*T) string,
 ) (pagination.Page[T], bool) {
-	page, err := pagination.PaginateSorted(items,
-		func(a, b T) bool { return key(&a) < key(&b) },
+	page, err := pagination.KeyedPage(items,
+		func(v T) []string { return []string{key(&v)} }, pagination.Ascending,
 		r.Form.Get("Marker"), formInt(r.Form.Get("MaxRecords")))
 	if err != nil {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid Marker"))

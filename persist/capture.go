@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
@@ -27,6 +28,11 @@ type Capture struct {
 	// Bodies holds the object bodies of every service by digest. Two objects
 	// with the same content, in one cloud or two, share one entry.
 	Bodies snapshot.BodyTable
+	// Stored names the object bodies that stay in the storage engine.
+	Stored []memstore.StoredRef
+	// Release, unless it is nil, lets the storage engine drop the bodies in
+	// Stored. Whoever keeps the Capture calls it at the end.
+	Release func(context.Context) `json:"-"`
 }
 
 // Capture encodes f, all of it but the object bodies. It can be called more
@@ -52,6 +58,7 @@ func (f *Frozen) Capture(ctx context.Context) (*Capture, error) {
 			}
 
 			c.Providers[provider][name] = seg.State
+			c.Stored = append(c.Stored, seg.Stored...)
 		}
 	}
 

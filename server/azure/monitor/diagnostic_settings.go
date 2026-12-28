@@ -70,7 +70,7 @@ func (h *DiagnosticSettingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 
 	if name == "" {
 		if r.Method != http.MethodGet {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
@@ -87,7 +87,7 @@ func (h *DiagnosticSettingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 	case http.MethodDelete:
 		h.delete(w, r, uri, name)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -103,7 +103,7 @@ func (h *DiagnosticSettingsHandler) put(w http.ResponseWriter, r *http.Request, 
 	}
 
 	if resourceMissing(r, h.router, uri) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "The Resource '"+uri+"' was not found.")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "The Resource '"+uri+"' was not found."))
 		return
 	}
 
@@ -191,7 +191,7 @@ func diagJSON(ds *insightsdriver.DiagnosticSetting) extensionJSON {
 // serveCategories answers Diagnostic Settings Category - List and Get.
 func (h *DiagnosticSettingsHandler) serveCategories(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -221,7 +221,7 @@ func (h *DiagnosticSettingsHandler) serveCategories(w http.ResponseWriter, r *ht
 		}
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "The diagnostic settings category '"+name+"' doesn't exist.")
+	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "The diagnostic settings category '"+name+"' doesn't exist."))
 }
 
 // categoryProps is a diagnostic settings category's properties.

@@ -13,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	insightsdriver "github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
@@ -56,7 +57,7 @@ func newClockedVMServer(t *testing.T) *httptest.Server {
 func TestMetricsDefaultWindowUsesProviderClock(t *testing.T) {
 	ts := newClockedVMServer(t)
 
-	c, err := armmonitor.NewMetricsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	c, err := armmonitor.NewMetricsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestMetricsDefaultWindowUsesProviderClock(t *testing.T) {
 func TestMetricsFullIntervalKeepsStart(t *testing.T) {
 	ts := newClockedVMServer(t)
 
-	c, err := armmonitor.NewMetricsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	c, err := armmonitor.NewMetricsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

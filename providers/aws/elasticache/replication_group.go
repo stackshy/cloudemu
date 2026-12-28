@@ -48,7 +48,7 @@ func (m *Mock) CreateReplicationGroup(
 	}
 
 	out := m.commitReplicationGroup(&rg, cfg.Tags)
-	m.emitMemberMetrics(out, nil)
+	m.emitMemberMetrics(ctx, out, nil)
 
 	return out, nil
 }
@@ -148,7 +148,7 @@ func (m *Mock) buildReplicationGroup(
 	rg := m.assembleReplicationGroup(m.opts.Region, cfg, engine, mode, plans)
 
 	if len(rg.MemberClusters) > maxClusterNodes {
-		return cachedriver.ReplicationGroup{}, newFault(cerrors.InvalidArgument, FaultNodeQuotaForClusterExceeded,
+		return cachedriver.ReplicationGroup{}, newFault(cerrors.InvalidArgument, cachedriver.FaultNodeQuotaForClusterExceeded,
 			"the requested node count (%d) exceeds the limit of %d nodes per cluster", len(rg.MemberClusters), maxClusterNodes)
 	}
 
@@ -560,7 +560,7 @@ func (m *Mock) DeleteReplicationGroup(
 	for i := range rg.NodeGroups {
 		for _, mem := range rg.NodeGroups[i].Members {
 			if mem.ClusterID != retained {
-				m.putNodeMetrics(mem.ClusterID, mem.NodeID, mem.Role == roleReplica, false)
+				m.putNodeMetrics(ctx, mem.ClusterID, mem.NodeID, mem.Role == roleReplica, false)
 			}
 		}
 	}

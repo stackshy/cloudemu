@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -37,8 +38,7 @@ func (h *Handler) createOrUpdateLoadBalancer(w http.ResponseWriter, r *http.Requ
 
 	az, ok := h.azureLB()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"load balancers are not supported by this driver")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancers are not supported by this driver"))
 
 		return
 	}
@@ -70,7 +70,7 @@ func (h *Handler) createOrUpdateLoadBalancer(w http.ResponseWriter, r *http.Requ
 func (h *Handler) getLoadBalancer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	az, ok := h.azureLB()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "load balancer not found")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "load balancer not found"))
 		return
 	}
 
@@ -100,7 +100,7 @@ func (h *Handler) updateLoadBalancerTags(w http.ResponseWriter, r *http.Request,
 
 	az, ok := h.azureLB()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "load balancer not found")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "load balancer not found"))
 		return
 	}
 
@@ -130,13 +130,13 @@ func (h *Handler) updateLoadBalancerTags(w http.ResponseWriter, r *http.Request,
 func (h *Handler) deleteLoadBalancer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	az, ok := h.azureLB()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "load balancer not found")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "load balancer not found"))
 		return
 	}
 
 	if derr := az.DeleteAzureLoadBalancer(r.Context(), rp.ResourceGroup, rp.ResourceName); derr != nil {
 		if cerrors.ReasonOf(derr) == lbdriver.AzureCodeLoadBalancerInUse {
-			azurearm.WriteError(w, http.StatusBadRequest, lbdriver.AzureCodeLoadBalancerInUse, cerrors.Message(derr))
+			azurearm.WriteCErr(w, wire.WithReason(derr, azurearm.ReasonInUseLoadBalancerCannotBeDeleted))
 			return
 		}
 

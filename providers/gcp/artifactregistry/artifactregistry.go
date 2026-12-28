@@ -14,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -63,7 +64,7 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 		return
 	}
 
-	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{
 			Namespace:  "artifactregistry.googleapis.com",
 			MetricName: metricName,
@@ -72,7 +73,9 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 			Dimensions: dims,
 			Timestamp:  m.opts.Clock.Now(),
 		},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // New creates a new Artifact Registry mock with the given configuration options.

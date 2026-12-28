@@ -10,9 +10,9 @@ import (
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
-// errUnknownRoute ends the run of a request no route claims. It is answered
-// with Gates.Codec.WriteNotImplemented.
-var errUnknownRoute = errors.New("server: no route claims the request")
+// ErrUnknownRoute ends the run of a request no route claims. It is answered
+// with Gates.Codec.WriteNotImplemented, or as the transport says it.
+var ErrUnknownRoute = errors.New("server: no route claims the request")
 
 // Pipeline runs every request of a cloud through the same stages in the same
 // order: slot, route, authenticate, admit, scope, choose, authorize,
@@ -81,7 +81,7 @@ func (p *Pipeline) stages(r *http.Request, c *Call) (*http.Request, error) {
 
 	if c.Handler == nil {
 		c.Stage = StageRoute
-		return r, errUnknownRoute
+		return r, ErrUnknownRoute
 	}
 
 	if r, err = p.scope(r, c); err != nil {
@@ -108,7 +108,7 @@ func (p *Pipeline) choose(rt *Router, r *http.Request, c *Call) (*http.Request, 
 
 	c.Route, c.Handler, _ = rt.pick(r)
 	if c.Handler == nil {
-		return r, errUnknownRoute
+		return r, ErrUnknownRoute
 	}
 
 	if c.Route == first {
@@ -231,7 +231,7 @@ func (p *Pipeline) serve(w http.ResponseWriter, r *http.Request) {
 	r, c, finish, err := p.Run(r)
 
 	switch {
-	case errors.Is(err, errUnknownRoute):
+	case errors.Is(err, ErrUnknownRoute):
 		p.gates.Codec.WriteNotImplemented(rw, r)
 	case err != nil:
 		p.codec(c).WriteError(rw, r, err)

@@ -11,7 +11,7 @@ import (
 // ListObjects lists blobs in a container with optional prefix/delimiter filtering.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) ListObjects(_ context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
+func (m *Mock) ListObjects(ctx context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
 	ctr, ok := m.containers.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "container %q not found", bucket)
@@ -22,7 +22,7 @@ func (m *Mock) ListObjects(_ context.Context, bucket string, opts driver.ListOpt
 		return nil, err
 	}
 
-	m.emitMetric(bucket, map[string]float64{metricTransactions: 1})
+	m.emitMetric(ctx, bucket, map[string]float64{metricTransactions: 1})
 
 	return res, nil
 }

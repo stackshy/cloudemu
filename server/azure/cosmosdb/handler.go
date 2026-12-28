@@ -25,7 +25,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -229,6 +228,17 @@ func (h *Handler) hostAccount(r *http.Request) string {
 	return ""
 }
 
+// Address returns the account r is addressed to, "" for the default account, and
+// the path below it.
+func (h *Handler) Address(r *http.Request) (account, path string) {
+	account, path = h.splitAccount(r.URL.Path)
+	if account == "" {
+		account = h.hostAccount(r)
+	}
+
+	return account, path
+}
+
 // accountLister is the optional capability the shared database driver exposes to
 // enumerate the Cosmos databaseAccounts registered through the ARM control
 // plane (providers/azure/cosmosdb implements it; DynamoDB/Firestore don't).
@@ -264,7 +274,7 @@ func (h *Handler) isAccount(name string) bool {
 // registered, and "" otherwise. Only a request signed with the Cosmos auth
 // scheme counts, so blob paths that merely look similar are never claimed.
 func (h *Handler) unknownAccount(r *http.Request) string {
-	if !isCosmosAuth(r.Header.Get("Authorization")) {
+	if _, ok := azurearm.ParseCosmosToken(r); !ok {
 		return ""
 	}
 
@@ -278,20 +288,6 @@ func (h *Handler) unknownAccount(r *http.Request) string {
 	}
 
 	return ""
-}
-
-// isCosmosAuth reports whether an Authorization header uses the Cosmos token
-// format ("type=master|resource|aad&ver=1.0&sig=...", usually URL-encoded),
-// which no Storage client sends.
-func isCosmosAuth(auth string) bool {
-	if decoded, err := url.QueryUnescape(auth); err == nil {
-		auth = decoded
-	}
-
-	auth = strings.ToLower(auth)
-
-	return strings.HasPrefix(auth, "type=master&") || strings.HasPrefix(auth, "type=resource&") ||
-		strings.HasPrefix(auth, "type=aad&")
 }
 
 // claims returns true for the Cosmos data plane URLs we serve: the account
@@ -339,9 +335,13 @@ func isServedPath(rest string) bool {
 // shows only in stored state, so the data plane is a group the router asks.
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(azurearm.JSONDataPlane(azurearm.CosmosErrors()), []server.Route{{
-		Service: armProvider, DataPlane: scope.DataPlaneCosmos, Group: dataPlaneGroup, Owns: azurearm.OffStorageHost, Probe: h.claims,
+		Service: armProvider, DataPlane: scope.DataPlaneCosmos, Auth: AuthScheme,
+		Group: dataPlaneGroup, Owns: azurearm.OffStorageHost, Probe: h.claims,
 	}})
 }
+
+// AuthScheme is how the callers of the Cosmos DB data plane sign in.
+const AuthScheme server.AuthScheme = "azure-cosmos"
 
 // dataPlaneGroup is the route group of the Cosmos DB data plane.
 const dataPlaneGroup = "azure-cosmos-data-plane"
@@ -350,14 +350,11 @@ const dataPlaneGroup = "azure-cosmos-data-plane"
 // optional /{account} prefix that scopes the data plane to one account.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if name := h.unknownAccount(r); name != "" {
-		writeError(w, http.StatusNotFound, "NotFound", "The database account '"+name+"' does not exist.")
+		writeErr(w, cerrors.New(cerrors.NotFound, "The database account '"+name+"' does not exist."))
 		return
 	}
 
-	account, rest := h.splitAccount(r.URL.Path)
-	if account == "" {
-		account = h.hostAccount(r)
-	}
+	account, rest := h.Address(r)
 
 	if rest == "/" {
 		h.accountProperties(w, r)
@@ -388,7 +385,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// /dbs/{db}/colls/{coll}/{docs|sprocs|triggers|udfs}[/{id}]
 		h.serveContainerChild(w, r, account, parts)
 	default:
-		writeError(w, http.StatusNotFound, "NotFound", "unsupported Cosmos path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported Cosmos path"))
 	}
 }
 
@@ -417,7 +414,7 @@ func (h *Handler) serveContainerChild(w http.ResponseWriter, r *http.Request, ac
 		return
 	}
 
-	writeError(w, http.StatusNotFound, "NotFound", "unsupported Cosmos path")
+	writeErr(w, cerrors.New(cerrors.NotFound, "unsupported Cosmos path"))
 }
 
 // Path-segment counts. Defined as constants so it's easy to reason about
@@ -478,7 +475,7 @@ func (h *Handler) databaseCollection(w http.ResponseWriter, r *http.Request, acc
 		// Cosmos overloads POST /dbs: a create (JSON body with an id) or, when the
 		// isquery flag is set, a query the SDK's database pager fires. Drain the
 		// query body but ignore its predicate: we list all databases.
-		if isQuery(r) {
+		if IsQuery(r) {
 			_, _ = decodeQueryBody(w, r)
 			h.writeDatabaseList(w, account)
 
@@ -489,7 +486,7 @@ func (h *Handler) databaseCollection(w http.ResponseWriter, r *http.Request, acc
 	case http.MethodGet:
 		h.writeDatabaseList(w, account)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -503,20 +500,19 @@ func (h *Handler) createDatabase(w http.ResponseWriter, r *http.Request, account
 	}
 
 	if body.ID == "" {
-		writeError(w, http.StatusBadRequest, "BadRequest", "database id required")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "database id required"))
 		return
 	}
 
 	if !validResourceID(body.ID) {
-		writeError(w, http.StatusBadRequest, "BadRequest", invalidResourceIDMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, invalidResourceIDMessage))
 		return
 	}
 
 	key := dbNS(account, body.ID)
 
 	if !h.registerDatabase(account, body.ID) {
-		writeError(w, http.StatusConflict, "Conflict",
-			"Database with specified id already exists.")
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, "Database with specified id already exists."))
 
 		return
 	}
@@ -561,7 +557,7 @@ func (h *Handler) databaseResource(w http.ResponseWriter, r *http.Request, accou
 	switch r.Method {
 	case http.MethodGet:
 		if !h.databaseExists(account, db) {
-			writeError(w, http.StatusNotFound, "NotFound", "database not found")
+			writeErr(w, cerrors.New(cerrors.NotFound, "database not found"))
 			return
 		}
 
@@ -569,7 +565,7 @@ func (h *Handler) databaseResource(w http.ResponseWriter, r *http.Request, accou
 	case http.MethodDelete:
 		h.deleteDatabase(w, r, account, db)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -624,17 +620,27 @@ func (h *Handler) PurgeAccount(ctx context.Context, account string) {
 func (h *Handler) containerCollection(w http.ResponseWriter, r *http.Request, account, db string) {
 	switch r.Method {
 	case http.MethodPost:
+		// The SDK's container pager sends a query. As for databases, its
+		// predicate is ignored: we list all containers.
+		if IsQuery(r) {
+			if _, ok := decodeQueryBody(w, r); ok {
+				h.listContainers(w, r, account, db)
+			}
+
+			return
+		}
+
 		h.createContainer(w, r, account, db)
 	case http.MethodGet:
 		h.listContainers(w, r, account, db)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, account, db string) {
 	if !h.databaseExists(account, db) {
-		writeError(w, http.StatusNotFound, "NotFound", "database not found")
+		writeErr(w, cerrors.New(cerrors.NotFound, "database not found"))
 		return
 	}
 
@@ -645,12 +651,12 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, accoun
 	}
 
 	if body.ID == "" {
-		writeError(w, http.StatusBadRequest, "BadRequest", "container id required")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "container id required"))
 		return
 	}
 
 	if !validResourceID(body.ID) {
-		writeError(w, http.StatusBadRequest, "BadRequest", invalidResourceIDMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, invalidResourceIDMessage))
 		return
 	}
 
@@ -684,7 +690,7 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, accoun
 
 func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account, db string) {
 	if !h.databaseExists(account, db) {
-		writeError(w, http.StatusNotFound, "NotFound", "database not found")
+		writeErr(w, cerrors.New(cerrors.NotFound, "database not found"))
 		return
 	}
 
@@ -751,7 +757,7 @@ func (h *Handler) containerResource(w http.ResponseWriter, r *http.Request, acco
 		h.db.Meta().DeleteContainer(table)
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -797,9 +803,14 @@ func (h *Handler) queryDocuments(w http.ResponseWriter, r *http.Request, coll st
 	writeJSON(w, http.StatusOK, documentsList{RID: listRID, Documents: page, Count: len(page)})
 }
 
-// isQuery returns true when the request is a Cosmos query (POST /docs with
-// the documentdb-isquery flag).
-func isQuery(r *http.Request) bool {
+// IsQuery reports whether r is a Cosmos query: a POST with the
+// documentdb-isquery flag. It is the only POST that reads, so a read-only key
+// may send it.
+func IsQuery(r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+
 	if strings.EqualFold(r.Header.Get("X-Ms-Documentdb-Isquery"), "true") {
 		return true
 	}
@@ -928,7 +939,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequest", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return false
 	}
 
@@ -940,7 +951,7 @@ func decodeAnyJSON(w http.ResponseWriter, r *http.Request) (map[string]any, bool
 
 	out := map[string]any{}
 	if err := json.NewDecoder(r.Body).Decode(&out); err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequest", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return nil, false
 	}
 
@@ -951,17 +962,4 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	writeJSON(w, status, errorEnvelope{Code: code, Message: msg})
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	if cerrors.ReasonOf(err) == dbdriver.CosmosDocumentTooLarge {
-		writeError(w, http.StatusRequestEntityTooLarge, dbdriver.CosmosDocumentTooLarge, cerrors.Message(err))
-		return
-	}
-
-	azurearm.WriteJSONDataPlaneCErr(w, azurearm.CosmosErrors(), err)
 }

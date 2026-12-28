@@ -47,7 +47,7 @@ func TestStorageRefNamespaceNamesTheAccount(t *testing.T) {
 		refA, refB,
 		{Namespace: "azure/blob/sub-a/acct1", Bucket: "shared", Key: "k"},
 		{Namespace: "azure/blob/sub-a/acct1", Bucket: "shared", Key: "copy"},
-	}, eng.Refs())
+	}, eng.Objects())
 
 	body := func(m *Mock, container, key string) string {
 		obj, err := m.GetObject(ctx, container, key)
@@ -60,7 +60,7 @@ func TestStorageRefNamespaceNamesTheAccount(t *testing.T) {
 	assert.Equal(t, "default", body(a, inNamed, "copy"))
 
 	require.NoError(t, a.DeleteStorageAccount(ctx, "acct1"))
-	assert.ElementsMatch(t, []config.StorageRef{refA, refB}, eng.Refs())
+	assert.ElementsMatch(t, []config.StorageRef{refA, refB}, eng.Objects())
 	assert.Equal(t, "default", body(a, inDefault, "k"))
 	assert.Equal(t, "other", body(b, inOther, "k"))
 }

@@ -3,6 +3,7 @@ package servicebus
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
@@ -71,7 +72,7 @@ func (h *Handler) serveAuthRuleItem(w http.ResponseWriter, r *http.Request, tgt 
 
 		return
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -85,7 +86,7 @@ func (h *Handler) serveAuthRuleItem(w http.ResponseWriter, r *http.Request, tgt 
 
 func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, tgt *authTarget, name string) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -95,7 +96,7 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, tgt *authTarg
 
 func (h *Handler) regenerateKeys(w http.ResponseWriter, r *http.Request, tgt *authTarget, name string) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 

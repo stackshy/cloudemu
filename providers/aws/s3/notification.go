@@ -8,12 +8,12 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // PutBucketNotification replaces a bucket's event-notification configuration
 // (SQS queue, SNS topic, and Lambda function targets).
-func (m *Mock) PutBucketNotification(_ context.Context, bucket string, configs []BucketNotification) error {
+func (m *Mock) PutBucketNotification(_ context.Context, bucket string, configs []driver.BucketNotification) error {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
@@ -27,7 +27,7 @@ func (m *Mock) PutBucketNotification(_ context.Context, bucket string, configs [
 }
 
 // GetBucketNotification returns a bucket's event-notification configuration.
-func (m *Mock) GetBucketNotification(_ context.Context, bucket string) ([]BucketNotification, error) {
+func (m *Mock) GetBucketNotification(_ context.Context, bucket string) ([]driver.BucketNotification, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
@@ -36,7 +36,7 @@ func (m *Mock) GetBucketNotification(_ context.Context, bucket string) ([]Bucket
 	return cloneNotifications(bkt.config.Load().notifications), nil
 }
 
-func cloneNotifications(in []BucketNotification) []BucketNotification {
+func cloneNotifications(in []driver.BucketNotification) []driver.BucketNotification {
 	out := slices.Clone(in)
 	for i := range out {
 		out[i].Events = slices.Clone(out[i].Events)
@@ -126,24 +126,23 @@ func (m *Mock) nextSequencer() string {
 }
 
 // deliver dispatches an event body to a single notification target by kind.
-// Delivery always runs on a fresh background context, decoupled from
-// callerCtx's cancellation/deadline (mirroring S3's real asynchronous,
-// decoupled notification behavior), carrying forward only the re-entrant
-// delivery depth so a Lambda target that writes back into this bucket stays
+// Delivery is decoupled from callerCtx's cancellation/deadline (mirroring S3's
+// real asynchronous, decoupled notification behavior). It carries forward the
+// re-entrant delivery depth so a Lambda target that writes back into this bucket stays
 // bounded (the guard itself lives in lambda.InvokeExternal).
-func (m *Mock) deliver(callerCtx context.Context, n *BucketNotification, body string) {
-	ctx := recursionguard.WithDepth(context.Background(), recursionguard.Depth(callerCtx))
+func (m *Mock) deliver(callerCtx context.Context, n *driver.BucketNotification, body string) {
+	ctx := context.WithoutCancel(callerCtx)
 
 	switch n.Target {
-	case NotifyQueue:
+	case driver.NotifyQueue:
 		if m.sqs != nil {
 			_ = m.sqs.DeliverExternal(ctx, n.ARN, body)
 		}
-	case NotifyTopic:
+	case driver.NotifyTopic:
 		if m.sns != nil {
 			_ = m.sns.PublishExternal(ctx, n.ARN, body)
 		}
-	case NotifyLambda:
+	case driver.NotifyLambda:
 		if m.lambda != nil {
 			_ = m.lambda.InvokeExternal(ctx, n.ARN, []byte(body))
 		}
@@ -174,7 +173,7 @@ func eventMatches(selectors []string, eventName string) bool {
 // filterMatches reports whether an object key satisfies every S3Key filter rule.
 // S3 ANDs a prefix and a suffix rule, so a key must match all rules; no rules
 // means the target receives every matching event.
-func filterMatches(rules []NotificationFilterRule, key string) bool {
+func filterMatches(rules []driver.NotificationFilterRule, key string) bool {
 	for i := range rules {
 		switch strings.ToLower(rules[i].Name) {
 		case "prefix":

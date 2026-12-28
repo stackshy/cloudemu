@@ -10,6 +10,28 @@ import (
 // which PatchServiceAccount bumps and the service account etag derives from.
 const GCPRevisionTag = "cloudemu.rev"
 
+// GCPSigningKeys is the lookup the auth gate makes before a request runs: the
+// keys that may have signed a service account's JWT. It is no call of the
+// user, so it is not intercepted.
+type GCPSigningKeys interface {
+	// SigningKeys returns the keys of a service account, disabled ones
+	// included, or false when the account does not exist.
+	SigningKeys(ctx context.Context, account string) (SigningKeys, bool)
+}
+
+// SigningKeys are the keys of one service account at one moment.
+type SigningKeys struct {
+	AccountID string // the unique id: an account made again has another
+	Disabled  bool   // the account is disabled
+	Keys      []SigningKey
+}
+
+// SigningKey is one service account key with its private half in PEM.
+type SigningKey struct {
+	ID, PrivateKey string
+	Disabled       bool
+}
+
 // GCPExtras is an optional capability for GCP-only IAM operations.
 // It covers in-place update, disable, undelete and the soft-deleted state,
 // which the portable interface has no place for. providers/gcp/iam implements
@@ -36,7 +58,7 @@ type GCPExtras interface {
 
 	// PatchRole stores doc as a live custom role's definition if the role is
 	// still at revision rev, and sets the doc's "rev" to rev+1. A role at
-	// another revision is a *StaleRevisionError.
+	// another revision has the reason ReasonStaleRevision.
 	PatchRole(ctx context.Context, name string, rev int, doc string) (*RoleInfo, error)
 
 	// DeleteRoleAt soft-deletes a custom role if it is still at revision rev;
@@ -49,15 +71,12 @@ type GCPExtras interface {
 	EnsureSystemManagedKey(ctx context.Context, userName, accessKeyID, secretAccessKey string) (*AccessKeyInfo, error)
 }
 
-// StaleRevisionError reports a change made against a revision of a custom
-// role that is no longer current. It unwraps to a cerrors.Aborted error.
-type StaleRevisionError struct {
-	Name string
-}
+// ReasonStaleRevision is a change made against a revision of a custom role that is
+// no longer current. The error is cerrors.Aborted.
+const ReasonStaleRevision = "staleRevision"
 
-func (e *StaleRevisionError) Error() string { return e.Unwrap().Error() }
-
-// Unwrap returns the canonical error.
-func (e *StaleRevisionError) Unwrap() error {
-	return cerrors.Newf(cerrors.Aborted, "role %s was modified since it was read", e.Name)
+// StaleRevision returns the error of a change to the custom role name that lost
+// the race.
+func StaleRevision(name string) error {
+	return cerrors.NewReasonf(cerrors.Aborted, ReasonStaleRevision, "role %s was modified since it was read", name)
 }

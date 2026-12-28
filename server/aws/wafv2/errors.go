@@ -1,7 +1,6 @@
 package wafv2
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -20,19 +19,22 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "WAFInternalErrorException"},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: wafdriver.ExLimitsExceeded},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: wafdriver.ExOptimisticLock},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			wafdriver.ExAssociatedItem,
+			wafdriver.ExDuplicateItem,
+			wafdriver.ExInvalidParameter,
+			wafdriver.ExInvalidPermissionPolicy,
+			wafdriver.ExLimitsExceeded,
+			wafdriver.ExNonexistentItem,
+			wafdriver.ExOptimisticLock,
+			wafdriver.ExUnavailableEntity,
+		},
+	})})
 }
 
-// writeErr maps a driver error to the closest WAFv2 JSON error type. Errors
-// tagged with a specific WAFv2 exception (via driver.APIError) take precedence
-// so distinct exceptions surface as themselves rather than a generic code map.
+// writeErr writes err as errorTable answers it: by the exception name in its
+// reason, else by its code.
 func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *wafdriver.APIError
-	if errors.As(err, &apiErr) {
-		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, cerrors.Message(err))
-
-		return
-	}
-
 	awsjson.WriteCErr(w, errorTable(), err)
 }

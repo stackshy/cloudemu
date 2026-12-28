@@ -1,9 +1,12 @@
 package driver
 
 import (
+	"cmp"
 	"context"
 	"regexp"
 	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // AzureDefaultStorageAccount is the account that owns the default blob
@@ -25,6 +28,29 @@ type StorageAccountRef struct {
 // AzureReasonAccountExists is an AlreadyExists for a storage account name
 // another resource group or subscription owns.
 const AzureReasonAccountExists = "AccountExists"
+
+// AzureReasonPublicAccess is a FailedPrecondition for public access to a
+// container of an account that does not allow it.
+const AzureReasonPublicAccess = "PublicAccessNotPermitted"
+
+// AzureAccountOf returns the name of the account that owns the container with
+// this store key.
+func AzureAccountOf(containerKey string) string {
+	account, _ := SplitAzureContainerKey(containerKey)
+
+	return cmp.Or(account, AzureDefaultStorageAccount)
+}
+
+// CheckPublicAccess refuses a public access level for an account that was set
+// to allow none.
+func (a *AccountAttributes) CheckPublicAccess(level string) error {
+	if level == "" || a.AllowBlobPublicAccess == nil || *a.AllowBlobPublicAccess {
+		return nil
+	}
+
+	return cerrors.NewReason(cerrors.FailedPrecondition, AzureReasonPublicAccess,
+		"Public access is not permitted on this storage account.")
+}
 
 // AzureAccountOwner is the detail of an AzureReasonAccountExists error: the
 // resource group and subscription that own the name. Both are empty for the
@@ -105,6 +131,14 @@ func SplitAzureContainerKey(key string) (account, name string) {
 	}
 
 	return "", key
+}
+
+// AzureOwner is SplitAzureContainerKey with the name of the default account for a
+// bare key.
+func AzureOwner(key string) (account, name string) {
+	account, name = SplitAzureContainerKey(key)
+
+	return cmp.Or(account, AzureDefaultStorageAccount), name
 }
 
 const (
