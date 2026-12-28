@@ -28,12 +28,12 @@ func Shutdown(ctx context.Context) context.Context {
 
 // UntilShutdown returns ctx for a handler that waits: it also ends when the
 // serving process begins shutting down. The caller must call cancel.
-func UntilShutdown(ctx context.Context) (waiting context.Context, cancel context.CancelFunc) {
-	waiting, end := context.WithCancel(ctx)
-	stop := context.AfterFunc(Shutdown(ctx), end)
+func UntilShutdown(ctx context.Context) (context.Context, context.CancelFunc) {
+	waiting, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(Shutdown(ctx), cancel)
 
 	return waiting, func() {
 		stop()
-		end()
+		cancel()
 	}
 }

@@ -23,8 +23,8 @@ func goroutineOwners() []string {
 // background work: a go statement, time.AfterFunc, a .Go call
 // (sync.WaitGroup.Go, errgroup.Group.Go), or context.AfterFunc with work of
 // its own. context.AfterFunc may only end what the caller already runs: its
-// function is a cancel function, or one that only closes something or wakes
-// the waiters of a condition. The test support is outside the rule.
+// function is a cancel function, or one that only closes something, gives a
+// running read a deadline or wakes the waiters of a condition. The test support is outside the rule.
 func TestGuardGoroutines(t *testing.T) {
 	s := repo(t)
 	files := prodFiles(s.files, goroutineScope(), append(goroutineOwners(), testSupport()...)...)
@@ -61,7 +61,8 @@ func goroutineSites(fset *token.FileSet, rel string, f *ast.File) []site {
 
 // endsCaller reports whether fn, the function of a context.AfterFunc, only
 // ends or wakes what its caller runs: an identifier named cancel, or a literal
-// whose calls are only mutex operations, Close, Broadcast and cancel.
+// whose calls are only mutex operations, Close, Broadcast, cancel and the
+// deadline of a connection.
 func endsCaller(fn ast.Expr) bool {
 	if id, ok := fn.(*ast.Ident); ok {
 		return id.Name == "cancel"
@@ -77,7 +78,8 @@ func endsCaller(fn ast.Expr) bool {
 	ast.Inspect(lit.Body, func(n ast.Node) bool {
 		if call, ok := n.(*ast.CallExpr); ok {
 			switch typeName(call.Fun) {
-			case "Lock", "Unlock", "Close", "Broadcast", "cancel":
+			case "Lock", "Unlock", "Close", "close", "Broadcast", "cancel":
+			case "setDeadline", "Now", "Add": // setDeadline(time.Now().Add(limit))
 			default:
 				ends = false
 			}
