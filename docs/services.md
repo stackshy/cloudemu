@@ -11,26 +11,19 @@ CloudEmu emulates more than 200 cloud services. This page helps you find yours, 
 
 ## The services most people start with
 
-| | AWS | Azure | GCP |
-|---|---|---|---|
-| Object storage | [S3](coverage/aws/s3.md) | [Blob Storage](coverage/azure/blobstorage.md) | [Cloud Storage](coverage/gcp/gcs.md) |
-| Virtual machines | [EC2](coverage/aws/ec2.md) | [Virtual Machines](coverage/azure/virtualmachines.md) | [Compute Engine](coverage/gcp/gce.md) |
-| Networks | [VPC](coverage/aws/vpc.md) | [Virtual Network](coverage/azure/vnet.md) | [VPC](coverage/gcp/vpc.md) |
-| Load balancers | [ELB](coverage/aws/elb.md) | [Load Balancer](coverage/azure/lb.md) | [Load Balancing](coverage/gcp/lb.md) |
-| DNS | [Route 53](coverage/aws/route53.md) | [DNS](coverage/azure/dns.md) | [Cloud DNS](coverage/gcp/clouddns.md) |
-| Functions | [Lambda](coverage/aws/lambda.md) | [Functions](coverage/azure/functions.md) | [Cloud Functions](coverage/gcp/cloudfunctions.md) |
-| Containers | [ECS](coverage/aws/ecs.md), [App Runner](coverage/aws/apprunner.md) | [Container Apps](coverage/azure/containerapps.md) | [Cloud Run](coverage/gcp/cloudrun.md) |
-| Kubernetes | [EKS](coverage/aws/eks.md) | [AKS](coverage/azure/aks.md) | [GKE](coverage/gcp/gke.md) |
-| Container images | [ECR](coverage/aws/ecr.md) | [ACR](coverage/azure/acr.md) | [Artifact Registry](coverage/gcp/artifactregistry.md) |
-| NoSQL | [DynamoDB](coverage/aws/dynamodb.md) | [Cosmos DB](coverage/azure/cosmosdb.md) | [Firestore](coverage/gcp/firestore.md) |
-| SQL | [RDS](coverage/aws/rds.md) | [SQL Database](coverage/azure/sql.md) | [Cloud SQL](coverage/gcp/cloudsql.md) |
-| Cache | [ElastiCache](coverage/aws/elasticache.md) | [Cache for Redis](coverage/azure/cache.md) | [Memorystore](coverage/gcp/memorystore.md) |
-| Queues and topics | [SQS](coverage/aws/sqs.md), [SNS](coverage/aws/sns.md) | [Queue Storage](coverage/azure/queuestorage.md), Service Bus | [Pub/Sub](coverage/gcp/pubsub.md) |
-| Events | [EventBridge](coverage/aws/eventbridge.md) | [Event Grid](coverage/azure/eventgrid.md) | [Eventarc](coverage/gcp/eventarc.md) |
-| Secrets | [Secrets Manager](coverage/aws/secretsmanager.md) | [Key Vault](coverage/azure/keyvault.md) | [Secret Manager](coverage/gcp/secretmanager.md) |
-| Access | [IAM](coverage/aws/iam.md) | [IAM](coverage/azure/iam.md) | [IAM](coverage/gcp/iam.md) |
-| Metrics | [CloudWatch](coverage/aws/cloudwatch.md) | [Monitor](coverage/azure/monitor.md) | [Cloud Monitoring](coverage/gcp/cloudmonitoring.md) |
-| Logs | [CloudWatch Logs](coverage/aws/cloudwatchlogs.md) | [Log Analytics](coverage/azure/loganalytics.md) | [Cloud Logging](coverage/gcp/cloudlogging.md) |
+**Files.** Object storage is [S3](coverage/aws/s3.md) on AWS, [Blob Storage](coverage/azure/blobstorage.md) on Azure and [Cloud Storage](coverage/gcp/gcs.md) on GCP.
+
+**Machines.** Start virtual machines with [EC2](coverage/aws/ec2.md), [Azure Virtual Machines](coverage/azure/virtualmachines.md) or [Compute Engine](coverage/gcp/gce.md). They live in a network: [VPC](coverage/aws/vpc.md) on AWS, [Virtual Network](coverage/azure/vnet.md) on Azure, [VPC](coverage/gcp/vpc.md) on GCP. In front of them you can put a load balancer ([AWS](coverage/aws/elb.md), [Azure](coverage/azure/lb.md), [GCP](coverage/gcp/lb.md)) and a DNS name ([Route 53](coverage/aws/route53.md), [Azure DNS](coverage/azure/dns.md), [Cloud DNS](coverage/gcp/clouddns.md)).
+
+**Functions and containers.** For functions there are [Lambda](coverage/aws/lambda.md), [Azure Functions](coverage/azure/functions.md) and [Cloud Functions](coverage/gcp/cloudfunctions.md). Containers run on [ECS](coverage/aws/ecs.md) and [App Runner](coverage/aws/apprunner.md), [Container Apps](coverage/azure/containerapps.md) and [Cloud Run](coverage/gcp/cloudrun.md). For Kubernetes, create a cluster in [EKS](coverage/aws/eks.md), [AKS](coverage/azure/aks.md) or [GKE](coverage/gcp/gke.md). Images go to [ECR](coverage/aws/ecr.md), [ACR](coverage/azure/acr.md) or [Artifact Registry](coverage/gcp/artifactregistry.md).
+
+**Databases.** [DynamoDB](coverage/aws/dynamodb.md), [Cosmos DB](coverage/azure/cosmosdb.md) and [Firestore](coverage/gcp/firestore.md) store documents and items. SQL servers come from [RDS](coverage/aws/rds.md), [Azure SQL Database](coverage/azure/sql.md) and [Cloud SQL](coverage/gcp/cloudsql.md), and caches from [ElastiCache](coverage/aws/elasticache.md), [Azure Cache for Redis](coverage/azure/cache.md) and [Memorystore](coverage/gcp/memorystore.md).
+
+**Messages and events.** AWS has [SQS](coverage/aws/sqs.md) queues, [SNS](coverage/aws/sns.md) topics and [EventBridge](coverage/aws/eventbridge.md). Azure has [Queue Storage](coverage/azure/queuestorage.md), Service Bus and [Event Grid](coverage/azure/eventgrid.md). GCP has [Pub/Sub](coverage/gcp/pubsub.md) and [Eventarc](coverage/gcp/eventarc.md).
+
+**Secrets and access.** Keep passwords in [Secrets Manager](coverage/aws/secretsmanager.md), [Key Vault](coverage/azure/keyvault.md) or [Secret Manager](coverage/gcp/secretmanager.md). Who may do what is in IAM, on [AWS](coverage/aws/iam.md), [Azure](coverage/azure/iam.md) and [GCP](coverage/gcp/iam.md).
+
+**Metrics and logs.** Metrics are in [CloudWatch](coverage/aws/cloudwatch.md), [Azure Monitor](coverage/azure/monitor.md) and [Cloud Monitoring](coverage/gcp/cloudmonitoring.md). Logs are in [CloudWatch Logs](coverage/aws/cloudwatchlogs.md), [Log Analytics](coverage/azure/loganalytics.md) and [Cloud Logging](coverage/gcp/cloudlogging.md).
 
 All of them: [AWS](coverage/aws/README.md), [Azure](coverage/azure/README.md), [GCP](coverage/gcp/README.md), [OCI](coverage/oci/README.md).
 
@@ -54,7 +47,7 @@ What services do to each other is on the page about [service integrations](servi
 
 **S3** shares its port with the rest of AWS. A few bucket names collide with other services and don't work: `admin`, `clusters`, `detector`, `invitation`, `organization`, `restapis`, `services` and `tags`.
 
-**RDS** has no history. A point-in-time restore gives you a copy of what the database looks like now. Parameter groups list only the parameters you set, and the option catalog has the common options only.
+**RDS** has no history. A point-in-time restore gives you a copy of the database as it is at that moment. Parameter groups list only the parameters you set, and the option catalog has the common options only.
 
 **AlloyDB and GKE** use the same URLs, so a cluster in one can't have the name of a cluster in the other. To list AlloyDB clusters, use the address `http://localhost:4569/alloydb.googleapis.com/v1/`. The [Terraform page](terraform.md) shows how.
 

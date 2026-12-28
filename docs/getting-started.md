@@ -148,16 +148,9 @@ cloud := cloudemu.NewAWS(
 clock.Advance(time.Hour)
 ```
 
-| Option | Without it |
-|---|---|
-| `WithClock(clock)` | the real time |
-| `WithRegion(region)` | `us-east-1` |
-| `WithAccountID(id)`, the AWS account or Azure subscription | `123456789012` |
-| `WithAzureSubscriptions(ids...)`, more subscriptions that exist | none |
-| `WithProjectID(id)`, the GCP project | `mock-project` |
-| `WithGCPProjects(ids...)`, more projects that exist | none |
-| `WithLatency(d)`, a delay on every call | no delay |
-| `WithInterceptors(list...)`, to [record, count or fail calls](features.md) | none |
+`WithRegion` sets the region, which is `us-east-1` if you don't say. `WithAccountID` sets the AWS account or Azure subscription (`123456789012`), and `WithProjectID` the GCP project (`mock-project`).
+
+A test that crosses accounts can add more of them with `WithAzureSubscriptions(ids...)` and `WithGCPProjects(ids...)`. `WithLatency(d)` makes every call take that long. `WithInterceptors(list...)` lets you [record, count or fail calls](features.md).
 
 To run real databases, caches or functions behind the library, see [real engines](real-engines.md#from-go).
 

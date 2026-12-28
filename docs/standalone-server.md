@@ -53,13 +53,11 @@ aws s3 mb s3://demo
 
 CloudEmu makes a new certificate for the Azure port at every start. On your own machine it is fine to skip the check:
 
-| Client | How |
-|---|---|
-| `curl` | `curl -k https://localhost:4568/...` |
-| Node.js | `NODE_TLS_REJECT_UNAUTHORIZED=0` |
-| Python | `connection_verify=False` in the Azure SDK, `verify=False` in `requests` |
-| Go | `&tls.Config{InsecureSkipVerify: true}` in the HTTP transport |
-| .NET | `ServerCertificateCustomValidationCallback = (_, _, _, _) => true` |
+- `curl`: add `-k`, as in `curl -k https://localhost:4568/...`
+- Node.js: set `NODE_TLS_REJECT_UNAUTHORIZED=0`
+- Python: `connection_verify=False` in the Azure SDK, `verify=False` in `requests`
+- Go: `&tls.Config{InsecureSkipVerify: true}` in the HTTP transport
+- .NET: `ServerCertificateCustomValidationCallback = (_, _, _, _) => true`
 
 To check it properly, let CloudEmu write the certificate to a file with `--azure-cert-file azure.pem` and trust that file. You can also bring your own with `--tls-cert cert.pem --tls-key key.pem`. The certificate is for `localhost`, `127.0.0.1` and `::1`. Add other names with `--tls-host myhost.local`.
 
@@ -83,7 +81,7 @@ cloudemu delete      # stop, and remove the log and the saved state
 cloudemu start --persist
 ```
 
-Now your buckets, tables and machines are back after `cloudemu stop` and `cloudemu start --persist`, with the same IDs and contents. While it runs it saves every 15 seconds, so a crash costs you little.
+Your buckets, tables and machines are back after `cloudemu stop` and `cloudemu start --persist`, with the same IDs and contents. While it runs it saves every 15 seconds, so a crash costs you little.
 
 With Docker, keep the state in a volume:
 
@@ -180,19 +178,17 @@ This server keeps everything in memory and runs none of your code. The `:engines
 
 ## Flags
 
-The ones you are likely to need:
+Without any flags you get AWS, Azure, GCP and Kubernetes on `127.0.0.1`, nothing saved and nobody asked for credentials. These are the flags you are most likely to want:
 
-| Flag | Default | What it does |
-|---|---|---|
-| `--providers` | `aws,azure,gcp` | which clouds to start |
-| `--host` | `127.0.0.1` | where to listen. `0.0.0.0` lets other machines in |
-| `--region` | `us-east-1` | the region of calls that name none |
-| `--project-id` | `cloudemu-local` | the GCP project that exists from the start |
-| `--azure-subscription` | all zeros | the Azure subscription that exists. Repeat it for more |
-| `--persist`, `--state-file` | off | save the state to this file |
-| `--enforce-auth` | off | check credentials |
-| `--latency` | `0` | make every request slower, for example `20ms` |
-| `--async-settle` | off | new resources stay in `creating` or `pending` for a moment, as in the cloud |
-| `--log-requests` | off | print every request |
+- `--providers aws,gcp` starts only the clouds you name.
+- `--host 0.0.0.0` lets other machines in.
+- `--region eu-west-1` is the region of calls that name none. Otherwise it's `us-east-1`.
+- `--project-id` names the GCP project that exists from the start. Otherwise it's `cloudemu-local`.
+- `--azure-subscription` names the Azure subscription that exists. Otherwise its ID is all zeros. Repeat the flag for more.
+- `--persist --state-file ./state.json` saves the state to a file. With `cloudemu start`, `--persist` is enough.
+- `--enforce-auth` checks credentials.
+- `--latency 20ms` makes every request slower.
+- `--async-settle` leaves new resources in `creating` or `pending` for a moment, as in the cloud.
+- `--log-requests` prints every request.
 
 All the others, such as `--vcr` and the Kubernetes ones, are in the [server reference](standalone-server-reference.md). `cloudemu serve -h` lists them too.

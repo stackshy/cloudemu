@@ -52,9 +52,11 @@ You see your `demo` bucket. It lives in memory and is gone when you stop the con
 
 Each cloud has its own port:
 
-| AWS | Azure | Google Cloud | Kubernetes | OCI |
-|---|---|---|---|---|
-| `http://127.0.0.1:4566` | `https://127.0.0.1:4568` | `http://127.0.0.1:4569` | `https://127.0.0.1:4570` | `http://127.0.0.1:4571` |
+- AWS: `http://127.0.0.1:4566`
+- Azure: `https://127.0.0.1:4568`
+- Google Cloud: `http://127.0.0.1:4569`
+- Kubernetes: `https://127.0.0.1:4570`
+- OCI: `http://127.0.0.1:4571`
 
 OCI is off until you ask for it with `--providers aws,azure,gcp,oci`. If you come from LocalStack, AWS is on the port you already use.
 

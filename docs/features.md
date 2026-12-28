@@ -87,7 +87,7 @@ TOTAL                              $9.11
 note: rough estimate of always-on resources and stored objects; requests, DB throughput and data transfer are excluded
 ```
 
-This looks at the resources that exist right now and adds up rough list prices. It's good for spotting that your Terraform starts six NAT gateways, and no replacement for the real bill. The same numbers are at `/_cloudemu/cost`.
+This looks at the resources that exist and adds up rough list prices. It's good for spotting that your Terraform starts six NAT gateways, and no replacement for the real bill. The same numbers are at `/_cloudemu/cost`.
 
 FinOps tools can read costs through the APIs they already use: Cost Explorer, Savings Plans and Service Quotas on AWS, Cost Management on Azure, and Cloud Billing on GCP.
 
@@ -127,14 +127,9 @@ metrics.NewQuery(col).ByName("calls_total").ByLabel("native", "s3").Count() // 1
 
 (`cerrors` is `github.com/stackshy/cloudemu/v2/errors`. The other packages are in `features/`.)
 
-A rule matches on `Cloud`, `Service` (`storage`), `Native` (`s3`) and `Operation` (the Go method). An empty field matches everything. Which of the matching calls fail is up to the policy:
+A rule matches on `Cloud`, `Service` (`storage`), `Native` (`s3`) and `Operation` (the Go method). An empty field matches everything. Which of the matching calls fail is up to the policy.
 
-| Policy | Fails |
-|---|---|
-| `inject.Always{}` | every call |
-| `inject.NewNthCall(5)` | every 5th call |
-| `inject.NewCountdown(3)` | the first 3 calls |
-| `inject.NewProbabilistic(0.1)` | about one call in ten |
+`inject.NewNthCall(5)` fails every fifth call, as above. `inject.Always{}` fails all of them, `inject.NewCountdown(3)` only the first three, which is what you want to test a retry. `inject.NewProbabilistic(0.1)` fails about one in ten.
 
 The order of the list doesn't matter. The recorder always sees what the caller sees, injected errors included. Calls that services make among themselves are not intercepted.
 
@@ -161,13 +156,9 @@ It also controls alarms, metric timestamps, time to live and every `CreatedAt`.
 
 ## Find everything
 
-What did that Terraform run create? The clouds have their own search APIs for this, and they work here:
+What did that Terraform run create? The clouds have their own search APIs for this, and they work here.
 
-| Cloud | API |
-|---|---|
-| AWS | Resource Explorer, Resource Groups Tagging API |
-| Azure | Resource Graph |
-| GCP | Cloud Asset Inventory |
+On AWS you can use Resource Explorer or the Resource Groups Tagging API, on Azure Resource Graph, and on GCP Cloud Asset Inventory. For example:
 
 ```sh
 aws resourcegroupstaggingapi get-resources
@@ -217,25 +208,43 @@ The rest of this page is for looking things up.
 
 Virtual machines publish these. A launch gives each one five values, one minute apart. Starting, stopping, rebooting and terminating add one more.
 
-| Cloud | Namespace | Found by | Metrics |
-|---|---|---|---|
-| AWS | `AWS/EC2` | `InstanceId` | `CPUUtilization`, `NetworkIn`, `NetworkOut`, `DiskReadOps`, `DiskWriteOps` |
-| Azure | `Microsoft.Compute/virtualMachines` | `resourceId` | `Percentage CPU`, `Network In Total`, `Network Out Total`, `Disk Read Operations/Sec`, `Disk Write Operations/Sec` |
-| GCP | `compute.googleapis.com` | `instance_id` | `instance/cpu/utilization`, `instance/network/received_bytes_count`, `instance/network/sent_bytes_count`, `instance/disk/read_ops_count`, `instance/disk/write_ops_count` |
+On AWS they are in the namespace `AWS/EC2`, and you find them by `InstanceId`:
+
+```
+CPUUtilization  NetworkIn  NetworkOut  DiskReadOps  DiskWriteOps
+```
+
+On Azure the namespace is `Microsoft.Compute/virtualMachines`, by `resourceId`:
+
+```
+Percentage CPU
+Network In Total
+Network Out Total
+Disk Read Operations/Sec
+Disk Write Operations/Sec
+```
+
+On GCP it is `compute.googleapis.com`, by `instance_id`:
+
+```
+instance/cpu/utilization
+instance/network/received_bytes_count
+instance/network/sent_bytes_count
+instance/disk/read_ops_count
+instance/disk/write_ops_count
+```
 
 While a machine runs, CPU is 25 (0.25 on GCP), network 1024 in and 512 out, and disk 100 reads and 50 writes. A stopped machine reports 0.
 
-Some other AWS services:
+Some other AWS services publish these:
 
-| Namespace | Found by | Metrics |
-|---|---|---|
-| `AWS/DynamoDB` | `TableName`, the last two also by `Operation` | `ConsumedReadCapacityUnits`, `ConsumedWriteCapacityUnits`, `SuccessfulRequestLatency`, `ReturnedItemCount` |
-| `AWS/Lambda` | `FunctionName` | `Invocations`, `Errors`, `Throttles`, `ConcurrentExecutions`, `Duration` |
-| `AWS/ECR` | `RepositoryName` | `RepositoryPullCount`. A push publishes nothing, as on AWS |
-| `AWS/Kinesis` | `StreamName` | `IncomingBytes`, `IncomingRecords` and the `PutRecord.*`, `PutRecords.*` and `GetRecords.*` families |
-| `AWS/States` | `StateMachineArn` | `ExecutionsStarted`, `ExecutionsSucceeded`, `ExecutionsFailed`, `ExecutionsAborted`, `ExecutionsTimedOut`, `ExecutionTime` |
-| `AWS/ApiGateway` | `ApiName`, also with `Stage` | `Count`, `4XXError`, `5XXError`, `Latency`, `IntegrationLatency` |
-| `AWS/Athena` | `QueryState`, `QueryType` and `WorkGroup` | `TotalExecutionTime`, `EngineExecutionTime`, `ProcessedBytes`, if the workgroup publishes metrics |
+- `AWS/DynamoDB`, by `TableName`: `ConsumedReadCapacityUnits` and `ConsumedWriteCapacityUnits`. By `TableName` and `Operation`: `SuccessfulRequestLatency` and `ReturnedItemCount`.
+- `AWS/Lambda`, by `FunctionName`: `Invocations`, `Errors`, `Throttles`, `ConcurrentExecutions` and `Duration`.
+- `AWS/ECR`, by `RepositoryName`: `RepositoryPullCount`. A push publishes nothing, as on AWS.
+- `AWS/Kinesis`, by `StreamName`: `IncomingBytes`, `IncomingRecords` and everything that starts with `PutRecord.`, `PutRecords.` or `GetRecords.`.
+- `AWS/States`, by `StateMachineArn`: `ExecutionsStarted`, `ExecutionsSucceeded`, `ExecutionsFailed`, `ExecutionsAborted`, `ExecutionsTimedOut` and `ExecutionTime`.
+- `AWS/ApiGateway`, by `ApiName`, alone or with `Stage`: `Count`, `4XXError`, `5XXError`, `Latency` and `IntegrationLatency`.
+- `AWS/Athena`, by `QueryState`, `QueryType` and `WorkGroup`: `TotalExecutionTime`, `EngineExecutionTime` and `ProcessedBytes`, if the workgroup publishes metrics.
 
 ## Anomaly bands
 
