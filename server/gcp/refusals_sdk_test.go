@@ -112,7 +112,7 @@ func TestRefusalsGolden(t *testing.T) {
 
 	var got bytes.Buffer
 
-	for _, rows := range [][]refusal{missingIDs(), badFields(), badChanges(), badProjects(), badIdentities(), badBackendBuckets(), notFound()} {
+	for _, rows := range [][]refusal{missingIDs(), badFields(), badChanges(), badProjects(), badIdentities(), badBackendBuckets(), notFound(), badQueries(), badDocuments()} {
 		for _, row := range rows {
 			log.last = nil
 

@@ -412,3 +412,135 @@
 == cloudsql backup run
 404 application/json
 {"error":{"code":404,"errors":[{"domain":"global","message":"backup run 1 not found","reason":"notFound"}],"message":"backup run 1 not found","status":"NOT_FOUND"}}
+== firestore query without from
+400 application/json
+{"error":{"code":400,"message":"from clause required","status":"INVALID_ARGUMENT"}}
+== firestore query negative limit
+400 application/json
+{"error":{"code":400,"message":"limit and offset must not be negative","status":"INVALID_ARGUMENT"}}
+== firestore query negative offset
+400 application/json
+{"error":{"code":400,"message":"limit and offset must not be negative","status":"INVALID_ARGUMENT"}}
+== firestore query cursor
+400 application/json
+{"error":{"code":400,"message":"Cursor has too many values.","status":"INVALID_ARGUMENT"}}
+== firestore query disjunctions
+400 application/json
+{"error":{"code":400,"message":"Query exceeds the maximum of 30 disjunctions in disjunctive normal form.","status":"INVALID_ARGUMENT"}}
+== firestore query not-in values
+400 application/json
+{"error":{"code":400,"message":"'NOT_IN' supports up to 10 comparison values.","status":"INVALID_ARGUMENT"}}
+== firestore query two negations
+400 application/json
+{"error":{"code":400,"message":"Only a single 'NOT_EQUAL' or 'NOT_IN' filter is allowed per query.","status":"INVALID_ARGUMENT"}}
+== firestore query not-in with in
+400 application/json
+{"error":{"code":400,"message":"'NOT_IN' cannot be combined with 'IN', 'ARRAY_CONTAINS_ANY' or 'OR'.","status":"INVALID_ARGUMENT"}}
+== firestore query name filter
+400 application/json
+{"error":{"code":400,"message":"__name__ filter value must be a document reference","status":"INVALID_ARGUMENT"}}
+== firestore query name of another database
+400 application/json
+{"error":{"code":400,"message":"Resource name \"projects/demo/databases/other/documents/c/d\" does not belong to database \"projects/demo/databases/(default)\".","status":"INVALID_ARGUMENT"}}
+== firestore query name of no document
+400 application/json
+{"error":{"code":400,"message":"missing document id in name: projects/demo/databases/(default)/documents/c","status":"INVALID_ARGUMENT"}}
+== firestore query name of no database
+400 application/json
+{"error":{"code":400,"message":"invalid document name: c/d","status":"INVALID_ARGUMENT"}}
+== firestore query cursor of another database
+400 application/json
+{"error":{"code":400,"message":"Resource name \"projects/demo/databases/other/documents/c/d\" does not belong to database \"projects/demo/databases/(default)\".","status":"INVALID_ARGUMENT"}}
+== firestore query operator
+400 application/json
+{"error":{"code":400,"message":"unsupported filter op \"BAD\"","status":"INVALID_ARGUMENT"}}
+== firestore query empty list
+400 application/json
+{"error":{"code":400,"message":"IN / NOT_IN / ARRAY_CONTAINS_ANY require a non-empty array value","status":"INVALID_ARGUMENT"}}
+== firestore query composite operator
+400 application/json
+{"error":{"code":400,"message":"unsupported composite op \"BAD\"","status":"INVALID_ARGUMENT"}}
+== firestore query unary operator
+400 application/json
+{"error":{"code":400,"message":"unsupported unary op \"IS_NAN\" (IS_NAN/IS_NOT_NAN are not modeled)","status":"INVALID_ARGUMENT"}}
+== firestore aggregation without from
+400 application/json
+{"error":{"code":400,"message":"from clause required","status":"INVALID_ARGUMENT"}}
+== firestore aggregation without operator
+400 application/json
+{"error":{"code":400,"message":"at least one aggregation required","status":"INVALID_ARGUMENT"}}
+== firestore aggregation of no kind
+400 application/json
+{"error":{"code":400,"message":"aggregation must set one of count/sum/avg","status":"INVALID_ARGUMENT"}}
+== firestore aggregation negative limit
+400 application/json
+{"error":{"code":400,"message":"limit and offset must not be negative","status":"INVALID_ARGUMENT"}}
+== firestore partition count
+400 application/json
+{"error":{"code":400,"message":"partitionCount must be positive","status":"INVALID_ARGUMENT"}}
+== firestore partition of one collection
+400 application/json
+{"error":{"code":400,"message":"partitionQuery requires a collection group query (allDescendants)","status":"INVALID_ARGUMENT"}}
+== firestore partition with a limit
+400 application/json
+{"error":{"code":400,"message":"partitionQuery does not support filters, limits, offsets, cursors or projections","status":"INVALID_ARGUMENT"}}
+== firestore partition order
+400 application/json
+{"error":{"code":400,"message":"partitionQuery only supports ordering by __name__ ascending","status":"INVALID_ARGUMENT"}}
+== firestore commit to another database
+400 application/json
+{"error":{"code":400,"message":"Resource name \"projects/demo/databases/other/documents/c/d\" does not belong to database \"projects/demo/databases/(default)\".","status":"INVALID_ARGUMENT"}}
+== firestore commit to no document
+400 application/json
+{"error":{"code":400,"message":"missing document id in name: projects/demo/databases/(default)/documents/c","status":"INVALID_ARGUMENT"}}
+== firestore batch write to another database
+400 application/json
+{"error":{"code":400,"message":"Resource name \"projects/demo/databases/other/documents/c/d\" does not belong to database \"projects/demo/databases/(default)\".","status":"INVALID_ARGUMENT"}}
+== firestore batch get from another database
+400 application/json
+{"error":{"code":400,"message":"Resource name \"projects/demo/databases/other/documents/c/d\" does not belong to database \"projects/demo/databases/(default)\".","status":"INVALID_ARGUMENT"}}
+== firestore patch with another name
+400 application/json
+{"error":{"code":400,"message":"Resource name \"projects/demo/databases/other/documents/c/d\" does not belong to database \"projects/demo/databases/(default)\".","status":"INVALID_ARGUMENT"}}
+== firestore nested array
+400 application/json
+{"error":{"code":400,"message":"invalid JSON: an array value cannot directly contain another array value","status":"INVALID_ARGUMENT"}}
+== firestore documents of a missing database
+404 application/json
+{"error":{"code":404,"message":"The database none does not exist for project demo","status":"NOT_FOUND"}}
+== firestore commit to a missing database
+404 application/json
+{"error":{"code":404,"message":"The database none does not exist for project demo","status":"NOT_FOUND"}}
+== firestore database type
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"type\"","errors":[{"message":"invalid value \"BAD\" for \"type\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore database concurrency
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"concurrencyMode\"","errors":[{"message":"invalid value \"BAD\" for \"concurrencyMode\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore patched database protection
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"deleteProtectionState\"","errors":[{"message":"invalid value \"BAD\" for \"deleteProtectionState\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore index scope
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"queryScope\"","errors":[{"message":"invalid value \"BAD\" for \"queryScope\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore index API
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"apiScope\"","errors":[{"message":"invalid value \"BAD\" for \"apiScope\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore index order
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"order\"","errors":[{"message":"invalid value \"BAD\" for \"order\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore index array
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"arrayConfig\"","errors":[{"message":"invalid value \"BAD\" for \"arrayConfig\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore field index scope
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"queryScope\"","errors":[{"message":"invalid value \"BAD\" for \"queryScope\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore export address
+400 application/json
+{"error":{"code":400,"message":"outputUriPrefix must be of the form gs://BUCKET_NAME[/PATH]","errors":[{"message":"outputUriPrefix must be of the form gs://BUCKET_NAME[/PATH]","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore export of a missing database
+404 application/json
+{"error":{"code":404,"message":"database \"none\" not found","errors":[{"message":"database \"none\" not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== firestore import address
+400 application/json
+{"error":{"code":400,"message":"inputUriPrefix must be of the form gs://BUCKET_NAME[/PATH]","errors":[{"message":"inputUriPrefix must be of the form gs://BUCKET_NAME[/PATH]","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
