@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -53,6 +54,15 @@ func (m *Mock) CreateSnapshot(_ context.Context, cfg driver.SnapshotConfig) (*dr
 func (m *Mock) CreateVolumeBackup(
 	_ context.Context, volumeID, displayName, backupType string, boot bool, tags map[string]string,
 ) (*driver.SnapshotInfo, error) {
+	source := "volumeId"
+	if boot {
+		source = "bootVolumeId"
+	}
+
+	if err := ocierr.Required(source, volumeID); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

@@ -59,6 +59,19 @@ InstanceResolver is an optional capability: finding an instance by any id
 
 - `ResolveInstance`: ResolveInstance returns the driver id of the instance ref names, for use
 
+### OCICompute
+
+OCICompute is the part of OCI Compute whose requests the portable driver
+
+- `FindOCIInstances`
+- `GetOCIInstance`
+- `GetOCIVolume`
+- `GetVolumeBackup`: GetVolumeBackup reads a backup of a boot volume or of a block volume. A
+- `LaunchOCIInstance`
+- `MoveOCIResource`: MoveOCIResource moves a resource to another compartment. resourceType is
+- `SaveInstanceConfiguration`
+- `UpdateOCIInstance`
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

@@ -6880,6 +6880,38 @@
         ]
       },
       {
+        "name": "OCICompute",
+        "doc": "OCICompute is the part of OCI Compute whose requests the portable driver",
+        "operations": [
+          {
+            "name": "FindOCIInstances"
+          },
+          {
+            "name": "GetOCIInstance"
+          },
+          {
+            "name": "GetOCIVolume"
+          },
+          {
+            "name": "GetVolumeBackup",
+            "doc": "GetVolumeBackup reads a backup of a boot volume or of a block volume. A"
+          },
+          {
+            "name": "LaunchOCIInstance"
+          },
+          {
+            "name": "MoveOCIResource",
+            "doc": "MoveOCIResource moves a resource to another compartment. resourceType is"
+          },
+          {
+            "name": "SaveInstanceConfiguration"
+          },
+          {
+            "name": "UpdateOCIInstance"
+          }
+        ]
+      },
+      {
         "name": "PlacementGroups",
         "doc": "PlacementGroups is an optional AWS-only capability for EC2 placement groups",
         "operations": [

@@ -101,7 +101,7 @@ func TestBootVolumeCreateAndUpdate(t *testing.T) {
 		source driver.OCISourceDetails
 		code   cerrors.Code
 	}{
-		{name: "no source", source: driver.OCISourceDetails{}},
+		{name: "no source", source: driver.OCISourceDetails{}, code: cerrors.InvalidArgument},
 		{name: "image", source: driver.OCISourceDetails{SourceType: "image", ID: f.image}},
 		{name: "backup", source: driver.OCISourceDetails{SourceType: "bootVolumeBackup", ID: backup.ID}},
 		{

@@ -32,17 +32,12 @@ func (h *Handler) createVolumeGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
 	spec, ok := groupSpec(w, r, &req)
 	if !ok {
 		return
 	}
 
-	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
 	g, err := h.extras.CreateVolumeGroup(ctx, spec)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)

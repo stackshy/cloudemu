@@ -45,19 +45,18 @@ func (h *Handler) createInstanceConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
+	spec := computedriver.OCIInstanceConfigurationSpec{
+		CompartmentID: req.CompartmentID,
+		DisplayName:   req.DisplayName,
+		Tags:          freeformOf(req.FreeformTags),
 	}
 
-	launch, ok := configLaunch(w, r, req.InstanceDetails)
-	if !ok {
-		return
+	if d := req.InstanceDetails; d != nil {
+		spec.InstanceType = d.InstanceType
+		spec.Launch = toLaunchSpec(d.LaunchDetails)
 	}
 
-	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
-	cfg, err := h.extras.CreateInstanceConfiguration(ctx, req.DisplayName, launch,
-		freeformOf(req.FreeformTags))
+	cfg, err := h.extras.SaveInstanceConfiguration(r.Context(), spec)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -67,30 +66,13 @@ func (h *Handler) createInstanceConfig(w http.ResponseWriter, r *http.Request) {
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toInstanceConfigResponse(cfg))
 }
 
-// configLaunch reads the launch details an instance configuration saves,
-// rejecting the instance types CloudEmu does not model.
-func configLaunch(
-	w http.ResponseWriter, r *http.Request, details *instanceConfigurationDetails,
-) (computedriver.OCILaunchSpec, bool) {
-	if details == nil || details.LaunchDetails == nil {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "instanceDetails.launchDetails is required"))
-
-		return computedriver.OCILaunchSpec{}, false
-	}
-
-	if details.InstanceType != "" && details.InstanceType != instanceTypeCompute {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
-			"instance configuration type "+details.InstanceType+" is not emulated; use compute"))
-
-		return computedriver.OCILaunchSpec{}, false
-	}
-
-	return toLaunchSpec(details.LaunchDetails), true
-}
-
 // toLaunchSpec projects OCI's saved launch details onto the provider's.
-func toLaunchSpec(l *instanceConfigurationLaunch) computedriver.OCILaunchSpec {
-	spec := computedriver.OCILaunchSpec{
+func toLaunchSpec(l *instanceConfigurationLaunch) *computedriver.OCILaunchSpec {
+	if l == nil {
+		return nil
+	}
+
+	spec := &computedriver.OCILaunchSpec{
 		CompartmentID:      l.CompartmentID,
 		AvailabilityDomain: l.AvailabilityDomain,
 		FaultDomain:        l.FaultDomain,
@@ -146,15 +128,10 @@ func (h *Handler) updateInstanceConfig(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 
-	if req.InstanceDetails != nil {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
-			"instanceDetails cannot be updated; create a new instance configuration"))
+	upd := displayNameUpdate(req.DisplayName, req.FreeformTags)
+	upd.ChangesLaunch = req.InstanceDetails != nil
 
-		return
-	}
-
-	cfg, err := h.extras.UpdateInstanceConfiguration(r.Context(), id,
-		displayNameUpdate(req.DisplayName, req.FreeformTags))
+	cfg, err := h.extras.UpdateInstanceConfiguration(r.Context(), id, upd)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -203,7 +180,7 @@ func (h *Handler) launchFromConfig(w http.ResponseWriter, r *http.Request, id st
 	var overrides computedriver.OCILaunchSpec
 
 	if req.LaunchDetails != nil {
-		overrides = toLaunchSpec(req.LaunchDetails)
+		overrides = *toLaunchSpec(req.LaunchDetails)
 		compartmentID = firstNonEmpty(overrides.CompartmentID, compartmentID)
 	}
 

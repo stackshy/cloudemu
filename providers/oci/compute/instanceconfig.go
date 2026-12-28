@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -160,6 +161,29 @@ func (m *Mock) CreateInstanceConfiguration(
 	return &out, nil
 }
 
+// SaveInstanceConfiguration implements driver.OCICompute.
+//
+//cloudemu:operation workrequest
+func (m *Mock) SaveInstanceConfiguration(
+	ctx context.Context, spec driver.OCIInstanceConfigurationSpec,
+) (*driver.OCIInstanceConfiguration, error) {
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
+	if spec.Launch == nil {
+		return nil, cerrors.New(cerrors.InvalidArgument, "instanceDetails.launchDetails is required")
+	}
+
+	if spec.InstanceType != "" && spec.InstanceType != instanceTypeCompute {
+		return nil, cerrors.New(cerrors.Unimplemented,
+			"instance configuration type "+spec.InstanceType+" is not emulated; use compute")
+	}
+
+	return m.CreateInstanceConfiguration(
+		scope.WithCompartment(ctx, spec.CompartmentID), spec.DisplayName, *spec.Launch, spec.Tags)
+}
+
 // GetInstanceConfiguration returns one instance configuration by OCID.
 func (m *Mock) GetInstanceConfiguration(_ context.Context, id string) (*driver.OCIInstanceConfiguration, error) {
 	m.mu.RLock()
@@ -199,6 +223,10 @@ func (m *Mock) ListInstanceConfigurations(_ context.Context, compartmentID strin
 func (m *Mock) UpdateInstanceConfiguration(
 	_ context.Context, id string, upd driver.OCIUpdate,
 ) (*driver.OCIInstanceConfiguration, error) {
+	if upd.ChangesLaunch {
+		return nil, cerrors.New(cerrors.InvalidArgument, "instanceDetails cannot be updated; create a new instance configuration")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

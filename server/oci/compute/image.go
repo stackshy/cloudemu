@@ -26,11 +26,6 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
 	if req.InstanceID == "" {
 		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
 			"only instanceId-sourced images are emulated; imageSourceDetails imports from Object Storage"))
@@ -38,7 +33,7 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
 	info, err := h.compute.CreateImage(ctx, computedriver.ImageConfig{
 		InstanceID:  req.InstanceID,
 		Name:        req.DisplayName,

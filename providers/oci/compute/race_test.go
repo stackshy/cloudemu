@@ -115,7 +115,9 @@ func TestReturnedValuesAreCopies(t *testing.T) {
 	f := newFixture(t)
 	tags := map[string]string{"env": "prod"}
 
-	bv, err := f.compute.CreateBootVolume(f.ctx, driver.OCIBootVolume{DisplayName: "boot", Tags: tags})
+	bv, err := f.compute.CreateBootVolume(f.ctx, driver.OCIBootVolume{
+		DisplayName: "boot", Tags: tags, SourceDetails: driver.OCISourceDetails{SourceType: "image", ID: f.image},
+	})
 	require.NoError(t, err)
 
 	bv.Tags["env"] = "changed"

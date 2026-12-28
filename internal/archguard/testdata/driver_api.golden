@@ -1385,6 +1385,14 @@ services/compute/driver.LaunchTemplateModifier.ModifyLaunchTemplate(context.Cont
 services/compute/driver.LaunchTemplateVersioner.CreateLaunchTemplateVersion(context.Context, CreateLaunchTemplateVersionInput) (*LaunchTemplateVersion, error)
 services/compute/driver.LaunchTemplateVersioner.DescribeLaunchTemplateVersions(context.Context, DescribeLaunchTemplateVersionsInput) ([]LaunchTemplateVersion, error)
 services/compute/driver.LaunchTemplateVersioner.GetLaunchTemplateData(context.Context, string) (*InstanceConfig, error)
+services/compute/driver.OCICompute.FindOCIInstances(context.Context, OCIInstanceFilter) ([]Instance, error)
+services/compute/driver.OCICompute.GetOCIInstance(context.Context, string) (*Instance, error)
+services/compute/driver.OCICompute.GetOCIVolume(context.Context, string) (*VolumeInfo, error)
+services/compute/driver.OCICompute.GetVolumeBackup(context.Context, string, bool) (*SnapshotInfo, error)
+services/compute/driver.OCICompute.LaunchOCIInstance(context.Context, OCILaunch) (*Instance, error)
+services/compute/driver.OCICompute.MoveOCIResource(context.Context, string, string, string) error
+services/compute/driver.OCICompute.SaveInstanceConfiguration(context.Context, OCIInstanceConfigurationSpec) (*OCIInstanceConfiguration, error)
+services/compute/driver.OCICompute.UpdateOCIInstance(context.Context, string, OCIInstanceUpdate) (*Instance, error)
 services/compute/driver.PlacementGroups.CreatePlacementGroup(context.Context, PlacementGroupConfig) (*PlacementGroup, error)
 services/compute/driver.PlacementGroups.DeletePlacementGroup(context.Context, string) error
 services/compute/driver.PlacementGroups.DescribePlacementGroups(context.Context, []string, []string) ([]PlacementGroup, error)

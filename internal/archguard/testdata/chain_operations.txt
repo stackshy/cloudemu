@@ -486,9 +486,7 @@ server/gcp:BucketProject	debt	H1	H1-def-driverless-providers	2
 server/oci/compute:AttachBootVolume	debt	H1	H1-def-driverless-providers
 server/oci/compute:AttachVNIC	debt	H1	H1-def-driverless-providers
 server/oci/compute:AttachVolumeToInstance	debt	H1	H1-def-driverless-providers
-server/oci/compute:ChangeCompartment	debt	H1	H1-def-driverless-providers
 server/oci/compute:CreateBootVolume	debt	H1	H1-def-driverless-providers
-server/oci/compute:CreateInstanceConfiguration	debt	H1	H1-def-driverless-providers
 server/oci/compute:CreateInstancePool	debt	H1	H1-def-driverless-providers
 server/oci/compute:CreateVolumeBackup	debt	H1	H1-def-driverless-providers
 server/oci/compute:CreateVolumeFrom	debt	H1	H1-def-driverless-providers
