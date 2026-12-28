@@ -6,6 +6,7 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -197,10 +198,22 @@ func (m *Mock) decryptVersion(ctx context.Context, v *driver.SecretVersion) (*dr
 	return v, nil
 }
 
+// maxSecretNameLen is the longest secret name.
+const maxSecretNameLen = 512
+
+// secretNamePattern is the set of names a caller can choose. An AWS service
+// creates its own secrets with names that contain "!".
+var secretNamePattern = regexp.MustCompile(`^[A-Za-z0-9/_+=.@-]+$`)
+
 // CreateSecret creates a new secret with an initial value.
 //
 //nolint:gocritic // hugeParam: cfg matches the driver.Secrets interface signature.
 func (m *Mock) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value []byte) (*driver.SecretInfo, error) {
+	if cfg.OwningService == "" && (len(cfg.Name) > maxSecretNameLen || !secretNamePattern.MatchString(cfg.Name)) {
+		return nil, errors.NewReasonf(errors.InvalidArgument,
+			"ValidationException", "Invalid name. Use 1-%d characters: letters, digits, and /_+=.@-.", maxSecretNameLen)
+	}
+
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "secret name is required")
 	}
@@ -516,6 +529,10 @@ func (m *Mock) PutSecretValue(ctx context.Context, name string, value []byte) (*
 func (m *Mock) PutSecretValueStaged(
 	ctx context.Context, name string, value []byte, clientRequestToken string, versionStages []string,
 ) (*driver.SecretVersion, error) {
+	if len(value) == 0 {
+		return nil, errors.New(errors.InvalidArgument, "You must provide a value for either SecretString or SecretBinary")
+	}
+
 	sd, ok := m.secrets.Get(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)

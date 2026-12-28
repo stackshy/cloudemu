@@ -24087,6 +24087,29 @@
             "doc": "VaultIDByLabel returns the vault whose OCIVaultInfo.EndpointLabel is"
           }
         ]
+      },
+      {
+        "name": "PasswordGenerator",
+        "doc": "PasswordGenerator is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "GetRandomPassword"
+          }
+        ]
+      },
+      {
+        "name": "PolicyChecker",
+        "doc": "PolicyChecker is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "PutResourcePolicyBlockingPublic",
+            "doc": "PutResourcePolicyBlockingPublic is PutResourcePolicy with"
+          },
+          {
+            "name": "ValidateResourcePolicy",
+            "doc": "ValidateResourcePolicy returns what is wrong with policy, nothing when it"
+          }
+        ]
       }
     ],
     "providers": {

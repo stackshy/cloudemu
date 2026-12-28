@@ -4687,6 +4687,9 @@ services/secrets/driver.OCIVaults.ListVaults(context.Context, string) ([]OCIVaul
 services/secrets/driver.OCIVaults.ScheduleVaultDeletion(context.Context, string, string, string) (*OCIVaultInfo, error)
 services/secrets/driver.OCIVaults.UpdateVault(context.Context, string, OCIVaultUpdate) (*OCIVaultInfo, error)
 services/secrets/driver.OCIVaults.VaultIDByLabel(context.Context, string) (string, bool)
+services/secrets/driver.PasswordGenerator.GetRandomPassword(context.Context, PasswordConfig) (string, error)
+services/secrets/driver.PolicyChecker.PutResourcePolicyBlockingPublic(context.Context, string, string) (*SecretInfo, error)
+services/secrets/driver.PolicyChecker.ValidateResourcePolicy(context.Context, string) ([]PolicyFinding, error)
 services/secrets/driver.Secrets.CreateSecret(context.Context, SecretConfig, []byte) (*SecretInfo, error)
 services/secrets/driver.Secrets.DeleteSecret(context.Context, string) error
 services/secrets/driver.Secrets.GetSecret(context.Context, string) (*SecretInfo, error)
