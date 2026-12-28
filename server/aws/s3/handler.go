@@ -138,13 +138,21 @@ func md5Sum(data []byte) []byte {
 	return sum[:]
 }
 
-// Routes declares S3 as the catch-all: bucket names are arbitrary, so S3 is
-// tried after every other route and declines requests of other protocols or
-// signed for another service.
+// Routes declares S3 twice. A request signed for S3 is S3's whatever its path,
+// so a bucket may have the name of another service's root path, such as
+// "clusters". An unsigned one names no service, so S3 is tried after every other
+// route and declines requests of other protocols or signed for another service.
 func (*Handler) Routes() []server.Route {
 	return server.WithCodec(awsrestxml.S3(awsrestxml.S3Errors()), []server.Route{
+		{Service: serviceName, Match: server.Match{SigningName: serviceName}, Owns: claimsSigned},
 		{Service: serviceName, Catchall: true, Owns: claimsRequest},
 	})
+}
+
+// claimsSigned reports whether r, signed for S3, is for S3 itself. S3 Control
+// signs with the same name and sends the account in a header on every request.
+func claimsSigned(r *http.Request) bool {
+	return r.Header.Get("X-Amz-Account-Id") == "" && claimsRequest(r)
 }
 
 // claimsRequest reports whether r is a request this handler serves.
