@@ -1,155 +1,127 @@
-# Chaos Engineering
+# Chaos
 
-CloudEmu can make services fail or slow down for a set period of time. This lets your tests exercise the code that handles cloud failures.
+What does your app do when S3 is down, or when a call suddenly takes five seconds? With CloudEmu you can find out. You tell it which calls should fail or slow down, and for how long.
 
-## How it works
+```sh
+cloudemu start
+cloudemu chaos apply --scenario outage --native s3 --duration 30s
+```
 
-The chaos engine is an interceptor. Pass it to a provider with `config.WithInterceptors`, then apply scenarios at runtime. Each scenario affects every driver call it matches, whether the call comes from the Go API or from an SDK behind the wire server. The chain it runs in is described in [Architecture](architecture-details.md#interceptors).
+For the next 30 seconds every S3 call gets "service unavailable". Then S3 works again by itself.
 
-There are two ways to use it:
-
-- **A running server** (`cloudemu serve` or the Docker image): `cloudemu inject` and `cloudemu chaos`, or the HTTP endpoints below. This works for an app in any language.
-- **Go library mode**: you pass the engine to a provider yourself.
+There are two tools. `chaos` is for bad weather: it lasts for a while and then ends. `inject` is for precise faults: this call, this error, until you take it away.
 
 ## On a running server
 
-### Fail chosen calls
+### Bad weather
 
-`inject` makes the calls a rule selects fail with an error you choose:
-
-```bash
-cloudemu inject set --native s3 --operation PutObject --code Throttled
-aws s3api put-object --bucket demo --key k      # fails
-cloudemu inject list
-cloudemu inject clear --native s3               # or clear with no filter: every rule
-```
-
-The same over HTTP, on any cloud listener:
-
-```bash
-curl -X POST http://127.0.0.1:4566/_cloudemu/inject \
-  -d '{"native":"s3","operation":"PutObject","code":"Throttled","message":"slow down","policy":{"type":"nth","n":3}}'
-curl http://127.0.0.1:4566/_cloudemu/inject
-curl -X DELETE 'http://127.0.0.1:4566/_cloudemu/inject?native=s3&operation=PutObject'
-curl -X DELETE http://127.0.0.1:4566/_cloudemu/inject
-```
-
-| Field | Meaning |
-|---|---|
-| `cloud` | `aws`, `azure`, `gcp`, `oci`, `openshift` or `kubernetes` |
-| `service` | the capability label, the same in every cloud: `storage`, `compute`, `database`, ... |
-| `native` | the provider's own name: `s3`, `blobstorage`, `gcs`, ... |
-| `operation` | the driver method behind the API call (see below) |
-| `code` | `NotFound`, `AlreadyExists`, `InvalidArgument`, `FailedPrecondition`, `PermissionDenied`, `Throttled`, `Internal`, `Unimplemented`, `ResourceExhausted`, `Unavailable`, `Unauthenticated` or `Aborted` |
-| `message` | the error text (default `injected <code>`) |
-| `policy` | `{"type":"always"}` (default), `{"type":"nth","n":3}` (every third call), `{"type":"countdown","n":3}` (the first three calls) or `{"type":"probabilistic","p":0.5}` |
-
-A rule needs at least one of `cloud`, `service` and `native`. Setting the same rule again replaces it. When several rules match a call, the first one set whose policy fires wins.
-
-`operation` is the Go method the server calls, not always the API's name: an S3 `CreateBucket` runs `CreateBucketWithOptions`, a DynamoDB `PutItem` runs `PutItemConditional`. Leave it out to fail every call of the service.
-
-### Outages, latency and throttling
-
-`chaos` starts a scenario that ends by itself:
-
-```bash
+```sh
 cloudemu chaos apply --scenario latency --cloud gcp --service storage --latency 200ms --duration 30s
 cloudemu chaos list
-cloudemu chaos stop c-1     # or stop with no id: every scenario
+cloudemu chaos stop c-1     # one of them, or all of them without an id
 ```
 
-```bash
-curl -X POST http://127.0.0.1:4566/_cloudemu/chaos \
+There are four things you can start:
+
+- `outage`: every call returns `Unavailable`.
+- `latency --latency 200ms`: every call takes that much longer.
+- `failure --rate 0.2`: one call in five returns `Unavailable`.
+- `throttle --rps 10`: more than ten calls a second, and the rest return `Throttled`.
+
+### Precise faults
+
+```sh
+cloudemu inject set --native s3 --operation PutObject --code Throttled
+aws --endpoint-url http://localhost:4566 s3api put-object --bucket photos --key cat.jpg
+# An error occurred (SlowDown) when calling the PutObject operation
+
+cloudemu inject list
+cloudemu inject clear --native s3     # or every rule without a filter
+```
+
+If the call seems to hang for a moment, that's the AWS CLI. It retries throttled calls before it gives up, as it would against the real S3.
+
+By default the rule hits every matching call. `--policy` changes that.
+
+To test your retries, fail only the first three calls with `--policy countdown --n 3`. `--policy nth --n 3` fails every third call, and `--policy probabilistic --p 0.5` about half of them.
+
+### Which calls?
+
+Both tools take the same filters. Give at least one.
+
+- `--cloud`: `aws`, `azure`, `gcp`, `oci`, `openshift` or `kubernetes`
+- `--service`: the kind of service, with the same name in every cloud, such as `storage`, `compute`, `database` or `messagequeue`
+- `--native`: the name in one cloud, such as `s3`, `blobstorage` or `gcs`
+
+`inject` also takes `--operation`. This is the name of the Go method behind the API call, and that isn't always the name in the API. For example, S3 `CreateBucket` is `CreateBucketWithOptions`, and DynamoDB `PutItem` is `PutItemConditional`. If a rule doesn't hit, leave the operation out.
+
+### With serve or Docker
+
+The commands above find a server that you started with `cloudemu start`. For any other one, use HTTP. It works on the port of every cloud:
+
+```sh
+curl -X POST http://localhost:4566/_cloudemu/chaos \
   -d '{"scenario":"latency","cloud":"gcp","service":"storage","latency":"200ms","duration":"30s"}'
-# {"id":"c-1","scenario":"latency",...,"expires":"..."}
-curl http://127.0.0.1:4566/_cloudemu/chaos
-curl -X DELETE http://127.0.0.1:4566/_cloudemu/chaos/c-1
-curl -X DELETE http://127.0.0.1:4566/_cloudemu/chaos
+curl http://localhost:4566/_cloudemu/chaos
+curl -X DELETE http://localhost:4566/_cloudemu/chaos/c-1
+
+curl -X POST http://localhost:4566/_cloudemu/inject \
+  -d '{"native":"s3","operation":"PutObject","code":"Throttled","message":"slow down","policy":{"type":"nth","n":3}}'
+curl http://localhost:4566/_cloudemu/inject
+curl -X DELETE 'http://localhost:4566/_cloudemu/inject?native=s3&operation=PutObject'
 ```
 
-| `scenario` | Needs | What it does |
-|---|---|---|
-| `outage` | | every matching call returns `Unavailable` |
-| `latency` | `latency` | every matching call takes that much longer |
-| `failure` | `rate` (above 0, at most 1) | that fraction of the matching calls returns `Unavailable` |
-| `throttle` | `rps` | calls beyond `rps` per second return `Throttled` |
+The fields have the names of the flags. A `DELETE` without an id or a filter removes everything.
 
-`cloud`, `service` and `native` select the calls as for `inject`, and `duration` is always needed.
+`code` can be `NotFound`, `AlreadyExists`, `InvalidArgument`, `FailedPrecondition`, `PermissionDenied`, `Throttled`, `Internal`, `Unimplemented`, `ResourceExhausted`, `Unavailable`, `Unauthenticated` or `Aborted`.
 
 ### Good to know
 
-- `POST /_cloudemu/reset` clears every rule and scenario. They are never saved in a snapshot, and a restore or rewind leaves them as they are.
-- With `--enforce-auth` both endpoints need the [admin token](standalone-server.md#under---enforce-auth). The commands read it from the run directory or `CLOUDEMU_ADMIN_TOKEN`.
-- An answer has the error format of the protocol, but not yet always the status and code the real cloud uses for a throttled or denied call. Some services answer a plain 500 for now.
-- Calls to the Kubernetes API itself are not covered yet. Azure resource groups and a few other services without a driver interface are not either.
+- A reset clears all rules and scenarios. Loading a snapshot doesn't touch them, and a snapshot doesn't contain them.
+- When several rules match a call, the oldest one that fires wins. Setting the same rule again replaces it.
+- With `--enforce-auth` the HTTP calls need the admin token.
+- The error arrives in the format your SDK expects. Some services still send a plain 500 where the real cloud would send a more specific status.
+- You can't break calls to the Kubernetes API itself, nor a few parts such as Azure resource groups.
 
 ## In Go
 
-The `httptest.NewServer` below is the in-process wiring. It is not a suggestion to start cloudemu from a `_test.go` file for integration tests; use [server mode and an SDK endpoint override](integration.md) for those.
+Create an engine, hand it to the provider and apply scenarios while your test runs:
 
 ```go
-import (
-    "github.com/stackshy/cloudemu/v2"
-    "github.com/stackshy/cloudemu/v2/features/chaos"
-    "github.com/stackshy/cloudemu/v2/config"
-    awsserver "github.com/stackshy/cloudemu/v2/server/aws"
-)
-
 engine := chaos.New(config.RealClock{})
 defer engine.Stop()
 
-// The same provider works for the Go API and the SDK-compat path.
-cloud := cloudemu.NewAWS(config.WithInterceptors(engine))
+aws := cloudemu.NewAWS(config.WithInterceptors(engine))
 
-srv := awsserver.New(awsserver.Drivers{S3: cloud.S3})
-ts  := httptest.NewServer(srv)
-
-// Apply a scenario; SDK calls during the window will fail or slow down.
-engine.Apply(chaos.ServiceOutage("storage", 5*time.Second))
+outage := engine.Apply(chaos.ServiceOutage("storage", 5*time.Second))
+err := aws.S3.CreateBucket(ctx, "photos")    // fails
+errors.Is(err, chaos.ErrChaosInjected)       // true
+outage.Stop()                                // don't wait for the end
 ```
 
-`chaos.New` needs a clock. With a `config.FakeClock` the windows follow `Advance`, and an injected delay returns at once.
+An SDK that talks to a server built on this provider sees the same failures. With a `config.FakeClock` you decide when the outage is over, and delays don't really wait.
 
-## Scenarios
+You can start the same four from Go:
 
-| Scenario | What it does |
-|---|---|
-| `ServiceOutage(svc, duration)` | Every call to `svc` returns `Unavailable` until the window expires |
-| `LatencySpike(svc, extra, duration)` | Adds `extra` latency on every call to `svc` |
-| `ProbabilisticFailure(svc, op, err, p, duration)` | Returns `err` on a fraction `p` of calls to `svc.op` |
-| `Throttle(svc, op, qps, duration)` | Returns `Throttled` once a token bucket of `qps` calls, refilled at `qps` per second, is empty |
-| `Composite(scenarios...)` | Combines several scenarios; latencies sum, first error wins |
-| `Only(filter, scenario)` | Narrows a scenario to the calls the filter matches |
+- `ServiceOutage(svc, duration)`: every call returns `Unavailable`.
+- `LatencySpike(svc, extra, duration)`: every call takes `extra` longer.
+- `ProbabilisticFailure(svc, op, err, p, duration)`: a share `p` of the calls returns `err`.
+- `Throttle(svc, op, qps, duration)`: calls above `qps` per second return `Throttled`.
 
-`engine.Apply` returns an `*Active` handle. Call `.Stop()` on it to end the scenario before it expires.
+`Composite(scenarios...)` runs several at once. Delays add up, and the first error wins. `Only(filter, scenario)` limits a scenario to some of the calls.
 
-The errors of `ServiceOutage` and `Throttle` match `errors.Is(err, chaos.ErrChaosInjected)`.
-
-## Choosing the calls
-
-`svc` is the capability label of a service, the same in every cloud: `storage`, `compute`, `database`, `cache`, `dns`, `iam`, `messagequeue` and so on. An empty `svc` or `op` matches any. To pick one cloud or one native service, narrow the scenario:
+`svc` is the kind of service, such as `storage`. Leave `svc` or `op` empty to match all of them. To hit one cloud only, wrap the scenario:
 
 ```go
-// GCS fails; S3 and Blob Storage on the same engine do not.
+// GCS fails. S3 and Blob Storage keep working.
 engine.Apply(chaos.Only(
     chaos.Filter{Cloud: "gcp", Native: "gcs"},
     chaos.ServiceOutage("storage", 5*time.Second),
 ))
 ```
 
-Every driver call that can return an error is covered. Calls one service makes on another inside the provider are not: an outage of `kms` fails KMS calls, not an S3 write that encrypts with a KMS key. There is no option to change that yet (it is on the list of [known gaps](architecture-rules.md#deferrals)).
+Afterwards, `engine.Recorded()` tells you which calls were hit (the last 100,000), and `engine.Reset()` clears that list.
 
-## Inspecting what happened
+One thing may surprise you: calls that services make to each other are never hit. With a KMS outage your own KMS calls fail, but S3 can still encrypt an object with a KMS key.
 
-```go
-events := engine.Recorded()  // the Effects that were applied, with the calls' labels (the latest 100,000 at most)
-engine.Reset()               // clear the buffer between test phases
-```
-
-## Planned
-
-- `SlowDegradation` (latency ramps up over a window)
-- `BurstFailure` (N consecutive failures)
-- `NetworkPartition` (cross-service: A → B fails, B → A is fine)
-- Pre-built scenarios based on real cloud incidents (e.g. the 2017 AWS us-east-1 S3 outage)
-- Cascade failures via the dependency graph
+To fail single calls from Go, use the [injector](features.md#watch-slow-down-or-break-your-calls).

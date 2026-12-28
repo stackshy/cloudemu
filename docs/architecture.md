@@ -50,13 +50,15 @@ Go code that uses CloudEmu as a library skips the first two steps. The rest is t
 
 ## Who does what
 
-| Part | Its job | It never | Where |
-|---|---|---|---|
-| Server | finds the handler, does the checks every service needs | knows a single service | `server/` |
-| Handler | translates between HTTP and Go | decides anything or keeps data | `server/<cloud>/<service>` |
-| Driver | lists what a service can do, as a Go interface | contains code that does it | `services/<service>/driver` |
-| Interceptors | act on every call: recording, delays, failures | know a single service | `features/` |
-| Provider | follows the rules of the real service and keeps the data | knows about HTTP | `providers/<cloud>/<service>` |
+**The server** finds the handler and does the checks that every service needs. It doesn't know any single service. Its code is in `server/`.
+
+**A handler** translates between HTTP and Go. It decides nothing and keeps no data. You find it in `server/<cloud>/<service>`.
+
+**A driver** is a Go interface that lists what a service can do, without any code that does it. It's in `services/<service>/driver`.
+
+**The interceptors** act on every call, whatever the service: they record it, delay it or make it fail. They're in `features/`.
+
+**A provider** follows the rules of the real service and keeps the data. It knows nothing about HTTP. It's in `providers/<cloud>/<service>`.
 
 Some older handlers still make decisions of their own. Please don't add more: Go code skips the handler, so it would miss them.
 

@@ -34,10 +34,12 @@ func TestRenderService_PerLanguageSummary(t *testing.T) {
 				}},
 			},
 			wantLines: []string{
-				"**cache verified per language:**",
-				"- Go: AWS 1/2 · GCP 1/2",
+				"**AWS (ElastiCache)**: 1 of 2 operations tested",
+				"**GCP (Memorystore)**: 1 of 2 operations tested",
+				"- Tested with Go: `CreateCache`\n",
+				"- Not tested yet: `Get`\n",
 			},
-			absentText: []string{"Python", "verified via Go SDK"},
+			absentText: []string{"Python", "Not available"},
 		},
 		{
 			name: "multiple languages each get their own row, untested omitted",
@@ -50,8 +52,8 @@ func TestRenderService_PerLanguageSummary(t *testing.T) {
 				}},
 			},
 			wantLines: []string{
-				"- Go: AWS 2/2",
-				"- Python: AWS 1/2",
+				"**AWS (S3)**: 2 of 2 operations tested",
+				"- Tested with Go: `PutObject`, `GetObject`\n- Tested with Python: `PutObject`\n",
 			},
 			// Go is listed before Python (clientOrder); Java has no data so no row.
 			absentText: []string{"Java", ".NET"},
@@ -64,8 +66,7 @@ func TestRenderService_PerLanguageSummary(t *testing.T) {
 				}},
 			},
 			wantLines: []string{
-				"- Go: AWS 1/1",
-				"- sdkRust: AWS 1/1",
+				"- Tested with Go: `SendMessage`\n- Tested with sdkRust: `SendMessage`\n",
 			},
 		},
 	}
@@ -89,44 +90,38 @@ func TestRenderService_PerLanguageSummary(t *testing.T) {
 	}
 }
 
-// TestRenderService_CellSymbols asserts a verified cell shows ✅ and an
-// untested-but-supported cell shows the middot, and that only verified cells
-// count toward the per-language totals.
-func TestRenderService_CellSymbols(t *testing.T) {
+// TestRenderService_Status asserts that only a passing client makes an
+// operation tested, and that an operation one provider lacks is named there.
+func TestRenderService_Status(t *testing.T) {
 	rows := []entry{
 		{Service: "dns", Operation: "CreateZone", Providers: map[string]cell{
 			"aws": {Native: "Route53", Clients: map[string]string{"sdkGo": sdkPass}},
+			"gcp": {Native: "CloudDNS", Clients: map[string]string{"sdkGo": "fail"}},
 		}},
 		{Service: "dns", Operation: "ListZones", Providers: map[string]cell{
 			"aws": {Native: "Route53"},
 		}},
 	}
 
-	out := renderOne("dns", rows)
+	want := "## dns\n\n" +
+		"**AWS (Route53)**: 1 of 2 operations tested\n\n- Tested with Go: `CreateZone`\n- Not tested yet: `ListZones`\n\n" +
+		"**GCP (CloudDNS)**: 0 of 1 operations tested\n\n- Not tested yet: `CreateZone`\n- Not available: `ListZones`\n\n"
 
-	if !strings.Contains(out, "| CreateZone | ✅ |") {
-		t.Errorf("verified cell should render ✅\n%s", out)
-	}
-
-	if !strings.Contains(out, "| ListZones | · |") {
-		t.Errorf("supported-but-untested cell should render middot\n%s", out)
-	}
-
-	if !strings.Contains(out, "- Go: AWS 1/2") {
-		t.Errorf("only the verified operation should count\n%s", out)
+	if got := renderOne("dns", rows); got != want {
+		t.Errorf("rendered service:\n%s\nwant:\n%s", got, want)
 	}
 }
 
 // TestOrderedClients keeps known clients in clientOrder and sorts unknowns last.
 func TestOrderedClients(t *testing.T) {
-	counts := map[string]map[string]int{
-		"sdkPython": {"aws": 1},
-		"sdkGo":     {"aws": 1},
-		"sdkZeta":   {"aws": 1},
-		"sdkAlpha":  {"aws": 1},
+	byClient := map[string][]string{
+		"sdkPython": {"Get"},
+		"sdkGo":     {"Get"},
+		"sdkZeta":   {"Get"},
+		"sdkAlpha":  {"Get"},
 	}
 
-	got := orderedClients(counts)
+	got := orderedClients(byClient)
 	want := []string{"sdkGo", "sdkPython", "sdkAlpha", "sdkZeta"}
 
 	if strings.Join(got, ",") != strings.Join(want, ",") {

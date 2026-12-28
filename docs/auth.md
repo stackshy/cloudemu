@@ -1,14 +1,22 @@
 # Auth and IAM
 
-By default cloudemu accepts any credentials, so SDKs work with dummy values such as `test` / `test`. Start the server with `--enforce-auth` to authenticate requests and authorize AWS calls against IAM policies.
+Normally CloudEmu doesn't care who you are. Any credentials work, even `test` / `test`.
+
+That's handy until you want to know whether your IAM policy is right. Then start the server with `--enforce-auth`:
 
 ```bash
 cloudemu serve --enforce-auth --admin-token devtoken
 ```
 
-## Seeding the first access key
+Every request then needs valid credentials, and on AWS your policies decide what it may do.
 
-Under `--enforce-auth` there is no unsigned way to create the first IAM access key. Seed one with the admin token (printed once at startup if you don't set `--admin-token`):
+Azure, GCP, OCI and Kubernetes check who you are, but not yet what you may do. A valid login there can do everything.
+
+This is for testing. Don't use it to protect a server that others can reach.
+
+## AWS: try a policy
+
+You need an access key, but you can't create one without having one. The admin token gets you out of that. Use it to add the first user:
 
 ```bash
 curl -X POST http://localhost:4566/_cloudemu/seed \
@@ -16,77 +24,168 @@ curl -X POST http://localhost:4566/_cloudemu/seed \
   -d '{"iamUsers":[{"name":"admin","accessKeys":[{"accessKeyId":"AKIAADMIN00000000001","secretAccessKey":"adminsecret"}]}]}'
 ```
 
-Access key IDs must be `AKIA` followed by 16 uppercase letters or digits. Then use that key with the AWS CLI or SDKs to create users, policies and keys as usual.
+(An access key ID is `AKIA` and 16 capital letters or digits.)
 
-## What is checked
+From here on it's the normal AWS CLI. The admin creates Bob, and Bob may only list buckets:
 
-| Cloud | Authentication | Authorization |
-|---|---|---|
-| AWS | SigV4 signature from a registered IAM access key or an STS temporary (`ASIA`) credential. Unknown or expired sessions are rejected, as are requests outside a 5-minute clock skew. Returns `403`, or `400` from services that speak the AWS JSON protocol, such as DynamoDB, SQS and KMS. A denied permission has the same status. | IAM policies, explicit deny overriding allow. Per operation for query and JSON-RPC services; per resource for S3 (bucket and object ARNs), Lambda (including resource-based policies and function URLs), Route 53, CloudFront and invokes of API Gateway REST methods with `AWS_IAM`; service level for other REST services. |
-| Azure | `Authorization: Bearer` token with an accepted audience, unexpired `exp` and a principal claim. Returns `401`. | Not enforced (no RBAC). |
-| GCP | `Authorization: Bearer` token: an access token from the emulator's `/token` endpoint or `generateAccessToken`, a self-signed service-account JWT, or the admin token. Returns `401` with Google's `UNAUTHENTICATED` body. | Not enforced yet (no IAM role checks). |
-| OCI | An OCI request signature (`Authorization: Signature ...`, RSA-SHA256) made with an API key a user holds, covering the request target, host and date; a POST, PUT or PATCH also covers `x-content-sha256`, `content-type` and `content-length`, except Object Storage PutObject and UploadPart. The body must match its signed hash and the date must be within 5 minutes. The admin token is also accepted as a bearer token. Returns `401` `NotAuthenticated`. Pre-authenticated request URLs (`/p/...`) need no signature. A bucket with `publicAccessType` `ObjectRead` serves GetObject, HeadObject and ListObjects without credentials, and `ObjectReadWithoutList` the first two; an unsigned read of any other bucket answers `404` `BucketNotFound` as if it did not exist. | Not enforced. |
-| Kubernetes | `Authorization: Bearer` with the token in the kubeconfig the cloud issued for that cluster, a token the cluster's OpenShift OAuth server minted, an `aws eks get-token` token signed by an IAM key or STS session (EKS), a GCP access token from the emulator (GKE), or the admin token. A wrong token gets `401`. A request with no token gets `401` on EKS from Kubernetes 1.32 on, and `403` (`system:anonymous`) elsewhere, where `/version` stays open. For a cluster that does not exist it gets `401`, and `404` with a token. `/healthz`, `/livez` and `/readyz` are open on every cluster. | Not enforced (no RBAC). |
-| OpenShift Cluster Manager (ROSA, on the AWS port) | `Authorization: Bearer` with an access token of the token endpoint (15 minutes), or the admin token. The token endpoint takes the admin token or a seeded offline token. Returns `401` in the OCM error format. | Not enforced (no OCM roles). |
+```bash
+export AWS_ENDPOINT_URL=http://localhost:4566 AWS_DEFAULT_REGION=us-east-1
+export AWS_ACCESS_KEY_ID=AKIAADMIN00000000001 AWS_SECRET_ACCESS_KEY=adminsecret
 
-## Stages per cloud
+aws s3 mb s3://photos
+aws iam create-user --user-name bob
+aws iam create-access-key --user-name bob
+aws iam put-user-policy --user-name bob --policy-name list-buckets --policy-document \
+  '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:ListAllMyBuckets","Resource":"*"}]}'
+```
 
-Every cloud checks a request in the same order (see [the request pipeline](architecture-details.md#request-pipeline)). Only authentication and authorization depend on `--enforce-auth`; the other checks always run.
+Switch to Bob's key and see what happens:
 
-| Stage | AWS | Azure | GCP | OCI | Kubernetes | OCM |
-|---|---|---|---|---|---|---|
-| Authenticate | SigV4 | bearer token claims | bearer token | request signature | cluster token | SSO access token |
-| Admit | none | api-version of Resource Manager and Key Vault calls | none | none | none | none |
-| Scope | region | subscription, resource group | project | compartment of a list | none | none |
-| Authorize | IAM policies | not yet | not yet | not yet | not yet | not yet |
-| Containers | none | provider registration, resource group | none | none | none | none |
-| Locks | none | management locks | none | none | none | none |
-| Audit | CloudTrail | Activity Log | Cloud Audit Logs | not yet | not yet | not yet |
+```console
+$ aws s3 ls
+2026-12-28 10:36:18 photos
 
-CloudTrail records the calls a service answered, with `errorCode` and `errorMessage` for a failure, and the calls IAM denied. The Activity Log records writes, deletes and actions as `Started` and then `Succeeded` or `Failed`, and the ones refused for a missing resource group, an unregistered provider or a lock as `Failed`. No cloud records a request that failed authentication.
+$ aws s3 ls s3://photos
+An error occurred (AccessDenied) when calling the ListObjectsV2 operation: User: arn:aws:iam::000000000000:user/bob is not authorized to perform: s3:ListBucket on resource: arn:aws:s3:::photos because no identity-based policy allows the s3:ListBucket action
+```
 
-A request for something cloudemu does not serve also needs valid credentials. Only then does it get the not-implemented answer.
+One difference to know: **a user without any policy may do everything here.** That's why the admin above needs none. The real AWS would deny everything.
 
-## OCI API keys
+Keys from `AssumeRole` work too, and the trust policy of the role decides who gets them.
 
-Under `--enforce-auth` create the first OCI user and API key with the admin token, then sign every call with the key as the OCI SDKs and CLI do:
+## GCP: get a service account key
+
+Create the account and its key with the admin token:
+
+```bash
+curl -X POST http://localhost:4569/v1/projects/cloudemu-local/serviceAccounts \
+  -H "Authorization: Bearer devtoken" -H "Content-Type: application/json" \
+  -d '{"accountId":"app"}'
+
+curl -X POST http://localhost:4569/v1/projects/cloudemu-local/serviceAccounts/app@cloudemu-local.iam.gserviceaccount.com/keys \
+  -H "Authorization: Bearer devtoken" | jq -r .privateKeyData | base64 -d > key.json
+
+export GOOGLE_APPLICATION_CREDENTIALS=$PWD/key.json
+```
+
+The key file points at CloudEmu, not at Google. So Google SDKs, `gcloud auth activate-service-account` and the Terraform provider log in with it as they always do.
+
+The project must exist. `cloudemu-local` always does, and `--gcp-project` adds others.
+
+## Azure: nothing to do
+
+`az login` with a service principal and the `azurerm` Terraform provider get their tokens from CloudEmu and keep working. A token must have the right audience, must not be expired and must name a principal. CloudEmu can't check its signature, because only Microsoft has that key.
+
+## OCI: add an API key
+
+Create a user and upload the public half of your key with the admin token:
 
 ```bash
 curl -X POST http://localhost:4571/20160918/users -H "Authorization: Bearer devtoken" \
   -H "Content-Type: application/json" \
-  -d '{"compartmentId":"<tenancy OCID>","name":"admin","description":"signs OCI calls"}'
+  -d '{"compartmentId":"ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy","name":"admin","description":"signs OCI calls"}'
+
 curl -X POST http://localhost:4571/20160918/users/<user OCID>/apiKeys -H "Authorization: Bearer devtoken" \
   -H "Content-Type: application/json" -d "{\"key\": $(jq -Rs . < oci_api_key_public.pem)}"
 ```
 
-The answer carries the key's `fingerprint`. Put the tenancy OCID, the user OCID, the fingerprint and the private key in the OCI config file. `UploadApiKey`, `ListApiKeys` and `DeleteApiKey` work through the SDKs too; a deleted key, or every key of a deleted user, stops signing at once.
+Put the tenancy, the user OCID, the `fingerprint` from the answer and your private key into the OCI config file. The SDKs and the CLI sign with it. (OCI runs only if you start it, with `--providers aws,azure,gcp,oci`.)
 
-## Kubernetes cluster tokens
+## Kubernetes
 
-Each kind of cluster takes the credentials its cloud hands out, the same ones on the Kubernetes listener and under `/k8s/` of every cloud port:
+Use the kubeconfig that the cloud gives you, as usual. Each kind of cluster takes the token its cloud hands out:
 
-| Cluster | Accepted token |
-|---|---|
-| EKS | what `aws eks get-token` prints: a presigned STS URL signed for the cluster's name, valid for 15 minutes |
-| GKE | a Google access token from the emulator, as `gke-gcloud-auth-plugin` gets one |
-| AKS | the token in the kubeconfig of `az aks get-credentials --admin` (local accounts), unless `disableLocalAccounts` is set. A cluster with Microsoft Entra integration (`aadProfile`) also takes an Entra token for the AKS server application, as `kubelogin` gets it |
-| ARO, ROSA | the token in the admin kubeconfig, or one the cluster's OAuth server minted |
+- EKS takes what `aws eks get-token` prints. It's valid for 15 minutes.
+- GKE takes a Google access token, the kind `gke-gcloud-auth-plugin` gets for you.
+- AKS takes the one in the kubeconfig of `az aks get-credentials --admin`, unless you set `disableLocalAccounts`. A cluster with Microsoft Entra integration (`aadProfile`) also takes the Entra token that `kubelogin` gets.
+- ARO and ROSA take the one in the admin kubeconfig, or one from the OAuth server of the cluster.
 
-The kubeconfig token of AKS, ARO and ROSA is minted for each cluster when it is created and survives snapshots and restarts. Real ARO and ROSA admin kubeconfigs carry a client certificate instead; the emulator uses the bearer token on purpose.
+The real ARO and ROSA put a client certificate into the admin kubeconfig. CloudEmu uses a token there.
 
-### OpenShift users
+## The admin token
 
-The OAuth server of an ARO or ROSA cluster checks passwords, also without `--enforce-auth`:
+It opens everything under `/_cloudemu`, where you reset, seed and take snapshots. Only `health` works without it. GCP, OCI and Kubernetes also take it as a bearer token, as you saw above.
 
-- ARO: `oc login -u kubeadmin` takes the password `az aro list-credentials` prints. Deleting the Secret `kubeadmin` in `kube-system` removes the user.
-- ROSA: add an identity provider with `rosa create idp --type htpasswd`, or `POST /api/clusters_mgmt/v1/clusters/{id}/identity_providers`.
-- Both: an htpasswd file with bcrypt lines in a Secret in `openshift-config`, named by the `OAuth` object `cluster`, works as on a real cluster.
+If you don't choose one with `--admin-token` or `CLOUDEMU_ADMIN_TOKEN`, CloudEmu makes one up and prints it at the start. With `cloudemu start --enforce-auth` it goes into a file in `~/.cloudemu`, and commands such as `cloudemu snapshot` find it there.
 
-An in-process server (`awsserver.New` and the others) with `K8sAPI` and `EnforceAuth` checks the same credentials. It knows only its own cloud's tokens. To serve one data plane on several clouds, build one server with `server/kubernetes.NewServer` and set it as `K8sServer` in the `Drivers` of each.
+---
 
-## ROSA (OpenShift Cluster Manager) tokens
+The rest of this page is for looking things up.
 
-Under `--enforce-auth` seed an offline token, then log in with it:
+## AWS in detail
+
+Requests need a valid SigV4 signature and a clock that is at most 5 minutes off. The errors are 403, or 400 for services that speak the AWS JSON protocol, such as DynamoDB, SQS and KMS.
+
+How closely a policy is checked depends on the service.
+
+Services that speak the AWS query or JSON protocol, such as EC2, IAM, SQS, DynamoDB and KMS, check the operation: may you call `iam:CreateUser`? A denied EC2 call answers `UnauthorizedOperation`, the others `AccessDenied`.
+
+S3, Lambda, Route 53 and CloudFront also check the resource, so a policy for one bucket or one function works. Calls to an API Gateway REST method with `AWS_IAM` do too, and need `execute-api:Invoke`.
+
+The other REST services, such as EKS, are checked as a whole. You need a grant like `eks:*` on `*`. **A finer policy on one of them is denied**, and a `Deny` that touches the service denies every call to it.
+
+A few things behave in a way you may not expect:
+
+- **S3.** Bucket policies aren't evaluated. A copy also needs `s3:GetObject` on the source. If you delete many objects at once and may not delete one of them, the whole request is denied. The real S3 deletes the others. A bucket name in the host works for `<bucket>.s3.localhost`, `<bucket>.s3.localhost.localstack.cloud` and the names AWS uses. A presigned URL may live 7 days at most.
+- **Lambda.** The policy of the function counts too: it can let a user or a role session invoke it. A function URL without auth answers only if that policy allows everybody, as `aws lambda add-permission --principal '*'` does. Creating a function with tags needs `lambda:TagResource`, and with layers `lambda:GetLayerVersion`.
+- **Route 53 and CloudFront.** Making a private zone also needs `ec2:DescribeVpcs`. `CreateDistributionWithTags` also needs `cloudfront:TagResource` on `distribution/*`.
+- **Roles.** The trust policy decides who may assume a role, with conditions such as `sts:ExternalId`. If it names the whole account, the caller needs a policy that allows `sts:AssumeRole` as well. Session tags need `sts:TagSession`, and a source identity needs `sts:SetSourceIdentity`. If you delete a user and create another with the same name, the new one isn't trusted.
+- **Temporary credentials.** Those from `GetFederationToken` and `GetSessionToken` can't call IAM. In STS, both can call `GetCallerIdentity`, and a session token also `AssumeRole`. A role session can't ask for either kind.
+- **The account root** may do everything, like a user without a policy. A role session always needs its policies.
+
+Calls that AWS serves without credentials, such as a Cognito sign-in, need none here either. The policies of an API Gateway API are not evaluated.
+
+An `AssumeRoleWithWebIdentity` or `AssumeRoleWithSAML` call must not be signed, so a signed one is refused.
+
+## GCP in detail
+
+CloudEmu accepts an access token from its own `/token` endpoint or from `generateAccessToken`, a JWT that a service account signed itself, and the admin token. Anything else gets a 401.
+
+The `/token` endpoint works without `--enforce-auth` as well. It takes service account keys (the `jwt-bearer` grant) and answers `invalid_grant` for a bad signature, an assertion older than an hour, a disabled key or a deleted account. Deleting or disabling an account stops its tokens at once.
+
+`signBlob` and `signJwt` sign with a key that Google would manage for the account. It shows up in `keys.list` as `SYSTEM_MANAGED` and you can't delete it. `signJwt` doesn't add an `exp` for you.
+
+To check a signature, get the public keys of an account. You don't need a token for these:
+
+```bash
+curl http://localhost:4569/service_accounts/v1/jwk/app@cloudemu-local.iam.gserviceaccount.com           # JSON Web Key Set
+curl http://localhost:4569/service_accounts/v1/metadata/x509/app@cloudemu-local.iam.gserviceaccount.com  # X.509 certificates
+curl http://localhost:4569/service_accounts/v1/metadata/raw/app@cloudemu-local.iam.gserviceaccount.com   # modulus and exponent
+```
+
+What isn't there: API keys (`?key=`), public objects (`allUsers`), user credentials, workload identity federation and ID tokens. A signed URL for Cloud Storage isn't verified, so with `--enforce-auth` it needs a token too. The gRPC port for Bigtable takes the same tokens as the REST port. Clients that use `BIGTABLE_EMULATOR_HOST` send none, so give them one yourself or run a server without `--enforce-auth`.
+
+## Azure in detail
+
+The audience of a token can be Resource Manager, Graph, a data-plane host such as `https://storage.azure.com`, or CloudEmu's own address. The token endpoint sets it from the `scope` or `resource` you ask for.
+
+Only the client credentials flow exists. Device code, authorize and logout answer `invalid_request`. The metadata, OpenID and token endpoints are open to everybody.
+
+## OCI in detail
+
+The signature must cover the request target, the host and the date, and for a request with a body also its hash, type and length. (`PutObject` and `UploadPart` don't sign the body.) The date may be 5 minutes off. A failure is a `401 NotAuthenticated`.
+
+Pre-authenticated request URLs need no signature. A bucket with public access `ObjectRead` can be read and listed by anyone, and one with `ObjectReadWithoutList` can be read. Any other bucket answers an unsigned read with 404.
+
+When you delete a key or its user, the key stops working at once. Instance, resource and security-token principals don't exist here.
+
+## Kubernetes in detail
+
+A wrong token gets a 401. No token gets a 401 on EKS from version 1.32 on, and a 403 for `system:anonymous` everywhere else. `/healthz`, `/livez` and `/readyz` are always open.
+
+### Logging in to OpenShift
+
+ARO and ROSA clusters check passwords, even without `--enforce-auth`.
+
+On ARO, `oc login -u kubeadmin` takes the password that `az aro list-credentials` prints. Delete the Secret `kubeadmin` in `kube-system` and that user is gone.
+
+On ROSA, add users with `rosa create idp --type htpasswd`. On both, you can also put an htpasswd file with bcrypt lines into a Secret in `openshift-config` and name it in the `OAuth` object `cluster`, as on a real cluster. Other identity providers, such as GitHub or LDAP, are stored, but nobody can log in with them.
+
+If you build a server in Go with `K8sAPI` and `EnforceAuth`, it knows only the tokens of its own cloud. To share the clusters between clouds, create one server with `server/kubernetes.NewServer` and set it as `K8sServer` in the `Drivers` of each.
+
+## ROSA in detail
+
+The API of the OpenShift Cluster Manager takes the admin token or an access token from its own token endpoint. To get one, seed an offline token and trade it in:
 
 ```bash
 curl -X POST http://localhost:4566/_cloudemu/seed \
@@ -95,45 +194,21 @@ curl -X POST http://localhost:4566/auth/realms/redhat-external/protocol/openid-c
   -d grant_type=refresh_token -d client_id=cloud-services -d refresh_token=my-offline-token
 ```
 
-The answer holds an access token for `/api/clusters_mgmt/`, valid for 15 minutes. A service account sends the seeded token as its `client_secret`. `rosa login --token` reads the token it is given as a JWT, so seed one that has the form of a JWT with `"typ":"Offline"`. Tokens survive snapshots and restarts; the state file holds only a hash of an offline token.
+The access token is valid for 15 minutes. A service account sends the seeded token as its `client_secret`. `rosa login --token` expects a JWT, so seed one that looks like a JWT with `"typ":"Offline"`.
 
-## GCP service-account keys
+## Stages per cloud
 
-Under `--enforce-auth` the first GCP request has to use the admin token as its bearer, which lets you create a service account and a key:
+A request passes the same checks in the same order in every cloud ([request pipeline](architecture-details.md#request-pipeline)). The first and the fourth need `--enforce-auth`. The rest is always on:
 
-```bash
-curl -X POST http://localhost:4569/v1/projects/my-proj/serviceAccounts \
-  -H "Authorization: Bearer devtoken" -H "Content-Type: application/json" \
-  -d '{"accountId":"app-account"}'
-curl -X POST http://localhost:4569/v1/projects/my-proj/serviceAccounts/app-account@my-proj.iam.gserviceaccount.com/keys \
-  -H "Authorization: Bearer devtoken" | jq -r .privateKeyData | base64 -d > key.json
-export GOOGLE_APPLICATION_CREDENTIALS=key.json
-```
+1. **Who is calling?** With `--enforce-auth`, CloudEmu checks the signature or the token.
+2. **Is the request well formed?** Resource Manager and Key Vault on Azure want an `api-version`.
+3. **Where does it belong?** That's the region on AWS, the subscription and resource group on Azure, the project on GCP and the compartment on OCI.
+4. **Is it allowed?** With `--enforce-auth`, AWS checks the IAM policies.
+5. **Does that place exist?** Azure wants the resource group to exist and the provider to be registered. GCP wants the project to exist.
+6. **Is it locked?** Azure has management locks.
 
-`keys.create` mints a real RSA key. The key file's `token_uri` points back at the emulator's own `/token` endpoint, so Google SDKs, `gcloud auth activate-service-account` and the `google` Terraform provider sign in the normal way. Snapshots carry these private keys and the access tokens the emulator issued, so a token keeps working after a restore or a restart until it expires.
+After that, AWS writes the call to CloudTrail, Azure to the Activity Log and GCP to the Cloud Audit Logs.
 
-`/token` (also `/oauth2/v4/token`) is served with or without `--enforce-auth`. It accepts the `jwt-bearer` grant only and answers Google's `invalid_grant` errors for a bad signature, an assertion older than an hour, a disabled key or a deleted service account. `generateAccessToken` returns a token that works against the other APIs.
+CloudTrail has the calls that a service answered, failed ones included, and the ones IAM denied. The Activity Log has writes, deletes and actions, also when a lock or a missing resource group stopped them. A request with bad credentials isn't recorded anywhere.
 
-`signBlob` and `signJwt` sign (RS256) with the account's Google-managed RSA key and return its `keyId`. The key is created on first use, is kept in snapshots, and shows up in `keys.list` as `SYSTEM_MANAGED`. It does not count toward the ten user-managed keys and cannot be deleted, enabled or disabled through the keys API. `keys.list` accepts distinct `keyTypes` filters. `keys.get` returns base64-encoded `publicKeyData` when requested with `publicKeyType=TYPE_X509_PEM_FILE` (certificate) or `TYPE_RAW_PUBLIC_KEY` (DER SubjectPublicKeyInfo). A JWT from `signJwt` with the right claims is accepted as a bearer and at `/token`. The account's public keys are served without a token, as on `www.googleapis.com`:
-
-```bash
-curl http://localhost:4569/service_accounts/v1/metadata/x509/app-account@my-proj.iam.gserviceaccount.com   # X.509 certificates
-curl http://localhost:4569/service_accounts/v1/metadata/raw/app-account@my-proj.iam.gserviceaccount.com    # modulus and exponent
-curl http://localhost:4569/service_accounts/v1/jwk/app-account@my-proj.iam.gserviceaccount.com             # JSON Web Key Set
-```
-
-`AssumeRole` follows the role's trust policy. Signed `AssumeRoleWithWebIdentity` and `AssumeRoleWithSAML` calls are refused. The `/_cloudemu` admin endpoints, except `health`, require the admin token.
-
-## Limits
-
-- Principals with no policies attached, and the root identity, are unrestricted. Real AWS denies a principal with no policies.
-- REST services without per-operation checks only accept a service-wide grant such as `eks:*`.
-- Azure token signatures are not verified, because cloudemu does not hold Azure AD's signing keys.
-- Accepted Azure audiences are the Resource Manager and Graph audiences, Azure data-plane hosts, and the emulator's own address (host and port of the request). cloudemu's token endpoint sets `aud` from the requested `scope` or `resource`, as Entra does (`https://storage.azure.com/.default` gives `https://storage.azure.com`), and uses its own address when the request names neither. So `az login` and the `azurerm` provider keep working with `--enforce-auth`, and a storage or Key Vault token is accepted on a storage account or vault host. The Azure metadata, OpenID discovery and token endpoints stay open without a token. The device code, authorize and logout endpoints answer a JSON `invalid_request` error, because only the client credentials flow is emulated.
-- GCP checks authentication only. Roles and project IAM bindings are not evaluated, so any authenticated caller can do anything.
-- GCP API keys (`?key=`) are not supported under `--enforce-auth` and get `401`. Public objects (`allUsers`) are not honoured either.
-- GCP token endpoint (POST), API discovery, service-account public keys and `/_cloudemu` are reachable without a token. GCS signed URLs are not verified, so under `--enforce-auth` they need a bearer token too. Deleting or disabling a service account stops its issued tokens at once. Undelete restores its keys. Creating a new account with the same email revokes old access tokens and starts with no keys. User credentials (`authorized_user`), workload identity federation and ID tokens are not emulated. Google-managed keys are not rotated, and `signJwt` never adds a missing `exp` claim (the deprecated `iam.googleapis.com` method does).
-- The GCP gRPC port (the Bigtable admin API) takes the same bearer tokens as the REST port and answers `UNAUTHENTICATED` without one. Clients that dial through `BIGTABLE_EMULATOR_HOST` send no credentials, so they need per-RPC credentials or a server without `--enforce-auth`. Health checks and reflection stay open.
-- OCI checks authentication only: IAM policies are not evaluated. Instance, resource and security-token principals are not emulated.
-- Kubernetes checks authentication only: there is no RBAC. The OpenShift OAuth server knows `kubeadmin` and the users of htpasswd identity providers (bcrypt only); other provider types are stored but sign nobody in.
-- `--enforce-auth` is for testing auth behavior locally. It is not a security boundary.
+If you call something that CloudEmu doesn't have, you still need valid credentials to be told so.

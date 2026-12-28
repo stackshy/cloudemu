@@ -1,6 +1,8 @@
 # Architecture rules
 
-This is the reference behind [architecture.md](architecture.md). It lists the rules of the code base, the tests that enforce them, and the problems we know about. You need it when a guard test fails, or when your change leaves a gap on purpose.
+This page lists the rules of the code and the tests that check them. You don't need it to use CloudEmu or to make a first change; [Architecture](architecture.md) is enough for that.
+
+Come here when a test whose name starts with `TestGuard` fails. Search this page for the name and you find the rule behind it. You also need the page when your change leaves a gap on purpose, because known gaps are written down here.
 
 Tests read the tables on this page. Keep one row per line, keep the order, and don't rename the headings.
 

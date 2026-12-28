@@ -1,14 +1,14 @@
-# cloudemu Testcontainers module
+# CloudEmu in Testcontainers
 
-Run the [cloudemu](https://github.com/stackshy/cloudemu) standalone server in a
-container for out-of-process integration tests, using
-[Testcontainers-Go](https://golang.testcontainers.org/).
+Start CloudEmu in a container from a Go test, and stop it when the test is over. It uses [Testcontainers for Go](https://golang.testcontainers.org/), so you need Docker.
 
-This is a **separate Go module** so `testcontainers-go` (and the Docker client
-it pulls in) never becomes a dependency of the core `cloudemu` module.
+```bash
+go get github.com/stackshy/cloudemu/v2/contrib/testcontainers
+```
 
 ```go
 import (
+    "context"
     "testing"
 
     cloudemu "github.com/stackshy/cloudemu/v2/contrib/testcontainers"
@@ -23,26 +23,31 @@ func TestMyApp(t *testing.T) {
     }
     defer ctr.Terminate(ctx)
 
-    endpoint, _ := ctr.AWSEndpoint(ctx) // http://host:mappedPort
-    // point aws-sdk-go-v2 at `endpoint` (o.BaseEndpoint), then run your code.
+    endpoint, _ := ctr.AWSEndpoint(ctx)
+    // give endpoint to the AWS SDK as its BaseEndpoint, then run your code
 
-    ctr.Reset(ctx)             // clean slate between tests
-    ctr.Seed(ctx, myFixtures)  // load a known baseline (seed.Fixtures or any JSON-able value)
+    ctr.Reset(ctx)            // empty it between tests
+    ctr.Seed(ctx, myFixtures) // or load test data
 }
 ```
 
-Methods: `AWSEndpoint`, `AzureEndpoint`, `GCPEndpoint`, `KubernetesEndpoint`,
-`Reset`, `Seed`, plus the embedded Testcontainers container (`Terminate`, …).
-Pin a version or use a local image with `cloudemu.WithImage("...")`.
+The port is a free one, so ask for the address each time. For the other clouds there are `AzureEndpoint`, `GCPEndpoint` and `KubernetesEndpoint`. `Seed` takes a `seed.Fixtures` or anything that becomes the [same JSON](../../docs/standalone-server-reference.md#what-a-seed-can-hold).
 
-`cloudemu.WithEnforceAuth(token)` starts the server with `--enforce-auth` and
-the given admin token (pass `""` to have one generated); `Reset` and `Seed`
-send it for you. The flag is appended to any command set by an earlier option.
-Access key ids must look like real ones (`AKIA` plus 16 uppercase letters or
-digits). Seed your first IAM
-user with a known key (`{"iamUsers":[{"name":"admin","accessKeys":[{"accessKeyId":"AKIA...","secretAccessKey":"..."}]}]}`)
-before making signed calls.
+For a fixed version or an image of your own, pass `cloudemu.WithImage("...")` to `Run`.
 
-The module's own acceptance test builds the image from the repo `Dockerfile`, so
-it needs Docker and fails without it; run it with `go test ./...` from this
-directory.
+## With credentials checked
+
+`cloudemu.WithEnforceAuth(token)` starts the server with `--enforce-auth`. `Reset` and `Seed` send the token for you. If you pass `""`, it makes one up.
+
+Your app then needs a real key. Seed the first user before you make a call:
+
+```json
+{ "iamUsers": [{ "name": "admin", "accessKeys": [
+    { "accessKeyId": "AKIAADMIN00000000001", "secretAccessKey": "change-me" } ] }] }
+```
+
+An access key ID is `AKIA` and 16 capital letters or digits.
+
+## Tests of this module
+
+`go test ./...` in this directory builds the image from the `Dockerfile` of the repository. It needs Docker and fails without it.
