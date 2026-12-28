@@ -1467,7 +1467,7 @@ func (m *Mock) CompleteMultipartUpload(ctx context.Context, bucket, key, uploadI
 		return err
 	}
 
-	ordered, err := validateAndOrderParts(mp, parts, uploadID)
+	ordered, err := checkedParts(mp, parts, uploadID)
 	if err != nil {
 		return err
 	}
@@ -1506,12 +1506,20 @@ func (m *Mock) CompleteMultipartUpload(ctx context.Context, bucket, key, uploadI
 	return nil
 }
 
-// validateAndOrderParts checks every requested part exists and (when the caller
-// supplied an ETag) matches the stored part, then returns the parts' bytes in
-// ascending PartNumber order. It works on one read of the parts, so a
-// concurrent UploadPart cannot change them between the check and the assembly.
-func validateAndOrderParts(mp *multipartUpload, parts []driver.UploadPart, uploadID string) ([][]byte, error) {
+// checkedParts returns the bytes of the requested parts, which have to be in
+// ascending order, uploaded, and (when the caller supplied an ETag) the same as
+// the stored part. It works on one read of the parts, so a concurrent
+// UploadPart cannot change them between the check and the assembly.
+func checkedParts(mp *multipartUpload, parts []driver.UploadPart, uploadID string) ([][]byte, error) {
+	for i := 1; i < len(parts); i++ {
+		if parts[i].PartNumber <= parts[i-1].PartNumber {
+			return nil, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPartOrder", "The list of parts was not in ascending order. "+
+				"The parts list must be specified in order by part number.")
+		}
+	}
+
 	all := partsByNumber(mp)
+	out := make([][]byte, 0, len(parts))
 
 	for _, p := range parts {
 		stored, exists := all[p.PartNumber]
@@ -1527,9 +1535,11 @@ func validateAndOrderParts(mp *multipartUpload, parts []driver.UploadPart, uploa
 			return nil, cerrors.Newf(cerrors.InvalidArgument,
 				"part %d ETag does not match the uploaded part in upload %q", p.PartNumber, uploadID)
 		}
+
+		out = append(out, stored)
 	}
 
-	return orderedPartData(all, parts), nil
+	return out, nil
 }
 
 // partsByNumber reads the upload's parts keyed by part number.
@@ -1541,22 +1551,6 @@ func partsByNumber(mp *multipartUpload) map[int][]byte {
 		if n, err := strconv.Atoi(k); err == nil {
 			out[n] = data
 		}
-	}
-
-	return out
-}
-
-// orderedPartData returns each requested part's bytes in ascending PartNumber
-// order. S3 assembles (and hashes) parts by ascending PartNumber regardless of
-// the order the client lists them in CompleteMultipartUpload; sorting keeps an
-// out-of-order (or unsorted-SDK) Complete from corrupting the object or ETag.
-func orderedPartData(allParts map[int][]byte, parts []driver.UploadPart) [][]byte {
-	ordered := append([]driver.UploadPart(nil), parts...)
-	sort.Slice(ordered, func(i, j int) bool { return ordered[i].PartNumber < ordered[j].PartNumber })
-
-	out := make([][]byte, 0, len(ordered))
-	for _, p := range ordered {
-		out = append(out, allParts[p.PartNumber])
 	}
 
 	return out
