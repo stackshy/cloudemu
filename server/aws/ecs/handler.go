@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
@@ -53,7 +54,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	awsjson.WriteError(w, http.StatusBadRequest, "ClientException", "unknown ECS operation: "+op)
+	writeErr(w, cerrors.New(cerrors.NotFound, "unknown ECS operation: "+op))
 }
 
 // epoch converts a stored RFC3339 timestamp to Unix seconds for AWS JSON 1.1

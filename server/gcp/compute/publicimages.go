@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -55,8 +56,7 @@ func (h *Handler) getImageFromFamily(w http.ResponseWriter, r *http.Request, rp 
 //nolint:gocritic // rp is a request-scoped value
 func servePublicImages(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if r.Method != http.MethodGet {
-		gcprest.WriteError(w, http.StatusForbidden, "forbidden",
-			"Required 'compute.images.create' permission for 'projects/"+rp.Project+"'")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.PermissionDenied, "Required 'compute.images.create' permission for 'projects/"+rp.Project+"'"))
 
 		return
 	}
@@ -89,8 +89,8 @@ func servePublicImages(w http.ResponseWriter, r *http.Request, rp gcprest.Resour
 	default:
 		img, ok := gcecompute.GetPublicImage(rp.Project, rp.ResourceName)
 		if !ok {
-			gcprest.WriteError(w, http.StatusNotFound, "notFound",
-				"The resource 'projects/"+rp.Project+"/global/images/"+rp.ResourceName+"' was not found")
+			gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound,
+				"The resource 'projects/"+rp.Project+"/global/images/"+rp.ResourceName+"' was not found"))
 
 			return
 		}
@@ -101,8 +101,8 @@ func servePublicImages(w http.ResponseWriter, r *http.Request, rp gcprest.Resour
 
 //nolint:gocritic // rp is a request-scoped value
 func writeImageFamilyNotFound(w http.ResponseWriter, rp gcprest.ResourcePath) {
-	gcprest.WriteError(w, http.StatusNotFound, "notFound",
-		"The resource 'projects/"+rp.Project+"/global/images/family/"+rp.Action+"' was not found")
+	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound,
+		"The resource 'projects/"+rp.Project+"/global/images/family/"+rp.Action+"' was not found"))
 }
 
 func toPublicImageResponse(img *gcecompute.PublicImage, host string) imageResponse {

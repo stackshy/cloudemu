@@ -3,6 +3,7 @@ package privatedns
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 )
@@ -20,8 +21,8 @@ func (h *Handler) createOrUpdateLink(w http.ResponseWriter, r *http.Request, rp 
 	link := buildLink(&body)
 
 	if h.vnetExists != nil && link.VirtualNetworkID != "" && !h.vnetExists(r.Context(), link.VirtualNetworkID) {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidResourceReference",
-			"Resource "+link.VirtualNetworkID+" referenced by resource was not found.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidResourceReference,
+			"Resource "+link.VirtualNetworkID+" referenced by resource was not found."))
 		return
 	}
 

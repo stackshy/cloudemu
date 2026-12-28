@@ -71,37 +71,37 @@ func TestErrorsGolden(t *testing.T) {
 		writeConditionalResult(w, new(writeItemRequest), nil, cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonConditionalCheckFailed, servetest.ErrorGoldenMessage).WithDetails(driver.ReturnedItem{}))
 	})
 	pair("awsjson.WriteError 400 ExpiredIteratorException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ExpiredIteratorException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeExpiredIterator, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 IdempotentParameterMismatchException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "IdempotentParameterMismatchException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.ReasonIdempotentParameterMismatch, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 PointInTimeRecoveryUnavailableException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "PointInTimeRecoveryUnavailableException", servetest.ErrorGoldenMessage)
+		writeBackupErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), "BackupNotFoundException")
 	})
 	pair("awsjson.WriteError 400 ReplicaNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ReplicaNotFoundException", servetest.ErrorGoldenMessage)
+		writeGlobalTableErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), "GlobalTableNotFoundException")
 	})
 	pair("awsjson.WriteError 400 ResourceInUseException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ResourceInUseException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ResourceNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ResourceNotFoundException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 TableAlreadyExistsException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "TableAlreadyExistsException", servetest.ErrorGoldenMessage)
+		writeBackupErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), "BackupNotFoundException")
 	})
 	pair("awsjson.WriteError 400 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "UnknownOperationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ValidationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 500 InternalServerError", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 500, "InternalServerError", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteErrorFields 400 ConditionalCheckFailedException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteErrorFields(w, 400, "ConditionalCheckFailedException", servetest.ErrorGoldenMessage, nil)
+		awsjson.WriteErrorFields(w, errorTable().Reasons[codeConditionalCheckFailed], servetest.ErrorGoldenMessage, nil)
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

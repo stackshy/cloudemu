@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -28,7 +29,7 @@ func (h *Handler) documentCollection(w http.ResponseWriter, r *http.Request, acc
 	case http.MethodGet:
 		h.listDocuments(w, r, table)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -39,7 +40,7 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, coll st
 	}
 
 	if _, exists := item[idAttr]; !exists {
-		writeError(w, http.StatusBadRequest, "BadRequest", "item must contain an id field")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "item must contain an id field"))
 		return
 	}
 
@@ -50,8 +51,7 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, coll st
 	}
 
 	if partitionKeyMismatch(r, cfg, item) {
-		writeError(w, http.StatusBadRequest, "BadRequest",
-			"PartitionKey extracted from document doesn't match the one specified in the header")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "PartitionKey extracted from document doesn't match the one specified in the header"))
 
 		return
 	}
@@ -158,7 +158,7 @@ func (h *Handler) documentResource(w http.ResponseWriter, r *http.Request, accou
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -201,7 +201,7 @@ func (h *Handler) patchDocument(w http.ResponseWriter, r *http.Request, coll str
 
 	var patch dbdriver.CosmosPatch
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequest", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return
 	}
 
@@ -340,18 +340,18 @@ func writeDocument(w http.ResponseWriter, status int, item map[string]any, loc d
 func decodeDocument(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, dbdriver.CosmosMaxDocumentBytes+1))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequest", "read body: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "read body: "+err.Error()))
 		return nil, false
 	}
 
 	if len(raw) > dbdriver.CosmosMaxDocumentBytes {
-		writeError(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge", "Request size is too large")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, dbdriver.CosmosDocumentTooLarge, "Request size is too large"))
 		return nil, false
 	}
 
 	out := map[string]any{}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequest", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return nil, false
 	}
 

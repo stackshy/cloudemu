@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -70,7 +71,7 @@ func (h *Handler) serveLocations(w http.ResponseWriter, r *http.Request, rt loca
 		func(a, b locationJSON) bool { return a.LocationID < b.LocationID },
 		pageToken(r), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -85,7 +86,7 @@ func writeLocation(w http.ResponseWriter, all []locationJSON, id string) {
 		}
 	}
 
-	gcprest.WriteError(w, http.StatusNotFound, "notFound", "location "+id+" not found")
+	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "location "+id+" not found"))
 }
 
 func toLocationJSON(project string, l secretsdriver.GCPLocation) locationJSON {

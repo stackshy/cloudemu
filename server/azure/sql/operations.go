@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -108,7 +109,7 @@ func (h *Handler) getServer(w http.ResponseWriter, r *http.Request, rp *azurearm
 	}
 
 	if len(clusters) == 0 {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "server "+rp.ResourceName+" not found")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "server "+rp.ResourceName+" not found"))
 		return
 	}
 
@@ -286,11 +287,11 @@ func (h *Handler) writeDatabaseNotFound(
 	// Server exists: a Copy/PointInTimeRestore whose sourceDatabaseId is set
 	// resolved the source before the pool check, so the NotFound is the source.
 	if cfg != nil && cfg.SourceDatabaseID != "" {
-		azurearm.WriteError(w, http.StatusNotFound, "SourceDatabaseNotFound", cerrors.Message(err))
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonSourceDatabaseNotFound))
 		return
 	}
 
-	azurearm.WriteError(w, http.StatusBadRequest, "TargetElasticPoolDoesNotExist", cerrors.Message(err))
+	azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonTargetElasticPoolDoesNotExist))
 }
 
 // mergeDatabaseSKUAndProps overlays cfg's non-empty SKU and Azure-SQL property

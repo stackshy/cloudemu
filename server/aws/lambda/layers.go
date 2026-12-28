@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -127,7 +129,7 @@ func (h *Handler) serveLayers(w http.ResponseWriter, r *http.Request, op opID, a
 // GET=ListLayers, or GET?find=LayerVersion&Arn=...=GetLayerVersionByArn.
 func (h *Handler) serveLayersCollection(w http.ResponseWriter, r *http.Request, op opID) {
 	if op == opUnknown {
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -153,7 +155,7 @@ const (
 // serveLayerVersionPolicyPath) a version's resource policy.
 func (h *Handler) serveLayerSubpath(w http.ResponseWriter, r *http.Request, op opID, parts []string) {
 	if len(parts) < partsVersions || parts[1] != subVersions {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported Lambda layers path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported Lambda layers path"))
 		return
 	}
 
@@ -173,7 +175,7 @@ func (h *Handler) serveLayerSubpath(w http.ResponseWriter, r *http.Request, op o
 // .../policy/{statementId} tails of a layer-version path.
 func (h *Handler) serveLayerVersionPolicyPath(w http.ResponseWriter, r *http.Request, op opID, name string, parts []string) {
 	if parts[3] != subPolicy {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported Lambda layers path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported Lambda layers path"))
 		return
 	}
 
@@ -183,7 +185,7 @@ func (h *Handler) serveLayerVersionPolicyPath(w http.ResponseWriter, r *http.Req
 	case partsPolicyStmt:
 		h.serveRemoveLayerVersionPermission(w, r, op, name, parts[2], parts[4])
 	default:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported Lambda layers path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported Lambda layers path"))
 	}
 }
 
@@ -196,7 +198,7 @@ func (h *Handler) serveLayerVersions(w http.ResponseWriter, r *http.Request, op 
 	case opListLayerVersions:
 		h.listLayerVersions(w, r, name)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -312,7 +314,7 @@ func (h *Handler) serveLayerVersion(w http.ResponseWriter, r *http.Request, op o
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -321,7 +323,7 @@ func (h *Handler) serveLayerVersion(w http.ResponseWriter, r *http.Request, op o
 func parseLayerVersionNumber(w http.ResponseWriter, versionStr string) (version int, ok bool) {
 	version, err := strconv.Atoi(versionStr)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidParameterValueException", "invalid layer version number")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid layer version number"))
 		return 0, false
 	}
 
@@ -337,7 +339,7 @@ func (h *Handler) getLayerVersionByArn(w http.ResponseWriter, r *http.Request) {
 
 	name, version, ok := sdrv.ParseLayerVersionARN(arn)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "InvalidParameterValueException", "invalid layer version ARN")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid layer version ARN"))
 		return
 	}
 
@@ -389,7 +391,7 @@ func (h *Handler) listLayers(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) serveLayerVersionPolicy(w http.ResponseWriter, r *http.Request, op opID, name, versionStr string) {
 	pm, ok := h.fn.(layerPolicyManager)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "InvalidRequestException", "layer version policies not supported")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "layer version policies not supported"))
 		return
 	}
 
@@ -410,7 +412,7 @@ func (h *Handler) serveLayerVersionPolicy(w http.ResponseWriter, r *http.Request
 
 		writeJSON(w, http.StatusOK, map[string]string{"Policy": policy, "RevisionId": revisionID})
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -442,13 +444,13 @@ func (h *Handler) serveRemoveLayerVersionPermission(
 	w http.ResponseWriter, r *http.Request, op opID, name, versionStr, statementID string,
 ) {
 	if op != opRemoveLayerVersionPermission {
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	pm, ok := h.fn.(layerPolicyManager)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "InvalidRequestException", "layer version policies not supported")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "layer version policies not supported"))
 		return
 	}
 

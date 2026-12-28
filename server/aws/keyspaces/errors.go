@@ -20,7 +20,11 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.Internal:          {Status: http.StatusInternalServerError, Type: typeInternalServer},
 		cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Type: "ServiceQuotaExceededException"},
 		cerrors.Aborted:           {Status: http.StatusBadRequest, Type: "ConflictException"},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			"SerializationException",
+		},
+	})})
 }
 
 // writeErr maps a canonical error to a Keyspaces exception.

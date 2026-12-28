@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
 
@@ -81,7 +82,7 @@ func (h *Handler) serveDocCollection(w http.ResponseWriter, r *http.Request, id,
 	case docVersions:
 		h.serveDocVersions(w, r, id)
 	default:
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported API Gateway path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported API Gateway path"))
 	}
 }
 
@@ -111,7 +112,7 @@ func (h *Handler) serveDocItem(w http.ResponseWriter, r *http.Request, segs []st
 			toDocVersionResponse,
 		)
 	default:
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported API Gateway path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported API Gateway path"))
 	}
 }
 
@@ -178,7 +179,7 @@ func (h *Handler) getDocParts(w http.ResponseWriter, r *http.Request, id string)
 func (h *Handler) importDocParts(w http.ResponseWriter, r *http.Request, id string) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, excBadRequest, err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 

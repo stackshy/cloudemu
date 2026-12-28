@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -50,13 +51,6 @@ const (
 	actList   = "list"
 	actPut    = "put"
 	actGet    = "get"
-)
-
-// Databricks error codes.
-const (
-	codeMalformed    = "MALFORMED_REQUEST"
-	codeNotAllowed   = "INVALID_PARAMETER_VALUE"
-	codeNotFoundPath = "ENDPOINT_NOT_FOUND"
 )
 
 // Handler serves the Databricks Secrets data-plane REST API.
@@ -92,7 +86,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := splitPath(r.URL.Path)
 	if len(parts) < minSegs {
-		writeError(w, http.StatusNotFound, codeNotFoundPath, "unsupported path")
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDatabricksEndpointNotFound, "unsupported path"))
 
 		return
 	}
@@ -136,7 +130,7 @@ func (h *Handler) aclRoutes() map[string]route {
 // serveNested routes nested /secrets/{scopes,acls}/{action} paths.
 func serveNested(w http.ResponseWriter, r *http.Request, parts []string, routes map[string]route) {
 	if len(parts) < nestedSegs {
-		writeError(w, http.StatusNotFound, codeNotFoundPath, "unsupported path")
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDatabricksEndpointNotFound, "unsupported path"))
 
 		return
 	}
@@ -148,13 +142,13 @@ func serveNested(w http.ResponseWriter, r *http.Request, parts []string, routes 
 func dispatch(w http.ResponseWriter, r *http.Request, action string, routes map[string]route) {
 	rt, ok := routes[action]
 	if !ok {
-		writeError(w, http.StatusNotFound, codeNotFoundPath, "unknown action: "+action)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDatabricksEndpointNotFound, "unknown action: "+action))
 
 		return
 	}
 
 	if r.Method != rt.method {
-		writeError(w, http.StatusMethodNotAllowed, codeNotAllowed, "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 
 		return
 	}
@@ -390,7 +384,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, codeMalformed, "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonDatabricksMalformedRequest, "invalid JSON: "+err.Error()))
 
 		return false
 	}
@@ -404,14 +398,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// errorBody is the Databricks error envelope shape.
-type errorBody struct {
-	ErrorCode string `json:"error_code"`
-	Message   string `json:"message"`
-}
-
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(errorBody{ErrorCode: code, Message: msg})
+// writeErr writes err as the API answers it.
+func writeErr(w http.ResponseWriter, err error) {
+	azurearm.WriteJSONDataPlaneCErr(w, azurearm.DatabricksErrors(), err)
 }

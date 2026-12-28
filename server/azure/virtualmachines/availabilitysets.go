@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -88,9 +89,9 @@ func (h *Handler) serveAvailabilitySet(w http.ResponseWriter, r *http.Request, r
 		id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName,
 			resourceTypeAvailabilitySets, rp.ResourceName)
 		if len(h.availabilitySetMembers(r.Context(), id)) > 0 {
-			azurearm.WriteError(w, http.StatusConflict, "OperationNotAllowed",
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonOperationNotAllowed,
 				"Availability Set '"+rp.ResourceName+"' cannot be deleted. Before deleting an Availability Set "+
-					"please ensure that it does not contain any VM.")
+					"please ensure that it does not contain any VM."))
 
 			return
 		}
@@ -155,14 +156,14 @@ func (h *Handler) putAvailabilitySet(
 
 	if cur != nil && (set.PlatformFaultDomainCount != cur.PlatformFaultDomainCount ||
 		set.PlatformUpdateDomainCount != cur.PlatformUpdateDomainCount) {
-		azurearm.WriteError(w, http.StatusConflict, "PropertyChangeNotAllowed",
-			"Changing property 'platformFaultDomainCount' or 'platformUpdateDomainCount' is not allowed.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonPropertyChangeNotAllowed,
+			"Changing property 'platformFaultDomainCount' or 'platformUpdateDomainCount' is not allowed."))
 
 		return
 	}
 
 	if ae := h.checkProximityPlacementGroup(r.Context(), req.Properties.ProximityPlacementGroup, set.Location); ae != nil {
-		azurearm.WriteError(w, ae.status, ae.code, ae.message)
+		azurearm.WriteCErr(w, ae)
 		return
 	}
 
@@ -204,8 +205,8 @@ func baseAvailabilitySet(
 
 		return set, true
 	case req.Location == "":
-		azurearm.WriteError(w, http.StatusBadRequest, "LocationRequired",
-			"The location property is required for this definition.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationRequired,
+			"The location property is required for this definition."))
 
 		return computedriver.AzureAvailabilitySet{}, false
 	}
@@ -281,13 +282,6 @@ func (h *Handler) availabilitySetMembers(ctx context.Context, id string) []subRe
 	return out
 }
 
-// armError is an ARM error response to write.
-type armError struct {
-	status  int
-	code    string
-	message string
-}
-
 // checkAvailabilitySet validates a VM's availabilitySet reference: the set
 // must exist (404) and sit in the VM's subscription, resource group and
 // location (400 InvalidParameter). An empty reference is valid.
@@ -295,7 +289,7 @@ type armError struct {
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) checkAvailabilitySet(
 	ctx context.Context, rp azurearm.ResourcePath, ref *subResource, vmLocation string,
-) *armError {
+) *cerrors.Error {
 	if ref == nil || ref.ID == "" {
 		return nil
 	}
@@ -307,12 +301,12 @@ func (h *Handler) checkAvailabilitySet(
 
 	pp, ok := azurearm.ParsePath(ref.ID)
 	if !ok || pp.ResourceName == "" {
-		return &armError{http.StatusBadRequest, codeInvalidParameter, "Availability set id '" + ref.ID + "' is malformed."}
+		return cerrors.New(cerrors.InvalidArgument, "Availability set id '"+ref.ID+"' is malformed.")
 	}
 
 	set, err := store.GetAvailabilitySet(ctx, pp.Subscription, pp.ResourceGroup, pp.ResourceName)
 	if err != nil {
-		return &armError{http.StatusNotFound, "NotFound", "The Resource '" + ref.ID + "' was not found."}
+		return cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "The Resource '"+ref.ID+"' was not found.")
 	}
 
 	return availabilitySetScopeError(rp, &pp, ref.ID, set.Location, vmLocation)
@@ -324,16 +318,16 @@ func (h *Handler) checkAvailabilitySet(
 //nolint:gocritic // rp is a request-scoped value
 func availabilitySetScopeError(
 	rp azurearm.ResourcePath, setPath *azurearm.ResourcePath, setID, setLocation, vmLocation string,
-) *armError {
+) *cerrors.Error {
 	if !strings.EqualFold(setPath.Subscription, rp.Subscription) ||
 		!strings.EqualFold(setPath.ResourceGroup, rp.ResourceGroup) {
-		return &armError{http.StatusBadRequest, codeInvalidParameter, "Availability set '" + setID +
-			"' must be in the same resource group as virtual machine '" + rp.ResourceName + "'."}
+		return cerrors.New(cerrors.InvalidArgument, "Availability set '"+setID+
+			"' must be in the same resource group as virtual machine '"+rp.ResourceName+"'.")
 	}
 
 	if vmLocation != "" && !strings.EqualFold(setLocation, vmLocation) {
-		return &armError{http.StatusBadRequest, codeInvalidParameter, "Availability set '" + setID +
-			"' is in location '" + setLocation + "', which differs from virtual machine location '" + vmLocation + "'."}
+		return cerrors.New(cerrors.InvalidArgument, "Availability set '"+setID+
+			"' is in location '"+setLocation+"', which differs from virtual machine location '"+vmLocation+"'.")
 	}
 
 	return nil

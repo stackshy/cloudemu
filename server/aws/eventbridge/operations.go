@@ -9,7 +9,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/eventmatch"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -129,8 +128,7 @@ func (h *Handler) putRule(w http.ResponseWriter, r *http.Request) {
 	// Real EventBridge requires a rule to carry either an EventPattern or a
 	// ScheduleExpression; a rule with neither is rejected.
 	if req.EventPattern == "" && req.ScheduleExpression == "" {
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
-			"Parameter(s) EventPattern or ScheduleExpression must be specified.")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Parameter(s) EventPattern or ScheduleExpression must be specified."))
 		return
 	}
 
@@ -138,7 +136,7 @@ func (h *Handler) putRule(w http.ResponseWriter, r *http.Request) {
 	// InvalidEventPatternException, the exact exception real EventBridge returns.
 	if req.EventPattern != "" {
 		if err := eventmatch.ValidatePattern(req.EventPattern); err != nil {
-			awsjson.WriteError(w, http.StatusBadRequest, "InvalidEventPatternException", err.Error())
+			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidEventPatternException", err.Error()))
 			return
 		}
 	}
@@ -407,14 +405,13 @@ func (*Handler) testEventPattern(w http.ResponseWriter, r *http.Request) {
 	// The pattern is validated with the same rule PutRule enforces, so a pattern
 	// that would be rejected at deploy time is rejected here too.
 	if err := eventmatch.ValidatePattern(req.EventPattern); err != nil {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidEventPatternException", err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidEventPatternException", err.Error()))
 		return
 	}
 
 	var event map[string]any
 	if err := json.Unmarshal([]byte(req.Event), &event); err != nil {
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
-			"Event is not a valid JSON object.")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Event is not a valid JSON object."))
 		return
 	}
 

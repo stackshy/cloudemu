@@ -429,7 +429,7 @@ func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		distribution.WriteError(w, http.StatusNotFound, distribution.CodeNameUnknown, "unknown registry path")
+		writeBackendErr(w, cerrors.New(cerrors.NotFound, "unknown registry path"))
 		return
 	}
 
@@ -449,7 +449,7 @@ func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// spec says a registry does not support it, and clients then fall back
 		// to the referrers tag schema; answering here keeps the path from
 		// reaching the S3 fallback.
-		distribution.WriteError(w, http.StatusNotFound, distribution.CodeUnsupported, "the referrers API is not supported")
+		writeBackendErr(w, cerrors.NewReason(cerrors.Unimplemented, distribution.CodeUnsupported, "the referrers API is not supported"))
 	}
 }
 
@@ -480,7 +480,7 @@ type tagList struct {
 }
 
 func writeUnsupported(w http.ResponseWriter) {
-	distribution.WriteError(w, http.StatusMethodNotAllowed, distribution.CodeUnsupported, "The operation is unsupported.")
+	writeBackendErr(w, cerrors.New(cerrors.Unimplemented, "The operation is unsupported."))
 }
 
 // isException reports whether err carries the ECR exception name exc.
@@ -593,9 +593,9 @@ func (d *DataPlane) createOnPush(w http.ResponseWriter, r *http.Request, repo st
 	case err == nil, isException(err, excRepositoryNotFound):
 		return true
 	case cerrors.GetCode(err) == cerrors.PermissionDenied:
-		distribution.WriteError(w, http.StatusForbidden, distribution.CodeDenied, cerrors.Message(err))
+		writeBackendErr(w, err)
 	default:
-		distribution.WriteError(w, http.StatusBadRequest, distribution.CodeUnknown, cerrors.Message(err))
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, distribution.CodeUnknown, cerrors.Message(err)))
 	}
 
 	return false

@@ -10,8 +10,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/keyspaces"
 	"github.com/aws/aws-sdk-go-v2/service/keyspaces/types"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 )
 
@@ -23,13 +23,13 @@ import (
 func extractRestoreTimestamp(w http.ResponseWriter, r *http.Request) (time.Time, []byte, bool) {
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
-		awsjson.WriteError(w, http.StatusBadRequest, "SerializationException", "cannot read body: "+err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "SerializationException", "cannot read body: "+err.Error()))
 		return time.Time{}, nil, false
 	}
 
 	var fields map[string]json.RawMessage
 	if err = json.Unmarshal(raw, &fields); err != nil {
-		awsjson.WriteError(w, http.StatusBadRequest, "SerializationException", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "SerializationException", "invalid JSON: "+err.Error()))
 		return time.Time{}, nil, false
 	}
 
@@ -38,7 +38,7 @@ func extractRestoreTimestamp(w http.ResponseWriter, r *http.Request) (time.Time,
 	if tok, present := fields["restoreTimestamp"]; present {
 		var epoch float64
 		if err = json.Unmarshal(tok, &epoch); err != nil {
-			awsjson.WriteError(w, http.StatusBadRequest, "SerializationException", "invalid restoreTimestamp")
+			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "SerializationException", "invalid restoreTimestamp"))
 			return time.Time{}, nil, false
 		}
 
@@ -49,7 +49,7 @@ func extractRestoreTimestamp(w http.ResponseWriter, r *http.Request) (time.Time,
 
 	rest, err := json.Marshal(fields)
 	if err != nil {
-		awsjson.WriteError(w, http.StatusInternalServerError, typeInternalServer, err.Error())
+		writeErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return time.Time{}, nil, false
 	}
 
@@ -259,7 +259,7 @@ func (h *Handler) restoreTable(w http.ResponseWriter, r *http.Request) {
 
 	var in keyspaces.RestoreTableInput
 	if err := json.Unmarshal(body, &in); err != nil {
-		awsjson.WriteError(w, http.StatusBadRequest, "SerializationException", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "SerializationException", "invalid JSON: "+err.Error()))
 		return
 	}
 

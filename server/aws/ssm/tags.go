@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
@@ -93,9 +92,9 @@ func (h *Handler) taggerFor(w http.ResponseWriter, resourceType string) (resourc
 		"Automation", "Association":
 		return noResources{}, true
 	default:
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidResourceType",
-			"The resource type isn't valid. For example, if you are attempting to tag an EC2 instance, "+
-				"the instance must be a registered managed node.")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument,
+			"InvalidResourceType", "The resource type isn't valid. For example, if you are attempting to tag an EC2 instance, "+
+				"the instance must be a registered managed node."))
 
 		return nil, false
 	}
@@ -116,7 +115,7 @@ type ssmTag struct {
 // a parameter.
 func writeTagErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidResourceId", cerrors.Message(err))
+		writeErr(w, wire.WithReason(err, "InvalidResourceId"))
 		return
 	}
 

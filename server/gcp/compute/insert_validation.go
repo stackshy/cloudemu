@@ -17,7 +17,7 @@ const defaultImageSizeGb = 10
 // writeResourceNotFound writes Compute Engine's 404 for a missing resource
 // named by its project-relative path.
 func writeResourceNotFound(w http.ResponseWriter, path string) {
-	gcprest.WriteError(w, http.StatusNotFound, "notFound", "The resource '"+path+"' was not found")
+	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "The resource '"+path+"' was not found"))
 }
 
 func resourceNotFound(path string) error {

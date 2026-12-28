@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
@@ -79,7 +80,7 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, rt *route
 		func(a, b mkdriver.Cluster) bool { return a.ID < b.ID },
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -161,7 +162,7 @@ func (h *Handler) listTopics(w http.ResponseWriter, r *http.Request, rt *route) 
 		func(a, b mkdriver.Topic) bool { return a.ID < b.ID },
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -208,9 +209,9 @@ func (h *Handler) deleteTopic(w http.ResponseWriter, r *http.Request, rt *route)
 // apart by hostname; the emulator serves them on one path, so it refuses the
 // second cluster rather than making one of the two unreachable.
 func writeIDTaken(w http.ResponseWriter, rt *route, id, owner string) {
-	gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
+	gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists,
 		"cluster "+clusterName(rt.project, rt.location, id)+" already exists: the id is used by "+owner+
-			" cluster on this emulator, which serves GKE, AlloyDB and Managed Kafka clusters on one path")
+			" cluster on this emulator, which serves GKE, AlloyDB and Managed Kafka clusters on one path"))
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

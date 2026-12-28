@@ -67,8 +67,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	workspaceID, err := h.workspaceID(r)
 	if err != nil {
-		w.WriteHeader(http.StatusNotFound)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error_code": "RESOURCE_DOES_NOT_EXIST", "message": cerrors.Message(err)})
+		azurearm.WriteJSONDataPlaneCErr(w, azurearm.DatabricksErrors(), cerrors.New(cerrors.NotFound, cerrors.Message(err)))
 
 		return
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
@@ -144,7 +145,7 @@ func (h *Handler) associateDefaultView(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.ViewArn == "" || len(req.ViewArn) > maxViewArnLen {
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", "ViewArn must be 1 to 1011 characters")
+		awsjson.WriteCErr(w, errorTable(), cerrors.New(cerrors.InvalidArgument, "ViewArn must be 1 to 1011 characters"))
 		return
 	}
 
@@ -179,7 +180,7 @@ func (h *Handler) updateView(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.ViewArn == "" || len(req.ViewArn) > maxViewArnLen {
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", "ViewArn must be 1 to 1011 characters")
+		awsjson.WriteCErr(w, errorTable(), cerrors.New(cerrors.InvalidArgument, "ViewArn must be 1 to 1011 characters"))
 		return
 	}
 

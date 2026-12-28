@@ -472,7 +472,7 @@ func TestEnterOwnedStopsWaitingWhenCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 
 	owned := async(func() {
-		_, exit := g.EnterOwned(ctx, "pool job")
+		_, exit := g.EnterOwned(ctx, ctx.Done(), "pool job")
 		exit()
 	})
 	request := async(func() {

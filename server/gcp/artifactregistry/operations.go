@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -27,8 +28,8 @@ func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request, rt *r
 	// INVALID_ARGUMENT. Defaulting a missing format to DOCKER (as this handler
 	// once did) masked that client error.
 	if !isKnownFormat(string(body.Format)) {
-		gcprest.WriteError(w, http.StatusBadRequest, "required",
-			"format is required and must be a valid enum (e.g. DOCKER, MAVEN, NPM, PYTHON, GO, GENERIC)")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired,
+			"format is required and must be a valid enum (e.g. DOCKER, MAVEN, NPM, PYTHON, GO, GENERIC)"))
 
 		return
 	}
@@ -147,7 +148,7 @@ func (h *Handler) listRepositories(w http.ResponseWriter, r *http.Request, rt *r
 	page, err := pagination.PaginateSorted(repos, repoLess(rt, r.URL.Query().Get("orderBy")),
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid page token")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid page token"))
 		return
 	}
 
@@ -270,7 +271,7 @@ func repoSortKey(rt *route, field string, r *crdriver.Repository) string {
 func (h *Handler) patchRepository(w http.ResponseWriter, r *http.Request, rt *route) {
 	updater, ok := h.registry.(repositoryUpdater)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "repository patch unsupported")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "repository patch unsupported"))
 		return
 	}
 
@@ -431,7 +432,7 @@ func paginateImages(
 		func(a, b crdriver.ImageDetail) bool { return a.Digest < b.Digest },
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid page token")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid page token"))
 		return page, false
 	}
 

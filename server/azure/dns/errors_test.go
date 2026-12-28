@@ -47,16 +47,16 @@ func TestErrorsGolden(t *testing.T) {
 		writeAddressError(w, driver.InvalidAddress(driver.InvalidRecordValue{}))
 	})
 	pair("azurearm.WriteError 400 BadRequest", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "BadRequest", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 412 PreconditionFailed", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 412, "PreconditionFailed", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Aborted, servetest.ErrorGoldenMessage))
 	})
 	pair("writeMethodNotAllowed", func(w http.ResponseWriter, r *http.Request) { writeMethodNotAllowed(w) })
 

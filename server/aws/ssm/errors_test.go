@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
@@ -281,58 +280,58 @@ func TestErrorsGolden(t *testing.T) {
 		writeTagErr(w, &errorsGoldenSSMException{code: cerrors.ResourceExhausted, r0: "DocumentVersionLimitExceeded", r1: 400})
 	})
 	pair("awsjson.WriteError 400 HierarchyLevelLimitExceededException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "HierarchyLevelLimitExceededException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "HierarchyLevelLimitExceededException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 HierarchyTypeMismatchException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "HierarchyTypeMismatchException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "HierarchyTypeMismatchException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 InvalidFilterKey", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidFilterKey", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidFilterKey", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 InvalidFilterOption", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidFilterOption", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidFilterOption", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 InvalidKeyId", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidKeyId", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidKeyId", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 InvalidNextToken", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidNextToken", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidNextToken", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 InvalidResourceId", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidResourceId", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidResourceId", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 InvalidResourceType", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidResourceType", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidResourceType", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ParameterAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ParameterAlreadyExists", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ParameterLimitExceeded", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ParameterLimitExceeded", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ParameterNotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ParameterNotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ParameterVersionNotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ParameterVersionNotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ParameterVersionNotFound", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ServiceSettingNotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ServiceSettingNotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ServiceSettingNotFound", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "UnknownOperationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 UnsupportedOperationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "UnsupportedOperationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "UnsupportedOperationException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 UnsupportedParameterType", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "UnsupportedParameterType", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "UnsupportedParameterType", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ValidationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 500 InternalServerError", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 500, "InternalServerError", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

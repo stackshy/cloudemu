@@ -4,7 +4,6 @@
 package resourcegroupstaggingapi
 
 import (
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -66,8 +65,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "UntagResources":
 		h.untagResources(w, r)
 	default:
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"UnknownOperationException", "unknown operation: "+op)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown operation: "+op))
 	}
 }
 
@@ -153,7 +151,7 @@ func (h *Handler) getTagValues(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Key == "" {
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", "Key is required")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", "Key is required"))
 		return
 	}
 
@@ -246,11 +244,11 @@ const maxTagARNs = 20
 func validARNList(w http.ResponseWriter, arns []string) bool {
 	switch {
 	case len(arns) == 0:
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
-			"1 validation error detected: ResourceARNList must have at least 1 element")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument,
+			"ValidationException", "1 validation error detected: ResourceARNList must have at least 1 element"))
 	case len(arns) > maxTagARNs:
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
-			fmt.Sprintf("1 validation error detected: Value at 'resourceARNList' failed to satisfy "+
+		writeErr(w, cerrors.NewReasonf(cerrors.InvalidArgument,
+			"ValidationException", "1 validation error detected: Value at 'resourceARNList' failed to satisfy "+
 				"constraint: Member must have length less than or equal to %d", maxTagARNs))
 	default:
 		return true

@@ -6,7 +6,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
@@ -111,8 +110,7 @@ func nonNil(s []string) []string {
 func (h *Handler) documents(w http.ResponseWriter) (ssmdriver.Documents, bool) {
 	d, ok := h.store.(ssmdriver.Documents)
 	if !ok {
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"UnsupportedOperationException", "this driver does not support SSM documents")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "UnsupportedOperationException", "this driver does not support SSM documents"))
 	}
 
 	return d, ok

@@ -79,7 +79,7 @@ func (h *Handler) backendBucketStore() (lbdriver.GCPBackendBucketStore, bool) {
 func (h *Handler) routeBackendBuckets(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	store, ok := h.backendBucketStore()
 	if !ok || rp.Scope != gcprest.ScopeGlobal {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "backendBuckets are global only")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "backendBuckets are global only"))
 		return
 	}
 
@@ -103,7 +103,7 @@ func (h *Handler) routeBackendBucketCollection(w http.ResponseWriter, r *http.Re
 	case http.MethodGet:
 		listBackendBuckets(w, r, rp, store)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -121,7 +121,7 @@ func (h *Handler) routeBackendBucketItem(w http.ResponseWriter, r *http.Request,
 	case http.MethodDelete:
 		h.deleteBackendBucket(w, r, rp, store)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -135,8 +135,7 @@ func (h *Handler) backendBucketAction(w http.ResponseWriter, r *http.Request, rp
 	}
 
 	if r.Method != http.MethodPost || rp.Action != actionSetEdgeSecurityPolicy {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented",
-			"backendBuckets."+rp.Action+" is not implemented")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "backendBuckets."+rp.Action+" is not implemented"))
 
 		return
 	}
@@ -309,8 +308,8 @@ func (h *Handler) deleteBackendBucket(w http.ResponseWriter, r *http.Request, rp
 	// Real GCP refuses to delete a backend bucket a url-map still routes to (400
 	// resourceInUseByAnotherResource), so the url-map is never left dangling.
 	if ref := h.urlMapRefBackendBucket(r.Context(), rp.ResourceName); ref != "" {
-		gcprest.WriteError(w, http.StatusBadRequest, reasonResourceInUse,
-			"The "+singularOf(resourceBackendBuckets)+" resource '"+rp.ResourceName+"' is already being used by '"+ref+"'")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonResourceInUse,
+			"The "+singularOf(resourceBackendBuckets)+" resource '"+rp.ResourceName+"' is already being used by '"+ref+"'"))
 
 		return
 	}

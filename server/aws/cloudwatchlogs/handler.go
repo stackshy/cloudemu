@@ -34,6 +34,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
@@ -173,8 +174,7 @@ func (h *Handler) dispatchTags(w http.ResponseWriter, r *http.Request, op string
 }
 
 func writeUnknownOperation(w http.ResponseWriter, op string) {
-	awsjson.WriteError(w, http.StatusBadRequest,
-		"UnknownOperationException", "unknown CloudWatch Logs operation: "+op)
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown CloudWatch Logs operation: "+op))
 }
 
 // awsLogs returns the CloudWatch Logs-only driver surface. When the backend

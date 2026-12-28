@@ -3,6 +3,7 @@ package compute
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -63,7 +64,7 @@ func serveMachineTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.R
 	}
 
 	if rp.Scope != gcprest.ScopeZones {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "machineTypes are zonal resources")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "machineTypes are zonal resources"))
 		return
 	}
 
@@ -84,7 +85,7 @@ func getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourceP
 		}
 	}
 
-	gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown machine type: "+rp.ResourceName)
+	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown machine type: "+rp.ResourceName))
 }
 
 //nolint:gocritic // rp is a request-scoped value

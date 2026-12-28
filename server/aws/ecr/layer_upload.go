@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"regexp"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
@@ -99,8 +100,8 @@ func (h *Handler) uploadLayerPart(w http.ResponseWriter, r *http.Request) {
 	data, err := base64.StdEncoding.DecodeString(req.LayerPartBlob)
 	if err != nil || int64(len(data)) > maxLayerPartBytes ||
 		req.PartFirstByte < 0 || req.PartLastByte < req.PartFirstByte {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException",
-			"layerPartBlob must be base64 of at most 20 MiB and partFirstByte/partLastByte a valid range")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument,
+			"layerPartBlob must be base64 of at most 20 MiB and partFirstByte/partLastByte a valid range"))
 
 		return
 	}
@@ -138,7 +139,7 @@ func (h *Handler) writeLayerPartErr(
 		extra["lastValidByteReceived"] = n - 1
 	}
 
-	awsjson.WriteErrorFields(w, http.StatusBadRequest, excInvalidLayerPart, err.Error(), extra)
+	awsjson.WriteErrorFields(w, errorTable().Reasons[excInvalidLayerPart], err.Error(), extra)
 }
 
 func (h *Handler) completeLayerUpload(w http.ResponseWriter, r *http.Request) {
@@ -158,7 +159,7 @@ func (h *Handler) completeLayerUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(req.LayerDigests) == 0 || len(req.LayerDigests) > maxLayerDigests {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", "layerDigests must contain between 1 and 100 digests")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "layerDigests must contain between 1 and 100 digests"))
 		return
 	}
 
@@ -169,16 +170,16 @@ func (h *Handler) completeLayerUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if size == 0 {
-		awsjson.WriteError(w, http.StatusBadRequest, "EmptyUploadException",
-			"The layer upload is empty: no layer parts were uploaded for upload "+req.UploadID)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument,
+			"EmptyUploadException", "The layer upload is empty: no layer parts were uploaded for upload "+req.UploadID))
 
 		return
 	}
 
 	digest := req.LayerDigests[0]
 	if _, serr := be.StatBlob(r.Context(), req.RepositoryName, digest); serr == nil {
-		awsjson.WriteError(w, http.StatusBadRequest, "LayerAlreadyExistsException",
-			"The image layer already exists in the repository "+req.RepositoryName)
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists,
+			"LayerAlreadyExistsException", "The image layer already exists in the repository "+req.RepositoryName))
 
 		return
 	}
@@ -210,7 +211,7 @@ func (h *Handler) batchCheckLayerAvailability(w http.ResponseWriter, r *http.Req
 	}
 
 	if len(req.LayerDigests) == 0 || len(req.LayerDigests) > maxLayerDigests {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", "layerDigests must contain between 1 and 100 digests")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "layerDigests must contain between 1 and 100 digests"))
 		return
 	}
 

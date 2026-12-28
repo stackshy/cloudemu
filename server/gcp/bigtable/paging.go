@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -40,7 +41,7 @@ func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) (page []
 
 	p, err := pagination.Paginate(items, token, size)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return nil, "", false
 	}
 

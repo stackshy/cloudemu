@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
@@ -77,8 +78,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	fn, ok := h.ops[op]
 	if !ok {
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"UnknownOperationException", "unknown SSM operation: "+op)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown SSM operation: "+op))
 
 		return
 	}

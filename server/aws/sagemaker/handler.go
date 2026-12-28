@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
@@ -106,7 +107,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException", "unknown operation: "+op)
+	writeDriverError(w, cerrors.New(cerrors.Unimplemented, "unknown operation: "+op))
 }
 
 // decodeName1 decodes a request body and returns the string value of the

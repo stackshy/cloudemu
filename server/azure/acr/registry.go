@@ -44,7 +44,7 @@ func (h *ARMHandler) Routes() []server.Route {
 func (h *ARMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -67,8 +67,7 @@ func (h *ARMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.EqualFold(rp.SubResource, "replications"):
 		h.serveReplication(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"ACR sub-resource not implemented: "+rp.SubResource)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "ACR sub-resource not implemented: "+rp.SubResource))
 	}
 }
 
@@ -298,7 +297,7 @@ func identityKeys(m map[string]*armUserAssignedIdentity) []string {
 }
 
 func armMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // createdStatus maps an ARM PUT create-or-replace outcome to its status code:

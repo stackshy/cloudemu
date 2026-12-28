@@ -1570,6 +1570,10 @@ type GCSExtensions interface {
 	DeleteNotificationConfig(ctx context.Context, bucket, id string) error
 }
 
+// GCSPayloadFormatJSON is the payload format that sends the object resource as the
+// message data. The other one, NONE, sends attributes only.
+const GCSPayloadFormatJSON = "JSON_API_V1"
+
 // GCSNotificationConfig is one bucket Pub/Sub notification configuration: which
 // Pub/Sub topic receives events, which object-change event types fire, and the
 // payload format + custom attributes attached to each message.

@@ -85,7 +85,7 @@ func (h *Handler) getChild(w http.ResponseWriter, r *http.Request, rp *azurearm.
 	res, err := h.logs.GetWorkspaceChild(r.Context(),
 		rp.Subscription, rp.ResourceGroup, rp.ResourceName, rp.SubResource, rp.SubResourceName)
 	if cerrors.IsNotFound(err) {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", rp.SubResource+" "+rp.SubResourceName+" not found")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, rp.SubResource+" "+rp.SubResourceName+" not found"))
 		return
 	}
 
@@ -121,7 +121,7 @@ func (h *Handler) deleteChild(w http.ResponseWriter, r *http.Request, rp *azurea
 		return
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "NotFound", rp.SubResource+" "+rp.SubResourceName+" not found")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, rp.SubResource+" "+rp.SubResourceName+" not found"))
 }
 
 func (h *Handler) listChildren(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

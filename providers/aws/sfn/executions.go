@@ -628,7 +628,7 @@ func (m *Mock) redrive(ctx context.Context, arn string) (out driver.Execution, b
 
 	if parks {
 		spec.input.SettleBase = 0
-		awaitParked(ctx, m.launch(ctx, started, h, spec, redrivenPrefix))
+		awaitParked(ctx, m.launch(started, h, spec, redrivenPrefix))
 
 		return out, true, nil
 	}

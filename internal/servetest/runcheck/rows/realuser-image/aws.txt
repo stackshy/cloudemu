@@ -361,6 +361,8 @@ cmd/cloudemu:TestServeInject/cli/inject-and-chaos-verbs
 cmd/cloudemu:TestServeInject/cli/inject-aws-cli
 cmd/cloudemu:TestServeInject/serve/inject-s3-throttled/reached
 cmd/cloudemu:TestServeInject/serve/inject-s3-throttled/shape
+cmd/cloudemu:TestServeKinesisSubscription/ends-on-reset
+cmd/cloudemu:TestServeKinesisSubscription/takeover
 cmd/cloudemu:TestServeLatency/serve/latency-error-answer
 cmd/cloudemu:TestServeListing/aws/s3-v1-marker
 cmd/cloudemu:TestServeListing/aws/s3-v2-continuation-token

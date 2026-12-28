@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -58,7 +59,7 @@ func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, rt *route) {
 	case http.MethodDelete:
 		h.deleteTag(w, r, rt)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported tag operation")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported tag operation"))
 	}
 }
 
@@ -72,7 +73,7 @@ func (h *Handler) serveTagsCollection(w http.ResponseWriter, r *http.Request, rt
 	case http.MethodPost:
 		h.createTag(w, r, rt)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported tags operation")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported tags operation"))
 	}
 }
 
@@ -88,7 +89,7 @@ func (h *Handler) createTag(w http.ResponseWriter, r *http.Request, rt *route) {
 
 	tagID := r.URL.Query().Get("tagId")
 	if tagID == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "tagId is required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "tagId is required"))
 		return
 	}
 
@@ -103,7 +104,7 @@ func (h *Handler) createTag(w http.ResponseWriter, r *http.Request, rt *route) {
 
 	creator, ok := h.registry.(tagCreator)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "tags.create unsupported")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "tags.create unsupported"))
 		return
 	}
 
@@ -138,7 +139,7 @@ func (h *Handler) patchTag(w http.ResponseWriter, r *http.Request, rt *route) {
 
 	patcher, ok := h.registry.(tagPatcher)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "tags.patch unsupported")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "tags.patch unsupported"))
 		return
 	}
 
@@ -161,7 +162,7 @@ func (h *Handler) deleteTag(w http.ResponseWriter, r *http.Request, rt *route) {
 
 	unsetter, ok := h.registry.(tagUnsetter)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "tags.delete unsupported")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "tags.delete unsupported"))
 		return
 	}
 
@@ -178,13 +179,13 @@ func (h *Handler) deleteTag(w http.ResponseWriter, r *http.Request, rt *route) {
 // carries. Writes a 404 and returns false otherwise.
 func checkTagVersion(w http.ResponseWriter, rt *route, versionRef, wantDigest string) bool {
 	if versionRef == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "version is required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "version is required"))
 		return false
 	}
 
 	pkg, version, ok := parseVersionRef(versionRef)
 	if !ok || pkg != rt.pkg || version != wantDigest {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "version "+versionRef+" not found")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "version "+versionRef+" not found"))
 		return false
 	}
 

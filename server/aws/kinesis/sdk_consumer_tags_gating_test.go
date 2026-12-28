@@ -140,7 +140,7 @@ func TestSDKTagLimitExceeded(t *testing.T) {
 
 func TestSDKSubscribeToShardSecondWithinFiveSecondsRejected(t *testing.T) {
 	ctx := context.Background()
-	f := newLiveFixture(t, time.Minute)
+	f := newLiveFixture(t)
 
 	stream, shardID := f.subscribe(t, "dup", kinesistypes.ShardIteratorTypeLatest)
 
@@ -171,7 +171,7 @@ func TestSDKSubscribeToShardSecondWithinFiveSecondsRejected(t *testing.T) {
 // TestSDKLiveSubscriptionOutlivesCooldown proves the 5-second rule applies only
 // to opening a subscription, not to the push loop that keeps one alive.
 func TestSDKLiveSubscriptionOutlivesCooldown(t *testing.T) {
-	f := newLiveFixture(t, time.Minute)
+	f := newLiveFixture(t)
 	stream, _ := f.subscribe(t, "outlive", kinesistypes.ShardIteratorTypeLatest)
 	defer stream.Close()
 

@@ -114,7 +114,7 @@ func (h *Handler) setTargetPoolBackup(w http.ResponseWriter, r *http.Request, rp
 func (h *Handler) targetPoolHealth(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, instance string) {
 	store, ok := h.gcpStore()
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver has no GCP resource store"))
 		return
 	}
 

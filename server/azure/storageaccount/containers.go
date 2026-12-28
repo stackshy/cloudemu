@@ -77,7 +77,7 @@ type armContainerList struct {
 // (BlobContainersClient.NewListPager).
 func (h *Handler) serveContainerCollection(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -137,7 +137,7 @@ func (h *Handler) serveContainer(w http.ResponseWriter, r *http.Request, rp *azu
 
 		w.WriteHeader(http.StatusOK)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -152,7 +152,7 @@ func (h *Handler) lookupForContainers(
 	}
 
 	if h.containers == nil {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "blob containers not supported")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "blob containers not supported"))
 		return acct, false
 	}
 
@@ -164,7 +164,7 @@ func (h *Handler) lookupForContainers(
 // container's public access and metadata.
 func (h *Handler) putContainer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, account, name string) {
 	if !storagedriver.ValidAzureContainerName(name) {
-		azurearm.WriteError(w, http.StatusBadRequest, "ContainerOperationFailure", containerNameError(name))
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonContainerOperationFailure, containerNameError(name)))
 
 		return
 	}
@@ -380,7 +380,7 @@ func containerNameError(name string) string {
 
 func writeContainerErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) {
-		azurearm.WriteError(w, http.StatusNotFound, "ContainerNotFound", "The specified container does not exist.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonContainerNotFound, "The specified container does not exist."))
 		return
 	}
 

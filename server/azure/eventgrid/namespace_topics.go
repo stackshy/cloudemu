@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
@@ -39,7 +40,8 @@ func (h *Handler) serveNamespaceTopicPath(w http.ResponseWriter, r *http.Request
 	case len(rest) == 3 && strings.EqualFold(rest[1], subEventSubscriptions):
 		h.serveNamespaceSubscription(w, r, np, rest[0], rest[2])
 	default:
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "unsupported Event Grid namespace topic sub-resource")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath,
+			"unsupported Event Grid namespace topic sub-resource"))
 	}
 }
 
@@ -270,5 +272,5 @@ func createdStatus(created bool) int {
 
 // writeChildNotFound answers a read of a missing child resource.
 func writeChildNotFound(w http.ResponseWriter, typ, id string) {
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "The Resource '"+typ+"' with id '"+id+"' was not found.")
+	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "The Resource '"+typ+"' with id '"+id+"' was not found."))
 }

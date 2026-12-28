@@ -16,7 +16,19 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.Internal:          {Status: http.StatusInternalServerError, Type: tsdriver.ExInternalServer},
 		cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Type: tsdriver.ExServiceQuotaExceeded},
 		cerrors.Aborted:           {Status: http.StatusBadRequest, Type: tsdriver.ExConflict},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			tsdriver.ExConflict,
+			tsdriver.ExRejectedRecords,
+			tsdriver.ExResourceNotFound,
+			tsdriver.ExServiceQuotaExceeded,
+			tsdriver.ExThrottling,
+			tsdriver.ExValidation,
+		},
+		http.StatusInternalServerError: {
+			tsdriver.ExInternalServer,
+		},
+	})})
 }
 
 // writeErr maps a driver error to the closest Timestream JSON error type.
@@ -26,7 +38,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 func writeErr(w http.ResponseWriter, err error) {
 	var rejected *tsdriver.RejectedRecordsError
 	if errors.As(err, &rejected) {
-		awsjson.WriteErrorFields(w, http.StatusBadRequest, tsdriver.ExRejectedRecords,
+		awsjson.WriteErrorFields(w, errorTable().Reasons[tsdriver.ExRejectedRecords],
 			"One or more records have been rejected. See RejectedRecords for details.",
 			map[string]any{"RejectedRecords": rejectedToWire(rejected.Records)})
 
@@ -35,9 +47,7 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	var apiErr *tsdriver.APIError
 	if errors.As(err, &apiErr) {
-		awsjson.WriteError(w, statusFor(apiErr.Exception), apiErr.Exception, cerrors.Message(err))
-
-		return
+		err = wire.WithReason(err, apiErr.Exception)
 	}
 
 	awsjson.WriteCErr(w, errorTable(), err)

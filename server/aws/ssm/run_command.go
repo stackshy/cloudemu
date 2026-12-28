@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
@@ -178,8 +178,7 @@ func (q *listCommandsRequest) query() ssmdriver.CommandQuery {
 func (h *Handler) runCommand(w http.ResponseWriter) (ssmdriver.RunCommand, bool) {
 	rc, ok := h.store.(ssmdriver.RunCommand)
 	if !ok {
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"UnsupportedOperationException", "this driver does not support Run Command")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "UnsupportedOperationException", "this driver does not support Run Command"))
 	}
 
 	return rc, ok
@@ -349,7 +348,7 @@ func (h *Handler) getCommandInvocation(w http.ResponseWriter, r *http.Request) {
 // InvalidNextToken for a token this server did not issue.
 func commandPage(w http.ResponseWriter, token string, maxResults int32, limit, total int) (start, end int, next string, ok bool) {
 	if _, err := decodePageToken(token); err != nil {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidNextToken", "The specified token isn't valid.")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidNextToken", "The specified token isn't valid."))
 
 		return 0, 0, "", false
 	}
@@ -502,8 +501,7 @@ type instanceInformationJSON struct {
 func (h *Handler) describeInstanceInformation(w http.ResponseWriter, r *http.Request) {
 	nodes, ok := h.store.(ssmdriver.ManagedNodes)
 	if !ok {
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"UnsupportedOperationException", "this driver does not support managed nodes")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "UnsupportedOperationException", "this driver does not support managed nodes"))
 
 		return
 	}
@@ -521,7 +519,7 @@ func (h *Handler) describeInstanceInformation(w http.ResponseWriter, r *http.Req
 
 	filters, msg := nodeFilters(req.InstanceInformationFilterList, req.Filters, req.MaxResults)
 	if msg != "" {
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, msg))
 
 		return
 	}

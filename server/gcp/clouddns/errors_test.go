@@ -61,25 +61,25 @@ func TestErrorsGolden(t *testing.T) {
 		writeChangeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonDeletionMismatch, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 400 badRequest", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 400, "badRequest", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonBadRequest, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 400 cnameResourceRecordSetConflict", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 400, "cnameResourceRecordSetConflict", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErrFrom(w, errorTable(), cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonCNAMEConflict, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 400 containerNotEmpty", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 400, "containerNotEmpty", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErrFrom(w, errorTable(), cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonZoneNotEmpty, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 400 invalid", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 400, "invalid", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 404 notFound", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 404, "notFound", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 412 conditionNotMet", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 412, "conditionNotMet", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Aborted, gcprest.ReasonConditionNotMet, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 501 notImplemented", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 501, "notImplemented", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("writeUnsupported", func(w http.ResponseWriter, r *http.Request) { writeUnsupported(w) })
 

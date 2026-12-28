@@ -46,34 +46,34 @@ func TestErrorsGolden(t *testing.T) {
 	})
 	codes("writeStateErr", func(w http.ResponseWriter, r *http.Request, err error) { writeStateErr(w, err) })
 	pair("gcprest.WriteError 400 conditionNotMet", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(gcprest.Legacy(w), 400, "conditionNotMet", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(gcprest.Legacy(w), cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonStateNotMet, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 400 invalid", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(gcprest.Legacy(w), 400, "invalid", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(gcprest.Legacy(w), cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 400 required", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(gcprest.Legacy(w), 400, "required", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(gcprest.Legacy(w), cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 400 resourceInUseByAnotherResource", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(gcprest.Legacy(w), 400, "resourceInUseByAnotherResource", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(gcprest.Legacy(w), cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonResourceInUse, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 403 forbidden", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(gcprest.Legacy(w), 403, "forbidden", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(gcprest.Legacy(w), cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 404 notFound", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(gcprest.Legacy(w), 404, "notFound", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(gcprest.Legacy(w), cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 409 alreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(gcprest.Legacy(w), 409, "alreadyExists", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(gcprest.Legacy(w), cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 412 conditionNotMet", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(gcprest.Legacy(w), 412, "conditionNotMet", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(gcprest.Legacy(w), cerrors.NewReason(cerrors.Aborted, gcprest.ReasonConditionNotMet, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 500 internalError", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(gcprest.Legacy(w), 500, "internalError", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(gcprest.Legacy(w), cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 501 notImplemented", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(gcprest.Legacy(w), 501, "notImplemented", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(gcprest.Legacy(w), cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("scopeNotFound", func(w http.ResponseWriter, r *http.Request) { scopeNotFound(w, gcprest.ResourcePath{}) })
 	pair("writeImageFamilyNotFound", func(w http.ResponseWriter, r *http.Request) { writeImageFamilyNotFound(w, gcprest.ResourcePath{}) })

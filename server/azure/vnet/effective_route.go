@@ -37,7 +37,7 @@ func (h *Handler) getEffectiveRouteTable(w http.ResponseWriter, r *http.Request,
 
 	routes, err := svc.ListAzureEffectiveRoutes(r.Context(), rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
-		writeReasonErr(w, err)
+		azurearm.WriteCErr(w, err)
 		return
 	}
 

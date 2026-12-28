@@ -3,6 +3,7 @@ package eventhub
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/eventhub/driver"
 )
@@ -30,7 +31,7 @@ func (h *Handler) serveConsumerGroup(w http.ResponseWriter, r *http.Request, ep 
 		existed, err := h.hubs.DeleteConsumerGroup(r.Context(), ep.hub(eh), name)
 		writeDeleted(w, existed, err)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -61,7 +62,7 @@ func (h *Handler) getConsumerGroup(w http.ResponseWriter, r *http.Request, ep eh
 
 func (h *Handler) listConsumerGroups(w http.ResponseWriter, r *http.Request, ep ehPath, eh string) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 

@@ -23,29 +23,6 @@ type errorBody struct {
 	Message string `json:"Message"`
 }
 
-// writeError writes a restJson1 error response with the given exception type.
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(errorBody{Message: msg})
-}
-
-// statusForException returns the HTTP status for an AWS Backup exception name.
-// Backup returns 400 for its typed client exceptions (including NotFound).
-func statusForException(exception string) int {
-	switch exception {
-	case driver.ExServiceUnavail:
-		return http.StatusInternalServerError
-	case driver.ExResourceNotFound, driver.ExAlreadyExists, driver.ExInvalidParameter,
-		driver.ExInvalidRequest, driver.ExMissingParameter, driver.ExLimitExceeded:
-		return http.StatusBadRequest
-	default:
-		return http.StatusInternalServerError
-	}
-}
-
 // errorTable holds the Backup exceptions that differ from the shared ones.
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
@@ -56,6 +33,15 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: driver.ExServiceUnavail},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: driver.ExLimitExceeded},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: "ConflictException"},
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			driver.ExAlreadyExists, driver.ExInvalidParameter, driver.ExInvalidRequest, driver.ExLimitExceeded,
+			driver.ExMissingParameter, driver.ExResourceNotFound,
+		},
+		http.StatusInternalServerError: {driver.ExServiceUnavail},
+	})}).With(wire.Table[awsjson.Entry]{Reasons: map[string]awsjson.Entry{
+		awsjson.ReasonMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Type: driver.ExInvalidParameter},
+		awsjson.ReasonUnknownPath:      {Status: http.StatusNotFound, Type: driver.ExResourceNotFound},
 	}})
 }
 
@@ -63,25 +49,21 @@ func errorTable() wire.Table[awsjson.Entry] {
 // driver.APIError values are honored first so the exact exception name is
 // preserved; untagged errors resolve through the shared table.
 func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
 	var apiErr *driver.APIError
 	if errors.As(err, &apiErr) {
-		writeError(w, statusForException(apiErr.Exception), apiErr.Exception, msg)
-
-		return
+		err = wire.WithReason(err, apiErr.Exception)
 	}
 
-	e := errorTable().Resolve(err)
-	writeError(w, e.Status, e.Type, msg)
+	e, msg := errorTable().Resolve(err), cerrors.Message(err)
+	awsjson.WriteRESTError(w, e, msg, errorBody{Message: msg})
 }
 
 func notFoundPath(w http.ResponseWriter, path string) {
-	writeError(w, http.StatusNotFound, driver.ExResourceNotFound, "unsupported path: "+path)
+	writeErr(w, cerrors.NewReason(cerrors.NotFound, awsjson.ReasonUnknownPath, "unsupported path: "+path))
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, driver.ExInvalidParameter, "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // decodeBody unmarshals the request body into v. An empty body is accepted and
@@ -94,7 +76,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 			return true
 		}
 
-		writeError(w, http.StatusBadRequest, driver.ExInvalidParameter, "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 
 		return false
 	}

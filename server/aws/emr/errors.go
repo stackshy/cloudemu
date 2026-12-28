@@ -20,14 +20,18 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: typeInvalidRequest},
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: typeInvalidRequest},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: typeInvalidRequest},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			"ValidationException",
+		},
+	})})
 }
 
 // writeErr maps a store/validation error to the closest EMR JSON error type.
 func writeErr(w http.ResponseWriter, err error) {
 	var verr *driver.ValidationError
 	if errors.As(err, &verr) {
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", verr.Error())
+		awsjson.WriteCErr(w, errorTable(), cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", verr.Error()))
 		return
 	}
 

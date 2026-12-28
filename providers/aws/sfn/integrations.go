@@ -11,6 +11,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sfn/asl"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
@@ -124,10 +125,8 @@ func (i *integrations) AwaitExecution(ctx context.Context, arn string) (asl.Chil
 	}
 
 	if run := i.m.runs.get(ed.gen); run != nil {
-		select {
-		case <-run.done:
-		case <-ctx.Done():
-			return asl.ChildOutcome{}, ctx.Err()
+		if waitErr := awaitRun(ctx, run); waitErr != nil {
+			return asl.ChildOutcome{}, waitErr
 		}
 	}
 
@@ -142,6 +141,19 @@ func (i *integrations) AwaitExecution(ctx context.Context, arn string) (asl.Chil
 		ExecutionArn: e.ARN, StateMachineArn: e.StateMachineArn, Name: e.Name, Status: e.Status,
 		Input: e.Input, Output: e.Output, Error: e.Error, Cause: e.Cause, StartDate: e.StartDate, StopDate: e.StopDate,
 	}, nil
+}
+
+// awaitRun waits until run ended, with the write scope of ctx parked.
+func awaitRun(ctx context.Context, run *runHandle) error {
+	resume := snapshot.Park(ctx)
+	defer resume()
+
+	select {
+	case <-run.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // sfnCallError maps a Step Functions API error to the StepFunctions.<Name>Exception

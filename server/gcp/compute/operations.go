@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/computeop"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
@@ -129,7 +130,7 @@ func (h *OperationsHandler) serveOperation(w http.ResponseWriter, r *http.Reques
 
 // writeOperationNotFound answers a name that was never issued, or was deleted.
 func writeOperationNotFound(w http.ResponseWriter, name string) {
-	gcprest.WriteError(w, http.StatusNotFound, "notFound", "The resource 'operations/"+name+"' was not found")
+	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "The resource 'operations/"+name+"' was not found"))
 }
 
 // list answers GET .../{scope}/operations, filtered and paged in creation order.

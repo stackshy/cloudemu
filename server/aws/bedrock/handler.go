@@ -32,6 +32,7 @@ import (
 	"slices"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	bedrockdriver "github.com/stackshy/cloudemu/v2/services/bedrock/driver"
@@ -258,7 +259,7 @@ func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, p string) {
 	case pathListTags:
 		h.listTagsForResource(w, r)
 	default:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported path: "+p)
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+p))
 	}
 }
 
@@ -271,14 +272,14 @@ func (h *Handler) serveApplyGuardrail(w http.ResponseWriter, r *http.Request, re
 	// "/version/" separator and the "/apply" suffix rather than a fixed split.
 	body, ok := strings.CutSuffix(rest, "/apply")
 	if !ok {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported guardrail path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported guardrail path"))
 
 		return
 	}
 
 	idx := strings.LastIndex(body, "/version/")
 	if idx < 0 {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported guardrail path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported guardrail path"))
 
 		return
 	}
@@ -311,7 +312,7 @@ func (h *Handler) serveManagement(w http.ResponseWriter, r *http.Request, p stri
 	case strings.HasPrefix(p, prefixApplyGuardrail):
 		h.serveApplyGuardrail(w, r, strings.TrimPrefix(p, prefixApplyGuardrail))
 	default:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported path: "+p)
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+p))
 	}
 }
 
@@ -465,7 +466,7 @@ func (h *Handler) serveCustomModels(w http.ResponseWriter, r *http.Request, id s
 func (h *Handler) serveRuntime(w http.ResponseWriter, r *http.Request, rest string) {
 	idx := strings.LastIndex(rest, "/")
 	if idx < 0 {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported runtime path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported runtime path"))
 
 		return
 	}
@@ -490,7 +491,7 @@ func (h *Handler) serveRuntime(w http.ResponseWriter, r *http.Request, rest stri
 	case actionCountTokens:
 		h.countTokens(w, r, modelID)
 	default:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unknown runtime action: "+action)
+		writeErr(w, cerrors.New(cerrors.NotFound, "unknown runtime action: "+action))
 	}
 }
 

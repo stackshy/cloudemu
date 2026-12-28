@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -11,21 +12,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awseventstream"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	kinesisdriver "github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
 
-const (
-	eventTypeSubscribe = "SubscribeToShardEvent"
-
-	// defaultSubscriptionLifetime is how long one SubscribeToShard connection
-	// stays open: real Kinesis pushes events "for up to 5 minutes, after which
-	// time you need to call SubscribeToShard again to renew the subscription".
-	defaultSubscriptionLifetime = 5 * time.Minute
-	// defaultSubscriptionPoll is how often an open subscription checks the shard
-	// for newly written records to push.
-	defaultSubscriptionPoll = 200 * time.Millisecond
-)
+const eventTypeSubscribe = "SubscribeToShardEvent"
 
 // startingPositionJSON is the {Type,SequenceNumber,Timestamp} wire shape of a
 // SubscribeToShard StartingPosition. Timestamp is epoch seconds.
@@ -51,17 +41,15 @@ type subscribeToShardEventJSON struct {
 	ChildShards                []childShardJSON `json:"ChildShards,omitempty"`
 }
 
-// subscribeToShard handles Kinesis_20131202.SubscribeToShard. It resolves the
-// subscription against the driver, then holds an
-// application/vnd.amazon.eventstream response open, pushing a
-// SubscribeToShardEvent for the records available now and another whenever new
-// records land, until the shard ends, the subscription lifetime (5 minutes)
-// elapses, or the client disconnects.
+// subscribeToShard handles Kinesis_20131202.SubscribeToShard. It opens the
+// subscription on the driver and frames each of its events on an
+// application/vnd.amazon.eventstream response, until the subscription ends,
+// the client disconnects or the server begins shutting down.
 func (h *Handler) subscribeToShard(w http.ResponseWriter, r *http.Request) {
 	var req subscribeToShardRequest
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidArgumentException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 
 		return
 	}
@@ -84,76 +72,44 @@ func (h *Handler) subscribeToShard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	es := startEventStream(w)
-	if writeSubscribeEvent(es, res) != nil || res.ContinuationSequenceNumber == "" {
-		return
-	}
+	sub := res.Subscription
+	defer sub.Close()
 
-	h.pushSubscription(r.Context(), es, req.ConsumerARN, req.ShardID, res)
+	pushSubscription(r.Context(), startEventStream(w), sub, res)
 }
 
-// pushSubscription keeps a subscription live: every poll interval it reads the
-// records written after the continuation cursor of last, the event already
-// pushed, and pushes them as one event. The provider marks a read Idle until an
-// idle shard is due its heartbeat event. It runs on the request goroutine (no
-// goroutines to leak) and returns when the client goes away (ctx), the server
-// begins shutting down, the lifetime elapses, the shard ends, the write fails,
-// or the shard/consumer disappears (pushed as an in-stream exception).
-func (h *Handler) pushSubscription(
-	ctx context.Context, es *awseventstream.Writer, consumerARN, shardID string, last *kinesisdriver.SubscribeToShardResult,
+// pushSubscription writes ev and every later event of sub. An error that ends
+// the subscription is pushed as an in-stream exception.
+func pushSubscription(
+	ctx context.Context, es *awseventstream.Writer, sub kinesisdriver.ShardSubscription, ev *kinesisdriver.SubscribeToShardResult,
 ) {
-	// The stream stays open for minutes, so the request's write scope stays
-	// parked to the end. Each poll is one self-contained driver call.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	stop := context.AfterFunc(wire.Shutdown(ctx), cancel)
+	defer stop()
+
+	// The stream only reads and stays open for minutes, so the request's write
+	// scope stays parked to the end.
 	_ = snapshot.Park(ctx)
 
-	lifetime := time.NewTimer(h.subscriptionLifetime)
-	defer lifetime.Stop()
+	for {
+		if writeSubscribeEvent(es, ev) != nil {
+			return
+		}
 
-	tick := time.NewTicker(h.subscriptionPoll)
-	defer tick.Stop()
+		next, err := sub.Next(ctx)
+		if errors.Is(err, io.EOF) {
+			return
+		}
 
-	shutdown := wire.Shutdown(ctx).Done()
-
-	for awaitTick(ctx, shutdown, lifetime.C, tick.C) {
-		res, err := h.kinesis.SubscribeToShard(ctx, kinesisdriver.SubscribeToShardInput{
-			ConsumerARN:            consumerARN,
-			ShardID:                shardID,
-			StartingPositionType:   kinesisdriver.IteratorAfterSequenceNumber,
-			StartingSequenceNumber: last.ContinuationSequenceNumber,
-			Renewal:                true,
-			LastEventAt:            last.At,
-		})
 		if err != nil {
 			writeException(es, err)
 
 			return
 		}
 
-		if res.Idle {
-			continue
-		}
-
-		if writeSubscribeEvent(es, res) != nil || res.ContinuationSequenceNumber == "" {
-			return
-		}
-
-		last = res
-	}
-}
-
-// awaitTick blocks until the next poll tick and reports true, or reports false
-// once the client goes away, the server begins shutting down, or the
-// subscription lifetime elapses.
-func awaitTick(ctx context.Context, shutdown <-chan struct{}, lifetime, tick <-chan time.Time) bool {
-	select {
-	case <-ctx.Done():
-		return false
-	case <-shutdown:
-		return false
-	case <-lifetime:
-		return false
-	case <-tick:
-		return true
+		ev = next
 	}
 }
 

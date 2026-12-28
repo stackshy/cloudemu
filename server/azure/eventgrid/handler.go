@@ -95,7 +95,7 @@ func (h *Handler) SetRouter(router http.Handler) {
 func (h *Handler) writeIfResourceMissing(w http.ResponseWriter, r *http.Request, id string) bool {
 	identity, group, missing := azurearm.ResourceMissing(r, h.router, id)
 	if missing {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", azurearm.ResourceNotFoundMessage(identity, group))
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, azurearm.ResourceNotFoundMessage(identity, group)))
 	}
 
 	return missing
@@ -162,7 +162,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -225,7 +225,7 @@ func (h *Handler) serveTopicResource(w http.ResponseWriter, r *http.Request, rp 
 	case "":
 		h.serveTopic(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "unsupported Event Grid topic sub-resource")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "unsupported Event Grid topic sub-resource"))
 	}
 }
 
@@ -296,5 +296,5 @@ func gridRef(rp *azurearm.ResourcePath) ebdriver.EventGridRef {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }

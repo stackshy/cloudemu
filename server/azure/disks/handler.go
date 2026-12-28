@@ -86,7 +86,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -109,8 +109,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"not implemented: "+r.Method+" "+r.URL.Path)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "not implemented: "+r.Method+" "+r.URL.Path))
 	}
 }
 
@@ -120,8 +119,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-			"method not allowed: "+r.Method+" "+r.URL.Path)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed,
+			"method not allowed: "+r.Method+" "+r.URL.Path))
 
 		return
 	}
@@ -132,8 +131,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp azurear
 	case "endgetaccess":
 		h.endGetAccess(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"not implemented: action "+rp.SubResource)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "not implemented: action "+rp.SubResource))
 	}
 }
 
@@ -145,7 +143,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp azurear
 func (h *Handler) beginGetAccess(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	accessor, ok := h.compute.(computedriver.AzureDiskAccessor)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "disk access SAS not supported")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "disk access SAS not supported"))
 		return
 	}
 
@@ -187,7 +185,7 @@ func (h *Handler) beginGetAccess(w http.ResponseWriter, r *http.Request, rp azur
 func (h *Handler) endGetAccess(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	accessor, ok := h.compute.(computedriver.AzureDiskAccessor)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "disk access SAS not supported")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "disk access SAS not supported"))
 		return
 	}
 
@@ -208,8 +206,7 @@ func (h *Handler) endGetAccess(w http.ResponseWriter, r *http.Request, rp azurea
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"not implemented: "+r.Method+" "+r.URL.Path)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "not implemented: "+r.Method+" "+r.URL.Path))
 
 		return
 	}
@@ -243,7 +240,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azu
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -261,8 +258,8 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	}
 
 	if createOption == createOptionEmpty && size == 0 {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter",
-			"Required parameter 'diskSizeGB' is missing (null). It is required when creationData.createOption is 'Empty'.")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
+			"Required parameter 'diskSizeGB' is missing (null). It is required when creationData.createOption is 'Empty'."))
 
 		return
 	}

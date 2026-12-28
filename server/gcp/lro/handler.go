@@ -92,7 +92,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	project, location, op, cancel, ok := parse(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed operation path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed operation path"))
 		return
 	}
 
@@ -167,7 +167,7 @@ func (h *Handler) writeRecord(w http.ResponseWriter, op *opdriver.Operation) {
 // notFound writes the NOT_FOUND envelope for an operation name nobody made
 // or whose record is gone.
 func notFound(w http.ResponseWriter, name string) {
-	gcprest.WriteError(w, http.StatusNotFound, "notFound", "operation "+name+" not found")
+	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "operation "+name+" not found"))
 }
 
 // parse splits /v1/projects/{p}/locations/{l}/operations/{op}[:cancel].

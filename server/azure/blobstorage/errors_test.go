@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -151,73 +152,73 @@ func TestErrorsGolden(t *testing.T) {
 		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonSnapshotsPresent, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidBlockList", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidBlockList", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidBlockList, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidHeaderValue", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidHeaderValue", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidHeaderValue, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidInput", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidInput", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidQueryParameterValue", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidQueryParameterValue", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidQueryParameterValue, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidResourceName", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidResourceName", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidResourceName, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidUri", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidUri", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidURI, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidXmlDocument", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidXmlDocument", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidXMLDocument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 MissingRequiredHeader", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "MissingRequiredHeader", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonMissingRequiredHeader, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 OutOfRangeInput", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "OutOfRangeInput", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonOutOfRangeInput, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 UnsupportedQueryParameter", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "UnsupportedQueryParameter", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonUnsupportedQueryParameter, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 403 AuthenticationFailed", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 403, "AuthenticationFailed", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unauthenticated, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 403 AuthorizationPermissionMismatch", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 403, "AuthorizationPermissionMismatch", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.PermissionDenied, azurestorage.ReasonAuthorizationPermissionMismatch, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 BlobNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "BlobNotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 ContainerNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "ContainerNotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, azurestorage.ReasonContainerNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 405 UnsupportedHttpVerb", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 405, "UnsupportedHttpVerb", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonUnsupportedHTTPVerb, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 409 Conflict", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 409, "Conflict", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 409 ContainerAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 409, "ContainerAlreadyExists", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 412 ConditionNotMet", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 412, "ConditionNotMet", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Aborted, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 416 InvalidPageRange", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 416, "InvalidPageRange", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidPageRange, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 416 InvalidRange", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 416, "InvalidRange", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidRange, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 501, "NotImplemented", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("writeNameError", func(w http.ResponseWriter, r *http.Request) { writeNameError(w, "name") })
 

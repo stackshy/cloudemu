@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -77,8 +78,8 @@ func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azur
 
 	role, ok := keyRole(body.KeyKind)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest",
-			"Invalid keyKind '"+body.KeyKind+"'. Valid values are primary, secondary, primaryReadonly and secondaryReadonly.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest,
+			"Invalid keyKind '"+body.KeyKind+"'. Valid values are primary, secondary, primaryReadonly and secondaryReadonly."))
 
 		return
 	}

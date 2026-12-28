@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
@@ -24,28 +25,28 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	pair("azurearm.WriteError 400 InvalidApiVersionParameter", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "InvalidApiVersionParameter", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidAPIVersion, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 400 MissingApiVersionParameter", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "MissingApiVersionParameter", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonMissingAPIVersion, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 401 InvalidAuthenticationToken", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 401, "InvalidAuthenticationToken", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unauthenticated, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 404 NotFound", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 404, "NotFound", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 404 ResourceGroupNotFound", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 404, "ResourceGroupNotFound", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonResourceGroupNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 409 MissingSubscriptionRegistration", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 409, "MissingSubscriptionRegistration", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonNotRegistered, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 409 ScopeLocked", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 409, "ScopeLocked", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonScopeLocked, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 501, "NotImplemented", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateRoutingGolden, cases)

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -77,7 +78,7 @@ func netKey(rp gcprest.ResourcePath) netdriver.GCPNetKey {
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) routeNetResources(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if h.netRes == nil || !isNetCollection(rp.ResourceType) {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown resource type")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown resource type"))
 		return
 	}
 
@@ -97,7 +98,7 @@ func (h *Handler) routeNetResources(w http.ResponseWriter, r *http.Request, rp g
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -359,7 +360,7 @@ func (h *Handler) routeOtherAction(w http.ResponseWriter, r *http.Request, key n
 	case announce && isPrefixCollection(key.Collection) && r.Method == http.MethodPost:
 		h.announcePrefix(w, r, key, action)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown action "+action)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown action "+action))
 	}
 }
 

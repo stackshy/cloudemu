@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
@@ -20,7 +21,7 @@ const (
 	region = "eastus"
 )
 
-func newMock() *containerapps.Mock { return containerapps.New(nil) }
+func newMock() *containerapps.Mock { return containerapps.New(config.NewOptions()) }
 
 func mustEnv(t *testing.T, m *containerapps.Mock) driver.Environment {
 	t.Helper()

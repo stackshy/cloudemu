@@ -206,7 +206,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown deployments path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unknown deployments path"))
 		return
 	}
 
@@ -226,7 +226,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 func (h *Handler) serveItem(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -266,8 +266,8 @@ var actions = map[string]action{
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rt *route) {
 	a, ok := actions[strings.ToLower(rt.action)]
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType",
-			"The resource type 'deployments/"+rt.action+"' could not be found for api version of the deployments API.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType,
+			"The resource type 'deployments/"+rt.action+"' could not be found for api version of the deployments API."))
 
 		return
 	}
@@ -307,8 +307,8 @@ func (h *Handler) stored(w http.ResponseWriter, r *http.Request, rt *route) (*dr
 }
 
 func notFound(w http.ResponseWriter, rt *route) {
-	azurearm.WriteError(w, http.StatusNotFound, "DeploymentNotFound",
-		"Deployment '"+rt.name+"' could not be found.")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDeploymentNotFound,
+		"Deployment '"+rt.name+"' could not be found."))
 }
 
 func (h *Handler) head(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -316,7 +316,7 @@ func (h *Handler) head(w http.ResponseWriter, r *http.Request, rt *route) {
 
 	switch {
 	case cerrors.IsNotFound(err):
-		w.WriteHeader(http.StatusNotFound)
+		w.WriteHeader(azurearm.Errors().Codes[cerrors.NotFound].Status)
 	case err != nil:
 		azurearm.WriteCErr(w, err)
 	default:

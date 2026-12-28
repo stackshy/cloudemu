@@ -31,7 +31,7 @@ const defaultDiskSizeGb = "10"
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if rp.Scope != gcprest.ScopeZones {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instances must be created in a zone")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "instances must be created in a zone"))
 		return
 	}
 
@@ -72,7 +72,7 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 	}
 
 	if len(instances) == 0 {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", "driver returned zero instances")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, "driver returned zero instances"))
 		return
 	}
 
@@ -96,14 +96,14 @@ func (h *Handler) prepareInsert(
 	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, req *instanceRequest,
 ) bool {
 	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instance name required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "instance name required"))
 		return false
 	}
 
 	// Real GCP rejects a duplicate name in the same zone with 409 alreadyExists.
 	if existing, err := findInZone(r.Context(), h.compute, req.Name, rp.ScopeName); err == nil && existing != nil {
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
-			"The resource 'projects/"+rp.Project+"/zones/"+rp.ScopeName+"/instances/"+req.Name+"' already exists")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists,
+			"The resource 'projects/"+rp.Project+"/zones/"+rp.ScopeName+"/instances/"+req.Name+"' already exists"))
 
 		return false
 	}
@@ -435,9 +435,8 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 	// returning 400 until the caller clears it (setDeletionProtection or a
 	// fresh instances.update).
 	if deletionProtection(inst.Tags) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"The instance '"+rp.ResourceName+"' has deletionProtection field set to true,"+
-				" please set it to false before performing this operation.")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "The instance '"+rp.ResourceName+"' has deletionProtection field set to true,"+
+			" please set it to false before performing this operation."))
 
 		return
 	}
@@ -514,7 +513,7 @@ func (h *Handler) getSerialPortOutput(w http.ResponseWriter, r *http.Request, rp
 
 	reader, ok := h.compute.(computedriver.ConsoleReader)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "serial port output is not supported")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "serial port output is not supported"))
 		return
 	}
 

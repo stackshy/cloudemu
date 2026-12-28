@@ -6,6 +6,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -58,7 +59,7 @@ func (h *Handler) serveCurrent(w http.ResponseWriter, r *http.Request, res strin
 // serveAssignment handles /workspaces/{workspace_id}/metastore.
 func (h *Handler) serveAssignment(w http.ResponseWriter, r *http.Request, workspaceID string, parts []string) {
 	if len(parts) != idxSub+1 || parts[idxSub] != subMetastore {
-		writeError(w, http.StatusNotFound, codeNotFoundPath, "unsupported path")
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDatabricksEndpointNotFound, "unsupported path"))
 
 		return
 	}

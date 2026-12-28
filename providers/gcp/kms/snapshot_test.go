@@ -5,6 +5,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/kms/driver"
@@ -12,7 +13,7 @@ import (
 
 func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 	ctx := context.Background()
-	src := New(nil)
+	src := New(config.NewOptions())
 	ring := driver.GCPKeyRef{Project: "p", Location: "l", KeyRing: "r"}
 
 	if _, err := src.CreateKeyRing(ctx, &ring); err != nil {
@@ -58,7 +59,7 @@ func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 		t.Fatalf("Snapshot: %v", err)
 	}
 
-	dst := New(nil)
+	dst := New(config.NewOptions())
 	if err := dst.Restore(ctx, data); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
@@ -92,7 +93,7 @@ func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 // TestRestoreEmptySnapshot loads the state of a mock without key rings,
 // which is empty.
 func TestRestoreEmptySnapshot(t *testing.T) {
-	m := New(nil)
+	m := New(config.NewOptions())
 	if err := m.Restore(context.Background(), snapshot.Segment{State: []byte(`{}`)}); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}

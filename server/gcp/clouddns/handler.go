@@ -31,6 +31,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -207,7 +208,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Cloud DNS path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Cloud DNS path"))
 		return
 	}
 
@@ -330,14 +331,14 @@ func (h *Handler) serveRRSets(w http.ResponseWriter, r *http.Request, rt *route)
 func (h *Handler) extras(w http.ResponseWriter) (dnsdriver.GCPExtras, bool) {
 	x, ok := h.dns.(dnsdriver.GCPExtras)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "the backing DNS driver does not support this Cloud DNS API")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "the backing DNS driver does not support this Cloud DNS API"))
 	}
 
 	return x, ok
 }
 
 func writeUnsupported(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusBadRequest, "badRequest", "unsupported Cloud DNS operation")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonBadRequest, "unsupported Cloud DNS operation"))
 }
 
 // decodeWithPresence decodes the body into v and also into a generic map so a
@@ -345,7 +346,7 @@ func writeUnsupported(w http.ResponseWriter) {
 func decodeWithPresence(w http.ResponseWriter, r *http.Request, v any) (map[string]any, bool) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, gcprest.MaxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return nil, false
 	}
 
@@ -360,7 +361,7 @@ func decodeWithPresence(w http.ResponseWriter, r *http.Request, v any) (map[stri
 	}
 
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return nil, false
 	}
 

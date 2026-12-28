@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
@@ -81,7 +82,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", "unknown Keyspaces operation: "+op)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "unknown Keyspaces operation: "+op))
 	}
 }
 

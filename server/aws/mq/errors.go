@@ -17,11 +17,6 @@ const (
 	maxBodyBytes    = 5 << 20
 )
 
-// writeError writes a restJson1 error response with the given exception type.
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	awsjson.WriteRESTError(w, status, errType, msg, nil)
-}
-
 // errorTable holds the Amazon MQ exceptions that differ from the shared ones.
 // https://docs.aws.amazon.com/amazon-mq/latest/api-reference/brokers.html
 func errorTable() wire.Table[awsjson.Entry] {
@@ -45,16 +40,16 @@ func writeErr(w http.ResponseWriter, err error) {
 		err = wire.WithReason(err, apiErr.Exception)
 	}
 
-	e := errorTable().Resolve(err)
-	writeError(w, e.Status, e.Type, cerrors.Message(err))
+	e, msg := errorTable().Resolve(err), cerrors.Message(err)
+	awsjson.WriteRESTError(w, e, msg, nil)
 }
 
 func notFoundPath(w http.ResponseWriter, path string) {
-	writeError(w, http.StatusNotFound, driver.ExNotFound, "unsupported path: "+path)
+	writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+path))
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusBadRequest, driver.ExBadRequest, "method not allowed")
+	writeErr(w, cerrors.New(cerrors.InvalidArgument, "method not allowed"))
 }
 
 // decodeBodyMap reads the request body into a map of raw fields. An empty body
@@ -69,7 +64,7 @@ func decodeBodyMap(w http.ResponseWriter, r *http.Request) (map[string]json.RawM
 			return out, true
 		}
 
-		writeError(w, http.StatusBadRequest, driver.ExBadRequest, "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 
 		return nil, false
 	}

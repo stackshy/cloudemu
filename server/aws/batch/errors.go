@@ -25,16 +25,6 @@ type errorBody struct {
 	Message string `json:"message"`
 }
 
-// writeError writes a restJson1 error with an explicit type and status, used for
-// protocol-level faults (bad path/method/JSON).
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(errorBody{Message: msg})
-}
-
 // errorTable holds the Batch exceptions that differ from the shared ones.
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
@@ -54,8 +44,8 @@ func errorTable() wire.Table[awsjson.Entry] {
 // ServerException (500). Only the clean message is surfaced; no cerrors code
 // prefix leaks into the body.
 func writeErr(w http.ResponseWriter, err error) {
-	e := errorTable().Resolve(err)
-	writeError(w, e.Status, e.Type, cerrors.Message(err))
+	e, msg := errorTable().Resolve(err), cerrors.Message(err)
+	awsjson.WriteRESTError(w, e, msg, errorBody{Message: msg})
 }
 
 // decodeJSON decodes the request body into v. An empty body is treated as an
@@ -68,7 +58,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 			return true
 		}
 
-		writeError(w, http.StatusBadRequest, exceptionClient, "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.NotFound, "invalid JSON: "+err.Error()))
 
 		return false
 	}

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ctdriver "github.com/stackshy/cloudemu/v2/services/cloudtasks/driver"
@@ -22,7 +23,7 @@ const (
 func decodeQueue(w http.ResponseWriter, r *http.Request, q *queueJSON) bool {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, gcprest.MaxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "read body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "read body: "+err.Error()))
 		return false
 	}
 
@@ -31,7 +32,7 @@ func decodeQueue(w http.ResponseWriter, r *http.Request, q *queueJSON) bool {
 	}
 
 	if err := json.Unmarshal(normalizeEnumNumbers(body), q); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return false
 	}
 
@@ -49,15 +50,14 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, rt route) 
 	// queueId query param).
 	id := lastSegment(body.Name)
 	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "queue name is required")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "queue name is required"))
 		return
 	}
 
 	// A name carrying a different project or location than the request path is
 	// an error, not something to rewrite silently.
 	if strings.Contains(body.Name, "/") && body.Name != rt.parent()+"/queues/"+id {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"Queue name "+body.Name+" must be under the parent "+rt.parent())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "Queue name "+body.Name+" must be under the parent "+rt.parent()))
 		return
 	}
 
@@ -93,7 +93,7 @@ func (h *Handler) listQueues(w http.ResponseWriter, r *http.Request, rt route) {
 		func(a, b ctdriver.Queue) bool { return a.Name < b.Name },
 		pageToken(r), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 

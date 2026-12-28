@@ -49,7 +49,7 @@ type snapshotListResponse struct {
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertSnapshot(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if rp.Scope != gcprest.ScopeGlobal {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "snapshots are global resources")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "snapshots are global resources"))
 		return
 	}
 
@@ -60,7 +60,7 @@ func (h *Handler) insertSnapshot(w http.ResponseWriter, r *http.Request, rp gcpr
 	}
 
 	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "snapshot name required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "snapshot name required"))
 		return
 	}
 

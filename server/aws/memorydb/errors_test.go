@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/memorydb/driver"
 )
 
@@ -79,10 +78,10 @@ func TestErrorsGolden(t *testing.T) {
 	})
 	reason("writeErr NotFoundError{Kind=User}", func(w http.ResponseWriter, r *http.Request) { writeErr(w, "ACL", &driver.NotFoundError{Kind: "User"}) })
 	pair("awsjson.WriteError 400 InvalidParameterValueException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidParameterValueException", servetest.ErrorGoldenMessage)
+		writeErr(w, "", cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 500 InternalServerErrorException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 500, "InternalServerErrorException", servetest.ErrorGoldenMessage)
+		writeErr(w, "", cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

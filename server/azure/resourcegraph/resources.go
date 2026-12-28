@@ -1,11 +1,11 @@
 package resourcegraph
 
 import (
-	"fmt"
 	"net/http"
 	"sort"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/predefinedtags/driver"
@@ -123,7 +123,7 @@ func (h *ResourcesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	sub, group, ok := resourcesRoute(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown resources path: "+r.URL.Path)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unknown resources path: "+r.URL.Path))
 		return
 	}
 
@@ -131,15 +131,15 @@ func (h *ResourcesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 404 ResourceGroupNotFound. The subscription-wide listing (group == "") has
 	// no group to check and is never gated.
 	if group != "" && h.rgExists != nil && !h.rgExists(sub, group) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound",
-			fmt.Sprintf("Resource group '%s' could not be found.", group))
+		azurearm.WriteCErr(w, cerrors.NewReasonf(cerrors.NotFound, azurearm.ReasonResourceGroupNotFound,
+			"Resource group '%s' could not be found.", group))
 
 		return
 	}
 
 	filter, err := parseARMFilter(r.URL.Query().Get("$filter"))
 	if err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidFilterInQueryString", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidFilterInQueryString, err.Error()))
 		return
 	}
 

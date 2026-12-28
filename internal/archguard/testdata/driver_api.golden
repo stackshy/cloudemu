@@ -2758,6 +2758,8 @@ services/kinesis/driver.Kinesis.UpdateMaxRecordSize(context.Context, string, str
 services/kinesis/driver.Kinesis.UpdateShardCount(context.Context, string, string, int32, string) (int32, int32, error)
 services/kinesis/driver.Kinesis.UpdateStreamMode(context.Context, string, string) error
 services/kinesis/driver.Kinesis.UpdateStreamWarmThroughput(context.Context, string, string, int32) error
+services/kinesis/driver.ShardSubscription.Close()
+services/kinesis/driver.ShardSubscription.Next(context.Context) (*SubscribeToShardResult, error)
 services/kinesisvideo/driver.KinesisVideo.CreateSignalingChannel(context.Context, *CreateChannelInput) (*ChannelInfo, error)
 services/kinesisvideo/driver.KinesisVideo.CreateStream(context.Context, *CreateStreamInput) (*StreamInfo, error)
 services/kinesisvideo/driver.KinesisVideo.DeleteSignalingChannel(context.Context, string, string) error

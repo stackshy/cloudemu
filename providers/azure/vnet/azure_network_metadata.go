@@ -181,6 +181,10 @@ func (m *Mock) DeleteAzureRouteTableMetadata(_ context.Context, id string) {
 //cloudemu:operation arm
 //nolint:dupl // parallels UpsertAzureNSGRule: the same COW clone-and-mutate-one-subresource shape over a distinct metadata type by design.
 func (m *Mock) UpsertAzureRoute(_ context.Context, id string, route driver.AzureRoute) (driver.AzureRouteTableMetadata, error) {
+	if err := route.Validate(); err != nil {
+		return driver.AzureRouteTableMetadata{}, err
+	}
+
 	var updated driver.AzureRouteTableMetadata
 
 	ok := m.azureRouteTableMeta.Update(id, func(meta driver.AzureRouteTableMetadata) driver.AzureRouteTableMetadata {

@@ -2,6 +2,7 @@ package kinesis
 
 import (
 	"context"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -155,7 +156,8 @@ func (m *Mock) ListStreamConsumers(
 // records from the requested starting position, and returns them with a
 // continuation sequence number for resuming the subscription. It reuses the same
 // position resolution as GetShardIterator so all StartingPosition types behave
-// consistently with the polling path.
+// consistently with the polling path. The result carries the open subscription,
+// which reads the later events.
 //
 //nolint:gocritic // in is the public SubscribeToShard input, taken by value to match the driver API
 func (m *Mock) SubscribeToShard(
@@ -174,23 +176,36 @@ func (m *Mock) SubscribeToShard(
 		return nil, err
 	}
 
-	var res *driver.SubscribeToShardResult
+	var (
+		res *driver.SubscribeToShardResult
+		now time.Time
+	)
 
-	err = m.edit(sd, func(cur *streamData) error {
-		r, serr := m.subscribe(cur, &in)
-		res = r
+	err = m.edit(sd, func(cur *streamData) (serr error) {
+		if res, serr = m.readShard(cur, &in); serr != nil || in.Renewal {
+			return serr
+		}
 
-		return serr
+		now = m.now()
+
+		return admitSubscription(cur, in.ConsumerARN, in.ShardID, now)
 	})
 	if err != nil {
 		return nil, err
 	}
 
+	if !in.Renewal {
+		first := *res
+		res.Subscription = &subscription{
+			m: m, consumerARN: in.ConsumerARN, shardID: in.ShardID, openedAt: now, closed: newSignal(), last: &first,
+		}
+	}
+
 	return res, nil
 }
 
-// subscribe opens or renews a SubscribeToShard subscription on sd.
-func (m *Mock) subscribe(sd *streamData, in *driver.SubscribeToShardInput) (*driver.SubscribeToShardResult, error) {
+// readShard reads the next event of a subscription on sd.
+func (m *Mock) readShard(sd *streamData, in *driver.SubscribeToShardInput) (*driver.SubscribeToShardResult, error) {
 	shard := findShardByID(sd.shards, in.ShardID)
 	if shard == nil {
 		return nil, errNotFound("shard %q not found", in.ShardID)
@@ -203,12 +218,6 @@ func (m *Mock) subscribe(sd *streamData, in *driver.SubscribeToShardInput) (*dri
 	})
 	if err != nil {
 		return nil, err
-	}
-
-	if !in.Renewal {
-		if err := m.armSubscription(sd, in.ConsumerARN, in.ShardID); err != nil {
-			return nil, err
-		}
 	}
 
 	start = min(start, len(shard.records))
@@ -234,40 +243,12 @@ func (m *Mock) subscribe(sd *streamData, in *driver.SubscribeToShardInput) (*dri
 	return res, nil
 }
 
-// subscribeCooldown is how long a fresh SubscribeToShard for the same consumer
-// and shard is rejected after a successful one (SubscribeToShard API reference:
-// "within 5 seconds of a successful call, you'll get a ResourceInUseException").
-const subscribeCooldown = 5 * time.Second
-
-// armSubscription enforces the 5-second rule and records this subscription.
-func (m *Mock) armSubscription(sd *streamData, consumerARN, shardID string) error {
-	key := consumerARN + "|" + shardID
-	now := m.now()
-
-	if last, ok := sd.lastSubscribe[key]; ok && now.Sub(last) < subscribeCooldown {
-		return errInUse("consumer %s already has a subscription to shard %s opened within the last %s",
-			consumerARN, shardID, subscribeCooldown)
-	}
-
-	if sd.lastSubscribe == nil {
-		sd.lastSubscribe = map[string]time.Time{}
-	}
-
-	sd.lastSubscribe[key] = now
-
-	return nil
-}
-
-// forgetSubscriptions drops the subscription timestamps of a deregistered
+// forgetSubscriptions drops the subscriptions of a deregistered
 // consumer so a re-registered consumer starts clean.
 func forgetSubscriptions(sd *streamData, consumerARN string) {
 	prefix := consumerARN + "|"
 
-	for k := range sd.lastSubscribe {
-		if strings.HasPrefix(k, prefix) {
-			delete(sd.lastSubscribe, k)
-		}
-	}
+	maps.DeleteFunc(sd.lastSubscribe, func(k string, _ time.Time) bool { return strings.HasPrefix(k, prefix) })
 }
 
 // continuationSeq is the cursor a client passes back as AFTER_SEQUENCE_NUMBER to

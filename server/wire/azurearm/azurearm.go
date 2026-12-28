@@ -161,17 +161,17 @@ type errorBody struct {
 	Message string `json:"message"`
 }
 
-// WriteError writes an ARM-style JSON error response.
-func WriteError(w http.ResponseWriter, status int, code, msg string) {
-	wire.NoteError(w, code, msg)
-	WriteJSON(w, status, errorEnvelope{Error: errorBody{Code: code, Message: msg}})
+// WriteError writes the answer e as an ARM JSON error.
+func WriteError(w http.ResponseWriter, e Entry, msg string) {
+	wire.NoteError(w, e.Code, msg)
+	WriteJSON(w, e.Status, errorEnvelope{Error: errorBody{Code: e.Code, Message: msg}})
 }
 
 // WriteParentNotFound writes the ARM 404 ParentResourceNotFound response real
 // Azure returns when a child resource (e.g. a database under a server) is
 // created while its parent does not exist.
 func WriteParentNotFound(w http.ResponseWriter, err error) {
-	WriteError(w, http.StatusNotFound, "ParentResourceNotFound", cerrors.Message(err))
+	WriteCErr(w, wire.WithReason(err, ReasonParentResourceNotFound))
 }
 
 // Entry is how ARM answers one error: the HTTP status, the error code, and
@@ -206,7 +206,7 @@ const (
 // codes its resource provider documents.
 // https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/common-deployment-errors
 func Errors() wire.Table[Entry] {
-	return wire.Table[Entry]{
+	return providerReasons().With(wire.Table[Entry]{
 		Codes: map[cerrors.Code]Entry{
 			cerrors.NotFound:           {Status: http.StatusNotFound, Code: "ResourceNotFound"},
 			cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: "Conflict"},
@@ -233,7 +233,7 @@ func Errors() wire.Table[Entry] {
 			codeGroupBeingMoved:         {Status: http.StatusConflict, Code: codeGroupBeingMoved},
 			codeNoSubscription:          {Status: http.StatusNotFound, Code: codeNoSubscription},
 		},
-	}
+	})
 }
 
 // throttleRetryAfter is the wait, in seconds, a throttled client is told.
@@ -253,7 +253,7 @@ func WriteCErrFrom(w http.ResponseWriter, errs wire.Table[Entry], err error) {
 		w.Header().Set(retryAfterHeader, throttleRetryAfter)
 	}
 
-	WriteError(w, e.Status, e.Code, cerrors.Message(err))
+	WriteError(w, e, cerrors.Message(err))
 }
 
 // DecodeJSON reads a JSON request body into v. Returns false (and writes a
@@ -274,7 +274,7 @@ func DecodeJSONFor(w http.ResponseWriter, r *http.Request, v any, exists func() 
 			return false
 		}
 
-		WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
+		WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, ReasonInvalidRequestContent, err.Error()))
 		return false
 	}
 

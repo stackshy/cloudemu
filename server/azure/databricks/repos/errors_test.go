@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -27,13 +29,13 @@ func TestErrorsGolden(t *testing.T) {
 
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
 	pair("writeErr 400 INVALID_PARAMETER_VALUE", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 400, "INVALID_PARAMETER_VALUE", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErr 400 MALFORMED_REQUEST", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 400, "MALFORMED_REQUEST", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonDatabricksMalformedRequest, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErr 405 INVALID_PARAMETER_VALUE", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 405, "INVALID_PARAMETER_VALUE", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

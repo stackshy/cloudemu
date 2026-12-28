@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
@@ -27,7 +28,7 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	pair("azurearm.WriteError 404 InvalidResourceNamespace", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 404, "InvalidResourceNamespace", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceNamespace, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

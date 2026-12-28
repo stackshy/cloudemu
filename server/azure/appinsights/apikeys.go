@@ -39,7 +39,7 @@ func (h *Handler) serveAPIKeys(w http.ResponseWriter, r *http.Request, rp *azure
 		h.deleteAPIKey(w, r, rp)
 	default:
 		if h.exists(w, r, rp, writeAPIKeyErr) {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		}
 	}
 }
@@ -105,15 +105,15 @@ func writeAPIKeyErr(w http.ResponseWriter, rp *azurearm.ResourcePath, err error)
 	case cerrors.ReasonOf(err) == driver.ReasonAPIKeyNotFound:
 		writeAPIKeyNotFound(w, rp)
 	case cerrors.IsNotFound(err):
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-			"The Resource 'Microsoft.Insights/components/"+rp.ResourceName+"' under resource group '"+rp.ResourceGroup+"' was not found.")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound,
+			"The Resource 'Microsoft.Insights/components/"+rp.ResourceName+"' under resource group '"+rp.ResourceGroup+"' was not found."))
 	default:
 		azurearm.WriteCErr(w, err)
 	}
 }
 
 func writeAPIKeyNotFound(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "The API key '"+rp.SubResourceName+"' was not found.")
+	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "The API key '"+rp.SubResourceName+"' was not found."))
 }
 
 // apiKeyJSON renders an API key. The secret is only part of the create answer.

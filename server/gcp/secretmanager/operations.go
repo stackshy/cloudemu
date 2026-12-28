@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -188,7 +189,7 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt *route
 // INVALID_ARGUMENT reply and returning false when they are broken.
 func validReplication(w http.ResponseWriter, rep *replicationJSON) bool {
 	if rep == nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "replication is required")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "replication is required"))
 		return false
 	}
 
@@ -196,13 +197,14 @@ func validReplication(w http.ResponseWriter, rep *replicationJSON) bool {
 	// with neither automatic nor userManaged set is rejected INVALID_ARGUMENT by
 	// real Secret Manager (rather than silently defaulting to automatic).
 	if rep.Automatic == nil && rep.UserManaged == nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument",
-			"replication must specify automatic or userManaged")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument,
+			"replication must specify automatic or userManaged"))
 		return false
 	}
 
 	if rep.UserManaged != nil && len(rep.UserManaged.Replicas) == 0 {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "userManaged replication requires at least one replica")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument,
+			"userManaged replication requires at least one replica"))
 		return false
 	}
 
@@ -264,7 +266,7 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request, rt *route)
 
 	match, err := compileFilter(filter)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid filter: "+filter)
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid filter: "+filter))
 		return
 	}
 
@@ -280,7 +282,7 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request, rt *route)
 	// page tokens stay stable over the unordered store.
 	page, err := pagination.PaginateSorted(all, newerSecret, pageToken(r), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -343,7 +345,7 @@ func (h *Handler) listVersions(w http.ResponseWriter, r *http.Request, rt *route
 
 	versions, err = filterVersions(rt.project, rt.secret, versions, rep, filter)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid filter: "+filter)
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid filter: "+filter))
 		return
 	}
 
@@ -352,7 +354,7 @@ func (h *Handler) listVersions(w http.ResponseWriter, r *http.Request, rt *route
 		func(a, b secretsdriver.SecretVersion) bool { return versionLess(b.VersionID, a.VersionID) },
 		pageToken(r), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -383,7 +385,7 @@ func (h *Handler) patchSecret(w http.ResponseWriter, r *http.Request, rt *route)
 	// camelCase; a few clients emit snake_case, so accept both.
 	mask := r.URL.Query().Get("updateMask")
 	if msg := checkUpdateMask(mask); msg != "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", msg)
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, msg))
 		return
 	}
 
@@ -417,7 +419,7 @@ func (h *Handler) mutateVersion(w http.ResponseWriter, r *http.Request, rt *rout
 	var req lifecycleVerbRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, gcprest.MaxBodyBytes)).Decode(&req); err != nil &&
 		!errors.Is(err, io.EOF) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return
 	}
 

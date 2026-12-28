@@ -65,7 +65,7 @@ func isRBACSubResource(sub string) bool {
 // serveRBAC routes a role definition or role assignment request.
 func (h *Handler) serveRBAC(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.Depth > rbacItemDepth || rp.SubResourceAction != "" {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unsupported path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unsupported path"))
 		return
 	}
 
@@ -195,7 +195,7 @@ func writeRBACList[T any](w http.ResponseWriter, items []T) {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 func renderRoleDefinition(accountID string, d *dbdriver.CosmosRoleDefinition) armRoleDefinition {

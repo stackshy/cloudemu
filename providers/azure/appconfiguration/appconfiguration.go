@@ -56,6 +56,7 @@ type Mock struct {
 
 	mu    sync.RWMutex
 	store *memstore.Store[*driver.ConfigurationStore]
+	clock config.Clock
 
 	// tenantID is the single AAD tenant this estate belongs to; every
 	// system-assigned identity reports it. Deterministic, so it survives a
@@ -66,13 +67,14 @@ type Mock struct {
 }
 
 // New creates an empty configuration-store mock.
-func New(_ *config.Options) *Mock {
+func New(opts *config.Options) *Mock {
 	writes := memstore.NewCounter()
 	counted := memstore.WithCounter(writes)
 
 	return &Mock{
 		writes:   writes,
 		store:    memstore.New[*driver.ConfigurationStore](counted),
+		clock:    opts.Clock,
 		tenantID: idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}
 }
@@ -104,7 +106,7 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *drive
 	if existed {
 		s = *existing
 	} else {
-		mintComputed(&s, sub, rg, name)
+		mintComputed(&s, sub, rg, name, m.clock.Now())
 	}
 
 	applyInput(&s, in)
@@ -205,11 +207,11 @@ func applyInput(s *driver.ConfigurationStore, in *driver.Input) {
 }
 
 // mintComputed fills the stable, service-minted fields once, at create.
-func mintComputed(s *driver.ConfigurationStore, sub, rg, name string) {
+func mintComputed(s *driver.ConfigurationStore, sub, rg, name string, now time.Time) {
 	id := strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 	s.Endpoint = "https://" + strings.ToLower(name) + "." + endpointSuffix
 	s.ProvisioningState = stateSucceeded
-	s.CreationDate = time.Now().UTC().Format(time.RFC3339)
+	s.CreationDate = now.UTC().Format(time.RFC3339)
 	s.Keys = mintKeys(id)
 }
 

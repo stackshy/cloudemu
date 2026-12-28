@@ -93,7 +93,7 @@ func serveEnvChild[T any](w http.ResponseWriter, r *http.Request, rp *azurearm.R
 		writeDeleteStatus(w, ops.del())
 		return
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -102,7 +102,7 @@ func serveEnvChild[T any](w http.ResponseWriter, r *http.Request, rp *azurearm.R
 
 func serveEnvChildList[T any](w http.ResponseWriter, r *http.Request, ops envChildOps[T]) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 

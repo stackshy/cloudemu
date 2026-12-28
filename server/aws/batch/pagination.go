@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 )
 
@@ -24,8 +25,7 @@ func paginate[T any](w http.ResponseWriter, items []T, maxResults *int32, nextTo
 
 	if maxResults != nil {
 		if *maxResults < minDescribeResults || *maxResults > maxDescribeResults {
-			writeError(w, http.StatusBadRequest, exceptionClient,
-				"maxResults must be between 1 and 100, got "+strconv.Itoa(int(*maxResults)))
+			writeErr(w, cerrors.New(cerrors.NotFound, "maxResults must be between 1 and 100, got "+strconv.Itoa(int(*maxResults))))
 
 			return nil, "", false
 		}
@@ -35,7 +35,7 @@ func paginate[T any](w http.ResponseWriter, items []T, maxResults *int32, nextTo
 
 	p, err := pagination.Paginate(items, nextToken, limit)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, exceptionClient, "invalid nextToken")
+		writeErr(w, cerrors.New(cerrors.NotFound, "invalid nextToken"))
 
 		return nil, "", false
 	}

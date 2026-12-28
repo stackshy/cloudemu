@@ -19,7 +19,15 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Type: transferdriver.ExThrottling},
 		cerrors.Unavailable:       {Status: http.StatusServiceUnavailable, Type: "ServiceUnavailableException"},
 		cerrors.Aborted:           {Status: http.StatusBadRequest, Type: "ConflictException"},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			transferdriver.ExInternalService,
+			transferdriver.ExInvalidRequest,
+			transferdriver.ExResourceExists,
+			transferdriver.ExResourceNotFound,
+			transferdriver.ExThrottling,
+		},
+	})})
 }
 
 // writeErr maps a driver error to the closest Transfer JSON error type. Errors
@@ -29,9 +37,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 func writeErr(w http.ResponseWriter, err error) {
 	var apiErr *transferdriver.APIError
 	if errors.As(err, &apiErr) {
-		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, cerrors.Message(err))
-
-		return
+		err = wire.WithReason(err, apiErr.Exception)
 	}
 
 	awsjson.WriteCErr(w, errorTable(), err)

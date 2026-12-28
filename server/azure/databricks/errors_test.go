@@ -40,37 +40,37 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("dpWriteErr", func(w http.ResponseWriter, r *http.Request, err error) { dpWriteErr(w, err) })
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 404 ResourceNotFound", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 404, "ResourceNotFound", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("dpError 400 INVALID_PARAMETER_VALUE", func(w http.ResponseWriter, r *http.Request) {
-		dpError(w, 400, "INVALID_PARAMETER_VALUE", servetest.ErrorGoldenMessage)
+		dpWriteErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("dpError 400 INVALID_STATE", func(w http.ResponseWriter, r *http.Request) {
-		dpError(w, 400, "INVALID_STATE", servetest.ErrorGoldenMessage)
+		dpWriteErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage))
 	})
 	pair("dpError 400 MALFORMED_REQUEST", func(w http.ResponseWriter, r *http.Request) {
-		dpError(w, 400, "MALFORMED_REQUEST", servetest.ErrorGoldenMessage)
+		dpWriteErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonDatabricksMalformedRequest, servetest.ErrorGoldenMessage))
 	})
 	pair("dpError 404 ENDPOINT_NOT_FOUND", func(w http.ResponseWriter, r *http.Request) {
-		dpError(w, 404, "ENDPOINT_NOT_FOUND", servetest.ErrorGoldenMessage)
+		dpWriteErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDatabricksEndpointNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("dpError 404 RESOURCE_DOES_NOT_EXIST", func(w http.ResponseWriter, r *http.Request) {
-		dpError(w, 404, "RESOURCE_DOES_NOT_EXIST", servetest.ErrorGoldenMessage)
+		dpWriteErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("dpError 405 INVALID_PARAMETER_VALUE", func(w http.ResponseWriter, r *http.Request) {
-		dpError(w, 405, "INVALID_PARAMETER_VALUE", servetest.ErrorGoldenMessage)
+		dpWriteErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("dpError 409 RESOURCE_ALREADY_EXISTS", func(w http.ResponseWriter, r *http.Request) {
-		dpError(w, 409, "RESOURCE_ALREADY_EXISTS", servetest.ErrorGoldenMessage)
+		dpWriteErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("dpError 500 INTERNAL_ERROR", func(w http.ResponseWriter, r *http.Request) {
-		dpError(w, 500, "INTERNAL_ERROR", servetest.ErrorGoldenMessage)
+		dpWriteErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("dpMethodNotAllowed", func(w http.ResponseWriter, r *http.Request) { dpMethodNotAllowed(w) })
 	pair("writeMethodNotAllowed", func(w http.ResponseWriter, r *http.Request) { writeMethodNotAllowed(w) })

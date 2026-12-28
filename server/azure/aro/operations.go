@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/aro/driver"
 )
@@ -117,12 +116,4 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, rp *azure
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, armList[armOpenShiftCluster]{Value: out})
-}
-
-// writeErr renders a provider error: a change to an immutable property is 400
-// PropertyChangeNotAllowed (the ARO RP code); anything else maps as usual.
-func writeErr(w http.ResponseWriter, err error) {
-	azurearm.WriteCErrFrom(w, azurearm.Errors().With(wire.Table[azurearm.Entry]{Reasons: map[string]azurearm.Entry{
-		driver.ReasonPropertyChangeNotAllowed: {Status: http.StatusBadRequest, Code: "PropertyChangeNotAllowed"},
-	}}), err)
 }

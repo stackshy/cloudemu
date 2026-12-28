@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -39,43 +40,43 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	pair("writeError 400 InvalidInput", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidInput", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidQueryParameterValue", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidQueryParameterValue", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidQueryParameterValue, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidResourceName", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidResourceName", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidResourceName, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidUri", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidUri", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidURI, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidXmlDocument", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidXmlDocument", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidXMLDocument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 OutOfRangeInput", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "OutOfRangeInput", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonOutOfRangeInput, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 OutOfRangeQueryParameterValue", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "OutOfRangeQueryParameterValue", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonOutOfRangeQueryParameterValue, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 MessageNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "MessageNotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, azurestorage.ReasonMessageNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 QueueNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "QueueNotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 409 QueueAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 409, "QueueAlreadyExists", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 501, "NotImplemented", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

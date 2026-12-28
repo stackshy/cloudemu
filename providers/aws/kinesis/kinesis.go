@@ -115,6 +115,9 @@ type Mock struct {
 	monitoring mondriver.Monitoring
 
 	opts *config.Options
+
+	// closed ends the open subscriptions.
+	closed *signal
 }
 
 // New creates a new Kinesis mock with the given configuration options.
@@ -124,6 +127,7 @@ func New(opts *config.Options) *Mock {
 		arnToName: memstore.New[string](),
 		settings:  driver.AccountSettings{CommitmentStatus: "DISABLED"},
 		opts:      opts,
+		closed:    newSignal(),
 	}
 }
 

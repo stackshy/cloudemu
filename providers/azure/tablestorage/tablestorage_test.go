@@ -147,6 +147,26 @@ func TestApplyBatchAtomicRollback(t *testing.T) {
 	}
 }
 
+// TestApplyBatchRefusesChangeSet: a change set over two partitions or with an
+// entity twice is refused before any op runs, also when the table is missing.
+func TestApplyBatchRefusesChangeSet(t *testing.T) {
+	m := newMock(t)
+
+	op := func(pk, rk string) driver.BatchOp {
+		return driver.BatchOp{Type: driver.BatchInsert, PartitionKey: pk, RowKey: rk, Entity: driver.Entity{"PartitionKey": pk, "RowKey": rk}}
+	}
+
+	for reason, ops := range map[string][]driver.BatchOp{
+		driver.ReasonBatchPartitions: {op("p", "1"), op("q", "2")},
+		driver.ReasonBatchDuplicate:  {op("p", "1"), op("p", "1")},
+	} {
+		_, err := m.ApplyBatch(context.Background(), "missing", ops)
+		if cerrors.ReasonOf(err) != reason || !cerrors.IsInvalidArgument(err) {
+			t.Errorf("err = %v, want InvalidArgument with the reason %s", err, reason)
+		}
+	}
+}
+
 func sameSet(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -174,7 +175,7 @@ func (h *Handler) serveDefaultSecurityRules(w http.ResponseWriter, r *http.Reque
 	}
 
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -198,6 +199,6 @@ func (h *Handler) serveDefaultSecurityRules(w http.ResponseWriter, r *http.Reque
 		}
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-		"Default security rule "+rp.SubResourceName+" not found in network security group "+rp.ResourceName+".")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound,
+		"Default security rule "+rp.SubResourceName+" not found in network security group "+rp.ResourceName+"."))
 }

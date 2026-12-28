@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	scheddriver "github.com/stackshy/cloudemu/v2/services/scheduler/driver"
@@ -22,7 +23,7 @@ const (
 func decodeJob(w http.ResponseWriter, r *http.Request, job *jobJSON) bool {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, gcprest.MaxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "read body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "read body: "+err.Error()))
 		return false
 	}
 
@@ -31,7 +32,7 @@ func decodeJob(w http.ResponseWriter, r *http.Request, job *jobJSON) bool {
 	}
 
 	if err := json.Unmarshal(normalizeEnumNumbers(body), job); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return false
 	}
 
@@ -46,18 +47,18 @@ func validateJob(w http.ResponseWriter, job *jobJSON) bool {
 		boolToInt(job.AppEngineHTTPTarget != nil)
 
 	if targets != 1 {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument",
-			"exactly one of httpTarget, pubsubTarget, appEngineHttpTarget must be set")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument,
+			"exactly one of httpTarget, pubsubTarget, appEngineHttpTarget must be set"))
 		return false
 	}
 
 	if job.HTTPTarget != nil && !methodOK(job.HTTPTarget.HTTPMethod) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid httpTarget.httpMethod")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid httpTarget.httpMethod"))
 		return false
 	}
 
 	if job.AppEngineHTTPTarget != nil && !methodOK(job.AppEngineHTTPTarget.HTTPMethod) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid appEngineHttpTarget.httpMethod")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid appEngineHttpTarget.httpMethod"))
 		return false
 	}
 
@@ -97,7 +98,7 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, rt route) {
 	}
 
 	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "jobId is required")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "jobId is required"))
 		return
 	}
 
@@ -133,7 +134,7 @@ func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request, rt route) {
 		func(a, b scheddriver.Job) bool { return a.Name < b.Name },
 		pageToken(r), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -153,12 +154,12 @@ func (h *Handler) patchJob(w http.ResponseWriter, r *http.Request, rt route) {
 
 	// Validate methods only when a target carrying one is being written.
 	if body.HTTPTarget != nil && !methodOK(body.HTTPTarget.HTTPMethod) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid httpTarget.httpMethod")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid httpTarget.httpMethod"))
 		return
 	}
 
 	if body.AppEngineHTTPTarget != nil && !methodOK(body.AppEngineHTTPTarget.HTTPMethod) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid appEngineHttpTarget.httpMethod")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid appEngineHttpTarget.httpMethod"))
 		return
 	}
 

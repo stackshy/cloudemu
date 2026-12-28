@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagentruntime/driver"
 )
 
@@ -61,7 +62,7 @@ func serveDocumentContent(h *Handler, w http.ResponseWriter, r *http.Request, se
 func serveDocumentDownload(h *Handler, w http.ResponseWriter, r *http.Request, _ []string) {
 	reader, ok := h.runtime.(contentReader)
 	if !ok {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "document content is not available")
+		writeErr(w, cerrors.New(cerrors.NotFound, "document content is not available"))
 
 		return
 	}

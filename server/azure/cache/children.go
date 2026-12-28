@@ -74,7 +74,7 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 
 	children, ok := h.cache.(cachedriver.RedisChildren)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", rp.SubResource+" not supported by this backend")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, rp.SubResource+" not supported by this backend"))
 		return
 	}
 
@@ -104,8 +104,8 @@ func (h *Handler) parentCache(w http.ResponseWriter, r *http.Request, rp *azurea
 		return nil, false
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "ParentResourceNotFound",
-		"Can not perform requested operation on nested resource. Parent resource '"+rp.ResourceName+"' not found.")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound,
+		"Can not perform requested operation on nested resource. Parent resource '"+rp.ResourceName+"' not found."))
 
 	return nil, false
 }
@@ -164,7 +164,8 @@ func putPatchSchedule(
 	}
 
 	if body.Properties == nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestBody", "properties.scheduleEntries is required")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestBody,
+			"properties.scheduleEntries is required"))
 		return
 	}
 
@@ -172,7 +173,7 @@ func putPatchSchedule(
 
 	for _, e := range body.Properties.ScheduleEntries {
 		if e.StartHourUTC == nil {
-			azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestBody", "startHourUtc is required")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestBody, "startHourUtc is required"))
 			return
 		}
 
@@ -247,7 +248,8 @@ func putFirewallRule(w http.ResponseWriter, r *http.Request, rp *azurearm.Resour
 	}
 
 	if body.Properties == nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestBody", "properties.startIP and endIP are required")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestBody,
+			"properties.startIP and endIP are required"))
 		return
 	}
 
@@ -317,9 +319,8 @@ func createdStatus(created bool) int {
 }
 
 func writeChildNotFound(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-		"The Resource '"+providerName+"/"+typeRedis+"/"+rp.ResourceName+"/"+rp.SubResource+"/"+
-			rp.SubResourceName+"' under resource group '"+rp.ResourceGroup+"' was not found.")
+	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "The Resource '"+providerName+"/"+typeRedis+"/"+rp.ResourceName+"/"+rp.SubResource+"/"+
+		rp.SubResourceName+"' under resource group '"+rp.ResourceGroup+"' was not found."))
 }
 
 // writeChildDelete answers a child DELETE: 200 when it existed, 204 when it

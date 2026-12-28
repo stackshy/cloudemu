@@ -57,22 +57,22 @@ func TestErrorsGolden(t *testing.T) {
 	})
 	reason("writeErr RejectedRecordsError{}", func(w http.ResponseWriter, r *http.Request) { writeErr(w, &driver.RejectedRecordsError{}) })
 	pair("awsjson.WriteError 400 ConflictException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ConflictException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ResourceNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ResourceNotFoundException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "UnknownOperationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ValidationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 500 InternalServerException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 500, "InternalServerException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteErrorFields 400 RejectedRecordsException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteErrorFields(w, 400, "RejectedRecordsException", servetest.ErrorGoldenMessage, nil)
+		awsjson.WriteErrorFields(w, errorTable().Reasons[driver.ExRejectedRecords], servetest.ErrorGoldenMessage, nil)
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

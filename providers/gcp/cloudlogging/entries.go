@@ -303,9 +303,7 @@ func truncateLabels(in map[string]string) map[string]string {
 
 func newInsertID() string {
 	b := make([]byte, insertIDBytes)
-	if _, err := rand.Read(b); err != nil {
-		return strconv.FormatInt(time.Now().UnixNano(), 36)
-	}
+	_, _ = rand.Read(b) // never fails
 
 	return hex.EncodeToString(b)
 }

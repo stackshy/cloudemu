@@ -113,10 +113,6 @@ func New(opts *config.Options) *Mock {
 // Clock exposes the injected clock so the wire layer reads query windows from
 // the same clock that stamps datapoints.
 func (m *Mock) Clock() config.Clock {
-	if m.opts == nil || m.opts.Clock == nil {
-		return config.RealClock{}
-	}
-
 	return m.opts.Clock
 }
 

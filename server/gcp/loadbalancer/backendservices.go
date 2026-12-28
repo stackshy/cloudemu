@@ -61,7 +61,7 @@ func (h *Handler) decodeWithRaw(w http.ResponseWriter, r *http.Request, collecti
 	}
 
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "Invalid JSON payload received.")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid JSON payload received."))
 		return nil, false
 	}
 
@@ -216,7 +216,7 @@ func replaceBackendService(tg *lbdriver.TargetGroupInfo, req *backendServiceRequ
 func (h *Handler) setBackendServicePolicy(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	patcher, ok := h.lb.(lbdriver.GCPBackendServicePatcher)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver cannot patch backend services")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver cannot patch backend services"))
 		return
 	}
 

@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -218,7 +219,7 @@ func (h *Handler) serveServerSingleton(
 
 	clusters, err := h.db.DescribeClusters(r.Context(), []string{rp.ResourceName})
 	if err != nil || len(clusters) == 0 {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "server "+rp.ResourceName+" not found")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "server "+rp.ResourceName+" not found"))
 		return
 	}
 

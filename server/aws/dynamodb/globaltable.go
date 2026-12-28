@@ -3,8 +3,8 @@ package dynamodb
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -33,8 +33,7 @@ func (h *Handler) routeGlobalTables(w http.ResponseWriter, r *http.Request, op s
 func (h *Handler) globalTabler(w http.ResponseWriter) (dbdriver.GlobalTabler, bool) {
 	g, ok := h.db.(dbdriver.GlobalTabler)
 	if !ok {
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"UnknownOperationException", "global tables are not supported by this driver")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "global tables are not supported by this driver"))
 
 		return nil, false
 	}

@@ -18,7 +18,14 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: "InvalidRequestException"},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalServiceErrorException"},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: driver.ExceptionConflict},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			driver.ExceptionConflict,
+			driver.ExceptionInvalidNextToken,
+			driver.ExceptionResourceInUse,
+			driver.ExceptionValidation,
+		},
+	})})
 }
 
 // writeErr maps a canonical cloudemu error to the closest Route 53 Resolver
@@ -27,9 +34,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 func writeErr(w http.ResponseWriter, err error) {
 	var typed *driver.TypedError
 	if stderrors.As(err, &typed) {
-		awsjson.WriteError(w, http.StatusBadRequest, typed.Exception, cerrors.Message(err))
-
-		return
+		err = wire.WithReason(err, typed.Exception)
 	}
 
 	awsjson.WriteCErr(w, errorTable(), err)

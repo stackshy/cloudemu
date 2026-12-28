@@ -19,7 +19,15 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.Throttled:          {Status: http.StatusBadRequest, Type: athenadriver.ExTooManyRequests},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: athenadriver.ExInternalServer},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: athenadriver.ExTooManyRequests},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			athenadriver.ExInternalServer,
+			athenadriver.ExInvalidRequest,
+			athenadriver.ExMetadata,
+			athenadriver.ExResourceNotFound,
+			athenadriver.ExTooManyRequests,
+		},
+	})})
 }
 
 // writeErr maps a driver error to the closest Athena JSON error type. Errors
@@ -28,9 +36,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 func writeErr(w http.ResponseWriter, err error) {
 	var apiErr *athenadriver.APIError
 	if errors.As(err, &apiErr) {
-		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, cerrors.Message(err))
-
-		return
+		err = wire.WithReason(err, apiErr.Exception)
 	}
 
 	awsjson.WriteCErr(w, errorTable(), err)

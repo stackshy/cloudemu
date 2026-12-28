@@ -197,14 +197,6 @@ func applyExplicitNulls(method string, raw []byte, body *bucketResource) {
 	}
 }
 
-// bucketReadPrecondition evaluates ifMetagenerationMatch/NotMatch on a
-// buckets.get.
-func (h *Handler) bucketReadPrecondition(r *http.Request, name string) (int, bool) {
-	pre := parsePrecondition(r.URL.Query())
-
-	return evalReadPrecondition(pre, 0, h.bucketMetageneration(r.Context(), name))
-}
-
 // bucketCreated returns the bucket's creation time.
 func (h *Handler) bucketCreated(ctx context.Context, name string) string {
 	buckets, err := h.bucket.ListBuckets(ctx)

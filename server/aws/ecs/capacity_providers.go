@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
 
@@ -123,7 +123,7 @@ func (h *Handler) describeCapacityProviders(w http.ResponseWriter, r *http.Reque
 
 	page, err := pagination.Paginate(providers, req.NextToken, maxResults)
 	if err != nil {
-		awsjson.WriteError(w, http.StatusBadRequest, typeInvalidParameter, "invalid nextToken: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, "invalid nextToken: "+err.Error()))
 
 		return
 	}

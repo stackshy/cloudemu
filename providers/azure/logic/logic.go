@@ -76,15 +76,10 @@ func New(opts *config.Options) *Mock {
 	writes := memstore.NewCounter()
 	counted := memstore.WithCounter(writes)
 
-	var clock config.Clock = config.RealClock{}
-	if opts != nil && opts.Clock != nil {
-		clock = opts.Clock
-	}
-
 	return &Mock{
 		writes:   writes,
 		store:    memstore.New[*driver.Workflow](counted),
-		clock:    clock,
+		clock:    opts.Clock,
 		tenantID: idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}
 }

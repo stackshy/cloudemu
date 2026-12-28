@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 type tagJSON struct {
@@ -127,7 +127,7 @@ func (h *Handler) listTagsOfResource(w http.ResponseWriter, r *http.Request) {
 
 	page, perr := pageTags(out, req.NextToken, listTagsPageSize)
 	if perr != nil {
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", "Invalid NextToken")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid NextToken"))
 		return
 	}
 

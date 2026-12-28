@@ -67,7 +67,7 @@ func TestErrorsGolden(t *testing.T) {
 		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "AssociatedListenerFoundException"})
 	})
 	pair("writeError 400 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "UnknownOperationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

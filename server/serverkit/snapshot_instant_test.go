@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
@@ -53,6 +57,76 @@ func TestSnapshotIsOneInstant(t *testing.T) {
 			t.Fatalf("snapshot %d: %v", i, err)
 		}
 	}
+}
+
+// TestNothingChangesWhilePaused: while the writers are paused, a Step
+// Functions run whose task times out changes nothing; it goes on afterwards.
+func TestNothingChangesWhilePaused(t *testing.T) {
+	app := newTestApp(t, *persistConfig(filepath.Join(t.TempDir(), "state.json")))
+	h := app.handlerFor(app.backends["aws"], app.seedFor("aws"))
+
+	call := func(op, body string) (out struct{ ActivityArn, StateMachineArn, ExecutionArn, Status string }) {
+		t.Helper()
+
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/x-amz-json-1.0")
+		r.Header.Set("X-Amz-Target", "AWSStepFunctions."+op)
+
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("%s = %d %s (%v)", op, w.Code, w.Body, err)
+		}
+
+		return out
+	}
+	state := func() string {
+		t.Helper()
+
+		targets, err := app.persistTargets()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		b, err := persisttest.Export(t.Context(), targets, persist.Options{IncludeBodies: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return string(b)
+	}
+
+	act := call("CreateActivity", `{"name":"slow"}`).ActivityArn
+	def := fmt.Sprintf(`{"StartAt":"W","States":{"W":{"Type":"Task","Resource":%q,"TimeoutSeconds":1,"End":true}}}`, act)
+	sm := call("CreateStateMachine", fmt.Sprintf(`{"name":"sm","roleArn":"arn:aws:iam::123456789012:role/r","definition":%q}`, def))
+	exec := call("StartExecution", fmt.Sprintf(`{"stateMachineArn":%q}`, sm.StateMachineArn)).ExecutionArn
+
+	resume, err := app.gate.Pause(t.Context(), captureDrain)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before := state()
+
+	time.Sleep(1500 * time.Millisecond) // the task times out meanwhile
+
+	if state() != before {
+		t.Error("the state changed while the writers were paused")
+	}
+
+	resume()
+
+	status := ""
+	for range 100 {
+		if status = call("DescribeExecution", fmt.Sprintf(`{"executionArn":%q}`, exec)).Status; status == "FAILED" || status == "TIMED_OUT" {
+			return
+		}
+
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	t.Errorf("the execution is %s after the pause, want its timeout recorded", status)
 }
 
 // writeEverywhere makes a bucket on two clouds and a config map in one scope.

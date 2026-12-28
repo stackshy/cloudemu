@@ -2,6 +2,7 @@
 package gcs
 
 import (
+	"cmp"
 	"context"
 	"crypto/md5" //nolint:gosec // GCS md5Hash is a content digest, not a security primitive
 	"crypto/sha256"
@@ -1750,11 +1751,16 @@ func (m *Mock) BucketIAMPolicy(_ context.Context, bucket string) ([]byte, error)
 
 // CreateNotificationConfig registers a Pub/Sub notification config on the
 // bucket, minting a numeric id (also used as the etag) and returning the stored
-// config.
+// config. The payload format defaults to the object resource as JSON.
 func (m *Mock) CreateNotificationConfig(
 	_ context.Context, bucket string, cfg *driver.GCSNotificationConfig,
 ) (driver.GCSNotificationConfig, error) {
+	if cfg.Topic == "" {
+		return driver.GCSNotificationConfig{}, cerrors.New(cerrors.InvalidArgument, "topic required")
+	}
+
 	stored := cfg.Clone()
+	stored.PayloadFormat = cmp.Or(stored.PayloadFormat, driver.GCSPayloadFormatJSON)
 
 	err := m.editSettings(bucket, func(s *bucketSettings) error {
 		id := strconv.FormatInt(m.notifGen.Add(1), 10)
