@@ -440,3 +440,32 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("explicit-false enforce not restored")
 	}
 }
+
+// A restore keeps what the user set on the seeded primary workgroup.
+func TestRestoreKeepsModifiedPrimary(t *testing.T) {
+	ctx := context.Background()
+	src := newMock(t)
+
+	requireNoError(t, src.UpdateWorkGroup(ctx, driver.DefaultWorkGroup, driver.WorkGroupUpdate{
+		Description: ptr("mine"),
+		ConfigurationUpdates: &driver.WorkGroupConfigurationUpdates{
+			EnforceWorkGroupConfiguration: ptr(true),
+			ResultConfigurationUpdates:    &driver.ResultConfigurationUpdates{OutputLocation: "s3://x/"},
+		},
+	}), "UpdateWorkGroup primary")
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	requireNoError(t, err, "Snapshot")
+
+	dst := newMock(t)
+	requireNoError(t, dst.Restore(ctx, data), "Restore")
+
+	wg, err := dst.GetWorkGroup(ctx, driver.DefaultWorkGroup)
+	requireNoError(t, err, "GetWorkGroup primary")
+
+	cfg := wg.Configuration
+	if e := cfg.EnforceWorkGroupConfiguration; e == nil || !*e || wg.Description != "mine" ||
+		cfg.ResultConfiguration == nil || cfg.ResultConfiguration.OutputLocation != "s3://x/" {
+		t.Fatalf("restored primary = %+v, want the changed one", wg)
+	}
+}

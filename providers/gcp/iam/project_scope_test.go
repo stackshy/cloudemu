@@ -5,8 +5,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stretchr/testify/require"
 )
 
 func TestProjectScopedRoles(t *testing.T) {
@@ -61,4 +64,38 @@ func TestProjectScopedRoles(t *testing.T) {
 	if _, err := m.GetRole(bg, "r"); err != nil {
 		t.Fatalf("default role after p-b delete: %v", err)
 	}
+}
+
+func TestRestoreKeepsRoleProject(t *testing.T) {
+	bg := context.Background()
+	pb := scope.WithProject(bg, "p-b")
+	src := newTestMock()
+
+	pol, err := src.CreatePolicy(bg, driver.PolicyConfig{Name: "pol", PolicyDocument: `{"Statement":[]}`})
+	require.NoError(t, err)
+
+	for name, ctx := range map[string]context.Context{"typed": bg, "wire": pb} {
+		_, err = src.CreateRole(ctx, driver.RoleConfig{Name: name})
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, src.AttachRolePolicy(pb, "wire", pol.ARN))
+
+	seg, err := snapshottest.Take(bg, src, snapshot.Options{})
+	require.NoError(t, err)
+
+	dst := newTestMock()
+	require.NoError(t, dst.Restore(bg, seg))
+
+	for name, ctx := range map[string]context.Context{"typed": bg, "wire": pb} {
+		_, err = dst.GetRole(ctx, name)
+		require.NoError(t, err, name)
+	}
+
+	_, err = dst.GetRole(bg, "wire")
+	require.Error(t, err, "the role of p-b is visible in the default project")
+
+	attached, err := dst.ListAttachedRolePolicies(pb, "wire")
+	require.NoError(t, err)
+	require.Len(t, attached, 1)
 }

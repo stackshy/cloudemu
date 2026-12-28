@@ -31,7 +31,7 @@ Access key IDs must be `AKIA` followed by 16 uppercase letters or digits. Then u
 
 ## Stages per cloud
 
-Every cloud checks a request in the same order (see [the request pipeline](architecture.md#request-pipeline)). Only authentication and authorization depend on `--enforce-auth`; the other checks always run.
+Every cloud checks a request in the same order (see [the request pipeline](architecture-details.md#request-pipeline)). Only authentication and authorization depend on `--enforce-auth`; the other checks always run.
 
 | Stage | AWS | Azure | GCP | OCI | Kubernetes | OCM |
 |---|---|---|---|---|---|---|

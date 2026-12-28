@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -84,5 +86,27 @@ func TestOpaqueResourcesPerProject(t *testing.T) {
 
 	if items, _ := m.ListGCPResources(ctxB, "healthChecks", "global"); len(items) != 0 {
 		t.Errorf("p-b list = %d items, want 0", len(items))
+	}
+}
+
+func TestRestoreKeepsResourceProject(t *testing.T) {
+	bg := context.Background()
+	src := newTestMock()
+	res := driver.GCPResource{Collection: "healthChecks", Scope: "global", Name: "hc", Body: map[string]any{"type": "TCP"}}
+
+	requireNoError(t, src.PutGCPResource(bg, res))
+
+	seg, err := snapshottest.Take(bg, src, snapshot.Options{})
+	requireNoError(t, err)
+
+	dst := newTestMock()
+	requireNoError(t, dst.Restore(bg, seg))
+
+	if got, err := dst.GetGCPResource(bg, "healthChecks", "global", "hc"); err != nil || got.Body["type"] != "TCP" {
+		t.Errorf("restored hc = %+v, %v", got, err)
+	}
+
+	if _, err := dst.GetGCPResource(scope.WithProject(bg, "other"), "healthChecks", "global", "hc"); err == nil {
+		t.Error("restored hc is visible in another project")
 	}
 }

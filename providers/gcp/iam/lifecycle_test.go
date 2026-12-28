@@ -195,3 +195,33 @@ func TestSnapshotKeepsTombstonesAndDisabled(t *testing.T) {
 		t.Fatal("generation counter lost across restore")
 	}
 }
+
+// The unique id of a service account finds it after a restore, and undeletes
+// it once it is deleted.
+func TestUniqueIDAfterRestore(t *testing.T) {
+	ctx := context.Background()
+	src, _ := newLifecycleMock()
+	id := createLifeAccount(t, src).ID
+
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	m, _ := newLifecycleMock()
+	if err := m.Restore(ctx, seg); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	if email, ok := m.UserByUniqueID(id); !ok || email != lifeEmail {
+		t.Fatalf("lookup by unique id: %q, %v", email, ok)
+	}
+
+	if err := m.DeleteUser(ctx, lifeEmail); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	if u, err := m.UndeleteUser(ctx, id); err != nil || u.ID != id {
+		t.Fatalf("undelete by unique id: %+v, %v", u, err)
+	}
+}

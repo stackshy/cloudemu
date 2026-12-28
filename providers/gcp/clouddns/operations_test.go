@@ -163,3 +163,16 @@ func TestZoneOperationIDsConcurrent(t *testing.T) {
 		t.Errorf("%d operations, %v; want %d", len(ops), err, callers)
 	}
 }
+
+func TestZoneDNSNameAfterRestore(t *testing.T) {
+	m := newTestMock()
+
+	z, err := m.CreateZone(t.Context(), driver.ZoneConfig{Name: "z", DNSName: "ex.com."})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := restored(t, m).GetZone(t.Context(), z.ID); err != nil || got.DNSName != "ex.com." {
+		t.Fatalf("restored zone = %+v, %v; want ex.com.", got, err)
+	}
+}

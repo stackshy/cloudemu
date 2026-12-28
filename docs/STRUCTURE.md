@@ -5,7 +5,7 @@ service has the same name in every layer, files are where you expect them, and n
 code has an obvious place. Read it before adding a service, a resource or a
 sub-surface.
 
-For the interceptors that run around every driver call, and the reasons behind the three-layer design, see [architecture.md](architecture.md).
+[architecture.md](architecture.md) explains how the parts work together.
 This page only covers naming and placement.
 
 ---

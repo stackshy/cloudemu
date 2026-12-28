@@ -205,12 +205,15 @@ func restoreBundleWithoutBodies(t *testing.T, on servetest.Option) error {
 }
 
 // startWithLiveState starts an AWS server that holds an S3 object and an SQS
-// queue, and returns it with its export.
+// queue, and returns it with its export. It has no ticks: the metrics of the
+// queue would change the next export.
 func startWithLiveState(t *testing.T, on ...servetest.Option) (inst *servetest.Instance, export []byte, err error) {
 	t.Helper()
 
 	ctx := t.Context()
-	inst = servetest.Start(t, append([]servetest.Option{servetest.WithProviders(servetest.AWS)}, on...)...)
+	inst = servetest.Start(t, append([]servetest.Option{
+		servetest.WithProviders(servetest.AWS), servetest.WithFlags("--tick-interval", "0"),
+	}, on...)...)
 
 	if err := putS3Object(ctx, inst, liveBucket, liveKey, liveBody); err != nil {
 		return nil, nil, err

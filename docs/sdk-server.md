@@ -425,7 +425,7 @@ func (h *MyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 srv := server.MustNew(gates, &MyHandler{...})
 ```
 
-`gates` is a `server.Gates`: the adapters behind the stages every request runs through (see [the request pipeline](architecture.md#request-pipeline)). There are no hooks to install on a server afterwards. For a server without authentication:
+`gates` is a `server.Gates`: the adapters behind the stages every request runs through (see [the request pipeline](architecture-details.md#request-pipeline)). There are no hooks to install on a server afterwards. For a server without authentication:
 
 ```go
 gates := server.Gates{

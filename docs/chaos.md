@@ -4,7 +4,7 @@ CloudEmu can make services fail or slow down for a set period of time. This lets
 
 ## How it works
 
-The chaos engine is an interceptor. Pass it to a provider with `config.WithInterceptors`, then apply scenarios at runtime. Each scenario affects every driver call it matches, whether the call comes from the Go API or from an SDK behind the wire server. The chain it runs in is described in [Architecture](architecture.md#interceptors).
+The chaos engine is an interceptor. Pass it to a provider with `config.WithInterceptors`, then apply scenarios at runtime. Each scenario affects every driver call it matches, whether the call comes from the Go API or from an SDK behind the wire server. The chain it runs in is described in [Architecture](architecture-details.md#interceptors).
 
 There are two ways to use it:
 

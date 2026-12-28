@@ -5,6 +5,7 @@ import (
 	"context"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
@@ -88,4 +89,33 @@ func TestRestoreReplacesState(t *testing.T) {
 	assert.Zero(t, m.sasRules.Len())
 	assert.Zero(t, m.registrations.Len())
 	assert.Zero(t, m.pnsCreds.Len())
+}
+
+// A namespace gets its default rule when it is created, not when it is
+// restored, so a default rule the user deleted stays deleted.
+func TestRestoreKeepsDefaultRuleDeleted(t *testing.T) {
+	const defaultRule = "RootManageSharedAccessKey"
+
+	ctx := context.Background()
+	src := newTestMock()
+
+	createTestTopic(t, src, "MyNs")
+	createTestTopic(t, src, "other")
+	require.NoError(t, src.DeleteSASRule(ctx, "myns", defaultRule))
+
+	want, err := src.GetSASRule(ctx, "other", defaultRule)
+	require.NoError(t, err)
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	require.NoError(t, err)
+
+	dst := newTestMock()
+	require.NoError(t, dst.Restore(ctx, data))
+
+	_, err = dst.GetSASRule(ctx, "MyNs", defaultRule)
+	require.True(t, cerrors.IsNotFound(err), "deleted default rule after the restore: %v", err)
+
+	got, err := dst.GetSASRule(ctx, "other", defaultRule)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
 }
