@@ -43,6 +43,8 @@ It stands behind RDS and Aurora on AWS, PostgreSQL Flexible Server on Azure, and
 
 All your instances live in one Postgres server. Each is a database, and each master user is a role. If two instances use the same user name, they share the role, and the password of the newer one counts. This matters most on Cloud SQL, where the user is always `postgres`.
 
+The master user can create the usual extensions, such as `pg_stat_statements` and `pgcrypto`. `dblink`, `postgres_fdw`, publications `FOR ALL TABLES` and `session_replication_role` are refused, because they reach other hosts or skip checks.
+
 ## Redis
 
 It stands behind ElastiCache, Azure Cache for Redis and Memorystore, and it is [miniredis](https://github.com/alicebob/miniredis). `redis.New()` gives each cache a random port on `127.0.0.1`. `redis.NewOn("0.0.0.0")` listens everywhere and hands out the ports from 6379 upwards. It speaks no TLS, so turn TLS off in your client. On Azure, `sslPort` leads to the same plain port.

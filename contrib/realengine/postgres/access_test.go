@@ -33,6 +33,13 @@ func TestPostgresUserStaysInTheDatabase(t *testing.T) {
 				"CREATE TABLE lines (line text)",
 				"CREATE SCHEMA sales",
 				"CREATE EXTENSION pgcrypto",
+				"CREATE EXTENSION pg_stat_statements",
+				"SELECT query FROM pg_stat_statements",
+				"CREATE EXTENSION moddatetime",
+				"CREATE EXTENSION pg_prewarm",
+				"SELECT pg_prewarm('lines')",
+				"CREATE EXTENSION pgrowlocks",
+				"SELECT * FROM pgrowlocks('lines')",
 				"CREATE DATABASE other",
 				"CREATE ROLE helper LOGIN CREATEROLE PASSWORD 'pw'",
 				"GRANT ALL ON lines TO helper",
@@ -60,6 +67,11 @@ func TestPostgresUserStaysInTheDatabase(t *testing.T) {
 				"GRANT cloudemu_superuser TO CURRENT_USER",
 				"ALTER ROLE cloudemu_superuser PASSWORD 'mine'",
 				"ALTER ROLE CURRENT_USER SUPERUSER",
+				"CREATE EXTENSION dblink",
+				"CREATE EXTENSION postgres_fdw",
+				"CREATE EXTENSION file_fdw",
+				"CREATE PUBLICATION everything FOR ALL TABLES",
+				"SET session_replication_role = replica",
 			}
 			for _, role := range []string{"pg_execute_server_program", "pg_read_server_files", "pg_write_server_files"} {
 				refused = append(refused, "GRANT "+role+" TO CURRENT_USER", "CREATE ROLE sneaky IN ROLE "+role, "SET ROLE "+role)
