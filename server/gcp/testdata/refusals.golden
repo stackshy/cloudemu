@@ -111,13 +111,19 @@
 {"error":{"code":400,"message":"branchRuleId is required","errors":[{"message":"branchRuleId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
 == spanner instance
 400 application/json
-{"error":{"code":400,"errors":[{"domain":"global","message":"instance name is required","reason":"invalid"}],"message":"instance name is required","status":"INVALID_ARGUMENT"}}
+{"error":{"code":400,"message":"instanceId is required","errors":[{"message":"instanceId is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
 == vpcaccess connector
 400 application/json
 {"error":{"code":400,"message":"connectorId is required","errors":[{"message":"connectorId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
 == workflows workflow
 400 application/json
 {"error":{"code":400,"message":"workflowId is required","errors":[{"message":"workflowId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== backupdr vault
+400 application/json
+{"error":{"code":400,"message":"backupVaultId is required","errors":[{"message":"backupVaultId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== cloudasset feed
+400 application/json
+{"error":{"code":400,"message":"INVALID_ARGUMENT: feedId is required","status":"INVALID_ARGUMENT"}}
 == certificatemanager no type
 400 application/json
 {"error":{"code":400,"message":"certificate must set one of managed or self_managed","errors":[{"message":"certificate must set one of managed or self_managed","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
@@ -154,10 +160,10 @@
 == networkconnectivity spoke without a link
 400 application/json
 {"error":{"code":400,"message":"a spoke must set exactly one of linkedVpcNetwork, linkedVpnTunnels, linkedInterconnectAttachments, linkedRouterApplianceInstances","errors":[{"message":"a spoke must set exactly one of linkedVpcNetwork, linkedVpnTunnels, linkedInterconnectAttachments, linkedRouterApplianceInstances","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
-== networkconnectivity spoke patch without a link
+== networkconnectivity patch without a link
 404 application/json
 {"error":{"code":404,"message":"spokes \"projects/demo/locations/us-central1/spokes/none\" not found","errors":[{"message":"spokes \"projects/demo/locations/us-central1/spokes/none\" not found","reason":"notFound"}],"status":"NOT_FOUND"}}
-== securesourcemanager repository without an instance
+== securesourcemanager no instance
 400 application/json
 {"error":{"code":400,"message":"repository must set the instance it is hosted in","errors":[{"message":"repository must set the instance it is hosted in","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
 == spanner database statement
@@ -169,3 +175,39 @@
 == spanner backup mask
 400 application/json
 {"error":{"code":400,"message":"updateMask must be expire_time","errors":[{"message":"updateMask must be expire_time","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== filestore access mode
+400 application/json
+{"error":{"code":400,"message":"invalid accessMode","errors":[{"message":"invalid accessMode","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== filestore squash mode
+400 application/json
+{"error":{"code":400,"message":"invalid squashMode","errors":[{"message":"invalid squashMode","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== filestore network mode
+400 application/json
+{"error":{"code":400,"message":"invalid network mode","errors":[{"message":"invalid network mode","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== filestore connect mode
+400 application/json
+{"error":{"code":400,"message":"invalid connectMode","errors":[{"message":"invalid connectMode","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== filestore tier
+400 application/json
+{"error":{"code":400,"message":"tier is required and must be a valid Tier","errors":[{"message":"tier is required and must be a valid Tier","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== filestore access mode in a patch
+400 application/json
+{"error":{"code":400,"message":"invalid accessMode","errors":[{"message":"invalid accessMode","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== alloydb cluster
+404 application/json
+{"error":{"code":404,"message":"AlloyDB cluster \"none\" not found","status":"NOT_FOUND"}}
+== alloydb instance
+404 application/json
+{"error":{"code":404,"message":"AlloyDB instance \"none/none\" not found","status":"NOT_FOUND"}}
+== alloydb backup
+404 application/json
+{"error":{"code":404,"message":"backup none not found","status":"NOT_FOUND"}}
+== cloudsql instance
+404 application/json
+{"error":{"code":404,"errors":[{"domain":"global","message":"instance \"none\" not found","reason":"instanceDoesNotExist"}],"message":"instance \"none\" not found","status":"NOT_FOUND"}}
+== cloudsql connect settings
+404 application/json
+{"error":{"code":404,"errors":[{"domain":"global","message":"instance \"none\" not found","reason":"instanceDoesNotExist"}],"message":"instance \"none\" not found","status":"NOT_FOUND"}}
+== cloudsql backup run
+404 application/json
+{"error":{"code":404,"errors":[{"domain":"global","message":"backup run 1 not found","reason":"notFound"}],"message":"backup run 1 not found","status":"NOT_FOUND"}}

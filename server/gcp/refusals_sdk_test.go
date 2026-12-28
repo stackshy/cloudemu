@@ -11,9 +11,12 @@ import (
 	"testing"
 
 	"google.golang.org/api/accesscontextmanager/v1"
+	"google.golang.org/api/alloydb/v1"
 	"google.golang.org/api/apigateway/v1"
+	"google.golang.org/api/backupdr/v1"
 	"google.golang.org/api/binaryauthorization/v1"
 	"google.golang.org/api/certificatemanager/v1"
+	"google.golang.org/api/cloudasset/v1"
 	"google.golang.org/api/clouddeploy/v1"
 	"google.golang.org/api/cloudtasks/v2"
 	"google.golang.org/api/composer/v1"
@@ -31,6 +34,7 @@ import (
 	"google.golang.org/api/privateca/v1"
 	"google.golang.org/api/securesourcemanager/v1"
 	"google.golang.org/api/spanner/v1"
+	"google.golang.org/api/sqladmin/v1"
 	"google.golang.org/api/vpcaccess/v1"
 	"google.golang.org/api/workflows/v1"
 
@@ -98,7 +102,7 @@ func TestRefusalsGolden(t *testing.T) {
 
 	var got bytes.Buffer
 
-	for _, rows := range [][]refusal{missingIDs(), badFields()} {
+	for _, rows := range [][]refusal{missingIDs(), badFields(), notFound()} {
 		for _, row := range rows {
 			log.last = nil
 
@@ -248,13 +252,19 @@ func missingIDs() []refusal {
 			return s.Projects.Locations.Repositories.BranchRules.Create(refusalLoc+"/repositories/none", &securesourcemanager.BranchRule{}).Do()
 		})},
 		{"spanner instance", sdkCall(spanner.NewService, func(s *spanner.Service) (any, error) {
-			return s.Projects.Instances.Create("projects/demo", &spanner.CreateInstanceRequest{}).Do()
+			return s.Projects.Instances.Create("projects/demo", &spanner.CreateInstanceRequest{Instance: &spanner.Instance{Config: "c"}}).Do()
 		})},
 		{"vpcaccess connector", sdkCall(vpcaccess.NewService, func(s *vpcaccess.Service) (any, error) {
 			return s.Projects.Locations.Connectors.Create(refusalLoc, &vpcaccess.Connector{Network: "none", IpCidrRange: "10.8.0.0/28"}).Do()
 		})},
 		{"workflows workflow", sdkCall(workflows.NewService, func(s *workflows.Service) (any, error) {
 			return s.Projects.Locations.Workflows.Create(refusalLoc, &workflows.Workflow{}).Do()
+		})},
+		{"backupdr vault", sdkCall(backupdr.NewService, func(s *backupdr.Service) (any, error) {
+			return s.Projects.Locations.BackupVaults.Create("projects/demo/locations/-", &backupdr.BackupVault{}).Do()
+		})},
+		{"cloudasset feed", sdkCall(cloudasset.NewService, func(s *cloudasset.Service) (any, error) {
+			return s.Feeds.Create("projects/demo", &cloudasset.CreateFeedRequest{Feed: &cloudasset.Feed{}}).Do()
 		})},
 	}
 }
@@ -309,10 +319,10 @@ func badFields() []refusal {
 		{"networkconnectivity spoke without a link", sdkCall(networkconnectivity.NewService, func(s *networkconnectivity.Service) (any, error) {
 			return s.Projects.Locations.Spokes.Create(refusalLoc, &networkconnectivity.Spoke{Hub: "h"}).SpokeId("s1").Do()
 		})},
-		{"networkconnectivity spoke patch without a link", sdkCall(networkconnectivity.NewService, func(s *networkconnectivity.Service) (any, error) {
+		{"networkconnectivity patch without a link", sdkCall(networkconnectivity.NewService, func(s *networkconnectivity.Service) (any, error) {
 			return s.Projects.Locations.Spokes.Patch(refusalLoc+"/spokes/none", &networkconnectivity.Spoke{Hub: "h"}).Do()
 		})},
-		{"securesourcemanager repository without an instance", sdkCall(securesourcemanager.NewService, func(s *securesourcemanager.Service) (any, error) {
+		{"securesourcemanager no instance", sdkCall(securesourcemanager.NewService, func(s *securesourcemanager.Service) (any, error) {
 			return s.Projects.Locations.Repositories.Create(refusalLoc, &securesourcemanager.Repository{}).RepositoryId("r1").Do()
 		})},
 		{"spanner database statement", sdkCall(spanner.NewService, func(s *spanner.Service) (any, error) {
@@ -323,6 +333,60 @@ func badFields() []refusal {
 		})},
 		{"spanner backup mask", sdkCall(spanner.NewService, func(s *spanner.Service) (any, error) {
 			return s.Projects.Instances.Backups.Patch("projects/demo/instances/none/backups/none", &spanner.Backup{}).UpdateMask("database").Do()
+		})},
+		{"filestore access mode", sdkCall(file.NewService, func(s *file.Service) (any, error) {
+			return s.Projects.Locations.Instances.Create(refusalLoc, &file.Instance{
+				FileShares: []*file.FileShareConfig{{NfsExportOptions: []*file.NfsExportOptions{{AccessMode: "BAD"}}}},
+			}).InstanceId("i1").Do()
+		})},
+		{"filestore squash mode", sdkCall(file.NewService, func(s *file.Service) (any, error) {
+			return s.Projects.Locations.Instances.Create(refusalLoc, &file.Instance{
+				FileShares: []*file.FileShareConfig{{NfsExportOptions: []*file.NfsExportOptions{{SquashMode: "BAD"}}}},
+			}).InstanceId("i1").Do()
+		})},
+		{"filestore network mode", sdkCall(file.NewService, func(s *file.Service) (any, error) {
+			return s.Projects.Locations.Instances.Create(refusalLoc, &file.Instance{
+				Networks: []*file.NetworkConfig{{Modes: []string{"BAD"}}},
+			}).InstanceId("i1").Do()
+		})},
+		{"filestore connect mode", sdkCall(file.NewService, func(s *file.Service) (any, error) {
+			return s.Projects.Locations.Instances.Create(refusalLoc, &file.Instance{
+				Networks: []*file.NetworkConfig{{ConnectMode: "BAD"}},
+			}).InstanceId("i1").Do()
+		})},
+		{"filestore tier", sdkCall(file.NewService, func(s *file.Service) (any, error) {
+			return s.Projects.Locations.Instances.Create(refusalLoc, &file.Instance{
+				Tier: "BAD",
+			}).InstanceId("i1").Do()
+		})},
+		{"filestore access mode in a patch", sdkCall(file.NewService, func(s *file.Service) (any, error) {
+			return s.Projects.Locations.Instances.Patch(refusalLoc+"/instances/none", &file.Instance{
+				FileShares: []*file.FileShareConfig{{NfsExportOptions: []*file.NfsExportOptions{{AccessMode: "BAD"}}}},
+			}).UpdateMask("file_shares").Do()
+		})},
+	}
+}
+
+// notFound reads resources that do not exist.
+func notFound() []refusal {
+	return []refusal{
+		{"alloydb cluster", sdkCall(alloydb.NewService, func(s *alloydb.Service) (any, error) {
+			return s.Projects.Locations.Clusters.Get(refusalLoc + "/clusters/none").Do()
+		})},
+		{"alloydb instance", sdkCall(alloydb.NewService, func(s *alloydb.Service) (any, error) {
+			return s.Projects.Locations.Clusters.Instances.Get(refusalLoc + "/clusters/none/instances/none").Do()
+		})},
+		{"alloydb backup", sdkCall(alloydb.NewService, func(s *alloydb.Service) (any, error) {
+			return s.Projects.Locations.Backups.Get(refusalLoc + "/backups/none").Do()
+		})},
+		{"cloudsql instance", sdkCall(sqladmin.NewService, func(s *sqladmin.Service) (any, error) {
+			return s.Instances.Get("demo", "none").Do()
+		})},
+		{"cloudsql connect settings", sdkCall(sqladmin.NewService, func(s *sqladmin.Service) (any, error) {
+			return s.Connect.Get("demo", "none").Do()
+		})},
+		{"cloudsql backup run", sdkCall(sqladmin.NewService, func(s *sqladmin.Service) (any, error) {
+			return s.BackupRuns.Get("demo", "none", 1).Do()
 		})},
 	}
 }
