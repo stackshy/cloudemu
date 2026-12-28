@@ -1,6 +1,7 @@
 package virtualmachines
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -390,10 +391,19 @@ func validVersionName(name string) bool {
 //cloudemu:operation arm
 //nolint:gocritic // version mirrors the interface's by-value request payload.
 func (m *Mock) PutGalleryImageVersion(
-	_ context.Context, version driver.AzureGalleryImageVersion,
+	ctx context.Context, version driver.AzureGalleryImageVersion,
 ) (*driver.AzureGalleryImageVersion, error) {
 	if err := requireLocation(version.Location); err != nil {
 		return nil, err
+	}
+
+	key := childKey(version.Subscription, version.ResourceGroup, version.Gallery+"/"+version.Image, version.Name)
+
+	// Only a new version needs its source: Azure copies the data at creation.
+	if !m.galleryImageVersions.Has(key) {
+		if err := m.resolveVersionSource(ctx, &version); err != nil {
+			return nil, err
+		}
 	}
 
 	if !validVersionName(version.Name) {
@@ -412,7 +422,6 @@ func (m *Mock) PutGalleryImageVersion(
 			version.Gallery, version.Image, version.ResourceGroup)
 	}
 
-	key := childKey(version.Subscription, version.ResourceGroup, version.Gallery+"/"+version.Image, version.Name)
 	cur, exists := m.galleryImageVersions.Get(key)
 
 	if exists {
@@ -420,7 +429,7 @@ func (m *Mock) PutGalleryImageVersion(
 			return nil, err
 		}
 
-		version.PublishedDate = cur.PublishedDate
+		version.PublishedDate, version.OSDiskSizeGB = cur.PublishedDate, cur.OSDiskSizeGB
 	} else {
 		version.PublishedDate = m.opts.Clock.Now().UTC().Format(armTimeLayout)
 	}
@@ -465,6 +474,7 @@ func (*Mock) validateImageVersion(version *driver.AzureGalleryImageVersion, imag
 	}
 
 	version.Location = image.Location
+	version.OSDiskHostCaching = cmp.Or(version.OSDiskHostCaching, hostCachingDefault)
 
 	if version.SourceID == "" && version.OSDiskSourceID == "" {
 		return cerrors.New(cerrors.InvalidArgument,

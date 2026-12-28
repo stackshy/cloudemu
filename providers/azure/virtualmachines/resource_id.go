@@ -10,7 +10,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
-var _ driver.AzureNamedStorage = (*Mock)(nil)
+var (
+	_ driver.AzureNamedStorage = (*Mock)(nil)
+	_ driver.AzureNamedVMs     = (*Mock)(nil)
+)
 
 const (
 	// defaultLocation is the region of a disk created without one.
@@ -66,6 +69,40 @@ func (m *Mock) FindImage(_ context.Context, resourceGroup, name string) (*driver
 	}
 
 	return nil, cerrors.Newf(cerrors.NotFound, "image %s not found", name)
+}
+
+// DiskByID returns the managed disk an ARM id names.
+func (m *Mock) DiskByID(ctx context.Context, id string) (*driver.VolumeInfo, error) {
+	ref, ok := parseARMRef(id)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "malformed managed disk id %q", id)
+	}
+
+	disk, err := m.FindDisk(ctx, ref.ResourceGroup, ref.Name)
+	if err != nil {
+		return nil, cerrors.Newf(cerrors.NotFound, "managed disk %q not found", ref.Name)
+	}
+
+	return disk, nil
+}
+
+// FindVM implements driver.AzureNamedVMs. The driver keeps the record of a
+// terminated instance, while ARM deletes the machine, so one never matches.
+func (m *Mock) FindVM(ctx context.Context, resourceGroup, name string) (*driver.Instance, error) {
+	instances, err := m.DescribeInstances(ctx, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range instances {
+		inst := &instances[i]
+		if inst.State != driver.StateTerminated && strings.EqualFold(inst.Tags[armNameTag], name) &&
+			(resourceGroup == "" || strings.EqualFold(inst.ResourceGroup, resourceGroup)) {
+			return inst, nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound, "virtualMachine %s not found", name)
 }
 
 // SnapshotSource returns the volume a snapshot is taken from.
@@ -253,6 +290,19 @@ func (m *Mock) fillStorageDefaults() {
 			fillImageDisk(*img)
 
 			return nil
+		})
+	}
+}
+
+// fillGalleryDefaults gives restored image versions the values that a create
+// fills in now and older states can miss.
+func (m *Mock) fillGalleryDefaults() {
+	for _, key := range m.galleryImageVersions.Keys() {
+		m.galleryImageVersions.Update(key, func(v *driver.AzureGalleryImageVersion) *driver.AzureGalleryImageVersion {
+			out := cloneGalleryImageVersion(v)
+			out.OSDiskHostCaching = cmp.Or(out.OSDiskHostCaching, hostCachingDefault)
+
+			return &out
 		})
 	}
 }

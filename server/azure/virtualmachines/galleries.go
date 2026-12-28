@@ -88,7 +88,7 @@ func (h *Handler) serveGallery(w http.ResponseWriter, r *http.Request, rp azurea
 			return
 		}
 
-		h.serveGalleryImageVersion(w, r, rp, store)
+		serveGalleryImageVersion(w, r, rp, store)
 	case !azurearm.GuardLeaf(w, r, &rp, subResourceApplications):
 		serveGalleryItem(w, r, rp, store)
 	}

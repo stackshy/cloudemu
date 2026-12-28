@@ -327,7 +327,7 @@ func (h *Handler) applyDataDisks(
 	for i := range disks {
 		seen[disks[i].Lun] = true
 
-		if err := h.applyDataDisk(ctx, rp, instanceID, &disks[i], vols, attached); err != nil {
+		if err := h.applyDataDisk(ctx, rp, instanceID, &disks[i], attached); err != nil {
 			return err
 		}
 	}
@@ -347,7 +347,7 @@ func (h *Handler) applyDataDisks(
 //nolint:gocritic // rp is a request-scoped value threaded through the disk apply chain.
 func (h *Handler) applyDataDisk(
 	ctx context.Context, rp azurearm.ResourcePath, instanceID string,
-	d *dataDisk, vols []computedriver.VolumeInfo, attached map[int]string,
+	d *dataDisk, attached map[int]string,
 ) error {
 	if d.ToBeDetached {
 		volID, ok := attached[d.Lun]
@@ -368,7 +368,7 @@ func (h *Handler) applyDataDisk(
 		return h.attachImplicitDataDisk(ctx, rp, instanceID, d, attached)
 	}
 
-	return h.attachExistingDataDisk(ctx, instanceID, d, vols, attached)
+	return h.attachExistingDataDisk(ctx, instanceID, d, attached)
 }
 
 // isImplicitCreateOption reports whether a dataDisk/osDisk createOption
@@ -433,9 +433,9 @@ func (h *Handler) attachImplicitDataDisk(
 // resolves to "" (an empty/unknown createOption). The attachment's deleteOption
 // is recorded on the disk either way, so a re-declared attachment stays in sync.
 func (h *Handler) attachExistingDataDisk(
-	ctx context.Context, instanceID string, d *dataDisk, vols []computedriver.VolumeInfo, attached map[int]string,
+	ctx context.Context, instanceID string, d *dataDisk, attached map[int]string,
 ) error {
-	volID, err := resolveAttachDiskID(d, vols)
+	volID, err := h.resolveAttachDiskID(ctx, d)
 	if err != nil {
 		return err
 	}
@@ -533,7 +533,7 @@ func (h *Handler) materializeOSDisk(
 		return h.applyDiskDeleteOption(ctx, volID, od.DeleteOption)
 	}
 
-	volID, err := h.resolveOrCreateOSDisk(ctx, rp, od, vols, h.instanceLocation(ctx, instanceID))
+	volID, err := h.resolveOrCreateOSDisk(ctx, rp, od, h.instanceLocation(ctx, instanceID))
 	if err != nil || volID == "" {
 		return err
 	}
@@ -552,14 +552,14 @@ func (h *Handler) materializeOSDisk(
 //
 //nolint:gocritic // rp is a request-scoped value.
 func (h *Handler) resolveOrCreateOSDisk(
-	ctx context.Context, rp azurearm.ResourcePath, od *osDisk, vols []computedriver.VolumeInfo, location string,
+	ctx context.Context, rp azurearm.ResourcePath, od *osDisk, location string,
 ) (string, error) {
 	if strings.EqualFold(od.CreateOption, createOptionAttach) {
 		if od.ManagedDisk == nil || od.ManagedDisk.ID == "" {
 			return "", cerrors.New(cerrors.InvalidArgument, "osDisk createOption Attach requires managedDisk.id")
 		}
 
-		return resolveManagedDiskVolID(od.ManagedDisk.ID, vols)
+		return h.diskVolID(ctx, od.ManagedDisk.ID)
 	}
 
 	name := od.Name
@@ -662,7 +662,7 @@ func parseLUN(device string) (int, bool) {
 // implicit createOptions (Empty/FromImage/Copy/Restore) are materialized
 // elsewhere (attachImplicitDataDisk), so this resolves them to "" and they are
 // skipped here rather than erroring.
-func resolveAttachDiskID(d *dataDisk, vols []computedriver.VolumeInfo) (string, error) {
+func (h *Handler) resolveAttachDiskID(ctx context.Context, d *dataDisk) (string, error) {
 	if !strings.EqualFold(d.CreateOption, createOptionAttach) {
 		return "", nil
 	}
@@ -672,31 +672,22 @@ func resolveAttachDiskID(d *dataDisk, vols []computedriver.VolumeInfo) (string, 
 			"dataDisk lun %d: createOption Attach requires managedDisk.id", d.Lun)
 	}
 
-	return resolveManagedDiskVolID(d.ManagedDisk.ID, vols)
+	return h.diskVolID(ctx, d.ManagedDisk.ID)
 }
 
-// resolveManagedDiskVolID finds the driver volume backing an ARM managed-disk id
-// (matched by its azureDiskName / azureRG tags). Returns NotFound when no volume
-// carries that name, InvalidArgument when the id is malformed.
-func resolveManagedDiskVolID(managedDiskID string, vols []computedriver.VolumeInfo) (string, error) {
-	pp, ok := azurearm.ParsePath(managedDiskID)
-	if !ok || pp.ResourceName == "" {
-		return "", cerrors.Newf(cerrors.InvalidArgument, "malformed managed disk id %q", managedDiskID)
+// diskVolID returns the driver volume behind an ARM managed disk id.
+func (h *Handler) diskVolID(ctx context.Context, managedDiskID string) (string, error) {
+	disks, ok := h.compute.(computedriver.AzureNamedStorage)
+	if !ok {
+		return "", cerrors.New(cerrors.Unimplemented, "managed disks are not supported by this compute driver")
 	}
 
-	for i := range vols {
-		if tagOr(vols[i].Tags, diskARMNameTag, "") != pp.ResourceName {
-			continue
-		}
-
-		if pp.ResourceGroup != "" && tagOr(vols[i].Tags, diskRGTag, "") != pp.ResourceGroup {
-			continue
-		}
-
-		return vols[i].ID, nil
+	vol, err := disks.DiskByID(ctx, managedDiskID)
+	if err != nil {
+		return "", err
 	}
 
-	return "", cerrors.Newf(cerrors.NotFound, "managed disk %q not found", pp.ResourceName)
+	return vol.ID, nil
 }
 
 // attachedDataDisks builds the storageProfile.dataDisks response entries for
@@ -1136,30 +1127,12 @@ func (h *Handler) lifecycleAction(
 // against a deleted VM's name gets a 404 ResourceNotFound, and a re-PUT of the
 // same name provisions a brand-new VM rather than resurrecting the old one.
 func findByName(ctx context.Context, c computedriver.Compute, resourceGroup, name string) (*computedriver.Instance, error) {
-	instances, err := c.DescribeInstances(ctx, nil, nil)
-	if err != nil {
-		return nil, err
+	vms, ok := c.(computedriver.AzureNamedVMs)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "lookups by name are not supported by this compute driver")
 	}
 
-	for i := range instances {
-		if instances[i].State == stateTerminated {
-			continue
-		}
-
-		// ARM resource names and resource-group names are case-insensitive, so a
-		// GET/LIST with differently-cased segments must still resolve the VM.
-		if !strings.EqualFold(tagOr(instances[i].Tags, armNameTag, ""), name) {
-			continue
-		}
-
-		if resourceGroup != "" && !strings.EqualFold(instances[i].ResourceGroup, resourceGroup) {
-			continue
-		}
-
-		return &instances[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "virtualMachine %s not found", name)
+	return vms.FindVM(ctx, resourceGroup, name)
 }
 
 // Helpers that map ARM JSON shapes to/from the driver model.

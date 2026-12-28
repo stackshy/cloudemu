@@ -32,11 +32,19 @@ type AzureNamedStorage interface {
 	FindDisk(ctx context.Context, resourceGroup, name string) (*VolumeInfo, error)
 	FindSnapshot(ctx context.Context, resourceGroup, name string) (*SnapshotInfo, error)
 	FindImage(ctx context.Context, resourceGroup, name string) (*ImageInfo, error)
+	// DiskByID returns the managed disk an ARM id names.
+	DiskByID(ctx context.Context, id string) (*VolumeInfo, error)
 	// SnapshotSource returns the volume a snapshot of sourceID is taken from. An
 	// id that is no ARM disk id is returned as it is.
 	SnapshotSource(ctx context.Context, sourceID string) (volumeID string, err error)
 	// ImageSource returns the part of the image configuration src decides.
 	ImageSource(ctx context.Context, src AzureImageSource) (ImageConfig, error)
+}
+
+// AzureNamedVMs finds a virtual machine by its ARM name. Case does not matter,
+// an empty resource group matches every group and a deleted machine is NotFound.
+type AzureNamedVMs interface {
+	FindVM(ctx context.Context, resourceGroup, name string) (*Instance, error)
 }
 
 // AzureScopedSSHKeys are the calls on an SSH public key, whose name is unique

@@ -6,10 +6,10 @@
 {"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
 == create a gallery without a location
 400 application/json
-{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-09-01' for type 'galleries'. The supported api-versions are '2018-06-01, 2019-03-01, 2019-07-01, 2019-12-01, 2020-09-30, 2021-07-01, 2021-10-01, 2022-01-03, 2022-03-03, 2022-08-03, 2023-07-03, 2024-03-03, 2025-03-03, 2025-12-03, 2026-03-03'."}}
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
 == create a encryption set without a location
 400 application/json
-{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-09-01' for type 'diskEncryptionSets'. The supported api-versions are '2019-07-01, 2019-11-01, 2020-05-01, 2020-06-30, 2020-09-30, 2020-12-01, 2021-04-01, 2021-08-01, 2021-12-01, 2022-03-02, 2022-07-02, 2023-01-02, 2023-04-02, 2023-10-02, 2024-03-02, 2025-01-02, 2026-03-02'."}}
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
 == create a placement group without a location
 400 application/json
 {"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
@@ -21,19 +21,19 @@
 {"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
 == create a gallery image without a location
 400 application/json
-{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-09-01' for type 'galleries/images'. The supported api-versions are '2018-06-01, 2019-03-01, 2019-07-01, 2019-12-01, 2020-09-30, 2021-07-01, 2021-10-01, 2022-01-03, 2022-03-03, 2022-08-03, 2023-07-03, 2024-03-03, 2025-03-03, 2025-12-03, 2026-03-03'."}}
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
 == create a gallery image version without a location
 400 application/json
-{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-09-01' for type 'galleries/images/versions'. The supported api-versions are '2018-06-01, 2019-03-01, 2019-07-01, 2019-12-01, 2020-09-30, 2021-07-01, 2021-10-01, 2022-01-03, 2022-03-03, 2022-08-03, 2023-07-03, 2024-03-03, 2025-03-03, 2025-12-03, 2026-03-03'."}}
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
 == create a gallery image version from a missing source without a location
 400 application/json
-{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-09-01' for type 'galleries/images/versions'. The supported api-versions are '2018-06-01, 2019-03-01, 2019-07-01, 2019-12-01, 2020-09-30, 2021-07-01, 2021-10-01, 2022-01-03, 2022-03-03, 2022-08-03, 2023-07-03, 2024-03-03, 2025-03-03, 2025-12-03, 2026-03-03'."}}
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
 == create a gallery with a bad name and no location
 400 application/json
-{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-09-01' for type 'galleries'. The supported api-versions are '2018-06-01, 2019-03-01, 2019-07-01, 2019-12-01, 2020-09-30, 2021-07-01, 2021-10-01, 2022-01-03, 2022-03-03, 2022-08-03, 2023-07-03, 2024-03-03, 2025-03-03, 2025-12-03, 2026-03-03'."}}
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
 == create an encryption set without a key
 400 application/json
-{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-09-01' for type 'diskEncryptionSets'. The supported api-versions are '2019-07-01, 2019-11-01, 2020-05-01, 2020-06-30, 2020-09-30, 2020-12-01, 2021-04-01, 2021-08-01, 2021-12-01, 2022-03-02, 2022-07-02, 2023-01-02, 2023-04-02, 2023-10-02, 2024-03-02, 2025-01-02, 2026-03-02'."}}
+{"error":{"code":"InvalidParameter","message":"The property 'properties.activeKey.keyUrl' is required for a disk encryption set."}}
 == create a reservation without a sku
 400 application/json
 {"error":{"code":"InvalidParameter","message":"Required parameter 'sku' is missing a value: sku.name and sku.capacity are required."}}

@@ -19,8 +19,18 @@ func wantCode(t *testing.T, err error, code cerrors.Code) {
 	}
 }
 
+const testSnapshotID = "/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Compute/snapshots/snap"
+
+// seedSnapshot stores the snapshot that the image versions of the tests copy.
+func seedSnapshot(m *Mock) {
+	m.snapshots.Set("snap", &driver.SnapshotInfo{
+		ID: "snap", Size: 40, Tags: map[string]string{snapshotNameTag: "snap", rgTag: "rg1", subTag: "s1"},
+	})
+}
+
 func seedHostsReservationsGalleries(ctx context.Context, t *testing.T, m *Mock) {
 	t.Helper()
+	seedSnapshot(m)
 
 	steps := []func() error{
 		func() error {
@@ -66,7 +76,7 @@ func seedHostsReservationsGalleries(ctx context.Context, t *testing.T, m *Mock) 
 			_, err := m.PutGalleryImageVersion(ctx, driver.AzureGalleryImageVersion{
 				Location: "eastus",
 				Name:     "1.0.0", Subscription: "s1", ResourceGroup: "rg1", Gallery: "gal", Image: "img",
-				OSDiskSourceID: "/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Compute/snapshots/snap",
+				OSDiskSourceID: testSnapshotID,
 			})
 			return err
 		},

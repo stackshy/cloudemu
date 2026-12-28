@@ -150,6 +150,7 @@ func TestParentDeleteChildCreateRace(t *testing.T) {
 func TestGalleryImageDeleteVersionCreateRace(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
+	seedSnapshot(m)
 
 	if _, err := m.PutGallery(ctx, driver.AzureGallery{Name: "gal", Subscription: "s1", ResourceGroup: "rg1", Location: "eastus"}); err != nil {
 		t.Fatal(err)
@@ -170,7 +171,7 @@ func TestGalleryImageDeleteVersionCreateRace(t *testing.T) {
 
 			_, _ = m.PutGalleryImageVersion(ctx, driver.AzureGalleryImageVersion{
 				Location: "eastus",
-				Name:     "1.0.0", Subscription: "s1", ResourceGroup: "rg1", Gallery: "gal", Image: img, OSDiskSourceID: "snap",
+				Name:     "1.0.0", Subscription: "s1", ResourceGroup: "rg1", Gallery: "gal", Image: img, OSDiskSourceID: testSnapshotID,
 			})
 		}()
 		go func() { defer wg.Done(); _ = m.DeleteGalleryImage(ctx, "s1", "rg1", "gal", img) }()

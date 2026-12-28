@@ -1,11 +1,9 @@
 package virtualmachines
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -14,15 +12,6 @@ const (
 	expandReplicationStatus = "ReplicationStatus"
 	replicationCompleted    = "Completed"
 	replicationDone         = 100
-	defaultOSDiskSizeGB     = 30
-	hostCachingReadWrite    = "ReadWrite"
-	resourceTypeImages      = "images"
-	resourceTypeSnapshots   = "snapshots"
-	resourceTypeDisks       = "disks"
-	imageNameTag            = "cloudemu:azureImageName"
-	snapshotNameTag         = "cloudemu:azureSnapshotName"
-	diskNameTag             = "cloudemu:azureDiskName"
-	azureRGTag              = "cloudemu:azureRG"
 )
 
 type targetRegionWire struct {
@@ -100,7 +89,7 @@ type versionResponse struct {
 // serveGalleryImageVersion handles .../galleries/{g}/images/{i}/versions[/{v}].
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) serveGalleryImageVersion(
+func serveGalleryImageVersion(
 	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.AzureGalleries,
 ) {
 	ctx := r.Context()
@@ -120,7 +109,7 @@ func (h *Handler) serveGalleryImageVersion(
 	case name == "":
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 	case r.Method == http.MethodPut || r.Method == http.MethodPatch:
-		h.putGalleryImageVersion(w, r, rp, store)
+		putGalleryImageVersion(w, r, rp, store)
 	case r.Method == http.MethodGet:
 		v, err := store.GetGalleryImageVersion(ctx, rp.Subscription, rp.ResourceGroup, gallery, image, name)
 		if err != nil {
@@ -143,7 +132,7 @@ func (h *Handler) serveGalleryImageVersion(
 // version's source must exist.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) putGalleryImageVersion(
+func putGalleryImageVersion(
 	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.AzureGalleries,
 ) {
 	var req versionRequest
@@ -171,16 +160,6 @@ func (h *Handler) putGalleryImageVersion(
 	}
 
 	req.mergeInto(&v, r.Method == http.MethodPut)
-
-	// PutGalleryImageVersion refuses a version without a location, before its source matters.
-	if getErr != nil && v.Location != "" {
-		if ae := h.resolveVersionSource(ctx, &v); ae != nil {
-			azurearm.WriteCErr(w, ae)
-			return
-		}
-	} else if getErr == nil {
-		v.OSDiskSizeGB = cur.OSDiskSizeGB
-	}
 
 	stored, err := store.PutGalleryImageVersion(ctx, v)
 	if err != nil {
@@ -255,147 +234,6 @@ func (pp *versionPublishingWire) applyTo(v *computedriver.AzureGalleryImageVersi
 	}
 }
 
-// resolveVersionSource checks that a new version's source exists (a managed
-// image, snapshot, managed disk, VM or another image version) and records the
-// OS disk size it reports. A missing source id is left to the provider.
-func (h *Handler) resolveVersionSource(ctx context.Context, v *computedriver.AzureGalleryImageVersion) *cerrors.Error {
-	src := v.SourceID
-	if src == "" {
-		src = v.OSDiskSourceID
-	}
-
-	v.OSDiskSizeGB = defaultOSDiskSizeGB
-
-	if src == "" {
-		return nil
-	}
-
-	notFound := cerrors.New(cerrors.InvalidArgument, "The source resource '"+src+"' of the gallery image version was not found.")
-
-	sp, ok := azurearm.ParsePath(foldIDKeywords(src))
-	if !ok || sp.ResourceName == "" || !strings.EqualFold(sp.Provider, providerName) {
-		return notFound
-	}
-
-	size, found := h.sourceSize(ctx, &sp)
-	if !found {
-		return notFound
-	}
-
-	if size > 0 {
-		v.OSDiskSizeGB = size
-	}
-
-	return nil
-}
-
-// foldIDKeywords lowercases the "subscriptions" and "providers" segments of
-// a resource id so a differently-cased id still parses. ARM ids are
-// case-insensitive and every later comparison ignores case.
-func foldIDKeywords(id string) string {
-	parts := strings.Split(id, "/")
-	for i, p := range parts {
-		if strings.EqualFold(p, "subscriptions") || strings.EqualFold(p, "providers") {
-			parts[i] = strings.ToLower(p)
-		}
-	}
-
-	return strings.Join(parts, "/")
-}
-
-// sourceSize looks up a gallery image version source and returns its size in
-// GB (0 when the source has none) and whether it exists.
-func (h *Handler) sourceSize(ctx context.Context, sp *azurearm.ResourcePath) (int, bool) {
-	switch {
-	case strings.EqualFold(sp.ResourceType, resourceTypeImages):
-		return h.imageSize(ctx, sp)
-	case strings.EqualFold(sp.ResourceType, resourceTypeSnapshots):
-		return h.snapshotSize(ctx, sp)
-	case strings.EqualFold(sp.ResourceType, resourceTypeDisks):
-		return h.diskSize(ctx, sp)
-	case strings.EqualFold(sp.ResourceType, resourceType):
-		vm, err := findByName(ctx, h.compute, sp.ResourceGroup, sp.ResourceName)
-		return 0, err == nil && inSubscription(vm.Tags, sp.Subscription)
-	case strings.EqualFold(sp.ResourceType, resourceTypeGalleries):
-		return h.galleryVersionSize(ctx, sp)
-	}
-
-	return 0, false
-}
-
-func (h *Handler) imageSize(ctx context.Context, sp *azurearm.ResourcePath) (int, bool) {
-	imgs, err := h.compute.DescribeImages(ctx, nil)
-	if err != nil {
-		return 0, false
-	}
-
-	for i := range imgs {
-		if taggedAs(imgs[i].Tags, imageNameTag, sp) {
-			return 0, true
-		}
-	}
-
-	return 0, false
-}
-
-func (h *Handler) snapshotSize(ctx context.Context, sp *azurearm.ResourcePath) (int, bool) {
-	snaps, err := h.compute.DescribeSnapshots(ctx, nil)
-	if err != nil {
-		return 0, false
-	}
-
-	for i := range snaps {
-		if taggedAs(snaps[i].Tags, snapshotNameTag, sp) {
-			return snaps[i].Size, true
-		}
-	}
-
-	return 0, false
-}
-
-func (h *Handler) diskSize(ctx context.Context, sp *azurearm.ResourcePath) (int, bool) {
-	vols, err := h.compute.DescribeVolumes(ctx, nil)
-	if err != nil {
-		return 0, false
-	}
-
-	for i := range vols {
-		if taggedAs(vols[i].Tags, diskNameTag, sp) {
-			return vols[i].Size, true
-		}
-	}
-
-	return 0, false
-}
-
-// galleryVersionSize resolves a .../galleries/{g}/images/{i}/versions/{v}
-// source.
-func (h *Handler) galleryVersionSize(ctx context.Context, sp *azurearm.ResourcePath) (int, bool) {
-	store, ok := h.compute.(computedriver.AzureGalleries)
-	if !ok || !strings.EqualFold(sp.SubResourceAction, subResourceVersions) || sp.Rest == "" {
-		return 0, false
-	}
-
-	v, err := store.GetGalleryImageVersion(ctx, sp.Subscription, sp.ResourceGroup, sp.ResourceName, sp.SubResourceName, sp.Rest)
-	if err != nil {
-		return 0, false
-	}
-
-	return v.OSDiskSizeGB, true
-}
-
-// taggedAs reports whether a compute record's ARM name, resource group and
-// subscription tags match the parsed id. ARM ids are case-insensitive.
-func taggedAs(tags map[string]string, nameTag string, sp *azurearm.ResourcePath) bool {
-	return strings.EqualFold(tags[nameTag], sp.ResourceName) && strings.EqualFold(tags[azureRGTag], sp.ResourceGroup) &&
-		inSubscription(tags, sp.Subscription)
-}
-
-// inSubscription reports whether a record's subscription tag matches.
-func inSubscription(tags map[string]string, subscription string) bool {
-	return strings.EqualFold(tags[subTag], subscription)
-}
-
 func toVersionResponse(v *computedriver.AzureGalleryImageVersion, withStatus bool) versionResponse {
 	regions := make([]targetRegionWire, 0, len(v.TargetRegions))
 	for _, tr := range v.TargetRegions {
@@ -414,12 +252,7 @@ func toVersionResponse(v *computedriver.AzureGalleryImageVersion, withStatus boo
 		publishing.EndOfLifeDate = &eol
 	}
 
-	caching := v.OSDiskHostCaching
-	if caching == "" {
-		caching = hostCachingReadWrite
-	}
-
-	osDisk := &osDiskImageWire{SizeInGB: v.OSDiskSizeGB, HostCaching: caching}
+	osDisk := &osDiskImageWire{SizeInGB: v.OSDiskSizeGB, HostCaching: v.OSDiskHostCaching}
 	if v.OSDiskSourceID != "" {
 		osDisk.Source = &subResource{ID: v.OSDiskSourceID}
 	}

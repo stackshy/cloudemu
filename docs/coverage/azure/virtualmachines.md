@@ -131,11 +131,18 @@ AzureGalleries is an optional Azure-only capability for Azure Compute
 
 AzureNamedStorage are the Azure calls that find a disk, snapshot or image by
 
+- `DiskByID`: DiskByID returns the managed disk an ARM id names.
 - `FindDisk`
 - `FindImage`
 - `FindSnapshot`
 - `ImageSource`: ImageSource returns the part of the image configuration src decides.
 - `SnapshotSource`: SnapshotSource returns the volume a snapshot of sourceID is taken from. An
+
+### AzureNamedVMs
+
+AzureNamedVMs finds a virtual machine by its ARM name. Case does not matter,
+
+- `FindVM`
 
 ### AzureProximityPlacementGroups
 
@@ -236,6 +243,7 @@ ScaleSets is an optional capability: Azure Virtual Machine Scale Sets and
 - `CreateScaleSet`: CreateScaleSet stores a scale set, defaulting the fields Azure fills in.
 - `DeleteScaleSet`: DeleteScaleSet deletes a scale set and its instances.
 - `DeleteScaleSetVM`: DeleteScaleSetVM removes one instance and lowers the capacity by one.
+- `GetScaleSet`: GetScaleSet returns one scale set. A scale set without a recorded
 - `GetScaleSetVM`: GetScaleSetVM returns one instance.
 - `ListScaleSetVMs`: ListScaleSetVMs returns the instances of a scale set.
 - `ListScaleSets`: ListScaleSets returns every scale set.

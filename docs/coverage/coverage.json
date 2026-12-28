@@ -6538,6 +6538,10 @@
         "doc": "AzureNamedStorage are the Azure calls that find a disk, snapshot or image by",
         "operations": [
           {
+            "name": "DiskByID",
+            "doc": "DiskByID returns the managed disk an ARM id names."
+          },
+          {
             "name": "FindDisk"
           },
           {
@@ -6553,6 +6557,15 @@
           {
             "name": "SnapshotSource",
             "doc": "SnapshotSource returns the volume a snapshot of sourceID is taken from. An"
+          }
+        ]
+      },
+      {
+        "name": "AzureNamedVMs",
+        "doc": "AzureNamedVMs finds a virtual machine by its ARM name. Case does not matter,",
+        "operations": [
+          {
+            "name": "FindVM"
           }
         ]
       },
@@ -7174,6 +7187,10 @@
           {
             "name": "DeleteScaleSetVM",
             "doc": "DeleteScaleSetVM removes one instance and lowers the capacity by one."
+          },
+          {
+            "name": "GetScaleSet",
+            "doc": "GetScaleSet returns one scale set. A scale set without a recorded"
           },
           {
             "name": "GetScaleSetVM",
@@ -18266,23 +18283,6 @@
         ]
       },
       {
-        "name": "AzureNetworkMetadata",
-        "doc": "AzureNetworkMetadata is an OPTIONAL, type-asserted capability. The Azure",
-        "operations": [
-          {
-            "name": "DeleteAzureNSGMetadata"
-          },
-          {
-            "name": "DeleteAzureNSGRule",
-            "doc": "DeleteAzureNSGRule removes a single custom security rule by name, leaving"
-          },
-          {
-            "name": "DeleteAzureRoute",
-            "doc": "DeleteAzureRoute removes a single route by name from the route table with"
-          },
-          {
-            "name": "DeleteAzureRouteTableMetadata",
-      {
         "name": "AzureNetworkLookup",
         "doc": "AzureNetworkLookup is an OPTIONAL, type-asserted capability implemented by",
         "operations": [
@@ -18307,6 +18307,23 @@
           }
         ]
       },
+      {
+        "name": "AzureNetworkMetadata",
+        "doc": "AzureNetworkMetadata is an OPTIONAL, type-asserted capability. The Azure",
+        "operations": [
+          {
+            "name": "DeleteAzureNSGMetadata"
+          },
+          {
+            "name": "DeleteAzureNSGRule",
+            "doc": "DeleteAzureNSGRule removes a single custom security rule by name, leaving"
+          },
+          {
+            "name": "DeleteAzureRoute",
+            "doc": "DeleteAzureRoute removes a single route by name from the route table with"
+          },
+          {
+            "name": "DeleteAzureRouteTableMetadata",
             "doc": "DeleteAzureRouteTableMetadata drops the stored metadata for id (called when"
           },
           {

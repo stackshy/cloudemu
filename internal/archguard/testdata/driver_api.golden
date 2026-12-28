@@ -1313,11 +1313,13 @@ services/compute/driver.AzureGalleries.ListGalleryImages(context.Context, string
 services/compute/driver.AzureGalleries.PutGallery(context.Context, AzureGallery) (*AzureGallery, error)
 services/compute/driver.AzureGalleries.PutGalleryImage(context.Context, AzureGalleryImage) (*AzureGalleryImage, error)
 services/compute/driver.AzureGalleries.PutGalleryImageVersion(context.Context, AzureGalleryImageVersion) (*AzureGalleryImageVersion, error)
+services/compute/driver.AzureNamedStorage.DiskByID(context.Context, string) (*VolumeInfo, error)
 services/compute/driver.AzureNamedStorage.FindDisk(context.Context, string, string) (*VolumeInfo, error)
 services/compute/driver.AzureNamedStorage.FindImage(context.Context, string, string) (*ImageInfo, error)
 services/compute/driver.AzureNamedStorage.FindSnapshot(context.Context, string, string) (*SnapshotInfo, error)
 services/compute/driver.AzureNamedStorage.ImageSource(context.Context, AzureImageSource) (ImageConfig, error)
 services/compute/driver.AzureNamedStorage.SnapshotSource(context.Context, string) (string, error)
+services/compute/driver.AzureNamedVMs.FindVM(context.Context, string, string) (*Instance, error)
 services/compute/driver.AzureProximityPlacementGroups.DeleteProximityPlacementGroup(context.Context, string, string, string) error
 services/compute/driver.AzureProximityPlacementGroups.GetProximityPlacementGroup(context.Context, string, string, string) (*AzureProximityPlacementGroup, error)
 services/compute/driver.AzureProximityPlacementGroups.ListProximityPlacementGroups(context.Context, string, string) ([]AzureProximityPlacementGroup, error)
@@ -1472,6 +1474,7 @@ services/compute/driver.ReservedInstances.PurchaseReservedInstancesOffering(cont
 services/compute/driver.ScaleSets.CreateScaleSet(context.Context, ScaleSet) (*ScaleSet, error)
 services/compute/driver.ScaleSets.DeleteScaleSet(context.Context, string, string, string) error
 services/compute/driver.ScaleSets.DeleteScaleSetVM(context.Context, string, string, string, string) error
+services/compute/driver.ScaleSets.GetScaleSet(context.Context, string, string, string) (*ScaleSet, error)
 services/compute/driver.ScaleSets.GetScaleSetVM(context.Context, string, string, string, string) (*ScaleSetVM, error)
 services/compute/driver.ScaleSets.ListScaleSetVMs(context.Context, string, string, string) ([]ScaleSetVM, error)
 services/compute/driver.ScaleSets.ListScaleSets(context.Context) ([]ScaleSet, error)
@@ -3681,15 +3684,15 @@ services/networking/driver.AzureNetworkInterfaces.CreateOrUpdateNetworkInterface
 services/networking/driver.AzureNetworkInterfaces.DeleteNetworkInterface(context.Context, string, string) error
 services/networking/driver.AzureNetworkInterfaces.GetNetworkInterface(context.Context, string, string) (*AzureNIC, error)
 services/networking/driver.AzureNetworkInterfaces.ListNetworkInterfaces(context.Context, string) ([]AzureNIC, error)
-services/networking/driver.AzureNetworkMetadata.DeleteAzureNSGMetadata(context.Context, string)
-services/networking/driver.AzureNetworkMetadata.DeleteAzureNSGRule(context.Context, string, string) error
-services/networking/driver.AzureNetworkMetadata.DeleteAzureRoute(context.Context, string, string) error
 services/networking/driver.AzureNetworkLookup.FindAzureNATGateway(context.Context, string, string) (*NATGateway, error)
 services/networking/driver.AzureNetworkLookup.FindAzureNSG(context.Context, string, string) (*SecurityGroupInfo, error)
 services/networking/driver.AzureNetworkLookup.FindAzurePublicIP(context.Context, string, string) (*ElasticIP, error)
 services/networking/driver.AzureNetworkLookup.FindAzureRouteTable(context.Context, string, string) (*RouteTable, error)
 services/networking/driver.AzureNetworkLookup.FindAzureSubnet(context.Context, string, string) (*SubnetInfo, error)
 services/networking/driver.AzureNetworkLookup.FindAzureVNet(context.Context, string, string) (*VPCInfo, error)
+services/networking/driver.AzureNetworkMetadata.DeleteAzureNSGMetadata(context.Context, string)
+services/networking/driver.AzureNetworkMetadata.DeleteAzureNSGRule(context.Context, string, string) error
+services/networking/driver.AzureNetworkMetadata.DeleteAzureRoute(context.Context, string, string) error
 services/networking/driver.AzureNetworkMetadata.DeleteAzureRouteTableMetadata(context.Context, string)
 services/networking/driver.AzureNetworkMetadata.DeleteAzureVNetMetadata(context.Context, string)
 services/networking/driver.AzureNetworkMetadata.DeleteAzureVNetPeering(context.Context, string, string) error

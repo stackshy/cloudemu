@@ -7,11 +7,11 @@ PUT rg:Microsoft.Compute/capacityReservationGroups/cg?api-version=2023-09-01
 {}
 
 # create a gallery without a location
-PUT rg:Microsoft.Compute/galleries/g?api-version=2023-09-01
+PUT rg:Microsoft.Compute/galleries/g?api-version=2023-07-03
 {}
 
 # create a encryption set without a location
-PUT rg:Microsoft.Compute/diskEncryptionSets/des?api-version=2023-09-01
+PUT rg:Microsoft.Compute/diskEncryptionSets/des?api-version=2023-04-02
 {}
 
 # create a placement group without a location
@@ -27,23 +27,23 @@ PUT rg:Microsoft.Compute/capacityReservationGroups/ghost/capacityReservations/r?
 {}
 
 # create a gallery image without a location
-PUT rg:Microsoft.Compute/galleries/ghost/images/i?api-version=2023-09-01
+PUT rg:Microsoft.Compute/galleries/ghost/images/i?api-version=2023-07-03
 {}
 
 # create a gallery image version without a location
-PUT rg:Microsoft.Compute/galleries/ghost/images/i/versions/1.0.0?api-version=2023-09-01
+PUT rg:Microsoft.Compute/galleries/ghost/images/i/versions/1.0.0?api-version=2023-07-03
 {}
 
 # create a gallery image version from a missing source without a location
-PUT rg:Microsoft.Compute/galleries/ghost/images/i/versions/1.0.0?api-version=2023-09-01
+PUT rg:Microsoft.Compute/galleries/ghost/images/i/versions/1.0.0?api-version=2023-07-03
 {"properties":{"storageProfile":{"source":{"id":"/x/ghost"}}}}
 
 # create a gallery with a bad name and no location
-PUT rg:Microsoft.Compute/galleries/bad-name?api-version=2023-09-01
+PUT rg:Microsoft.Compute/galleries/bad-name?api-version=2023-07-03
 {}
 
 # create an encryption set without a key
-PUT rg:Microsoft.Compute/diskEncryptionSets/des?api-version=2023-09-01
+PUT rg:Microsoft.Compute/diskEncryptionSets/des?api-version=2023-04-02
 {"location":"eastus"}
 
 # create a reservation without a sku
