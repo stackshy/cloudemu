@@ -69,6 +69,11 @@ func groupSpec(w http.ResponseWriter, r *http.Request, req *volumeGroupRequest) 
 		spec.SourceType = "volumeGroup"
 		spec.SourceID = req.SourceDetails.VolumeGroupID
 	default:
+		// Without a compartment the driver refuses the request, whatever its source.
+		if req.CompartmentID == "" {
+			return spec, true
+		}
+
 		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "volume group source type "+req.SourceDetails.Type+" is not emulated; "+
 			"use volumeIds or volumeGroupId"))
 

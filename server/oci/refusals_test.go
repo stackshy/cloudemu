@@ -247,6 +247,11 @@ func nosqlRefusals() []refusal {
 			body: `{"compartmentId":"$compartment","name":"i","keys":[{"columnName":"id","jsonPath":"a.b"}]}`},
 		{name: "query without a compartment", request: "POST " + v + "/query", body: `{"statement":"SELECT * FROM t"}`},
 		{name: "query without a statement", request: "POST " + v + "/query", body: `{"compartmentId":"$compartment"}`},
+		{name: "prepared query without a compartment", request: "POST " + v + "/query", body: `{"isPrepared":true}`},
+		{name: "prepared query without a statement", request: "POST " + v + "/query",
+			body: `{"compartmentId":"$compartment","isPrepared":true}`},
+		{name: "prepared query", request: "POST " + v + "/query",
+			body: `{"compartmentId":"$compartment","statement":"DELETE FROM t","isPrepared":true}`},
 		{name: "row without a value", request: "PUT " + v + "/tables/t/rows", body: `{"compartmentId":"$compartment"}`},
 		{name: "row without a key", request: "GET " + v + "/tables/t/rows?compartmentId=$compartment"},
 		{name: "row with a malformed key", request: "GET " + v + "/tables/t/rows?compartmentId=$compartment&key=id"},
@@ -287,6 +292,8 @@ func objectStorageRefusals() []refusal {
 		{name: "bucket in another namespace", request: "POST " + b, body: `{"namespace":"other"}`},
 		{name: "unknown namespace", request: "GET /n/other/b/bkt"},
 		{name: "part without an upload", request: "PUT " + b + "/u/o?uploadPartNum=1", body: "x"},
+		{name: "patch without an upload", request: "PATCH " + b + "/u/o"},
+		{name: "patch of an upload", request: "PATCH " + b + "/u/o?uploadId=$upload"},
 		{name: "upload without an object", request: "POST " + b + "/u", body: `{}`},
 		{name: "commit without an etag", request: "POST " + b + "/u/o?uploadId=$upload", body: `{"partsToCommit":[{"partNum":1}]}`},
 		{name: "object with another MD5", request: "PUT " + b + "/o/o", body: "x", header: "Content-MD5: AAAA"},
@@ -482,6 +489,11 @@ func volumeRefusals() []refusal {
 		{name: "volume attached to no instance", request: "POST " + v + "/volumeAttachments", body: `{"type":"iscsi","volumeId":"$volume"}`},
 		{name: "no volume attached", request: "POST " + v + "/volumeAttachments", body: `{"type":"iscsi","instanceId":"$instance"}`},
 		{name: "volume group without a compartment", request: "POST " + v + "/volumeGroups", body: `{}`},
+		{name: "unknown source and no compartment", request: "POST " + v + "/volumeGroups", body: `{"sourceDetails":{"type":"x"}}`},
+		{name: "volume group from an unknown source", request: "POST " + v + "/volumeGroups",
+			body: `{"compartmentId":"$compartment","sourceDetails":{"type":"x"}}`},
+		{name: "image of nothing without a compartment", request: "POST " + v + "/images", body: `{}`},
+		{name: "image of nothing", request: "POST " + v + "/images", body: `{"compartmentId":"$compartment"}`},
 	}
 }
 

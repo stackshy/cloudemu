@@ -26,7 +26,8 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.InstanceID == "" {
+	// Without a compartment the driver refuses the request, whatever its source.
+	if req.InstanceID == "" && req.CompartmentID != "" {
 		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
 			"only instanceId-sourced images are emulated; imageSourceDetails imports from Object Storage"))
 

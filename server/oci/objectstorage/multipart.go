@@ -36,6 +36,12 @@ func (h *Handler) serveUploads(w http.ResponseWriter, r *http.Request, rt *route
 	case http.MethodDelete:
 		h.abortUpload(w, r, rt.Bucket, rt.Rest, uploadID)
 	default:
+		// The driver refuses a missing uploadId, which counts before the method.
+		if uploadID == "" {
+			h.listParts(w, r, rt.Bucket, rt.Rest, uploadID)
+			return
+		}
+
 		methodNotAllowed(w, r)
 	}
 }

@@ -115,6 +115,15 @@
 == query without a statement
 400
 {"code":"InvalidParameter","message":"statement is required"}
+== prepared query without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== prepared query without a statement
+400
+{"code":"InvalidParameter","message":"statement is required"}
+== prepared query
+501
+{"code":"NotImplemented","message":"prepared query is not emulated: CloudEmu has no prepared-statement handle to hand back or bind variables to"}
 == row without a value
 400
 {"code":"InvalidParameter","message":"value is required"}
@@ -169,6 +178,12 @@
 == part without an upload
 400
 {"code":"InvalidParameter","message":"uploadId is required"}
+== patch without an upload
+400
+{"code":"InvalidParameter","message":"uploadId is required"}
+== patch of an upload
+405
+{"code":"MethodNotAllowed","message":"PATCH is not allowed on /n/$namespace/b/$bucket/u/o"}
 == upload without an object
 400
 {"code":"InvalidParameter","message":"object is required"}
@@ -442,6 +457,18 @@
 == volume group without a compartment
 400
 {"code":"InvalidParameter","message":"compartmentId is required"}
+== unknown source and no compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== volume group from an unknown source
+501
+{"code":"NotImplemented","message":"volume group source type x is not emulated; use volumeIds or volumeGroupId"}
+== image of nothing without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== image of nothing
+501
+{"code":"NotImplemented","message":"only instanceId-sourced images are emulated; imageSourceDetails imports from Object Storage"}
 == VCN without a compartment
 400
 {"code":"InvalidParameter","message":"compartmentId is required"}

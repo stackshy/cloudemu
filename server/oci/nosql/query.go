@@ -39,7 +39,8 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.IsPrepared {
+	// The driver refuses a query without a compartment or statement, prepared or not.
+	if req.IsPrepared && req.CompartmentID != "" && req.Statement != "" {
 		unemulated(w, r, "prepared query",
 			"CloudEmu has no prepared-statement handle to hand back or bind variables to")
 
