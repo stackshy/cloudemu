@@ -56,7 +56,14 @@ func (h *Handler) mintCredentials(w http.ResponseWriter, r *http.Request, owner 
 		owner.SessionPolicyARNs = strings.Join(policyARNs(r), " ")
 	}
 
-	s, err := h.sessions.IssueSession(r.Context(), durationFromForm(r), owner)
+	lifetime, err := durationFromForm(r)
+	if err != nil {
+		writeErr(w, err)
+
+		return credentials{}, false
+	}
+
+	s, err := h.sessions.IssueSession(r.Context(), lifetime, owner)
 	if err != nil {
 		writeErr(w, err)
 
