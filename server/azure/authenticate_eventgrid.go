@@ -69,8 +69,9 @@ func (a eventGridAuthenticator) Scope(r *http.Request, c *server.Call) error {
 	return errEventGridAuth(c)
 }
 
-// Authenticate implements server.Authenticator. Scope checked a key or a SAS
-// token; what is left is the Entra token.
+// Authenticate implements server.Authenticator. Scope checked the key or the
+// signature of a SAS token; what is left is the Entra token and the expiry in
+// every form.
 func (a eventGridAuthenticator) Authenticate(r *http.Request, c *server.Call) (context.Context, error) {
 	if r.Header.Get(headerSASKey) == "" && r.Header.Get(headerSASToken) == "" {
 		if token, ok := bearerToken(r); ok {
@@ -80,6 +81,10 @@ func (a eventGridAuthenticator) Authenticate(r *http.Request, c *server.Call) (c
 		if auth := r.Header.Get("Authorization"); !strings.HasPrefix(auth, sasAuthPrefix) && !strings.HasPrefix(auth, sharedKeyPrefix) {
 			return nil, errEventGridAuth(c)
 		}
+	}
+
+	if token, ok := sasToken(r); ok && !sasCurrent(token, a.clock.Now()) {
+		return nil, errEventGridAuth(c)
 	}
 
 	p, _ := a.dataPlane.parent(c.Route, r)
@@ -171,8 +176,51 @@ func sasTokenValid(token string, keys []string, now time.Time) bool {
 	return false
 }
 
+// sasToken returns the SAS token r signs in with. An access key goes first.
+func sasToken(r *http.Request) (string, bool) {
+	if r.Header.Get(headerSASKey) != "" {
+		return "", false
+	}
+
+	if t := r.Header.Get(headerSASToken); t != "" {
+		return t, true
+	}
+
+	return strings.CutPrefix(r.Header.Get("Authorization"), sasAuthPrefix)
+}
+
+// sasCurrent reports whether the expiry of a SAS token is still ahead. The
+// service takes more forms than sasExpiryLayout, and each SDK writes its own.
+// An expiry without a time zone is in UTC, and one nobody can read is refused.
+func sasCurrent(token string, now time.Time) bool {
+	unsigned, _, _ := strings.Cut(token, "&s=")
+
+	vals, err := url.ParseQuery(unsigned)
+	if err != nil {
+		return false
+	}
+
+	// Newer en-US locale data has a narrow no-break space before PM.
+	expiry := strings.ReplaceAll(vals.Get("e"), "\u202f", " ")
+
+	for _, layout := range []string{
+		"1/2/2006 3:4:5 PM",         // JavaScript, Java
+		"1/2/2006 3:4:5 PM -07:00",  // .NET
+		time.DateTime,               // Python
+		"2006-01-02 15:04:05-07:00", // Python with a time zone
+		time.RFC3339,
+	} {
+		if t, err := time.Parse(layout, expiry); err == nil {
+			return !now.After(t)
+		}
+	}
+
+	return false
+}
+
 // expired reports whether the e= value of an unsigned SAS token is in the past.
-// An expiry the emulator cannot parse is not treated as expired.
+// It runs with authentication off too, so an expiry in another form than
+// sasExpiryLayout is left to sasCurrent.
 func expired(unsigned string, now time.Time) bool {
 	vals, err := url.ParseQuery(unsigned)
 	if err != nil {
