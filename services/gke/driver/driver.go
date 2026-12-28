@@ -52,7 +52,7 @@ type GKE interface {
 	ListClusters(ctx context.Context, location string) ([]Cluster, error)
 
 	// Route probes: they pick the service that answers a shared path.
-	HasOperation(name string) bool
+	HasOperation(ctx context.Context, name string) bool
 	HasClusters(location string) bool
 	OwnsCluster(location, name string) bool
 	HasClusterNamed(name string) bool

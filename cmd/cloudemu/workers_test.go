@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,6 +25,8 @@ import (
 	ebtypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	ocimon "github.com/oracle/oci-go-sdk/v65/monitoring"
+	"google.golang.org/api/logging/v2"
+	"google.golang.org/api/monitoring/v3"
 	"google.golang.org/api/pubsub/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -82,7 +85,78 @@ func TestServeWorkers(t *testing.T) {
 			Name: "azure/eventgrid/resource-event-after-reset", Leg: servetest.LegAzure,
 			Run: eventGridResourceEventAfterReset,
 		},
+		{
+			Name: "serve/cloudlogging-under-lock", Leg: servetest.LegGCP,
+			Run: serveCloudLoggingUnderLock,
+		},
 	})
+}
+
+// serveCloudLoggingUnderLock is W06: a log write fires an alert whose webhook
+// channel is slow. The same log can be listed meanwhile.
+func serveCloudLoggingUnderLock(t *testing.T, inst *servetest.Instance) error {
+	inst.SkipInDocker(t, "the webhook listens on the test's 127.0.0.1")
+
+	const (
+		project   = "projects/" + defaultProject
+		logName   = project + "/logs/w06"
+		listLimit = time.Second
+	)
+
+	ctx := t.Context()
+	sink := newSlowSink(t, sinkHoldShort)
+
+	mon, err := gcpClient(ctx, inst, "/", monitoring.NewService)
+	if err != nil {
+		return err
+	}
+
+	lg, err := gcpClient(ctx, inst, "/", logging.NewService)
+	if err != nil {
+		return err
+	}
+
+	channel, err := mon.Projects.NotificationChannels.Create(project, &monitoring.NotificationChannel{
+		Type: "webhook_tokenauth", Labels: map[string]string{"url": sink.url()},
+	}).Context(ctx).Do()
+	if err != nil {
+		return fmt.Errorf("notification channel: %w", err)
+	}
+
+	if err := errors.Join(
+		gcpDo(mon.Projects.AlertPolicies.Create(project, &monitoring.AlertPolicy{
+			DisplayName: "log writes", Combiner: "OR", NotificationChannels: []string{channel.Name},
+			Conditions: []*monitoring.Condition{{DisplayName: "any write", ConditionThreshold: &monitoring.MetricThreshold{
+				Filter:     `metric.type="logging.googleapis.com/api/request_count" AND resource.type="global"`,
+				Comparison: "COMPARISON_GT", ThresholdValue: 0, Duration: "0s", ForceSendFields: []string{"ThresholdValue"},
+			}}},
+		}).Context(ctx).Do),
+		gcpDo(lg.Entries.Write(&logging.WriteLogEntriesRequest{
+			LogName: logName, Resource: &logging.MonitoredResource{Type: "global"},
+			Entries: []*logging.LogEntry{{TextPayload: "hi"}},
+		}).Context(ctx).Do),
+	); err != nil {
+		return err
+	}
+
+	if err := sink.waitArrival(firstArrivalWait); err != nil {
+		return err
+	}
+
+	began := time.Now()
+
+	list, err := lg.Entries.List(&logging.ListLogEntriesRequest{
+		ResourceNames: []string{project}, Filter: `logName="` + logName + `"`,
+	}).Context(ctx).Do()
+	if err != nil {
+		return fmt.Errorf("list: %w", err)
+	}
+
+	if took := time.Since(began); took > listLimit || len(list.Entries) != 1 {
+		return fmt.Errorf("%w: list took %v and found %d entries", errUnexpected, took, len(list.Entries))
+	}
+
+	return nil
 }
 
 // The OCI alarm row: how long the alarm may take to fire after its one minute

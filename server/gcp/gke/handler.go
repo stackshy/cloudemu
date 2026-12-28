@@ -137,7 +137,7 @@ func (h *Handler) claims(r *http.Request) bool {
 		// (artifactregistry, eventarc, memorystore, …) falls through to the
 		// shared LRO handler instead of being falsely 404'd or canceled here.
 		if p.name != "" {
-			return h.gke.HasOperation(p.name)
+			return h.gke.HasOperation(r.Context(), p.name)
 		}
 
 		// Unnamed collection GET (operations.list) stays with GKE on /v1. Every

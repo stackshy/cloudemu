@@ -25,12 +25,12 @@ func cancelJob[T any](store *memstore.Store[*T], name string, setState func(*T))
 // --- Custom jobs ---
 
 //nolint:dupl // synchronous-create job shape recurs across job families.
-func (m *Mock) CreateCustomJob(_ context.Context, cfg driver.CustomJobConfig) (*driver.CustomJob, error) {
+func (m *Mock) CreateCustomJob(ctx context.Context, cfg driver.CustomJobConfig) (*driver.CustomJob, error) {
 	now := m.now()
 	name := m.resName(cfg.Location, "customJobs", m.newID())
 	job := &driver.CustomJob{Name: name, DisplayName: cfg.DisplayName, State: driver.JobStateSucceeded, CreateTime: now, EndTime: now}
 	m.customJobs.Set(name, job)
-	m.emitMetric("custom_job/count", 1, map[string]string{"location": orLocation(cfg.Location)})
+	m.emitMetric(ctx, "custom_job/count", 1, map[string]string{dimLocation: orLocation(cfg.Location)})
 
 	out := *job
 
@@ -77,7 +77,7 @@ func (m *Mock) DeleteCustomJob(_ context.Context, name string) (*driver.Operatio
 // --- Batch prediction jobs ---
 
 //nolint:gocritic // cfg matches the driver signature; copied on entry.
-func (m *Mock) CreateBatchPredictionJob(_ context.Context, cfg driver.BatchPredictionJobConfig) (*driver.BatchPredictionJob, error) {
+func (m *Mock) CreateBatchPredictionJob(ctx context.Context, cfg driver.BatchPredictionJobConfig) (*driver.BatchPredictionJob, error) {
 	now := m.now()
 	name := m.resName(cfg.Location, "batchPredictionJobs", m.newID())
 	job := &driver.BatchPredictionJob{
@@ -85,7 +85,7 @@ func (m *Mock) CreateBatchPredictionJob(_ context.Context, cfg driver.BatchPredi
 		State: driver.JobStateSucceeded, CreateTime: now, EndTime: now,
 	}
 	m.batchJobs.Set(name, job)
-	m.emitMetric("batch_prediction_job/count", 1, map[string]string{"location": orLocation(cfg.Location)})
+	m.emitMetric(ctx, "batch_prediction_job/count", 1, map[string]string{dimLocation: orLocation(cfg.Location)})
 
 	out := *job
 

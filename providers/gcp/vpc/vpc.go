@@ -173,7 +173,7 @@ func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPC
 // the emulator does not model a cross-store lock, so the narrow gap is accepted.
 //
 //cloudemu:operation compute
-func (m *Mock) DeleteVPC(_ context.Context, id string) error {
+func (m *Mock) DeleteVPC(ctx context.Context, id string) error {
 	m.firewallMu.Lock()
 	defer m.firewallMu.Unlock()
 
@@ -181,7 +181,7 @@ func (m *Mock) DeleteVPC(_ context.Context, id string) error {
 		return cerrors.Newf(cerrors.NotFound, "VPC %q not found", id)
 	}
 
-	if dep, blocked := m.networkDependency(id); blocked {
+	if dep, blocked := m.networkDependency(ctx, id); blocked {
 		return m.networkInUse(id, dep)
 	}
 
@@ -220,7 +220,7 @@ func (m *Mock) networkInUse(id, user string) error {
 
 // networkDependency reports the first resource other than a subnetwork that
 // blocks deleting the network, or ("", false) when none remains.
-func (m *Mock) networkDependency(id string) (string, bool) {
+func (m *Mock) networkDependency(ctx context.Context, id string) (string, bool) {
 	for _, sg := range m.securityGroups.All() {
 		if sg.VPCID == id {
 			return "firewall " + sg.ID, true
@@ -233,18 +233,18 @@ func (m *Mock) networkDependency(id string) (string, bool) {
 		}
 	}
 
-	return m.netResourceDependency(id)
+	return m.netResourceDependency(ctx, id)
 }
 
 // netResourceDependency returns the VPN gateway, packet mirroring or firewall
 // policy association that still refers to the network with driver id.
-func (m *Mock) netResourceDependency(id string) (string, bool) {
+func (m *Mock) netResourceDependency(ctx context.Context, id string) (string, bool) {
 	path := m.networkPathOf(id)
 	if path == "" {
 		return "", false
 	}
 
-	user := m.GCPNetworkUser(context.Background(), path)
+	user := m.GCPNetworkUser(ctx, path)
 
 	return user, user != ""
 }

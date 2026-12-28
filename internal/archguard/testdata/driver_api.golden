@@ -2251,7 +2251,7 @@ services/gke/driver.GKE.GetNodePool(context.Context, string, string, string) (*N
 services/gke/driver.GKE.GetOperation(context.Context, string, string) (*Operation, error)
 services/gke/driver.GKE.HasClusterNamed(string) bool
 services/gke/driver.GKE.HasClusters(string) bool
-services/gke/driver.GKE.HasOperation(string) bool
+services/gke/driver.GKE.HasOperation(context.Context, string) bool
 services/gke/driver.GKE.ListClusters(context.Context, string) ([]Cluster, error)
 services/gke/driver.GKE.ListNodePools(context.Context, string, string) ([]NodePool, error)
 services/gke/driver.GKE.ListOperations(context.Context, string) ([]Operation, error)

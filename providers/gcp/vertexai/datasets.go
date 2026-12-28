@@ -35,7 +35,7 @@ func projectOf(name string) string {
 	return project
 }
 
-func (m *Mock) CreateDataset(_ context.Context, cfg driver.DatasetConfig) (*driver.Operation, *driver.Dataset, error) {
+func (m *Mock) CreateDataset(ctx context.Context, cfg driver.DatasetConfig) (*driver.Operation, *driver.Dataset, error) {
 	now := m.now()
 	name := m.resName(cfg.Location, "datasets", m.newID())
 	ds := &driver.Dataset{
@@ -47,7 +47,7 @@ func (m *Mock) CreateDataset(_ context.Context, cfg driver.DatasetConfig) (*driv
 		UpdateTime:        now,
 	}
 	m.datasets.Set(name, ds)
-	m.emitMetric("dataset/count", 1, map[string]string{"location": orLocation(cfg.Location)})
+	m.emitMetric(ctx, "dataset/count", 1, map[string]string{dimLocation: orLocation(cfg.Location)})
 
 	return m.doneOp(cfg.Location, name, "CreateDataset", ds), ds.Clone(), nil
 }

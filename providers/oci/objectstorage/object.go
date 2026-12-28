@@ -42,8 +42,8 @@ func (m *Mock) PutObjectWith(
 		return nil, err
 	}
 
-	m.emitMetric("PutRequests", 1, "Count", bucket)
-	m.emitMetric("StoredBytes", float64(len(data)), "Bytes", bucket)
+	m.emitMetric(ctx, "PutRequests", 1, "Count", bucket)
+	m.emitMetric(ctx, "StoredBytes", float64(len(data)), "Bytes", bucket)
 
 	return details, nil
 }
@@ -129,7 +129,7 @@ func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Objec
 		return nil, err
 	}
 
-	m.emitMetric("GetRequests", 1, "Count", bucket)
+	m.emitMetric(ctx, "GetRequests", 1, "Count", bucket)
 
 	return out, nil
 }
@@ -215,7 +215,7 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 		return err
 	}
 
-	m.emitMetric("DeleteRequests", 1, "Count", bucket)
+	m.emitMetric(ctx, "DeleteRequests", 1, "Count", bucket)
 
 	return nil
 }

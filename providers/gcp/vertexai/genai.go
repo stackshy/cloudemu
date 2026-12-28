@@ -23,7 +23,7 @@ func approxTokens(text string) int {
 //
 
 func (m *Mock) GenerateContent(
-	_ context.Context, model string, req driver.GenerateContentRequest,
+	ctx context.Context, model string, req driver.GenerateContentRequest,
 ) (*driver.GenerateContentResponse, error) {
 	if model == "" {
 		return nil, errors.New(errors.InvalidArgument, "model is required")
@@ -35,7 +35,7 @@ func (m *Mock) GenerateContent(
 	promptTokens := approxTokens(prompt)
 	outTokens := approxTokens(reply)
 
-	m.emitMetric("generate_content/count", 1, map[string]string{"model": model})
+	m.emitMetric(ctx, "generate_content/count", 1, map[string]string{dimModel: model})
 
 	return &driver.GenerateContentResponse{
 		Candidates: []driver.Candidate{{
