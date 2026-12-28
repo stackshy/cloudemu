@@ -347,6 +347,7 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 // request; identity, endpoint, and CreatedAt are preserved).
 //
 //cloudemu:operation lro
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpdateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
 	release := m.engineOps.HoldKeys(ctx, cfg.Name)
 	defer release()
@@ -384,14 +385,9 @@ func (m *Mock) updateInstance(cfg *driver.CacheConfig) (*driver.CacheInfo, error
 			"tier cannot be changed from %s to %s", cd.info.NodeType, cfg.NodeType)
 	}
 
-	spec := cd.info.Redis
-	if cd.info.Engine == engineRedis && (cfg.Redis != nil || spec == nil) {
-		if spec, err = resolveSpec(cfg.Redis, cd.info.Redis, cd.info.NodeType, effectiveVersion(&cd.info),
-			m.opts.Clock.Now()); err != nil {
-			return nil, err
-		}
-
-		allocateSecondaryRange(spec, cfg.Name)
+	spec, err := m.updatedSpec(cfg, &cd.info)
+	if err != nil {
+		return nil, err
 	}
 
 	cd = cd.Clone()
@@ -424,6 +420,22 @@ func (m *Mock) updateInstance(cfg *driver.CacheConfig) (*driver.CacheInfo, error
 	m.beginTransition(cd, stateUpdating)
 
 	return m.view(cd), nil
+}
+
+// updatedSpec is the Redis part of a cache after an update.
+func (m *Mock) updatedSpec(cfg *driver.CacheConfig, info *driver.CacheInfo) (*driver.RedisSpec, error) {
+	if info.Engine != engineRedis || (cfg.Redis == nil && info.Redis != nil) {
+		return info.Redis, nil
+	}
+
+	spec, err := resolveSpec(cfg.Redis, info.Redis, info.NodeType, effectiveVersion(info), m.opts.Clock.Now())
+	if err != nil {
+		return nil, err
+	}
+
+	allocateSecondaryRange(spec, cfg.Name)
+
+	return spec, nil
 }
 
 // Set stores a value in the cache with an optional TTL.

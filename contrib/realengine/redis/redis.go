@@ -107,7 +107,9 @@ func (r *Redis) start(token string) (*miniredis.Miniredis, error) {
 		srv := miniredis.NewMiniRedis()
 		srv.RequireAuth(token)
 
-		return srv, srv.Start()
+		err := srv.Start()
+
+		return srv, err
 	}
 
 	var errs error

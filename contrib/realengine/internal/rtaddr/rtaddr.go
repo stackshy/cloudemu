@@ -3,6 +3,7 @@
 package rtaddr
 
 import (
+	"context"
 	"net"
 	"strconv"
 )
@@ -39,8 +40,10 @@ func (l Listen) Host() string { return l.host }
 // macOS a server can listen on every address while another one holds the port on
 // 127.0.0.1, and clients then reach the other one.
 func (l Listen) CheckFree(port int) error {
+	var cfg net.ListenConfig
+
 	for _, host := range []string{loopback, l.Endpoint()} {
-		ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		ln, err := cfg.Listen(context.Background(), "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 		if err != nil {
 			return err
 		}

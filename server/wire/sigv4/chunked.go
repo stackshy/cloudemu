@@ -150,7 +150,7 @@ func (c *chunkReader) nextChunk() error {
 		return errChunkedBody
 	}
 
-	c.left, c.inChunk = int64(n), true //nolint:gosec // parsed as 63 bits
+	c.left, c.inChunk = int64(n), true
 	c.signature = strings.TrimPrefix(strings.TrimSpace(extension), chunkSignature)
 
 	if n > 0 {
