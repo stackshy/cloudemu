@@ -18,8 +18,7 @@ const (
 )
 
 // createResource handles POST .../{collection}?{idParam}=. The id is the query
-// param, falling back to the trailing segment of the body name. A spoke body is
-// validated for the exactly-one linked_* oneof before it reaches the driver. The
+// param, falling back to the trailing segment of the body name. The
 // operation completes inline.
 func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
 	fields, bodyName, ok := decodeBody(w, r)
@@ -30,18 +29,6 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt rout
 	id := r.URL.Query().Get(col.idParam)
 	if id == "" {
 		id = lastSegment(bodyName)
-	}
-
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, col.idParam+" is required"))
-		return
-	}
-
-	if col.validateCreate != nil {
-		if err := col.validateCreate(fields); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
 	}
 
 	res, op, err := col.create(r.Context(), &nccdriver.Config{
