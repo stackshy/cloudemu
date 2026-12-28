@@ -14,7 +14,7 @@ server/aws/dynamodb	debt	G1	G1-def-server-rules	50
 server/aws/ec2	debt	G1	G1-def-server-rules	67
 server/aws/ecr	debt	G1	G1-def-server-rules	24
 server/aws/eks	debt	G1	G1-def-server-rules
-server/aws/elasticache	debt	G1	G1-def-server-rules	17
+server/aws/elasticache	debt	G1	G1-def-server-rules	14
 server/aws/elbv2	debt	G1	G1-def-server-rules	13
 server/aws/eventbridge	debt	G1	G1-def-server-rules	2
 server/aws/guardduty	debt	G1	G1-def-server-rules
