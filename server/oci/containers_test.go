@@ -171,6 +171,9 @@ func TestCompartmentMustExist(t *testing.T) {
 		})},
 		"create compartment": {"/20160918/compartments", in(map[string]any{"name": "c", "description": "d"})},
 		"create alarm":       {"/20180401/alarms", in(map[string]any{"displayName": "a"})},
+		"post metric data": {"/20180401/metrics", map[string]any{"metricData": []map[string]any{
+			{"compartmentId": config.DefaultTenancyOCID}, {"compartmentId": missingCompartment},
+		}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			status, answer := h.do(http.MethodPost, c.path, c.body)

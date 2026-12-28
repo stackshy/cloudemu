@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -35,15 +36,29 @@ func newContainerChecker(d *Drivers) containerChecker {
 
 // Check implements server.ContainerChecker.
 func (k containerChecker) Check(ctx context.Context, c *server.Call) error {
-	id := c.Scope.Scope.Compartment
-	if k.compartments == nil || id == "" {
+	if k.compartments == nil || c.Scope.Scope.Compartment == "" {
 		return nil
 	}
 
-	if err := k.lookUp(ctx, id); err != nil {
-		return err
+	named, inBody := ctx.Value(bodyCompartmentsKey{}).([]string)
+	if !inBody {
+		return k.active(ctx, c.Scope.Scope.Compartment)
 	}
 
+	for _, id := range named {
+		if err := k.lookUp(ctx, id); err != nil {
+			return err
+		}
+
+		if err := k.active(ctx, id); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (k containerChecker) active(ctx context.Context, id string) error {
 	if st, ok := k.compartments.State(ctx, scope.Scope{Compartment: id}); ok && st == scope.StateActive {
 		return nil
 	}
@@ -52,10 +67,10 @@ func (k containerChecker) Check(ctx context.Context, c *server.Call) error {
 }
 
 // lookUp returns the error of an Identity call that is throttled or
-// unavailable, which a create or a move answers with. State decides whether
+// unavailable, which a create or a move answers with. active decides whether
 // the compartment exists.
 func (k containerChecker) lookUp(ctx context.Context, id string) error {
-	if k.lookup == nil || ctx.Value(placesResourceKey{}) == nil {
+	if k.lookup == nil {
 		return nil
 	}
 
@@ -77,32 +92,43 @@ type compartmentBody struct {
 	LaunchDetails   struct {
 		CompartmentID string `json:"compartmentId"`
 	} `json:"launchDetails"` // the launch of an instance configuration
+	MetricData []struct {
+		CompartmentID string `json:"compartmentId"`
+	} `json:"metricData"` // PostMetricData
 }
 
-// bodyCompartment returns the compartment the body of r names, or "". A body
-// that is not a JSON object is left to the handler.
-func bodyCompartment(r *http.Request) string {
+// bodyCompartments returns the compartments the body of r names. A body that is
+// not a JSON object is left to the handler.
+func bodyCompartments(r *http.Request) []string {
 	if (r.Method != http.MethodPost && r.Method != http.MethodPut) || carriesObject(r.URL.Path) {
-		return ""
+		return nil
 	}
 
 	raw, err := server.PeekBody(r, maxCompartmentBody)
 	if err != nil {
-		return ""
+		return nil
 	}
 
 	var b compartmentBody
 	if json.Unmarshal(raw, &b) != nil {
-		return ""
+		return nil
 	}
 
 	for _, id := range []string{b.ToCompartmentID, b.CompartmentID, b.LaunchDetails.CompartmentID} {
 		if id != "" {
-			return id
+			return []string{id}
 		}
 	}
 
-	return ""
+	var named []string
+
+	for i := range b.MetricData {
+		if id := b.MetricData[i].CompartmentID; id != "" && !slices.Contains(named, id) {
+			named = append(named, id)
+		}
+	}
+
+	return named
 }
 
 // carriesObject reports whether the body of a request to path is the content of

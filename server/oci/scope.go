@@ -25,11 +25,16 @@ func (scopeResolver) Resolve(r *http.Request, c *server.Call) (context.Context, 
 		return r.Context(), req, nil
 	}
 
-	req.Scope.Compartment = bodyCompartment(r)
+	named := bodyCompartments(r)
+	if len(named) == 0 {
+		return r.Context(), req, nil
+	}
 
-	return context.WithValue(r.Context(), placesResourceKey{}, true), req, nil
+	req.Scope.Compartment = named[0]
+
+	return context.WithValue(r.Context(), bodyCompartmentsKey{}, named), req, nil
 }
 
-// placesResourceKey marks a call whose body names the compartment: a create or
-// a move.
-type placesResourceKey struct{}
+// bodyCompartmentsKey holds the compartments the body of a call names, a
+// []string: a create or a move names one, posted metric data one per entry.
+type bodyCompartmentsKey struct{}
