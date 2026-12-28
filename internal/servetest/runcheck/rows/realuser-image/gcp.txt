@@ -28,6 +28,7 @@ cmd/cloudemu:TestDockerLine
 cmd/cloudemu:TestEnginesHintSharedBetweenServeAndDoctor
 cmd/cloudemu:TestGuardEveryPersistStrategyRestarts
 cmd/cloudemu:TestGuardLeanBuildsHaveNoTestSupport
+cmd/cloudemu:TestGuardRowsRunInEveryMode
 cmd/cloudemu:TestGuardStateRowsCoverSnapshotKeys/gcp
 cmd/cloudemu:TestHostPortOf
 cmd/cloudemu:TestKillChildReaps
@@ -42,6 +43,7 @@ cmd/cloudemu:TestReadEndpointsDialsLoopback
 cmd/cloudemu:TestReadEndpointsPrunesEmpty
 cmd/cloudemu:TestReadStateMissing
 cmd/cloudemu:TestRestoreRejectsInconsistentBundle/lease-without-holder
+cmd/cloudemu:TestRowsRunInEveryModeCatches
 cmd/cloudemu:TestRunDir
 cmd/cloudemu:TestRunLifecycleUnknown
 cmd/cloudemu:TestRunStartAlreadyRunning

@@ -1398,7 +1398,8 @@ func planSummary(out string) string {
 // TestGuardEveryFixtureRuns keeps every fixture in a CI leg: each directory
 // under fixtures/ is a row of TestTerraformLifecycle with a known leg (or a
 // special fixture another test runs), every row's backends and steps are
-// valid, each backend of a row runs in exactly one leg of the Terraform
+// valid, a row leaves out no step but optionalSteps, each backend of a row
+// runs in exactly one leg of the Terraform
 // matrix in ci.yml, and every matrix leg runs a row. The fixture each
 // Real-user leg runs on the image is a serve row of that leg. No test of the
 // package skips except through servetest, whose markers the CI steps check,
@@ -1517,6 +1518,14 @@ func checkRow(r lifecycleRow, dirs []string) []string {
 		}
 	}
 
+	if r.Steps != nil {
+		for _, s := range allSteps() {
+			if !slices.Contains(r.Steps, s) && !slices.Contains(optionalSteps(), s) {
+				out = append(out, fmt.Sprintf("row %s: leaves out step %q, which every resource can run", r.Name, s))
+			}
+		}
+	}
+
 	for s := range r.Gaps {
 		if !slices.Contains(r.steps(backendServe), s) {
 			out = append(out, fmt.Sprintf("row %s: a gap on step %q, which the row does not run", r.Name, s))
@@ -1524,6 +1533,14 @@ func checkRow(r lifecycleRow, dirs []string) []string {
 	}
 
 	return out
+}
+
+// optionalSteps are the steps a row may leave out, because some resources can't
+// run them on the real cloud either: an argument no import reads back, or no
+// in-place update. Everything else runs for every row: a step that fails today
+// is a Gap.
+func optionalSteps() []step {
+	return []step{stepUpdate, stepPlanAfterUpdate, stepImport, stepImportMissing}
 }
 
 // checkImageFixtures wants every fixture each Real-user leg runs on the
@@ -1713,7 +1730,7 @@ func realUserImageFixtures(lines []string) map[string][]string {
 // unlisted directory, an unknown leg, an oci row when oci is not in the
 // matrix, a matrix leg without a row, a backend no leg or two legs run, a
 // malformed matrix leg, an in-process row outside AWS, a gap on a step the
-// row skips, a Real-user image fixture that is not a serve row of its leg,
+// row skips, a row that leaves out a step every resource can run, a Real-user image fixture that is not a serve row of its leg,
 // and a skip that bypasses servetest.
 func TestEveryFixtureRunsCatches(t *testing.T) {
 	dirs := []string{"a", "wrapper"}
@@ -1746,6 +1763,8 @@ func TestEveryFixtureRunsCatches(t *testing.T) {
 			dirs, matrix, "in-process"},
 		"gap-off-step": {[]lifecycleRow{ok, {Name: "a-x", Fixture: "a", Leg: "gcp", Backends: []backend{backendServe},
 			Steps: []step{stepInit}, Gaps: map[step]*servetest.Gap{stepDestroy: {}}}}, dirs, matrix, "does not run"},
+		"no-restore-step": {[]lifecycleRow{ok, {Name: "a-x", Fixture: "a", Leg: "gcp", Backends: []backend{backendServe},
+			Steps: []step{stepInit, stepApply, stepPlan, stepPersistRestart, stepDestroy}}}, dirs, matrix, `leaves out step "snapshot-restore"`},
 		"missing-dir": {[]lifecycleRow{ok, {Name: "c", Leg: "gcp", Backends: []backend{backendServe}}}, dirs, matrix, "no directory fixtures/c"},
 	} {
 		t.Run(name, func(t *testing.T) {

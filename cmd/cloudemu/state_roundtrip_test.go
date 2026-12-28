@@ -31,6 +31,39 @@ func TestServeStateRoundTrip(t *testing.T) {
 	servetest.Run(t, stateRows())
 }
 
+// TestGuardRowsRunInEveryMode fails a state row that runs in some modes only:
+// a row that is wrong after a crash must not pass because it leaves the crash
+// out. ModeVolume alone is allowed, since only the Docker image has a volume.
+func TestGuardRowsRunInEveryMode(t *testing.T) {
+	for _, name := range limitedRows(stateRows()) {
+		t.Errorf("state row %s sets Modes: a row runs in every mode; mark a mode that fails today with a Gap", name)
+	}
+}
+
+func limitedRows(rows []servetest.Case) []string {
+	var out []string
+
+	for i := range rows {
+		if m := rows[i].Modes; len(m) > 0 && !slices.Equal(m, []servetest.Mode{servetest.ModeVolume}) {
+			out = append(out, rows[i].Name)
+		}
+	}
+
+	return out
+}
+
+func TestRowsRunInEveryModeCatches(t *testing.T) {
+	got := limitedRows([]servetest.Case{
+		{Name: "all"},
+		{Name: "volume", Modes: []servetest.Mode{servetest.ModeVolume}},
+		{Name: "no-crash", Modes: []servetest.Mode{servetest.ModeGraceful, servetest.ModeRewind}},
+		{Name: "volume-and-crash", Modes: []servetest.Mode{servetest.ModeVolume, servetest.ModeCrash}},
+	})
+	if want := []string{"no-crash", "volume-and-crash"}; !slices.Equal(got, want) {
+		t.Fatalf("limited rows = %v, want %v", got, want)
+	}
+}
+
 // TestGuardStateRowsCoverSnapshotKeys holds every snapshot key to a state
 // row. Per leg it starts the admin-restore instances of the rows, runs every
 // Create and compares the export with the one taken before: a key of the leg
