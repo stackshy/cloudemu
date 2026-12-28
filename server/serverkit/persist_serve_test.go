@@ -44,12 +44,13 @@ func TestStartRefusesUnreadableStateFile(t *testing.T) {
 		content []byte
 		mode    os.FileMode
 		dir     bool
+		hint    string // when starting empty is no help
 	}{
 		{name: "invalid JSON", content: []byte("{ not json"), mode: 0o600},
 		{name: "truncated", content: valid[:len(valid)/2], mode: 0o600},
 		{name: "schema 4", content: []byte(`{"schemaVersion": 4, "providers": {}}`), mode: 0o600},
 		{name: "a directory", dir: true},
-		{name: "mode 000", content: valid, mode: 0},
+		{name: "mode 000", content: valid, mode: 0, hint: "must be able to write to the directory "},
 	}
 
 	for _, tc := range cases {
@@ -69,9 +70,14 @@ func TestStartRefusesUnreadableStateFile(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			hint := "move or delete it and " + path + ".d to start empty"
+			if tc.hint != "" {
+				hint = tc.hint
+			}
+
 			if _, err := New(persistConfig(path)); err == nil ||
-				!strings.Contains(err.Error(), path) ||
-				!strings.Contains(err.Error(), "nothing was changed: move or delete it and "+path+".d to start empty") {
+				!strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "nothing was changed: ") ||
+				!strings.Contains(err.Error(), hint) {
 				t.Fatalf("New error = %v, want one naming %s and saying it was not changed", err, path)
 			}
 
@@ -89,6 +95,55 @@ func TestStartRefusesUnreadableStateFile(t *testing.T) {
 
 			if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, tc.content) {
 				t.Fatalf("the unreadable state file changed: %q, %v", got, err)
+			}
+		})
+	}
+}
+
+// TestStartErrorSaysWhatHelps: the advice to delete the state is only for a
+// state that cannot be read. It names the real data directory, and never comes
+// for the state of a running server or one the user may not reach.
+func TestStartErrorSaysWhatHelps(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	inUse := filepath.Join(dir, "used.json")
+
+	d, err := persist.OpenStateDir(inUse)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = d.Close() })
+
+	damaged, link := filepath.Join(dir, "damaged.json"), filepath.Join(t.TempDir(), "lnk.json")
+	if err := errors.Join(os.WriteFile(damaged, []byte("{"), 0o600), os.Symlink(damaged, link)); err != nil {
+		t.Fatal(err)
+	}
+
+	locked := filepath.Join(dir, "locked")
+	if err := os.Mkdir(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name, path, want string
+		empty            bool // the error says how to start empty
+	}{
+		{name: "in use", path: inUse, want: "nothing was changed: stop the other server or use another --state-file"},
+		{name: "a link", path: link, want: "move or delete it and " + damaged + ".d to start empty", empty: true},
+		{name: "no write permission", path: filepath.Join(locked, "state.json"), want: "must be able to write to the directory " + locked + " "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "no write permission" && os.Geteuid() == 0 {
+				t.Skip("root writes to every directory")
+			}
+
+			_, err := New(persistConfig(tc.path))
+			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "delete") != tc.empty {
+				t.Fatalf("New error = %v, want %q, and advice to delete the state: %v", err, tc.want, tc.empty)
 			}
 		})
 	}

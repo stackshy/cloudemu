@@ -59,6 +59,12 @@ docker run -p 4566:4566 -v cloudemu-data:/data ghcr.io/stackshy/cloudemu:latest 
   serve --host 0.0.0.0 --persist --state-file /data/state.json
 ```
 
+To keep the state in a directory of the host instead (`-v "$PWD/state:/data"`), add
+`--user "$(id -u):$(id -g)"`. The user of the image has the id 65532 and may not
+write to your directories; without `--user`, serve then stops at start with
+`permission denied`. Make the directory yourself first, because a missing one is
+created by Docker for root.
+
 Mount the directory, not the file: a state file that is a mount of its own cannot
 be replaced, so serve refuses to start on it.
 
@@ -216,7 +222,9 @@ that names the file and leaves everything as it is:
 cloudemu: restore persisted state: state file ./state.json: the state file is missing or empty, but /work/state.json.d holds saved data; nothing was changed: move or delete it and ./state.json.d to start empty
 ```
 
-Move or delete both to start empty. Without a state directory, a missing state
+Move or delete both to start empty. The error says so only when that helps. For a
+state that another server uses, or a directory that serve may not write to, it says
+what to do instead. Without a state directory, a missing state
 file or an empty one is a first run and starts empty.
 
 A save that fails (a read-only or full disk, a missing directory) logs

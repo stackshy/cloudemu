@@ -59,6 +59,10 @@ docker run -p 4566:4566 -v cloudemu-data:/data ghcr.io/stackshy/cloudemu:latest 
   serve --host 0.0.0.0 --persist --state-file /data/state.json
 ```
 
+For a directory of the host, `-v "$PWD/state:/data"`, also add
+`--user "$(id -u):$(id -g)"`: the user of the image may not write there. See
+[persistence.md](persistence.md#--persist-always-on-durability).
+
 You can also start everything with the example compose file:
 
 ```sh

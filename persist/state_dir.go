@@ -38,7 +38,10 @@ var (
 	// a save would destroy what they did.
 	ErrStateChanged = errors.New("the state file was changed by something else; it is not overwritten")
 
-	errMounted    = errors.New("the state file is a mount of its own, so it cannot be replaced: mount the directory, not the file")
+	// ErrStateMounted means the state file is a mount point, so no save could
+	// replace it.
+	ErrStateMounted = errors.New("the state file is a mount of its own, so it cannot be replaced: mount the directory, not the file")
+
 	errNoManifest = errors.New("the state file is missing or empty")
 	errNotRegular = errors.New("not a regular file")
 )
@@ -112,8 +115,33 @@ func openStateDir(file string, lock func(*os.File) error) (*StateDir, error) {
 	return d, nil
 }
 
-// StateDataDir returns the data directory of the state file file.
-func StateDataDir(file string) string { return file + dataSuffix }
+// StateDataDir returns the data directory of the state file file. It is next to
+// the real file when file is a symbolic link.
+func StateDataDir(file string) string {
+	target, err := os.Readlink(file)
+	if err != nil {
+		return file + dataSuffix
+	}
+
+	resolved, err := filepath.EvalSymlinks(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return StateDataDir(linkTarget(file, target))
+	}
+
+	if err != nil {
+		return file + dataSuffix
+	}
+
+	return resolved + dataSuffix
+}
+
+func linkTarget(link, target string) string {
+	if filepath.IsAbs(target) {
+		return target
+	}
+
+	return filepath.Join(filepath.Dir(link), target)
+}
 
 // resolve returns file without symbolic links, so the data directory is next to
 // the real file. The file need not exist, and its directory is created.
@@ -124,11 +152,7 @@ func resolve(file string) (string, error) {
 	}
 
 	if target, linkErr := os.Readlink(file); linkErr == nil {
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(filepath.Dir(file), target)
-		}
-
-		return resolve(target)
+		return resolve(linkTarget(file, target))
 	}
 
 	dir := filepath.Dir(file)
@@ -166,8 +190,8 @@ func checkStateFile(file string) error {
 		return err
 	}
 
-	if !sameDevice(fi, dir) {
-		return errMounted
+	if !sameDevice(fi, dir) || isMount(file) {
+		return ErrStateMounted
 	}
 
 	_, _, err = readManifest(file)
