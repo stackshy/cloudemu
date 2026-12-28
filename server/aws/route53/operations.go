@@ -264,15 +264,8 @@ func (h *Handler) changeResourceRecordSets(w http.ResponseWriter, r *http.Reques
 	// The hosted zone must exist before the change batch is validated: a change
 	// against a missing zone is NoSuchHostedZone (404), not the batch-level
 	// InvalidChangeBatch (400).
-	zone, err := h.dns.GetZone(r.Context(), zoneID)
-	if err != nil {
+	if _, err := h.dns.GetZone(r.Context(), zoneID); err != nil {
 		writeErr(w, err)
-		return
-	}
-
-	changes, err := recordChanges(zoneID, zone.Name, req.ChangeBatch.Changes)
-	if err != nil {
-		writeChangeErr(w, err)
 		return
 	}
 
@@ -282,7 +275,7 @@ func (h *Handler) changeResourceRecordSets(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err := batcher.ApplyRecordChanges(r.Context(), zoneID, changes); err != nil {
+	if err := batcher.ApplyRecordChanges(r.Context(), zoneID, recordChanges(zoneID, req.ChangeBatch.Changes)); err != nil {
 		// A zone deleted after the check above is still NoSuchHostedZone.
 		if _, zerr := h.dns.GetZone(r.Context(), zoneID); zerr != nil {
 			writeErr(w, zerr)
@@ -298,79 +291,6 @@ func (h *Handler) changeResourceRecordSets(w http.ResponseWriter, r *http.Reques
 		Xmlns:      xmlns,
 		ChangeInfo: h.newChangeInfo(r.Context()),
 	})
-}
-
-// recordChanges checks each change's own fields and turns the batch into the
-// provider's changes. Route 53 stores and returns record names as FQDNs, so
-// every name gets its trailing dot first.
-func recordChanges(zoneID, apex string, items []changeItem) ([]dnsdriver.RecordChange, error) {
-	actions := map[string]dnsdriver.RecordChangeAction{
-		actionCreate: dnsdriver.RecordCreate, actionUpsert: dnsdriver.RecordUpsert, actionDelete: dnsdriver.RecordDelete,
-	}
-
-	out := make([]dnsdriver.RecordChange, 0, len(items))
-
-	for i := range items {
-		rr := &items[i].ResourceRecordSet
-		rr.Name = ensureTrailingDot(rr.Name)
-
-		if err := validateRecordSet(rr, apex); err != nil {
-			return nil, err
-		}
-
-		action, ok := actions[items[i].Action]
-		if !ok {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "unsupported change action %q", items[i].Action)
-		}
-
-		out = append(out, dnsdriver.RecordChange{Action: action, Record: recordConfig(zoneID, rr)})
-	}
-
-	return out, nil
-}
-
-// validateRecordSet checks a single record set's fields are self-consistent,
-// independent of the zone's current state. Real Route 53 rejects these as part
-// of change-batch validation before any change is applied. apex is the zone's
-// FQDN, used to reject a CNAME at the zone apex.
-func validateRecordSet(rr *resourceRecordSetXML, apex string) error {
-	if rr.Name == "" || rr.Type == "" {
-		return cerrors.New(cerrors.InvalidArgument, "record set name and type are required")
-	}
-
-	if err := validateRecordType(rr.Type); err != nil {
-		return err
-	}
-
-	if err := validateRecordShape(rr); err != nil {
-		return err
-	}
-
-	// A CNAME is not permitted at the zone apex. The apex must carry the SOA and
-	// NS records, so it can only use an A/AAAA or an ALIAS. Real Route 53 rejects
-	// an apex CNAME as an InvalidChangeBatch (FailedPrecondition maps to that).
-	if strings.EqualFold(rr.Type, "CNAME") && sameDNSName(rr.Name, apex) {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"RRSet of type CNAME with DNS name %s is not permitted at apex in zone %s",
-			ensureTrailingDot(rr.Name), ensureTrailingDot(apex))
-	}
-
-	// Weighted routing record sets require a non-empty SetIdentifier that
-	// distinguishes them from their siblings at the same name+type. Real Route 53
-	// rejects a weighted record set with a missing SetIdentifier as an
-	// InvalidChangeBatch (FailedPrecondition maps to that code).
-	if rr.Weight != nil && rr.SetIdentifier == "" {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"record set %q %s: SetIdentifier is required for weighted routing", rr.Name, rr.Type)
-	}
-
-	return validateRecordValues(rr)
-}
-
-// sameDNSName reports whether two DNS names are equal, case- and
-// trailing-dot-insensitively.
-func sameDNSName(a, b string) bool {
-	return strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, "."))
 }
 
 func (h *Handler) listResourceRecordSets(w http.ResponseWriter, r *http.Request, id string) {
@@ -520,6 +440,23 @@ func ensureTrailingDot(name string) string {
 	}
 
 	return name + "."
+}
+
+// recordChanges turns the batch into the provider's changes. Route 53 stores
+// and returns record names as FQDNs, so every name gets its trailing dot first.
+func recordChanges(zoneID string, items []changeItem) []dnsdriver.RecordChange {
+	out := make([]dnsdriver.RecordChange, len(items))
+
+	for i := range items {
+		rr := &items[i].ResourceRecordSet
+		rr.Name = ensureTrailingDot(rr.Name)
+
+		out[i] = dnsdriver.RecordChange{
+			Action: dnsdriver.RecordChangeAction(items[i].Action), Record: recordConfig(zoneID, rr), TTLSet: rr.TTL != nil,
+		}
+	}
+
+	return out
 }
 
 // recordConfig builds a driver RecordConfig from a parsed record set element.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -244,7 +245,7 @@ func (m *Mock) DeleteZone(_ context.Context, id string) error {
 	records := m.records.Filter(func(_ string, r driver.RecordInfo) bool { return r.ZoneID == id })
 
 	for key := range records {
-		if name, rtype := records[key].Name, records[key].Type; !sameDNSName(name, zone.Name) || (rtype != "SOA" && rtype != "NS") {
+		if name, rtype := records[key].Name, records[key].Type; !sameDNSName(name, zone.Name) || (rtype != typeSOA && rtype != typeNS) {
 			return errors.Newf(errors.FailedPrecondition,
 				"The hosted zone contains resource records that are not SOA or NS records, or a custom NS record: %s", name)
 		}
@@ -349,62 +350,66 @@ func (m *Mock) UpdateZoneComment(_ context.Context, id, comment string) (*driver
 }
 
 // AssociateVPC adds an Amazon VPC to a private hosted zone's association list.
-// It is idempotent: associating an already-associated VPC is a no-op. Caller
-// validation (the zone must be private) is done at the wire layer, which has
-// the zone's Private flag from GetZone. This is the AWS-only private-hosted-zone
-// VPC-association extension; other DNS providers don't implement it.
+// It is idempotent: associating an already-associated VPC is a no-op. A public
+// zone has no VPCs. This is the AWS-only private-hosted-zone VPC-association
+// extension; other DNS providers don't implement it.
 func (m *Mock) AssociateVPC(_ context.Context, zoneID string, vpc driver.VPCAssociation) error {
-	if _, ok := m.zones.Get(zoneID); !ok {
-		return errors.Newf(errors.NotFound, "zone %q not found", zoneID)
-	}
-
-	m.zones.Update(zoneID, func(z driver.ZoneInfo) driver.ZoneInfo {
-		if containsVPCAssoc(z.VPCs, vpc) {
-			return z
+	return m.updateVPCs(zoneID, func(z *driver.ZoneInfo) ([]driver.VPCAssociation, error) {
+		if !z.Private {
+			return nil, errors.NewReason(errors.InvalidArgument, "PublicZoneVPCAssociation",
+				"You're trying to associate a VPC with a public hosted zone. "+
+					"Amazon Route 53 doesn't support associating a VPC with a public hosted zone.")
 		}
 
-		z.VPCs = append(copyVPCs(z.VPCs), vpc)
+		if slices.Contains(z.VPCs, vpc) {
+			return z.VPCs, nil
+		}
 
-		return z
+		return append(copyVPCs(z.VPCs), vpc), nil
 	})
-
-	return nil
-}
-
-// containsVPCAssoc reports whether a VPC-association list already holds vpc.
-func containsVPCAssoc(vpcs []driver.VPCAssociation, vpc driver.VPCAssociation) bool {
-	for _, v := range vpcs {
-		if v == vpc {
-			return true
-		}
-	}
-
-	return false
 }
 
 // DisassociateVPC removes an Amazon VPC from a private hosted zone's association
-// list. Caller validation (the VPC must be associated and must not be the last
-// one) is done at the wire layer from the zone's VPCs returned by GetZone.
+// list. The VPC must be associated, and a private zone keeps its last one.
 func (m *Mock) DisassociateVPC(_ context.Context, zoneID string, vpc driver.VPCAssociation) error {
-	if _, ok := m.zones.Get(zoneID); !ok {
-		return errors.Newf(errors.NotFound, "zone %q not found", zoneID)
-	}
-
-	m.zones.Update(zoneID, func(z driver.ZoneInfo) driver.ZoneInfo {
-		kept := make([]driver.VPCAssociation, 0, len(z.VPCs))
-
-		for _, v := range z.VPCs {
-			if v != vpc {
-				kept = append(kept, v)
-			}
+	return m.updateVPCs(zoneID, func(z *driver.ZoneInfo) ([]driver.VPCAssociation, error) {
+		if !slices.Contains(z.VPCs, vpc) {
+			return nil, errors.NewReason(errors.NotFound, "VPCAssociationNotFound",
+				"The specified VPC and hosted zone are not currently associated.")
 		}
 
-		z.VPCs = kept
+		if len(z.VPCs) == 1 {
+			return nil, errors.NewReason(errors.InvalidArgument, "LastVPCAssociation",
+				"The VPC that you're trying to disassociate from the private hosted zone is the last VPC "+
+					"that is associated with the hosted zone. Amazon Route 53 doesn't support disassociating "+
+					"the last VPC from a hosted zone.")
+		}
+
+		return slices.DeleteFunc(copyVPCs(z.VPCs), func(v driver.VPCAssociation) bool { return v == vpc }), nil
+	})
+}
+
+// updateVPCs replaces a zone's association list with what change returns, in
+// one step, so that two calls cannot both remove the last VPC but one.
+func (m *Mock) updateVPCs(zoneID string, change func(z *driver.ZoneInfo) ([]driver.VPCAssociation, error)) error {
+	var refused error
+
+	found := m.zones.Update(zoneID, func(z driver.ZoneInfo) driver.ZoneInfo {
+		vpcs, err := change(&z)
+		if err != nil {
+			refused = err
+			return z
+		}
+
+		z.VPCs = vpcs
 
 		return z
 	})
+	if !found {
+		return errors.Newf(errors.NotFound, "zone %q not found", zoneID)
+	}
 
-	return nil
+	return refused
 }
 
 // copyVPCs returns a detached copy of a VPC-association slice so a stored zone

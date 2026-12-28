@@ -28,7 +28,7 @@ server/aws/networkfirewall	debt	G1	G1-def-server-rules
 server/aws/rds	debt	G1	G1-def-server-rules	2
 server/aws/resourceexplorer2	debt	G1	G1-def-server-rules	3
 server/aws/resourcegroupstaggingapi	debt	G1	G1-def-server-rules	4
-server/aws/route53	debt	G1	G1-def-server-rules	20
+server/aws/route53	debt	G1	G1-def-server-rules	5
 server/aws/s3	debt	G1	G1-def-server-rules	31
 server/aws/s3control	debt	G1	G1-def-server-rules
 server/aws/sagemaker	debt	G1	G1-def-server-rules

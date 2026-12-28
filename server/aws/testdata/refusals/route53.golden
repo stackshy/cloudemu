@@ -1,0 +1,72 @@
+== change no type
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>InvalidInput</Code><Message>record set name and type are required</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== change type
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>InvalidInput</Code><Message>1 validation error detected: Value &#39;X&#39; at &#39;resourceRecordSet.type&#39; failed to satisfy constraint: Member must satisfy enum value set: [SOA, A, TXT, NS, CNAME, MX, NAPTR, PTR, SRV, SPF, AAAA, CAA, DS, TLSA, SSHFP, SVCB, HTTPS]</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== change no ttl
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>InvalidInput</Code><Message>Invalid request: Expected exactly one of [AliasTarget, all of [TTL, and ResourceRecords], or TrafficPolicyInstanceId], but found none in Change with [Name=a.example.com., Type=A]</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== change no values
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>InvalidInput</Code><Message>Invalid request: Expected exactly one of [AliasTarget, all of [TTL, and ResourceRecords], or TrafficPolicyInstanceId], but found none in Change with [Name=a.example.com., Type=A]</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== change alias with zero ttl
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>InvalidInput</Code><Message>Invalid request: Expected exactly one of [AliasTarget, all of [TTL, and ResourceRecords], or TrafficPolicyInstanceId], but found more than one in Change with [Name=a.example.com., Type=A]</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== change apex cname
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<InvalidChangeBatch xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Messages><Message>RRSet of type CNAME with DNS name example.com. is not permitted at apex in zone example.com.</Message></Messages></InvalidChangeBatch>
+== change two cname values
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<InvalidChangeBatch xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Messages><Message>RRSet of type CNAME with DNS name a.example.com. must have exactly one value</Message></Messages></InvalidChangeBatch>
+== change weight
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<InvalidChangeBatch xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Messages><Message>record set &#34;a.example.com.&#34; A: SetIdentifier is required for weighted routing</Message></Messages></InvalidChangeBatch>
+== change ipv4
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<InvalidChangeBatch xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Messages><Message>[Invalid Resource Record: &#39;FATAL problem: ARRDATAIllegalIPv4Address (Value is not a valid IPv4 address) encountered with &#39;x&#39;&#39;]</Message></Messages></InvalidChangeBatch>
+== change ipv6
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<InvalidChangeBatch xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Messages><Message>[Invalid Resource Record: &#39;FATAL problem: AAAARRDATAIllegalIPv6Address (Value is not a valid IPv6 address) encountered with &#39;x&#39;&#39;]</Message></Messages></InvalidChangeBatch>
+== change action
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>InvalidInput</Code><Message>unsupported change action &#34;MOVE&#34;</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== change delete missing
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<InvalidChangeBatch xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Messages><Message>record set &#34;a.example.com.&#34; A not found</Message></Messages></InvalidChangeBatch>
+== change in no zone
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>NoSuchHostedZone</Code><Message>zone &#34;ZNONE&#34; not found</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== associate public zone
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>PublicZoneVPCAssociation</Code><Message>You&#39;re trying to associate a VPC with a public hosted zone. Amazon Route 53 doesn&#39;t support associating a VPC with a public hosted zone.</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== associate no zone
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>NoSuchHostedZone</Code><Message>zone &#34;ZNONE&#34; not found</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== disassociate no zone
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>NoSuchHostedZone</Code><Message>zone &#34;ZNONE&#34; not found</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== disassociate other
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>VPCAssociationNotFound</Code><Message>The specified VPC and hosted zone are not currently associated.</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== disassociate last
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>LastVPCAssociation</Code><Message>The VPC that you&#39;re trying to disassociate from the private hosted zone is the last VPC that is associated with the hosted zone. Amazon Route 53 doesn&#39;t support disassociating the last VPC from a hosted zone.</Message></Error><RequestId><request id></RequestId></ErrorResponse>

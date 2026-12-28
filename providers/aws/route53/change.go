@@ -10,7 +10,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
-const typeCNAME = "CNAME"
+const (
+	typeCNAME = "CNAME"
+	typeNS    = "NS"
+	typeSOA   = "SOA"
+)
 
 // Compile-time check that Mock applies change batches.
 var _ driver.RecordChangeBatcher = (*Mock)(nil)
@@ -31,10 +35,14 @@ func (m *Mock) ApplyRecordChanges(_ context.Context, zoneID string, changes []dr
 		return errors.Newf(errors.NotFound, "zone %q not found", zoneID)
 	}
 
+	if err := validateChanges(zone.Name, changes); err != nil {
+		return err
+	}
+
 	b := m.newBatch(zoneID)
 
 	for i := range changes {
-		if err := b.check(&changes[i]); err != nil {
+		if err := b.fold(changes[i].Action, &changes[i].Record); err != nil {
 			return err
 		}
 	}
@@ -87,27 +95,7 @@ func foldKey(name, rtype, setID string) string {
 	return strings.ToLower(name) + "|" + strings.ToUpper(rtype) + "|" + setID
 }
 
-// check validates one change against the batch's view and folds its effect
-// into the view.
-func (b *batch) check(ch *driver.RecordChange) error {
-	rr := &ch.Record
-
-	if rr.Name == "" || rr.Type == "" {
-		return errors.New(errors.InvalidArgument, "record set name and type are required")
-	}
-
-	if err := b.fold(ch.Action, rr); err != nil {
-		return err
-	}
-
-	if ch.Action != driver.RecordDelete {
-		return driver.ValidateAddresses(rr.Type, rr.Values)
-	}
-
-	return nil
-}
-
-// fold checks the change's action against the record set's presence and
+// fold checks a change's action against the record set's presence and
 // records its effect.
 func (b *batch) fold(action driver.RecordChangeAction, rr *driver.RecordConfig) error {
 	key := foldKey(rr.Name, rr.Type, rr.SetID)
@@ -147,11 +135,11 @@ func (b *batch) fold(action driver.RecordChangeAction, rr *driver.RecordConfig) 
 // present and is allowed. An apex record set the batch never touched is left
 // alone.
 func (b *batch) checkApex(zoneName string) error {
-	if seeded, touched := b.present[foldKey(zoneName, "SOA", "")]; touched && !seeded {
+	if seeded, touched := b.present[foldKey(zoneName, typeSOA, "")]; touched && !seeded {
 		return errors.New(errors.FailedPrecondition, "A HostedZone must contain exactly one SOA record")
 	}
 
-	if seeded, touched := b.present[foldKey(zoneName, "NS", "")]; touched && !seeded {
+	if seeded, touched := b.present[foldKey(zoneName, typeNS, "")]; touched && !seeded {
 		return errors.New(errors.FailedPrecondition, "A HostedZone must contain at least one NS record for the zone itself")
 	}
 
@@ -306,4 +294,142 @@ func (m *Mock) NewChange(context.Context) driver.ChangeInfo {
 // Changes apply synchronously and are not stored.
 func (m *Mock) GetChange(_ context.Context, id string) driver.ChangeInfo {
 	return driver.ChangeInfo{ID: id, Status: changeStatusInsync, SubmittedAt: m.opts.Clock.Now().UTC()}
+}
+
+// recordTypes is the RRType enum real Route 53 accepts.
+//
+//nolint:gochecknoglobals // read-only lookup table.
+var recordTypes = map[string]bool{
+	typeSOA: true, "A": true, "TXT": true, typeNS: true, typeCNAME: true, "MX": true,
+	"NAPTR": true, "PTR": true, "SRV": true, "SPF": true, "AAAA": true, "CAA": true,
+	"DS": true, "TLSA": true, "SSHFP": true, "SVCB": true, "HTTPS": true,
+}
+
+// exactlyOneOfMsg is the InvalidInput text real Route 53 returns when a record
+// set has both or neither of an alias and a TTL with values.
+const exactlyOneOfMsg = "Invalid request: Expected exactly one of [AliasTarget, all of [TTL, and ResourceRecords], " +
+	"or TrafficPolicyInstanceId], but found %s in Change with [Name=%s, Type=%s]"
+
+// validateChanges checks every change on its own, before the batch is compared
+// with the zone's record sets.
+func validateChanges(zoneName string, changes []driver.RecordChange) error {
+	for i := range changes {
+		if err := validateChange(zoneName, &changes[i]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// validateRecordPlace checks a record set against the zone's name and its
+// routing policy.
+func validateRecordPlace(zoneName string, rr *driver.RecordConfig) error {
+	// The apex holds the SOA and NS record sets, so it can only use an address or
+	// an alias.
+	if strings.EqualFold(rr.Type, typeCNAME) && sameDNSName(rr.Name, zoneName) {
+		return errors.Newf(errors.FailedPrecondition,
+			"RRSet of type CNAME with DNS name %s is not permitted at apex in zone %s", fqdn(rr.Name), fqdn(zoneName))
+	}
+
+	// The set identifier tells weighted record sets of one name and type apart.
+	if rr.Weight != nil && rr.SetID == "" {
+		return errors.Newf(errors.FailedPrecondition,
+			"record set %q %s: SetIdentifier is required for weighted routing", rr.Name, rr.Type)
+	}
+
+	return nil
+}
+
+func validateChange(zoneName string, ch *driver.RecordChange) error {
+	rr := &ch.Record
+
+	if rr.Name == "" || rr.Type == "" {
+		return errors.New(errors.InvalidArgument, "record set name and type are required")
+	}
+
+	if err := validateRecordType(rr.Type); err != nil {
+		return err
+	}
+
+	if err := validateRecordShape(ch); err != nil {
+		return err
+	}
+
+	if err := validateRecordPlace(zoneName, rr); err != nil {
+		return err
+	}
+
+	if err := validateRecordValues(rr); err != nil {
+		return err
+	}
+
+	switch ch.Action {
+	case driver.RecordCreate, driver.RecordDelete, driver.RecordUpsert:
+		return nil
+	default:
+		return errors.Newf(errors.InvalidArgument, "unsupported change action %q", ch.Action)
+	}
+}
+
+// validateRecordType rejects a type outside the RRType enum. Case is ignored,
+// the same way record sets are matched.
+func validateRecordType(rtype string) error {
+	if recordTypes[strings.ToUpper(rtype)] {
+		return nil
+	}
+
+	return errors.Newf(errors.InvalidArgument,
+		"1 validation error detected: Value '%s' at 'resourceRecordSet.type' failed to satisfy constraint: "+
+			"Member must satisfy enum value set: [SOA, A, TXT, NS, CNAME, MX, NAPTR, PTR, SRV, SPF, AAAA, CAA, DS, "+
+			"TLSA, SSHFP, SVCB, HTTPS]", rtype)
+}
+
+// validateRecordShape checks that a record set is either an alias or a plain
+// record with a TTL and at least one value.
+func validateRecordShape(ch *driver.RecordChange) error {
+	rr := &ch.Record
+	hasTTL := ch.TTLSet || rr.TTL != 0
+
+	if rr.AliasTarget != nil && (hasTTL || len(rr.Values) > 0) {
+		return errors.Newf(errors.InvalidArgument, exactlyOneOfMsg, "more than one", rr.Name, rr.Type)
+	}
+
+	if rr.AliasTarget == nil && (!hasTTL || len(rr.Values) == 0) {
+		return errors.Newf(errors.InvalidArgument, exactlyOneOfMsg, "none", rr.Name, rr.Type)
+	}
+
+	return nil
+}
+
+// validateRecordValues checks the values of a plain record against its type.
+func validateRecordValues(rr *driver.RecordConfig) error {
+	if rr.AliasTarget != nil {
+		return nil
+	}
+
+	if strings.EqualFold(rr.Type, typeCNAME) && len(rr.Values) != 1 {
+		return errors.Newf(errors.FailedPrecondition,
+			"RRSet of type CNAME with DNS name %s must have exactly one value", fqdn(rr.Name))
+	}
+
+	return validateAddresses(rr)
+}
+
+// validateAddresses words a bad A or AAAA value the way Route 53 does.
+func validateAddresses(rr *driver.RecordConfig) error {
+	bad, ok := errors.DetailOf[driver.InvalidRecordValue](driver.ValidateAddresses(rr.Type, rr.Values))
+	if !ok {
+		return nil
+	}
+
+	if strings.EqualFold(rr.Type, "A") {
+		return errors.Newf(errors.FailedPrecondition,
+			"[Invalid Resource Record: 'FATAL problem: ARRDATAIllegalIPv4Address "+
+				"(Value is not a valid IPv4 address) encountered with '%s'']", bad.Value)
+	}
+
+	return errors.Newf(errors.FailedPrecondition,
+		"[Invalid Resource Record: 'FATAL problem: AAAARRDATAIllegalIPv6Address "+
+			"(Value is not a valid IPv6 address) encountered with '%s'']", bad.Value)
 }

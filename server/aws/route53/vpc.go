@@ -3,6 +3,7 @@ package route53
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -16,25 +17,11 @@ import (
 const defaultOwningAccount = "123456789012"
 
 // vpcAssociator is the AWS-only extension a Route 53 backend implements to
-// associate and disassociate Amazon VPCs with a private hosted zone. The wire
-// layer does all the state-dependent validation (zone privacy, last-VPC,
-// not-associated) from the zone returned by GetZone, so these mutators just
-// add or remove one association idempotently. Backends without it (Azure/GCP
+// associate and disassociate Amazon VPCs with a private hosted zone. Backends without it (Azure/GCP
 // DNS) don't support the private-hosted-zone VPC association API.
 type vpcAssociator interface {
 	AssociateVPC(ctx context.Context, zoneID string, vpc dnsdriver.VPCAssociation) error
 	DisassociateVPC(ctx context.Context, zoneID string, vpc dnsdriver.VPCAssociation) error
-}
-
-// containsVPC reports whether a zone's association list already holds vpc.
-func containsVPC(vpcs []dnsdriver.VPCAssociation, vpc dnsdriver.VPCAssociation) bool {
-	for _, v := range vpcs {
-		if v == vpc {
-			return true
-		}
-	}
-
-	return false
 }
 
 // associateVPCWithHostedZone answers AssociateVPCWithHostedZone: it adds a VPC
@@ -54,20 +41,6 @@ func (h *Handler) associateVPCWithHostedZone(w http.ResponseWriter, r *http.Requ
 	}
 
 	zoneID := trimZonePrefix(id)
-
-	zone, err := h.dns.GetZone(r.Context(), zoneID)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if !zone.Private {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "PublicZoneVPCAssociation",
-			"You're trying to associate a VPC with a public hosted zone. "+
-				"Amazon Route 53 doesn't support associating a VPC with a public hosted zone."))
-
-		return
-	}
 
 	vpc := dnsdriver.VPCAssociation{VPCID: req.VPC.VPCId, VPCRegion: req.VPC.VPCRegion}
 
@@ -100,29 +73,7 @@ func (h *Handler) disassociateVPCFromHostedZone(w http.ResponseWriter, r *http.R
 
 	zoneID := trimZonePrefix(id)
 
-	zone, err := h.dns.GetZone(r.Context(), zoneID)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
 	vpc := dnsdriver.VPCAssociation{VPCID: req.VPC.VPCId, VPCRegion: req.VPC.VPCRegion}
-
-	if !containsVPC(zone.VPCs, vpc) {
-		writeErr(w, cerrors.NewReason(cerrors.NotFound, "VPCAssociationNotFound",
-			"The specified VPC and hosted zone are not currently associated."))
-
-		return
-	}
-
-	if len(zone.VPCs) == 1 {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "LastVPCAssociation",
-			"The VPC that you're trying to disassociate from the private hosted zone is the last VPC "+
-				"that is associated with the hosted zone. Amazon Route 53 doesn't support disassociating "+
-				"the last VPC from a hosted zone."))
-
-		return
-	}
 
 	if err := assoc.DisassociateVPC(r.Context(), zoneID, vpc); err != nil {
 		writeErr(w, err)
@@ -157,7 +108,7 @@ func (h *Handler) listHostedZonesByVPC(w http.ResponseWriter, r *http.Request) {
 	summaries := make([]hostedZoneSummaryXML, 0)
 
 	for i := range infos {
-		if !containsVPC(infos[i].VPCs, want) {
+		if !slices.Contains(infos[i].VPCs, want) {
 			continue
 		}
 
