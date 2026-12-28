@@ -1368,6 +1368,14 @@ type GCSPrecondition struct {
 	IfMetagenerationNotMatch *int64
 }
 
+// GCSCustomerKey is an encryption key as a client sends it: the key and its
+// SHA-256, both in base64.
+type GCSCustomerKey struct {
+	Algorithm string
+	Key       string
+	SHA256    string
+}
+
 // Reasons of the Cloud Storage errors that need their own status or reason on
 // the wire.
 // https://cloud.google.com/storage/docs/json_api/v1/status-codes
@@ -1539,8 +1547,17 @@ type GCSExtensions interface {
 	// SetBucketAttrsGCS records the bucket's location and default storage class
 	// (empty values leave the current value unchanged).
 	SetBucketAttrsGCS(ctx context.Context, bucket, location, storageClass string) error
-	// BucketAttrsGCS returns the bucket's GCS-specific attributes.
+	// BucketAttrsGCS returns the bucket's GCS-specific attributes, with the
+	// defaults of those that were never set.
 	BucketAttrsGCS(ctx context.Context, bucket string) (GCSBucketMeta, error)
+	// GetBucketGCS returns one bucket, or NotFound.
+	GetBucketGCS(ctx context.Context, bucket string) (*BucketInfo, error)
+	// CheckBucketConditionGCS fails with GCSReasonConditionNotMet when the
+	// metageneration of a bucket is not the one pre asks for.
+	CheckBucketConditionGCS(ctx context.Context, bucket string, pre GCSPrecondition) error
+	// CustomerKeyHashGCS checks a customer-supplied encryption key and returns
+	// its hash, "" when no part of one was given. The key is not stored.
+	CustomerKeyHashGCS(key GCSCustomerKey) (string, error)
 	// TouchBucket bumps the bucket's metageneration and updated timestamp,
 	// called after any bucket configuration change.
 	TouchBucket(ctx context.Context, bucket string) error

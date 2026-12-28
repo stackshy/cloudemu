@@ -40,7 +40,7 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 	// versions=true lists every generation (current + archived), not just the
 	// live objects. Real GCS retains prior generations on a versioned bucket.
 	listFn := h.bucket.ListObjects
-	if queryBool(q, "versions") && h.ext != nil {
+	if queryBool(q, "versions") {
 		listFn = h.ext.ListObjectGenerations
 	}
 

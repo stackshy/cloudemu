@@ -76,9 +76,7 @@ func (h *Handler) lockRetentionPolicy(w http.ResponseWriter, r *http.Request, bu
 		return
 	}
 
-	if h.ext != nil {
-		_ = h.ext.TouchBucket(r.Context(), bucket)
-	}
+	_ = h.ext.TouchBucket(r.Context(), bucket)
 
 	writeJSON(w, http.StatusOK, h.bucketView(r, bucket, ""))
 }

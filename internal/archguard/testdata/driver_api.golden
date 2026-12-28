@@ -4989,11 +4989,14 @@ services/storage/driver.BucketUsage.StoredBytes(context.Context, string) (map[st
 services/storage/driver.ConditionalBucket.PutObjectConditional(context.Context, string, string, []byte, string, map[string]string, S3PutPrecondition) (*ObjectInfo, error)
 services/storage/driver.GCSExtensions.BucketAttrsGCS(context.Context, string) (GCSBucketMeta, error)
 services/storage/driver.GCSExtensions.BucketIAMPolicy(context.Context, string) ([]byte, error)
+services/storage/driver.GCSExtensions.CheckBucketConditionGCS(context.Context, string, GCSPrecondition) error
 services/storage/driver.GCSExtensions.CompareAndSetBucketIAMPolicy(context.Context, string, string, []byte) ([]byte, error)
 services/storage/driver.GCSExtensions.ComposeObjectGCS(context.Context, string, string, []GCSComposeSource, string, map[string]string, GCSPrecondition) (*ObjectInfo, error)
 services/storage/driver.GCSExtensions.CreateNotificationConfig(context.Context, string, *GCSNotificationConfig) (GCSNotificationConfig, error)
+services/storage/driver.GCSExtensions.CustomerKeyHashGCS(GCSCustomerKey) (string, error)
 services/storage/driver.GCSExtensions.DeleteNotificationConfig(context.Context, string, string) error
 services/storage/driver.GCSExtensions.DeleteObjectGCS(context.Context, string, string, *int64, GCSPrecondition) error
+services/storage/driver.GCSExtensions.GetBucketGCS(context.Context, string) (*BucketInfo, error)
 services/storage/driver.GCSExtensions.GetNotificationConfig(context.Context, string, string) (GCSNotificationConfig, error)
 services/storage/driver.GCSExtensions.GetObjectGCS(context.Context, string, string, *int64) (*Object, error)
 services/storage/driver.GCSExtensions.HeadObjectGCS(context.Context, string, string, *int64) (*ObjectInfo, error)

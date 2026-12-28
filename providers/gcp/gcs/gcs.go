@@ -1514,7 +1514,7 @@ func (m *Mock) PutObjectGCS(
 	ctx context.Context, bucket, key string, data []byte, contentType string,
 	metadata map[string]string, attrs *driver.GCSObjectAttrs, pre driver.GCSPrecondition,
 ) (*driver.ObjectInfo, error) {
-	return m.putObject(ctx, bucket, key, data, contentType, metadata, attrs, pre)
+	return m.putObject(ctx, bucket, key, data, cmp.Or(contentType, defaultContentType), metadata, attrs, pre)
 }
 
 // UpdateObjectGCS mutates an existing object's system properties and/or custom
@@ -1645,7 +1645,8 @@ func (m *Mock) SetBucketAttrsGCS(_ context.Context, bucket, location, storageCla
 	})
 }
 
-// BucketAttrsGCS returns the bucket's GCS-specific attributes.
+// BucketAttrsGCS returns the bucket's GCS-specific attributes, with the
+// defaults of those that were never set.
 func (m *Mock) BucketAttrsGCS(_ context.Context, bucket string) (driver.GCSBucketMeta, error) {
 	s, err := m.settingsOf(bucket)
 	if err != nil {
@@ -1653,9 +1654,9 @@ func (m *Mock) BucketAttrsGCS(_ context.Context, bucket string) (driver.GCSBucke
 	}
 
 	return driver.GCSBucketMeta{
-		Location:       s.location,
-		StorageClass:   s.storageClass,
-		Metageneration: s.metageneration,
+		Location:       cmp.Or(s.location, defaultBucketLocation),
+		StorageClass:   cmp.Or(s.storageClass, defaultStorageClass),
+		Metageneration: max(s.metageneration, 1),
 		Updated:        s.updated,
 		Versioning:     s.versioning,
 		VersioningSet:  s.versioningSet,
