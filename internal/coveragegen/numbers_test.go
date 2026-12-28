@@ -74,11 +74,15 @@ func thousands(n int) string {
 }
 
 // wrongNumbers lists every number in text that differs from want, and every
-// number the text does not state at all.
+// number of want the text does not state at all.
 func wrongNumbers(text string, want map[string]string) []string {
 	var wrong []string
 
 	for _, p := range numberPatterns {
+		if want[p.key] == "" {
+			continue
+		}
+
 		found := p.re.FindAllStringSubmatch(text, -1)
 		if len(found) == 0 {
 			wrong = append(wrong, fmt.Sprintf("the number of %s is missing, want %s", p.key, want[p.key]))
@@ -102,9 +106,14 @@ func TestPagesStateCoverageNumbers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := coverageNumbers(t, root)
+	all := coverageNumbers(t, root)
 
-	for _, page := range []string{"README.md", "llms.txt", "docs/capabilities.md"} {
+	for page, want := range map[string]map[string]string{
+		"README.md":            all,
+		"llms.txt":             all,
+		"docs/capabilities.md": all,
+		"docs/oci-services.md": {"oci": all["oci"]},
+	} {
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(page)))
 		if err != nil {
 			t.Fatal(err)

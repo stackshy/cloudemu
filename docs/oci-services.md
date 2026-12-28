@@ -1,6 +1,6 @@
 # OCI services
 
-CloudEmu speaks the Oracle Cloud Infrastructure API for eleven services. Your OCI SDK, the `oci` CLI and Terraform can use them. OCI is off by default, so name it when you start the server:
+CloudEmu has 10 OCI services (Oracle Cloud Infrastructure). Your OCI SDK, the `oci` CLI and Terraform can use them. OCI is off by default, so name it when you start the server:
 
 ```bash
 cloudemu serve --providers aws,azure,gcp,oci      # OCI listens on port 4571
