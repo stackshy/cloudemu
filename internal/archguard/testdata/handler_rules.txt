@@ -69,7 +69,6 @@ server/azure/privatedns	debt	G1	G1-def-server-rules
 server/azure/providers	debt	G1	G1-def-server-rules
 server/azure/queue	debt	G1	G1-def-server-rules	3
 server/azure/resourcegraph	debt	G1	G1-def-server-rules	8
-server/azure/resourcegroups	debt	G1	G1-def-server-rules	4
 server/azure/snapshots	debt	G1	G1-def-server-rules	7
 server/azure/sql	debt	G1	G1-def-server-rules
 server/azure/sshpublickeys	debt	G1	G1-def-server-rules	3

@@ -153,6 +153,11 @@ func (m *Mock) CreateOrUpdateResourceGroup(ctx context.Context, sub, name string
 		return false, err
 	}
 
+	location, err := checkGroup(name, body)
+	if err != nil {
+		return false, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -163,14 +168,14 @@ func (m *Mock) CreateOrUpdateResourceGroup(ctx context.Context, sub, name string
 
 	stored, existed := m.store.Get(k)
 	body = clone(body)
+	body["location"] = location
 
 	if existed {
 		was, _ := stored["location"].(string)
-		want, _ := body["location"].(string)
 
-		if !sameLocation(was, want) {
+		if !sameLocation(was, location) {
 			return true, cerrors.NewReasonf(cerrors.AlreadyExists, driver.ReasonInvalidLocation,
-				"Invalid resource group location '%s'. The Resource group already exists in location '%s'.", want, was)
+				"Invalid resource group location '%s'. The Resource group already exists in location '%s'.", location, was)
 		}
 
 		body["location"] = was

@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	subdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 const (
@@ -316,7 +316,7 @@ func (h *Handler) checkProximityPlacementGroup(ctx context.Context, ref *subReso
 			"' under resource group '"+pp.ResourceGroup+"' was not found.")
 	}
 
-	if location != "" && subscriptions.NormalizeLocation(ppg.Location) != subscriptions.NormalizeLocation(location) {
+	if location != "" && subdriver.NormalizeLocation(ppg.Location) != subdriver.NormalizeLocation(location) {
 		return cerrors.New(cerrors.InvalidArgument, "Proximity placement group '"+ref.ID+"' is in location '"+ppg.Location+
 			"', which differs from the resource location '"+location+"'.")
 	}
