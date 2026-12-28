@@ -19,6 +19,10 @@ const (
 // instance that names no network attaches to.
 const GCPDefaultNetwork = "default"
 
+// ReasonGCPSubnetworkRequired is the reason of an interface that names a custom
+// mode network and no subnetwork.
+const ReasonGCPSubnetworkRequired = "SubnetworkRequired"
+
 // GCPInterface is the network interface of an instance as the caller named it.
 // A reference is a URL, a relative path, a bare name or a driver id.
 type GCPInterface struct {
@@ -31,7 +35,7 @@ type GCPInterface struct {
 
 // GCPMembership is what a GCPInterface resolves to. The references are paths
 // relative to the Compute Engine API, or driver ids of resources that API did not
-// name. SubnetworkID is "" on a network with no subnetwork in the region.
+// name. SubnetworkID is "" on a network that API did not make.
 type GCPMembership struct {
 	VPCID        string
 	NetworkID    string

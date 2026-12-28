@@ -154,11 +154,13 @@ func (m *Mock) resolveMove(ctx context.Context, inst *instanceData, u *driver.GC
 	}
 
 	to, err := m.resolveNetwork(ctx, inst.Tags, network, subnet, u.PrivateIP)
-	if err != nil {
+	required := cerrors.ReasonOf(err) == netdriver.ReasonGCPSubnetworkRequired
+
+	if err != nil && !required {
 		return nil, err
 	}
 
-	if m.network != nil && u.NetworkID != "" && to.SubnetworkID == "" {
+	if required || (m.network != nil && u.NetworkID != "" && to.SubnetworkID == "") {
 		return nil, cerrors.New(cerrors.InvalidArgument, "Required field 'resource.subnetwork' not specified")
 	}
 

@@ -570,7 +570,7 @@ func gcpProjectScope(t *testing.T, inst *servetest.Instance) error {
 		return err
 	}
 
-	if err := gcpInsertNetwork(ctx, svc, "g23-p1", "g23-net"); err != nil {
+	if err := gcpInsertNetwork(ctx, svc, "g23-p1", "g23-net", false); err != nil {
 		return err
 	}
 
@@ -731,7 +731,7 @@ func gcpExplicitNetwork(t *testing.T, inst *servetest.Instance) error {
 		return err
 	}
 
-	if err := gcpInsertNetwork(ctx, svc, project, "w11-net"); err != nil {
+	if err := gcpInsertNetwork(ctx, svc, project, "w11-net", false); err != nil {
 		return err
 	}
 
@@ -782,8 +782,8 @@ func gcpExplicitNetwork(t *testing.T, inst *servetest.Instance) error {
 
 // gcpInsertNetwork creates a custom-mode network and waits for its global
 // operation.
-func gcpInsertNetwork(ctx context.Context, svc *gcpcompute.Service, project, name string) error {
-	op, err := svc.Networks.Insert(project, &gcpcompute.Network{Name: name, AutoCreateSubnetworks: false,
+func gcpInsertNetwork(ctx context.Context, svc *gcpcompute.Service, project, name string, auto bool) error {
+	op, err := svc.Networks.Insert(project, &gcpcompute.Network{Name: name, AutoCreateSubnetworks: auto,
 		ForceSendFields: []string{"AutoCreateSubnetworks"}}).Context(ctx).Do()
 	if err != nil {
 		return fmt.Errorf("insert network %s in %s: %w", name, project, err)

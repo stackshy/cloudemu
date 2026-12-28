@@ -77,6 +77,7 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 - Alert policies with threshold and absence conditions now really fire and notify their channels.
 - `timeSeries.list` returns one point per minute for the metrics CloudEmu makes itself, instead of one per request.
 - A project with a lien cannot be deleted. The call answers 400 `FAILED_PRECONDITION` until you delete the lien.
+- An instance on a custom mode network needs a subnetwork. Without one you get 400 `invalid`; it used to run anyway. Name the subnetwork, or use an auto mode network.
 
 ### OCI
 

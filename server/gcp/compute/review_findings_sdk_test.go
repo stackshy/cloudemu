@@ -194,6 +194,23 @@ func TestGCEMoveInterfaceValidatesSubnetwork(t *testing.T) {
 	}
 }
 
+func TestGCEInsertOnCustomNetworkNeedsSubnetwork(t *testing.T) {
+	ts := reviewServer(t)
+
+	expectCode(t, ts, 200, http.MethodPost, globalBase+"/networks", `{"name":"custom","autoCreateSubnetworks":false}`)
+	expectCode(t, ts, 200, http.MethodPost, reviewBase+"/regions/us-central1/subnetworks",
+		`{"name":"sub","network":"global/networks/custom","ipCidrRange":"10.9.0.0/24"}`)
+
+	refused := toJSON(t, expectCode(t, ts, 400, http.MethodPost, zonesBase+"/instances",
+		`{"name":"vm","machineType":"e2-small","networkInterfaces":[{"network":"global/networks/custom"}]}`))
+	if !strings.Contains(refused, "Subnetwork should be specified for custom subnetmode network") {
+		t.Errorf("answer = %s", refused)
+	}
+
+	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/instances",
+		`{"name":"vm","machineType":"e2-small","networkInterfaces":[{"subnetwork":"regions/us-central1/subnetworks/sub"}]}`)
+}
+
 func TestGCEManagedGroupVersionsReportCalculatedSize(t *testing.T) {
 	ts := reviewServer(t)
 

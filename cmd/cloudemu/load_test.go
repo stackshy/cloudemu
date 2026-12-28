@@ -371,7 +371,7 @@ func gcpLabelMutation(ctx context.Context, inst *servetest.Instance) (*mutation,
 		return nil, err
 	}
 
-	if err := gcpInsertNetwork(ctx, svc, defaultProject, "l01-net"); err != nil {
+	if err := gcpInsertNetwork(ctx, svc, defaultProject, "l01-net", true); err != nil {
 		return nil, err
 	}
 
