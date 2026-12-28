@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -42,7 +42,7 @@ func checkZone(w http.ResponseWriter, project, zone string) bool {
 // validateInsert checks an instances.insert body before anything is created, so
 // a rejected request leaves no instance or disk behind.
 func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, project, zone string) error {
-	if err := gcecompute.ValidateResourceName(req.Name); err != nil {
+	if err := computedriver.ValidateGCPResourceName(req.Name); err != nil {
 		return err
 	}
 
@@ -50,15 +50,15 @@ func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, proj
 		return err
 	}
 
-	if err := gcecompute.ValidateLabelCount(len(req.Labels)); err != nil {
+	if err := computedriver.ValidateGCPLabelCount(len(req.Labels)); err != nil {
 		return err
 	}
 
-	if err := gcecompute.ValidateHostname(req.Hostname); err != nil {
+	if err := computedriver.ValidateGCPHostname(req.Hostname); err != nil {
 		return err
 	}
 
-	if err := gcecompute.ValidateMinCPUPlatform(req.MinCPUPlatform); err != nil {
+	if err := computedriver.ValidateGCPMinCPUPlatform(req.MinCPUPlatform); err != nil {
 		return err
 	}
 
@@ -76,7 +76,7 @@ func checkMachineType(machineType, project, zone string) error {
 		return requiredField("resource.machineType")
 	}
 
-	if name := machineTypeShort(machineType); !gcecompute.KnownMachineType(name) {
+	if name := machineTypeShort(machineType); !computedriver.KnownGCPMachineType(name) {
 		return resourceNotFound("projects/" + project + "/zones/" + zone + "/machineTypes/" + name)
 	}
 
@@ -89,7 +89,7 @@ func (h *Handler) checkInitializeParams(ctx context.Context, project, zone strin
 	}
 
 	if p.DiskName != "" {
-		if err := gcecompute.ValidateResourceName(p.DiskName); err != nil {
+		if err := computedriver.ValidateGCPResourceName(p.DiskName); err != nil {
 			return err
 		}
 	}
@@ -105,7 +105,7 @@ func (h *Handler) checkInitializeParams(ctx context.Context, project, zone strin
 
 func checkDiskType(diskType, project, zone string) error {
 	name := lastSegment(diskType)
-	if _, ok := gcecompute.FindDiskType(name); ok {
+	if _, ok := computedriver.FindGCPDiskType(name); ok {
 		return nil
 	}
 
@@ -136,10 +136,10 @@ func (h *Handler) sourceImageSizeGb(ctx context.Context, project, ref string) (i
 	name := lastSegment(ref)
 	family := strings.Contains(ref, "images/family/")
 
-	if gcecompute.IsPublicImageProject(owner) {
-		img, ok := gcecompute.GetPublicImage(owner, name)
+	if computedriver.IsGCPPublicImageProject(owner) {
+		img, ok := computedriver.GetGCPPublicImage(owner, name)
 		if family {
-			img, ok = gcecompute.PublicImageFromFamily(owner, name)
+			img, ok = computedriver.GCPPublicImageFromFamily(owner, name)
 		}
 
 		if !ok {
@@ -165,14 +165,18 @@ func (h *Handler) sourceImageSizeGb(ctx context.Context, project, ref string) (i
 
 func (h *Handler) ownImageSizeGb(ctx context.Context, project, name string, family bool) (int, error) {
 	if family {
-		lookup, ok := h.compute.(imageFamilyLookup)
+		lookup, ok := h.compute.(computedriver.GCPImages)
 		if !ok {
 			return 0, nil
 		}
 
-		img, found := lookup.ImageFromFamilyGCP(ctx, name)
-		if !found {
+		img, err := lookup.ImageFromFamilyGCP(ctx, name)
+		if cerrors.IsNotFound(err) {
 			return 0, resourceNotFound("projects/" + project + "/global/images/family/" + name)
+		}
+
+		if err != nil {
+			return 0, err
 		}
 
 		return atoiOrZero(img.Tags[gcpImageDiskSizeGbTag]), nil

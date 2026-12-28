@@ -7,24 +7,14 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
-
-// instancePowerer is the GCE-only suspend/resume capability.
-type instancePowerer interface {
-	SuspendInstancesGCP(ctx context.Context, ids []string) error
-	ResumeInstancesGCP(ctx context.Context, ids []string) error
-}
-
-// instanceDiskAutoDeleter flips a disk's autoDelete flag in the backing store.
-type instanceDiskAutoDeleter interface {
-	SetDiskAutoDeleteGCP(ctx context.Context, volumeID, instanceID string, autoDelete bool) error
-}
 
 // suspendInstance handles POST .../instances/{name}/suspend.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) suspendInstance(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	p, ok := h.compute.(instancePowerer)
+	p, ok := h.compute.(computedriver.GCPInstances)
 	if !ok {
 		writeNotImplemented(w, "instance suspend")
 		return
@@ -37,7 +27,7 @@ func (h *Handler) suspendInstance(w http.ResponseWriter, r *http.Request, rp gcp
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) resumeInstance(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	p, ok := h.compute.(instancePowerer)
+	p, ok := h.compute.(computedriver.GCPInstances)
 	if !ok {
 		writeNotImplemented(w, "instance resume")
 		return
@@ -145,7 +135,7 @@ func (h *Handler) setDriverAutoDelete(
 		return nil //nolint:nilerr // a disks[]-only entry with no backing volume needs no driver update.
 	}
 
-	setter, ok := h.compute.(instanceDiskAutoDeleter)
+	setter, ok := h.compute.(computedriver.GCPDisks)
 	if !ok {
 		return nil
 	}

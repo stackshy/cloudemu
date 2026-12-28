@@ -251,7 +251,7 @@ func TestLifecycleNextToSetLabels(t *testing.T) {
 			v := fmt.Sprint(i)
 
 			setTags := func() error {
-				return m.UpdateInstanceGCP(ctx, id, &InstanceUpdateGCP{NetworkTags: &[]string{"net-" + v}})
+				return m.UpdateInstanceGCP(ctx, id, &driver.GCPInstanceUpdate{NetworkTags: &[]string{"net-" + v}})
 			}
 
 			if _, err := both(setTags, setLabel(ctx, m, id, v)); err != nil {

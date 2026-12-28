@@ -10,6 +10,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -20,11 +21,11 @@ func TestInstanceTemplatesAndRegionalMIGSurviveSnapshot(t *testing.T) {
 	m := newTestMock()
 
 	spec := json.RawMessage(`{"name":"it1","properties":{"machineType":"e2-small"}}`)
-	if err := m.CreateInstanceTemplateGCP(t.Context(), InstanceTemplate{Name: "it1", Spec: spec}); err != nil {
+	if err := m.CreateInstanceTemplateGCP(t.Context(), driver.GCPInstanceTemplate{Name: "it1", Spec: spec}); err != nil {
 		t.Fatalf("CreateInstanceTemplateGCP: %v", err)
 	}
 
-	if err := m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{
+	if err := m.CreateInstanceGroupManagerGCP(t.Context(), driver.GCPInstanceGroupManager{
 		Name: "rmig", Region: "us-central1", TargetSize: 2, InstanceTemplate: "it1", Spec: json.RawMessage(`{"name":"rmig"}`),
 	}); err != nil {
 		t.Fatalf("CreateInstanceGroupManagerGCP: %v", err)
@@ -40,14 +41,14 @@ func TestInstanceTemplatesAndRegionalMIGSurviveSnapshot(t *testing.T) {
 		t.Fatalf("Restore: %v", err)
 	}
 
-	got, ok := restored.GetInstanceTemplateGCP("", "", "it1")
-	if !ok || string(got.Spec) != string(spec) {
-		t.Fatalf("template after restore: ok=%v spec=%s", ok, got.Spec)
+	got, err := restored.GetInstanceTemplateGCP(t.Context(), "", "", "it1")
+	if err != nil || string(got.Spec) != string(spec) {
+		t.Fatalf("template after restore: %+v, %v", got, err)
 	}
 
-	igm, ok := restored.GetInstanceGroupManagerGCP("", "us-central1", "rmig")
-	if !ok || igm.Region != "us-central1" || igm.Zone != "" || igm.TargetSize != 2 {
-		t.Fatalf("regional MIG after restore: ok=%v %+v", ok, igm)
+	igm, err := restored.GetInstanceGroupManagerGCP(t.Context(), "", "us-central1", "rmig")
+	if err != nil || igm.Region != "us-central1" || igm.Zone != "" || igm.TargetSize != 2 {
+		t.Fatalf("regional MIG after restore: %+v, %v", igm, err)
 	}
 
 	if err := restored.DeleteInstanceTemplateGCP(t.Context(), "", "", "it1"); err == nil {
@@ -67,12 +68,12 @@ func TestDeleteInstanceTemplateRacesMIGWrites(t *testing.T) {
 		name := fmt.Sprintf("it-%d", i)
 
 		for _, tmpl := range []string{"base", name} {
-			if err := m.CreateInstanceTemplateGCP(t.Context(), InstanceTemplate{Name: tmpl}); err != nil {
+			if err := m.CreateInstanceTemplateGCP(t.Context(), driver.GCPInstanceTemplate{Name: tmpl}); err != nil {
 				t.Fatal(err)
 			}
 		}
 
-		patched := InstanceGroupManager{Name: "patched", Zone: "z1", InstanceTemplate: "base"}
+		patched := driver.GCPInstanceGroupManager{Name: "patched", Zone: "z1", InstanceTemplate: "base"}
 		if err := m.CreateInstanceGroupManagerGCP(t.Context(), patched); err != nil {
 			t.Fatal(err)
 		}
@@ -82,11 +83,11 @@ func TestDeleteInstanceTemplateRacesMIGWrites(t *testing.T) {
 		var wg sync.WaitGroup
 
 		wg.Go(func() {
-			insertErr = m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{Name: "inserted", Zone: "z1", InstanceTemplate: name})
+			insertErr = m.CreateInstanceGroupManagerGCP(t.Context(), driver.GCPInstanceGroupManager{Name: "inserted", Zone: "z1", InstanceTemplate: name})
 		})
 		wg.Go(func() {
 			ctx := t.Context()
-			patchErr = m.UpdateInstanceGroupManagerGCP(ctx, "", "z1", "patched", func(igm InstanceGroupManager) (InstanceGroupManager, error) {
+			patchErr = m.UpdateInstanceGroupManagerGCP(ctx, "", "z1", "patched", func(igm driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
 				igm.InstanceTemplate = name
 				return igm, nil
 			})
@@ -94,7 +95,9 @@ func TestDeleteInstanceTemplateRacesMIGWrites(t *testing.T) {
 		wg.Go(func() { deleteErr = m.DeleteInstanceTemplateGCP(t.Context(), "", "", name) })
 		wg.Wait()
 
-		_, kept := m.GetInstanceTemplateGCP("", "", name)
+		_, getErr := m.GetInstanceTemplateGCP(t.Context(), "", "", name)
+
+		kept := getErr == nil
 
 		switch {
 		case deleteErr == nil && (insertErr == nil || patchErr == nil):
@@ -110,21 +113,21 @@ func TestDeleteInstanceTemplateRacesMIGWrites(t *testing.T) {
 func TestUpdateInstanceGroupManagerChecksTemplates(t *testing.T) {
 	m := newTestMock()
 
-	ghost := InstanceGroupManager{Name: "g", Zone: "z1", InstanceTemplate: "ghost"}
+	ghost := driver.GCPInstanceGroupManager{Name: "g", Zone: "z1", InstanceTemplate: "ghost"}
 	if err := m.CreateInstanceGroupManagerGCP(t.Context(), ghost); !cerrors.IsNotFound(err) {
 		t.Fatalf("insert naming a missing template = %v, want NotFound", err)
 	}
 
-	if err := m.CreateInstanceTemplateGCP(t.Context(), InstanceTemplate{Name: "it"}); err != nil {
+	if err := m.CreateInstanceTemplateGCP(t.Context(), driver.GCPInstanceTemplate{Name: "it"}); err != nil {
 		t.Fatal(err)
 	}
 
-	group := InstanceGroupManager{Name: "g", Zone: "z1", InstanceTemplate: "it", TargetSize: 2}
+	group := driver.GCPInstanceGroupManager{Name: "g", Zone: "z1", InstanceTemplate: "it", TargetSize: 2}
 	if err := m.CreateInstanceGroupManagerGCP(t.Context(), group); err != nil {
 		t.Fatal(err)
 	}
 
-	err := m.UpdateInstanceGroupManagerGCP(t.Context(), "", "z1", "g", func(igm InstanceGroupManager) (InstanceGroupManager, error) {
+	err := m.UpdateInstanceGroupManagerGCP(t.Context(), "", "z1", "g", func(igm driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
 		igm.Spec = json.RawMessage(`{"versions":[{"instanceTemplate":"global/instanceTemplates/ghost"}]}`)
 		return igm, nil
 	})
@@ -132,8 +135,8 @@ func TestUpdateInstanceGroupManagerChecksTemplates(t *testing.T) {
 		t.Fatalf("patch naming a missing version template = %v, want NotFound", err)
 	}
 
-	if got, _ := m.GetInstanceGroupManagerGCP("", "z1", "g"); string(got.Spec) != "" || got.TargetSize != 2 {
-		t.Fatalf("a refused patch changed the group: %+v", got)
+	if got, err := m.GetInstanceGroupManagerGCP(t.Context(), "", "z1", "g"); err != nil || string(got.Spec) != "" || got.TargetSize != 2 {
+		t.Fatalf("a refused patch changed the group: %+v, %v", got, err)
 	}
 
 	if err = m.UpdateInstanceGroupManagerGCP(t.Context(), "", "z1", "missing", nil); !cerrors.IsNotFound(err) {

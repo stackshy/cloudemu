@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -20,19 +19,10 @@ const actionRestart = "RESTART"
 
 // gcpNameTag is the tag key we use to round-trip the GCP instance name
 // through the driver, since the driver indexes by its own ID.
-const gcpNameTag = gcecompute.NameTag
+const gcpNameTag = computedriver.GCPNameTag
 
 // nicName is the one network interface the emulator models.
 const nicName = "nic0"
-
-// instanceUpdater is the GCE Mock's capability for changes that need a stopped
-// instance, and for simulated maintenance events.
-type instanceUpdater interface {
-	UpdateInstanceGCP(ctx context.Context, instanceID string, u *gcecompute.InstanceUpdateGCP) error
-	UpdateStoppedInstanceGCP(ctx context.Context, instanceID, what string, u *gcecompute.InstanceUpdateGCP) error
-	MoveInstanceNICGCP(ctx context.Context, instanceID string, u *gcecompute.InstanceUpdateGCP) error
-	SimulateMaintenanceEventGCP(ctx context.Context, instanceID string) error
-}
 
 // instanceTarget resolves the instance an update verb addresses together with
 // the updater capability, writing the error when either is missing.
@@ -40,8 +30,8 @@ type instanceUpdater interface {
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) instanceTarget(
 	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
-) (*computedriver.Instance, instanceUpdater, bool) {
-	updater, ok := h.compute.(instanceUpdater)
+) (*computedriver.Instance, computedriver.GCPInstances, bool) {
+	updater, ok := h.compute.(computedriver.GCPInstances)
 	if !ok {
 		writeNotImplemented(w, "instance "+rp.Action)
 		return nil, nil, false
@@ -72,7 +62,7 @@ func (*Handler) finishInstanceOp(w http.ResponseWriter, r *http.Request, err err
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) stoppedUpdate(
 	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
-	what string, u *gcecompute.InstanceUpdateGCP,
+	what string, u *computedriver.GCPInstanceUpdate,
 ) {
 	inst, updater, ok := h.instanceTarget(w, r, rp)
 	if !ok {
@@ -92,7 +82,7 @@ func (h *Handler) setServiceAccount(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	h.stoppedUpdate(w, r, rp, "service account", &gcecompute.InstanceUpdateGCP{ServiceAccount: &gcecompute.ServiceAccountGCP{
+	h.stoppedUpdate(w, r, rp, "service account", &computedriver.GCPInstanceUpdate{ServiceAccount: &computedriver.GCPServiceAccount{
 		Email: body.Email, Scopes: body.Scopes,
 	}})
 }
@@ -106,7 +96,7 @@ func (h *Handler) setMinCPUPlatform(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	if err := gcecompute.ValidateMinCPUPlatform(body.MinCPUPlatform); err != nil {
+	if err := computedriver.ValidateGCPMinCPUPlatform(body.MinCPUPlatform); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -120,7 +110,7 @@ func (h *Handler) setMinCPUPlatform(w http.ResponseWriter, r *http.Request, rp g
 	extras.MinCPUPlatform = body.MinCPUPlatform
 
 	h.finishInstanceOp(w, r, updater.UpdateStoppedInstanceGCP(r.Context(), inst.ID, "minimum CPU platform",
-		&gcecompute.InstanceUpdateGCP{Set: map[string]string{keyExtras: encodeJSON(extras)}}))
+		&computedriver.GCPInstanceUpdate{Set: map[string]string{keyExtras: encodeJSON(extras)}}))
 }
 
 // updateDisplayDevice handles PATCH .../instances/{name}/updateDisplayDevice.
@@ -141,7 +131,7 @@ func (h *Handler) updateDisplayDevice(w http.ResponseWriter, r *http.Request, rp
 	extras.DisplayDevice = &body
 
 	h.finishInstanceOp(w, r, updater.UpdateStoppedInstanceGCP(r.Context(), inst.ID, "display device",
-		&gcecompute.InstanceUpdateGCP{Set: map[string]string{keyExtras: encodeJSON(extras)}}))
+		&computedriver.GCPInstanceUpdate{Set: map[string]string{keyExtras: encodeJSON(extras)}}))
 }
 
 // setName handles POST .../instances/{name}/setName, renaming a stopped
@@ -158,7 +148,7 @@ func (h *Handler) setName(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 		return
 	}
 
-	if err := gcecompute.ValidateResourceName(body.Name); err != nil {
+	if err := computedriver.ValidateGCPResourceName(body.Name); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -183,7 +173,7 @@ func (h *Handler) setName(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 	}
 
 	err := updater.UpdateStoppedInstanceGCP(r.Context(), inst.ID, "name",
-		&gcecompute.InstanceUpdateGCP{Set: map[string]string{gcpNameTag: body.Name}})
+		&computedriver.GCPInstanceUpdate{Set: map[string]string{gcpNameTag: body.Name}})
 	if err == nil {
 		h.dropPolicy(r.Context(), rp)
 	}
@@ -215,7 +205,7 @@ func (h *Handler) setShieldedIntegrityPolicy(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	h.finishInstanceOp(w, r, updater.UpdateInstanceGCP(r.Context(), inst.ID, &gcecompute.InstanceUpdateGCP{}))
+	h.finishInstanceOp(w, r, updater.UpdateInstanceGCP(r.Context(), inst.ID, &computedriver.GCPInstanceUpdate{}))
 }
 
 // updateAccessConfig handles POST
@@ -338,13 +328,13 @@ func movesNIC(body, current *networkInterface) bool {
 func (h *Handler) moveNIC(
 	w http.ResponseWriter, r *http.Request, inst *computedriver.Instance, body *networkInterface, set map[string]string,
 ) {
-	updater, ok := h.compute.(instanceUpdater)
+	updater, ok := h.compute.(computedriver.GCPInstances)
 	if !ok {
 		writeNotImplemented(w, "instance updateNetworkInterface")
 		return
 	}
 
-	u := &gcecompute.InstanceUpdateGCP{
+	u := &computedriver.GCPInstanceUpdate{
 		Set: set, NetworkID: body.Network, SubnetworkID: body.Subnetwork, PrivateIP: body.NetworkIP,
 	}
 
@@ -361,7 +351,7 @@ type instanceUpdateRequest struct {
 // instanceChange is what an instances.update body changes. Restart is set when
 // a change only applies to a stopped instance.
 type instanceChange struct {
-	update  gcecompute.InstanceUpdateGCP
+	update  computedriver.GCPInstanceUpdate
 	restart bool
 }
 
@@ -409,7 +399,7 @@ func (h *Handler) updateInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 	change.update.Precondition = func(now *computedriver.Instance) bool { return instanceFingerprint(now) == read }
 
 	err = h.applyInstanceUpdate(r.Context(), updater, inst.ID, change, running)
-	if errors.Is(err, gcecompute.ErrStaleInstance) {
+	if errors.Is(err, computedriver.ErrGCPStaleInstance) {
 		writeConditionNotMet(w, "fingerprint")
 		return
 	}
@@ -437,7 +427,7 @@ func checkUpdateIdentity(w http.ResponseWriter, name string, req *instanceUpdate
 // applyInstanceUpdate writes the change, stopping and starting a running VM
 // around a change that needs it.
 func (h *Handler) applyInstanceUpdate(
-	ctx context.Context, updater instanceUpdater, instanceID string, change *instanceChange, running bool,
+	ctx context.Context, updater computedriver.GCPInstances, instanceID string, change *instanceChange, running bool,
 ) error {
 	u := &change.update
 
@@ -473,7 +463,7 @@ func (h *Handler) applyInstanceUpdate(
 func planInstanceUpdate(
 	inst *computedriver.Instance, current *instanceResponse, req *instanceRequest, rp gcprest.ResourcePath,
 ) (*instanceChange, error) {
-	change := &instanceChange{update: gcecompute.InstanceUpdateGCP{Set: map[string]string{}}}
+	change := &instanceChange{update: computedriver.GCPInstanceUpdate{Set: map[string]string{}}}
 
 	if err := checkFixedOnUpdate(current, req); err != nil {
 		return nil, err
@@ -505,7 +495,7 @@ func planMachineAndCPU(
 		change.restart = true
 	}
 
-	if err := gcecompute.ValidateMinCPUPlatform(req.MinCPUPlatform); err != nil {
+	if err := computedriver.ValidateGCPMinCPUPlatform(req.MinCPUPlatform); err != nil {
 		return err
 	}
 
@@ -570,7 +560,7 @@ func planReplacedBlocks(change *instanceChange, inst *computedriver.Instance, re
 	}
 
 	change.restart = change.restart || encodeJSON(req.ServiceAccounts) != encodeJSON(serviceAccounts(inst))
-	u.ServiceAccount = &gcecompute.ServiceAccountGCP{}
+	u.ServiceAccount = &computedriver.GCPServiceAccount{}
 
 	if len(req.ServiceAccounts) > 0 {
 		u.ServiceAccount.Email, u.ServiceAccount.Scopes = req.ServiceAccounts[0].Email, req.ServiceAccounts[0].Scopes

@@ -8,10 +8,10 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	egprov "github.com/stackshy/cloudemu/v2/providers/azure/eventgrid"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -27,27 +27,18 @@ const (
 	maxReceiveEvents        = 100
 )
 
-// namespaceQueues is the namespace data-plane capability of the event bus
-// backend (the Azure eventgrid.Mock implements it).
-type namespaceQueues interface {
-	NamespaceKeysByName(name string) (string, string, error)
-	PublishToNamespaceTopic(ns, topic string, events []egprov.PublishedCloudEvent) error
-	ReceiveFromNamespaceSubscription(ns, topic, name string, maxEvents int) ([]egprov.ReceivedEvent, error)
-	SettleNamespaceEvents(ns, topic, name, action string, tokens []string, delay time.Duration) ([]string, []string, error)
-}
-
 // NamespaceDataPlaneHandler serves the Event Grid namespace data plane at
 // https://{namespace}.{region}-1.eventgrid.azure.net: publish to a namespace
 // topic and receive, acknowledge, release, reject or renew the lock on events
 // of a queue subscription (api-version 2023-11-01 and later).
 type NamespaceDataPlaneHandler struct {
-	queues namespaceQueues
+	queues ebdriver.EventGridNamespaceQueues
 }
 
 // NewNamespaceDataPlaneHandler returns the namespace data-plane handler, or nil
 // when the backend has no namespace support.
 func NewNamespaceDataPlaneHandler(b any) *NamespaceDataPlaneHandler {
-	q, ok := b.(namespaceQueues)
+	q, ok := b.(ebdriver.EventGridNamespaceQueues)
 	if !ok {
 		return nil
 	}
@@ -116,13 +107,18 @@ func (h *NamespaceDataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 	ns := hostResource(r)
 	op, _ := parseNamespaceOp(r.URL.Path)
 
-	k1, k2, err := h.queues.NamespaceKeysByName(ns)
-	if err != nil {
+	keys, err := h.queues.NamespaceKeysByName(r.Context(), ns)
+	if cerrors.IsNotFound(err) {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "The namespace "+ns+" was not found."))
 		return
 	}
 
-	if !publishAuthorized(r, []string{k1, k2}, time.Now()) {
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	if !publishAuthorized(r, []string{keys.Key1, keys.Key2}, time.Now()) {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unauthenticated, azurearm.ReasonUnauthorized,
 			"Request must contain one of the following authorization signature: Authorization: SharedAccessKey, "+
 				"Authorization: SharedAccessSignature, or a Microsoft Entra bearer token."))
@@ -135,7 +131,8 @@ func (h *NamespaceDataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 		h.publish(w, r, ns, op.topic)
 	case "receive":
 		h.receive(w, r, ns, &op)
-	case egprov.SettleAcknowledge, egprov.SettleRelease, egprov.SettleReject, egprov.SettleRenewLock:
+	case ebdriver.EventGridSettleAcknowledge, ebdriver.EventGridSettleRelease,
+		ebdriver.EventGridSettleReject, ebdriver.EventGridSettleRenewLock:
 		h.settle(w, r, ns, &op)
 	default:
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unsupported operation "+op.action))
@@ -155,13 +152,13 @@ func (h *NamespaceDataPlaneHandler) publish(w http.ResponseWriter, r *http.Reque
 	}
 
 	raws, _ := splitCloudEvents(body)
-	out := make([]egprov.PublishedCloudEvent, 0, len(events))
+	out := make([]ebdriver.EventGridPublishedEvent, 0, len(events))
 
 	for i := range events {
-		out = append(out, egprov.PublishedCloudEvent{Raw: raws[i], Type: events[i].DetailType})
+		out = append(out, ebdriver.EventGridPublishedEvent{Raw: raws[i], Type: events[i].DetailType})
 	}
 
-	if err := h.queues.PublishToNamespaceTopic(ns, topic, out); err != nil {
+	if err := h.queues.PublishToNamespaceTopic(r.Context(), ns, topic, out); err != nil {
 		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonNotFound))
 		return
 	}
@@ -206,7 +203,7 @@ func (h *NamespaceDataPlaneHandler) receive(w http.ResponseWriter, r *http.Reque
 		maxEvents = n
 	}
 
-	got, err := h.queues.ReceiveFromNamespaceSubscription(ns, op.topic, op.subscription, maxEvents)
+	got, err := h.queues.ReceiveFromNamespaceSubscription(r.Context(), ns, op.topic, op.subscription, maxEvents)
 	if err != nil {
 		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonNotFound))
 		return
@@ -245,7 +242,7 @@ func (h *NamespaceDataPlaneHandler) settle(w http.ResponseWriter, r *http.Reques
 
 	delaySeconds, _ := strconv.Atoi(r.URL.Query().Get("releaseDelayInSeconds"))
 
-	ok, failed, err := h.queues.SettleNamespaceEvents(ns, op.topic, op.subscription, op.action, body.LockTokens,
+	ok, failed, err := h.queues.SettleNamespaceEvents(r.Context(), ns, op.topic, op.subscription, op.action, body.LockTokens,
 		time.Duration(delaySeconds)*time.Second)
 	if err != nil {
 		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonNotFound))

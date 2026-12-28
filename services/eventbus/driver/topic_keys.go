@@ -18,6 +18,13 @@ type EventGridTopicKeys interface {
 	RegenerateTopicKey(ctx context.Context, topic, keyName string) (*EventGridKeys, error)
 }
 
+// EventGridTopicTags replaces the tags of an Azure Event Grid topic. An
+// UpdateEventBus with no tags keeps the current ones, so it cannot clear them.
+type EventGridTopicTags interface {
+	// SetEventBusTags replaces a topic's tags; an empty map clears them.
+	SetEventBusTags(ctx context.Context, name string, tags map[string]string) (*EventBusInfo, error)
+}
+
 // EventGridKeys are the two shared access keys of a topic or domain.
 type EventGridKeys struct {
 	Key1 string

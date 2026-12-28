@@ -1337,6 +1337,37 @@ services/compute/driver.Compute.StopInstances(context.Context, []string) error
 services/compute/driver.Compute.TerminateInstances(context.Context, []string) error
 services/compute/driver.Compute.UpdateAutoScalingGroup(context.Context, string, int, int, int) error
 services/compute/driver.ConsoleReader.GetConsoleOutput(context.Context, string) ([]byte, error)
+services/compute/driver.GCPDisks.AttachDiskGCP(context.Context, string, string, string, bool) error
+services/compute/driver.GCPDisks.ResizeVolumeGCP(context.Context, string, int) error
+services/compute/driver.GCPDisks.SetDiskAutoDeleteGCP(context.Context, string, string, bool) error
+services/compute/driver.GCPImages.DeprecateImageGCP(context.Context, string, *GCPImageDeprecation) error
+services/compute/driver.GCPImages.ImageFromFamilyGCP(context.Context, string) (*ImageInfo, error)
+services/compute/driver.GCPInstanceGroupManagers.AllInstanceGroupManagersGCP(context.Context, string) ([]GCPInstanceGroupManager, error)
+services/compute/driver.GCPInstanceGroupManagers.CreateInstanceGroupManagerGCP(context.Context, GCPInstanceGroupManager) error
+services/compute/driver.GCPInstanceGroupManagers.DeleteInstanceGroupManagerGCP(context.Context, string, string, string) error
+services/compute/driver.GCPInstanceGroupManagers.GetInstanceGroupManagerGCP(context.Context, string, string, string) (*GCPInstanceGroupManager, error)
+services/compute/driver.GCPInstanceGroupManagers.ListInstanceGroupManagersGCP(context.Context, string, string) ([]GCPInstanceGroupManager, error)
+services/compute/driver.GCPInstanceGroupManagers.ResizeInstanceGroupManagerGCP(context.Context, string, string, string, int) error
+services/compute/driver.GCPInstanceGroupManagers.UpdateInstanceGroupManagerGCP(context.Context, string, string, string, func(GCPInstanceGroupManager) (GCPInstanceGroupManager, error)) error
+services/compute/driver.GCPInstanceTemplates.AllInstanceTemplatesGCP(context.Context, string) ([]GCPInstanceTemplate, error)
+services/compute/driver.GCPInstanceTemplates.CreateInstanceTemplateGCP(context.Context, GCPInstanceTemplate) error
+services/compute/driver.GCPInstanceTemplates.DeleteInstanceTemplateGCP(context.Context, string, string, string) error
+services/compute/driver.GCPInstanceTemplates.GetInstanceTemplateGCP(context.Context, string, string, string) (*GCPInstanceTemplate, error)
+services/compute/driver.GCPInstanceTemplates.ListInstanceTemplatesGCP(context.Context, string, string) ([]GCPInstanceTemplate, error)
+services/compute/driver.GCPInstances.MoveInstanceNICGCP(context.Context, string, *GCPInstanceUpdate) error
+services/compute/driver.GCPInstances.MutateInstanceGCP(context.Context, string, map[string]string, []string, string) error
+services/compute/driver.GCPInstances.RemoveInstance(context.Context, string) error
+services/compute/driver.GCPInstances.ResumeInstancesGCP(context.Context, []string) error
+services/compute/driver.GCPInstances.SimulateMaintenanceEventGCP(context.Context, string) error
+services/compute/driver.GCPInstances.SuspendInstancesGCP(context.Context, []string) error
+services/compute/driver.GCPInstances.UpdateInstanceGCP(context.Context, string, *GCPInstanceUpdate) error
+services/compute/driver.GCPInstances.UpdateStoppedInstanceGCP(context.Context, string, string, *GCPInstanceUpdate) error
+services/compute/driver.GCPProjects.GetProjectSettingsGCP(context.Context, string) (*GCPProjectSettings, error)
+services/compute/driver.GCPProjects.SetCommonInstanceMetadataGCP(context.Context, string, string, []GCPMetadataItem) error
+services/compute/driver.GCPProjects.SetDefaultNetworkTierGCP(context.Context, string, string) error
+services/compute/driver.GCPResourceLabels.SetImageLabelsGCP(context.Context, string, map[string]string, []string) error
+services/compute/driver.GCPResourceLabels.SetSnapshotLabelsGCP(context.Context, string, map[string]string, []string) error
+services/compute/driver.GCPResourceLabels.SetVolumeLabelsGCP(context.Context, string, map[string]string, []string) error
 services/compute/driver.IamInstanceProfileAssociator.AssociateIamInstanceProfile(context.Context, string, string, string) (*IamInstanceProfileAssociation, error)
 services/compute/driver.IamInstanceProfileAssociator.DescribeIamInstanceProfileAssociations(context.Context, DescribeIamInstanceProfileAssociationsInput) ([]IamInstanceProfileAssociation, error)
 services/compute/driver.IamInstanceProfileAssociator.DisassociateIamInstanceProfile(context.Context, string) (*IamInstanceProfileAssociation, error)
@@ -2137,10 +2168,13 @@ services/eventbus/driver.EventBus.PutTargets(context.Context, string, string, []
 services/eventbus/driver.EventBus.RemoveTargets(context.Context, string, string, []string) error
 services/eventbus/driver.EventBus.UpdateEventBus(context.Context, EventBusConfig) (*EventBusInfo, error)
 services/eventbus/driver.EventGrid embeds EventGridDomains
+services/eventbus/driver.EventGrid embeds EventGridNamespaceQueues
+services/eventbus/driver.EventGrid embeds EventGridNamespaces
 services/eventbus/driver.EventGrid embeds EventGridResourceEvents
 services/eventbus/driver.EventGrid embeds EventGridScopedSubscriptions
 services/eventbus/driver.EventGrid embeds EventGridSystemTopics
 services/eventbus/driver.EventGrid embeds EventGridTopicKeys
+services/eventbus/driver.EventGrid embeds EventGridTopicTags
 services/eventbus/driver.EventGridDomains.CreateOrUpdateDomain(context.Context, EventGridRef, EventGridDomainInput) (*EventGridDomain, error)
 services/eventbus/driver.EventGridDomains.DeleteDomain(context.Context, EventGridRef) (bool, error)
 services/eventbus/driver.EventGridDomains.DeleteDomainTopic(context.Context, EventGridRef, string) (bool, error)
@@ -2152,6 +2186,24 @@ services/eventbus/driver.EventGridDomains.ListDomains(context.Context, string, s
 services/eventbus/driver.EventGridDomains.PutDomainTopic(context.Context, EventGridRef, string) error
 services/eventbus/driver.EventGridDomains.RegenerateDomainKey(context.Context, EventGridRef, string) (*EventGridKeys, error)
 services/eventbus/driver.EventGridDomains.UpdateDomain(context.Context, EventGridRef, EventGridDomainInput) (*EventGridDomain, error)
+services/eventbus/driver.EventGridNamespaceQueues.NamespaceKeysByName(context.Context, string) (*EventGridKeys, error)
+services/eventbus/driver.EventGridNamespaceQueues.PublishToNamespaceTopic(context.Context, string, string, []EventGridPublishedEvent) error
+services/eventbus/driver.EventGridNamespaceQueues.ReceiveFromNamespaceSubscription(context.Context, string, string, string, int) ([]EventGridReceivedEvent, error)
+services/eventbus/driver.EventGridNamespaceQueues.SettleNamespaceEvents(context.Context, string, string, string, string, []string, time.Duration) ([]string, []string, error)
+services/eventbus/driver.EventGridNamespaces.DeleteNamespace(context.Context, EventGridRef) (bool, error)
+services/eventbus/driver.EventGridNamespaces.DeleteNamespaceSubscription(context.Context, EventGridRef, string, string) (bool, error)
+services/eventbus/driver.EventGridNamespaces.DeleteNamespaceTopic(context.Context, EventGridRef, string) (bool, error)
+services/eventbus/driver.EventGridNamespaces.GetNamespace(context.Context, EventGridRef) (*EventGridNamespace, error)
+services/eventbus/driver.EventGridNamespaces.GetNamespaceSubscription(context.Context, EventGridRef, string, string) (*EventGridNamespaceChild, error)
+services/eventbus/driver.EventGridNamespaces.GetNamespaceTopic(context.Context, EventGridRef, string) (*EventGridNamespaceChild, error)
+services/eventbus/driver.EventGridNamespaces.ListNamespaceSubscriptions(context.Context, EventGridRef, string) ([]EventGridNamespaceChild, error)
+services/eventbus/driver.EventGridNamespaces.ListNamespaceTopics(context.Context, EventGridRef) ([]EventGridNamespaceChild, error)
+services/eventbus/driver.EventGridNamespaces.ListNamespaces(context.Context, string, string) ([]EventGridNamespace, error)
+services/eventbus/driver.EventGridNamespaces.NamespaceKeys(context.Context, EventGridRef) (*EventGridKeys, error)
+services/eventbus/driver.EventGridNamespaces.PutNamespace(context.Context, EventGridRef, EventGridNamespaceInput) (*EventGridNamespace, bool, error)
+services/eventbus/driver.EventGridNamespaces.PutNamespaceSubscription(context.Context, EventGridRef, string, string, json.RawMessage) (*EventGridNamespaceChild, bool, error)
+services/eventbus/driver.EventGridNamespaces.PutNamespaceTopic(context.Context, EventGridRef, string, json.RawMessage) (*EventGridNamespaceChild, bool, error)
+services/eventbus/driver.EventGridNamespaces.RegenerateNamespaceKey(context.Context, EventGridRef, string) (*EventGridKeys, error)
 services/eventbus/driver.EventGridResourceEvents.PublishResourceEvents(context.Context, *ResourceOperation) error
 services/eventbus/driver.EventGridScopedSubscriptions.DeleteScopedSubscription(context.Context, string, string) (bool, error)
 services/eventbus/driver.EventGridScopedSubscriptions.DeleteScopedSubscriptionsUnder(context.Context, string) error
@@ -2171,6 +2223,7 @@ services/eventbus/driver.EventGridSystemTopics.PutSystemTopicSubscription(contex
 services/eventbus/driver.EventGridSystemTopics.SetSystemTopicTags(context.Context, EventGridRef, map[string]string) (*EventGridSystemTopic, error)
 services/eventbus/driver.EventGridTopicKeys.RegenerateTopicKey(context.Context, string, string) (*EventGridKeys, error)
 services/eventbus/driver.EventGridTopicKeys.TopicKeys(context.Context, string) (*EventGridKeys, error)
+services/eventbus/driver.EventGridTopicTags.SetEventBusTags(context.Context, string, map[string]string) (*EventBusInfo, error)
 services/eventbus/driver.EventarcResources.CreateEventarcResource(context.Context, EventarcRef, map[string]any, bool) (*EventarcResource, error)
 services/eventbus/driver.EventarcResources.DeleteEventarcResource(context.Context, EventarcRef, string, bool) (*EventarcResource, error)
 services/eventbus/driver.EventarcResources.EventarcProviders(context.Context) []EventarcProvider

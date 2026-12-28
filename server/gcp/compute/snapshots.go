@@ -165,7 +165,7 @@ func (h *Handler) setSnapshotLabels(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	labeler, ok := h.compute.(resourceLabelMutator)
+	labeler, ok := h.compute.(computedriver.GCPResourceLabels)
 	if !ok {
 		writeNotImplemented(w, "snapshot setLabels")
 		return

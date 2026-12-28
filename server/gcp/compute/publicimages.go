@@ -1,12 +1,10 @@
 package compute
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -20,33 +18,32 @@ const (
 	imageListKind = "compute#imageList"
 )
 
-// imageFamilyLookup is the GCP-local capability resolving a user image family
-// to its newest image.
-type imageFamilyLookup interface {
-	ImageFromFamilyGCP(ctx context.Context, family string) (computedriver.ImageInfo, bool)
-}
-
 // getImageFromFamily handles GET .../global/images/family/{family} for the
 // project's own images.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getImageFromFamily(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	lookup, ok := h.compute.(imageFamilyLookup)
+	lookup, ok := h.compute.(computedriver.GCPImages)
 	if !ok {
 		writeNotImplemented(w, "images getFromFamily")
 		return
 	}
 
-	img, found := lookup.ImageFromFamilyGCP(r.Context(), rp.Action)
-	if !found {
+	img, err := lookup.ImageFromFamilyGCP(r.Context(), rp.Action)
+	if cerrors.IsNotFound(err) {
 		writeImageFamilyNotFound(w, rp)
+		return
+	}
+
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
 	scope := rp
 	scope.ResourceName = tagOr(img.Tags, gcpImageNameTag, img.Name)
 
-	gcprest.WriteJSON(w, http.StatusOK, toImageResponse(&img, scope, hostFromRequest(r)))
+	gcprest.WriteJSON(w, http.StatusOK, toImageResponse(img, scope, hostFromRequest(r)))
 }
 
 // servePublicImages answers the read-only public image projects (debian-cloud,
@@ -65,7 +62,7 @@ func servePublicImages(w http.ResponseWriter, r *http.Request, rp gcprest.Resour
 
 	switch {
 	case rp.ResourceName == "":
-		imgs := gcecompute.PublicImages(rp.Project)
+		imgs := computedriver.GCPPublicImages(rp.Project)
 		out := make([]imageResponse, 0, len(imgs))
 
 		for i := range imgs {
@@ -79,7 +76,7 @@ func servePublicImages(w http.ResponseWriter, r *http.Request, rp gcprest.Resour
 			SelfLink: gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "images", ""),
 		})
 	case rp.ResourceName == imageFamilySegment && rp.Action != "":
-		img, ok := gcecompute.PublicImageFromFamily(rp.Project, rp.Action)
+		img, ok := computedriver.GCPPublicImageFromFamily(rp.Project, rp.Action)
 		if !ok {
 			writeImageFamilyNotFound(w, rp)
 			return
@@ -87,7 +84,7 @@ func servePublicImages(w http.ResponseWriter, r *http.Request, rp gcprest.Resour
 
 		gcprest.WriteJSON(w, http.StatusOK, toPublicImageResponse(&img, host))
 	default:
-		img, ok := gcecompute.GetPublicImage(rp.Project, rp.ResourceName)
+		img, ok := computedriver.GetGCPPublicImage(rp.Project, rp.ResourceName)
 		if !ok {
 			gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound,
 				"The resource 'projects/"+rp.Project+"/global/images/"+rp.ResourceName+"' was not found"))
@@ -105,7 +102,7 @@ func writeImageFamilyNotFound(w http.ResponseWriter, rp gcprest.ResourcePath) {
 		"The resource 'projects/"+rp.Project+"/global/images/family/"+rp.Action+"' was not found"))
 }
 
-func toPublicImageResponse(img *gcecompute.PublicImage, host string) imageResponse {
+func toPublicImageResponse(img *computedriver.GCPPublicImage, host string) imageResponse {
 	resp := imageResponse{
 		Kind:              imageKind,
 		ID:                numericID(img.Project + "/" + img.Name),
@@ -119,7 +116,7 @@ func toPublicImageResponse(img *gcecompute.PublicImage, host string) imageRespon
 	}
 
 	if img.Deprecated {
-		resp.Deprecated = &gcecompute.ImageDeprecation{
+		resp.Deprecated = &computedriver.GCPImageDeprecation{
 			State:       "DEPRECATED",
 			Replacement: gcprest.SelfLink(host, img.Project, gcprest.ScopeGlobal, "", "images", img.Replacement),
 		}

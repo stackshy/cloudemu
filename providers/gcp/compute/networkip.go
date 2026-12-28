@@ -11,13 +11,10 @@ import (
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// NameTag is the tag holding the instance name the Compute Engine API gave it.
-const NameTag = "cloudemu:gcpName"
-
 // leaseHolder names an instance in a subnet lease: its Compute Engine path
 // when the API named it, otherwise its id.
 func leaseHolder(id string, tags map[string]string) string {
-	name, zone := tags[NameTag], tags[gcpZoneTagKey]
+	name, zone := tags[driver.GCPNameTag], tags[gcpZoneTagKey]
 	if name == "" || zone == "" {
 		return id
 	}
@@ -77,7 +74,7 @@ func (m *Mock) dropLease(ctx context.Context, instanceID string) {
 // lease that write replaced. A failed write leaves the instance's lease alone.
 //
 //cloudemu:operation compute
-func (m *Mock) MoveInstanceNICGCP(ctx context.Context, instanceID string, u *InstanceUpdateGCP) error {
+func (m *Mock) MoveInstanceNICGCP(ctx context.Context, instanceID string, u *driver.GCPInstanceUpdate) error {
 	inst, ok := m.instances.Get(instanceID)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
@@ -94,7 +91,7 @@ func (m *Mock) MoveInstanceNICGCP(ctx context.Context, instanceID string, u *Ins
 		return err
 	}
 
-	moved := *u
+	moved := instanceUpdate{GCPInstanceUpdate: *u}
 	moved.member, moved.PrivateIP = to, to.IP
 	moved.lease = &taken
 
@@ -102,7 +99,7 @@ func (m *Mock) MoveInstanceNICGCP(ctx context.Context, instanceID string, u *Ins
 		moved.PrivateIP = taken.ip
 	}
 
-	if err := m.UpdateStoppedInstanceGCP(ctx, instanceID, "network", &moved); err != nil {
+	if err := m.updateStopped(instanceID, "network", &moved); err != nil {
 		// The instance may hold this very lease: it had the IP before, or
 		// another move to the same IP won.
 		if cur, ok := m.instances.Get(instanceID); !ok || cur.lease() != taken {
@@ -150,7 +147,7 @@ func (m *Mock) regionOf(tags map[string]string) string {
 
 // resolveMove fills in the network and subnetwork an interface moves to. The
 // part u leaves out follows from the other; with neither the interface stays.
-func (m *Mock) resolveMove(ctx context.Context, inst *instanceData, u *InstanceUpdateGCP) (*netdriver.GCPMembership, error) {
+func (m *Mock) resolveMove(ctx context.Context, inst *instanceData, u *driver.GCPInstanceUpdate) (*netdriver.GCPMembership, error) {
 	network, subnet := u.NetworkID, u.SubnetworkID
 	if network == "" && subnet == "" {
 		network, subnet = inst.NetworkID, inst.SubnetID

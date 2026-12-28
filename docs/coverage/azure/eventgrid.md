@@ -38,6 +38,9 @@ EventGrid is what Azure Event Grid adds to the portable driver: the resources
 | `CreateOrUpdateSystemTopic` | CreateOrUpdateSystemTopic creates or replaces a system topic. |
 | `DeleteDomain` | DeleteDomain deletes a domain with its topics. |
 | `DeleteDomainTopic` | DeleteDomainTopic deletes a topic of a domain. |
+| `DeleteNamespace` | DeleteNamespace deletes a namespace with its topics. |
+| `DeleteNamespaceSubscription` | DeleteNamespaceSubscription deletes an event subscription with its queue. |
+| `DeleteNamespaceTopic` | DeleteNamespaceTopic deletes a topic with its subscriptions and events. |
 | `DeleteScopedSubscription` | DeleteScopedSubscription deletes an event subscription. |
 | `DeleteScopedSubscriptionsUnder` | DeleteScopedSubscriptionsUnder deletes the event subscriptions of a deleted |
 | `DeleteSystemTopic` | DeleteSystemTopic deletes a system topic with its event subscriptions. |
@@ -45,22 +48,38 @@ EventGrid is what Azure Event Grid adds to the portable driver: the resources
 | `DomainKeys` | DomainKeys returns the shared access keys of a domain. |
 | `GetDomain` | GetDomain returns one domain. |
 | `GetDomainTopic` | GetDomainTopic returns NotFound when the domain or its topic is absent. |
+| `GetNamespace` | GetNamespace returns one namespace. |
+| `GetNamespaceSubscription` | GetNamespaceSubscription returns one event subscription. |
+| `GetNamespaceTopic` | GetNamespaceTopic returns one topic. |
 | `GetScopedSubscription` | GetScopedSubscription returns one event subscription. |
 | `GetSystemTopic` | GetSystemTopic returns one system topic. |
 | `GetSystemTopicSubscription` | GetSystemTopicSubscription returns one event subscription. |
 | `ListDomainTopics` | ListDomainTopics returns the names of a domain's topics in order. |
 | `ListDomains` | ListDomains returns a resource group's domains, or a subscription's when |
+| `ListNamespaceSubscriptions` | ListNamespaceSubscriptions returns a topic's event subscriptions ordered |
+| `ListNamespaceTopics` | ListNamespaceTopics returns a namespace's topics ordered by name. |
+| `ListNamespaces` | ListNamespaces returns a resource group's namespaces, or a |
 | `ListScopedSubscriptions` | ListScopedSubscriptions returns the event subscriptions of a resource. For |
 | `ListSystemTopicSubscriptions` | ListSystemTopicSubscriptions returns a system topic's event subscriptions, |
 | `ListSystemTopics` | ListSystemTopics returns a resource group's system topics, or a |
 | `MoveScopedSubscriptions` | MoveScopedSubscriptions moves the event subscriptions of a resource that |
+| `NamespaceKeys` | NamespaceKeys returns the shared access keys of a namespace. |
+| `NamespaceKeysByName` | NamespaceKeysByName returns the keys that authorize a data-plane call. |
 | `PublishResourceEvents` | PublishResourceEvents raises the event of a completed Resource Manager |
+| `PublishToNamespaceTopic` | PublishToNamespaceTopic queues events on every subscription of the topic |
 | `PutDomainTopic` | PutDomainTopic makes sure the domain has a topic of that name. |
+| `PutNamespace` | PutNamespace creates a namespace, or replaces the settings of an existing |
+| `PutNamespaceSubscription` | PutNamespaceSubscription creates an event subscription of a topic, or |
+| `PutNamespaceTopic` | PutNamespaceTopic creates a topic or replaces its properties. |
 | `PutScopedSubscription` | PutScopedSubscription creates or replaces an event subscription. |
 | `PutSystemTopicSubscription` | PutSystemTopicSubscription creates or replaces an event subscription. From |
+| `ReceiveFromNamespaceSubscription` | ReceiveFromNamespaceSubscription locks and returns up to maxEvents events. |
 | `RegenerateDomainKey` | RegenerateDomainKey rotates key1 or key2 and returns both keys. |
+| `RegenerateNamespaceKey` | RegenerateNamespaceKey rotates key1 or key2 and returns both keys. |
 | `RegenerateTopicKey` | RegenerateTopicKey rotates key1 or key2 and returns both keys. |
+| `SetEventBusTags` | SetEventBusTags replaces a topic's tags; an empty map clears them. |
 | `SetSystemTopicTags` | SetSystemTopicTags replaces the tags of a system topic. |
+| `SettleNamespaceEvents` | SettleNamespaceEvents applies one of the EventGridSettle actions to the |
 | `TopicKeys` | TopicKeys returns the shared access keys of a topic. |
 | `UpdateDomain` | UpdateDomain changes only the fields the input sets. |
 | `UpdateScopedSubscription` | UpdateScopedSubscription merges patch into the properties. |
@@ -82,6 +101,38 @@ EventGridDomains manages Azure Event Grid domains and their topics. Domains
 | `PutDomainTopic` | PutDomainTopic makes sure the domain has a topic of that name. |
 | `RegenerateDomainKey` | RegenerateDomainKey rotates key1 or key2 and returns both keys. |
 | `UpdateDomain` | UpdateDomain changes only the fields the input sets. |
+
+### EventGridNamespaceQueues
+
+EventGridNamespaceQueues is the data plane of a namespace, which addresses it
+
+| Operation | Description |
+| --- | --- |
+| `NamespaceKeysByName` | NamespaceKeysByName returns the keys that authorize a data-plane call. |
+| `PublishToNamespaceTopic` | PublishToNamespaceTopic queues events on every subscription of the topic |
+| `ReceiveFromNamespaceSubscription` | ReceiveFromNamespaceSubscription locks and returns up to maxEvents events. |
+| `SettleNamespaceEvents` | SettleNamespaceEvents applies one of the EventGridSettle actions to the |
+
+### EventGridNamespaces
+
+EventGridNamespaces manages Azure Event Grid namespaces (the v2 resource)
+
+| Operation | Description |
+| --- | --- |
+| `DeleteNamespace` | DeleteNamespace deletes a namespace with its topics. |
+| `DeleteNamespaceSubscription` | DeleteNamespaceSubscription deletes an event subscription with its queue. |
+| `DeleteNamespaceTopic` | DeleteNamespaceTopic deletes a topic with its subscriptions and events. |
+| `GetNamespace` | GetNamespace returns one namespace. |
+| `GetNamespaceSubscription` | GetNamespaceSubscription returns one event subscription. |
+| `GetNamespaceTopic` | GetNamespaceTopic returns one topic. |
+| `ListNamespaceSubscriptions` | ListNamespaceSubscriptions returns a topic's event subscriptions ordered |
+| `ListNamespaceTopics` | ListNamespaceTopics returns a namespace's topics ordered by name. |
+| `ListNamespaces` | ListNamespaces returns a resource group's namespaces, or a |
+| `NamespaceKeys` | NamespaceKeys returns the shared access keys of a namespace. |
+| `PutNamespace` | PutNamespace creates a namespace, or replaces the settings of an existing |
+| `PutNamespaceSubscription` | PutNamespaceSubscription creates an event subscription of a topic, or |
+| `PutNamespaceTopic` | PutNamespaceTopic creates a topic or replaces its properties. |
+| `RegenerateNamespaceKey` | RegenerateNamespaceKey rotates key1 or key2 and returns both keys. |
 
 ### EventGridResourceEvents
 
@@ -129,6 +180,14 @@ EventGridTopicKeys reads and rotates the shared access keys of an Azure Event
 | --- | --- |
 | `RegenerateTopicKey` | RegenerateTopicKey rotates key1 or key2 and returns both keys. |
 | `TopicKeys` | TopicKeys returns the shared access keys of a topic. |
+
+### EventGridTopicTags
+
+EventGridTopicTags replaces the tags of an Azure Event Grid topic. An
+
+| Operation | Description |
+| --- | --- |
+| `SetEventBusTags` | SetEventBusTags replaces a topic's tags; an empty map clears them. |
 
 ## Not in scope
 

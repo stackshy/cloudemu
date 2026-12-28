@@ -27,6 +27,36 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) AllInstanceGroupManagersGCP(ctx context.Context, project string) ([]driver.GCPInstanceGroupManager, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.AllInstanceGroupManagersGCP(ctx, project)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "AllInstanceGroupManagersGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project} },
+		func(ctx context.Context) ([]driver.GCPInstanceGroupManager, error) {
+			return a.Mock.AllInstanceGroupManagersGCP(ctx, project)
+		})
+}
+
+func (a *API) AllInstanceTemplatesGCP(ctx context.Context, project string) ([]driver.GCPInstanceTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.AllInstanceTemplatesGCP(ctx, project)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "AllInstanceTemplatesGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project} },
+		func(ctx context.Context) ([]driver.GCPInstanceTemplate, error) {
+			return a.Mock.AllInstanceTemplatesGCP(ctx, project)
+		})
+}
+
 func (a *API) AttachDiskGCP(ctx context.Context, instanceID string, volumeID string, device string, autoDelete bool) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -109,7 +139,7 @@ func (a *API) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver.
 		})
 }
 
-func (a *API) CreateInstanceGroupManagerGCP(ctx context.Context, igm InstanceGroupManager) error {
+func (a *API) CreateInstanceGroupManagerGCP(ctx context.Context, igm driver.GCPInstanceGroupManager) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -125,7 +155,7 @@ func (a *API) CreateInstanceGroupManagerGCP(ctx context.Context, igm InstanceGro
 		})
 }
 
-func (a *API) CreateInstanceTemplateGCP(ctx context.Context, t InstanceTemplate) error {
+func (a *API) CreateInstanceTemplateGCP(ctx context.Context, t driver.GCPInstanceTemplate) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -313,7 +343,7 @@ func (a *API) DeleteVolume(ctx context.Context, id string) error {
 		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteVolumeOperation(ctx, id) })
 }
 
-func (a *API) DeprecateImageGCP(ctx context.Context, imageID string, d *ImageDeprecation) error {
+func (a *API) DeprecateImageGCP(ctx context.Context, imageID string, d *driver.GCPImageDeprecation) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -484,6 +514,36 @@ func (a *API) GetConsoleOutput(ctx context.Context, instanceID string) ([]byte, 
 		func(ctx context.Context) ([]byte, error) { return a.Mock.GetConsoleOutput(ctx, instanceID) })
 }
 
+func (a *API) GetInstanceGroupManagerGCP(ctx context.Context, project string, scope string, name string) (*driver.GCPInstanceGroupManager, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetInstanceGroupManagerGCP(ctx, project, scope, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetInstanceGroupManagerGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "scope": scope, "name": name} },
+		func(ctx context.Context) (*driver.GCPInstanceGroupManager, error) {
+			return a.Mock.GetInstanceGroupManagerGCP(ctx, project, scope, name)
+		})
+}
+
+func (a *API) GetInstanceTemplateGCP(ctx context.Context, project string, region string, name string) (*driver.GCPInstanceTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetInstanceTemplateGCP(ctx, project, region, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetInstanceTemplateGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "region": region, "name": name} },
+		func(ctx context.Context) (*driver.GCPInstanceTemplate, error) {
+			return a.Mock.GetInstanceTemplateGCP(ctx, project, region, name)
+		})
+}
+
 func (a *API) GetLaunchTemplate(ctx context.Context, name string) (*driver.LaunchTemplate, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -497,7 +557,22 @@ func (a *API) GetLaunchTemplate(ctx context.Context, name string) (*driver.Launc
 		func(ctx context.Context) (*driver.LaunchTemplate, error) { return a.Mock.GetLaunchTemplate(ctx, name) })
 }
 
-func (a *API) ImageFromFamilyGCP(ctx context.Context, family string) (driver.ImageInfo, bool) {
+func (a *API) GetProjectSettingsGCP(ctx context.Context, project string) (*driver.GCPProjectSettings, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetProjectSettingsGCP(ctx, project)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetProjectSettingsGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project} },
+		func(ctx context.Context) (*driver.GCPProjectSettings, error) {
+			return a.Mock.GetProjectSettingsGCP(ctx, project)
+		})
+}
+
+func (a *API) ImageFromFamilyGCP(ctx context.Context, family string) (*driver.ImageInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -505,9 +580,9 @@ func (a *API) ImageFromFamilyGCP(ctx context.Context, family string) (driver.Ima
 		return a.Mock.ImageFromFamilyGCP(ctx, family)
 	}
 
-	return intercept.Call2N(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ImageFromFamilyGCP"},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ImageFromFamilyGCP", CanFail: true},
 		func() map[string]any { return map[string]any{"family": family} },
-		func(ctx context.Context) (driver.ImageInfo, bool) { return a.Mock.ImageFromFamilyGCP(ctx, family) })
+		func(ctx context.Context) (*driver.ImageInfo, error) { return a.Mock.ImageFromFamilyGCP(ctx, family) })
 }
 
 func (a *API) ListAutoScalingGroups(ctx context.Context) ([]driver.AutoScalingGroup, error) {
@@ -521,6 +596,36 @@ func (a *API) ListAutoScalingGroups(ctx context.Context) ([]driver.AutoScalingGr
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListAutoScalingGroups", CanFail: true},
 		nil,
 		func(ctx context.Context) ([]driver.AutoScalingGroup, error) { return a.Mock.ListAutoScalingGroups(ctx) })
+}
+
+func (a *API) ListInstanceGroupManagersGCP(ctx context.Context, project string, scope string) ([]driver.GCPInstanceGroupManager, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListInstanceGroupManagersGCP(ctx, project, scope)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListInstanceGroupManagersGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "scope": scope} },
+		func(ctx context.Context) ([]driver.GCPInstanceGroupManager, error) {
+			return a.Mock.ListInstanceGroupManagersGCP(ctx, project, scope)
+		})
+}
+
+func (a *API) ListInstanceTemplatesGCP(ctx context.Context, project string, region string) ([]driver.GCPInstanceTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListInstanceTemplatesGCP(ctx, project, region)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListInstanceTemplatesGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "region": region} },
+		func(ctx context.Context) ([]driver.GCPInstanceTemplate, error) {
+			return a.Mock.ListInstanceTemplatesGCP(ctx, project, region)
+		})
 }
 
 func (a *API) ListLaunchTemplates(ctx context.Context) ([]driver.LaunchTemplate, error) {
@@ -552,7 +657,7 @@ func (a *API) ModifyInstance(ctx context.Context, instanceID string, input drive
 		})
 }
 
-func (a *API) MoveInstanceNICGCP(ctx context.Context, instanceID string, u *InstanceUpdateGCP) error {
+func (a *API) MoveInstanceNICGCP(ctx context.Context, instanceID string, u *driver.GCPInstanceUpdate) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -729,7 +834,7 @@ func (a *API) RunInstances(ctx context.Context, cfg driver.InstanceConfig, count
 		})
 }
 
-func (a *API) SetCommonInstanceMetadataGCP(ctx context.Context, project string, fingerprint string, items []MetadataItem) error {
+func (a *API) SetCommonInstanceMetadataGCP(ctx context.Context, project string, fingerprint string, items []driver.GCPMetadataItem) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -943,7 +1048,7 @@ func (a *API) UpdateAutoScalingGroup(ctx context.Context, name string, desired i
 		})
 }
 
-func (a *API) UpdateInstanceGCP(ctx context.Context, instanceID string, u *InstanceUpdateGCP) error {
+func (a *API) UpdateInstanceGCP(ctx context.Context, instanceID string, u *driver.GCPInstanceUpdate) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -959,7 +1064,7 @@ func (a *API) UpdateInstanceGCP(ctx context.Context, instanceID string, u *Insta
 		})
 }
 
-func (a *API) UpdateInstanceGroupManagerGCP(ctx context.Context, project string, scope string, name string, edit func(InstanceGroupManager) (InstanceGroupManager, error)) error {
+func (a *API) UpdateInstanceGroupManagerGCP(ctx context.Context, project string, scope string, name string, edit func(driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error)) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -979,7 +1084,7 @@ func (a *API) UpdateInstanceGroupManagerGCP(ctx context.Context, project string,
 		})
 }
 
-func (a *API) UpdateStoppedInstanceGCP(ctx context.Context, instanceID string, what string, u *InstanceUpdateGCP) error {
+func (a *API) UpdateStoppedInstanceGCP(ctx context.Context, instanceID string, what string, u *driver.GCPInstanceUpdate) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 

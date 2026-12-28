@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // SetIAMStore makes the handler keep instance, disk, image, snapshot and
@@ -50,10 +51,11 @@ func (h *Handler) iamResourceExists(ctx context.Context, rp gcprest.ResourcePath
 		return func() error { _, err := findSnapshotByName(ctx, h.compute, rp.ResourceName); return err }
 	case resourceTemplates:
 		return func() error {
-			backend, ok := h.compute.(templateBackend)
+			backend, ok := h.compute.(computedriver.GCPInstanceTemplates)
 			if ok {
-				if _, found := findTemplate(backend, rp.Project, templateRegion(&rp), rp.ResourceName); found {
-					return nil
+				_, err := findTemplate(ctx, backend, rp.Project, templateRegion(&rp), rp.ResourceName)
+				if !cerrors.IsNotFound(err) {
+					return err
 				}
 			}
 

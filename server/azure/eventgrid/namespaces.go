@@ -1,13 +1,11 @@
 package eventgrid
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	egprov "github.com/stackshy/cloudemu/v2/providers/azure/eventgrid"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
@@ -20,26 +18,6 @@ const (
 	segTopics                 = "topics"
 	actionRegenerateKey       = "regenerateKey"
 )
-
-// namespaceBackend is the Event Grid namespace (v2) capability of the event bus
-// backend. The Azure eventgrid.Mock implements it; with another backend the
-// namespace API answers 501.
-type namespaceBackend interface {
-	PutNamespace(ns *egprov.Namespace) (*egprov.Namespace, bool)
-	GetNamespace(sub, rg, name string) (*egprov.Namespace, error)
-	DeleteNamespace(ctx context.Context, sub, rg, name string) bool
-	ListNamespaces(sub, rg string) []*egprov.Namespace
-	NamespaceKeys(sub, rg, name string) (string, string, error)
-	RegenerateNamespaceKey(sub, rg, name, keyName string) (string, string, error)
-	PutNamespaceTopic(sub, rg, ns, topic string, props json.RawMessage) (*egprov.NamespaceTopic, bool, error)
-	GetNamespaceTopic(sub, rg, ns, topic string) (*egprov.NamespaceTopic, error)
-	DeleteNamespaceTopic(ctx context.Context, sub, rg, ns, topic string) bool
-	ListNamespaceTopics(sub, rg, ns string) ([]*egprov.NamespaceTopic, error)
-	PutNamespaceSubscription(sub, rg, ns, topic, name string, props json.RawMessage) (*egprov.NamespaceSubscription, bool, error)
-	GetNamespaceSubscription(sub, rg, ns, topic, name string) (*egprov.NamespaceSubscription, error)
-	DeleteNamespaceSubscription(ctx context.Context, sub, rg, ns, topic, name string) bool
-	ListNamespaceSubscriptions(sub, rg, ns, topic string) ([]*egprov.NamespaceSubscription, error)
-}
 
 // nsPath is a parsed namespace URL: the namespace (empty for a list) and the
 // segments after it.
@@ -62,6 +40,10 @@ func parseNamespacePath(rp *azurearm.ResourcePath, path string) nsPath {
 	return np
 }
 
+func (np *nsPath) ref() ebdriver.EventGridRef {
+	return ebdriver.EventGridRef{Subscription: np.sub, ResourceGroup: np.rg, Name: np.name}
+}
+
 func (np *nsPath) id() string {
 	return azurearm.BuildResourceID(np.sub, np.rg, providerName, typeNamespaces, np.name)
 }
@@ -82,7 +64,7 @@ func (h *Handler) serveNamespaces(w http.ResponseWriter, r *http.Request, rp *az
 			return
 		}
 
-		h.listNamespaces(w, &np)
+		h.listNamespaces(w, r, &np)
 	case len(np.rest) == 0:
 		h.serveNamespace(w, r, &np)
 	case len(np.rest) == 1 && r.Method == http.MethodPost:
@@ -102,15 +84,16 @@ func (h *Handler) serveNamespace(w http.ResponseWriter, r *http.Request, np *nsP
 	case http.MethodPatch:
 		h.patchNamespace(w, r, np)
 	case http.MethodGet:
-		ns, err := h.namespaces.GetNamespace(np.sub, np.rg, np.name)
+		ns, err := h.namespaces.GetNamespace(r.Context(), np.ref())
 		if err != nil {
-			writeNamespaceNotFound(w, np)
+			writeNamespaceError(w, np, err)
 			return
 		}
 
 		azurearm.WriteJSON(w, http.StatusOK, namespaceToJSON(ns))
 	case http.MethodDelete:
-		writeDeleteStatus(w, h.namespaces.DeleteNamespace(r.Context(), np.sub, np.rg, np.name))
+		existed, err := h.namespaces.DeleteNamespace(r.Context(), np.ref())
+		writeDeleted(w, existed, err)
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -140,10 +123,13 @@ func (h *Handler) putNamespace(w http.ResponseWriter, r *http.Request, np *nsPat
 		return
 	}
 
-	ns, created := h.namespaces.PutNamespace(&egprov.Namespace{
-		Subscription: np.sub, ResourceGroup: np.rg, Name: np.name, Location: body.Location,
-		Tags: tagsFromPtr(body.Tags), Sku: body.Sku, Identity: body.Identity, Properties: body.Properties,
+	ns, created, err := h.namespaces.PutNamespace(r.Context(), np.ref(), ebdriver.EventGridNamespaceInput{
+		Location: body.Location, Tags: tagsFromPtr(body.Tags), Sku: body.Sku, Identity: body.Identity, Properties: body.Properties,
 	})
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
 	status := http.StatusOK
 	if created {
@@ -156,9 +142,9 @@ func (h *Handler) putNamespace(w http.ResponseWriter, r *http.Request, np *nsPat
 // patchNamespace applies Namespaces.Update: tags are replaced when sent, sku and
 // identity replaced, and properties merged key by key.
 func (h *Handler) patchNamespace(w http.ResponseWriter, r *http.Request, np *nsPath) {
-	cur, err := h.namespaces.GetNamespace(np.sub, np.rg, np.name)
+	cur, err := h.namespaces.GetNamespace(r.Context(), np.ref())
 	if err != nil {
-		writeNamespaceNotFound(w, np)
+		writeNamespaceError(w, np, err)
 		return
 	}
 
@@ -187,16 +173,25 @@ func (h *Handler) patchNamespace(w http.ResponseWriter, r *http.Request, np *nsP
 
 	cur.Properties = ebdriver.MergeEventGridProperties(cur.Properties, body.Properties)
 
-	ns, _ := h.namespaces.PutNamespace(cur)
+	ns, _, err := h.namespaces.PutNamespace(r.Context(), np.ref(), cur.EventGridNamespaceInput)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
 	azurearm.WriteJSON(w, http.StatusOK, namespaceToJSON(ns))
 }
 
-func (h *Handler) listNamespaces(w http.ResponseWriter, np *nsPath) {
-	list := h.namespaces.ListNamespaces(np.sub, np.rg)
+func (h *Handler) listNamespaces(w http.ResponseWriter, r *http.Request, np *nsPath) {
+	list, err := h.namespaces.ListNamespaces(r.Context(), np.sub, np.rg)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
 	out := make([]namespaceJSON, 0, len(list))
-	for _, ns := range list {
-		out = append(out, namespaceToJSON(ns))
+	for i := range list {
+		out = append(out, namespaceToJSON(&list[i]))
 	}
 
 	writeList(w, out)
@@ -205,40 +200,34 @@ func (h *Handler) listNamespaces(w http.ResponseWriter, np *nsPath) {
 // serveNamespaceKeys serves Namespaces.ListSharedAccessKeys and RegenerateKey.
 func (h *Handler) serveNamespaceKeys(w http.ResponseWriter, r *http.Request, np *nsPath, action string) {
 	var (
-		k1, k2 string
-		err    error
+		keys *ebdriver.EventGridKeys
+		err  error
 	)
 
 	switch action {
 	case actionListKeys:
-		k1, k2, err = h.namespaces.NamespaceKeys(np.sub, np.rg, np.name)
+		keys, err = h.namespaces.NamespaceKeys(r.Context(), np.ref())
 	case actionRegenerateKey:
 		var body regenerateKeyRequest
 		if !azurearm.DecodeJSON(w, r, &body) {
 			return
 		}
 
-		_, gerr := h.namespaces.GetNamespace(np.sub, np.rg, np.name)
-		if gerr == nil && body.KeyName != ebdriver.EventGridKey1 && body.KeyName != ebdriver.EventGridKey2 {
-			azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "keyName must be key1 or key2"))
-			return
-		}
-
-		k1, k2, err = h.namespaces.RegenerateNamespaceKey(np.sub, np.rg, np.name, body.KeyName)
+		keys, err = h.namespaces.RegenerateNamespaceKey(r.Context(), np.ref(), body.KeyName)
 	default:
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "unsupported Event Grid namespace action"))
 		return
 	}
 
 	if err != nil {
-		writeNamespaceNotFound(w, np)
+		writeNamespaceError(w, np, err)
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, topicSharedAccessKeys{Key1: k1, Key2: k2})
+	azurearm.WriteJSON(w, http.StatusOK, topicSharedAccessKeys{Key1: keys.Key1, Key2: keys.Key2})
 }
 
-func namespaceToJSON(ns *egprov.Namespace) namespaceJSON {
+func namespaceToJSON(ns *ebdriver.EventGridNamespace) namespaceJSON {
 	props := map[string]any{}
 	if len(ns.Properties) > 0 {
 		_ = json.Unmarshal(ns.Properties, &props)
@@ -282,8 +271,30 @@ func setDefault(m map[string]any, key string, value any) {
 	}
 }
 
+// writeNamespaceError answers a failed call on a namespace: ARM's message for
+// an absent namespace, any other error as it is.
+func writeNamespaceError(w http.ResponseWriter, np *nsPath, err error) {
+	if cerrors.IsNotFound(err) {
+		writeNamespaceNotFound(w, np)
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
+}
+
 func writeNamespaceNotFound(w http.ResponseWriter, np *nsPath) {
 	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, azurearm.ResourceNotFoundMessage(namespaceResourceType+"/"+np.name, np.rg)))
+}
+
+// writeChildWriteError answers a failed child write: ARM's
+// ParentResourceNotFound for an absent parent, any other error as it is.
+func writeChildWriteError(w http.ResponseWriter, err error, childType, parentID string) {
+	if cerrors.IsNotFound(err) {
+		writeParentNotFound(w, childType, parentID)
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
 }
 
 // writeParentNotFound answers a child write whose parent does not exist, with
@@ -292,6 +303,16 @@ func writeParentNotFound(w http.ResponseWriter, childType, parentID string) {
 	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound,
 		"Failed to perform 'write' on resource(s) of type '"+childType+
 			"', because the parent resource '"+parentID+"' could not be found."))
+}
+
+// writeDeleted answers a delete that failed with err or found something or not.
+func writeDeleted(w http.ResponseWriter, existed bool, err error) {
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	writeDeleteStatus(w, existed)
 }
 
 // writeDeleteStatus answers an ARM delete: 200 when something was deleted, 204

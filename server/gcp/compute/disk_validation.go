@@ -5,7 +5,7 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // Internal tags round-tripping disk fields the driver model does not carry.
@@ -40,7 +40,7 @@ func diskSizeFromSource(requested, sourceGb int, hasSource bool, diskType string
 		return defaultImageSizeGb, nil
 	}
 
-	t, ok := gcecompute.FindDiskType(diskType)
+	t, ok := computedriver.FindGCPDiskType(diskType)
 	if !ok {
 		return defaultImageSizeGb, nil
 	}
@@ -50,7 +50,7 @@ func diskSizeFromSource(requested, sourceGb int, hasSource bool, diskType string
 
 // newDiskSizeGb validates a disks.insert body and returns the new disk's size.
 func (h *Handler) newDiskSizeGb(ctx context.Context, req *diskRequest, project, zone string) (int, error) {
-	if err := gcecompute.ValidateResourceName(req.Name); err != nil {
+	if err := computedriver.ValidateGCPResourceName(req.Name); err != nil {
 		return 0, err
 	}
 

@@ -10,7 +10,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	assetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
@@ -145,7 +144,7 @@ func TestComputeInsertOperation(t *testing.T) {
 				t.Helper()
 
 				_, err := p.GCE.RunInstances(t.Context(), computedriver.InstanceConfig{
-					ImageID: "debian-12", InstanceType: "e2-small", Tags: map[string]string{compute.NameTag: "vm"},
+					ImageID: "debian-12", InstanceType: "e2-small", Tags: map[string]string{computedriver.GCPNameTag: "vm"},
 				}, 1)
 
 				return err
@@ -157,7 +156,7 @@ func TestComputeInsertOperation(t *testing.T) {
 				t.Helper()
 
 				_, err := p.GCE.CreateVolume(t.Context(), computedriver.VolumeConfig{
-					Size: 10, AvailabilityZone: "us-east1-b", Tags: map[string]string{compute.DiskNameTag: "d"},
+					Size: 10, AvailabilityZone: "us-east1-b", Tags: map[string]string{computedriver.GCPDiskNameTag: "d"},
 				})
 
 				return err
@@ -168,7 +167,7 @@ func TestComputeInsertOperation(t *testing.T) {
 			insert: func(t *testing.T, p *gcp.Provider) error {
 				t.Helper()
 
-				return p.GCE.CreateInstanceTemplateGCP(t.Context(), compute.InstanceTemplate{Name: "tpl"})
+				return p.GCE.CreateInstanceTemplateGCP(t.Context(), computedriver.GCPInstanceTemplate{Name: "tpl"})
 			},
 			parent: global, path: "instanceTemplates/tpl",
 		},

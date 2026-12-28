@@ -6596,6 +6596,169 @@
         ]
       },
       {
+        "name": "GCPDisks",
+        "doc": "GCPDisks grows disks and attaches them with their auto-delete flag.",
+        "operations": [
+          {
+            "name": "AttachDiskGCP",
+            "doc": "AttachDiskGCP attaches a disk to an instance as device."
+          },
+          {
+            "name": "ResizeVolumeGCP",
+            "doc": "ResizeVolumeGCP grows a disk."
+          },
+          {
+            "name": "SetDiskAutoDeleteGCP",
+            "doc": "SetDiskAutoDeleteGCP sets whether an attached disk goes with its instance."
+          }
+        ]
+      },
+      {
+        "name": "GCPImages",
+        "doc": "GCPImages is what Compute Engine adds to images: families and deprecation.",
+        "operations": [
+          {
+            "name": "DeprecateImageGCP",
+            "doc": "DeprecateImageGCP sets or clears an image's deprecation status."
+          },
+          {
+            "name": "ImageFromFamilyGCP",
+            "doc": "ImageFromFamilyGCP returns the newest image of a family that is not deprecated."
+          }
+        ]
+      },
+      {
+        "name": "GCPInstanceGroupManagers",
+        "doc": "GCPInstanceGroupManagers manages managed instance groups. scope is the zone",
+        "operations": [
+          {
+            "name": "AllInstanceGroupManagersGCP",
+            "doc": "AllInstanceGroupManagersGCP returns the groups of every zone and region."
+          },
+          {
+            "name": "CreateInstanceGroupManagerGCP",
+            "doc": "CreateInstanceGroupManagerGCP stores a group whose templates exist."
+          },
+          {
+            "name": "DeleteInstanceGroupManagerGCP",
+            "doc": "DeleteInstanceGroupManagerGCP deletes a group. An absent one is no error."
+          },
+          {
+            "name": "GetInstanceGroupManagerGCP",
+            "doc": "GetInstanceGroupManagerGCP returns a group by name."
+          },
+          {
+            "name": "ListInstanceGroupManagersGCP",
+            "doc": "ListInstanceGroupManagersGCP returns the groups of one zone or region."
+          },
+          {
+            "name": "ResizeInstanceGroupManagerGCP",
+            "doc": "ResizeInstanceGroupManagerGCP sets the target size of a group."
+          },
+          {
+            "name": "UpdateInstanceGroupManagerGCP",
+            "doc": "UpdateInstanceGroupManagerGCP stores what edit makes of the group. edit"
+          }
+        ]
+      },
+      {
+        "name": "GCPInstanceTemplates",
+        "doc": "GCPInstanceTemplates manages instance templates, which never change once",
+        "operations": [
+          {
+            "name": "AllInstanceTemplatesGCP",
+            "doc": "AllInstanceTemplatesGCP returns the templates of every scope, global first."
+          },
+          {
+            "name": "CreateInstanceTemplateGCP",
+            "doc": "CreateInstanceTemplateGCP stores a template."
+          },
+          {
+            "name": "DeleteInstanceTemplateGCP",
+            "doc": "DeleteInstanceTemplateGCP deletes a template no instance group uses."
+          },
+          {
+            "name": "GetInstanceTemplateGCP",
+            "doc": "GetInstanceTemplateGCP returns a template by name."
+          },
+          {
+            "name": "ListInstanceTemplatesGCP",
+            "doc": "ListInstanceTemplatesGCP returns the templates of one scope, by name."
+          }
+        ]
+      },
+      {
+        "name": "GCPInstances",
+        "doc": "GCPInstances changes instances in the ways only Compute Engine offers.",
+        "operations": [
+          {
+            "name": "MoveInstanceNICGCP",
+            "doc": "MoveInstanceNICGCP moves a stopped instance's interface to another subnetwork."
+          },
+          {
+            "name": "MutateInstanceGCP",
+            "doc": "MutateInstanceGCP merges set into the tags of an instance in any state,"
+          },
+          {
+            "name": "RemoveInstance",
+            "doc": "RemoveInstance deletes an instance and leaves no terminated record."
+          },
+          {
+            "name": "ResumeInstancesGCP",
+            "doc": "ResumeInstancesGCP resumes suspended instances."
+          },
+          {
+            "name": "SimulateMaintenanceEventGCP",
+            "doc": "SimulateMaintenanceEventGCP simulates a host maintenance event."
+          },
+          {
+            "name": "SuspendInstancesGCP",
+            "doc": "SuspendInstancesGCP suspends running instances."
+          },
+          {
+            "name": "UpdateInstanceGCP",
+            "doc": "UpdateInstanceGCP applies a change that is allowed in any state."
+          },
+          {
+            "name": "UpdateStoppedInstanceGCP",
+            "doc": "UpdateStoppedInstanceGCP applies a change allowed only on a stopped"
+          }
+        ]
+      },
+      {
+        "name": "GCPProjects",
+        "doc": "GCPProjects holds the Compute Engine settings of a project.",
+        "operations": [
+          {
+            "name": "GetProjectSettingsGCP",
+            "doc": "GetProjectSettingsGCP returns the settings; a project never written has the defaults."
+          },
+          {
+            "name": "SetCommonInstanceMetadataGCP",
+            "doc": "SetCommonInstanceMetadataGCP replaces the common instance metadata. A"
+          },
+          {
+            "name": "SetDefaultNetworkTierGCP",
+            "doc": "SetDefaultNetworkTierGCP sets the default network tier."
+          }
+        ]
+      },
+      {
+        "name": "GCPResourceLabels",
+        "doc": "GCPResourceLabels changes the labels of disks, images and snapshots: set is",
+        "operations": [
+          {
+            "name": "SetImageLabelsGCP"
+          },
+          {
+            "name": "SetSnapshotLabelsGCP"
+          },
+          {
+            "name": "SetVolumeLabelsGCP"
+          }
+        ]
+      },
+      {
         "name": "IamInstanceProfileAssociator",
         "doc": "IamInstanceProfileAssociator is an optional AWS-only capability for attaching",
         "operations": [
@@ -10169,6 +10332,18 @@
             "doc": "DeleteDomainTopic deletes a topic of a domain."
           },
           {
+            "name": "DeleteNamespace",
+            "doc": "DeleteNamespace deletes a namespace with its topics."
+          },
+          {
+            "name": "DeleteNamespaceSubscription",
+            "doc": "DeleteNamespaceSubscription deletes an event subscription with its queue."
+          },
+          {
+            "name": "DeleteNamespaceTopic",
+            "doc": "DeleteNamespaceTopic deletes a topic with its subscriptions and events."
+          },
+          {
             "name": "DeleteScopedSubscription",
             "doc": "DeleteScopedSubscription deletes an event subscription."
           },
@@ -10197,6 +10372,18 @@
             "doc": "GetDomainTopic returns NotFound when the domain or its topic is absent."
           },
           {
+            "name": "GetNamespace",
+            "doc": "GetNamespace returns one namespace."
+          },
+          {
+            "name": "GetNamespaceSubscription",
+            "doc": "GetNamespaceSubscription returns one event subscription."
+          },
+          {
+            "name": "GetNamespaceTopic",
+            "doc": "GetNamespaceTopic returns one topic."
+          },
+          {
             "name": "GetScopedSubscription",
             "doc": "GetScopedSubscription returns one event subscription."
           },
@@ -10217,6 +10404,18 @@
             "doc": "ListDomains returns a resource group's domains, or a subscription's when"
           },
           {
+            "name": "ListNamespaceSubscriptions",
+            "doc": "ListNamespaceSubscriptions returns a topic's event subscriptions ordered"
+          },
+          {
+            "name": "ListNamespaceTopics",
+            "doc": "ListNamespaceTopics returns a namespace's topics ordered by name."
+          },
+          {
+            "name": "ListNamespaces",
+            "doc": "ListNamespaces returns a resource group's namespaces, or a"
+          },
+          {
             "name": "ListScopedSubscriptions",
             "doc": "ListScopedSubscriptions returns the event subscriptions of a resource. For"
           },
@@ -10233,12 +10432,36 @@
             "doc": "MoveScopedSubscriptions moves the event subscriptions of a resource that"
           },
           {
+            "name": "NamespaceKeys",
+            "doc": "NamespaceKeys returns the shared access keys of a namespace."
+          },
+          {
+            "name": "NamespaceKeysByName",
+            "doc": "NamespaceKeysByName returns the keys that authorize a data-plane call."
+          },
+          {
             "name": "PublishResourceEvents",
             "doc": "PublishResourceEvents raises the event of a completed Resource Manager"
           },
           {
+            "name": "PublishToNamespaceTopic",
+            "doc": "PublishToNamespaceTopic queues events on every subscription of the topic"
+          },
+          {
             "name": "PutDomainTopic",
             "doc": "PutDomainTopic makes sure the domain has a topic of that name."
+          },
+          {
+            "name": "PutNamespace",
+            "doc": "PutNamespace creates a namespace, or replaces the settings of an existing"
+          },
+          {
+            "name": "PutNamespaceSubscription",
+            "doc": "PutNamespaceSubscription creates an event subscription of a topic, or"
+          },
+          {
+            "name": "PutNamespaceTopic",
+            "doc": "PutNamespaceTopic creates a topic or replaces its properties."
           },
           {
             "name": "PutScopedSubscription",
@@ -10249,16 +10472,32 @@
             "doc": "PutSystemTopicSubscription creates or replaces an event subscription. From"
           },
           {
+            "name": "ReceiveFromNamespaceSubscription",
+            "doc": "ReceiveFromNamespaceSubscription locks and returns up to maxEvents events."
+          },
+          {
             "name": "RegenerateDomainKey",
             "doc": "RegenerateDomainKey rotates key1 or key2 and returns both keys."
+          },
+          {
+            "name": "RegenerateNamespaceKey",
+            "doc": "RegenerateNamespaceKey rotates key1 or key2 and returns both keys."
           },
           {
             "name": "RegenerateTopicKey",
             "doc": "RegenerateTopicKey rotates key1 or key2 and returns both keys."
           },
           {
+            "name": "SetEventBusTags",
+            "doc": "SetEventBusTags replaces a topic's tags; an empty map clears them."
+          },
+          {
             "name": "SetSystemTopicTags",
             "doc": "SetSystemTopicTags replaces the tags of a system topic."
+          },
+          {
+            "name": "SettleNamespaceEvents",
+            "doc": "SettleNamespaceEvents applies one of the EventGridSettle actions to the"
           },
           {
             "name": "TopicKeys",
@@ -10321,6 +10560,90 @@
           {
             "name": "UpdateDomain",
             "doc": "UpdateDomain changes only the fields the input sets."
+          }
+        ]
+      },
+      {
+        "name": "EventGridNamespaceQueues",
+        "doc": "EventGridNamespaceQueues is the data plane of a namespace, which addresses it",
+        "operations": [
+          {
+            "name": "NamespaceKeysByName",
+            "doc": "NamespaceKeysByName returns the keys that authorize a data-plane call."
+          },
+          {
+            "name": "PublishToNamespaceTopic",
+            "doc": "PublishToNamespaceTopic queues events on every subscription of the topic"
+          },
+          {
+            "name": "ReceiveFromNamespaceSubscription",
+            "doc": "ReceiveFromNamespaceSubscription locks and returns up to maxEvents events."
+          },
+          {
+            "name": "SettleNamespaceEvents",
+            "doc": "SettleNamespaceEvents applies one of the EventGridSettle actions to the"
+          }
+        ]
+      },
+      {
+        "name": "EventGridNamespaces",
+        "doc": "EventGridNamespaces manages Azure Event Grid namespaces (the v2 resource)",
+        "operations": [
+          {
+            "name": "DeleteNamespace",
+            "doc": "DeleteNamespace deletes a namespace with its topics."
+          },
+          {
+            "name": "DeleteNamespaceSubscription",
+            "doc": "DeleteNamespaceSubscription deletes an event subscription with its queue."
+          },
+          {
+            "name": "DeleteNamespaceTopic",
+            "doc": "DeleteNamespaceTopic deletes a topic with its subscriptions and events."
+          },
+          {
+            "name": "GetNamespace",
+            "doc": "GetNamespace returns one namespace."
+          },
+          {
+            "name": "GetNamespaceSubscription",
+            "doc": "GetNamespaceSubscription returns one event subscription."
+          },
+          {
+            "name": "GetNamespaceTopic",
+            "doc": "GetNamespaceTopic returns one topic."
+          },
+          {
+            "name": "ListNamespaceSubscriptions",
+            "doc": "ListNamespaceSubscriptions returns a topic's event subscriptions ordered"
+          },
+          {
+            "name": "ListNamespaceTopics",
+            "doc": "ListNamespaceTopics returns a namespace's topics ordered by name."
+          },
+          {
+            "name": "ListNamespaces",
+            "doc": "ListNamespaces returns a resource group's namespaces, or a"
+          },
+          {
+            "name": "NamespaceKeys",
+            "doc": "NamespaceKeys returns the shared access keys of a namespace."
+          },
+          {
+            "name": "PutNamespace",
+            "doc": "PutNamespace creates a namespace, or replaces the settings of an existing"
+          },
+          {
+            "name": "PutNamespaceSubscription",
+            "doc": "PutNamespaceSubscription creates an event subscription of a topic, or"
+          },
+          {
+            "name": "PutNamespaceTopic",
+            "doc": "PutNamespaceTopic creates a topic or replaces its properties."
+          },
+          {
+            "name": "RegenerateNamespaceKey",
+            "doc": "RegenerateNamespaceKey rotates key1 or key2 and returns both keys."
           }
         ]
       },
@@ -10421,6 +10744,16 @@
           {
             "name": "TopicKeys",
             "doc": "TopicKeys returns the shared access keys of a topic."
+          }
+        ]
+      },
+      {
+        "name": "EventGridTopicTags",
+        "doc": "EventGridTopicTags replaces the tags of an Azure Event Grid topic. An",
+        "operations": [
+          {
+            "name": "SetEventBusTags",
+            "doc": "SetEventBusTags replaces a topic's tags; an empty map clears them."
           }
         ]
       },

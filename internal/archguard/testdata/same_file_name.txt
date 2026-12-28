@@ -632,7 +632,6 @@ providers/gcp/compute/instancetemplate.go	drift	-	predates the rule; docs/STRUCT
 providers/gcp/compute/project_settings.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/compute/spot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/compute/template.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/gcp/compute/validation.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/datacatalog/tag.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/datacatalog/tagtemplate.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/eventarc/dispatch.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
