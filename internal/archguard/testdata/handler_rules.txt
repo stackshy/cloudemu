@@ -91,7 +91,6 @@ server/azure/virtualmachines	debt	G1	G1-def-server-rules	60
 server/azure/vnet	debt	G1	G1-def-server-rules	73
 server/gcp/accesscontextmanager	debt	G1	G1-def-server-rules	2
 server/gcp/alloydb	debt	G1	G1-def-server-rules	4
-server/gcp/apigateway	debt	G1	G1-def-server-rules
 server/gcp/artifactregistry	debt	G1	G1-def-server-rules	11
 server/gcp/backupdr	debt	G1	G1-def-server-rules	4
 server/gcp/bigquery	debt	G1	G1-def-server-rules	2
