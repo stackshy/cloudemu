@@ -33,11 +33,6 @@ func (h *Handler) getRow(w http.ResponseWriter, r *http.Request, tableID string)
 
 	compartmentID := ocirest.CompartmentID(r)
 
-	if _, err := h.findTable(r, compartmentID, tableID); err != nil {
-		ocirest.WriteDriverError(w, r, err)
-		return
-	}
-
 	row, err := h.extras.GetOCIRow(r.Context(), compartmentID, tableID, key)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
@@ -62,17 +57,7 @@ func (h *Handler) putRow(w http.ResponseWriter, r *http.Request, tableID string)
 		return
 	}
 
-	if len(req.Value) == 0 {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "value is required"))
-		return
-	}
-
 	compartmentID := compartmentOf(r, req.CompartmentID)
-
-	if _, err := h.findTable(r, compartmentID, tableID); err != nil {
-		ocirest.WriteDriverError(w, r, err)
-		return
-	}
 
 	opts := dbdriver.OCIWriteOptions{Option: req.Option, ExactMatch: req.IsExactMatch}
 
@@ -109,11 +94,6 @@ func (h *Handler) deleteRow(w http.ResponseWriter, r *http.Request, tableID stri
 
 	compartmentID := ocirest.CompartmentID(r)
 
-	if _, err := h.findTable(r, compartmentID, tableID); err != nil {
-		ocirest.WriteDriverError(w, r, err)
-		return
-	}
-
 	deleted, err := h.extras.DeleteOCIRow(r.Context(), compartmentID, tableID, key)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
@@ -128,11 +108,6 @@ func (h *Handler) deleteRow(w http.ResponseWriter, r *http.Request, tableID stri
 // The query is already percent-decoded once, which is all the SDK encodes.
 func decodeKey(w http.ResponseWriter, r *http.Request) (map[string]string, bool) {
 	raw := r.URL.Query()["key"]
-	if len(raw) == 0 {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "at least one key parameter is required"))
-		return nil, false
-	}
-
 	key := make(map[string]string, len(raw))
 
 	for _, pair := range raw {

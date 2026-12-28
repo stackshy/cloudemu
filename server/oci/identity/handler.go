@@ -94,9 +94,7 @@ type Compartments interface {
 	CreateCompartment(ctx context.Context, spec iamdriver.OCICompartmentSpec) (
 		*iamdriver.OCICompartmentInfo, error)
 	GetCompartment(ctx context.Context, id string) (*iamdriver.OCICompartmentInfo, error)
-	// ListCompartments returns the direct children of parentID, or every
-	// descendant when inSubtree is set.
-	ListCompartments(ctx context.Context, parentID string, inSubtree bool) ([]iamdriver.OCICompartmentInfo, error)
+	iamdriver.OCICompartmentFinder
 	UpdateCompartment(ctx context.Context, id string, upd iamdriver.OCIUpdate) (
 		*iamdriver.OCICompartmentInfo, error)
 	DeleteCompartment(ctx context.Context, id string) (*iamdriver.OCICompartmentInfo, error)
@@ -332,17 +330,6 @@ func (o *collectionOps) route(w http.ResponseWriter, r *http.Request, id string)
 	default:
 		methodNotAllowed(w, r, o.kind)
 	}
-}
-
-// requireBodyCompartment rejects a create body that names no compartment, the
-// way real OCI does.
-func requireBodyCompartment(w http.ResponseWriter, r *http.Request, id string) bool {
-	if id == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return false
-	}
-
-	return true
 }
 
 // methodNotAllowed answers a verb the collection does not serve.

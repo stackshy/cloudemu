@@ -46,23 +46,12 @@ func (h *Handler) createInstancePool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
-	if req.InstanceConfigurationID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "instanceConfigurationId is required"))
-
-		return
-	}
-
 	size := 0
 	if req.Size != nil {
 		size = *req.Size
 	}
 
-	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
 	pool, err := h.extras.CreateInstancePool(ctx, req.DisplayName, req.InstanceConfigurationID,
 		size, toPoolPlacements(req.Placements), freeformOf(req.FreeformTags))
 	if err != nil {

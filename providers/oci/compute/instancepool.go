@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -514,6 +515,14 @@ func (m *Mock) CreateInstancePool(
 	ctx context.Context, displayName, configurationID string, size int,
 	placements []driver.OCIPoolPlacement, tags map[string]string,
 ) (*driver.OCIInstancePool, error) {
+	if err := ocierr.CheckCompartment(ctx); err != nil {
+		return nil, err
+	}
+
+	if err := ocierr.Required("instanceConfigurationId", configurationID); err != nil {
+		return nil, err
+	}
+
 	launch, _, err := m.launchConfigOf(configurationID, poolOverrides(placements))
 	if err != nil {
 		return nil, err

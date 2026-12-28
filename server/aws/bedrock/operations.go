@@ -167,12 +167,7 @@ func (h *Handler) invokeModel(w http.ResponseWriter, r *http.Request, modelID st
 		return
 	}
 
-	ct := res.ContentType
-	if ct == "" {
-		ct = contentTypeJSON
-	}
-
-	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Type", res.ContentType)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(res.Body)
 }

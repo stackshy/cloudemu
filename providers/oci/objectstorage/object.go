@@ -29,6 +29,10 @@ func (m *Mock) PutObject(
 func (m *Mock) PutObjectWith(
 	ctx context.Context, bucket, key string, data []byte, opts driver.OCIPutOptions,
 ) (*driver.OCIObjectDetails, error) {
+	if err := checkContentMD5(opts.ContentMD5, data); err != nil {
+		return nil, err
+	}
+
 	if key == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "object name cannot be empty")
 	}
@@ -115,7 +119,7 @@ func (m *Mock) planPut(bucket, key string, data []byte, opts *driver.OCIPutOptio
 		Name:         key,
 		Data:         memstore.NewBody(data),
 		Size:         int64(len(data)),
-		ContentType:  orDefault(opts.ContentType, "application/octet-stream"),
+		ContentType:  orDefault(opts.ContentType, defaultContentType),
 		ContentMD5:   contentMD5(data),
 		ETag:         newETag(),
 		TimeCreated:  created,
@@ -295,7 +299,7 @@ func (m *Mock) planRename(bucket, sourceName, newName string) (*objectData, erro
 // CopyObject copies an object between buckets in this namespace. OCI runs the
 // copy asynchronously; the wire layer records the work request.
 func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src driver.CopySource) error {
-	return m.CopyObjectWith(ctx, driver.OCICopySpec{
+	return m.copyObject(ctx, &driver.OCICopySpec{
 		SourceBucket: src.Bucket, SourceObject: src.Key,
 		DestinationBucket: dstBucket, DestinationObject: dstKey,
 	})
@@ -307,6 +311,31 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 //cloudemu:operation workrequest
 //nolint:gocritic // CopySpec is a request shape, passed by value like BucketSpec.
 func (m *Mock) CopyObjectWith(ctx context.Context, spec driver.OCICopySpec) error {
+	if err := m.checkCopyDestination(&spec); err != nil {
+		return err
+	}
+
+	return m.copyObject(ctx, &spec)
+}
+
+// checkCopyDestination refuses a copy that misses a required field, and one to
+// another region or namespace, which is not copied locally instead.
+func (m *Mock) checkCopyDestination(spec *driver.OCICopySpec) error {
+	switch {
+	case spec.SourceObject == "" || spec.DestinationRegion == "" || spec.DestinationBucket == "" || spec.DestinationObject == "":
+		return cerrors.New(cerrors.InvalidArgument,
+			"sourceObjectName, destinationRegion, destinationBucket and destinationObjectName are required")
+	case spec.DestinationRegion != m.Region():
+		return cerrors.New(cerrors.InvalidArgument, "cross-region copy is not emulated; destinationRegion must be "+m.Region())
+	case spec.DestinationNamespace != "" && spec.DestinationNamespace != m.namespace:
+		return cerrors.New(cerrors.InvalidArgument,
+			"cross-namespace copy is not emulated; destinationNamespace must be "+m.namespace)
+	}
+
+	return nil
+}
+
+func (m *Mock) copyObject(ctx context.Context, spec *driver.OCICopySpec) error {
 	if spec.StorageTier != "" && !validStorageTier(spec.StorageTier) {
 		return cerrors.Newf(cerrors.InvalidArgument, "unsupported storageTier %q", spec.StorageTier)
 	}
@@ -314,7 +343,7 @@ func (m *Mock) CopyObjectWith(ctx context.Context, spec driver.OCICopySpec) erro
 	release := m.bucketOps.HoldKeys(ctx, spec.SourceBucket, spec.DestinationBucket)
 	defer release()
 
-	dstObj, err := m.planCopy(spec)
+	dstObj, err := m.planCopy(*spec)
 	if err != nil {
 		return err
 	}
@@ -486,6 +515,10 @@ func (m *Mock) changeObjectLocked(bucket, key string, fn func(*objectData)) erro
 
 // UpdateObjectStorageTier moves an object between storage tiers.
 func (m *Mock) UpdateObjectStorageTier(ctx context.Context, bucket, key, tier string) error {
+	if key == "" || tier == "" {
+		return cerrors.New(cerrors.InvalidArgument, "objectName and storageTier are required")
+	}
+
 	if !validStorageTier(tier) {
 		return cerrors.Newf(cerrors.InvalidArgument, "unsupported storageTier %q", tier)
 	}

@@ -248,12 +248,3 @@ func copyTags(tags map[string]string) map[string]string {
 
 	return maps.Clone(tags)
 }
-
-// requireName rejects an empty resource name, which OCI does not accept.
-func requireName(name, what string) error {
-	if name == "" {
-		return cerrors.Newf(cerrors.InvalidArgument, "%s is required", what)
-	}
-
-	return nil
-}

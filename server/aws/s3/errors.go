@@ -34,10 +34,12 @@ func errorTable() wire.Table[awsrestxml.Entry] {
 
 	return base.With(wire.Table[awsrestxml.Entry]{Reasons: awsrestxml.Reasons(map[int][]string{
 		http.StatusBadRequest: {
-			"BadDigest", codeBadRequest, "IllegalVersioningConfigurationException", "IncompleteBody", "InvalidBucketName", "InvalidDigest",
-			codeInvalidRequest, codeInvalidTag, "MalformedXML", "TooManyConfigurations",
+			"BadDigest", codeBadRequest, "EntityTooLarge", "EntityTooSmall", "IllegalLocationConstraintException", "InvalidPolicyDocument",
+			"IllegalVersioningConfigurationException", "IncompleteBody", "InvalidBucketName", "InvalidDigest",
+			codeInvalidRequest, "InvalidPartOrder", codeInvalidTag, "MalformedXML", "TooManyConfigurations",
 		},
-		denied: {codeInvalidObjectState, "ObjectAlreadyInActiveTierError"},
+		http.StatusMovedPermanently: {"PermanentRedirect"},
+		denied:                      {codeInvalidObjectState, "ObjectAlreadyInActiveTierError"},
 		http.StatusNotFound: {
 			codeNoSuchBucket, codeNoSuchBucketPolicy, codeNoSuchCORSConfiguration, "NoSuchConfiguration",
 			codeNoSuchLifecycleConfiguration,

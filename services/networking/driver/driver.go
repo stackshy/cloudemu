@@ -16,6 +16,8 @@ type VPCConfig struct {
 	// ("default" or "dedicated"). An AWS concept; empty means "default". Azure and
 	// GCP do not model per-network tenancy and leave it unset.
 	InstanceTenancy string
+	// DefinedTags are the namespaced tags of an OCI VCN.
+	DefinedTags map[string]map[string]string
 }
 
 // VPCInfo describes a VPC.
@@ -24,6 +26,8 @@ type VPCInfo struct {
 	CIDRBlock string
 	State     string
 	Tags      map[string]string
+	// DefinedTags are the namespaced tags of an OCI VCN.
+	DefinedTags map[string]map[string]string
 	// DNS attributes, settable after creation via ModifyVPCAttribute. Real
 	// EC2 defaults DNS support on and DNS hostnames off for a new VPC.
 	EnableDNSSupport   bool
@@ -447,6 +451,8 @@ type NetworkInterface struct {
 	PrivateIP       string
 	MacAddress      string
 	SourceDestCheck bool
+	// SecurityGroups are the ids of the security groups the interface is in.
+	SecurityGroups []string
 }
 
 // Azure network interface (Microsoft.Network/networkInterfaces) is an
@@ -741,6 +747,14 @@ type NetworkInterfaceAttributeUpdate struct {
 // adding it doesn't break subset assertions, mirroring NetworkInterfaceCreator.
 type NetworkInterfaceModifier interface {
 	ModifyNetworkInterfaceAttribute(ctx context.Context, id string, update NetworkInterfaceAttributeUpdate) error
+}
+
+// SecurityGroupRuleRevoker is the AWS-specific way to remove rules
+// (ec2:RevokeSecurityGroupIngress and Egress), all of them or none. A rule the
+// group does not have is an error, except for a group in the default VPC, where
+// the known rules are removed and the others returned.
+type SecurityGroupRuleRevoker interface {
+	RevokeSecurityGroupRules(ctx context.Context, groupID string, egress bool, rules []SecurityRule) (unknown []SecurityRule, err error)
 }
 
 // NetworkInterfaceAttacher is the AWS-specific ENI attach surface

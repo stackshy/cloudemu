@@ -1404,10 +1404,19 @@ services/compute/driver.InstanceMetadataModifier.ModifyInstanceMetadataOptions(c
 services/compute/driver.InstanceResolver.ResolveInstance(context.Context, string) (string, error)
 services/compute/driver.KeyPairGenerator.GenerateKeyPair(context.Context, string) (*KeyPairInfo, error)
 services/compute/driver.KeyPairImporter.ImportKeyPair(context.Context, ImportKeyPairInput) (*KeyPairInfo, error)
+services/compute/driver.LaunchTemplateFinder.LaunchTemplateByID(context.Context, string) (*LaunchTemplate, error)
 services/compute/driver.LaunchTemplateModifier.ModifyLaunchTemplate(context.Context, ModifyLaunchTemplateInput) (*LaunchTemplate, error)
 services/compute/driver.LaunchTemplateVersioner.CreateLaunchTemplateVersion(context.Context, CreateLaunchTemplateVersionInput) (*LaunchTemplateVersion, error)
 services/compute/driver.LaunchTemplateVersioner.DescribeLaunchTemplateVersions(context.Context, DescribeLaunchTemplateVersionsInput) ([]LaunchTemplateVersion, error)
 services/compute/driver.LaunchTemplateVersioner.GetLaunchTemplateData(context.Context, string) (*InstanceConfig, error)
+services/compute/driver.OCICompute.FindOCIInstances(context.Context, OCIInstanceFilter) ([]Instance, error)
+services/compute/driver.OCICompute.GetOCIInstance(context.Context, string) (*Instance, error)
+services/compute/driver.OCICompute.GetOCIVolume(context.Context, string) (*VolumeInfo, error)
+services/compute/driver.OCICompute.GetVolumeBackup(context.Context, string, bool) (*SnapshotInfo, error)
+services/compute/driver.OCICompute.LaunchOCIInstance(context.Context, OCILaunch) (*Instance, error)
+services/compute/driver.OCICompute.MoveOCIResource(context.Context, string, string, string) error
+services/compute/driver.OCICompute.SaveInstanceConfiguration(context.Context, OCIInstanceConfigurationSpec) (*OCIInstanceConfiguration, error)
+services/compute/driver.OCICompute.UpdateOCIInstance(context.Context, string, OCIInstanceUpdate) (*Instance, error)
 services/compute/driver.PlacementGroups.CreatePlacementGroup(context.Context, PlacementGroupConfig) (*PlacementGroup, error)
 services/compute/driver.PlacementGroups.DeletePlacementGroup(context.Context, string) error
 services/compute/driver.PlacementGroups.DescribePlacementGroups(context.Context, []string, []string) ([]PlacementGroup, error)
@@ -1723,6 +1732,7 @@ services/database/driver.KinesisStreamer.DescribeKinesisStreamingDestination(con
 services/database/driver.KinesisStreamer.DisableKinesisStreamingDestination(context.Context, string, string) (KinesisDestination, error)
 services/database/driver.KinesisStreamer.EnableKinesisStreamingDestination(context.Context, string, string, string) (KinesisDestination, error)
 services/database/driver.KinesisStreamer.UpdateKinesisStreamingDestination(context.Context, string, string, string) (KinesisDestination, error)
+services/database/driver.OCITableFinder.FindOCITables(context.Context, OCITableFilter) ([]OCITable, error)
 services/database/driver.TableAttributes.TableAttributes(context.Context, string) (AccountAttributes, error)
 services/databricks/driver.ARMResources.CreateOrUpdateAccessConnector(context.Context, AccessConnectorConfig) (*AccessConnector, error)
 services/databricks/driver.ARMResources.CreateOrUpdateVNetPeering(context.Context, string, string, string, VirtualNetworkPeeringConfig) (*VirtualNetworkPeering, error)
@@ -2642,10 +2652,12 @@ services/iam/driver.OCIAPIKeys.DeleteAPIKey(context.Context, string, string) err
 services/iam/driver.OCIAPIKeys.ListAPIKeys(context.Context, string) ([]APIKeyInfo, error)
 services/iam/driver.OCIAPIKeys.SigningKey(context.Context, string) (*rsa.PublicKey, bool)
 services/iam/driver.OCIAPIKeys.UploadAPIKey(context.Context, string, string) (*APIKeyInfo, error)
+services/iam/driver.OCICompartmentFinder.FindCompartments(context.Context, OCICompartmentFilter) ([]OCICompartmentInfo, error)
 services/iam/driver.PermissionEvaluator.EvaluatePermission(context.Context, EvalRequest) Decision
 services/iam/driver.PermissionEvaluator.EvaluateServiceWide(context.Context, string, string, map[string]string) Decision
 services/iam/driver.PolicyInspector.PrincipalHasPolicies(context.Context, string) bool
 services/iam/driver.RoleBoundaryEvaluator.EvaluateRoleBoundary(context.Context, EvalRequest) Decision
+services/iam/driver.SessionPolicyEvaluator.EvaluateSessionPolicy(context.Context, *SessionPolicyRequest) Decision
 services/iam/driver.Sessions.AuthenticateSession(context.Context, string, string) (*Session, error)
 services/iam/driver.Sessions.IssueSession(context.Context, time.Duration, SessionOwner) (*Session, error)
 services/iam/driver.Sessions.SessionOwner(context.Context, string) (SessionOwner, bool)
@@ -3469,6 +3481,7 @@ services/monitoring/driver.Monitoring.ListMetrics(context.Context, string) ([]st
 services/monitoring/driver.Monitoring.ListNotificationChannels(context.Context) ([]NotificationChannelInfo, error)
 services/monitoring/driver.Monitoring.PutMetricData(context.Context, []MetricDatum) error
 services/monitoring/driver.Monitoring.SetAlarmState(context.Context, string, string, string) error
+services/monitoring/driver.OCIMetricWriter.PostOCIMetricData(context.Context, []OCIMetricData) error
 services/mq/driver.MQ.CreateBroker(context.Context, *CreateBrokerInput) (*Broker, error)
 services/mq/driver.MQ.CreateConfiguration(context.Context, *CreateConfigurationInput) (*Configuration, error)
 services/mq/driver.MQ.CreateTags(context.Context, string, map[string]string) error
@@ -3853,6 +3866,29 @@ services/networking/driver.Networking.UpdateSecurityGroupTags(context.Context, s
 services/networking/driver.Networking.UpdateSubnetTags(context.Context, string, map[string]string) error
 services/networking/driver.Networking.UpdateVPCTags(context.Context, string, map[string]string) error
 services/networking/driver.NetworkingUnwrapper.UnwrapNetworking() Networking
+services/networking/driver.OCINetwork.AddNSGRules(context.Context, string, []OCINSGRule) ([]OCINSGRule, error)
+services/networking/driver.OCINetwork.AssignPublicIP(context.Context, string, string) error
+services/networking/driver.OCINetwork.CreatePublicIP(context.Context, OCIPublicIPSpec) (*ElasticIP, error)
+services/networking/driver.OCINetwork.CreateServiceGateway(context.Context, OCIServiceGatewaySpec) (*VPCEndpoint, error)
+services/networking/driver.OCINetwork.CreateVCN(context.Context, OCIVCNSpec) (*VPCInfo, error)
+services/networking/driver.OCINetwork.DeletePublicIP(context.Context, string) error
+services/networking/driver.OCINetwork.FindPrivateIPs(context.Context, OCIPrivateIPFilter) ([]OCIPrivateIP, error)
+services/networking/driver.OCINetwork.FindVCNs(context.Context, OCIVCNFilter) ([]VPCInfo, error)
+services/networking/driver.OCINetwork.GetDHCPOptions(context.Context, string) (*OCIDHCPOptions, error)
+services/networking/driver.OCINetwork.GetInternetGateway(context.Context, string) (*InternetGateway, error)
+services/networking/driver.OCINetwork.GetLocalPeeringGateway(context.Context, string) (*OCILocalPeeringGateway, error)
+services/networking/driver.OCINetwork.GetNATGateway(context.Context, string) (*NATGateway, error)
+services/networking/driver.OCINetwork.GetNSG(context.Context, string) (*SecurityGroupInfo, error)
+services/networking/driver.OCINetwork.GetPrivateIP(context.Context, string) (*OCIPrivateIP, error)
+services/networking/driver.OCINetwork.GetPublicIP(context.Context, string) (*ElasticIP, error)
+services/networking/driver.OCINetwork.GetSecurityList(context.Context, string) (*NetworkACL, error)
+services/networking/driver.OCINetwork.GetServiceGateway(context.Context, string) (*VPCEndpoint, error)
+services/networking/driver.OCINetwork.GetVCN(context.Context, string) (*VPCInfo, error)
+services/networking/driver.OCINetwork.GetVCNRouteTable(context.Context, string) (*RouteTable, error)
+services/networking/driver.OCINetwork.GetVCNSubnet(context.Context, string) (*SubnetInfo, error)
+services/networking/driver.OCINetwork.GetVNIC(context.Context, string) (*OCIVNIC, error)
+services/networking/driver.OCINetwork.RemoveNSGRules(context.Context, string, []string) error
+services/networking/driver.OCINetwork.UpdateNSGRules(context.Context, string, []OCINSGRule) ([]OCINSGRule, error)
 services/networking/driver.PacketRules.Attach(context.Context, *Attachment) error
 services/networking/driver.PacketRules.PacketRules(context.Context, *Attachment) ([]RuleLayer, error)
 services/networking/driver.PrefixLists.CreateManagedPrefixList(context.Context, PrefixListConfig) (*PrefixList, error)
@@ -3860,6 +3896,7 @@ services/networking/driver.PrefixLists.DeleteManagedPrefixList(context.Context, 
 services/networking/driver.PrefixLists.DescribeManagedPrefixLists(context.Context, []string) ([]PrefixList, error)
 services/networking/driver.PrefixLists.GetManagedPrefixListEntries(context.Context, string) ([]PrefixListEntry, error)
 services/networking/driver.PrefixLists.ModifyManagedPrefixList(context.Context, string, []PrefixListEntry, []string) (*PrefixList, error)
+services/networking/driver.SecurityGroupRuleRevoker.RevokeSecurityGroupRules(context.Context, string, bool, []SecurityRule) ([]SecurityRule, error)
 services/networking/driver.ServicePrefixLists.DescribeAWSManagedPrefixLists(context.Context, string, []string) ([]PrefixList, error)
 services/networking/driver.ServicePrefixLists.DescribePrefixLists(context.Context, string, []string) ([]ServicePrefixList, error)
 services/networking/driver.SubnetAttributes.ModifySubnetAttribute(context.Context, string, SubnetAttributeUpdate) error
@@ -3946,6 +3983,9 @@ services/notification/driver.Notification.Publish(context.Context, PublishInput)
 services/notification/driver.Notification.Subscribe(context.Context, SubscriptionConfig) (*SubscriptionInfo, error)
 services/notification/driver.Notification.Unsubscribe(context.Context, string) error
 services/notification/driver.Notification.UpdateTopic(context.Context, TopicConfig) (*TopicInfo, error)
+services/notification/driver.OCITopics.ChangeOCITopicCompartment(context.Context, string, string, string) (*TopicInfo, error)
+services/notification/driver.OCITopics.CreateOCITopic(context.Context, TopicConfig) (*TopicInfo, error)
+services/notification/driver.OCITopics.FindOCITopics(context.Context, OCITopicFilter) ([]TopicInfo, error)
 services/ocm/driver.IdentityProviders.CreateHTPasswdUser(context.Context, string, string, HTPasswdUserInput) (*HTPasswdUser, error)
 services/ocm/driver.IdentityProviders.CreateIdentityProvider(context.Context, string, *IdentityProviderInput) (*IdentityProvider, error)
 services/ocm/driver.IdentityProviders.DeleteHTPasswdUser(context.Context, string, string, string) error
@@ -4956,6 +4996,8 @@ services/sqlvirtualmachine/driver.SQLVirtualMachines.Get(context.Context, string
 services/sqlvirtualmachine/driver.SQLVirtualMachines.ListByResourceGroup(context.Context, string, string) ([]Record, error)
 services/sqlvirtualmachine/driver.SQLVirtualMachines.ListBySubscription(context.Context, string) ([]Record, error)
 services/sqlvirtualmachine/driver.SQLVirtualMachines.UpdateTags(context.Context, string, string, string, map[string]string) (Record, error)
+services/storage/driver.AccountBuckets.BucketInOtherRegion(context.Context, string) (string, error)
+services/storage/driver.AccountBuckets.ListAccountBuckets(context.Context) ([]BucketInfo, error)
 services/storage/driver.AccountEncryptionConfig.AccountEncryption(context.Context, string) (AccountEncryption, error)
 services/storage/driver.AccountEncryptionConfig.SetAccountEncryption(string, AccountEncryption)
 services/storage/driver.AccountServiceSettings.AccountSetting(context.Context, string, string) (AccountSetting, bool, error)
@@ -5087,6 +5129,9 @@ services/storage/driver.MetricsBucket.DeleteBucketMetricsConfiguration(context.C
 services/storage/driver.MetricsBucket.GetBucketMetricsConfiguration(context.Context, string, string) (*MetricsConfiguration, error)
 services/storage/driver.MetricsBucket.ListBucketMetricsConfigurations(context.Context, string) ([]MetricsConfiguration, error)
 services/storage/driver.MetricsBucket.PutBucketMetricsConfiguration(context.Context, string, string, MetricsConfiguration) error
+services/storage/driver.OCINamespaceChecker.CheckNamespace(context.Context, string) error
+services/storage/driver.OCIPartUploader.CommitOCIUpload(context.Context, string, string, string, []UploadPart) error
+services/storage/driver.OCIPartUploader.UploadOCIPart(context.Context, string, string, OCIPartSpec, []byte) (*UploadPart, error)
 services/storage/driver.ObjectCopier.CopyObjectV2(context.Context, *CopyObjectRequest) (*CopyObjectResult, error)
 services/storage/driver.ObjectLockBucket embeds VersionedBucket
 services/storage/driver.ObjectLockBucket.DeleteObjectVersionWithBypass(context.Context, string, string, string, bool) (string, bool, error)
@@ -5101,6 +5146,10 @@ services/storage/driver.ObjectLockBucket.PutObjectRetention(context.Context, str
 services/storage/driver.ObjectLockBucket.PutObjectWithLock(context.Context, string, string, []byte, string, map[string]string, *ObjectSystemProps, ObjectLockSettings) error
 services/storage/driver.ObjectRestorer.RestoreObject(context.Context, string, string, string, RestoreRequest) (bool, error)
 services/storage/driver.ObjectTagValidator.ValidateObjectTags(map[string]string) error
+services/storage/driver.ObjectVersionTagger.DeleteObjectVersionTagging(context.Context, string, string, string) error
+services/storage/driver.ObjectVersionTagger.GetObjectVersionTagging(context.Context, string, string, string) (map[string]string, error)
+services/storage/driver.ObjectVersionTagger.PutObjectVersionTagging(context.Context, string, string, string, map[string]string) error
+services/storage/driver.PostPolicyChecker.CheckPostPolicy(context.Context, PostForm) error
 services/storage/driver.RawBucketConfig.DeleteBucketConfig(context.Context, string, string) error
 services/storage/driver.RawBucketConfig.GetBucketConfig(context.Context, string, string) ([]byte, error)
 services/storage/driver.RawBucketConfig.PutBucketConfig(context.Context, string, string, []byte) error

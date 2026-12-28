@@ -33,7 +33,7 @@ func newMock(t *testing.T) *Mock {
 func newCompartment(t *testing.T, m *Mock, parent, name string) string {
 	t.Helper()
 
-	c, err := m.CreateCompartment(t.Context(), driver.OCICompartmentSpec{ParentID: parent, Name: name})
+	c, err := m.CreateCompartment(t.Context(), driver.OCICompartmentSpec{ParentID: parent, Name: name, Description: "d"})
 	require.NoError(t, err)
 
 	return c.ID
@@ -59,7 +59,7 @@ func TestGlobalOCIDShape(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	comp, err := m.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: tenancy, Name: devName})
+	comp, err := m.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: tenancy, Name: devName, Description: "d"})
 	require.NoError(t, err)
 
 	role, err := m.CreateRole(ctx, driver.RoleConfig{Name: "instances", AssumeRolePolicyDoc: "ALL {instance.id = 'x'}"})

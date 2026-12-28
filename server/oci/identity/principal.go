@@ -68,10 +68,6 @@ func (o *principalOps) serveCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !requireBodyCompartment(w, r, body.CompartmentID) {
-		return
-	}
-
 	info, err := o.create(r.Context(), iamdriver.OCIPrincipalSpec{
 		CompartmentID: body.CompartmentID,
 		Name:          body.Name,

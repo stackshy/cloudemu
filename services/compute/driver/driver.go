@@ -45,6 +45,17 @@ type InstanceConfig struct {
 	// reference to the profile's ARN and ID. Ignored by Azure/GCP.
 	IamInstanceProfileARN  string
 	IamInstanceProfileName string
+	// DisableAPITermination launches the instance with termination protection
+	// (AWS). Ignored by Azure/GCP.
+	DisableAPITermination bool
+	// LaunchTemplateID and LaunchTemplateVersion name the launch template the
+	// values come from (AWS). The instance gets them as aws:ec2launchtemplate tags.
+	LaunchTemplateID      string
+	LaunchTemplateVersion string
+	// TagSpecifications are the tags by resource type, in the order given (AWS).
+	// A launch template shows them all, with the ones of the instance, which
+	// Tags holds too. A launch gives the volumes theirs.
+	TagSpecifications []TagSpecification
 	// Identity is the ARM managed-identity block to attach at launch (Azure
 	// VM identity.type / identity.userAssignedIdentities), when set. Only
 	// Type and UserAssigned (the caller-supplied identity resource IDs) are
@@ -93,6 +104,12 @@ type InstanceConfig struct {
 	NetworkTags          []string
 	ServiceAccounts      []string
 	ServiceAccountScopes []string
+}
+
+// TagSpecification holds the tags for one type of resource, such as "volume".
+type TagSpecification struct {
+	ResourceType string
+	Tags         map[string]string
 }
 
 // BlockDeviceMapping is one client-supplied block/boot disk request on instance
@@ -442,6 +459,12 @@ type LaunchTemplateVersioner interface {
 	// GetLaunchTemplateData synthesizes launch-template data from a running
 	// instance's configuration.
 	GetLaunchTemplateData(ctx context.Context, instanceID string) (*InstanceConfig, error)
+}
+
+// LaunchTemplateFinder is an AWS-only optional capability: EC2 names a launch
+// template by its id as well as by its name. An id no template has is NotFound.
+type LaunchTemplateFinder interface {
+	LaunchTemplateByID(ctx context.Context, id string) (*LaunchTemplate, error)
 }
 
 // ModifyLaunchTemplateInput carries the parameters for ModifyLaunchTemplate.

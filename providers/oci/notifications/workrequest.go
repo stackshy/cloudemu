@@ -20,6 +20,12 @@ func (m *Mock) updateTopicIfMatchOperation(
 	return m.topicWork("CHANGE_TOPIC_COMPARTMENT", ociwork.Updated, out), cfg.Scope.Compartment != ""
 }
 
+func (m *Mock) changeOCITopicCompartmentOperation(
+	_ context.Context, _, _, _ string, out *driver.TopicInfo,
+) (opdriver.Start, bool) {
+	return m.topicWork("CHANGE_TOPIC_COMPARTMENT", ociwork.Updated, out), true
+}
+
 func (m *Mock) deleteTopicIfMatchOperation(_ context.Context, _, _ string, out *driver.TopicInfo) (opdriver.Start, bool) {
 	return m.topicWork("DELETE_TOPIC", ociwork.Deleted, out), true
 }

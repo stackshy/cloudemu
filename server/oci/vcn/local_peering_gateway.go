@@ -1,7 +1,6 @@
 package vcn
 
 import (
-	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -50,11 +49,6 @@ func (h *Handler) lpgAction(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	if req.PeerID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "peerId is required"))
-		return
-	}
-
 	if err := h.extras.ConnectLocalPeeringGateways(r.Context(), rt.ID, req.PeerID); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -70,12 +64,7 @@ func (h *Handler) createLPG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
-	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
 	info, err := h.extras.CreateLocalPeeringGateway(ctx, req.VCNID,
 		withInternal(req.FreeformTags, tagDisplayName, req.DisplayName, tagRouteTable, req.RouteTableID))
 	if err != nil {
@@ -104,7 +93,7 @@ func (h *Handler) listLPGs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getLPG(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findLPG(r.Context(), id)
+	info, err := h.extras.GetLocalPeeringGateway(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -115,7 +104,7 @@ func (h *Handler) getLPG(w http.ResponseWriter, r *http.Request, id string) {
 
 //nolint:dupl // the tag-only updates differ by request type, tags and renderer.
 func (h *Handler) updateLPG(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findLPG(r.Context(), id)
+	info, err := h.extras.GetLocalPeeringGateway(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -147,19 +136,6 @@ func (h *Handler) deleteLPG(w http.ResponseWriter, r *http.Request, id string) {
 	}
 
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
-}
-
-func (h *Handler) findLPG(ctx context.Context, id string) (*netdriver.OCILocalPeeringGateway, error) {
-	infos, err := h.extras.DescribeLocalPeeringGateways(ctx, []string{id})
-	if err != nil {
-		return nil, err
-	}
-
-	if len(infos) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "localPeeringGateway %s not found", id)
-	}
-
-	return &infos[0], nil
 }
 
 func (h *Handler) toLPGResponse(info *netdriver.OCILocalPeeringGateway) lpgResponse {

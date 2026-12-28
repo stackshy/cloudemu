@@ -96,6 +96,7 @@ func (h *Handler) createCacheCluster(w http.ResponseWriter, r *http.Request) {
 		NodeType:                form.Get("CacheNodeType"),
 		Engine:                  form.Get("Engine"),
 		EngineVersion:           form.Get("EngineVersion"),
+		AuthToken:               form.Get("AuthToken"),
 		NumCacheNodes:           nodes,
 		Port:                    port,
 		SubnetGroupName:         form.Get("CacheSubnetGroupName"),

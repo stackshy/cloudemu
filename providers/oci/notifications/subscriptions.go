@@ -7,6 +7,8 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
+	"github.com/stackshy/cloudemu/v2/internal/ocitags"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
@@ -39,13 +41,13 @@ var protocolAliases = map[string]string{ //nolint:gochecknoglobals // lookup tab
 
 // Subscribe creates a subscription in the default compartment. It is the
 // portable entry point onto CreateSubscription.
-func (m *Mock) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*driver.SubscriptionInfo, error) {
+func (m *Mock) Subscribe(_ context.Context, cfg driver.SubscriptionConfig) (*driver.SubscriptionInfo, error) {
 	protocol, err := normalizeProtocol(cfg.Protocol)
 	if err != nil {
 		return nil, err
 	}
 
-	sub, err := m.CreateSubscription(ctx, driver.OCISubscriptionSpec{
+	sub, err := m.createSubscription(&driver.OCISubscriptionSpec{
 		TopicID:  cfg.TopicID,
 		Protocol: protocol,
 		Endpoint: cfg.Endpoint,
@@ -62,6 +64,18 @@ func (m *Mock) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*d
 //
 //nolint:gocritic // hugeParam: spec is the subscription's full definition.
 func (m *Mock) CreateSubscription(_ context.Context, spec driver.OCISubscriptionSpec) (*driver.OCISubscription, error) {
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
+	if err := ocierr.Required("topicId", spec.TopicID); err != nil {
+		return nil, err
+	}
+
+	return m.createSubscription(&spec)
+}
+
+func (m *Mock) createSubscription(spec *driver.OCISubscriptionSpec) (*driver.OCISubscription, error) {
 	protocol, err := onsProtocol(spec.Protocol)
 	if err != nil {
 		return nil, err
@@ -102,7 +116,7 @@ func (m *Mock) CreateSubscription(_ context.Context, spec driver.OCISubscription
 		CreatedTime:    m.opts.Clock.Now().UTC().UnixMilli(),
 		Etag:           idgen.GenerateID("etag-"),
 		FreeformTags:   maps.Clone(spec.FreeformTags),
-		DefinedTags:    cloneDefinedTags(spec.DefinedTags),
+		DefinedTags:    ocitags.CloneDefined(spec.DefinedTags),
 	}
 
 	// ONS does not ask a function subscription to confirm, so it starts ACTIVE
@@ -202,7 +216,7 @@ func (m *Mock) UpdateSubscription(_ context.Context, id string, patch driver.OCI
 		}
 
 		if patch.DefinedTags != nil {
-			sub.DefinedTags = cloneDefinedTags(patch.DefinedTags)
+			sub.DefinedTags = ocitags.CloneDefined(patch.DefinedTags)
 		}
 
 		return nil
@@ -351,8 +365,8 @@ func (m *Mock) ResendSubscriptionConfirmation(_ context.Context, id string) (*dr
 // ChangeSubscriptionCompartment moves a subscription to another compartment
 // under an if-match precondition. An empty ifMatch is unconditional.
 func (m *Mock) ChangeSubscriptionCompartment(_ context.Context, id, compartmentID, ifMatch string) error {
-	if compartmentID == "" {
-		return cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
+	if err := ocierr.RequireCompartment(compartmentID); err != nil {
+		return err
 	}
 
 	m.mu.Lock()

@@ -213,6 +213,22 @@ func (m *Mock) resolve(compartmentID, nameOrID string) (*tableData, error) {
 	return m.lookup(compartmentID, nameOrID)
 }
 
+// resolveIn is resolve for a caller that names a compartment. An OCID resolves
+// across the tenancy, and OCI answers a table of another compartment as one
+// that is not there. Callers hold m.mu.
+func (m *Mock) resolveIn(compartmentID, nameOrID string) (*tableData, error) {
+	t, err := m.resolve(compartmentID, nameOrID)
+	if err != nil {
+		return nil, err
+	}
+
+	if compartmentID != "" && t.Scope.Compartment != compartmentID {
+		return nil, cerrors.Newf(cerrors.NotFound, "table %q not found", nameOrID)
+	}
+
+	return t, nil
+}
+
 // itemKey is a row's identity: its primary key values in declaration order.
 func itemKey(t *tableData, item map[string]any) string {
 	return encodeKey(t.Schema.PrimaryKey, item)

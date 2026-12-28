@@ -6,8 +6,10 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -212,6 +214,10 @@ func (m *Mock) VNICsInNSG(_ context.Context, nsgID string) ([]driver.OCIVNIC, er
 
 // CreatePrivateIP adds a secondary private IP to a VNIC.
 func (m *Mock) CreatePrivateIP(ctx context.Context, vnicID, address, name, hostname string) (*driver.OCIPrivateIP, error) {
+	if err := ocierr.Required("vnicId", vnicID); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -339,6 +345,25 @@ func (m *Mock) DescribePrivateIPs(_ context.Context, ids []string) ([]driver.OCI
 	defer m.mu.RUnlock()
 
 	return describeResources(m.privateIPs, ids, toPrivateIPInfo), nil
+}
+
+// FindPrivateIPs implements driver.OCINetwork. OCI lists by VNIC or subnet, not
+// by compartment: an address belongs to the compartment of its subnet.
+func (m *Mock) FindPrivateIPs(ctx context.Context, filter driver.OCIPrivateIPFilter) ([]driver.OCIPrivateIP, error) {
+	if filter.VNICID == "" && filter.SubnetID == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "vnicId or subnetId is required")
+	}
+
+	ips, err := m.DescribePrivateIPs(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	differs := func(want, got string) bool { return want != "" && want != got }
+
+	return slices.DeleteFunc(ips, func(p driver.OCIPrivateIP) bool {
+		return differs(filter.VNICID, p.VNICID) || differs(filter.SubnetID, p.SubnetID) || differs(filter.Address, p.Address)
+	}), nil
 }
 
 // UpdatePrivateIP changes a private IP's display name and hostname.

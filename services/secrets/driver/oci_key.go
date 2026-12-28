@@ -20,6 +20,9 @@ type OCIKeySpec struct {
 	// ProtectionMode is HSM or SOFTWARE; empty means HSM, OCI's default.
 	ProtectionMode string
 	FreeformTags   map[string]string
+	// Unsupported names the fields of the request that CloudEmu does not model.
+	// A request with one is refused.
+	Unsupported []string
 }
 
 // OCIKeyInfo describes a master encryption key.

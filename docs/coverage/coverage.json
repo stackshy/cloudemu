@@ -6945,6 +6945,15 @@
         ]
       },
       {
+        "name": "LaunchTemplateFinder",
+        "doc": "LaunchTemplateFinder is an AWS-only optional capability: EC2 names a launch",
+        "operations": [
+          {
+            "name": "LaunchTemplateByID"
+          }
+        ]
+      },
+      {
         "name": "LaunchTemplateModifier",
         "doc": "LaunchTemplateModifier is an AWS-only optional capability implementing",
         "operations": [
@@ -6968,6 +6977,38 @@
           {
             "name": "GetLaunchTemplateData",
             "doc": "GetLaunchTemplateData synthesizes launch-template data from a running"
+          }
+        ]
+      },
+      {
+        "name": "OCICompute",
+        "doc": "OCICompute is the part of OCI Compute whose requests the portable driver",
+        "operations": [
+          {
+            "name": "FindOCIInstances"
+          },
+          {
+            "name": "GetOCIInstance"
+          },
+          {
+            "name": "GetOCIVolume"
+          },
+          {
+            "name": "GetVolumeBackup",
+            "doc": "GetVolumeBackup reads a backup of a boot volume or of a block volume. A"
+          },
+          {
+            "name": "LaunchOCIInstance"
+          },
+          {
+            "name": "MoveOCIResource",
+            "doc": "MoveOCIResource moves a resource to another compartment. resourceType is"
+          },
+          {
+            "name": "SaveInstanceConfiguration"
+          },
+          {
+            "name": "UpdateOCIInstance"
           }
         ]
       },
@@ -8400,6 +8441,16 @@
           {
             "name": "UpdateKinesisStreamingDestination",
             "doc": "UpdateKinesisStreamingDestination changes the precision of the table's"
+          }
+        ]
+      },
+      {
+        "name": "OCITableFinder",
+        "doc": "OCITableFinder lists tables by a filter.",
+        "operations": [
+          {
+            "name": "FindOCITables",
+            "doc": "FindOCITables returns the tables filter selects, in its order. A state, key"
           }
         ]
       },
@@ -13377,6 +13428,16 @@
         ]
       },
       {
+        "name": "OCICompartmentFinder",
+        "doc": "OCICompartmentFinder lists compartments the way ListCompartments of the OCI",
+        "operations": [
+          {
+            "name": "FindCompartments",
+            "doc": "FindCompartments returns the compartments filter selects. An unknown"
+          }
+        ]
+      },
+      {
         "name": "PermissionEvaluator",
         "doc": "PermissionEvaluator is an optional capability: an IAM implementation that",
         "operations": [
@@ -13403,6 +13464,15 @@
         "operations": [
           {
             "name": "EvaluateRoleBoundary"
+          }
+        ]
+      },
+      {
+        "name": "SessionPolicyEvaluator",
+        "doc": "SessionPolicyEvaluator is an optional capability: an IAM implementation that",
+        "operations": [
+          {
+            "name": "EvaluateSessionPolicy"
           }
         ]
       },
@@ -17216,6 +17286,16 @@
             "doc": "ListMetricDefinitions returns the platform metrics of namespace (a"
           }
         ]
+      },
+      {
+        "name": "OCIMetricWriter",
+        "doc": "OCIMetricWriter takes the metric data of a request that names its",
+        "operations": [
+          {
+            "name": "PostOCIMetricData",
+            "doc": "PostOCIMetricData records the entries in order. It stops at the first one"
+          }
+        ]
       }
     ],
     "providers": {
@@ -18812,6 +18892,85 @@
         ]
       },
       {
+        "name": "OCINetwork",
+        "doc": "OCINetwork is the part of OCI Core Networking the portable driver cannot",
+        "operations": [
+          {
+            "name": "AddNSGRules",
+            "doc": "AddNSGRules returns the rules as they were stored."
+          },
+          {
+            "name": "AssignPublicIP",
+            "doc": "AssignPublicIP moves a public IP to a private IP. An empty privateIPID"
+          },
+          {
+            "name": "CreatePublicIP"
+          },
+          {
+            "name": "CreateServiceGateway"
+          },
+          {
+            "name": "CreateVCN"
+          },
+          {
+            "name": "DeletePublicIP",
+            "doc": "DeletePublicIP unassigns a public IP and deletes it."
+          },
+          {
+            "name": "FindPrivateIPs"
+          },
+          {
+            "name": "FindVCNs"
+          },
+          {
+            "name": "GetDHCPOptions"
+          },
+          {
+            "name": "GetInternetGateway"
+          },
+          {
+            "name": "GetLocalPeeringGateway"
+          },
+          {
+            "name": "GetNATGateway"
+          },
+          {
+            "name": "GetNSG"
+          },
+          {
+            "name": "GetPrivateIP"
+          },
+          {
+            "name": "GetPublicIP"
+          },
+          {
+            "name": "GetSecurityList"
+          },
+          {
+            "name": "GetServiceGateway"
+          },
+          {
+            "name": "GetVCN"
+          },
+          {
+            "name": "GetVCNRouteTable"
+          },
+          {
+            "name": "GetVCNSubnet"
+          },
+          {
+            "name": "GetVNIC"
+          },
+          {
+            "name": "RemoveNSGRules"
+          },
+          {
+            "name": "UpdateNSGRules",
+            "doc": "UpdateNSGRules replaces the rules the given ids name."
+          }
+        ]
+      },
+      {
         "name": "PacketRules",
         "doc": "PacketRules is implemented by a networking provider that says which packet",
         "operations": [
@@ -18843,6 +19002,15 @@
           },
           {
             "name": "ModifyManagedPrefixList"
+          }
+        ]
+      },
+      {
+        "name": "SecurityGroupRuleRevoker",
+        "doc": "SecurityGroupRuleRevoker is the AWS-specific way to remove rules",
+        "operations": [
+          {
+            "name": "RevokeSecurityGroupRules"
           }
         ]
       },
@@ -19201,6 +19369,24 @@
           {
             "name": "CheckMessageTarget",
             "doc": "CheckMessageTarget requires a message to name exactly one token, topic or"
+          }
+        ]
+      },
+      {
+        "name": "OCITopics",
+        "doc": "OCITopics is what the OCI API asks of a topic beyond Notification.",
+        "operations": [
+          {
+            "name": "ChangeOCITopicCompartment",
+            "doc": "ChangeOCITopicCompartment moves a topic. A non-empty ifMatch has to be its"
+          },
+          {
+            "name": "CreateOCITopic",
+            "doc": "CreateOCITopic is CreateTopic for a caller that has to name the compartment."
+          },
+          {
+            "name": "FindOCITopics",
+            "doc": "FindOCITopics returns the topics filter selects, in its order. A key or"
           }
         ]
       }
@@ -25371,6 +25557,20 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AccountBuckets",
+        "doc": "AccountBuckets is an OPTIONAL capability, discovered by type assertion, of a",
+        "operations": [
+          {
+            "name": "BucketInOtherRegion",
+            "doc": "BucketInOtherRegion returns the region that serves the bucket and the"
+          },
+          {
+            "name": "ListAccountBuckets",
+            "doc": "ListAccountBuckets lists the buckets of every region."
+          }
+        ]
+      },
+      {
         "name": "AccountEncryptionConfig",
         "doc": "AccountEncryptionConfig is an OPTIONAL Azure-specific capability,",
         "operations": [
@@ -25853,6 +26053,29 @@
         ]
       },
       {
+        "name": "OCINamespaceChecker",
+        "doc": "OCINamespaceChecker knows the Object Storage namespace of the tenancy.",
+        "operations": [
+          {
+            "name": "CheckNamespace",
+            "doc": "CheckNamespace answers a NotFound error for any other namespace."
+          }
+        ]
+      },
+      {
+        "name": "OCIPartUploader",
+        "doc": "OCIPartUploader stores the parts of a multipart upload as UploadPart of the",
+        "operations": [
+          {
+            "name": "CommitOCIUpload",
+            "doc": "CommitOCIUpload is CompleteMultipartUpload for a caller that has to send the"
+          },
+          {
+            "name": "UploadOCIPart"
+          }
+        ]
+      },
+      {
         "name": "ObjectCopier",
         "doc": "ObjectCopier is an OPTIONAL capability (discovered by type assertion, like",
         "operations": [
@@ -26058,6 +26281,30 @@
         "operations": [
           {
             "name": "ValidateObjectTags"
+          }
+        ]
+      },
+      {
+        "name": "ObjectVersionTagger",
+        "doc": "ObjectVersionTagger is an OPTIONAL S3-specific capability: every object",
+        "operations": [
+          {
+            "name": "DeleteObjectVersionTagging"
+          },
+          {
+            "name": "GetObjectVersionTagging"
+          },
+          {
+            "name": "PutObjectVersionTagging"
+          }
+        ]
+      },
+      {
+        "name": "PostPolicyChecker",
+        "doc": "PostPolicyChecker is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "CheckPostPolicy"
           }
         ]
       },

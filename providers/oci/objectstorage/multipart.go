@@ -11,6 +11,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -33,8 +34,8 @@ func (m *Mock) CreateMultipartUpload(
 func (m *Mock) CreateMultipartUploadWith(
 	_ context.Context, bucket string, spec driver.OCIMultipartUploadSpec,
 ) (*driver.MultipartUpload, error) {
-	if spec.Object == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "object name cannot be empty")
+	if err := ocierr.Required("object", spec.Object); err != nil {
+		return nil, err
 	}
 
 	if spec.StorageTier != "" && !validStorageTier(spec.StorageTier) {
@@ -55,7 +56,7 @@ func (m *Mock) CreateMultipartUploadWith(
 	bkt.multiparts.Set(uploadID, &multipartUpload{
 		id:          uploadID,
 		object:      spec.Object,
-		contentType: orDefault(spec.ContentType, "application/octet-stream"),
+		contentType: orDefault(spec.ContentType, defaultContentType),
 		metadata:    maps.Clone(spec.Metadata),
 		storageTier: orDefault(spec.StorageTier, bkt.StorageTier),
 		parts:       memstore.New[[]byte](memstore.WithCounter(m.writes)),
@@ -70,6 +71,10 @@ func (m *Mock) CreateMultipartUploadWith(
 func (m *Mock) UploadPart(
 	_ context.Context, bucket, key, uploadID string, partNumber int, data []byte,
 ) (*driver.UploadPart, error) {
+	if err := requireUploadID(uploadID); err != nil {
+		return nil, err
+	}
+
 	if partNumber < minPartNumber || partNumber > maxPartNumber {
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"uploadPartNum must be between %d and %d, got %d", minPartNumber, maxPartNumber, partNumber)
@@ -90,12 +95,57 @@ func (m *Mock) UploadPart(
 	}, nil
 }
 
+// UploadOCIPart implements driver.OCIPartUploader.
+func (m *Mock) UploadOCIPart(
+	ctx context.Context, bucket, object string, spec driver.OCIPartSpec, data []byte,
+) (*driver.UploadPart, error) {
+	if err := requireUploadID(spec.UploadID); err != nil {
+		return nil, err
+	}
+
+	if err := checkContentMD5(spec.ContentMD5, data); err != nil {
+		return nil, err
+	}
+
+	return m.UploadPart(ctx, bucket, object, spec.UploadID, spec.PartNumber, data)
+}
+
+// CommitOCIUpload implements driver.OCIPartUploader.
+func (m *Mock) CommitOCIUpload(ctx context.Context, bucket, object, uploadID string, parts []driver.UploadPart) error {
+	if err := requireUploadID(uploadID); err != nil {
+		return err
+	}
+
+	for _, p := range parts {
+		if p.ETag == "" {
+			return cerrors.Newf(cerrors.InvalidArgument, "partsToCommit part %d needs the etag UploadPart returned", p.PartNumber)
+		}
+	}
+
+	return m.CompleteMultipartUpload(ctx, bucket, object, uploadID, parts)
+}
+
+func requireUploadID(uploadID string) error { return ocierr.Required("uploadId", uploadID) }
+
+// checkContentMD5 compares the digest the caller sent, if any, with the data.
+func checkContentMD5(want string, data []byte) error {
+	if want == "" || want == contentMD5(data) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument, "the Content-MD5 %q does not match the MD5 of the request body", want)
+}
+
 // partKey is the key of a part in its upload's store. The padding keeps the
 // keys in part-number order.
 func partKey(partNumber int) string { return fmt.Sprintf("%05d", partNumber) }
 
 // ListParts returns the parts buffered so far, ordered by part number.
 func (m *Mock) ListParts(_ context.Context, bucket, key, uploadID string) ([]driver.UploadPart, error) {
+	if err := requireUploadID(uploadID); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -126,6 +176,10 @@ func (m *Mock) ListParts(_ context.Context, bucket, key, uploadID string) ([]dri
 func (m *Mock) CompleteMultipartUpload(
 	ctx context.Context, bucket, key, uploadID string, parts []driver.UploadPart,
 ) error {
+	if err := requireUploadID(uploadID); err != nil {
+		return err
+	}
+
 	if len(parts) == 0 {
 		return cerrors.New(cerrors.InvalidArgument, "partsToCommit cannot be empty")
 	}
@@ -229,6 +283,10 @@ func assembleParts(mp *multipartUpload, parts []driver.UploadPart) (data []byte,
 }
 
 func (m *Mock) AbortMultipartUpload(_ context.Context, bucket, key, uploadID string) error {
+	if err := requireUploadID(uploadID); err != nil {
+		return err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

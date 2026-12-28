@@ -252,6 +252,9 @@ type OCIPoolInstance struct {
 type OCIUpdate struct {
 	DisplayName *string
 	Tags        map[string]string
+	// ChangesLaunch is set when the update of an instance configuration names
+	// launch details, which OCI never changes.
+	ChangesLaunch bool
 }
 
 // OCIImage is OCI's view of a machine image: the attributes the portable

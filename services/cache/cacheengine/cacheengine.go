@@ -27,13 +27,20 @@ func IsRedisFamily(engine string) bool {
 // engine is supported, overriding the synthetic endpoint with the real
 // host:port a client connects to. No-op otherwise.
 func Provision(ctx context.Context, engine config.CacheEngine, info *cachedriver.CacheInfo) error {
+	return ProvisionWithToken(ctx, engine, info, "")
+}
+
+// ProvisionWithToken is Provision for a cache that asks its clients for a
+// token. An empty token means none.
+func ProvisionWithToken(ctx context.Context, engine config.CacheEngine, info *cachedriver.CacheInfo, token string) error {
 	if engine == nil || !IsRedisFamily(info.Engine) {
 		return nil
 	}
 
 	res, err := engine.Provision(ctx, config.CacheProvisionRequest{
-		CacheID: info.Name,
-		Engine:  info.Engine,
+		CacheID:   info.Name,
+		Engine:    info.Engine,
+		AuthToken: token,
 	})
 	if err != nil {
 		return cerrors.Newf(cerrors.Internal, "provision cache engine: %v", err)

@@ -3,7 +3,6 @@ package identity
 import (
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 )
 
@@ -28,11 +27,6 @@ func (h *Handler) routeMembership(w http.ResponseWriter, r *http.Request, id str
 func (h *Handler) createMembership(w http.ResponseWriter, r *http.Request) {
 	var body createMembershipBody
 	if !ocirest.DecodeJSON(w, r, &body) {
-		return
-	}
-
-	if body.UserID == "" || body.GroupID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "userId and groupId are required"))
 		return
 	}
 

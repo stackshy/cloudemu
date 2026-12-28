@@ -721,13 +721,3 @@ Opc-Request-Id: {reqid}
   "message": "golden \"msg\" & <tag>"
 }
 
-## rejectDefinedTags
-status: 200
-
-
-
-## rejectUnmodelled
-status: 200
-
-
-

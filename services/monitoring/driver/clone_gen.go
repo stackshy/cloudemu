@@ -25,6 +25,7 @@ func (x OCIAlarmSpec) Clone() OCIAlarmSpec {
 	x.Destinations = slices.Clone(x.Destinations)
 	x.FreeformTags = maps.Clone(x.FreeformTags)
 	x.DefinedTags, _ = memstore.CloneTree(x.DefinedTags).(map[string]map[string]any)
+	x.Unsupported = slices.Clone(x.Unsupported)
 
 	return x
 }

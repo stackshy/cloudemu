@@ -3,9 +3,11 @@ package ec2
 import (
 	"encoding/xml"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -68,7 +70,7 @@ type riFilter struct {
 
 // matches reports whether ri satisfies the filter.
 func (f riFilter) matches(ri *computedriver.ReservedInstance) bool {
-	if len(f.ids) > 0 && !containsString(f.ids, ri.ID) {
+	if len(f.ids) > 0 && !slices.Contains(f.ids, ri.ID) {
 		return false
 	}
 
@@ -109,7 +111,7 @@ func riAttrMatches(ri *computedriver.ReservedInstance, attr awsquery.Filter) boo
 		return true
 	}
 
-	return containsString(attr.Values, got)
+	return ec2filter.Match(attr.Values, got)
 }
 
 // --- DescribeReservedInstancesOfferings -----------------------------------
@@ -133,7 +135,7 @@ func (*Handler) describeReservedInstancesOfferings(w http.ResponseWriter, r *htt
 	for i := range offerings {
 		o := &offerings[i]
 
-		if len(offeringIDs) > 0 && !containsString(offeringIDs, o.ID) {
+		if len(offeringIDs) > 0 && !ec2filter.Match(offeringIDs, o.ID) {
 			continue
 		}
 
@@ -195,7 +197,7 @@ func offeringAttrMatches(o *computedriver.ReservedInstancesOffering, filter awsq
 		return true
 	}
 
-	return containsString(filter.Values, got)
+	return ec2filter.Match(filter.Values, got)
 }
 
 // --- PurchaseReservedInstancesOffering ------------------------------------

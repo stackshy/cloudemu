@@ -93,7 +93,7 @@ func (m *Mock) ReconcileEngines(ctx context.Context) error {
 			return nil //nolint:nilerr // deleted while this waited for the key
 		}
 
-		if err := cacheengine.Provision(ctx, m.opts.CacheEngine, &info); err != nil {
+		if err := cacheengine.ProvisionWithToken(ctx, m.opts.CacheEngine, &info, info.PrimaryKey); err != nil {
 			return err
 		}
 

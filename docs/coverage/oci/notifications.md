@@ -15,6 +15,18 @@ This page lists what CloudEmu can do for Notifications on OCI. In Go, it is the 
 - `Unsubscribe`
 - `UpdateTopic`: UpdateTopic replaces the mutable fields (display name, tags) of an
 
+## Optional capabilities
+
+Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
+
+### OCITopics
+
+OCITopics is what the OCI API asks of a topic beyond Notification.
+
+- `ChangeOCITopicCompartment`: ChangeOCITopicCompartment moves a topic. A non-empty ifMatch has to be its
+- `CreateOCITopic`: CreateOCITopic is CreateTopic for a caller that has to name the compartment.
+- `FindOCITopics`: FindOCITopics returns the topics filter selects, in its order. A key or
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

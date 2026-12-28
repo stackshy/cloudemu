@@ -28,6 +28,26 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) ChangeOCITopicCompartment(ctx context.Context, id string, compartmentID string, ifMatch string) (*driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ChangeOCITopicCompartment(ctx, id, compartmentID, ifMatch)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "ChangeOCITopicCompartment", CanFail: true, OpKind: "workrequest"},
+		func() map[string]any {
+			return map[string]any{"id": id, "compartmentID": compartmentID, "ifMatch": ifMatch}
+		},
+		func(ctx context.Context) (*driver.TopicInfo, error) {
+			return a.Mock.ChangeOCITopicCompartment(ctx, id, compartmentID, ifMatch)
+		},
+		func(ctx context.Context, out *driver.TopicInfo) (opdriver.Start, bool) {
+			return a.Mock.changeOCITopicCompartmentOperation(ctx, id, compartmentID, ifMatch, out)
+		})
+}
+
 func (a *API) ChangeSubscriptionCompartment(ctx context.Context, id string, compartmentID string, ifMatch string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -58,6 +78,19 @@ func (a *API) ConfirmSubscription(ctx context.Context, id string, token string, 
 		func(ctx context.Context) (*driver.OCIConfirmationResult, error) {
 			return a.Mock.ConfirmSubscription(ctx, id, token, protocol)
 		})
+}
+
+func (a *API) CreateOCITopic(ctx context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateOCITopic(ctx, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "CreateOCITopic", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*driver.TopicInfo, error) { return a.Mock.CreateOCITopic(ctx, cfg) })
 }
 
 func (a *API) CreateSubscription(ctx context.Context, spec driver.OCISubscriptionSpec) (*driver.OCISubscription, error) {
@@ -130,6 +163,19 @@ func (a *API) DeleteTopicIfMatch(ctx context.Context, id string, ifMatch string)
 		func(ctx context.Context, out *driver.TopicInfo) (opdriver.Start, bool) {
 			return a.Mock.deleteTopicIfMatchOperation(ctx, id, ifMatch, out)
 		})
+}
+
+func (a *API) FindOCITopics(ctx context.Context, filter driver.OCITopicFilter) ([]driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindOCITopics(ctx, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "FindOCITopics", CanFail: true},
+		func() map[string]any { return map[string]any{"filter": filter} },
+		func(ctx context.Context) ([]driver.TopicInfo, error) { return a.Mock.FindOCITopics(ctx, filter) })
 }
 
 func (a *API) GetSubscription(ctx context.Context, id string) (*driver.OCISubscription, error) {

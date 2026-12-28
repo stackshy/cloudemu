@@ -65,11 +65,6 @@ func (h *Handler) moveLog(w http.ResponseWriter, r *http.Request, groupID, logID
 		return
 	}
 
-	if req.TargetLogGroupID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "targetLogGroupId is required"))
-		return
-	}
-
 	if _, err := h.extras.MoveLog(r.Context(), groupID, logID, req.TargetLogGroupID); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return

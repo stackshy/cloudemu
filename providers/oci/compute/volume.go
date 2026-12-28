@@ -5,6 +5,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -93,6 +94,10 @@ func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driv
 func (m *Mock) CreateVolumeFrom(
 	ctx context.Context, cfg driver.VolumeConfig, source driver.OCISourceDetails,
 ) (*driver.VolumeInfo, error) {
+	if err := ocierr.CheckCompartment(ctx); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -280,6 +285,10 @@ func (m *Mock) AttachVolume(ctx context.Context, volumeID, instanceID, device st
 //cloudemu:operation workrequest
 //nolint:gocritic // hugeParam: VolumeAttachment is the value type being stored.
 func (m *Mock) AttachVolumeToInstance(_ context.Context, spec driver.OCIVolumeAttachment) (*driver.OCIVolumeAttachment, error) {
+	if spec.InstanceID == "" || spec.VolumeID == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "instanceId and volumeId are required")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

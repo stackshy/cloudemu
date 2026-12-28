@@ -139,6 +139,17 @@ func ServiceOperation(ctx context.Context, ops Operations, service, name string)
 	return op, nil
 }
 
+// WorkRequest returns the OCI work request named id. A record of another kind
+// is NotFound.
+func WorkRequest(ctx context.Context, ops Operations, id string) (*Operation, error) {
+	op, err := ops.GetOperation(ctx, id)
+	if cerrors.IsNotFound(err) || (err == nil && op.Kind != KindWorkRequest) {
+		return nil, cerrors.Newf(cerrors.NotFound, "work request %s not found", id)
+	}
+
+	return op, err
+}
+
 // Recorder is the write side. The operation stage of the interceptor chain
 // and providers whose driver returns an operation itself hold it, never a
 // handler. It calls no other service, so a provider may call it under its own

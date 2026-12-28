@@ -1,10 +1,10 @@
-server/aws/aoss	debt	G1	G1-def-server-rules	2
+server/aws/aoss	debt	G1	G1-def-server-rules
 server/aws/apigateway	debt	G1	G1-def-server-rules	3
 server/aws/backup	debt	G1	G1-def-server-rules
 server/aws/batch	debt	G1	G1-def-server-rules	3
-server/aws/bedrock	debt	G1	G1-def-server-rules	3
+server/aws/bedrock	debt	G1	G1-def-server-rules	2
 server/aws/bedrockagent	debt	G1	G1-def-server-rules
-server/aws/bedrockagentruntime	debt	G1	G1-def-server-rules	2
+server/aws/bedrockagentruntime	debt	G1	G1-def-server-rules
 server/aws/cloudfront	debt	G1	G1-def-server-rules	13
 server/aws/cloudwatch	debt	G1	G1-def-server-rules	78
 server/aws/cloudwatchlogs	debt	G1	G1-def-server-rules	14
@@ -117,14 +117,10 @@ server/gcp/secretmanager	debt	G1	G1-def-server-rules	4
 server/gcp/servicenetworking	debt	G1	G1-def-server-rules
 server/gcp/spanner	debt	G1	G1-def-server-rules
 server/gcp/vpc	debt	G1	G1-def-server-rules	13
-server/oci/compute	debt	G1	G1-def-server-rules	36
-server/oci/identity	debt	G1	G1-def-server-rules	10
-server/oci/logging	debt	G1	G1-def-server-rules	5
-server/oci/monitoring	debt	G1	G1-def-server-rules	5
-server/oci/nosql	debt	G1	G1-def-server-rules	15
-server/oci/notifications	debt	G1	G1-def-server-rules	9
-server/oci/objectstorage	debt	G1	G1-def-server-rules	21
-server/oci/vault	debt	G1	G1-def-server-rules	31
-server/oci/vcn	debt	G1	G1-def-server-rules	41
-server/oci/workrequest	debt	G1	G1-def-server-rules
+server/oci/compute	debt	G1	G1-def-server-rules
+server/oci/identity	debt	G1	G1-def-server-rules
+server/oci/logging	debt	G1	G1-def-server-rules
+server/oci/nosql	debt	G1	G1-def-server-rules
+server/oci/objectstorage	debt	G1	G1-def-server-rules	6
+server/oci/vault	debt	G1	G1-def-server-rules	3
 server/openshift/ocm	debt	G1	G1-def-server-rules	2

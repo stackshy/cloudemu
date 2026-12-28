@@ -58,6 +58,8 @@ type Handler struct {
 	// versioned is set when the driver retains per-object version history; the
 	// handler then honors versioning status, ?versionId, and ListObjectVersions.
 	versioned driver.VersionedBucket
+	// versionTags is set when the driver keeps the tags of each version.
+	versionTags driver.ObjectVersionTagger
 	// rawConfig is set when the driver can persist opaque bucket-configuration
 	// sub-resource documents (policy, cors, encryption, lifecycle, website, …);
 	// the handler then round-trips PUT/GET/DELETE on them instead of treating a
@@ -88,11 +90,19 @@ type Handler struct {
 	// creator is set when the driver creates a bucket together with its
 	// CreateBucketConfiguration (region and tags) in one step.
 	creator driver.BucketCreator
+	// postPolicy is set when the driver checks the policy of a browser upload.
+	postPolicy driver.PostPolicyChecker
+	// account is set when the driver knows the buckets of the other regions.
+	account driver.AccountBuckets
 }
 
 // New returns an S3 handler backed by b.
 func New(b driver.Bucket) *Handler {
 	h := &Handler{bucket: b}
+	h.versionTags, _ = b.(driver.ObjectVersionTagger)
+	h.postPolicy, _ = b.(driver.PostPolicyChecker)
+	h.account, _ = b.(driver.AccountBuckets)
+
 	if vb, ok := b.(driver.VersionedBucket); ok {
 		h.versioned = vb
 	}
@@ -138,13 +148,21 @@ func md5Sum(data []byte) []byte {
 	return sum[:]
 }
 
-// Routes declares S3 as the catch-all: bucket names are arbitrary, so S3 is
-// tried after every other route and declines requests of other protocols or
-// signed for another service.
+// Routes declares S3 twice. A request signed for S3 is S3's whatever its path,
+// so a bucket may have the name of another service's root path, such as
+// "clusters". An unsigned one names no service, so S3 is tried after every other
+// route and declines requests of other protocols or signed for another service.
 func (*Handler) Routes() []server.Route {
 	return server.WithCodec(awsrestxml.S3(awsrestxml.S3Errors()), []server.Route{
+		{Service: serviceName, Match: server.Match{SigningName: serviceName}, Owns: claimsSigned},
 		{Service: serviceName, Catchall: true, Owns: claimsRequest},
 	})
+}
+
+// claimsSigned reports whether r, signed for S3, is for S3 itself. S3 Control
+// signs with the same name and sends the account in a header on every request.
+func claimsSigned(r *http.Request) bool {
+	return r.Header.Get("X-Amz-Account-Id") == "" && claimsRequest(r)
 }
 
 // claimsRequest reports whether r is a request this handler serves.
@@ -198,7 +216,12 @@ func parsePath(path string) (bucket, key string) {
 }
 
 func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request) {
-	buckets, err := h.bucket.ListBuckets(r.Context())
+	list := h.bucket.ListBuckets
+	if h.account != nil {
+		list = h.account.ListAccountBuckets
+	}
+
+	buckets, err := list(r.Context())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -427,10 +450,18 @@ func (h *Handler) createBucketWithConfig(ctx context.Context, bucket, region str
 // CreateBucket. An absent or unparseable body is the zero configuration (an
 // empty LocationConstraint denotes us-east-1).
 func parseCreateBucketConfiguration(r *http.Request) createBucketConfiguration {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxCreateBucketBody))
+	if err != nil {
+		return createBucketConfiguration{}
+	}
+
+	return decodeCreateBucketConfiguration(body)
+}
+
+func decodeCreateBucketConfiguration(body []byte) createBucketConfiguration {
 	var cfg createBucketConfiguration
 
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxCreateBucketBody))
-	if err != nil || len(body) == 0 {
+	if len(body) == 0 {
 		return cfg
 	}
 
@@ -558,6 +589,11 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, bucket, key 
 
 	if versionID != "" {
 		w.Header().Set("X-Amz-Version-Id", versionID)
+	}
+
+	if up := postUploadOf(r.Context()); up != nil {
+		up.respond(w, r, bucket, key)
+		return
 	}
 
 	w.WriteHeader(http.StatusOK)
@@ -1981,58 +2017,6 @@ func skipToUploadMarker(uploads []driver.MultipartUpload, keyMarker, uploadIDMar
 	}
 
 	return nil
-}
-
-func (h *Handler) putObjectTagging(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	var body tagging
-	if err := xml.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not parse request body"))
-		return
-	}
-
-	tags, err := tagSetMap(body.TagSet)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if err := h.bucket.PutObjectTagging(r.Context(), bucket, key, tags); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-}
-
-func (h *Handler) getObjectTagging(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	tags, err := h.bucket.GetObjectTagging(r.Context(), bucket, key)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	resp := tagging{Xmlns: xmlns}
-	// Sort keys for a deterministic response ordering.
-	keys := make([]string, 0, len(tags))
-	for k := range tags {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	for _, k := range keys {
-		resp.TagSet = append(resp.TagSet, tagXML{Key: k, Value: tags[k]})
-	}
-
-	wire.WriteXML(w, http.StatusOK, resp)
-}
-
-func (h *Handler) deleteObjectTagging(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	if err := h.bucket.DeleteObjectTagging(r.Context(), bucket, key); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) putBucketVersioning(w http.ResponseWriter, r *http.Request, bucket string) {

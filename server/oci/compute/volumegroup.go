@@ -32,17 +32,12 @@ func (h *Handler) createVolumeGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
 	spec, ok := groupSpec(w, r, &req)
 	if !ok {
 		return
 	}
 
-	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
 	g, err := h.extras.CreateVolumeGroup(ctx, spec)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
@@ -74,6 +69,11 @@ func groupSpec(w http.ResponseWriter, r *http.Request, req *volumeGroupRequest) 
 		spec.SourceType = "volumeGroup"
 		spec.SourceID = req.SourceDetails.VolumeGroupID
 	default:
+		// Without a compartment the driver refuses the request, whatever its source.
+		if req.CompartmentID == "" {
+			return spec, true
+		}
+
 		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "volume group source type "+req.SourceDetails.Type+" is not emulated; "+
 			"use volumeIds or volumeGroupId"))
 

@@ -52,7 +52,8 @@ func TestCompartmentCRUD(t *testing.T) {
 
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(errOf(m.DeleteCompartment(ctx, created.ID))))
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(errOf(m.UpdateCompartment(ctx, created.ID, driver.OCIUpdate{Name: "x"}))))
-	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(errOf(m.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: created.ID, Name: "x"}))))
+	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(errOf(m.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: created.ID,
+		Name: "x", Description: "d"}))))
 
 	newCompartment(t, m, tenancy, "development") // the name is free again
 }
@@ -82,7 +83,7 @@ func TestCompartmentErrors(t *testing.T) {
 		{
 			name: "missing name",
 			call: func() error {
-				_, err := m.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: tenancy})
+				_, err := m.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: tenancy, Description: "d"})
 				return err
 			},
 			code: cerrors.InvalidArgument,
@@ -90,7 +91,7 @@ func TestCompartmentErrors(t *testing.T) {
 		{
 			name: "duplicate sibling name",
 			call: func() error {
-				_, err := m.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: tenancy, Name: devName})
+				_, err := m.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: tenancy, Name: devName, Description: "d"})
 				return err
 			},
 			code: cerrors.AlreadyExists,
@@ -99,7 +100,7 @@ func TestCompartmentErrors(t *testing.T) {
 			name: "unknown parent",
 			call: func() error {
 				_, err := m.CreateCompartment(ctx, driver.OCICompartmentSpec{
-					ParentID: "ocid1.compartment.oc1..missing", Name: "x",
+					ParentID: "ocid1.compartment.oc1..missing", Name: "x", Description: "d",
 				})
 				return err
 			},
@@ -140,7 +141,7 @@ func TestIdentityNamesFollowOCIConstraints(t *testing.T) {
 		{
 			name: "compartment",
 			call: func(m *Mock, name string) error {
-				_, err := m.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: tenancy, Name: name})
+				_, err := m.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: tenancy, Name: name, Description: "d"})
 				return err
 			},
 		},
@@ -314,7 +315,7 @@ func TestNonEmptyCompartmentFails(t *testing.T) {
 
 	dev := newCompartment(t, api.Mock, tenancy, devName)
 
-	child, err := api.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: dev, Name: "child"})
+	child, err := api.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: dev, Name: "child", Description: "d"})
 	require.NoError(t, err)
 
 	workRequest := func() opdriver.Operation {

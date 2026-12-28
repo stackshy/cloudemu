@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -13,6 +14,10 @@ import (
 //cloudemu:operation workrequest
 //nolint:gocritic // hugeParam: VolumeGroup is the value type being stored.
 func (m *Mock) CreateVolumeGroup(ctx context.Context, spec driver.OCIVolumeGroup) (*driver.OCIVolumeGroup, error) {
+	if err := ocierr.CheckCompartment(ctx); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

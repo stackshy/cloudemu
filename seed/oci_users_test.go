@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/seed"
 )
 
@@ -81,6 +82,26 @@ func TestOCIUserKeyAddedLater(t *testing.T) {
 		keys, err := p.Identity.ListAPIKeys(t.Context(), users[0].ID)
 		require.NoError(t, err)
 		assert.Len(t, keys, 2)
+	}
+}
+
+// TestOCIUserCompartment: without a compartment in the target, a user lives in
+// the one its provider was built with.
+func TestOCIUserCompartment(t *testing.T) {
+	const own, given = "ocid1.compartment.oc1..own", "ocid1.compartment.oc1..given"
+
+	for _, tc := range []struct{ target, want string }{{"", own}, {given, given}} {
+		p := cloudemu.NewOCI(config.WithCompartmentID(own))
+		f := seed.Fixtures{OCIUsers: []seed.OCIUser{{Name: "a"}}}
+
+		for _, d := range []seed.OCIUsers{p.Identity, cloudemu.NewOCI(config.WithCompartmentID(own)).Identity.Mock} {
+			require.NoError(t, seed.Apply(t.Context(), f, seed.Target{OCIUsers: d, OCICompartment: tc.target}))
+
+			users, err := d.ListOCIUsers(t.Context(), "")
+			require.NoError(t, err)
+			require.Len(t, users, 1)
+			assert.Equal(t, tc.want, users[0].CompartmentID)
+		}
 	}
 }
 

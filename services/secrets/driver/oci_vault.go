@@ -14,6 +14,9 @@ type OCIVaultSpec struct {
 	// VaultType is DEFAULT or VIRTUAL_PRIVATE; empty means DEFAULT.
 	VaultType    string
 	FreeformTags map[string]string
+	// Unsupported names the fields of the request that CloudEmu does not model.
+	// A request with one is refused.
+	Unsupported []string
 }
 
 // OCIVaultUpdate carries the mutable fields of an OCI vault or key. A nil field
@@ -23,6 +26,11 @@ type OCIVaultUpdate struct {
 	FreeformTags map[string]string
 	// IfMatch, when set, must equal the stored etag.
 	IfMatch string
+	// KeyShape is a new shape for a key, whose shape is fixed when it is made.
+	KeyShape *OCIKeyShape
+	// Unsupported names the fields of the request that CloudEmu does not model.
+	// A request with one is refused.
+	Unsupported []string
 }
 
 // OCIVaultInfo describes an OCI vault.

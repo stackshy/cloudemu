@@ -98,7 +98,7 @@ func TestTopicOCIDShape(t *testing.T) {
 	assert.True(t, strings.HasPrefix(topicID, "ocid1.onstopic.oc1.iad."), topicID)
 
 	sub, err := m.CreateSubscription(t.Context(), driver.OCISubscriptionSpec{
-		TopicID: topicID, Protocol: "EMAIL", Endpoint: "ops@example.com",
+		TopicID: topicID, CompartmentID: compartment, Protocol: "EMAIL", Endpoint: "ops@example.com",
 	})
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(sub.ID, "ocid1.onssubscription.oc1.iad."), sub.ID)
@@ -294,7 +294,7 @@ func TestCreateSubscription(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			sub, err := m.CreateSubscription(t.Context(), driver.OCISubscriptionSpec{
-				TopicID: topicID, Protocol: tc.protocol, Endpoint: tc.endpoint,
+				TopicID: topicID, CompartmentID: compartment, Protocol: tc.protocol, Endpoint: tc.endpoint,
 			})
 
 			if tc.code != cerrors.OK {
@@ -317,7 +317,7 @@ func TestDuplicateSubscription(t *testing.T) {
 	m := newMock(t)
 	topicID := newTopic(t, m, "alerts", compartment)
 
-	spec := driver.OCISubscriptionSpec{TopicID: topicID, Protocol: "EMAIL", Endpoint: "ops@example.com"}
+	spec := driver.OCISubscriptionSpec{TopicID: topicID, CompartmentID: compartment, Protocol: "EMAIL", Endpoint: "ops@example.com"}
 
 	_, err := m.CreateSubscription(t.Context(), spec)
 	require.NoError(t, err)
@@ -333,7 +333,7 @@ func TestConfirmationFlow(t *testing.T) {
 	topicID := newTopic(t, m, "alerts", compartment)
 
 	sub, err := m.CreateSubscription(t.Context(), driver.OCISubscriptionSpec{
-		TopicID: topicID, Protocol: "EMAIL", Endpoint: "ops@example.com",
+		TopicID: topicID, CompartmentID: compartment, Protocol: "EMAIL", Endpoint: "ops@example.com",
 	})
 	require.NoError(t, err)
 	require.Equal(t, driver.OCIStatePending, sub.LifecycleState)
@@ -377,7 +377,7 @@ func TestConfirmSubscriptionErrors(t *testing.T) {
 	topicID := newTopic(t, m, "alerts", compartment)
 
 	sub, err := m.CreateSubscription(t.Context(), driver.OCISubscriptionSpec{
-		TopicID: topicID, Protocol: "EMAIL", Endpoint: "ops@example.com",
+		TopicID: topicID, CompartmentID: compartment, Protocol: "EMAIL", Endpoint: "ops@example.com",
 	})
 	require.NoError(t, err)
 
@@ -415,7 +415,7 @@ func TestResendConfirmation(t *testing.T) {
 	topicID := newTopic(t, m, "alerts", compartment)
 
 	sub, err := m.CreateSubscription(t.Context(), driver.OCISubscriptionSpec{
-		TopicID: topicID, Protocol: "EMAIL", Endpoint: "ops@example.com",
+		TopicID: topicID, CompartmentID: compartment, Protocol: "EMAIL", Endpoint: "ops@example.com",
 	})
 	require.NoError(t, err)
 
@@ -449,7 +449,7 @@ func TestUnsubscribeByToken(t *testing.T) {
 	topicID := newTopic(t, m, "alerts", compartment)
 
 	sub, err := m.CreateSubscription(t.Context(), driver.OCISubscriptionSpec{
-		TopicID: topicID, Protocol: "EMAIL", Endpoint: "ops@example.com",
+		TopicID: topicID, CompartmentID: compartment, Protocol: "EMAIL", Endpoint: "ops@example.com",
 	})
 	require.NoError(t, err)
 
@@ -468,7 +468,7 @@ func TestListOCISubscriptions(t *testing.T) {
 	theirs := newTopic(t, m, "theirs", otherCompartment)
 
 	_, err := m.CreateSubscription(t.Context(), driver.OCISubscriptionSpec{
-		TopicID: mine, Protocol: "EMAIL", Endpoint: "a@example.com",
+		TopicID: mine, CompartmentID: compartment, Protocol: "EMAIL", Endpoint: "a@example.com",
 	})
 	require.NoError(t, err)
 
@@ -503,7 +503,7 @@ func TestUpdateAndMoveSubscription(t *testing.T) {
 	topicID := newTopic(t, m, "alerts", compartment)
 
 	sub, err := m.CreateSubscription(t.Context(), driver.OCISubscriptionSpec{
-		TopicID: topicID, Protocol: "CUSTOM_HTTPS", Endpoint: "https://hook",
+		TopicID: topicID, CompartmentID: compartment, Protocol: "CUSTOM_HTTPS", Endpoint: "https://hook",
 	})
 	require.NoError(t, err)
 
@@ -545,12 +545,12 @@ func TestDeleteTopicRemovesItsSubscriptions(t *testing.T) {
 	other := newTopic(t, m, "keep", compartment)
 
 	doomed, err := m.CreateSubscription(t.Context(), driver.OCISubscriptionSpec{
-		TopicID: topicID, Protocol: "EMAIL", Endpoint: "a@example.com",
+		TopicID: topicID, CompartmentID: compartment, Protocol: "EMAIL", Endpoint: "a@example.com",
 	})
 	require.NoError(t, err)
 
 	survivor, err := m.CreateSubscription(t.Context(), driver.OCISubscriptionSpec{
-		TopicID: other, Protocol: "EMAIL", Endpoint: "b@example.com",
+		TopicID: other, CompartmentID: compartment, Protocol: "EMAIL", Endpoint: "b@example.com",
 	})
 	require.NoError(t, err)
 
@@ -667,7 +667,7 @@ func TestConcurrentUse(t *testing.T) {
 			ctx := context.Background()
 
 			sub, err := m.CreateSubscription(ctx, driver.OCISubscriptionSpec{
-				TopicID: topicID, Protocol: "EMAIL", Endpoint: string(rune('a'+i)) + "@example.com",
+				TopicID: topicID, CompartmentID: compartment, Protocol: "EMAIL", Endpoint: string(rune('a'+i)) + "@example.com",
 			})
 			if err != nil {
 				return

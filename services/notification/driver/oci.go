@@ -1,6 +1,9 @@
 package driver
 
-import "errors"
+import (
+	"context"
+	"errors"
+)
 
 // Lifecycle states ONS reports.
 const (
@@ -20,6 +23,29 @@ type OCITopicDetails struct {
 	TimeCreated    string
 	Etag           string
 	DefinedTags    map[string]map[string]string
+}
+
+// OCITopicFilter narrows and orders a topic listing as ListTopics of the OCI API
+// does. An empty field selects every topic, in the order they were stored.
+type OCITopicFilter struct {
+	CompartmentID  string
+	ID             string
+	Name           string
+	LifecycleState string
+	SortBy         string
+	SortOrder      string
+}
+
+// OCITopics is what the OCI API asks of a topic beyond Notification.
+type OCITopics interface {
+	// CreateOCITopic is CreateTopic for a caller that has to name the compartment.
+	CreateOCITopic(ctx context.Context, cfg TopicConfig) (*TopicInfo, error)
+	// FindOCITopics returns the topics filter selects, in its order. A key or
+	// order OCI does not have is an InvalidArgument error.
+	FindOCITopics(ctx context.Context, filter OCITopicFilter) ([]TopicInfo, error)
+	// ChangeOCITopicCompartment moves a topic. A non-empty ifMatch has to be its
+	// etag.
+	ChangeOCITopicCompartment(ctx context.Context, id, compartmentID, ifMatch string) (*TopicInfo, error)
 }
 
 // OCIBackoffRetryPolicy is the retry schedule a delivery policy applies.
