@@ -92,3 +92,49 @@ func TestLockKeepsTags(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, "one", tags["n"])
 }
+
+// TestRestoreOldVersionTags: older builds stored tags on the current object
+// only. After a restore its version has them too.
+func TestRestoreOldVersionTags(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+
+	requireNoError(t, m.CreateBucket(ctx, "b"))
+	requireNoError(t, m.SetVersioningStatus(ctx, "b", "Enabled"))
+	requireNoError(t, m.PutObject(ctx, "b", "k", []byte("one"), "", nil))
+	requireNoError(t, m.PutObject(ctx, "b", "k", []byte("two"), "", nil))
+	requireNoError(t, m.PutObjectTagging(ctx, "b", "k", map[string]string{"n": "two"}))
+
+	bkt, _ := m.buckets.Get("b")
+	requireNoError(t, bkt.vers.Mutate(func(vs *versionState) error {
+		for _, v := range vs.versions["k"] {
+			v.tags = nil
+		}
+
+		return nil
+	}))
+
+	seg, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	requireNoError(t, err)
+
+	restored := newTestMock()
+	requireNoError(t, restored.Restore(ctx, seg))
+
+	current, err := restored.HeadObject(ctx, "b", "k")
+	requireNoError(t, err)
+
+	chain, err := restored.ListObjectVersions(ctx, "b", driver.ListOptions{})
+	requireNoError(t, err)
+	assertEqual(t, 2, len(chain.Versions))
+
+	for i := range chain.Versions {
+		want := ""
+		if chain.Versions[i].VersionID == current.VersionID {
+			want = "two"
+		}
+
+		tags, err := restored.GetObjectVersionTagging(ctx, "b", "k", chain.Versions[i].VersionID)
+		requireNoError(t, err)
+		assertEqual(t, want, tags["n"])
+	}
+}

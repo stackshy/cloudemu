@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -463,9 +464,14 @@ func (m *Mock) restoreBucketVersions(seg *snapshot.Segment, vs *versionState, bs
 				return fmt.Errorf("object %s version %s: %w", key, v.VersionID, err)
 			}
 
+			tags := v.Tags
+			if cur := bs.Objects[key]; len(tags) == 0 && cur != nil && cur.VersionID == v.VersionID {
+				tags = maps.Clone(cur.Tags) // an older build stored the tags on the current object only
+			}
+
 			out = append(out, &s3Version{
 				versionID: v.VersionID, data: data, size: data.Len(), contentType: v.ContentType,
-				etag: etag, lastModified: v.LastModified, metadata: v.Metadata, tags: v.Tags, deleteMarker: v.DeleteMarker,
+				etag: etag, lastModified: v.LastModified, metadata: v.Metadata, tags: tags, deleteMarker: v.DeleteMarker,
 				lock: lockFromSnapshot(v.Lock), systemProps: systemPropsFromSnapshot(v.SystemProps),
 				restore: restoreFromSnapshot(v.Restore),
 			})
