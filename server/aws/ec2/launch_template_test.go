@@ -350,3 +350,88 @@ func apiErrorCode(err error) string {
 
 	return ""
 }
+
+// TestLaunchTemplateReadBack: what Terraform reads back. A template without tag
+// specifications shows none, its own tags can change, and an instance names the
+// template it comes from in its tags.
+func TestLaunchTemplateReadBack(t *testing.T) {
+	ctx := t.Context()
+	client := newEC2(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	lt, err := client.CreateLaunchTemplate(ctx, &ec2.CreateLaunchTemplateInput{
+		LaunchTemplateName: aws.String("plain"),
+		LaunchTemplateData: &ec2types.RequestLaunchTemplateData{ImageId: aws.String("ami-1"), InstanceType: ec2types.InstanceTypeT3Small},
+	})
+	must(err)
+
+	id := lt.LaunchTemplate.LaunchTemplateId
+
+	_, err = client.CreateLaunchTemplateVersion(ctx, &ec2.CreateLaunchTemplateVersionInput{
+		LaunchTemplateId: id, SourceVersion: aws.String("1"),
+		LaunchTemplateData: &ec2types.RequestLaunchTemplateData{TagSpecifications: []ec2types.LaunchTemplateTagSpecificationRequest{
+			{ResourceType: ec2types.ResourceTypeInstance, Tags: []ec2types.Tag{{Key: aws.String("from"), Value: aws.String("template")}}},
+		}},
+	})
+	must(err)
+
+	versions, err := client.DescribeLaunchTemplateVersions(ctx, &ec2.DescribeLaunchTemplateVersionsInput{LaunchTemplateId: id})
+	must(err)
+
+	for _, v := range versions.LaunchTemplateVersions {
+		specs := v.LaunchTemplateData.TagSpecifications
+		if want := int(aws.ToInt64(v.VersionNumber)) - 1; len(specs) != want {
+			t.Fatalf("version %d: tag specifications = %+v, want %d", aws.ToInt64(v.VersionNumber), specs, want)
+		}
+
+		if len(specs) == 1 && (specs[0].ResourceType != ec2types.ResourceTypeInstance || aws.ToString(specs[0].Tags[0].Value) != "template") {
+			t.Errorf("tag specification = %+v", specs[0])
+		}
+	}
+
+	_, err = client.CreateTags(ctx, &ec2.CreateTagsInput{
+		Resources: []string{*id}, Tags: []ec2types.Tag{{Key: aws.String("a"), Value: aws.String("1")}, {Key: aws.String("b"), Value: aws.String("2")}},
+	})
+	must(err)
+	_, err = client.DeleteTags(ctx, &ec2.DeleteTagsInput{Resources: []string{*id}, Tags: []ec2types.Tag{{Key: aws.String("a")}}})
+	must(err)
+
+	got, err := client.DescribeLaunchTemplates(ctx, &ec2.DescribeLaunchTemplatesInput{LaunchTemplateIds: []string{*id}})
+	must(err)
+
+	if tags := got.LaunchTemplates[0].Tags; len(tags) != 1 || aws.ToString(tags[0].Key) != "b" {
+		t.Errorf("template tags = %+v, want b only", tags)
+	}
+
+	_, err = client.CreateTags(ctx, &ec2.CreateTagsInput{Resources: []string{"lt-0123456789abcdef0"}, Tags: []ec2types.Tag{{Key: aws.String("a")}}})
+	if code := apiErrorCode(err); code != "InvalidLaunchTemplateId.NotFound" {
+		t.Errorf("tagging a missing template = %q", code)
+	}
+
+	run, err := client.RunInstances(ctx, &ec2.RunInstancesInput{
+		LaunchTemplate: &ec2types.LaunchTemplateSpecification{LaunchTemplateId: id, Version: aws.String("$Latest")},
+		MinCount:       aws.Int32(1), MaxCount: aws.Int32(1),
+	})
+	must(err)
+
+	tags := map[string]string{}
+	for _, tag := range run.Instances[0].Tags {
+		tags[*tag.Key] = *tag.Value
+	}
+
+	if tags["from"] != "template" || tags["aws:ec2launchtemplate:id"] != *id || tags["aws:ec2launchtemplate:version"] != "2" {
+		t.Errorf("instance tags = %v", tags)
+	}
+
+	data, err := client.GetLaunchTemplateData(ctx, &ec2.GetLaunchTemplateDataInput{InstanceId: run.Instances[0].InstanceId})
+	must(err)
+
+	if specs := data.LaunchTemplateData.TagSpecifications; len(specs) != 1 || len(specs[0].Tags) != 1 {
+		t.Errorf("template data of the instance = %+v, want its own tag only", specs)
+	}
+}

@@ -12,6 +12,8 @@ import (
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
+const codeInvalidLaunchTemplateID = "InvalidLaunchTemplateId.NotFound"
+
 // launchTemplateDataXML is the nested <launchTemplateData> element echoed on
 // version responses, carrying the instance parameters a version pins.
 type launchTemplateDataXML struct {
@@ -24,7 +26,12 @@ type launchTemplateDataXML struct {
 	// DisableAPITermination is left out when the template does not set it.
 	DisableAPITermination bool `xml:"disableApiTermination,omitempty"`
 
-	TagSpec []tagItem `xml:"tagSpecificationSet>item>tagSet>item,omitempty"`
+	TagSpecs []launchTemplateTagSpecXML `xml:"tagSpecificationSet>item,omitempty"`
+}
+
+type launchTemplateTagSpecXML struct {
+	ResourceType string    `xml:"resourceType"`
+	Tags         []tagItem `xml:"tagSet>item"`
 }
 
 type launchTemplateXML struct {
@@ -327,6 +334,7 @@ func parseLaunchTemplateData(form url.Values, prefix string) computedriver.Insta
 		// DescribeLaunchTemplateVersions can re-encode it consistently.
 		UserData:       decodeUserData(form.Get(prefix + ".UserData")),
 		SecurityGroups: awsquery.ListStrings(form, prefix+".SecurityGroupId"),
+		Tags:           mergeTagSpecs(awsquery.TagSpecsAt(form, prefix+".TagSpecification"), resourceInstance),
 
 		DisableAPITermination: form.Get(prefix+".DisableApiTermination") == formTrue,
 	}
@@ -360,6 +368,11 @@ func toLaunchTemplateVersionXML(v *computedriver.LaunchTemplateVersion) launchTe
 
 //nolint:gocritic // hugeParam: value copy of a small config for read-only projection.
 func toLaunchTemplateDataXML(cfg computedriver.InstanceConfig) launchTemplateDataXML {
+	var tagSpecs []launchTemplateTagSpecXML
+	if len(cfg.Tags) > 0 {
+		tagSpecs = []launchTemplateTagSpecXML{{ResourceType: resourceInstance, Tags: toTagItems(cfg.Tags)}}
+	}
+
 	return launchTemplateDataXML{
 		ImageID:          cfg.ImageID,
 		InstanceType:     cfg.InstanceType,
@@ -367,7 +380,7 @@ func toLaunchTemplateDataXML(cfg computedriver.InstanceConfig) launchTemplateDat
 		SubnetID:         cfg.SubnetID,
 		UserData:         encodeUserData(cfg.UserData),
 		SecurityGroupIDs: cfg.SecurityGroups,
-		TagSpec:          toTagItems(cfg.Tags),
+		TagSpecs:         tagSpecs,
 
 		DisableAPITermination: cfg.DisableAPITermination,
 	}
@@ -383,5 +396,5 @@ func writeLaunchTemplateErr(w http.ResponseWriter, err error) {
 		return
 	}
 
-	writeErrWithNotFound(w, err, "InvalidLaunchTemplateId.NotFound", "IncorrectState")
+	writeErrWithNotFound(w, err, codeInvalidLaunchTemplateID, "IncorrectState")
 }

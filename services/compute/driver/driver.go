@@ -48,6 +48,10 @@ type InstanceConfig struct {
 	// DisableAPITermination launches the instance with termination protection
 	// (AWS). Ignored by Azure/GCP.
 	DisableAPITermination bool
+	// LaunchTemplateID and LaunchTemplateVersion name the launch template the
+	// values come from (AWS). The instance gets them as aws:ec2launchtemplate tags.
+	LaunchTemplateID      string
+	LaunchTemplateVersion string
 	// Identity is the ARM managed-identity block to attach at launch (Azure
 	// VM identity.type / identity.userAssignedIdentities), when set. Only
 	// Type and UserAssigned (the caller-supplied identity resource IDs) are

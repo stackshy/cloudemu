@@ -137,7 +137,7 @@ func (h *Handler) collectComputeTags(ctx context.Context, recs []tagRecord) []ta
 
 	if insts, err := h.compute.DescribeInstances(ctx, nil, nil); err == nil {
 		for i := range insts {
-			recs = appendTagRecords(recs, insts[i].ID, "instance", insts[i].Tags)
+			recs = appendTagRecords(recs, insts[i].ID, resourceInstance, insts[i].Tags)
 		}
 	}
 
@@ -157,6 +157,19 @@ func (h *Handler) collectComputeTags(ctx context.Context, recs []tagRecord) []ta
 		for _, im := range imgs {
 			recs = appendTagRecords(recs, im.ID, "image", im.Tags)
 		}
+	}
+
+	return h.collectLaunchTemplateTags(ctx, recs)
+}
+
+func (h *Handler) collectLaunchTemplateTags(ctx context.Context, recs []tagRecord) []tagRecord {
+	templates, err := h.compute.ListLaunchTemplates(ctx)
+	if err != nil {
+		return recs
+	}
+
+	for i := range templates {
+		recs = appendTagRecords(recs, templates[i].ID, "launch-template", templates[i].Tags)
 	}
 
 	return recs
@@ -540,6 +553,8 @@ func tagNotFoundCode(id string) string {
 		return "InvalidVpcEndpointServiceId.NotFound"
 	case strings.HasPrefix(id, "vpce-"):
 		return codeInvalidVpcEndpointID
+	case strings.HasPrefix(id, "lt-"):
+		return codeInvalidLaunchTemplateID
 	default:
 		return "InvalidID.NotFound"
 	}

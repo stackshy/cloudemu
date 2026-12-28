@@ -63,6 +63,9 @@ const (
 	rootDeviceDefault = "/dev/sda1"
 )
 
+// resourceInstance is the resource type of an instance in tag calls.
+const resourceInstance = "instance"
+
 // runInstances handles Action=RunInstances.
 func (h *Handler) runInstances(w http.ResponseWriter, r *http.Request) {
 	form := r.Form
@@ -144,7 +147,11 @@ func (h *Handler) launchTemplateBaseConfig(ctx context.Context, form url.Values)
 			"launch template version %q not found", version)
 	}
 
-	return versions[0].InstanceConfig, nil
+	cfg := versions[0].InstanceConfig
+	cfg.LaunchTemplateID = versions[0].LaunchTemplateID
+	cfg.LaunchTemplateVersion = strconv.Itoa(versions[0].VersionNumber)
+
+	return cfg, nil
 }
 
 // applyRunInstancesForm overlays the explicit RunInstances request parameters
@@ -189,7 +196,7 @@ func applyRunInstancesForm(cfg *computedriver.InstanceConfig, form url.Values) {
 		cfg.DisableAPITermination = v == formTrue
 	}
 
-	if tags := mergeTagSpecs(awsquery.TagSpecs(form), "instance"); len(tags) > 0 {
+	if tags := mergeTagSpecs(awsquery.TagSpecs(form), resourceInstance); len(tags) > 0 {
 		cfg.Tags = tags
 	}
 }
