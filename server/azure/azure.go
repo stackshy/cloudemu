@@ -108,6 +108,7 @@ import (
 	webpubsubsrv "github.com/stackshy/cloudemu/v2/server/azure/webpubsub"
 	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	appconfigdriver "github.com/stackshy/cloudemu/v2/services/appconfiguration/driver"
 	agdriver "github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
 	azureaidriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
 	fwdriver "github.com/stackshy/cloudemu/v2/services/azurefirewall/driver"
@@ -252,7 +253,7 @@ type Drivers struct {
 	// ManagedLustre serves Microsoft.StorageCache/amlFilesystems.
 	ManagedLustre mldriver.ManagedLustre
 	// AppConfiguration serves Microsoft.AppConfiguration/configurationStores.
-	AppConfiguration appconfigsrv.Store
+	AppConfiguration appconfigdriver.ConfigurationStores
 	// RedisEnterprise serves Microsoft.Cache/redisEnterprise plus its nested
 	// databases child resource.
 	RedisEnterprise redisentdriver.RedisEnterprise

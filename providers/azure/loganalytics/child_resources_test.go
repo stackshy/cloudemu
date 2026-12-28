@@ -111,10 +111,17 @@ func TestWorkspaceChildren(t *testing.T) {
 		t.Fatalf("children = %+v %v, want q1 and q2", list, err)
 	}
 
-	for _, want := range []bool{true, false} {
-		if existed, err := m.DeleteWorkspaceChild(ctx, "s", "rg", "ws", kindSearches, "q1"); err != nil || existed != want {
-			t.Fatalf("delete = %v %v, want %v", existed, err, want)
-		}
+	if existed, err := m.DeleteWorkspaceChild(ctx, "s", "rg", "ws", kindSearches, "q1"); err != nil || !existed {
+		t.Fatalf("delete = %v %v, want the child deleted", existed, err)
+	}
+
+	_, err = m.DeleteWorkspaceChild(ctx, "s", "rg", "ws", kindSearches, "q1")
+	if !cerrors.IsNotFound(err) || cerrors.Message(err) != "savedSearches q1 not found" {
+		t.Fatalf("second delete = %v, want NotFound", err)
+	}
+
+	if existed, err := m.DeleteWorkspaceChild(ctx, "s", "rg", "ws", kindTables, "none"); err != nil || existed {
+		t.Fatalf("delete of a missing table = %v %v, want no error", existed, err)
 	}
 
 	if _, err := m.GetWorkspaceChild(ctx, "s", "rg", "ws", kindSearches, "q1"); !cerrors.IsNotFound(err) {

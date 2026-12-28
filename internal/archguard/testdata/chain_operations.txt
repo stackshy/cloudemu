@@ -359,11 +359,6 @@ server/azure/apimanagement:PutResource	debt	H1	H1-def-driverless-providers
 server/azure/apimanagement:ResourceSecrets	debt	H1	H1-def-driverless-providers
 server/azure/apimanagement:UpdateService	debt	H1	H1-def-driverless-providers
 server/azure/apimanagement:UpdateTenantAccess	debt	H1	H1-def-driverless-providers
-server/azure/appconfiguration:CreateOrUpdate	debt	H1	H1-def-driverless-providers	2
-server/azure/appconfiguration:Delete	debt	H1	H1-def-driverless-providers
-server/azure/appconfiguration:Get	debt	H1	H1-def-driverless-providers	4
-server/azure/appconfiguration:ListByResourceGroup	debt	H1	H1-def-driverless-providers
-server/azure/appconfiguration:ListBySubscription	debt	H1	H1-def-driverless-providers
 server/azure/aro:CreateOrUpdateCluster	debt	H1	H1-def-driverless-providers
 server/azure/aro:Credentials	debt	H1	H1-def-driverless-providers
 server/azure/aro:DeleteCluster	debt	H1	H1-def-driverless-providers

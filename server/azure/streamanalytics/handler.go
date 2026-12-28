@@ -338,10 +338,6 @@ func (h *Handler) applyEmbeddedChildren(
 func (h *Handler) upsertChild(
 	ctx context.Context, rp *azurearm.ResourcePath, kind string, body *childBody,
 ) error {
-	if body.Name == "" {
-		return cerrors.Newf(cerrors.InvalidArgument, "embedded %s requires a name", kind)
-	}
-
 	_, _, err := h.store.CreateOrUpdateChild(
 		ctx, rp.Subscription, rp.ResourceGroup, rp.ResourceName, kind, body.Name, body.Properties)
 
