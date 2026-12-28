@@ -42,7 +42,7 @@ func (h *Handler) createNSG(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -204,7 +204,7 @@ func (h *Handler) nsgAction(w http.ResponseWriter, r *http.Request, rt route) {
 	case actionChangeCompartment:
 		h.changeCompartment(w, r, rt.ID)
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown action "+rt.Action)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown action "+rt.Action))
 	}
 }
 

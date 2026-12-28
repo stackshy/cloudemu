@@ -983,7 +983,7 @@ func (m *Mock) PatchInstance(_ context.Context, instanceID string, patch driver.
 func (m *Mock) GeneralizeInstance(_ context.Context, instanceID string) error {
 	found, err := m.instances.Mutate(instanceID, func(p **instanceData) error {
 		if (*p).PowerState == powerStateRunning {
-			return cerrors.Newf(cerrors.FailedPrecondition,
+			return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.AzureReasonOperationNotAllowed,
 				"instance %q must be stopped or deallocated before it can be generalized", instanceID)
 		}
 
@@ -1391,7 +1391,7 @@ func (m *Mock) DeleteVolume(ctx context.Context, id string) (err error) {
 	}
 
 	if vol.State == stateInUse {
-		return cerrors.Newf(cerrors.FailedPrecondition, "disk %q is attached", id)
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.AzureReasonOperationNotAllowed, "disk %q is attached", id)
 	}
 
 	m.volumes.Delete(id)
@@ -1415,7 +1415,8 @@ func (m *Mock) AttachVolume(_ context.Context, volumeID, instanceID, device stri
 
 	ok := m.volumes.Update(volumeID, func(v *driver.VolumeInfo) *driver.VolumeInfo {
 		if v.State == stateInUse {
-			attachErr = cerrors.Newf(cerrors.FailedPrecondition, "disk %q already attached", volumeID)
+			attachErr = cerrors.NewReasonf(cerrors.FailedPrecondition, driver.AzureReasonConflictingUserInput,
+				"disk %q already attached", volumeID)
 			return v
 		}
 

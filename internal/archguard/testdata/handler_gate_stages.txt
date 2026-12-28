@@ -14,7 +14,5 @@ server/oci/logging/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
 server/oci/nosql/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
 server/oci/notifications/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
 server/oci/objectstorage/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
-server/oci/objectstorage/par.go:Handler.listPARObjects	debt	D2	WS3-33
-server/oci/objectstorage/par.go:Handler.redeemPARObject	debt	D2	WS3-33	2
 server/oci/vault/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
 server/oci/vcn/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39

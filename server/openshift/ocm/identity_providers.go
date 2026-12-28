@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocmrest"
 	ocmdriver "github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
 
@@ -39,7 +41,7 @@ func (h *Handler) serveIdentityProviders(w http.ResponseWriter, r *http.Request,
 	case rest[1] == htpasswdUsersPath:
 		h.serveHTPasswdUsers(w, r, cluster, rest[0], rest[2:])
 	default:
-		writeOCMError(w, http.StatusNotFound, "OCM sub-resource not found: "+r.URL.Path)
+		writeCErr(w, cerrors.New(cerrors.NotFound, "OCM sub-resource not found: "+r.URL.Path))
 	}
 }
 
@@ -57,7 +59,7 @@ func (h *Handler) serveHTPasswdUsers(w http.ResponseWriter, r *http.Request, clu
 			http.MethodDelete: func() { deleted(w, h.be.DeleteHTPasswdUser(r.Context(), cluster, idp, rest[0])) },
 		})
 	default:
-		writeOCMError(w, http.StatusNotFound, "OCM sub-resource not found: "+r.URL.Path)
+		writeCErr(w, cerrors.New(cerrors.NotFound, "OCM sub-resource not found: "+r.URL.Path))
 	}
 }
 
@@ -65,7 +67,7 @@ func (h *Handler) serveHTPasswdUsers(w http.ResponseWriter, r *http.Request, clu
 func serveMethod(w http.ResponseWriter, r *http.Request, methods map[string]func()) {
 	serve, ok := methods[r.Method]
 	if !ok {
-		writeOCMError(w, http.StatusMethodNotAllowed, "method not allowed")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, ocmrest.ReasonMethodNotAllowed, "method not allowed"))
 
 		return
 	}

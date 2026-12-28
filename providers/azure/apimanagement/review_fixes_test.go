@@ -149,15 +149,15 @@ func TestNameLocationAndIfMatch(t *testing.T) {
 	stale := devInput()
 	stale.IfMatch = `W/"not-it"`
 
-	if _, _, err := m.CreateOrUpdateService(ctx, sub, rg, "apim1", "eastus", stale); !cerrors.IsFailedPrecondition(err) {
+	if _, _, err := m.CreateOrUpdateService(ctx, sub, rg, "apim1", "eastus", stale); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("stale If-Match PUT: err = %v", err)
 	}
 
-	if _, _, err := m.CreateOrUpdateService(ctx, sub, rg, "fresh", "eastus", stale); !cerrors.IsFailedPrecondition(err) {
+	if _, _, err := m.CreateOrUpdateService(ctx, sub, rg, "fresh", "eastus", stale); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("If-Match on a missing service: err = %v", err)
 	}
 
-	if _, err := m.UpdateService(ctx, sub, rg, "apim1", &driver.ServiceInput{IfMatch: "x"}); !cerrors.IsFailedPrecondition(err) {
+	if _, err := m.UpdateService(ctx, sub, rg, "apim1", &driver.ServiceInput{IfMatch: "x"}); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("stale If-Match PATCH: err = %v", err)
 	}
 
@@ -169,7 +169,7 @@ func TestNameLocationAndIfMatch(t *testing.T) {
 		t.Fatalf("current If-Match PUT: %v (etag %q)", err, s2.Etag)
 	}
 
-	if _, err := m.DeleteServiceIfMatch(ctx, sub, rg, "apim1", s.Etag); !cerrors.IsFailedPrecondition(err) {
+	if _, err := m.DeleteServiceIfMatch(ctx, sub, rg, "apim1", s.Etag); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("stale If-Match DELETE: err = %v", err)
 	}
 
@@ -270,7 +270,7 @@ func TestChildResources(t *testing.T) {
 		t.Errorf("missing api: %v", err)
 	}
 
-	if _, err := m.DeleteProduct(ctx, sub, rg, "apim1", "starter", `"stale"`); !cerrors.IsFailedPrecondition(err) {
+	if _, err := m.DeleteProduct(ctx, sub, rg, "apim1", "starter", `"stale"`); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("stale product delete: %v", err)
 	}
 
@@ -290,7 +290,7 @@ func TestChildResources(t *testing.T) {
 		}
 	}
 
-	if _, _, err := m.PutPolicy(ctx, sub, rg, "apim1", "<policies/>", "", `"x"`); !cerrors.IsFailedPrecondition(err) {
+	if _, _, err := m.PutPolicy(ctx, sub, rg, "apim1", "<policies/>", "", `"x"`); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("If-Match on a missing policy: %v", err)
 	}
 
@@ -315,7 +315,7 @@ func TestChildResources(t *testing.T) {
 		t.Errorf("non-object portal setting: %v", err)
 	}
 
-	if _, err := m.PutPortalSetting(ctx, sub, rg, "apim1", driver.PortalSignIn, json.RawMessage(`{"enabled":true}`), `"x"`); !cerrors.IsFailedPrecondition(err) {
+	if _, err := m.PutPortalSetting(ctx, sub, rg, "apim1", driver.PortalSignIn, json.RawMessage(`{"enabled":true}`), `"x"`); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("stale portal setting: %v", err)
 	}
 
@@ -327,7 +327,7 @@ func TestChildResources(t *testing.T) {
 		t.Errorf("missing tenant access: %v", err)
 	}
 
-	if _, err := m.UpdateTenantAccess(ctx, sub, rg, "apim1", "access", nil, `"x"`); !cerrors.IsFailedPrecondition(err) {
+	if _, err := m.UpdateTenantAccess(ctx, sub, rg, "apim1", "access", nil, `"x"`); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("stale tenant access: %v", err)
 	}
 

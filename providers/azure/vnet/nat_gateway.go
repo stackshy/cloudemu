@@ -126,7 +126,7 @@ func (m *Mock) bindNATGatewayAllocation(allocationID string) (string, error) {
 
 	found := m.eips.Update(allocationID, func(e *eipData) *eipData {
 		if e.AssociationID != "" {
-			conflict = cerrors.Newf(cerrors.FailedPrecondition,
+			conflict = cerrors.NewReasonf(cerrors.FailedPrecondition, driver.AzureCodePublicIPAddressInUse,
 				"public IP %q is already associated", allocationID)
 
 			return e

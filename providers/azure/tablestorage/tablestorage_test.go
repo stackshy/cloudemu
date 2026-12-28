@@ -104,10 +104,10 @@ func TestConditionalUpdateIfMatch(t *testing.T) {
 
 	etag := ent["odata.etag"].(string)
 
-	// Stale/incorrect ETag → FailedPrecondition.
+	// Stale/incorrect ETag → Aborted.
 	_, err = m.UpdateEntity(ctx, "t", "p", "r", driver.Entity{"V": 2.0}, driver.UpdateModeReplace, "W/\"stale\"")
-	if !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("stale If-Match error = %v, want FailedPrecondition", err)
+	if cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("stale If-Match error = %v, want Aborted", err)
 	}
 
 	// Correct ETag → succeeds and rotates the ETag.

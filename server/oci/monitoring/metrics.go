@@ -1,10 +1,10 @@
 package monitoring
 
 import (
-	"fmt"
 	"net/http"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -23,14 +23,13 @@ func (h *Handler) postMetricData(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(req.MetricData) == 0 {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "metricData is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "metricData is required"))
 		return
 	}
 
 	if len(req.MetricData) > maxMetricDataEntries {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			fmt.Sprintf("metricData holds %d entries, more than the %d one request accepts",
-				len(req.MetricData), maxMetricDataEntries))
+		ocirest.WriteDriverError(w, r, cerrors.Newf(cerrors.InvalidArgument, "metricData holds %d entries, more than the %d one request accepts",
+			len(req.MetricData), maxMetricDataEntries))
 
 		return
 	}
@@ -39,8 +38,7 @@ func (h *Handler) postMetricData(w http.ResponseWriter, r *http.Request) {
 		entry := &req.MetricData[i]
 
 		if entry.CompartmentID == "" {
-			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-				"compartmentId is required on every metricData entry")
+			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required on every metricData entry"))
 
 			return
 		}
@@ -109,7 +107,7 @@ func (h *Handler) summarizeMetricsData(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Query == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "query is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "query is required"))
 		return
 	}
 

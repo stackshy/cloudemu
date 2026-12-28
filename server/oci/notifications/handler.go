@@ -164,13 +164,12 @@ const routeService = "ons"
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parsePath(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "malformed notifications path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed notifications path"))
 		return
 	}
 
 	if h.extras == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"the wired notification driver does not implement OCI Notifications")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "the wired notification driver does not implement OCI Notifications"))
 
 		return
 	}
@@ -224,7 +223,7 @@ func apiEndpoint(r *http.Request) string {
 // lock as the write, so exactly one of several racing writers wins.
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, notifdriver.ErrOCINoEtagMatch) {
-		ocirest.WriteError(w, r, http.StatusPreconditionFailed, codeNoEtagMatch, cerrors.Message(err))
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Aborted, cerrors.Message(err)))
 		return
 	}
 
@@ -242,10 +241,10 @@ func setEtag(w http.ResponseWriter, etag string) {
 }
 
 func notFound(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown notifications path "+r.URL.Path)
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown notifications path "+r.URL.Path))
 }
 
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed,
-		r.Method+" is not allowed on "+r.URL.Path)
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed,
+		r.Method+" is not allowed on "+r.URL.Path))
 }

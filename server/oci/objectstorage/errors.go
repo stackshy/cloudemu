@@ -3,6 +3,7 @@ package objectstorage
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
@@ -37,7 +38,7 @@ func writePage[T any](w http.ResponseWriter, r *http.Request, items []T) {
 
 	page, err := pagination.Paginate(items, ocirest.Page(r), limit)
 	if err != nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "invalid page token: "+err.Error())
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "invalid page token: "+err.Error()))
 		return
 	}
 

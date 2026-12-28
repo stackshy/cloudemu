@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 )
@@ -27,10 +28,10 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	pair("ocirest.WriteError 400 InvalidParameter", func(w http.ResponseWriter, r *http.Request) {
-		ocirest.WriteError(w, r, 400, "InvalidParameter", servetest.ErrorGoldenMessage)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("ocirest.WriteError 404 NotAuthorizedOrNotFound", func(w http.ResponseWriter, r *http.Request) {
-		ocirest.WriteError(w, r, 404, "NotAuthorizedOrNotFound", servetest.ErrorGoldenMessage)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

@@ -11,6 +11,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocmrest"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -42,7 +43,9 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeCErr", func(w http.ResponseWriter, r *http.Request, err error) { writeCErr(w, err) })
-	pair("writeOCMError 405 \"method not allowed\"", func(w http.ResponseWriter, r *http.Request) { writeOCMError(w, 405, "method not allowed") })
+	pair("writeOCMError 405 \"method not allowed\"", func(w http.ResponseWriter, r *http.Request) {
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, ocmrest.ReasonMethodNotAllowed, "method not allowed"))
+	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }

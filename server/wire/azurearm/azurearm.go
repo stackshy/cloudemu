@@ -209,9 +209,9 @@ func Errors() wire.Table[Entry] {
 	return providerReasons().With(wire.Table[Entry]{
 		Codes: map[cerrors.Code]Entry{
 			cerrors.NotFound:           {Status: http.StatusNotFound, Code: "ResourceNotFound"},
-			cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: "Conflict"},
+			cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: codeConflict},
 			cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: codeInvalidParameter},
-			cerrors.FailedPrecondition: {Status: http.StatusConflict, Code: codePreconditionFailed},
+			cerrors.FailedPrecondition: {Status: http.StatusConflict, Code: codeConflict},
 			cerrors.PermissionDenied:   {Status: http.StatusForbidden, Code: "AuthorizationFailed"},
 			cerrors.Throttled:          {Status: http.StatusTooManyRequests, Code: "TooManyRequests", RetryAfter: true},
 			cerrors.Internal:           {Status: http.StatusInternalServerError, Code: "InternalError"},

@@ -3,6 +3,7 @@ package compute
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -32,7 +33,7 @@ func (h *Handler) createVolumeGroup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -77,9 +78,8 @@ func groupSpec(w http.ResponseWriter, r *http.Request, req *volumeGroupRequest) 
 		spec.SourceType = "volumeGroup"
 		spec.SourceID = req.SourceDetails.VolumeGroupID
 	default:
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"volume group source type "+req.SourceDetails.Type+" is not emulated; "+
-				"use volumeIds or volumeGroupId")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "volume group source type "+req.SourceDetails.Type+" is not emulated; "+
+			"use volumeIds or volumeGroupId"))
 
 		return spec, false
 	}

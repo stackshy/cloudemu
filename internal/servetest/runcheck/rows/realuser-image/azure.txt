@@ -4,6 +4,7 @@ cmd/cloudemu:TestAdminEndpointOnEveryListener/kubernetes_only
 cmd/cloudemu:TestAdminEndpointOnEveryListener/oci_only
 cmd/cloudemu:TestCLI/CL4/activity-log-failed
 cmd/cloudemu:TestCLI/CL4/keyvault-secret-missing
+cmd/cloudemu:TestCLI/CL4/subnet-delete-in-use
 cmd/cloudemu:TestCLI/CL4/vnet-show-unavailable
 cmd/cloudemu:TestCLIAdminCommandsUnderEnforceAuth
 cmd/cloudemu:TestCLIRestart/CLP2
@@ -682,9 +683,12 @@ cmd/cloudemu:TestServeWireErrors/azure/error/arm-not-found
 cmd/cloudemu:TestServeWireErrors/azure/error/blob-not-found
 cmd/cloudemu:TestServeWireErrors/azure/error/blob-throttled
 cmd/cloudemu:TestServeWireErrors/azure/error/cosmos-not-found
+cmd/cloudemu:TestServeWireErrors/azure/error/if-match-412
 cmd/cloudemu:TestServeWireErrors/azure/error/injected-unavailable
 cmd/cloudemu:TestServeWireErrors/azure/error/keyvault-secret-not-found
 cmd/cloudemu:TestServeWireErrors/azure/error/keyvault-throttled
+cmd/cloudemu:TestServeWireErrors/azure/error/subnet-in-use
+cmd/cloudemu:TestServeWireErrors/azure/error/tag-name-in-use
 cmd/cloudemu:TestServeWireErrors/x16/azure-arm/reached
 cmd/cloudemu:TestServeWireErrors/x16/azure-arm/shape
 cmd/cloudemu:TestServeWireErrors/x17/azure-arm/reached

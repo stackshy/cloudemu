@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -46,7 +47,7 @@ func (h *Handler) createInstancePool(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -55,8 +56,7 @@ func (h *Handler) createInstancePool(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.InstanceConfigurationID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"instanceConfigurationId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "instanceConfigurationId is required"))
 
 		return
 	}
@@ -161,8 +161,8 @@ func (h *Handler) instancePoolAction(w http.ResponseWriter, r *http.Request, id,
 		h.changeCompartment(w, r, segInstancePools, id)
 		return
 	default:
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"instance pool action "+action+" is not emulated; use start, stop, softstop, reset or softreset")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+			"instance pool action "+action+" is not emulated; use start, stop, softstop, reset or softreset"))
 
 		return
 	}

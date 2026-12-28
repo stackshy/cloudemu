@@ -1,0 +1,9 @@
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InUseSubnetCannotBeDeleted",
+    "message": "Subnet conflict-subnet is in use by /subscriptions/{uuid}/resourceGroups/conflict-rg/providers/Microsoft.Network/networkInterfaces/conflict-nic/ipConfigurations/ipconfig1 and cannot be deleted. In order to delete the subnet, delete all the resources within the subnet. See aka.ms/deletesubnet."
+  }
+}

@@ -39,6 +39,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
@@ -173,13 +174,13 @@ const nestedSegments = "/{id?}/{sub?}/{subID?}/{subActions?}/{subAction?}"
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parsePath(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "malformed logging path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed logging path"))
 		return
 	}
 
 	if h.extras == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"the wired logging driver does not implement OCI log groups, ingestion and search")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+			"the wired logging driver does not implement OCI log groups, ingestion and search"))
 
 		return
 	}
@@ -192,7 +193,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case versionSearch:
 		h.serveSearch(w, r)
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown logging API version "+rt.Version)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown logging API version "+rt.Version))
 	}
 }
 
@@ -204,7 +205,7 @@ func (h *Handler) serveControlPlane(w http.ResponseWriter, r *http.Request, rt *
 	case segUnifiedAgent, segSavedSearches:
 		unemulated(w, r, rt.Collection)
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown collection "+rt.Collection)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown collection "+rt.Collection))
 	}
 }
 
@@ -217,7 +218,7 @@ func (h *Handler) serveLogGroups(w http.ResponseWriter, r *http.Request, rt *rou
 	case rt.ID != "" && rt.Sub == subActions:
 		h.serveGroupAction(w, r, rt)
 	case rt.Sub != "":
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown sub-collection "+rt.Sub)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown sub-collection "+rt.Sub))
 	default:
 		h.serveGroupCRUD(w, r, rt)
 	}
@@ -227,8 +228,8 @@ func (h *Handler) serveLogGroups(w http.ResponseWriter, r *http.Request, rt *rou
 // logging driver models no unified monitoring agent and no saved search, so
 // both would be shapes with nothing behind them.
 func unemulated(w http.ResponseWriter, r *http.Request, collection string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-		collection+" is not emulated; CloudEmu models log groups, logs, ingestion and search")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+		collection+" is not emulated; CloudEmu models log groups, logs, ingestion and search"))
 }
 
 // accepted answers 202 with the work request a waiter polls, which is what real
@@ -288,8 +289,8 @@ func pageOffset(w http.ResponseWriter, r *http.Request) (int, bool) {
 
 	n, err := strconv.Atoi(token)
 	if err != nil || n < 0 {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"page "+strconv.Quote(token)+" is not a cursor this API returned in opc-next-page")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
+			"page "+strconv.Quote(token)+" is not a cursor this API returned in opc-next-page"))
 
 		return 0, false
 	}
@@ -320,5 +321,5 @@ func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) ([]T, bo
 
 // methodNotAllowed is the response for a verb a collection does not serve.
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed, "method not allowed")
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed, "method not allowed"))
 }

@@ -147,6 +147,9 @@ func lifecycleRows() []lifecycleRow {
 		}},
 		{Name: "aws-servicequotas", Leg: legAWS, Backends: both, Steps: quotaSteps(), Services: []string{"aws@<region>/servicequotas"}},
 		{Name: "azure-aro", Leg: legAzure, Backends: serve, Services: []string{"azure/aro", "azure/vnet"}},
+		{Name: "azure-conflicts", Leg: legAzure, Backends: serve, Services: []string{
+			"azure/dns", "azure/virtualmachines", "azure/vnet",
+		}},
 		{Name: "azure-containers-events", Leg: legAzure, Backends: serve, Services: []string{
 			"azure/acr", "azure/aks", "azure/eventgrid", "azure/iothub", "azure/servicebus",
 		}},
@@ -1254,6 +1257,8 @@ func importMissingErrors() map[string]string {
 		// The importer reads the cluster's SKU first and reports the API's
 		// error. The resource group is destroyed too, and ARM checks it first.
 		"azurerm_kubernetes_cluster": "unexpected status 404 (404 Not Found) with error: ResourceGroupNotFound",
+		// The importer reads the VM first and reports its absence itself.
+		"azurerm_virtual_machine_data_disk_attachment": "was not found therefore Data Disk Attachment cannot be imported",
 		// The importer reads the VM first to check its operating system, with
 		// the same API error.
 		"azurerm_linux_virtual_machine": "unexpected status 404 (404 Not Found) with error: ResourceGroupNotFound",

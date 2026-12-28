@@ -315,7 +315,7 @@ func decodeGateway(w http.ResponseWriter, r *http.Request) (gatewayRequest, bool
 	}
 
 	if r.Method == http.MethodPost && req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return req, false
 	}
 

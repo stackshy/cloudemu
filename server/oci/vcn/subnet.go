@@ -29,7 +29,7 @@ func (h *Handler) createSubnet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -38,9 +38,9 @@ func (h *Handler) createSubnet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !validDNSLabel(req.DNSLabel) {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
 			"dnsLabel must start with a letter, contain only letters and digits, "+
-				"and be at most 15 characters")
+				"and be at most 15 characters"))
 
 		return
 	}

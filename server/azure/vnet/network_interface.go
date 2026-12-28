@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -180,13 +179,7 @@ func (h *Handler) createNIC(w http.ResponseWriter, r *http.Request, rp azurearm.
 
 	ipConfigs, err := h.buildIPConfigs(r.Context(), rp.ResourceGroup, rp.ResourceName, req.Properties.IPConfigurations)
 	if err != nil {
-		if cerrors.IsFailedPrecondition(err) {
-			azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonPublicIPAddressCannotBeAssignedToMultipleIPConfigs))
-			return
-		}
-
 		azurearm.WriteCErr(w, err)
-
 		return
 	}
 
@@ -368,7 +361,7 @@ func (h *Handler) buildIPConfigs(
 			if kind, owner, claimed := h.publicIPClaimant(
 				ctx, p.PublicIPAddress.ID, pip.AllocationID, claimKindNIC, rg, nicName,
 			); claimed {
-				return nil, cerrors.Newf(cerrors.FailedPrecondition,
+				return nil, cerrors.NewReasonf(cerrors.FailedPrecondition, azurearm.ReasonPublicIPAddressCannotBeAssignedToMultipleIPConfigs,
 					"public IP %q is already associated with %s %q", p.PublicIPAddress.ID, kind, owner)
 			}
 

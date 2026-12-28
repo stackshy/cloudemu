@@ -3,6 +3,7 @@ package logging
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -43,8 +44,7 @@ func (h *Handler) serveLogs(w http.ResponseWriter, r *http.Request, rt *route) {
 // serveLogAction serves the one action OCI defines on a log.
 func (h *Handler) serveLogAction(w http.ResponseWriter, r *http.Request, rt *route) {
 	if rt.SubActions != subActions || rt.SubAction != actionChangeLogGp {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound,
-			"unknown log action "+rt.SubActions+"/"+rt.SubAction)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown log action "+rt.SubActions+"/"+rt.SubAction))
 
 		return
 	}
@@ -66,7 +66,7 @@ func (h *Handler) moveLog(w http.ResponseWriter, r *http.Request, groupID, logID
 	}
 
 	if req.TargetLogGroupID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "targetLogGroupId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "targetLogGroupId is required"))
 		return
 	}
 

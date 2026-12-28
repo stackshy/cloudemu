@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -39,7 +40,7 @@ func (h *Handler) createCompartment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if strings.TrimSpace(body.Description) == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "description is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "description is required"))
 		return
 	}
 
@@ -82,8 +83,8 @@ func (h *Handler) listCompartments(w http.ResponseWriter, r *http.Request) {
 	lifecycleState := r.URL.Query().Get("lifecycleState")
 
 	if lifecycleState != "" && !validCompartmentState(lifecycleState) {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"lifecycleState "+lifecycleState+" is not one of CREATING, ACTIVE, INACTIVE, DELETING, DELETED")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
+			"lifecycleState "+lifecycleState+" is not one of CREATING, ACTIVE, INACTIVE, DELETING, DELETED"))
 
 		return
 	}

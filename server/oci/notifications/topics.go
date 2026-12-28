@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -69,7 +70,7 @@ func (h *Handler) createTopic(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -195,7 +196,7 @@ func (h *Handler) changeTopicCompartment(w http.ResponseWriter, r *http.Request,
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -271,15 +272,13 @@ func sortSpec(w http.ResponseWriter, r *http.Request) (order [2]string, ok bool)
 	by, dir := query.Get("sortBy"), query.Get("sortOrder")
 
 	if by != "" && by != sortByTimeCreated && by != sortByLifecycleState {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"sortBy must be "+sortByTimeCreated+" or "+sortByLifecycleState)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "sortBy must be "+sortByTimeCreated+" or "+sortByLifecycleState))
 
 		return order, false
 	}
 
 	if dir != "" && dir != sortOrderAsc && dir != sortOrderDesc {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"sortOrder must be "+sortOrderAsc+" or "+sortOrderDesc)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "sortOrder must be "+sortOrderAsc+" or "+sortOrderDesc))
 
 		return order, false
 	}
@@ -321,8 +320,8 @@ func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) ([]T, bo
 	if token := ocirest.Page(r); token != "" {
 		n, err := strconv.Atoi(token)
 		if err != nil || n < 0 {
-			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-				"page "+strconv.Quote(token)+" is not a page token this listing issued")
+			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
+				"page "+strconv.Quote(token)+" is not a page token this listing issued"))
 
 			return nil, false
 		}

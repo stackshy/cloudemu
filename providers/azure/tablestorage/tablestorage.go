@@ -296,7 +296,7 @@ func checkIfMatch(currentETag, ifMatch string) error {
 	}
 
 	if ifMatch != currentETag {
-		return errors.New(errors.FailedPrecondition, "the update condition specified in the request was not satisfied")
+		return errors.New(errors.Aborted, "the update condition specified in the request was not satisfied")
 	}
 
 	return nil

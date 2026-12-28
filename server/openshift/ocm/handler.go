@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocmrest"
@@ -98,7 +99,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if p != clustersPrefix && !strings.HasPrefix(p, clustersPrefix+"/") {
-		writeOCMError(w, http.StatusNotFound, "OCM path not implemented: "+p)
+		writeCErr(w, cerrors.New(cerrors.NotFound, "OCM path not implemented: "+p))
 
 		return
 	}
@@ -129,7 +130,7 @@ func (h *Handler) serveClustersPath(w http.ResponseWriter, r *http.Request, p st
 	case len(parts) == 2 && parts[1] == "status" && r.Method == http.MethodGet:
 		h.getClusterStatus(w, r, parts[0])
 	default:
-		writeOCMError(w, http.StatusNotFound, "OCM sub-resource not found: "+rest)
+		writeCErr(w, cerrors.New(cerrors.NotFound, "OCM sub-resource not found: "+rest))
 	}
 }
 
@@ -140,7 +141,7 @@ func (h *Handler) serveClusterCollection(w http.ResponseWriter, r *http.Request)
 	case http.MethodGet:
 		h.listClusters(w, r)
 	default:
-		writeOCMError(w, http.StatusMethodNotAllowed, "method not allowed")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, ocmrest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -151,13 +152,13 @@ func (h *Handler) serveCluster(w http.ResponseWriter, r *http.Request, id string
 	case http.MethodDelete:
 		h.deleteCluster(w, r, id)
 	default:
-		writeOCMError(w, http.StatusMethodNotAllowed, "method not allowed")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, ocmrest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) serveCredentials(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
-		writeOCMError(w, http.StatusMethodNotAllowed, "method not allowed")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, ocmrest.ReasonMethodNotAllowed, "method not allowed"))
 
 		return
 	}

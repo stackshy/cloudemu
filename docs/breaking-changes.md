@@ -57,6 +57,7 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 - `GET /subscriptions/{id}/providers` lists all resource providers of Azure with their real versions. Before, it was a short list.
 - The kubeconfig of an AKS cluster with `aadProfile` runs `kubelogin`, as on Azure. Use `az aks get-credentials --admin` if you need a token in the file. With `disableLocalAccounts` that one is refused.
 - Creating or changing something in a resource group that is being deleted answers 409 `ResourceGroupBeingDeleted`. During a move it is 409 `ResourcesBeingMoved`. Wait until the first operation is done.
+- A change the state of a resource does not allow is 409 `Conflict`. The code was `PreconditionFailed`, which now only comes with a 412 for an outdated etag. Deleting an attached disk is 409 `OperationNotAllowed`, attaching a disk another VM has is 409 `ConflictingUserInput`, and a NAT gateway with a public IP that is in use is 400 `PublicIPAddressInUse`. Adjust code that compares these codes.
 - A VM needs a network interface that exists.
 - Cosmos DB checks `If-Match` on upserts and answers 412 when the document has changed. Read it again and retry. Documents also expire by their TTL.
 - Kusto needs a cluster, database and table that exist: 404 for the cluster, 400 for the other two. Create them first.
@@ -228,6 +229,7 @@ The old name comes first, then what to use instead. Many methods also take a `co
 
 **Azure providers**
 - The namespace methods of Event Grid take a context and an `EventGridRef` and return errors. Their types are in `services/eventbus/driver`, named `EventGrid...`
+- An outdated etag of Azure DNS, API Management, Table Storage and Cosmos DB is `errors.Aborted`, not `errors.FailedPrecondition`
 - `PurgeResourceGroup`, `PurgeComputeResourceGroup`: `Purge(ctx, scope.Scope)`
 - `EvictTree`: `PurgeTree`. `RecordMove`: `ResourceGroups.Move`
 - `SetNICAttacher`: `SetNetworkInterfaces`

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -102,8 +103,7 @@ func bundleSelector(w http.ResponseWriter, r *http.Request) (secretsdriver.OCIBu
 	if raw := query.Get("versionNumber"); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < 1 {
-			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-				"versionNumber "+raw+" is not a version number")
+			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "versionNumber "+raw+" is not a version number"))
 
 			return sel, false
 		}

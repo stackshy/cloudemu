@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -85,12 +86,12 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
 	if req.TopicID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "topicId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "topicId is required"))
 		return
 	}
 
@@ -295,10 +296,10 @@ func tokenParams(w http.ResponseWriter, r *http.Request) (token, protocol string
 
 	switch {
 	case token == "":
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "token is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "token is required"))
 		return "", "", false
 	case protocol == "":
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "protocol is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "protocol is required"))
 		return "", "", false
 	}
 

@@ -37,7 +37,7 @@ func (h *Handler) vcnAction(w http.ResponseWriter, r *http.Request, rt route) {
 	case actionRemoveVCNCIDR:
 		h.changeVCNCIDR(w, r, rt.ID, h.extras.RemoveVCNCIDR)
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown action "+rt.Action)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown action "+rt.Action))
 	}
 }
 
@@ -54,7 +54,7 @@ func (h *Handler) changeVCNCIDR(
 	}
 
 	if req.CIDRBlock == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "cidrBlock is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "cidrBlock is required"))
 		return
 	}
 
@@ -85,7 +85,7 @@ func (h *Handler) createVCN(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -94,16 +94,15 @@ func (h *Handler) createVCN(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !validDNSLabel(req.DNSLabel) {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
 			"dnsLabel must start with a letter, contain only letters and digits, "+
-				"and be at most 15 characters")
+				"and be at most 15 characters"))
 
 		return
 	}
 
 	if req.CIDRBlock != "" && len(req.CIDRBlocks) > 0 {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"cidrBlock and cidrBlocks are mutually exclusive")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "cidrBlock and cidrBlocks are mutually exclusive"))
 
 		return
 	}
@@ -150,9 +149,8 @@ func (h *Handler) listVCNs(w http.ResponseWriter, r *http.Request) {
 	lifecycleState := r.URL.Query().Get("lifecycleState")
 
 	if lifecycleState != "" && !validVCNState(lifecycleState) {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"lifecycleState "+lifecycleState+
-				" is not one of PROVISIONING, AVAILABLE, TERMINATING, TERMINATED")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "lifecycleState "+lifecycleState+
+			" is not one of PROVISIONING, AVAILABLE, TERMINATING, TERMINATED"))
 
 		return
 	}

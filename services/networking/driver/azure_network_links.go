@@ -14,6 +14,8 @@ const (
 	// AzureCodeInvalidResourceReference refuses a reference to a resource that
 	// does not exist.
 	AzureCodeInvalidResourceReference = "InvalidResourceReference"
+	// AzureCodePublicIPAddressInUse refuses a NAT gateway the public IP another resource holds.
+	AzureCodePublicIPAddressInUse = "PublicIPAddressInUse"
 	// AzureCodeEffectiveRoutesUnavailable refuses the effective routes of a
 	// network interface that is not on a running virtual machine.
 	AzureCodeEffectiveRoutesUnavailable = "BadRequest"

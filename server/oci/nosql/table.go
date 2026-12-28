@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -19,17 +20,17 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
 	if req.TableLimits == nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "tableLimits is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "tableLimits is required"))
 		return
 	}
 
 	if req.Name == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "name is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "name is required"))
 		return
 	}
 
@@ -68,7 +69,7 @@ func (h *Handler) listTables(w http.ResponseWriter, r *http.Request) {
 	sortBy, sortOrder, state := q.Get("sortBy"), q.Get("sortOrder"), q.Get("lifecycleState")
 
 	if msg := checkListTables(sortBy, sortOrder, state); msg != "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, msg)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, msg))
 		return
 	}
 
@@ -192,7 +193,7 @@ func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, id s
 	}
 
 	if req.ToCompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "toCompartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "toCompartmentId is required"))
 		return
 	}
 

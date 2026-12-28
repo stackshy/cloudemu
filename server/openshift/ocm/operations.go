@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/awsregions"
 	ocmdriver "github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
@@ -75,7 +76,7 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request) {
 
 	match, err := parseSearch(q.Get("search"))
 	if err != nil {
-		writeOCMError(w, http.StatusBadRequest, err.Error())
+		writeCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 
 		return
 	}
@@ -152,7 +153,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeOCMError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		writeCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid request body: "+err.Error()))
 
 		return false
 	}

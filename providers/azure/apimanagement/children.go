@@ -219,7 +219,7 @@ func childIfMatch(etag, ifMatch, kind, name string) error {
 		return nil
 	}
 
-	return cerrors.Newf(cerrors.FailedPrecondition,
+	return cerrors.Newf(cerrors.Aborted,
 		"the If-Match etag %s does not match the current state of %s %q", ifMatch, kind, name)
 }
 

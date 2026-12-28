@@ -232,7 +232,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	collection, id, action, ok := parseRoute(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, "InvalidParameter", "malformed identity path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed identity path"))
 		return
 	}
 
@@ -255,7 +255,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case segCompartments:
 		h.routeCompartment(w, r, id)
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, "NotFound", "unknown identity resource: "+collection)
+		ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.NotFound, ocirest.ReasonNotFound, "unknown identity resource: "+collection))
 	}
 }
 
@@ -294,7 +294,7 @@ func routeAction(w http.ResponseWriter, r *http.Request, collection, action stri
 		return
 	}
 
-	ocirest.WriteError(w, r, http.StatusNotFound, "NotFound", "unknown identity action: "+action)
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.NotFound, ocirest.ReasonNotFound, "unknown identity action: "+action))
 }
 
 // notEmulated reports an OCI operation this emulator deliberately does not
@@ -341,7 +341,7 @@ func (o *collectionOps) route(w http.ResponseWriter, r *http.Request, id string)
 // way real OCI does.
 func requireBodyCompartment(w http.ResponseWriter, r *http.Request, id string) bool {
 	if id == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return false
 	}
 
@@ -350,14 +350,13 @@ func requireBodyCompartment(w http.ResponseWriter, r *http.Request, id string) b
 
 // methodNotAllowed answers a verb the collection does not serve.
 func methodNotAllowed(w http.ResponseWriter, r *http.Request, kind string) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, "MethodNotAllowed",
-		"unsupported method "+r.Method+" on "+kind)
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed,
+		"unsupported method "+r.Method+" on "+kind))
 }
 
 // capabilityMissing answers a driver that does not model the OCI resource.
 func capabilityMissing(w http.ResponseWriter, r *http.Request, kind string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, "NotImplemented",
-		"the configured IAM driver does not model the OCI "+kind)
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "the configured IAM driver does not model the OCI "+kind))
 }
 
 // paginate applies OCI's page/limit window and returns the token for the next

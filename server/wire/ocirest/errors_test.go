@@ -39,7 +39,7 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("WriteDriverError", func(w http.ResponseWriter, r *http.Request, err error) { WriteDriverError(w, r, err) })
 	pair("WriteError 400 InvalidParameter", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, r, 400, "InvalidParameter", servetest.ErrorGoldenMessage)
+		WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

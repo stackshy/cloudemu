@@ -300,13 +300,13 @@ func parseNamespaced(rt route, rem string) (route, bool) {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parsePath(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "malformed Object Storage path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed Object Storage path"))
 		return
 	}
 
 	if h.extras == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"the wired storage driver does not implement OCI namespaces and compartments")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+			"the wired storage driver does not implement OCI namespaces and compartments"))
 
 		return
 	}
@@ -344,7 +344,7 @@ func (h *Handler) namespaceOK(w http.ResponseWriter, r *http.Request, namespace 
 		return true
 	}
 
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "namespace "+namespace+" not found")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "namespace "+namespace+" not found"))
 
 	return false
 }
@@ -399,7 +399,7 @@ func (h *Handler) serveBucket(w http.ResponseWriter, r *http.Request, rt *route)
 	case subReplicationPolicies, subReplicationSources:
 		notEmulated(w, r, "replication is not emulated; CloudEmu runs a single region")
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown collection "+rt.Sub)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown collection "+rt.Sub))
 	}
 }
 
@@ -431,17 +431,17 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rt *route)
 	case actionMakeWritable:
 		notEmulated(w, r, "makeBucketWritable is not emulated; replication never makes a bucket read-only here")
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown action "+rt.Rest)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown action "+rt.Rest))
 	}
 }
 
 func notEmulated(w http.ResponseWriter, r *http.Request, msg string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, msg)
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, msg))
 }
 
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed,
-		r.Method+" is not allowed on "+r.URL.Path)
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed,
+		r.Method+" is not allowed on "+r.URL.Path))
 }
 
 // errVersioningUnsupported reports a driver that keeps no version history.

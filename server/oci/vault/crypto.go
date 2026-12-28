@@ -37,8 +37,7 @@ func (h *Handler) serveCrypto(w http.ResponseWriter, r *http.Request, rt route) 
 	case segVerify:
 		h.verify(w, r)
 	default:
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			rt.seg(idxCollection)+" is not emulated")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, rt.seg(idxCollection)+" is not emulated"))
 	}
 }
 
@@ -245,7 +244,7 @@ func (h *Handler) requireKey(w http.ResponseWriter, r *http.Request, keyID strin
 }
 
 func missingField(w http.ResponseWriter, r *http.Request, name string) {
-	ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, name+" is required")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, name+" is required"))
 }
 
 func requireField(w http.ResponseWriter, r *http.Request, name, value string) bool {
@@ -266,7 +265,7 @@ func decodeField(w http.ResponseWriter, r *http.Request, name string, value *str
 
 	raw, err := base64.StdEncoding.DecodeString(*value)
 	if err != nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, name+" is not valid base64")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, name+" is not valid base64"))
 		return nil, false
 	}
 

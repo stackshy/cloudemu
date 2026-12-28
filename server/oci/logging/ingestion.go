@@ -3,6 +3,7 @@ package logging
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -12,8 +13,8 @@ import (
 // request.
 func (h *Handler) servePush(w http.ResponseWriter, r *http.Request, rt *route) {
 	if rt.ID == "" || rt.Sub != subActions || rt.SubID != actionPush {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound,
-			"the ingestion API publishes only POST /"+versionIngestion+"/logs/{logId}/actions/push")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound,
+			"the ingestion API publishes only POST /"+versionIngestion+"/logs/{logId}/actions/push"))
 
 		return
 	}
@@ -30,7 +31,7 @@ func (h *Handler) servePush(w http.ResponseWriter, r *http.Request, rt *route) {
 	}
 
 	if req.SpecVersion == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "specversion is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "specversion is required"))
 		return
 	}
 
@@ -39,7 +40,7 @@ func (h *Handler) servePush(w http.ResponseWriter, r *http.Request, rt *route) {
 	for i := range req.LogEntryBatches {
 		batch, err := toProviderBatch(&req.LogEntryBatches[i])
 		if err != nil {
-			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, err.Error())
+			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, err.Error()))
 			return
 		}
 

@@ -42,7 +42,7 @@ func (h *Handler) createPublicIP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -101,8 +101,7 @@ func resolvePublicIPLifetime(
 	// An ephemeral address exists only as an attachment, so OCI refuses to
 	// create one that names no private IP.
 	if lifetime == netdriver.OCILifetimeEphemeral && privateIPID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"privateIpId is required for an ephemeral public IP")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "privateIpId is required for an ephemeral public IP"))
 
 		return "", "", false
 	}

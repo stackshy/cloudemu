@@ -6,8 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
 )
@@ -157,7 +156,7 @@ func (h *Handler) serveOAuthAuthorize(w http.ResponseWriter, r *http.Request, ui
 // for them and tries again.
 func challengeOAuth(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Basic realm="openshift"`)
-	k8sstatus.WriteStatus(w, http.StatusUnauthorized, metav1.StatusReasonUnauthorized, "Unauthorized")
+	k8sstatus.WriteError(w, cerrors.New(cerrors.Unauthenticated, "Unauthorized"))
 }
 
 // redirectWithCode 302-redirects an authorization-code response to the

@@ -8,6 +8,16 @@ contrib/terraform:TestTerraformLifecycle/azure-aro/serve/plan
 contrib/terraform:TestTerraformLifecycle/azure-aro/serve/plan-after-update
 contrib/terraform:TestTerraformLifecycle/azure-aro/serve/snapshot-restore
 contrib/terraform:TestTerraformLifecycle/azure-aro/serve/update
+contrib/terraform:TestTerraformLifecycle/azure-conflicts/serve/apply
+contrib/terraform:TestTerraformLifecycle/azure-conflicts/serve/destroy
+contrib/terraform:TestTerraformLifecycle/azure-conflicts/serve/import
+contrib/terraform:TestTerraformLifecycle/azure-conflicts/serve/import-missing
+contrib/terraform:TestTerraformLifecycle/azure-conflicts/serve/init
+contrib/terraform:TestTerraformLifecycle/azure-conflicts/serve/persist-restart
+contrib/terraform:TestTerraformLifecycle/azure-conflicts/serve/plan
+contrib/terraform:TestTerraformLifecycle/azure-conflicts/serve/plan-after-update
+contrib/terraform:TestTerraformLifecycle/azure-conflicts/serve/snapshot-restore
+contrib/terraform:TestTerraformLifecycle/azure-conflicts/serve/update
 contrib/terraform:TestTerraformLifecycle/azure-containers-events/serve/apply
 contrib/terraform:TestTerraformLifecycle/azure-containers-events/serve/destroy
 contrib/terraform:TestTerraformLifecycle/azure-containers-events/serve/import

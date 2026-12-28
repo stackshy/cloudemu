@@ -545,7 +545,7 @@ The issues of the architecture audit. A known gap in a test and a `debt` line in
 | D4 | fixed | - | WS3-41 | Azure api-version |
 | E1 | fixed | - | WS3-21 | Catch-all handlers |
 | E2 | fixed | - | CRIT-E2 | AWS query routed without the service |
-| F1 | open | - | WS3-14 | Error mapping copied per handler |
+| F1 | fixed | - | WS3-14 | Error mapping copied per handler |
 | F2 | fixed | - | WS3-31 | AWS auth errors in one shape |
 | F3 | open | - | WS1-P10 | Providers speak HTTP (statuses in errors, net/http, outbound clients) |
 | G1 | open | - | - | Business rules, data and time in the server layer |

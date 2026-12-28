@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/admin"
 )
 
@@ -58,7 +57,7 @@ func (a *App) serveTimeTravelByName(w http.ResponseWriter, r *http.Request, name
 	switch r.Method {
 	case http.MethodPost:
 		if err := a.timetravel.Save(name); err != nil {
-			admin.WriteStateError(w, statusForError(err), err)
+			admin.WriteStateError(w, adminErrors().Resolve(err), err)
 
 			return
 		}
@@ -66,7 +65,7 @@ func (a *App) serveTimeTravelByName(w http.ResponseWriter, r *http.Request, name
 		writeNetJSON(w, map[string]string{"status": "saved", "name": name})
 	case http.MethodDelete:
 		if err := a.timetravel.Delete(name); err != nil {
-			writeNetErr(w, statusForError(err), err.Error())
+			writeNetErr(w, adminErrors().Resolve(err), err.Error())
 
 			return
 		}
@@ -86,7 +85,7 @@ func (a *App) serveRewind(w http.ResponseWriter, r *http.Request, name string) {
 
 	warnings, err := a.timetravel.Rewind(name)
 	if err != nil {
-		admin.WriteStateError(w, statusForError(err), err)
+		admin.WriteStateError(w, adminErrors().Resolve(err), err)
 
 		return
 	}
@@ -100,7 +99,7 @@ func (a *App) serveFork(w http.ResponseWriter, r *http.Request, from, to string)
 	}
 
 	if err := a.timetravel.Fork(from, to); err != nil {
-		writeNetErr(w, statusForError(err), err.Error())
+		writeNetErr(w, adminErrors().Resolve(err), err.Error())
 
 		return
 	}
@@ -117,18 +116,4 @@ func requirePost(w http.ResponseWriter, r *http.Request) bool {
 	writeNetErr(w, http.StatusMethodNotAllowed, "this snapshot action requires POST")
 
 	return false
-}
-
-// statusForError maps a registry error's canonical code to an HTTP status.
-func statusForError(err error) int {
-	switch {
-	case errors.IsNotFound(err):
-		return http.StatusNotFound
-	case errors.IsAlreadyExists(err):
-		return http.StatusConflict
-	case errors.IsInvalidArgument(err):
-		return http.StatusBadRequest
-	default:
-		return http.StatusInternalServerError
-	}
 }

@@ -34,6 +34,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -166,13 +167,12 @@ const routeService = "nosql"
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parsePath(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "malformed NoSQL path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed NoSQL path"))
 		return
 	}
 
 	if h.extras == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"the wired database driver does not implement OCI NoSQL tables")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "the wired database driver does not implement OCI NoSQL tables"))
 
 		return
 	}
@@ -214,7 +214,7 @@ func (h *Handler) serveTables(w http.ResponseWriter, r *http.Request, rt route) 
 		unemulated(w, r, "table usage",
 			"CloudEmu does not meter read, write and storage consumption")
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown sub-collection "+rt.Sub)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown sub-collection "+rt.Sub))
 	}
 }
 
@@ -238,7 +238,7 @@ func (h *Handler) serveTableAction(w http.ResponseWriter, r *http.Request, rt ro
 	}
 
 	if rt.Name != actionChangeCompartment {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown action "+rt.Name)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown action "+rt.Name))
 		return
 	}
 
@@ -247,11 +247,11 @@ func (h *Handler) serveTableAction(w http.ResponseWriter, r *http.Request, rt ro
 
 // unemulated reports a path the handler claims but cannot serve, naming why.
 func unemulated(w http.ResponseWriter, r *http.Request, what, why string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, what+" is not emulated: "+why)
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, what+" is not emulated: "+why))
 }
 
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed, "method not allowed")
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // accepted answers 202 with the work request an SDK waiter polls on.

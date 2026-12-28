@@ -3,6 +3,7 @@ package compute
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -26,7 +27,7 @@ func (h *Handler) createBootVolume(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -36,8 +37,8 @@ func (h *Handler) createBootVolume(w http.ResponseWriter, r *http.Request) {
 
 	source := toSourceDetails(req.SourceDetails)
 	if source.SourceType == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"sourceDetails is required: a boot volume is cloned from one or restored from a backup")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
+			"sourceDetails is required: a boot volume is cloned from one or restored from a backup"))
 
 		return
 	}
@@ -150,8 +151,7 @@ func (h *Handler) attachBootVolume(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.InstanceID == "" || req.BootVolumeID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"instanceId and bootVolumeId are required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "instanceId and bootVolumeId are required"))
 
 		return
 	}

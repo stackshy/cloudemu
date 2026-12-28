@@ -168,7 +168,7 @@ func (h *Handler) resolveNATGatewayAllocation(
 	if kind, owner, claimed := h.publicIPClaimant(
 		ctx, pipID, pip.AllocationID, claimKindNAT, rp.ResourceGroup, rp.ResourceName,
 	); claimed {
-		return "", cerrors.Newf(cerrors.FailedPrecondition,
+		return "", cerrors.NewReasonf(cerrors.FailedPrecondition, netdriver.AzureCodePublicIPAddressInUse,
 			"public IP %q is already associated with %s %q", pipID, kind, owner)
 	}
 

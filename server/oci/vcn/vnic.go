@@ -101,7 +101,7 @@ func (h *Handler) createPrivateIP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.VNICID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "vnicId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "vnicId is required"))
 		return
 	}
 
@@ -124,7 +124,7 @@ func (h *Handler) listPrivateIPs(w http.ResponseWriter, r *http.Request) {
 	subnetID := r.URL.Query().Get("subnetId")
 
 	if vnicID == "" && subnetID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "vnicId or subnetId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "vnicId or subnetId is required"))
 		return
 	}
 

@@ -9,6 +9,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
@@ -54,8 +55,7 @@ func (h *Handler) serveWatch(w http.ResponseWriter, r *http.Request, uid string,
 func streamWatch(w http.ResponseWriter, r *http.Request, watch k8s.Watch) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		k8sstatus.WriteStatus(w, http.StatusInternalServerError, metav1.StatusReasonInternalError,
-			"watch requires a flushable ResponseWriter")
+		k8sstatus.WriteError(w, cerrors.New(cerrors.Internal, "watch requires a flushable ResponseWriter"))
 
 		return
 	}

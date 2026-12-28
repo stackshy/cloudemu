@@ -40,7 +40,7 @@ func (h *Handler) lpgAction(w http.ResponseWriter, r *http.Request, rt route) {
 	}
 
 	if rt.Action != actionConnect {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown action "+rt.Action)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown action "+rt.Action))
 		return
 	}
 
@@ -51,7 +51,7 @@ func (h *Handler) lpgAction(w http.ResponseWriter, r *http.Request, rt route) {
 	}
 
 	if req.PeerID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "peerId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "peerId is required"))
 		return
 	}
 
@@ -71,7 +71,7 @@ func (h *Handler) createLPG(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 

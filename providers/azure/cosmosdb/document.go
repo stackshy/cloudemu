@@ -155,7 +155,7 @@ func (m *Mock) existing(td *tableData, key, ifMatch string) (map[string]any, err
 }
 
 func preconditionFailed() error {
-	return cerrors.NewReason(cerrors.FailedPrecondition, driver.CosmosPreconditionFailed,
+	return cerrors.NewReason(cerrors.Aborted, driver.CosmosPreconditionFailed,
 		"One of the specified pre-condition is not met.")
 }
 

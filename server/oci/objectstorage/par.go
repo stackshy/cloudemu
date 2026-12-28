@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -51,8 +52,7 @@ func (h *Handler) createPAR(w http.ResponseWriter, r *http.Request, bucket strin
 	if req.TimeExpires != "" {
 		expires, err := time.Parse(time.RFC3339, req.TimeExpires)
 		if err != nil {
-			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-				"timeExpires must be an RFC3339 timestamp: "+err.Error())
+			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "timeExpires must be an RFC3339 timestamp: "+err.Error()))
 
 			return
 		}
@@ -153,22 +153,21 @@ func (h *Handler) redeemPARObject(
 	w http.ResponseWriter, r *http.Request, rt *route, par *driver.OCIPreauthenticatedRequest,
 ) {
 	if rt.Sub != subObjects || rt.Rest == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"a pre-authenticated request addresses an object under /o/")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "a pre-authenticated request addresses an object under /o/"))
 
 		return
 	}
 
 	if rt.Bucket != par.Bucket {
-		ocirest.WriteError(w, r, http.StatusForbidden, codeNotAuthorized,
-			"pre-authenticated request is scoped to bucket "+par.Bucket)
+		ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.PermissionDenied, ocirest.ReasonNotAuthenticated,
+			"pre-authenticated request is scoped to bucket "+par.Bucket))
 
 		return
 	}
 
 	if !h.extras.PARAllows(par, parAccess(r.Method), rt.Rest) {
-		ocirest.WriteError(w, r, http.StatusForbidden, codeNotAuthorized,
-			"pre-authenticated request does not authorize "+r.Method+" on "+rt.Rest)
+		ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.PermissionDenied, ocirest.ReasonNotAuthenticated,
+			"pre-authenticated request does not authorize "+r.Method+" on "+rt.Rest))
 
 		return
 	}
@@ -204,8 +203,8 @@ func (h *Handler) listPARObjects(
 	}
 
 	if rt.Bucket != par.Bucket {
-		ocirest.WriteError(w, r, http.StatusForbidden, codeNotAuthorized,
-			"pre-authenticated request is scoped to bucket "+par.Bucket)
+		ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.PermissionDenied, ocirest.ReasonNotAuthenticated,
+			"pre-authenticated request is scoped to bucket "+par.Bucket))
 
 		return
 	}

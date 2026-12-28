@@ -189,7 +189,7 @@ func checkIfMatch(existed bool, s *driver.Service, ifMatch, name string) error {
 	}
 
 	if !existed || !etagMatches(s.Etag, ifMatch) {
-		return cerrors.Newf(cerrors.FailedPrecondition,
+		return cerrors.Newf(cerrors.Aborted,
 			"the If-Match etag %s does not match the current state of API Management service %q", ifMatch, name)
 	}
 

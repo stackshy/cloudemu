@@ -43,6 +43,7 @@ func TestCLI(t *testing.T) {
 		{Name: "CL2/get-missing-configmap", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)},
 			Run: cliKubectlMissingConfigMap},
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
+		{Name: "CL4/subnet-delete-in-use", Leg: servetest.LegAzure, Run: cliAzSubnetInUse},
 		{Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable},
 		{Name: "CL4/keyvault-secret-missing", Leg: servetest.LegAzure, Run: cliAzKeyVaultSecretMissing},
 		{Name: "CL4/activity-log-failed", Leg: servetest.LegAzure, Run: cliAzActivityFailed},
@@ -1527,6 +1528,32 @@ func cliAz(t *testing.T, inst *servetest.Instance) error {
 
 	if !strings.Contains(r.errOut, "ResourceGroupNotFound") {
 		return fmt.Errorf("%w: group show after delete: %s", errUnexpected, r.errOut)
+	}
+
+	return nil
+}
+
+// cliAzSubnetInUse deletes a subnet an interface still uses: az prints the code
+// Azure documents for it.
+func cliAzSubnetInUse(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	if err := attachNIC(ctx, inst, newCapture(inst)); err != nil {
+		return err
+	}
+
+	az, err := azCLI(ctx, t, inst)
+	if err != nil {
+		return err
+	}
+
+	r, err := az.fails(ctx, "network", "vnet", "subnet", "delete", "-n", conflictSubnet, "--vnet-name", conflictVNet, "-g", conflictRG)
+	if err != nil {
+		return err
+	}
+
+	if !strings.Contains(r.errOut, "InUseSubnetCannotBeDeleted") {
+		return fmt.Errorf("%w: az network vnet subnet delete exited %d: %s", errUnexpected, r.code, r.errOut)
 	}
 
 	return nil
