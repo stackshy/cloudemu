@@ -124,6 +124,15 @@
 == cloudasset feed
 400 application/json
 {"error":{"code":400,"message":"INVALID_ARGUMENT: feedId is required","status":"INVALID_ARGUMENT"}}
+== scheduler job
+400 application/json
+{"error":{"code":400,"message":"jobId is required","errors":[{"message":"jobId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== kms ring
+400 application/json
+{"error":{"code":400,"message":"keyRingId is required","errors":[{"message":"keyRingId is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms key
+400 application/json
+{"error":{"code":400,"message":"cryptoKeyId is required","errors":[{"message":"cryptoKeyId is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
 == certificatemanager no type
 400 application/json
 {"error":{"code":400,"message":"certificate must set one of managed or self_managed","errors":[{"message":"certificate must set one of managed or self_managed","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
@@ -193,6 +202,90 @@
 == filestore access mode in a patch
 400 application/json
 {"error":{"code":400,"message":"invalid accessMode","errors":[{"message":"invalid accessMode","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== scheduler no target
+400 application/json
+{"error":{"code":400,"message":"exactly one of httpTarget, pubsubTarget, appEngineHttpTarget must be set","errors":[{"message":"exactly one of httpTarget, pubsubTarget, appEngineHttpTarget must be set","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== scheduler method
+400 application/json
+{"error":{"code":400,"message":"invalid httpTarget.httpMethod","errors":[{"message":"invalid httpTarget.httpMethod","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== scheduler App Engine method
+400 application/json
+{"error":{"code":400,"message":"invalid appEngineHttpTarget.httpMethod","errors":[{"message":"invalid appEngineHttpTarget.httpMethod","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== scheduler method in a patch
+400 application/json
+{"error":{"code":400,"message":"invalid httpTarget.httpMethod","errors":[{"message":"invalid httpTarget.httpMethod","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== secretmanager no replication
+400 application/json
+{"error":{"code":400,"message":"replication is required","errors":[{"message":"replication is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== secretmanager empty replication
+400 application/json
+{"error":{"code":400,"message":"replication must specify automatic or userManaged","errors":[{"message":"replication must specify automatic or userManaged","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== secretmanager no replicas
+400 application/json
+{"error":{"code":400,"message":"userManaged replication requires at least one replica","errors":[{"message":"userManaged replication requires at least one replica","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== kms ring id
+400 application/json
+{"error":{"code":400,"message":"keyRingId must be 1-63 characters of [a-zA-Z0-9_-]","errors":[{"message":"keyRingId must be 1-63 characters of [a-zA-Z0-9_-]","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms key id
+400 application/json
+{"error":{"code":400,"message":"cryptoKeyId must be 1-63 characters of [a-zA-Z0-9_-]","errors":[{"message":"cryptoKeyId must be 1-63 characters of [a-zA-Z0-9_-]","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms no purpose
+400 application/json
+{"error":{"code":400,"message":"purpose is required and must be a valid CryptoKeyPurpose","errors":[{"message":"purpose is required and must be a valid CryptoKeyPurpose","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms purpose
+400 application/json
+{"error":{"code":400,"message":"purpose is required and must be a valid CryptoKeyPurpose","errors":[{"message":"purpose is required and must be a valid CryptoKeyPurpose","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms protection level
+400 application/json
+{"error":{"code":400,"message":"invalid versionTemplate.protectionLevel","errors":[{"message":"invalid versionTemplate.protectionLevel","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms no algorithm
+400 application/json
+{"error":{"code":400,"message":"versionTemplate.algorithm is required and must be a valid algorithm","errors":[{"message":"versionTemplate.algorithm is required and must be a valid algorithm","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms algorithm
+400 application/json
+{"error":{"code":400,"message":"versionTemplate.algorithm is required and must be a valid algorithm","errors":[{"message":"versionTemplate.algorithm is required and must be a valid algorithm","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms destroy duration
+400 application/json
+{"error":{"code":400,"message":"invalid destroyScheduledDuration","errors":[{"message":"invalid destroyScheduledDuration","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms rotation period
+400 application/json
+{"error":{"code":400,"message":"invalid rotationPeriod","errors":[{"message":"invalid rotationPeriod","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms patched algorithm
+400 application/json
+{"error":{"code":400,"message":"invalid versionTemplate.algorithm","errors":[{"message":"invalid versionTemplate.algorithm","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms patched protection level
+400 application/json
+{"error":{"code":400,"message":"invalid versionTemplate.protectionLevel","errors":[{"message":"invalid versionTemplate.protectionLevel","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms new version state
+400 application/json
+{"error":{"code":400,"message":"state must be ENABLED or DISABLED on create","errors":[{"message":"state must be ENABLED or DISABLED on create","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms version state
+400 application/json
+{"error":{"code":400,"message":"invalid state","errors":[{"message":"invalid state","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms plaintext
+400 application/json
+{"error":{"code":400,"message":"plaintext exceeds the 65536-byte limit","errors":[{"message":"plaintext exceeds the 65536-byte limit","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== clouddns deletion twice
+400 application/json
+{"error":{"code":400,"message":"the change's deletions list the resource record set www.example.com. (A) more than once","errors":[{"message":"the change's deletions list the resource record set www.example.com. (A) more than once","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== clouddns addition twice
+400 application/json
+{"error":{"code":400,"message":"the change's additions list the resource record set www.example.com. (A) more than once","errors":[{"message":"the change's additions list the resource record set www.example.com. (A) more than once","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== clouddns apex deletion
+400 application/json
+{"error":{"code":400,"message":"the resource record set at the zone apex (NS) cannot be deleted","errors":[{"message":"the resource record set at the zone apex (NS) cannot be deleted","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== clouddns no data
+400 application/json
+{"error":{"code":400,"message":"an addition must have a name, type, a non-negative ttl, and at least one rrdata","errors":[{"message":"an addition must have a name, type, a non-negative ttl, and at least one rrdata","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== clouddns outside the zone
+400 application/json
+{"error":{"code":400,"message":"the resource record set name a.example.org. is not within the managed zone's DNS name example.com.","errors":[{"message":"the resource record set name a.example.org. is not within the managed zone's DNS name example.com.","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== clouddns public forwarding
+400 application/json
+{"error":{"code":400,"message":"forwardingConfig and peeringConfig are only supported on private zones","errors":[{"message":"forwardingConfig and peeringConfig are only supported on private zones","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== clouddns forwarding target
+400 application/json
+{"error":{"code":400,"message":"invalid forwarding target ipv4Address \"bad\"","errors":[{"message":"invalid forwarding target ipv4Address \"bad\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
 == alloydb cluster
 404 application/json
 {"error":{"code":404,"message":"AlloyDB cluster \"none\" not found","status":"NOT_FOUND"}}

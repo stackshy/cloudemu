@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"google.golang.org/api/accesscontextmanager/v1"
@@ -18,12 +19,15 @@ import (
 	"google.golang.org/api/certificatemanager/v1"
 	"google.golang.org/api/cloudasset/v1"
 	"google.golang.org/api/clouddeploy/v1"
+	"google.golang.org/api/cloudkms/v1"
+	"google.golang.org/api/cloudscheduler/v1"
 	"google.golang.org/api/cloudtasks/v2"
 	"google.golang.org/api/composer/v1"
 	"google.golang.org/api/datafusion/v1"
 	"google.golang.org/api/dataplex/v1"
 	"google.golang.org/api/dataproc/v1"
 	"google.golang.org/api/datastream/v1"
+	"google.golang.org/api/dns/v1"
 	"google.golang.org/api/file/v1"
 	"google.golang.org/api/gkebackup/v1"
 	"google.golang.org/api/gkehub/v1"
@@ -32,6 +36,7 @@ import (
 	"google.golang.org/api/networkconnectivity/v1"
 	"google.golang.org/api/option"
 	"google.golang.org/api/privateca/v1"
+	"google.golang.org/api/secretmanager/v1"
 	"google.golang.org/api/securesourcemanager/v1"
 	"google.golang.org/api/spanner/v1"
 	"google.golang.org/api/sqladmin/v1"
@@ -102,7 +107,7 @@ func TestRefusalsGolden(t *testing.T) {
 
 	var got bytes.Buffer
 
-	for _, rows := range [][]refusal{missingIDs(), badFields(), notFound()} {
+	for _, rows := range [][]refusal{missingIDs(), badFields(), badChanges(), notFound()} {
 		for _, row := range rows {
 			log.last = nil
 
@@ -266,6 +271,17 @@ func missingIDs() []refusal {
 		{"cloudasset feed", sdkCall(cloudasset.NewService, func(s *cloudasset.Service) (any, error) {
 			return s.Feeds.Create("projects/demo", &cloudasset.CreateFeedRequest{Feed: &cloudasset.Feed{}}).Do()
 		})},
+		{"scheduler job", sdkCall(cloudscheduler.NewService, func(s *cloudscheduler.Service) (any, error) {
+			return s.Projects.Locations.Jobs.Create(refusalLoc, &cloudscheduler.Job{
+				HttpTarget: &cloudscheduler.HttpTarget{Uri: "https://example.com"},
+			}).Do()
+		})},
+		{"kms ring", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			return s.Projects.Locations.KeyRings.Create(refusalLoc, &cloudkms.KeyRing{}).Do()
+		})},
+		{"kms key", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			return s.Projects.Locations.KeyRings.CryptoKeys.Create(refusalLoc+"/keyRings/r", &cloudkms.CryptoKey{}).Do()
+		})},
 	}
 }
 
@@ -364,6 +380,144 @@ func badFields() []refusal {
 				FileShares: []*file.FileShareConfig{{NfsExportOptions: []*file.NfsExportOptions{{AccessMode: "BAD"}}}},
 			}).UpdateMask("file_shares").Do()
 		})},
+		{"scheduler no target", sdkCall(cloudscheduler.NewService, func(s *cloudscheduler.Service) (any, error) {
+			return s.Projects.Locations.Jobs.Create(refusalLoc, &cloudscheduler.Job{
+				Name: refusalLoc + "/jobs/j",
+			}).Do()
+		})},
+		{"scheduler method", sdkCall(cloudscheduler.NewService, func(s *cloudscheduler.Service) (any, error) {
+			return s.Projects.Locations.Jobs.Create(refusalLoc, &cloudscheduler.Job{
+				HttpTarget: &cloudscheduler.HttpTarget{HttpMethod: "BAD"},
+			}).Do()
+		})},
+		{"scheduler App Engine method", sdkCall(cloudscheduler.NewService, func(s *cloudscheduler.Service) (any, error) {
+			return s.Projects.Locations.Jobs.Create(refusalLoc, &cloudscheduler.Job{
+				AppEngineHttpTarget: &cloudscheduler.AppEngineHttpTarget{HttpMethod: "BAD"},
+			}).Do()
+		})},
+		{"scheduler method in a patch", sdkCall(cloudscheduler.NewService, func(s *cloudscheduler.Service) (any, error) {
+			return s.Projects.Locations.Jobs.Patch(refusalLoc+"/jobs/j", &cloudscheduler.Job{
+				HttpTarget: &cloudscheduler.HttpTarget{HttpMethod: "BAD"},
+			}).Do()
+		})},
+		{"secretmanager no replication", sdkCall(secretmanager.NewService, func(s *secretmanager.Service) (any, error) {
+			return s.Projects.Secrets.Create("projects/demo", &secretmanager.Secret{}).SecretId("s").Do()
+		})},
+		{"secretmanager empty replication", sdkCall(secretmanager.NewService, func(s *secretmanager.Service) (any, error) {
+			return s.Projects.Secrets.Create("projects/demo", &secretmanager.Secret{
+				Replication: &secretmanager.Replication{},
+			}).SecretId("s").Do()
+		})},
+		{"secretmanager no replicas", sdkCall(secretmanager.NewService, func(s *secretmanager.Service) (any, error) {
+			return s.Projects.Secrets.Create("projects/demo", &secretmanager.Secret{
+				Replication: &secretmanager.Replication{UserManaged: &secretmanager.UserManaged{}},
+			}).SecretId("s").Do()
+		})},
+		{"kms ring id", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			return s.Projects.Locations.KeyRings.Create(refusalLoc, &cloudkms.KeyRing{}).KeyRingId("a b").Do()
+		})},
+		{"kms key id", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			return s.Projects.Locations.KeyRings.CryptoKeys.Create(refusalLoc+"/keyRings/r", &cloudkms.CryptoKey{}).CryptoKeyId("a b").Do()
+		})},
+		{"kms no purpose", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			return s.Projects.Locations.KeyRings.CryptoKeys.Create(refusalLoc+"/keyRings/r", &cloudkms.CryptoKey{
+				Labels: map[string]string{"a": "b"},
+			}).CryptoKeyId("k").Do()
+		})},
+		{"kms purpose", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			return s.Projects.Locations.KeyRings.CryptoKeys.Create(refusalLoc+"/keyRings/r", &cloudkms.CryptoKey{
+				Purpose: "BAD",
+			}).CryptoKeyId("k").Do()
+		})},
+		{"kms protection level", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			return s.Projects.Locations.KeyRings.CryptoKeys.Create(refusalLoc+"/keyRings/r", &cloudkms.CryptoKey{
+				Purpose: "MAC", VersionTemplate: &cloudkms.CryptoKeyVersionTemplate{ProtectionLevel: "BAD"},
+			}).CryptoKeyId("k").Do()
+		})},
+		{"kms no algorithm", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			return s.Projects.Locations.KeyRings.CryptoKeys.Create(refusalLoc+"/keyRings/r", &cloudkms.CryptoKey{
+				Purpose: "MAC",
+			}).CryptoKeyId("k").Do()
+		})},
+		{"kms algorithm", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			return s.Projects.Locations.KeyRings.CryptoKeys.Create(refusalLoc+"/keyRings/r", &cloudkms.CryptoKey{
+				Purpose: "ENCRYPT_DECRYPT", VersionTemplate: &cloudkms.CryptoKeyVersionTemplate{Algorithm: "BAD"},
+			}).CryptoKeyId("k").Do()
+		})},
+		{"kms destroy duration", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			return s.Projects.Locations.KeyRings.CryptoKeys.Create(refusalLoc+"/keyRings/r", &cloudkms.CryptoKey{
+				Purpose: "ENCRYPT_DECRYPT", DestroyScheduledDuration: "BAD",
+			}).CryptoKeyId("k").Do()
+		})},
+		{"kms rotation period", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			return s.Projects.Locations.KeyRings.CryptoKeys.Create(refusalLoc+"/keyRings/r", &cloudkms.CryptoKey{
+				Purpose: "ENCRYPT_DECRYPT", RotationPeriod: "BAD",
+			}).CryptoKeyId("k").Do()
+		})},
+		{"kms patched algorithm", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			return s.Projects.Locations.KeyRings.CryptoKeys.Patch(refusalLoc+"/keyRings/r/cryptoKeys/k", &cloudkms.CryptoKey{
+				VersionTemplate: &cloudkms.CryptoKeyVersionTemplate{Algorithm: "BAD"},
+			}).UpdateMask("versionTemplate").Do()
+		})},
+		{"kms patched protection level", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			return s.Projects.Locations.KeyRings.CryptoKeys.Patch(refusalLoc+"/keyRings/r/cryptoKeys/k", &cloudkms.CryptoKey{
+				VersionTemplate: &cloudkms.CryptoKeyVersionTemplate{ProtectionLevel: "BAD"},
+			}).UpdateMask("versionTemplate").Do()
+		})},
+		{"kms new version state", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			versions := s.Projects.Locations.KeyRings.CryptoKeys.CryptoKeyVersions
+
+			return versions.Create(refusalLoc+"/keyRings/r/cryptoKeys/k", &cloudkms.CryptoKeyVersion{
+				State: "DESTROYED",
+			}).Do()
+		})},
+		{"kms version state", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			versions := s.Projects.Locations.KeyRings.CryptoKeys.CryptoKeyVersions
+
+			return versions.Patch(refusalLoc+"/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1", &cloudkms.CryptoKeyVersion{
+				State: "BAD",
+			}).UpdateMask("state").Do()
+		})},
+		{"kms plaintext", sdkCall(cloudkms.NewService, func(s *cloudkms.Service) (any, error) {
+			return s.Projects.Locations.KeyRings.CryptoKeys.Encrypt(refusalLoc+"/keyRings/r/cryptoKeys/k", &cloudkms.EncryptRequest{
+				Plaintext: strings.Repeat("AAAA", 1<<15),
+			}).Do()
+		})},
+	}
+}
+
+// badChanges sends Cloud DNS changes and zones whose content is refused.
+func badChanges() []refusal {
+	www := &dns.ResourceRecordSet{Name: "www.example.com.", Type: "A", Ttl: 60, Rrdatas: []string{"192.0.2.1"}}
+	change := func(c *dns.Change) func(context.Context, option.ClientOption) error {
+		return sdkCall(dns.NewService, func(s *dns.Service) (any, error) {
+			zone := &dns.ManagedZone{Name: "refusals", DnsName: "example.com.", Description: "d"}
+			if _, err := s.ManagedZones.Create("demo", zone).Do(); err != nil && !strings.Contains(err.Error(), "already exists") {
+				return nil, err
+			}
+
+			return s.Changes.Create("demo", "refusals", c).Do()
+		})
+	}
+	private := func(z *dns.ManagedZone) func(context.Context, option.ClientOption) error {
+		z.Name, z.DnsName, z.Description = "fwd", "fwd.example.", "d"
+
+		return sdkCall(dns.NewService, func(s *dns.Service) (any, error) { return s.ManagedZones.Create("demo", z).Do() })
+	}
+	forward := func(ip string) *dns.ManagedZoneForwardingConfig {
+		return &dns.ManagedZoneForwardingConfig{TargetNameServers: []*dns.ManagedZoneForwardingConfigNameServerTarget{{Ipv4Address: ip}}}
+	}
+
+	return []refusal{
+		{"clouddns deletion twice", change(&dns.Change{Deletions: []*dns.ResourceRecordSet{www, www}})},
+		{"clouddns addition twice", change(&dns.Change{Additions: []*dns.ResourceRecordSet{www, www}})},
+		{"clouddns apex deletion", change(&dns.Change{Deletions: []*dns.ResourceRecordSet{{Name: "example.com.", Type: "NS"}}})},
+		{"clouddns no data", change(&dns.Change{Additions: []*dns.ResourceRecordSet{{Name: "a.example.com.", Type: "A"}}})},
+		{"clouddns outside the zone", change(&dns.Change{
+			Additions: []*dns.ResourceRecordSet{{Name: "a.example.org.", Type: "A", Rrdatas: www.Rrdatas}},
+		})},
+		{"clouddns public forwarding", private(&dns.ManagedZone{ForwardingConfig: forward("192.0.2.1")})},
+		{"clouddns forwarding target", private(&dns.ManagedZone{Visibility: "private", ForwardingConfig: forward("bad")})},
 	}
 }
 
