@@ -99,6 +99,7 @@ type AlarmConfig struct {
 	Dimensions              map[string]string
 	ComparisonOperator      string // "GreaterThanThreshold", "LessThanThreshold", etc.
 	Threshold               float64
+	ThresholdSet            bool // the caller gave Threshold, also when it is 0
 	Period                  int
 	EvaluationPeriods       int
 	DatapointsToAlarm       int // M in the M-of-N rule; 0 defaults to EvaluationPeriods

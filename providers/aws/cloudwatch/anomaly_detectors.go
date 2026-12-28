@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"regexp"
 	"sort"
 	"time"
 
@@ -93,11 +94,11 @@ func cloneDetector(d *driver.AnomalyDetector) driver.AnomalyDetector {
 //
 //nolint:gocritic // hugeParam: the value form matches the other store methods.
 func (m *Mock) PutAnomalyDetector(_ context.Context, d driver.AnomalyDetector) error {
-	if len(d.Metrics) == 0 && (d.Namespace == "" || d.MetricName == "" || d.Stat == "") {
-		return errors.Newf(errors.InvalidArgument, "a detector needs a namespace, metric name and stat, or metrics")
+	if err := validateDetector(&d); err != nil {
+		return err
 	}
 
-	if err := validateMetricMath(d.Metrics, metricmath.ValidateOptions{Detector: true}); err != nil {
+	if err := validateDetectorConfiguration(&d); err != nil {
 		return err
 	}
 
@@ -163,6 +164,10 @@ func (m *Mock) markTrainedLocked(key string, old *anomalyDetectorData, at time.T
 //
 //nolint:gocritic // hugeParam: the value form matches the other store methods.
 func (m *Mock) DeleteAnomalyDetector(_ context.Context, d driver.AnomalyDetector) error {
+	if err := validateDetector(&d); err != nil {
+		return err
+	}
+
 	m.alarmMu.Lock()
 	defer m.alarmMu.Unlock()
 
@@ -351,4 +356,101 @@ func bandThreshold(a *alarmData) (bandID, inputID string, ok bool) {
 	}
 
 	return "", "", false
+}
+
+// Limits from the API reference.
+const (
+	maxDetectorDimensions   = 30
+	maxExcludedTimeRanges   = 10
+	maxMetricTimezoneLength = 50
+)
+
+// detectorStatPattern is the part of the Stat pattern of the API reference
+// that covers the standard statistics, percentiles and trimmed statistics.
+var detectorStatPattern = regexp.MustCompile(
+	`^((SampleCount|Average|Sum|Minimum|Maximum|IQM|(p|tc|tm|ts|wm)(\d{1,2}(\.\d{0,10})?|100))(_E|_L|_H)?|(TM|TC|TS|WM|PR)\(.+\))$`)
+
+// validateSingleDetector checks a detector on one metric.
+func validateSingleDetector(s *driver.AnomalyDetector) error {
+	for _, f := range []struct{ name, v string }{{keyNamespace, s.Namespace}, {keyMetricName, s.MetricName}, {keyStat, s.Stat}} {
+		if f.v == "" {
+			return refuse(reasonMissingParameter, "The parameter "+f.name+" is required.")
+		}
+	}
+
+	if !detectorStatPattern.MatchString(s.Stat) {
+		return refuse(reasonParameterValue, "The value "+s.Stat+" for parameter Stat is not valid.")
+	}
+
+	if len(s.Dimensions) > maxDetectorDimensions {
+		return refuse(reasonParameterValue, "A detector can have at most 30 dimensions.")
+	}
+
+	return nil
+}
+
+// validateMathDetector checks a metric-math detector's query list the way
+// PutMetricAlarm checks an alarm's.
+func validateMathDetector(queries []driver.MetricDataQuery) error {
+	if err := validateQueryCounts(queries); err != nil {
+		return err
+	}
+
+	ids, err := metricQueryIDs(queries)
+	if err != nil {
+		return err
+	}
+
+	if len(metricmath.Watched(queries, "")) != 1 {
+		return refuse(reasonValidation, "Exactly one element of the metrics list should return data.")
+	}
+
+	for i := range queries {
+		if _, isBand := metricmath.BandInput(queries[i].Expression); isBand {
+			return refuse(reasonValidation,
+				"Error in expression '"+queries[i].ID+"': ANOMALY_DETECTION_BAND cannot be used in an anomaly detector.")
+		}
+	}
+
+	if err := expressionRefsKnown(queries, ids); err != nil {
+		return err
+	}
+
+	if id, ok := metricmath.Cycle(queries); ok {
+		return refuse(reasonValidation, "Error in expression '"+id+"': Circular dependency in the metrics list.")
+	}
+
+	if err := metricmath.Validate(queries, metricmath.ValidateOptions{Detector: true}); err != nil {
+		return refuse(reasonValidation, err.Error())
+	}
+
+	return nil
+}
+
+// validateDetector checks which metric a detector models.
+func validateDetector(d *driver.AnomalyDetector) error {
+	if len(d.Metrics) > 0 {
+		return validateMathDetector(d.Metrics)
+	}
+
+	return validateSingleDetector(d)
+}
+
+// validateDetectorConfiguration checks the training configuration.
+func validateDetectorConfiguration(d *driver.AnomalyDetector) error {
+	if len(d.ExcludedTimeRanges) > maxExcludedTimeRanges {
+		return refuse(reasonLimitExceeded, "You can specify as many as 10 excluded time ranges.")
+	}
+
+	if len(d.MetricTimezone) > maxMetricTimezoneLength {
+		return refuse(reasonParameterValue, "The value for parameter MetricTimezone is too long.")
+	}
+
+	for _, r := range d.ExcludedTimeRanges {
+		if r.StartTime.IsZero() || r.EndTime.IsZero() || !r.StartTime.Before(r.EndTime) {
+			return refuse(reasonParameterValue, "Each excluded time range needs a StartTime before its EndTime.")
+		}
+	}
+
+	return nil
 }

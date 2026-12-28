@@ -3475,6 +3475,7 @@ services/monitoring/driver.GCPMonitoring.GCPListTimeSeries(context.Context, *GCP
 services/monitoring/driver.GCPMonitoring.GCPUpdate(context.Context, string, string, map[string]any, []string) (map[string]any, error)
 services/monitoring/driver.GCPMonitoring.GCPWriteTimeSeries(context.Context, string, []GCPTimeSeries) error
 services/monitoring/driver.MetricDefinitionLister.ListMetricDefinitions(context.Context, string) ([]MetricDefinition, error)
+services/monitoring/driver.MetricStatisticsReader.GetMetricStatistics(context.Context, *MetricStatisticsInput) ([]MetricStatistics, error)
 services/monitoring/driver.Monitoring.CreateAlarm(context.Context, AlarmConfig) error
 services/monitoring/driver.Monitoring.CreateNotificationChannel(context.Context, NotificationChannelConfig) (*NotificationChannelInfo, error)
 services/monitoring/driver.Monitoring.DeleteAlarm(context.Context, string) error

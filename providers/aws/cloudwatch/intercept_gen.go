@@ -269,6 +269,21 @@ func (a *API) GetMetricData(ctx context.Context, input driver.GetMetricInput) (*
 		func(ctx context.Context) (*driver.MetricDataResult, error) { return a.Mock.GetMetricData(ctx, input) })
 }
 
+func (a *API) GetMetricStatistics(ctx context.Context, in *driver.MetricStatisticsInput) ([]driver.MetricStatistics, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetMetricStatistics(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "GetMetricStatistics", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) ([]driver.MetricStatistics, error) {
+			return a.Mock.GetMetricStatistics(ctx, in)
+		})
+}
+
 func (a *API) GetMetricStream(ctx context.Context, name string) (*driver.MetricStreamInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

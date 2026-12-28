@@ -16,7 +16,6 @@ server/aws/cloudwatch:ListMetricStreams	debt	H1	H1-def-driverless-providers	2
 server/aws/cloudwatch:ListMetricsActive	debt	H1	H1-def-driverless-providers
 server/aws/cloudwatch:ListMetricsDetailed	debt	H1	H1-def-driverless-providers
 server/aws/cloudwatch:MetricStreamTags	debt	H1	H1-def-driverless-providers
-server/aws/cloudwatch:MetricUnits	debt	H1	H1-def-driverless-providers
 server/aws/cloudwatch:PutAnomalyDetector	debt	H1	H1-def-driverless-providers
 server/aws/cloudwatch:PutCompositeAlarm	debt	H1	H1-def-driverless-providers	2
 server/aws/cloudwatch:PutDashboard	debt	H1	H1-def-driverless-providers

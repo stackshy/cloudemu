@@ -12,14 +12,6 @@ import (
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
-const (
-	statSum         = "Sum"
-	statMinimum     = "Minimum"
-	statMaximum     = "Maximum"
-	statSampleCount = "SampleCount"
-	statAverage     = "Average"
-)
-
 // putMetricDataInput mirrors the AWS wire shape for the operation. Field
 // names are CBOR-tagged so the decoder matches the JSON-ish names the SDK
 // sends (CBOR preserves string keys).
@@ -92,14 +84,14 @@ func (h *Handler) getMetricStatistics(w http.ResponseWriter, r *http.Request, bo
 		return
 	}
 
-	res, err := h.getMetricStatisticsCore(r.Context(), &in)
+	points, err := h.getMetricStatisticsCore(r.Context(), &in)
 	if err != nil {
 		writeDriverErr(w, err)
 		return
 	}
 
-	out := getMetricStatisticsOutput{Label: res.Label}
-	for _, dp := range res.Datapoints {
+	out := getMetricStatisticsOutput{Label: in.MetricName}
+	for _, dp := range points {
 		out.Datapoints = append(out.Datapoints, datapointCBR(dp))
 	}
 

@@ -8,6 +8,7 @@ import (
 const (
 	errInvalidRequest        = "InvalidRequest"
 	errMalformedQuery        = "MalformedQueryString"
+	errInvalidFormat         = "InvalidFormat"
 	errInvalidNextToken      = "InvalidNextToken"
 	errInvalidParameterValue = "InvalidParameterValue"
 	errInvalidParameterCombo = "InvalidParameterCombination"
