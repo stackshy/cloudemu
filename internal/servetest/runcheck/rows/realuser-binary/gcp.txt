@@ -500,6 +500,7 @@ cmd/cloudemu:TestServeWireErrors/x16/gcp-oneplatform/shape
 cmd/cloudemu:TestServeWireErrors/x17/gcp-oneplatform/reached
 cmd/cloudemu:TestServeWireErrors/x17/gcp-oneplatform/shape
 cmd/cloudemu:TestServeWorkers/gcp/pubsub/push-after-reset
+cmd/cloudemu:TestServeWorkers/serve/cloudlogging-under-lock
 cmd/cloudemu:TestSnapshotListReadsHeaderOnly
 cmd/cloudemu:TestSnapshotSaveDaemonDown
 cmd/cloudemu:TestSnapshotSaveListLoadDelete
@@ -590,6 +591,7 @@ internal/servetest:TestIssuesParse/issues-no-table.md
 internal/servetest:TestIssuesParse/issues-no-title.md
 internal/servetest:TestIssuesParse/issues-short-row.md
 internal/servetest:TestIssuesParse/issues-unsorted.md
+internal/servetest:TestKeyPathsAbstractsIDsWithoutDigit
 internal/servetest:TestKeyPathsAbstractsNamesAndIDs
 internal/servetest:TestLegAndJobSkips/heavy
 internal/servetest:TestLegAndJobSkips/other-leg

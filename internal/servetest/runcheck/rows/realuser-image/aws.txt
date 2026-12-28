@@ -793,6 +793,7 @@ internal/servetest:TestIssuesParse/issues-no-table.md
 internal/servetest:TestIssuesParse/issues-no-title.md
 internal/servetest:TestIssuesParse/issues-short-row.md
 internal/servetest:TestIssuesParse/issues-unsorted.md
+internal/servetest:TestKeyPathsAbstractsIDsWithoutDigit
 internal/servetest:TestKeyPathsAbstractsNamesAndIDs
 internal/servetest:TestLegAndJobSkips/heavy
 internal/servetest:TestLegAndJobSkips/other-leg

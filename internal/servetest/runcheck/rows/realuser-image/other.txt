@@ -121,6 +121,10 @@ cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/env-only
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/storage-dir
 cmd/cloudemu:TestServeEnginesImage/auth/admin/auth
 cmd/cloudemu:TestServeEnginesImage/auth/k8s/auth/after-restore
+cmd/cloudemu:TestServeEnginesImage/auth/k8s/auth/aks-aad-token
+cmd/cloudemu:TestServeEnginesImage/auth/k8s/auth/aks-aad-token-on-local-cluster
+cmd/cloudemu:TestServeEnginesImage/auth/k8s/auth/aks-aad-token-wrong-audience
+cmd/cloudemu:TestServeEnginesImage/auth/k8s/auth/aks-local-accounts-off
 cmd/cloudemu:TestServeEnginesImage/auth/k8s/auth/anonymous
 cmd/cloudemu:TestServeEnginesImage/auth/k8s/auth/cloud-port
 cmd/cloudemu:TestServeEnginesImage/auth/k8s/auth/eks-get-token
@@ -423,6 +427,7 @@ internal/servetest:TestIssuesParse/issues-no-title.md
 internal/servetest:TestIssuesParse/issues-short-row.md
 internal/servetest:TestIssuesParse/issues-unsorted.md
 internal/servetest:TestK8sTLSWithDescribeClusterCA
+internal/servetest:TestKeyPathsAbstractsIDsWithoutDigit
 internal/servetest:TestKeyPathsAbstractsNamesAndIDs
 internal/servetest:TestLegAndJobSkips/heavy
 internal/servetest:TestLegAndJobSkips/other-leg

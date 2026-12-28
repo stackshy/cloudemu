@@ -88,7 +88,7 @@ server/azure/synapse	debt	G1	G1-def-server-rules
 server/azure/tablestorage	debt	G1	G1-def-server-rules	7
 server/azure/tags	debt	G1	G1-def-server-rules	2
 server/azure/virtualmachines	debt	G1	G1-def-server-rules	60
-server/azure/vnet	debt	G1	G1-def-server-rules	74
+server/azure/vnet	debt	G1	G1-def-server-rules	73
 server/gcp/accesscontextmanager	debt	G1	G1-def-server-rules	2
 server/gcp/alloydb	debt	G1	G1-def-server-rules	4
 server/gcp/apigateway	debt	G1	G1-def-server-rules

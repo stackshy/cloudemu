@@ -63,7 +63,6 @@ azure/cosmospostgresql	drift	-	no fixture has a resource of this service yet (no
 azure/datafactory	drift	-	no fixture has a resource of this service yet (no unit yet: reported with DR-serve-parity-guards)
 azure/devcenter	drift	-	no fixture has a resource of this service yet (no unit yet: reported with DR-serve-parity-guards)
 azure/digitaltwins	drift	-	no fixture has a resource of this service yet (no unit yet: reported with DR-serve-parity-guards)
-azure/dns	drift	-	no fixture has a resource of this service yet (no unit yet: reported with DR-serve-parity-guards)
 azure/elasticsan	drift	-	no fixture has a resource of this service yet (no unit yet: reported with DR-serve-parity-guards)
 azure/firewall	drift	-	no fixture has a resource of this service yet (no unit yet: reported with DR-serve-parity-guards)
 azure/frontdoor	drift	-	no fixture has a resource of this service yet (no unit yet: reported with DR-serve-parity-guards)
