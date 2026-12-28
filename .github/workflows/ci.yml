@@ -40,7 +40,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A new title or description is an edit too: it waits instead of stopping the run.
+  cancel-in-progress: ${{ github.event.action != 'edited' || github.event.changes.base.ref.from != '' }}
 
 jobs:
   # Classifies the change so the heavy Go jobs can be skipped for a docs-only
