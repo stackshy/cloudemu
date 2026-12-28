@@ -161,6 +161,7 @@ And their helpers and data:
 
 - `internal/servetest/` starts servers and has the ports, TLS and the admin client. It uses only the standard library, so `contrib/terraform` can import it.
 - `internal/servetest/runcheck/` has the lists of rows that CI expects.
+- `internal/platformcheck/` type-checks the CLI for every platform a release ships. CI runs it on a pull request.
 - `internal/sdkconfig/` has the SDK clients, `EnsureGCPProject` and `EnsureAzureSubscription`. `cmd/cloudemu/clients_test.go` has thin wrappers around them.
 - `persist/persisttest/` moves state through a snapshot in a test.
 - `testdata/errors.golden` next to a handler has the expected error answers. For the real-user tests they are in `cmd/cloudemu/testdata/errors/<row>.golden`.
