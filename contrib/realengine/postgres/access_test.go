@@ -211,7 +211,7 @@ func networkAddress(t *testing.T) string {
 		}
 	}
 
-	t.Skip("this machine has no network address")
+	t.Fatal("this test needs a network address, and this machine has none")
 
 	return ""
 }
