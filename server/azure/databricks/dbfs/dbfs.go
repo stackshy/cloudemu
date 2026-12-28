@@ -54,14 +54,6 @@ const (
 	actRead      = "read"
 )
 
-// Databricks error codes.
-const (
-	codeInvalidParam = "INVALID_PARAMETER_VALUE"
-	codeNotFoundPath = "ENDPOINT_NOT_FOUND"
-	codeMalformed    = "MALFORMED_REQUEST"
-	codeMethod       = "INVALID_PARAMETER_VALUE"
-)
-
 // Handler serves the DBFS data-plane REST API.
 type Handler struct {
 	dp driver.DBFS

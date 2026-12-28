@@ -6,10 +6,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
-// errInvalidParameter is the ARM error code real Compute returns for a
-// request body that fails schema validation.
-const errInvalidParameter = "InvalidParameter"
-
 // missingParam builds the ARM "required property is missing" error real
 // Compute returns for an absent mandatory VM property.
 func missingParam(target string) *cerrors.Error {

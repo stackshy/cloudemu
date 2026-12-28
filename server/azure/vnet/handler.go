@@ -1760,21 +1760,6 @@ func findNSGInGroup(ctx context.Context, n netdriver.Networking, rg, name string
 	return nil, cerrors.Newf(cerrors.NotFound, "networkSecurityGroup %s not found", name)
 }
 
-func findNSGByName(ctx context.Context, n netdriver.Networking, name string) (*netdriver.SecurityGroupInfo, error) {
-	infos, err := n.DescribeSecurityGroups(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range infos {
-		if tagOr(infos[i].Tags, armNSGTag, "") == name {
-			return &infos[i], nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "networkSecurityGroup %s not found", name)
-}
-
 // findPublicIPByName matches by both the ARM name tag and, when rg is
 // non-empty, the resource-group tag: a public IP in a different resource
 // group with the same name must not match (see armPublicIPRGTag).

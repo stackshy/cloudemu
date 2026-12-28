@@ -114,12 +114,6 @@ func wsfsJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// wsfsErrorBody is the Databricks error envelope shape.
-type wsfsErrorBody struct {
-	ErrorCode string `json:"error_code"`
-	Message   string `json:"message"`
-}
-
 // writeErr writes err as the API answers it.
 func writeErr(w http.ResponseWriter, err error) {
 	azurearm.WriteJSONDataPlaneCErr(w, azurearm.DatabricksErrors(), err)

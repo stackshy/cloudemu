@@ -16,8 +16,6 @@ const (
 	minNameLen      = 4
 	maxNameLen      = 30
 	maxLabels       = 64
-
-	reasonCondition = "conditionNotMet"
 )
 
 var projectIDRe = regexp.MustCompile(`^[a-z][a-z0-9-]*[a-z0-9]$`)

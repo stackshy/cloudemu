@@ -9,10 +9,6 @@ import (
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// networkWatcherCountLimitCode is ARM's 400 code for a second network watcher
-// in one region of a subscription.
-const networkWatcherCountLimitCode = "NetworkWatcherCountLimitReached"
-
 // Properties every verbatim network resource reports read-only.
 const (
 	propProvisioningState = "provisioningState"

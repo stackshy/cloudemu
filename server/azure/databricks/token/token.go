@@ -44,13 +44,6 @@ const (
 	actDelete = "delete"
 )
 
-// Databricks error codes.
-const (
-	codeInvalid   = "INVALID_PARAMETER_VALUE"
-	codeEndpoint  = "ENDPOINT_NOT_FOUND"
-	codeMalformed = "MALFORMED_REQUEST"
-)
-
 // Handler serves the Databricks token data-plane REST API.
 type Handler struct {
 	dp driver.Tokens

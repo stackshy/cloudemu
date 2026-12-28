@@ -48,12 +48,6 @@ const (
 	resServicePrincipals = "ServicePrincipals"
 )
 
-// Databricks/SCIM error codes.
-const (
-	codeMalformed    = "MALFORMED_REQUEST"
-	codeNotFoundPath = "ENDPOINT_NOT_FOUND"
-)
-
 // Backend is what the handler needs of the Databricks driver.
 type Backend interface {
 	driver.CurrentUsers

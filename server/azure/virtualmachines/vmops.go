@@ -14,8 +14,6 @@ import (
 const (
 	priorityTagSpot = "Spot"
 
-	errOperationNotAllowed = "OperationNotAllowed"
-
 	displayProvisioningSucceeded = "Provisioning succeeded"
 )
 
