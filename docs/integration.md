@@ -38,9 +38,11 @@ s3 = boto3.client("s3", endpoint_url="http://127.0.0.1:4566",
 
 ```go
 client, err := storage.NewClient(ctx,
-	option.WithEndpoint("http://127.0.0.1:4569"),
+	option.WithEndpoint("http://127.0.0.1:4569/storage/v1/"),
 	option.WithoutAuthentication())
 ```
+
+Only Cloud Storage needs the path. Without it, the client retries forever and your app seems to hang. For Compute Engine and the others, use `http://127.0.0.1:4569`.
 
 Don't leave out `WithoutAuthentication()`. The SDK would go looking for real Google credentials.
 
@@ -110,7 +112,7 @@ Paste this into the `AGENTS.md` of your project:
 ```markdown
 CloudEmu is a local emulator of cloud APIs. To use it with this app, run it as a server and
 change only the SDK endpoint: AWS_ENDPOINT_URL or o.BaseEndpoint (plus UsePathStyle for S3),
-GCP option.WithEndpoint + option.WithoutAuthentication, Azure arm.ClientOptions with the
+GCP option.WithEndpoint + option.WithoutAuthentication (Cloud Storage: add /storage/v1/), Azure arm.ClientOptions with the
 ResourceManager endpoint, Databricks Config.Host. Read the endpoint from the environment or
 the config, so production keeps the real cloud. Do not mock the SDK clients, and do not import
 the CloudEmu Go module from production code. Running it in-process with httptest.NewServer is
