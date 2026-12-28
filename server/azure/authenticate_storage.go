@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -13,6 +14,8 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
+	"github.com/stackshy/cloudemu/v2/server/azure/queue"
+	"github.com/stackshy/cloudemu/v2/server/azure/tablestorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -34,6 +37,8 @@ type storageAccounts interface {
 	storagedriver.StorageAccountKeys
 	storagedriver.AzureBlobExtensions
 	storagedriver.AccountServiceSettings
+	storagedriver.BucketAttributes
+	HeadObject(ctx context.Context, bucket, key string) (*storagedriver.ObjectInfo, error)
 }
 
 // accountAddress is a handler of a data plane, which knows how a
@@ -51,6 +56,9 @@ type storageAuthenticator struct {
 	tokens   iamdriver.AzureTokens
 	accounts storageAccounts
 	clock    config.Clock
+	// enforce adds the limits a SAS only has under --enforce-auth: the access
+	// policies, the key range, blob tags and overwrites.
+	enforce bool
 }
 
 // storageRequest is what a request to the storage data plane addresses.
@@ -100,14 +108,19 @@ func (r *storageRequest) containerKey() string {
 // permissions of a SAS hold with authentication off too; its signature is
 // checked by Authenticate.
 func (a storageAuthenticator) Scope(r *http.Request, c *server.Call) error {
-	sas, ok := azurestorage.ParseSAS(r.URL.Query())
-	if !ok || r.Header.Get("Authorization") != "" {
+	sas, ok := azurestorage.RequestSAS(r)
+	if !ok {
 		return nil
 	}
 
 	req := addressOf(r, c)
 
-	limits, err := a.limitsOf(&req, sas)
+	return a.checkLimits(&req, sas)
+}
+
+// checkLimits checks that r is within the window and the grants of a SAS.
+func (a storageAuthenticator) checkLimits(r *storageRequest, sas azurestorage.SAS) error {
+	limits, err := a.limitsOf(r, sas)
 	if err != nil {
 		return err
 	}
@@ -116,33 +129,54 @@ func (a storageAuthenticator) Scope(r *http.Request, c *server.Call) error {
 		return err
 	}
 
-	parts := []storageRequest{req}
-	if a.service == azurestorage.TableService && req.path == pathTableBatch {
-		parts = batchParts(&req)
+	return a.checkGrant(r, sas, limits.Permission)
+}
+
+// checkGrant checks that a SAS with the permissions sp allows r. Only the
+// account key and Entra tokens read or write an access policy.
+// https://learn.microsoft.com/en-us/rest/api/storageservices/set-container-acl#authorization
+func (a storageAuthenticator) checkGrant(r *storageRequest, sas azurestorage.SAS, sp string) error {
+	if a.enforce && r.q.Get("comp") == compACL {
+		return errNotAuthorized()
 	}
 
-	for i := range parts {
-		if err := a.checkGrant(&parts[i], sas, limits.Permission); err != nil {
-			return err
-		}
+	if a.service == azurestorage.TableService && r.path == pathTableBatch {
+		return a.checkBatch(r, sas, sp)
+	}
+
+	if err := a.allows(a.neededBy(r), tableOf(r.path), sas, sp); err != nil {
+		return err
+	}
+
+	if !a.enforce {
+		return nil
+	}
+
+	switch a.service {
+	case azurestorage.TableService:
+		return checkKeys(r, sas.KeyRange())
+	case azurestorage.BlobService:
+		return a.checkOverwrite(r, sp)
+	case azurestorage.QueueService:
 	}
 
 	return nil
 }
 
-// checkGrant checks that a SAS with the permissions sp allows r.
-func (a storageAuthenticator) checkGrant(r *storageRequest, sas azurestorage.SAS, sp string) error {
-	need := neededBy(a.service, r)
-
+func (a storageAuthenticator) allows(need sasNeed, table string, sas azurestorage.SAS, sp string) error {
 	if sas.Account() {
 		return need.allowedByAccount(sas, a.service)
 	}
 
-	if need.accountSAS || (a.service == azurestorage.TableService && !strings.EqualFold(sas.Table(), tableOf(r.path))) {
-		return cerrors.New(cerrors.PermissionDenied, "This request is not authorized to perform this operation.")
+	if need.accountSAS || (a.service == azurestorage.TableService && !strings.EqualFold(sas.Table(), table)) {
+		return errNotAuthorized()
 	}
 
 	return need.allowedBy(sp)
+}
+
+func errNotAuthorized() error {
+	return cerrors.New(cerrors.PermissionDenied, "This request is not authorized to perform this operation.")
 }
 
 // limitsOf returns the window and permissions of a SAS: its own, and those of
@@ -196,7 +230,7 @@ func firstSet(a, b string) string {
 }
 
 // checkWindow refuses a SAS before its start and from its expiry on. A time that does
-// not parse is no limit.
+// not parse is no limit here; checkSigned refuses it.
 func checkWindow(limits storagedriver.SignedIdentifier, now time.Time) error {
 	if t, ok := azurestorage.ParseSASTime(limits.Start); ok && now.Before(t) {
 		return errStorageAuth("the SAS start time (st) is in the future.")
@@ -211,25 +245,38 @@ func checkWindow(limits storagedriver.SignedIdentifier, now time.Time) error {
 
 // Authenticate implements server.Authenticator.
 func (a storageAuthenticator) Authenticate(r *http.Request, c *server.Call) (context.Context, error) {
-	if token, ok := bearerToken(r); ok {
-		return bearerContext(r, a.tokens, token, storageAudience)
-	}
-
 	req := addressOf(r, c)
 
-	if key, ok := azurestorage.ParseSharedKey(r); ok {
-		return a.sharedKey(&req, key)
+	ctx, err := a.signIn(&req)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := a.checkCopySource(&req, c); err != nil {
+		return nil, err
+	}
+
+	return ctx, nil
+}
+
+func (a storageAuthenticator) signIn(r *storageRequest) (context.Context, error) {
+	if token, ok := bearerToken(r.Request); ok {
+		return bearerContext(r.Request, a.tokens, token, storageAudience)
+	}
+
+	if key, ok := azurestorage.ParseSharedKey(r.Request); ok {
+		return a.sharedKey(r, key)
 	}
 
 	if r.Header.Get("Authorization") != "" {
 		return nil, cerrors.New(cerrors.Unauthenticated, "Request is missing a Bearer authentication token")
 	}
 
-	if sas, ok := azurestorage.ParseSAS(r.URL.Query()); ok {
-		return a.sas(&req, sas)
+	if sas, ok := azurestorage.ParseSAS(r.q); ok {
+		return a.sas(r, sas)
 	}
 
-	return a.anonymous(&req)
+	return a.anonymous(r)
 }
 
 func (a storageAuthenticator) sharedKey(r *storageRequest, k azurestorage.SharedKey) (context.Context, error) {
@@ -240,6 +287,10 @@ func (a storageAuthenticator) sharedKey(r *storageRequest, k azurestorage.Shared
 
 	if age := a.clock.Now().Sub(date); age > maxClockSkew || age < -maxClockSkew {
 		return nil, errStorageAuth("the date header is too far from the server time.")
+	}
+
+	if err := a.checkKeyAccess(r); err != nil {
+		return nil, err
 	}
 
 	if k.Account != r.accountName() || !a.anyKey(r, func(key string) bool { return k.Signs(r.Request, a.service, key) }) {
@@ -254,13 +305,66 @@ func (a storageAuthenticator) sas(r *storageRequest, sas azurestorage.SAS) (cont
 		return nil, errStorageAuth("cloudemu issues no user delegation keys.")
 	}
 
+	if err := a.checkKeyAccess(r); err != nil {
+		return nil, err
+	}
+
 	sas.Resource = azurestorage.CanonicalizedResource(a.service, r.accountName(), a.signedPath(r, sas))
 
 	if !a.anyKey(r, func(key string) bool { return sas.SignedWith(a.service, r.accountName(), key) }) {
 		return nil, errStorageAuth("signature did not match.")
 	}
 
+	if err := a.checkSigned(r, sas); err != nil {
+		return nil, err
+	}
+
 	return withStorageCaller(r, r.accountName()), nil
+}
+
+// checkSigned checks what only counts in a SAS with a good signature: that its
+// window can be read, and the address of the caller.
+func (a storageAuthenticator) checkSigned(r *storageRequest, sas azurestorage.SAS) error {
+	limits, err := a.limitsOf(r, sas)
+	if err != nil {
+		return err
+	}
+
+	if _, ok := azurestorage.ParseSASTime(limits.Expiry); !ok {
+		return errStorageAuth("the SAS expiry time (se) is missing or malformed.")
+	}
+
+	if _, ok := azurestorage.ParseSASTime(limits.Start); !ok && limits.Start != "" {
+		return errStorageAuth("the SAS start time (st) is malformed.")
+	}
+
+	addr, err := netip.ParseAddrPort(r.RemoteAddr)
+	if !sas.AllowsIP(addr.Addr()) || (err != nil && sas.LimitsIP()) {
+		return cerrors.NewReason(cerrors.PermissionDenied, azurestorage.ReasonAuthorizationSourceIPMismatch,
+			"This request is not authorized to perform this operation using this source IP.")
+	}
+
+	return nil
+}
+
+// checkKeyAccess refuses the account keys, and with them every SAS, when the
+// account was set to take Entra tokens only.
+func (a storageAuthenticator) checkKeyAccess(r *storageRequest) error {
+	if a.accounts == nil {
+		return nil
+	}
+
+	attrs, err := a.accounts.BucketAttributes(r.Context(), r.accountName())
+	if err != nil {
+		return err
+	}
+
+	if attrs.AllowSharedKeyAccess != nil && !*attrs.AllowSharedKeyAccess {
+		return cerrors.NewReason(cerrors.PermissionDenied, azurestorage.ReasonKeyBasedAuthenticationNotPermitted,
+			"Key based authentication is not permitted on this storage account.")
+	}
+
+	return nil
 }
 
 // signedPath is the path a service SAS signs: the container or the blob, the
@@ -300,27 +404,60 @@ const (
 	publicBlob      = "blob"
 )
 
-// anonymous lets a request without credentials read a public container. Azure
-// answers any other anonymous read as if the resource did not exist.
-// https://learn.microsoft.com/en-us/azure/storage/blobs/anonymous-read-access-configure
+// bearerChallengeVersion is the first x-ms-version that answers a refused
+// anonymous read with 401. Older ones answer 404, or 409 when the account
+// allows no public access.
+const bearerChallengeVersion = "2019-12-12"
+
+// anonymous lets a request without credentials read a public container.
+// https://learn.microsoft.com/en-us/rest/api/storageservices/authorize-with-azure-active-directory#responses-to-anonymous-read-requests
 func (a storageAuthenticator) anonymous(r *storageRequest) (context.Context, error) {
-	container, blob := r.container()
+	noCredentials := cerrors.NewReason(cerrors.Unauthenticated, azurestorage.ReasonNoCredentials,
+		"Server failed to authenticate the request. Please refer to the information in the www-authenticate header.")
 
-	if a.service != azurestorage.BlobService || container == "" || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
-		return nil, cerrors.NewReason(cerrors.Unauthenticated, azurestorage.ReasonNoCredentials,
-			"Server failed to authenticate the request. Please refer to the information in the www-authenticate header.")
+	// On a bare host a queue or table of an unknown account looks like a blob.
+	// Neither is ever public.
+	otherService := a.service != azurestorage.BlobService || queue.IsClient(r.Request) || tablestorage.IsClient(r.Request)
+
+	if container, _ := r.container(); otherService || container == "" || !isRead(r.Method) {
+		return nil, noCredentials
 	}
 
+	err := a.checkPublicRead(r)
+	if err != nil && r.Header.Get("X-Ms-Version") >= bearerChallengeVersion {
+		return nil, noCredentials
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return authctx.WithCaller(r.Context(), authctx.Caller{Cloud: cloudName, Kind: authctx.KindAnonymous}), nil
+}
+
+// checkPublicRead refuses a read that the public access level of the container
+// does not open. An access policy is for signed requests only.
+func (a storageAuthenticator) checkPublicRead(r *storageRequest) error {
 	level := ""
-	if a.accounts != nil {
+
+	if a.accounts != nil && r.q.Get("comp") != compACL {
 		level, _, _ = a.accounts.ContainerAccessPolicy(r.Context(), r.containerKey())
+
+		attrs, err := a.accounts.BucketAttributes(r.Context(), r.accountName())
+		if err != nil {
+			return err
+		}
+
+		if err := attrs.CheckPublicAccess(level); err != nil {
+			return err
+		}
 	}
 
-	if level == publicContainer || (level == publicBlob && blob != "") {
-		return authctx.WithCaller(r.Context(), authctx.Caller{Cloud: cloudName, Kind: authctx.KindAnonymous}), nil
+	if _, blob := r.container(); level == publicContainer || (level == publicBlob && blob != "") {
+		return nil
 	}
 
-	return nil, cerrors.NewReason(cerrors.NotFound, azurestorage.ReasonResourceNotFound, "The specified resource does not exist.")
+	return cerrors.NewReason(cerrors.NotFound, azurestorage.ReasonResourceNotFound, "The specified resource does not exist.")
 }
 
 // withStorageCaller names the storage account as the caller: a key belongs to

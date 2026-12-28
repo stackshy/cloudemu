@@ -124,6 +124,9 @@ func (h *Handler) Routes() []server.Route {
 	})
 }
 
+// headerCopySource is the URL Copy Blob reads from.
+const headerCopySource = "X-Ms-Copy-Source"
+
 // AuthScheme is how the callers of the blob service sign in.
 const AuthScheme server.AuthScheme = "azure-blob"
 
@@ -354,7 +357,7 @@ func (h *Handler) putBlobOp(w http.ResponseWriter, r *http.Request, container, b
 		return
 	}
 
-	if r.Header.Get("X-Ms-Copy-Source") != "" {
+	if r.Header.Get(headerCopySource) != "" {
 		h.copyBlob(w, r, container, blob)
 		return
 	}
@@ -538,6 +541,11 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, contai
 		return
 	}
 
+	if err := h.checkPublicAccess(r, container, publicAccess); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	if err := h.bucket.CreateBucket(r.Context(), container); err != nil {
 		if cerrors.IsAlreadyExists(err) {
 			writeErr(w, cerrors.New(cerrors.AlreadyExists, "The specified container already exists."))
@@ -558,6 +566,13 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, contai
 	w.Header().Set("ETag", containerETag(container, created))
 	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 	w.WriteHeader(http.StatusCreated)
+}
+
+// checkPublicAccess refuses a public container when its account allows none.
+func (h *Handler) checkPublicAccess(r *http.Request, container, publicAccess string) error {
+	accounts, _ := h.bucket.(storagedriver.BucketAttributes)
+
+	return azurestorage.CheckPublicAccess(r.Context(), accounts, storagedriver.AzureAccountOf(container), publicAccess)
 }
 
 // applyCreateContainerSettings stores the metadata and public access level a
@@ -1391,8 +1406,7 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, container, bl
 		return
 	}
 
-	src := r.Header.Get("X-Ms-Copy-Source")
-	srcBucket, srcKey := h.extractCopySource(r, src)
+	srcBucket, srcKey := h.extractCopySource(r)
 
 	if srcBucket == "" || srcKey == "" {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid x-ms-copy-source"))
@@ -1438,17 +1452,25 @@ func (h *Handler) performCopy(r *http.Request, container, blob string, src stora
 	return h.bucket.CopyObject(r.Context(), container, blob, src)
 }
 
-// extractCopySource parses x-ms-copy-source which is a full URL like
-// "https://account.blob.core.windows.net/{container}/{blob}".
-func (h *Handler) extractCopySource(r *http.Request, src string) (container, blob string) {
-	u, err := url.Parse(src)
+// CopySource returns the blob a request copies from and its URL, whose query
+// may hold a SAS token of its own. A URL that names no blob has an empty
+// container or blob.
+func (h *Handler) CopySource(r *http.Request) (account, container, blob string, u *url.URL) {
+	u, err := url.Parse(r.Header.Get(headerCopySource))
 	if err != nil {
-		return "", ""
+		return "", "", "", nil
 	}
 
 	account, path := h.resolveAccount(r, u.Host, u.Path, u.Query())
 	container, blob = parseBlobPath(path)
 
+	return account, container, blob, u
+}
+
+// extractCopySource parses x-ms-copy-source which is a full URL like
+// "https://account.blob.core.windows.net/{container}/{blob}".
+func (h *Handler) extractCopySource(r *http.Request) (container, blob string) {
+	account, container, blob, _ := h.CopySource(r)
 	if container == "" {
 		return "", ""
 	}

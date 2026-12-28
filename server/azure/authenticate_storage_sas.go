@@ -2,12 +2,12 @@ package azure
 
 import (
 	"net/http"
-	"net/url"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/tablestorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
+	tabledriver "github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
 )
 
 // The permission letters of a SAS.
@@ -20,6 +20,8 @@ const (
 	sasList    = "l"
 	sasUpdate  = "u"
 	sasProcess = "p"
+	sasTags    = "t"
+	sasFilter  = "f"
 )
 
 // The resource type letters of an account SAS.
@@ -74,10 +76,10 @@ func errSASMismatch(reason, what string) error {
 		"This request is not authorized to perform this operation using this "+what+".")
 }
 
-// neededBy returns what r needs of a SAS for service svc.
+// neededBy returns what r needs of a SAS.
 // https://learn.microsoft.com/en-us/rest/api/storageservices/create-account-sas#blob-service
-func neededBy(svc azurestorage.Service, r *storageRequest) sasNeed {
-	switch svc {
+func (a storageAuthenticator) neededBy(r *storageRequest) sasNeed {
+	switch a.service {
 	case azurestorage.QueueService:
 		return queueNeed(r)
 	case azurestorage.TableService:
@@ -85,7 +87,7 @@ func neededBy(svc azurestorage.Service, r *storageRequest) sasNeed {
 	case azurestorage.BlobService:
 	}
 
-	return blobNeed(r)
+	return blobNeed(r, a.enforce)
 }
 
 func isRead(method string) bool { return method == http.MethodGet || method == http.MethodHead }
@@ -93,29 +95,50 @@ func isRead(method string) bool { return method == http.MethodGet || method == h
 const (
 	compList        = "list"
 	compAppendBlock = "appendblock"
+	compACL         = "acl"
+	compTags        = "tags"
+	compFindBlobs   = "blobs"
+	compBlockList   = "blocklist"
 )
 
-func blobNeed(r *storageRequest) sasNeed {
+// blobNeed asks for the permissions of blob tags only with tags set.
+func blobNeed(r *storageRequest, tags bool) sasNeed {
 	container, blob := r.container()
 	comp := r.q.Get("comp")
-	n := sasNeed{resource: sasTypeObject}
 
 	if blob == "" {
-		n.resource = sasTypeContainer
-		if container == "" {
-			n.resource = sasTypeService
-		}
+		return containerNeed(r, container, comp, tags)
+	}
+
+	n := sasNeed{resource: sasTypeObject, any: managePermission(r.Method)}
+
+	switch {
+	case isRead(r.Method) && comp == compList:
+		n.any = sasList
+	case tags && comp == compTags:
+		n.any = sasTags
+	case r.Method == http.MethodPut && comp == compAppendBlock:
+		n.any = sasAdd + sasWrite
+	}
+
+	return n
+}
+
+// containerNeed is what an operation on a container, or on the account when
+// container is empty, needs.
+func containerNeed(r *storageRequest, container, comp string, tags bool) sasNeed {
+	n := sasNeed{resource: sasTypeContainer}
+	if container == "" {
+		n.resource = sasTypeService
 	}
 
 	switch {
 	case isRead(r.Method) && comp == compList:
 		n.any = sasList
-	case blob == "":
-		n.accountSAS = true
-		n.any = managePermission(r.Method)
-	case r.Method == http.MethodPut && comp == compAppendBlock:
-		n.any = sasAdd + sasWrite
+	case tags && isRead(r.Method) && comp == compFindBlobs:
+		n.any = sasFilter
 	default:
+		n.accountSAS = true
 		n.any = managePermission(r.Method)
 	}
 
@@ -228,42 +251,79 @@ func tableOf(path string) string {
 	return name
 }
 
-// maxBatchBytes is the limit of the Table service for a batch.
-const maxBatchBytes = 4 << 20
+// batchNeed is what an operation of a table batch needs.
+func batchNeed(op tabledriver.BatchOpType) sasNeed {
+	n := sasNeed{resource: sasTypeObject}
 
-// batchParts returns the operations in the body of a table batch, each a
-// request line with its headers. The handler refuses a body it cannot read.
-func batchParts(r *storageRequest) []storageRequest {
-	body, err := server.PeekBody(r.Request, maxBatchBytes)
+	switch op {
+	case tabledriver.BatchInsert:
+		n.any = sasAdd
+	case tabledriver.BatchDelete:
+		n.any = sasDelete
+	case tabledriver.BatchUpdateMerge, tabledriver.BatchUpdateReplace:
+		n.any = sasUpdate
+	case tabledriver.BatchUpsertMerge, tabledriver.BatchUpsertReplace:
+		n.all = sasAdd + sasUpdate
+	default:
+		n.all = sasAdd + sasUpdate + sasDelete
+	}
+
+	return n
+}
+
+// checkBatch checks every operation of a table batch, as the handler reads it.
+// A batch that cannot be read is refused here.
+func (a storageAuthenticator) checkBatch(r *storageRequest, sas azurestorage.SAS, sp string) error {
+	ops, table, err := tablestorage.ReadBatch(r.Request, r.account)
 	if err != nil {
+		return cerrors.New(cerrors.InvalidArgument, cerrors.Message(err))
+	}
+
+	if len(ops) == 0 {
+		return cerrors.New(cerrors.InvalidArgument, "empty change set")
+	}
+
+	for i := range ops {
+		if err := a.allows(batchNeed(ops[i].Type), table, sas, sp); err != nil {
+			return err
+		}
+
+		if a.enforce && !sas.KeyRange().Contains(ops[i].PartitionKey, ops[i].RowKey) {
+			return errNotAuthorized()
+		}
+	}
+
+	return nil
+}
+
+// checkKeys checks that the entity r names is in the key range of a table SAS.
+// The handler limits a query to the range.
+func checkKeys(r *storageRequest, open azurestorage.KeyRange) error {
+	if open == (azurestorage.KeyRange{}) || tableOf(r.path) == "" || tablestorage.IsQuery(r.path) {
 		return nil
 	}
 
-	var parts []storageRequest
-
-	for line := range strings.Lines(string(body)) {
-		line = strings.TrimSpace(line)
-
-		if name, value, ok := strings.Cut(line, ":"); ok && len(parts) > 0 && strings.EqualFold(name, "If-Match") {
-			parts[len(parts)-1].Header.Set("If-Match", strings.TrimSpace(value))
-			continue
-		}
-
-		fields := strings.Fields(line)
-		if len(fields) != 3 || !strings.HasPrefix(fields[2], "HTTP/") {
-			continue
-		}
-
-		u, err := url.Parse(fields[1])
-		if err != nil {
-			continue
-		}
-
-		path := strings.TrimPrefix(strings.TrimPrefix(u.Path, "/"), r.account+"/")
-		parts = append(parts, storageRequest{
-			Request: &http.Request{Method: fields[0], Header: http.Header{}}, account: r.account, path: path, q: u.Query(),
-		})
+	if pk, rk, ok := tablestorage.EntityKeys(r.Request, r.path); !ok || !open.Contains(pk, rk) {
+		return errNotAuthorized()
 	}
 
-	return parts
+	return nil
+}
+
+// checkOverwrite refuses to replace a blob with a SAS that only creates blobs.
+func (a storageAuthenticator) checkOverwrite(r *storageRequest, sp string) error {
+	_, blob := r.container()
+	comp := r.q.Get("comp")
+
+	if a.accounts == nil || blob == "" || r.Method != http.MethodPut || strings.Contains(sp, sasWrite) ||
+		(comp != "" && comp != compBlockList) {
+		return nil
+	}
+
+	if _, err := a.accounts.HeadObject(r.Context(), r.containerKey(), blob); err != nil {
+		return nil //nolint:nilerr // no blob to replace; the handler answers for a missing container
+	}
+
+	return cerrors.NewReason(cerrors.PermissionDenied, azurestorage.ReasonUnauthorizedBlobOverwrite,
+		"This request is not authorized to perform blob overwrites.")
 }

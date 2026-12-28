@@ -106,7 +106,7 @@ func New(mq mqdriver.MessageQueue) *Handler {
 //     (?restype=service|account): these shapes are byte-for-byte identical to
 //     Blob's, and Azure tells them apart by hostname. The Queue handler claims
 //     them on an {account}.queue host, and on a bare host only for a Queue
-//     client (see isQueueClient). Every other root request goes to Blob.
+//     client (see IsClient). Every other root request goes to Blob.
 //
 // A path-style /{account}/ prefix naming an existing storage account is
 // peeled before the shape checks (see resolve).
@@ -171,7 +171,7 @@ func matchesRootOp(r *http.Request, queueHost bool) bool {
 	q := r.URL.Query()
 	listQueues := r.Method == http.MethodGet && q.Get("comp") == compList && q.Get("restype") == ""
 
-	return (listQueues || azurearm.IsStorageServiceOp(q)) && (queueHost || isQueueClient(r))
+	return (listQueues || azurearm.IsStorageServiceOp(q)) && (queueHost || IsClient(r))
 }
 
 // matchesQueueOp reports whether a bare /{queue} request is a queue create,

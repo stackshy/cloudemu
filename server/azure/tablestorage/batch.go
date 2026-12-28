@@ -40,7 +40,7 @@ func (h *Handler) batch(w http.ResponseWriter, r *http.Request, account string) 
 		return
 	}
 
-	ops, table, err := parseBatch(w, r)
+	ops, table, err := parseBatch(w, r, account)
 	if err != nil {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, cerrors.Message(err)))
 		return
@@ -54,11 +54,6 @@ func (h *Handler) batch(w http.ResponseWriter, r *http.Request, account string) 
 	if len(ops) > maxBatchOps {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, "change set exceeds 100 operations"))
 		return
-	}
-
-	// A path-style change set addresses its entities as /{account}/{table}(…).
-	if account != "" {
-		table = strings.TrimPrefix(table, account+"/")
 	}
 
 	results, applyErr := h.ts.ApplyBatch(r.Context(), tableKey(account, table), ops)
@@ -78,7 +73,7 @@ func (h *Handler) batch(w http.ResponseWriter, r *http.Request, account string) 
 
 // parseBatch decodes the multipart batch body into an ordered op list and the
 // (single) target table name.
-func parseBatch(w http.ResponseWriter, r *http.Request) ([]driver.BatchOp, string, error) {
+func parseBatch(w http.ResponseWriter, r *http.Request, account string) ([]driver.BatchOp, string, error) {
 	changeset, err := changesetReader(w, r)
 	if err != nil {
 		return nil, "", err
@@ -114,6 +109,11 @@ func parseBatch(w http.ResponseWriter, r *http.Request) ([]driver.BatchOp, strin
 		}
 
 		ops = append(ops, op)
+	}
+
+	// A path-style change set addresses its entities as /{account}/{table}(…).
+	if account != "" {
+		table = strings.TrimPrefix(table, account+"/")
 	}
 
 	return ops, table, nil

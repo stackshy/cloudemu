@@ -55,7 +55,7 @@ func newAuthenticators(d *Drivers, dataPlane dataPlaneScope) map[server.AuthSche
 	registry, _ := d.ACR.(crdriver.AzureRegistryTokens)
 
 	storage := func(svc azurestorage.Service) storageAuthenticator {
-		return storageAuthenticator{service: svc, tokens: d.Tokens, accounts: accounts, clock: d.Clock}
+		return storageAuthenticator{service: svc, tokens: d.Tokens, accounts: accounts, clock: d.Clock, enforce: d.EnforceAuth}
 	}
 
 	return map[server.AuthScheme]server.Authenticator{

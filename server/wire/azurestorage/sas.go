@@ -1,6 +1,8 @@
 package azurestorage
 
 import (
+	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -34,11 +36,24 @@ const (
 	paramDelegatedObjectID = "skoid"
 )
 
+// blobVersion is the sr of a SAS for one version of a blob.
+const blobVersion = "bv"
+
 // SAS is a shared access signature: the parameters of an account SAS or of a
 // service SAS. Resource is the canonicalized resource a service SAS is for.
 type SAS struct {
 	params   url.Values
 	Resource string
+}
+
+// RequestSAS reads the SAS token r signs in with. An Authorization header goes
+// before a token in the query.
+func RequestSAS(r *http.Request) (s SAS, ok bool) {
+	if r.Header.Get("Authorization") != "" {
+		return s, false
+	}
+
+	return ParseSAS(r.URL.Query())
 }
 
 // ParseSAS reads the SAS token of a request's query. ok is false when the
@@ -157,10 +172,16 @@ func (s SAS) serviceString(svc Service) string {
 
 	switch svc {
 	case TableService:
-		f = append(f, s.fields("spk", "srk", "epk", "erk")...)
+		k := s.KeyRange()
+		f = append(f, k.StartPartition, k.StartRow, k.EndPartition, k.EndRow)
 	case BlobService:
 		if s.params.Get(paramVersion) >= sasVersionResource {
-			f = append(f, s.fields(paramResource, "snapshot")...)
+			moment := "snapshot"
+			if s.params.Get(paramResource) == blobVersion {
+				moment = "versionid"
+			}
+
+			f = append(f, s.fields(paramResource, moment)...)
 		}
 
 		if s.params.Get(paramVersion) >= sasVersionEncryptionScope {
@@ -172,6 +193,72 @@ func (s SAS) serviceString(svc Service) string {
 	}
 
 	return join(f...)
+}
+
+// KeyRange is the part of a table a SAS opens. An empty field is no limit.
+type KeyRange struct{ StartPartition, StartRow, EndPartition, EndRow string }
+
+// KeyRange returns the keys of a table SAS.
+func (s SAS) KeyRange() KeyRange {
+	return KeyRange{
+		StartPartition: s.params.Get("spk"), StartRow: s.params.Get("srk"),
+		EndPartition: s.params.Get("epk"), EndRow: s.params.Get("erk"),
+	}
+}
+
+// From returns the keys a query starts at: those of its continuation token, or
+// the start of the range when that is later.
+func (k KeyRange) From(partitionKey, rowKey string) (fromPartition, fromRow string) {
+	if partitionKey < k.StartPartition || (partitionKey == k.StartPartition && rowKey < k.StartRow) {
+		return k.StartPartition, k.StartRow
+	}
+
+	return partitionKey, rowKey
+}
+
+// Contains reports whether the entity with these keys is in the range. A row
+// key only limits the partition it is given with.
+func (k KeyRange) Contains(partitionKey, rowKey string) bool {
+	switch {
+	case partitionKey < k.StartPartition, partitionKey == k.StartPartition && rowKey < k.StartRow:
+		return false
+	case k.EndPartition == "":
+		return true
+	case partitionKey > k.EndPartition:
+		return false
+	}
+
+	return partitionKey < k.EndPartition || k.EndRow == "" || rowKey <= k.EndRow
+}
+
+// LimitsIP reports whether s is for some callers only.
+func (s SAS) LimitsIP() bool { return s.params.Get(paramIP) != "" }
+
+// AllowsIP reports whether a caller at addr is in the signed address or range
+// of addresses. A SAS without one allows every caller.
+func (s SAS) AllowsIP(addr netip.Addr) bool {
+	from, to, isRange := strings.Cut(s.params.Get(paramIP), "-")
+	if from == "" {
+		return true
+	}
+
+	if !isRange {
+		to = from
+	}
+
+	low, err := netip.ParseAddr(from)
+	if err != nil {
+		return false
+	}
+
+	high, err := netip.ParseAddr(to)
+	if err != nil {
+		return false
+	}
+
+	addr = addr.Unmap()
+
+	return addr.Compare(low) >= 0 && addr.Compare(high) <= 0
 }
 
 // CanonicalizedResource is the resource a service SAS of svc signs. path is

@@ -82,14 +82,14 @@ var queueSDKProducts = []string{
 	"azsdk-net-storage.queues",
 }
 
-// isQueueClient reports whether a request on a host that does not name its
+// IsClient reports whether a request on a host that does not name its
 // service comes from an Azure SDK Queue client. List Queues and the
 // account-level service calls have the same shape as their Blob counterparts,
 // so on a bare host only a product token of the User-Agent (such as
 // "azsdk-go-azqueue/v1.0.0") picks Queue. Free text such as an application id
 // is ignored, and anything else goes to Blob. Other Queue clients should use
 // the {account}.queue host or the path-style /{account}/ form.
-func isQueueClient(r *http.Request) bool {
+func IsClient(r *http.Request) bool {
 	for _, token := range strings.Fields(strings.ToLower(r.UserAgent())) {
 		product, _, _ := strings.Cut(token, "/")
 

@@ -109,13 +109,13 @@ func (h *Handler) claims(r *http.Request) bool {
 	path := strings.TrimPrefix(resolved, "/")
 
 	if path == "" {
-		return azurearm.IsStorageServiceOp(r.URL.Query()) && (storageHost || isTableClient(r))
+		return azurearm.IsStorageServiceOp(r.URL.Query()) && (storageHost || IsClient(r))
 	}
 
 	// Get/Set Table ACL, /{table}?comp=acl: Queue ACL has the same shape, so a
 	// bare host needs a Table client.
 	if isTableACL(r, path) {
-		return storageHost || isTableClient(r)
+		return storageHost || IsClient(r)
 	}
 
 	return matchesTablePath(r, path)
@@ -359,13 +359,15 @@ func (h *Handler) queryEntities(w http.ResponseWriter, r *http.Request, table st
 	}
 
 	q := r.URL.Query()
+	open := openKeys(r)
+	nextPK, nextRK := open.From(q.Get("NextPartitionKey"), q.Get("NextRowKey"))
 
 	res, err := h.ts.QueryEntities(r.Context(), table, driver.QueryOptions{
 		Filter:           q.Get("$filter"),
 		Top:              atoiDefault(q.Get("$top"), 0),
 		Select:           q.Get("$select"),
-		NextPartitionKey: q.Get("NextPartitionKey"),
-		NextRowKey:       q.Get("NextRowKey"),
+		NextPartitionKey: nextPK,
+		NextRowKey:       nextRK,
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -373,13 +375,16 @@ func (h *Handler) queryEntities(w http.ResponseWriter, r *http.Request, table st
 	}
 
 	value := make([]map[string]any, 0, len(res.Entities))
+
 	for _, e := range res.Entities {
-		value = append(value, entityToJSON(e))
+		if open.Contains(asString(e["PartitionKey"]), asString(e["RowKey"])) {
+			value = append(value, entityToJSON(e))
+		}
 	}
 
 	// Continuation tokens travel as response headers, mirroring the real
 	// service; aztables' pager reads them to fetch the next page.
-	if res.NextPartitionKey != "" || res.NextRowKey != "" {
+	if (res.NextPartitionKey != "" || res.NextRowKey != "") && open.Contains(res.NextPartitionKey, res.NextRowKey) {
 		w.Header().Set("X-Ms-Continuation-Nextpartitionkey", res.NextPartitionKey)
 		w.Header().Set("X-Ms-Continuation-Nextrowkey", res.NextRowKey)
 	}

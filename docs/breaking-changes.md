@@ -97,7 +97,7 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 
 ### With `--enforce-auth`
 
-- **Azure Storage** takes the account keys and the SAS tokens signed with them. A wrong key or a changed SAS token gets 403 `AuthenticationFailed`. An Entra token has to be for `https://storage.azure.com`.
+- **Azure Storage** takes the account keys and the SAS tokens signed with them. A wrong key or a changed SAS token gets 403 `AuthenticationFailed`. An Entra token has to be for `https://storage.azure.com`. A table SAS token with a key range opens only the entities in that range. No SAS token reads or sets an access policy (`comp=acl`), blob tags need the permission `t`, and a token with `c` but no `w` cannot replace a blob. A container of a storage account with `allowBlobPublicAccess: false` cannot be made public. The answer is 409 `PublicAccessNotPermitted`. A SAS token needs an expiry time, and one for a single address works only from there. To copy a blob you also need access to the source.
 - **Azure Key Vault and Cosmos DB** refuse an Entra token for another service, such as Resource Manager. Ask for one for `https://vault.azure.net` or `https://cosmos.azure.com`. Cosmos DB also takes its master keys.
 - **Azure Container Registry** takes only the access tokens it issued itself. The SDK gets one by itself. With `curl`, post your Entra token to `/oauth2/exchange` and the answer to `/oauth2/token`.
 - **OCI** needs requests signed with an API key that a user uploaded, or the admin token.

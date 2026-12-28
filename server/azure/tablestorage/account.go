@@ -70,12 +70,12 @@ var tableSDKProducts = []string{
 	"azsdk-net-data.tables",
 }
 
-// isTableClient reports whether a root request on a host that does not name
+// IsClient reports whether a root request on a host that does not name
 // its service comes from an Azure SDK Table client. The account-level service
 // calls have the same shape for Blob, Queue and Table, so on a bare host only
 // a product token of the User-Agent (such as "azsdk-go-aztables/v1.3.0")
 // picks Table. Free text such as an application id is ignored.
-func isTableClient(r *http.Request) bool {
+func IsClient(r *http.Request) bool {
 	for _, token := range strings.Fields(strings.ToLower(r.UserAgent())) {
 		product, _, _ := strings.Cut(token, "/")
 

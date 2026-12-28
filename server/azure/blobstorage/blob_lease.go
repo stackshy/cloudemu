@@ -205,6 +205,11 @@ func (h *Handler) setContainerACL(w http.ResponseWriter, r *http.Request, contai
 		return
 	}
 
+	if err := h.checkPublicAccess(r, container, publicAccess); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	if err := ext.SetContainerAccessPolicy(r.Context(), container, publicAccess, identifiers); err != nil {
 		writeErr(w, err)
 		return

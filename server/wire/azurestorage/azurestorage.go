@@ -30,7 +30,9 @@ const (
 	ReasonAuthorizationPermissionMismatch         = "AuthorizationPermissionMismatch"
 	ReasonAuthorizationResourceTypeMismatch       = "AuthorizationResourceTypeMismatch"
 	ReasonAuthorizationServiceMismatch            = "AuthorizationServiceMismatch"
+	ReasonAuthorizationSourceIPMismatch           = "AuthorizationSourceIPMismatch"
 	ReasonBlobAlreadyExists                       = "BlobAlreadyExists"
+	ReasonCannotVerifyCopySource                  = "CannotVerifyCopySource"
 	ReasonCommandsInBatchActOnDifferentPartitions = "CommandsInBatchActOnDifferentPartitions"
 	ReasonContainerNotFound                       = "ContainerNotFound"
 	ReasonInvalidBlockList                        = "InvalidBlockList"
@@ -42,14 +44,17 @@ const (
 	ReasonInvalidResourceName                     = "InvalidResourceName"
 	ReasonInvalidURI                              = "InvalidUri"
 	ReasonInvalidXMLDocument                      = "InvalidXmlDocument"
+	ReasonKeyBasedAuthenticationNotPermitted      = "KeyBasedAuthenticationNotPermitted"
 	ReasonMessageNotFound                         = "MessageNotFound"
 	ReasonMethodNotAllowed                        = "MethodNotAllowed"
 	ReasonMissingRequiredHeader                   = "MissingRequiredHeader"
 	ReasonOutOfRangeInput                         = "OutOfRangeInput"
 	ReasonOutOfRangeQueryParameterValue           = "OutOfRangeQueryParameterValue"
+	ReasonPublicAccessNotPermitted                = "PublicAccessNotPermitted"
 	ReasonResourceNotFound                        = "ResourceNotFound"
 	ReasonTableAlreadyExists                      = "TableAlreadyExists"
 	ReasonTableNotFound                           = "TableNotFound"
+	ReasonUnauthorizedBlobOverwrite               = "UnauthorizedBlobOverwrite"
 	ReasonUnsupportedHTTPVerb                     = "UnsupportedHttpVerb"
 	ReasonUnsupportedQueryParameter               = "UnsupportedQueryParameter"
 )
@@ -98,8 +103,12 @@ func Errors() wire.Table[Entry] {
 			ReasonAuthorizationPermissionMismatch,
 			ReasonAuthorizationResourceTypeMismatch,
 			ReasonAuthorizationServiceMismatch,
+			ReasonAuthorizationSourceIPMismatch,
+			ReasonKeyBasedAuthenticationNotPermitted,
+			ReasonUnauthorizedBlobOverwrite,
 		},
 		http.StatusNotFound: {
+			ReasonCannotVerifyCopySource,
 			ReasonContainerNotFound,
 			ReasonMessageNotFound,
 			ReasonResourceNotFound,
@@ -111,6 +120,7 @@ func Errors() wire.Table[Entry] {
 		},
 		http.StatusConflict: {
 			ReasonBlobAlreadyExists,
+			ReasonPublicAccessNotPermitted,
 			ReasonTableAlreadyExists,
 		},
 		http.StatusRequestedRangeNotSatisfiable: {

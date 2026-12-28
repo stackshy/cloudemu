@@ -2,6 +2,8 @@ package azure
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,15 +12,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/data/aztables"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
+	azcontainer "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/sas"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azqueue"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -34,7 +39,7 @@ type storageAuthEnv struct {
 func newStorageAuthEnv(t *testing.T, enforce bool, clock config.Clock) *storageAuthEnv {
 	t.Helper()
 
-	p := azureprovider.New(config.WithClock(clock))
+	p := azureprovider.New(config.WithClock(clock), config.WithAzureSubscriptions(strings.TrimPrefix(goldenSub, "/subscriptions/")))
 	ctx := context.Background()
 
 	if _, err := p.BlobStorage.CreateStorageAccount(ctx, storagedriver.StorageAccountRef{Name: storageTestAccount}); err != nil {
@@ -86,6 +91,10 @@ func (e *storageAuthEnv) call(t *testing.T, method, target, body string, header 
 
 	for name, value := range header {
 		req.Header.Set(name, value)
+	}
+
+	if host := header["Host"]; host != "" {
+		req.Host, req.URL.Path = host, strings.TrimPrefix(req.URL.Path, "/"+storageTestAccount)
 	}
 
 	resp, err := e.srv.Client().Do(req)
@@ -233,14 +242,17 @@ func TestSASGrants(t *testing.T) {
 		return q.Encode()
 	}
 
-	batch := func(method, table string) string {
-		return strings.ReplaceAll("--b\nContent-Type: multipart/mixed; boundary=c\n\n--c\nContent-Type: application/http\n"+
-			"Content-Transfer-Encoding: binary\n\n"+method+" "+e.url()+table+"(PartitionKey='p',RowKey='r') HTTP/1.1\n"+
-			"Content-Type: application/json\nContent-Length: 33\n\n{\"PartitionKey\":\"p\",\"RowKey\":\"r\"}\n--c--\n\n--b--\n", "\n", "\r\n")
-	}
+	batch := e.batch
 	multipart := map[string]string{"Content-Type": "multipart/mixed; boundary=b"}
 
 	const permission, failure = "AuthorizationPermissionMismatch", "AuthorizationFailure"
+
+	quoted := quotedDelete(batch(http.MethodDelete, "mine"))
+	block := map[string]string{"X-Ms-Blob-Type": "BlockBlob"}
+
+	if _, err := c.UploadBuffer(ctx, "ctr", "old", []byte("data"), nil); err != nil {
+		t.Fatal(err)
+	}
 
 	tests := []struct {
 		name, method, target, body string
@@ -259,6 +271,17 @@ func TestSASGrants(t *testing.T) {
 			multipart, http.StatusAccepted, ""},
 		{"a batch on another table", http.MethodPost, "$batch?" + grant("tn", "mine", "sp", "au"), batch(http.MethodPut, "theirs"),
 			multipart, http.StatusForbidden, failure},
+		{"an encoded batch that deletes", http.MethodPost, "$batch?" + grant("tn", "mine", "sp", "au"), quoted,
+			multipart, http.StatusForbidden, permission},
+		{"a batch that cannot be read", http.MethodPost, "$batch?" + grant("tn", "mine", "sp", "au"), "--b--",
+			multipart, http.StatusBadRequest, "InvalidInput"},
+		// Without --enforce-auth these limits of a SAS do not hold.
+		{"a batch outside the key range", http.MethodPost, "$batch?" + grant("tn", "mine", "sp", "au", "spk", "q"),
+			batch(http.MethodPut, "mine"), multipart, http.StatusAccepted, ""},
+		{"an account SAS reads a container ACL", http.MethodGet, "ctr?restype=container&comp=acl&" + grant("ss", "b", "srt", "c", "sp", "r"),
+			"", nil, http.StatusOK, ""},
+		{"blob tags with the read permission", http.MethodGet, "ctr/old?comp=tags&" + grant("sr", "b", "sp", "r"), "", nil, http.StatusOK, ""},
+		{"create overwrites", http.MethodPut, "ctr/old?" + grant("sr", "b", "sp", "c"), "new", block, http.StatusCreated, ""},
 		{"a batch that deletes", http.MethodPost, "$batch?" + grant("tn", "mine", "sp", "au"), batch(http.MethodDelete, "mine"),
 			multipart, http.StatusForbidden, permission},
 	}
@@ -268,6 +291,457 @@ func TestSASGrants(t *testing.T) {
 			status, code := e.call(t, tc.method, tc.target, tc.body, tc.header)
 			if status != tc.status || code != tc.code {
 				t.Errorf("%s %s: %d %q, want %d %q", tc.method, tc.target, status, code, tc.status, tc.code)
+			}
+		})
+	}
+}
+
+// batch is a table batch with one operation on the entity p, r of table.
+func (e *storageAuthEnv) batch(method, table string) string {
+	return strings.ReplaceAll("--b\nContent-Type: multipart/mixed; boundary=c\n\n--c\nContent-Type: application/http\n"+
+		"Content-Transfer-Encoding: binary\n\n"+method+" "+e.url()+table+"(PartitionKey='p',RowKey='r') HTTP/1.1\n"+
+		"Content-Type: application/json\nContent-Length: 33\n\n{\"PartitionKey\":\"p\",\"RowKey\":\"r\"}\n--c--\n\n--b--\n", "\n", "\r\n")
+}
+
+// quotedDelete encodes a batch that deletes so that its request line is split.
+func quotedDelete(batch string) string {
+	batch = strings.Replace(batch, "Encoding: binary", "Encoding: quoted-printable", 1)
+	batch = strings.Replace(batch, "DELETE ", "DELETE=\r\n ", 1)
+
+	return strings.ReplaceAll(batch, "='", "=3D'")
+}
+
+// signedQuery signs a SAS that reads ctr, or its blob, with the parameters kv.
+// With ss it is an account SAS, with tn one for that table.
+func (e *storageAuthEnv) signedQuery(kv ...string) string {
+	q := url.Values{"sv": {"2022-11-02"}, "sr": {"c"}, "sp": {"r"}, "se": {time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}}
+	for i := 0; i < len(kv); i += 2 {
+		q.Set(kv[i], kv[i+1])
+	}
+
+	path := "/blob/" + storageTestAccount + "/ctr"
+	if q.Get("sr") != "c" {
+		path += "/blob"
+	}
+
+	toSign := []string{
+		q.Get("sp"), q.Get("st"), q.Get("se"), path, "", q.Get("sip"), "", q.Get("sv"), q.Get("sr"),
+		q.Get("snapshot") + q.Get("versionid"), "", "", "", "", "", "",
+	}
+
+	switch {
+	case q.Get("ss") != "":
+		q.Del("sr")
+		toSign = []string{storageTestAccount, q.Get("sp"), q.Get("ss"), q.Get("srt"), q.Get("st"), q.Get("se"), q.Get("sip"), "", q.Get("sv"), "", ""}
+	case q.Get("tn") != "":
+		q.Del("sr")
+		toSign = []string{
+			q.Get("sp"), q.Get("st"), q.Get("se"), "/table/" + storageTestAccount + "/" + q.Get("tn"), "", q.Get("sip"), "", q.Get("sv"),
+			q.Get("spk"), q.Get("srk"), q.Get("epk"), q.Get("erk"),
+		}
+	}
+
+	q.Set("sig", azurestorage.Sign(e.key, strings.Join(toSign, "\n")))
+
+	return q.Encode()
+}
+
+// TestSignedSASGrants: under --enforce-auth a signed SAS opens no access policy,
+// no entity outside its key range, no tags without t, and replaces no blob
+// with c alone.
+func TestSignedSASGrants(t *testing.T) {
+	ctx := context.Background()
+	e := newStorageAuthEnv(t, true, config.RealClock{})
+	c := e.withBlob(t)
+
+	mine := storagedriver.AzureContainerKey(storageTestAccount, "mine")
+	if err := e.cloud.TableStorage.CreateTable(ctx, mine); err != nil {
+		t.Fatal(err)
+	}
+
+	const permission, failure = "AuthorizationPermissionMismatch", "AuthorizationFailure"
+
+	multipart := map[string]string{"Content-Type": "multipart/mixed; boundary=b"}
+	tableHost := map[string]string{"Host": storageTestAccount + ".table.core.windows.net"}
+	block := map[string]string{"X-Ms-Blob-Type": "BlockBlob"}
+	account := e.signedQuery("ss", "bt", "srt", "sco", "sp", "rwdlacu")
+	table := e.signedQuery("tn", "mine", "sp", "raud")
+
+	tests := []struct {
+		name, method, target, body string
+		header                     map[string]string
+		status                     int
+		code                       string
+	}{
+		{"a batch in the key range", http.MethodPost, "$batch?" + e.signedQuery("tn", "mine", "sp", "au", "spk", "p", "epk", "p"),
+			e.batch(http.MethodPut, "mine"), multipart, http.StatusAccepted, ""},
+		{"a batch outside the key range", http.MethodPost, "$batch?" + e.signedQuery("tn", "mine", "sp", "au", "spk", "q"),
+			e.batch(http.MethodPut, "mine"), multipart, http.StatusForbidden, failure},
+		{"an encoded batch that deletes", http.MethodPost, "$batch?" + e.signedQuery("tn", "mine", "sp", "r"),
+			quotedDelete(e.batch(http.MethodDelete, "mine")), multipart, http.StatusForbidden, permission},
+		{"an account SAS reads no container ACL", http.MethodGet, "ctr?restype=container&comp=acl&" + account, "", nil,
+			http.StatusForbidden, failure},
+		{"an account SAS sets no container ACL", http.MethodPut, "ctr?restype=container&comp=acl&" + account, "",
+			map[string]string{"X-Ms-Blob-Public-Access": "container"}, http.StatusForbidden, failure},
+		{"a table SAS reads no table ACL", http.MethodGet, "mine?comp=acl&" + table, "", tableHost, http.StatusForbidden, failure},
+		{"a table SAS sets no table ACL", http.MethodPut, "mine?comp=acl&" + table, "<SignedIdentifiers/>", tableHost,
+			http.StatusForbidden, failure},
+		{"blob tags need the tag permission", http.MethodGet, "ctr/blob?comp=tags&" + e.signedQuery("sp", "rw"), "", nil,
+			http.StatusForbidden, permission},
+		{"blob tags with the tag permission", http.MethodGet, "ctr/blob?comp=tags&" + e.signedQuery("sp", "t"), "", nil, http.StatusOK, ""},
+		{"create does not overwrite", http.MethodPut, "ctr/blob?" + e.signedQuery("sp", "c"), "new", block,
+			http.StatusForbidden, "UnauthorizedBlobOverwrite"},
+		{"create makes a new blob", http.MethodPut, "ctr/new?" + e.signedQuery("sp", "c"), "new", block, http.StatusCreated, ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			status, code := e.call(t, tc.method, tc.target, tc.body, tc.header)
+			if status != tc.status || code != tc.code {
+				t.Errorf("%d %q, want %d %q", status, code, tc.status, tc.code)
+			}
+		})
+	}
+
+	if _, err := c.ServiceClient().NewContainerClient("ctr").GetAccessPolicy(ctx, nil); err != nil {
+		t.Errorf("the account key reads the ACL: %v", err)
+	}
+}
+
+// TestAnonymousQueueAndTable: only blobs can be public, so a queue or table
+// client without credentials is refused, also for an account that does not
+// exist.
+func TestAnonymousQueueAndTable(t *testing.T) {
+	ctx := context.Background()
+	e := newStorageAuthEnv(t, true, config.RealClock{})
+	opts := sdkconfig.AzureClientOptions(e.srv.URL, e.srv.Client()).ClientOptions
+
+	for _, account := range []string{storageTestAccount, "nosuchacct"} {
+		base := e.srv.URL + "/" + account + "/"
+
+		q, err := azqueue.NewQueueClientWithNoCredential(base+"que", &azqueue.ClientOptions{ClientOptions: opts})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := q.PeekMessages(ctx, nil); !refusedStatus(err) {
+			t.Errorf("an anonymous queue read of %s: err = %v, want 401 or 403", account, err)
+		}
+
+		tbl, err := aztables.NewClientWithNoCredential(base+"tbl", &aztables.ClientOptions{ClientOptions: opts})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := tbl.NewListEntitiesPager(nil).NextPage(ctx); !refusedStatus(err) {
+			t.Errorf("an anonymous table query of %s: err = %v, want 401 or 403", account, err)
+		}
+	}
+}
+
+func refusedStatus(err error) bool {
+	var respErr *azcore.ResponseError
+
+	return errors.As(err, &respErr) && (respErr.StatusCode == http.StatusUnauthorized || respErr.StatusCode == http.StatusForbidden)
+}
+
+func (e *storageAuthEnv) withBlob(t *testing.T) *azblob.Client {
+	t.Helper()
+
+	c := e.blobs(t, e.key)
+	for _, name := range []string{"ctr", "private"} {
+		if _, err := c.CreateContainer(context.Background(), name, nil); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := c.UploadBuffer(context.Background(), name, "blob", []byte("data"), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return c
+}
+
+// TestSignedSASWindowAndAddress: a signed SAS needs an expiry that can be read,
+// and may be for one address only.
+func TestSignedSASWindowAndAddress(t *testing.T) {
+	e := newStorageAuthEnv(t, true, config.RealClock{})
+	c := e.withBlob(t)
+
+	if err := e.cloud.BlobStorage.SetBlobServiceProperties(context.Background(), storageTestAccount,
+		storagedriver.BlobServiceProperties{IsVersioningEnabled: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	up, err := c.UploadBuffer(context.Background(), "ctr", "blob", []byte("data"), nil)
+	if err != nil || up.VersionID == nil {
+		t.Fatalf("upload of a version: %v, err = %v", up.VersionID, err)
+	}
+
+	tests := []struct {
+		name   string
+		params []string
+		status int
+		code   string
+	}{
+		{"good", nil, http.StatusOK, ""},
+		{"no expiry", []string{"se", ""}, http.StatusForbidden, "AuthenticationFailed"},
+		{"an expiry in another form", []string{"se", "2020-01-01 00:00"}, http.StatusForbidden, "AuthenticationFailed"},
+		{"a start in another form", []string{"st", "yesterday"}, http.StatusForbidden, "AuthenticationFailed"},
+		{"the address of the caller", []string{"sip", "127.0.0.0-127.0.0.9"}, http.StatusOK, ""},
+		{"another address", []string{"sip", "203.0.113.9"}, http.StatusForbidden, "AuthorizationSourceIPMismatch"},
+		{"a version", []string{"sr", "bv", "versionid", *up.VersionID}, http.StatusOK, ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if status, code := e.call(t, http.MethodGet, "ctr/blob?"+e.signedQuery(tc.params...), "", nil); status != tc.status || code != tc.code {
+				t.Errorf("%d %q, want %d %q", status, code, tc.status, tc.code)
+			}
+		})
+	}
+}
+
+// TestCopySourceAuth: the caller of a copy must be able to read its source.
+func TestCopySourceAuth(t *testing.T) {
+	ctx := context.Background()
+	e := newStorageAuthEnv(t, true, config.RealClock{})
+	c := e.withBlob(t)
+
+	if _, err := e.cloud.BlobStorage.CreateStorageAccount(ctx, storagedriver.StorageAccountRef{Name: "victimacct"}); err != nil {
+		t.Fatal(err)
+	}
+
+	secret := storagedriver.AzureContainerKey("victimacct", "ctr")
+	if err := e.cloud.BlobStorage.CreateBucket(ctx, secret); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := e.cloud.BlobStorage.PutObject(ctx, secret, "blob", []byte("top"), "text/plain", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	target := c.ServiceClient().NewContainerClient("ctr").NewBlobClient("copy")
+	if _, err := target.StartCopyFromURL(ctx, e.url()+"private/blob", nil); err != nil {
+		t.Errorf("the key of the account of both blobs: %v", err)
+	}
+
+	victim := e.srv.URL + "/victimacct/ctr/blob"
+	if _, err := target.StartCopyFromURL(ctx, victim, nil); !bloberror.HasCode(err, "CannotVerifyCopySource") {
+		t.Errorf("the key of another account: err = %v, want CannotVerifyCopySource", err)
+	}
+
+	put := "ctr/copy?" + e.signedQuery("sp", "rw")
+	for _, tc := range []struct {
+		name, source string
+		status       int
+		code         string
+	}{
+		{"a SAS for the target only", e.url() + "private/blob", http.StatusNotFound, "CannotVerifyCopySource"},
+		{"a source SAS for another container", e.url() + "private/blob?" + e.signedQuery(), http.StatusForbidden, "AuthenticationFailed"},
+		{"a source SAS that does not read", e.url() + "ctr/blob?" + e.signedQuery("sp", "l"), http.StatusForbidden, "AuthorizationPermissionMismatch"},
+		{"a source SAS", e.url() + "ctr/blob?" + e.signedQuery(), http.StatusAccepted, ""},
+	} {
+		if status, code := e.call(t, http.MethodPut, put, "", map[string]string{"X-Ms-Copy-Source": tc.source}); status != tc.status || code != tc.code {
+			t.Errorf("%s: %d %q, want %d %q", tc.name, status, code, tc.status, tc.code)
+		}
+	}
+
+	if err := e.cloud.BlobStorage.SetContainerAccessPolicy(ctx, secret, "blob", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := target.StartCopyFromURL(ctx, victim, nil); err != nil {
+		t.Errorf("a public source: %v", err)
+	}
+}
+
+// TestTableSASKeyRange: a table SAS with a key range opens the entities in it
+// and no other, for the SDK too.
+func TestTableSASKeyRange(t *testing.T) {
+	ctx := context.Background()
+	e := newStorageAuthEnv(t, true, config.RealClock{})
+	opts := &aztables.ClientOptions{ClientOptions: sdkconfig.AzureClientOptions(e.srv.URL, e.srv.Client()).ClientOptions}
+
+	cred, err := aztables.NewSharedKeyCredential(storageTestAccount, e.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	owner, err := aztables.NewClientWithSharedKey(e.url()+"people", cred, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := owner.CreateTable(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	entity := func(pk string) []byte { return []byte(`{"PartitionKey":"` + pk + `","RowKey":"r"}`) }
+
+	for _, pk := range []string{"a", "m", "z"} {
+		if _, err := owner.AddEntity(ctx, entity(pk), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	q, err := aztables.SASSignatureValues{
+		TableName: "people", ExpiryTime: time.Now().Add(time.Hour), Permissions: (aztables.SASPermissions{Read: true, Add: true}).String(),
+		StartPartitionKey: "m", StartRowKey: "a", EndPartitionKey: "m", EndRowKey: "z",
+	}.Sign(cred)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// aztables signs the range but leaves it out of the token it returns.
+	q += "&spk=m&srk=a&epk=m&erk=z"
+
+	c, err := aztables.NewClientWithNoCredential(e.url()+"people?"+q, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := c.GetEntity(ctx, "m", "r", nil); err != nil {
+		t.Errorf("read in the range: %v", err)
+	}
+
+	if _, err := c.GetEntity(ctx, "a", "r", nil); !bloberror.HasCode(err, "AuthorizationFailure") {
+		t.Errorf("read outside the range: err = %v, want AuthorizationFailure", err)
+	}
+
+	if _, err := c.AddEntity(ctx, entity("b"), nil); !bloberror.HasCode(err, "AuthorizationFailure") {
+		t.Errorf("insert outside the range: err = %v, want AuthorizationFailure", err)
+	}
+
+	top := int32(1)
+	total := 0
+
+	for pager := c.NewListEntitiesPager(&aztables.ListEntitiesOptions{Top: &top}); pager.More(); {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		total += len(page.Entities)
+
+		if page.NextPartitionKey != nil && *page.NextPartitionKey != "m" {
+			t.Errorf("the next page starts at %q, outside the range", *page.NextPartitionKey)
+		}
+	}
+
+	if total != 1 {
+		t.Errorf("a query returned %d entities, want the one in the range", total)
+	}
+}
+
+// TestAccountAccessSettings: an account can refuse its keys and public access.
+func TestAccountAccessSettings(t *testing.T) {
+	ctx := context.Background()
+	e := newStorageAuthEnv(t, true, config.RealClock{})
+	c := e.withBlob(t)
+
+	public := azblob.PublicAccessTypeBlob
+	if _, err := c.CreateContainer(ctx, "open", &azblob.CreateContainerOptions{Access: &public}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := c.UploadBuffer(ctx, "open", "blob", []byte("data"), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if status, code := e.call(t, http.MethodGet, "open/blob", "", nil); status != http.StatusOK {
+		t.Fatalf("anonymous read: %d %s", status, code)
+	}
+
+	if status, _ := e.call(t, http.MethodGet, "open?restype=container&comp=acl", "", nil); status != http.StatusNotFound {
+		t.Errorf("anonymous read of the ACL: %d, want 404", status)
+	}
+
+	off := false
+	e.cloud.BlobStorage.SetBucketAttributes(storageTestAccount, storagedriver.AccountAttributes{AllowBlobPublicAccess: &off})
+
+	if status, code := e.call(t, http.MethodGet, "open/blob", "", nil); status != http.StatusConflict || code != "PublicAccessNotPermitted" {
+		t.Errorf("anonymous read of an account without public access: %d %s, want 409 PublicAccessNotPermitted", status, code)
+	}
+
+	for target, want := range map[string]int{"ctr/blob": http.StatusNotFound, "open/blob": http.StatusConflict} {
+		if status, _ := e.call(t, http.MethodGet, target, "", map[string]string{"X-Ms-Version": "2019-07-07"}); status != want {
+			t.Errorf("anonymous read of %s with an old version: %d, want %d", target, status, want)
+		}
+
+		if status, code := e.call(t, http.MethodGet, target, "", map[string]string{"X-Ms-Version": "2019-12-12"}); status != http.StatusUnauthorized {
+			t.Errorf("anonymous read of %s: %d %s, want 401", target, status, code)
+		}
+	}
+
+	if _, err := c.CreateContainer(ctx, "more", &azblob.CreateContainerOptions{Access: &public}); !bloberror.HasCode(err, "PublicAccessNotPermitted") {
+		t.Errorf("a public container: err = %v, want PublicAccessNotPermitted", err)
+	}
+
+	if _, err := c.CreateContainer(ctx, "more", nil); err != nil {
+		t.Errorf("the refused container was left behind: %v", err)
+	}
+
+	policy := &azcontainer.SetAccessPolicyOptions{Access: &public}
+	if _, err := c.ServiceClient().NewContainerClient("ctr").SetAccessPolicy(ctx, policy); !bloberror.HasCode(err, "PublicAccessNotPermitted") {
+		t.Errorf("a container made public: err = %v, want PublicAccessNotPermitted", err)
+	}
+
+	e.cloud.BlobStorage.SetBucketAttributes(storageTestAccount, storagedriver.AccountAttributes{AllowSharedKeyAccess: &off})
+
+	const refused = "KeyBasedAuthenticationNotPermitted"
+	if _, err := c.CreateContainer(ctx, "other", nil); !bloberror.HasCode(err, refused) {
+		t.Errorf("the account key: err = %v, want %s", err, refused)
+	}
+
+	if status, code := e.call(t, http.MethodGet, "ctr/blob?"+e.signedQuery(), "", nil); status != http.StatusForbidden || code != refused {
+		t.Errorf("a SAS: %d %s, want 403 %s", status, code, refused)
+	}
+}
+
+// TestPublicContainerThroughARM: Resource Manager makes no public container in
+// an account without public access. Without --enforce-auth it does.
+func TestPublicContainerThroughARM(t *testing.T) {
+	const (
+		group   = goldenSub + "/resourceGroups/rg1"
+		account = group + "/providers/Microsoft.Storage/storageAccounts/closedacct"
+		ctr     = account + "/blobServices/default/containers/ctr"
+		public  = `{"properties":{"publicAccess":"Blob"}}`
+	)
+
+	for _, enforce := range []bool{true, false} {
+		t.Run(fmt.Sprintf("enforce=%t", enforce), func(t *testing.T) {
+			e := newStorageAuthEnv(t, enforce, config.RealClock{})
+			srv := e.srv.Config.Handler
+			token := emulatorToken(t, srv, "127.0.0.1:4568")
+
+			created, updated := http.StatusCreated, http.StatusOK
+			if enforce {
+				created, updated = http.StatusConflict, http.StatusConflict
+			}
+
+			for _, tc := range []struct {
+				method, path, body string
+				want               int
+			}{
+				{http.MethodPut, group + "?api-version=2021-04-01", `{"location":"eastus"}`, http.StatusCreated},
+				{http.MethodPut, account + "?api-version=2023-01-01", `{"location":"eastus","sku":{"name":"Standard_LRS"},` +
+					`"kind":"StorageV2","properties":{"allowBlobPublicAccess":false}}`, http.StatusOK},
+				{http.MethodPut, ctr + "1?api-version=2023-01-01", public, created},
+				{http.MethodPut, ctr + "2?api-version=2023-01-01", "{}", http.StatusCreated},
+				{http.MethodPatch, ctr + "2?api-version=2023-01-01", public, updated},
+			} {
+				req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+				req.Host = "127.0.0.1:4568"
+				req.Header.Set("Authorization", "Bearer "+token)
+				req.Header.Set("Content-Type", "application/json")
+
+				rec := httptest.NewRecorder()
+				srv.ServeHTTP(rec, req)
+
+				if rec.Code != tc.want {
+					t.Errorf("%s %s: %d %s, want %d", tc.method, tc.path, rec.Code, rec.Body, tc.want)
+				}
 			}
 		})
 	}

@@ -10,6 +10,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -183,6 +184,11 @@ func (h *Handler) putContainer(w http.ResponseWriter, r *http.Request, rp *azure
 	key := storagedriver.AzureContainerKey(account, name)
 	status := http.StatusCreated
 
+	if err := azurestorage.CheckPublicAccess(ctx, h.attrs, account, toDataPlaneAccess(props.PublicAccess)); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
 	if err := h.bucket.CreateBucket(ctx, key); err != nil {
 		if !cerrors.IsAlreadyExists(err) {
 			azurearm.WriteCErr(w, err)
@@ -234,6 +240,12 @@ func (h *Handler) patchContainer(w http.ResponseWriter, r *http.Request, rp *azu
 	}
 
 	if body.Properties != nil {
+		level := toDataPlaneAccess(body.Properties.PublicAccess)
+		if err := azurestorage.CheckPublicAccess(r.Context(), h.attrs, account, level); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+
 		if err := h.applyContainerProps(r.Context(), key, body.Properties, false); err != nil {
 			azurearm.WriteCErr(w, err)
 			return

@@ -134,9 +134,9 @@ GET - /api/2.0/preview/scim/v2/Users -> *scim.Handler
 # Storage data plane: the host names the service; on a bare host the path,
 # query and client pick.
 GET acct1.blob.core.windows.net /?comp=list -> *blobstorage.Handler
-GET acct1.blob.core.windows.net /c1?restype=container -> *blobstorage.Handler
-GET acct1.blob.core.windows.net /c1/k -> *blobstorage.Handler
-GET - /c1/k -> *blobstorage.Handler
+GET acct1.blob.core.windows.net /c1?restype=container -> *blobstorage.Handler public `a public container serves its blobs to anyone`
+GET acct1.blob.core.windows.net /c1/k -> *blobstorage.Handler public `a public container serves its blobs to anyone`
+GET - /c1/k -> *blobstorage.Handler public `a public container serves its blobs to anyone`
 PUT - /c1?restype=container -> *blobstorage.Handler
 GET acct1.queue.core.windows.net /?comp=list -> *queue.Handler
 GET acct1.queue.core.windows.net /q1/messages -> *queue.Handler
@@ -186,7 +186,7 @@ GET - /default/secrets -> *keyvault.Handler
 GET - /acr/v1/_catalog -> *acr.Handler
 
 [storage]
-GET - /same1/box/k -> *blobstorage.Handler:default expected-after account
-GET same1.blob.core.windows.net /box/k -> *blobstorage.Handler:account
+GET - /same1/box/k -> *blobstorage.Handler:default expected-after account public `a public container serves its blobs to anyone`
+GET same1.blob.core.windows.net /box/k -> *blobstorage.Handler:account public `a public container serves its blobs to anyone`
 GET - /same1/que2/messages `User-Agent:azsdk-go-azqueue/v1.0.0` -> *blobstorage.Handler:404 expected-after account
 GET - /same1/tbl2() `User-Agent:azsdk-go-aztables/v1.0.0` Accept:application/json;odata=nometadata -> *tablestorage.Handler:account
