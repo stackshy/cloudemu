@@ -114,21 +114,26 @@ func bodyCompartments(r *http.Request) []string {
 		return nil
 	}
 
+	return b.named()
+}
+
+// named lists the compartments the body names: its own, or those of its metric data.
+func (b *compartmentBody) named() []string {
 	for _, id := range []string{b.ToCompartmentID, b.CompartmentID, b.LaunchDetails.CompartmentID} {
 		if id != "" {
 			return []string{id}
 		}
 	}
 
-	var named []string
+	var ids []string
 
 	for i := range b.MetricData {
-		if id := b.MetricData[i].CompartmentID; id != "" && !slices.Contains(named, id) {
-			named = append(named, id)
+		if id := b.MetricData[i].CompartmentID; id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
 		}
 	}
 
-	return named
+	return ids
 }
 
 // carriesObject reports whether the body of a request to path is the content of
