@@ -266,6 +266,7 @@ func New(opts ...config.Option) *Provider {
 		EnforceAuth:          o.EnforceAuth,
 	}
 	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
+	p.ServiceNetworking.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
 	p.ResourceManager.SetDefaultNetworks(p.VPC.Mock)
 
 	for _, s := range p.projectMembers() {
