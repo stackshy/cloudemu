@@ -89,8 +89,8 @@ func (h *Handler) listQueues(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	page, err := pagination.PaginateSorted(queues,
-		func(a, b ctdriver.Queue) bool { return a.Name < b.Name },
+	page, err := pagination.KeyedPage(queues,
+		func(v ctdriver.Queue) []string { return []string{v.Name} }, pagination.Ascending,
 		pageToken(r), pageSize(r))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))

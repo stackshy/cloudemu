@@ -199,7 +199,9 @@ func (h *Handler) describeCreationTemplates(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	page, err := pagination.Paginate(all, req.NextToken, req.MaxResults)
+	page, err := pagination.KeyedPage(all,
+		func(t crdriver.RepositoryCreationTemplate) []string { return []string{t.Prefix} }, pagination.Ascending,
+		req.NextToken, req.MaxResults)
 	if err != nil {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return

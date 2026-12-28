@@ -292,8 +292,8 @@ func (h *Handler) listTriggers(w http.ResponseWriter, r *http.Request, rt *route
 		return
 	}
 
-	page, perr := pagination.PaginateSorted(rules,
-		func(a, b ebdriver.Rule) bool { return a.Name < b.Name },
+	page, perr := pagination.KeyedPage(rules,
+		func(v ebdriver.Rule) []string { return []string{v.Name} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r, maxTriggerPageSize))
 	if perr != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))

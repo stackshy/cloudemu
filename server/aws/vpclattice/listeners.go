@@ -131,5 +131,5 @@ func (h *Handler) listListeners(w http.ResponseWriter, r *http.Request, serviceI
 		return
 	}
 
-	writeItems(w, r, ls, listenerToWire)
+	writeItems(w, r, ls, func(v driver.Listener) []string { return []string{v.ID} }, listenerToWire)
 }

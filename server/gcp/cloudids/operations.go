@@ -77,8 +77,8 @@ func (h *Handler) listEndpoints(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b idsdriver.Resource) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v idsdriver.Resource) []string { return []string{v.ID, v.Location} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))

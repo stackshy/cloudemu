@@ -76,8 +76,8 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, rt *route
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b mkdriver.Cluster) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v mkdriver.Cluster) []string { return []string{v.ID, v.Location} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
@@ -158,8 +158,8 @@ func (h *Handler) listTopics(w http.ResponseWriter, r *http.Request, rt *route) 
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b mkdriver.Topic) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v mkdriver.Topic) []string { return []string{v.ID} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))

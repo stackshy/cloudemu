@@ -3388,6 +3388,7 @@ services/monitoring/driver.GCPMonitoring.GCPCreate(context.Context, string, stri
 services/monitoring/driver.GCPMonitoring.GCPDelete(context.Context, string, string, bool) error
 services/monitoring/driver.GCPMonitoring.GCPGet(context.Context, string, string) (map[string]any, error)
 services/monitoring/driver.GCPMonitoring.GCPList(context.Context, string, string, string) ([]map[string]any, error)
+services/monitoring/driver.GCPMonitoring.GCPListOrder(context.Context, string, string) (map[string]uint64, error)
 services/monitoring/driver.GCPMonitoring.GCPListTimeSeries(context.Context, *GCPTimeSeriesQuery) ([]GCPTimeSeries, error)
 services/monitoring/driver.GCPMonitoring.GCPUpdate(context.Context, string, string, map[string]any, []string) (map[string]any, error)
 services/monitoring/driver.GCPMonitoring.GCPWriteTimeSeries(context.Context, string, []GCPTimeSeries) error

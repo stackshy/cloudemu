@@ -2,7 +2,9 @@ package batch
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
@@ -16,11 +18,14 @@ const (
 	defaultDescribeResults = 100
 )
 
-// paginate slices one page out of an already stably ordered result set. The
-// bounds check runs first because pagination.Paginate treats 0 as the default.
+// paginate slices one page out of a result set in the order of the positions
+// pos returns. The
+// bounds check runs first because pagination.KeyedPage treats 0 as the default.
 // It writes a ClientException and returns ok=false on a bad maxResults or
 // nextToken. The returned items are never nil so JSON renders an empty array.
-func paginate[T any](w http.ResponseWriter, items []T, maxResults *int32, nextToken string) (page []T, next string, ok bool) {
+func paginate[T any](
+	w http.ResponseWriter, items []T, pos func(T) []string, maxResults *int32, nextToken string,
+) (page []T, next string, ok bool) {
 	limit := defaultDescribeResults
 
 	if maxResults != nil {
@@ -33,7 +38,7 @@ func paginate[T any](w http.ResponseWriter, items []T, maxResults *int32, nextTo
 		limit = int(*maxResults)
 	}
 
-	p, err := pagination.Paginate(items, nextToken, limit)
+	p, err := pagination.KeyedPage(items, pos, pagination.Ascending, nextToken, limit)
 	if err != nil {
 		writeErr(w, cerrors.New(cerrors.NotFound, "invalid nextToken"))
 
@@ -45,4 +50,13 @@ func paginate[T any](w http.ResponseWriter, items []T, maxResults *int32, nextTo
 	}
 
 	return p.Items, p.NextPageToken, true
+}
+
+// requestPlace is the position of a resource a Describe request names by one of
+// ids or by its ARN: the answer keeps the order of the request. It is the same
+// for every resource when the request names none.
+func requestPlace(requested []string, ids ...string) string {
+	return pagination.IntPosition(int64(slices.IndexFunc(requested, func(ref string) bool {
+		return slices.Contains(ids, ref[strings.LastIndexByte(ref, '/')+1:])
+	})))
 }

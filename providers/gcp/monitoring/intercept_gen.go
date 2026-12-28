@@ -145,6 +145,19 @@ func (a *API) GCPList(ctx context.Context, kind string, parent string, filter st
 		func(ctx context.Context) ([]map[string]any, error) { return a.Mock.GCPList(ctx, kind, parent, filter) })
 }
 
+func (a *API) GCPListOrder(ctx context.Context, kind string, parent string) (map[string]uint64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GCPListOrder(ctx, kind, parent)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "GCPListOrder", CanFail: true},
+		func() map[string]any { return map[string]any{"kind": kind, "parent": parent} },
+		func(ctx context.Context) (map[string]uint64, error) { return a.Mock.GCPListOrder(ctx, kind, parent) })
+}
+
 func (a *API) GCPListTimeSeries(ctx context.Context, q *driver.GCPTimeSeriesQuery) ([]driver.GCPTimeSeries, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

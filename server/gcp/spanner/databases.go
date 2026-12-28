@@ -113,7 +113,7 @@ func (h *Handler) listDatabaseRoles(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
-	page, next, ok := paginate(w, r, roles)
+	page, next, ok := paginate(w, r, roles, func(role string) string { return role })
 	if !ok {
 		return
 	}
@@ -195,7 +195,7 @@ func (h *Handler) listDatabases(w http.ResponseWriter, r *http.Request, instance
 		return
 	}
 
-	page, next, ok := paginate(w, r, mapWire(dbs, toWireDatabase))
+	page, next, ok := paginate(w, r, mapWire(dbs, toWireDatabase), func(d *sp.Database) string { return d.Name })
 	if !ok {
 		return
 	}

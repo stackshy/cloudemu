@@ -85,7 +85,7 @@ func (h *Handler) listPARs(w http.ResponseWriter, r *http.Request, bucket string
 		out = append(out, toPARBody(&pars[i]))
 	}
 
-	writePage(w, r, out)
+	writePage(w, r, out, func(p parBody) string { return p.ID })
 }
 
 func (h *Handler) getPAR(w http.ResponseWriter, r *http.Request, bucket, parID string) {

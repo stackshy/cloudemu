@@ -276,8 +276,8 @@ func (h *Handler) listAttestors(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	page, err := pagination.PaginateSorted(attestors,
-		func(a, b badriver.Attestor) bool { return a.Name < b.Name },
+	page, err := pagination.KeyedPage(attestors,
+		func(v badriver.Attestor) []string { return []string{v.Name} }, pagination.Ascending,
 		pageToken(r), pageSize(r))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))

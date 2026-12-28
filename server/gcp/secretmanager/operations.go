@@ -141,6 +141,18 @@ func versionLess(a, b string) bool {
 	return a < b
 }
 
+// newerVersion orders the positions of a version list, newest first.
+func newerVersion(a, b []string) int {
+	switch {
+	case versionLess(b[0], a[0]):
+		return -1
+	case versionLess(a[0], b[0]):
+		return 1
+	default:
+		return 0
+	}
+}
+
 func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt *route) {
 	var req createSecretRequest
 	if !gcprest.DecodeJSON(w, r, &req) {
@@ -278,9 +290,8 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request, rt *route)
 		}
 	}
 
-	// Newest first, as the list method documents; the name breaks ties so offset
-	// page tokens stay stable over the unordered store.
-	page, err := pagination.PaginateSorted(all, newerSecret, pageToken(r), pageSize(r))
+	// Newest first, as the list method documents; the name breaks ties.
+	page, err := pagination.KeyedPage(all, secretPosition, pagination.Ascending, pageToken(r), pageSize(r))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
@@ -350,8 +361,8 @@ func (h *Handler) listVersions(w http.ResponseWriter, r *http.Request, rt *route
 	}
 
 	// Real GCP lists versions newest-first (descending version number).
-	page, err := pagination.PaginateSorted(versions,
-		func(a, b secretsdriver.SecretVersion) bool { return versionLess(b.VersionID, a.VersionID) },
+	page, err := pagination.KeyedPage(versions,
+		func(v secretsdriver.SecretVersion) []string { return []string{v.VersionID} }, newerVersion,
 		pageToken(r), pageSize(r))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))

@@ -102,8 +102,8 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rt route
 		}
 	}
 
-	page, perr := pagination.PaginateSorted(out,
-		func(a, b instanceJSON) bool { return a.Name < b.Name },
+	page, perr := pagination.KeyedPage(out,
+		func(v instanceJSON) []string { return []string{v.Name} }, pagination.Ascending,
 		q.Get("pageToken"), atoiOr(q.Get("pageSize"), 0))
 	if perr != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))

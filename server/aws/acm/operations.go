@@ -79,8 +79,8 @@ func (h *Handler) listCertificates(w http.ResponseWriter, r *http.Request) {
 			limit = int(*req.MaxItems)
 		}
 
-		page, err := pagination.PaginateSorted(certs,
-			func(a, b acmdriver.Certificate) bool { return a.ARN < b.ARN }, req.NextToken, limit)
+		page, err := pagination.KeyedPage(certs,
+			func(v acmdriver.Certificate) []string { return []string{v.ARN} }, pagination.Ascending, req.NextToken, limit)
 		if err != nil {
 			return nil, err
 		}

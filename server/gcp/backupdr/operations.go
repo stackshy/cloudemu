@@ -106,7 +106,9 @@ func (h *Handler) listVaults(w http.ResponseWriter, r *http.Request, rt route) {
 		}
 	}
 
-	page, err := pagination.PaginateSorted(matched, vaultLess(field, desc), q.Get("pageToken"), pageSize(r))
+	pos, order := vaultOrder(field, desc)
+
+	page, err := pagination.KeyedPage(matched, pos, order, q.Get("pageToken"), pageSize(r))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return

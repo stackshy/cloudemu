@@ -101,7 +101,7 @@ func (h *Handler) listTables(w http.ResponseWriter, r *http.Request, rt *route) 
 		return
 	}
 
-	page, next, ok := paginate(w, r, tables)
+	page, next, ok := paginate(w, r, tables, func(v btdriver.Table) string { return v.Name })
 	if !ok {
 		return
 	}

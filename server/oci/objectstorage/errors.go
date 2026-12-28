@@ -27,16 +27,17 @@ func writeDriverError(w http.ResponseWriter, r *http.Request, err error) {
 	ocirest.WriteDriverErrorFrom(w, r, errorTable(), err)
 }
 
-// writePage pages a full listing by OCI's limit and page parameters, stamping
+// writePage pages a full listing, in the order of the key id returns, by OCI's limit and page parameters, stamping
 // opc-next-page when more remain. An absent limit takes Object Storage's own
 // page size of 1000, as ListObjects does.
-func writePage[T any](w http.ResponseWriter, r *http.Request, items []T) {
+func writePage[T any](w http.ResponseWriter, r *http.Request, items []T, id func(T) string) {
 	limit := listLimit(r)
 	if limit <= 0 {
 		limit = ocirest.MaxLimit
 	}
 
-	page, err := pagination.Paginate(items, ocirest.Page(r), limit)
+	page, err := pagination.KeyedPage(items, func(it T) []string { return []string{id(it)} },
+		pagination.Ascending, ocirest.Page(r), limit)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "invalid page token: "+err.Error()))
 		return

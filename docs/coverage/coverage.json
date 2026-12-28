@@ -16910,6 +16910,10 @@
             "name": "GCPList"
           },
           {
+            "name": "GCPListOrder",
+            "doc": "GCPListOrder returns the place of each resource GCPList lists, by name, in"
+          },
+          {
             "name": "GCPListTimeSeries"
           },
           {

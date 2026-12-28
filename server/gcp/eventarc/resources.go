@@ -127,12 +127,13 @@ func (h *Handler) listBusEnrollments(w http.ResponseWriter, r *http.Request, rt 
 		}
 	}
 
-	writePage(w, r, "enrollments", names, func(a, b string) bool { return a < b })
+	writePage(w, r, "enrollments", names, func(n string) string { return n })
 }
 
-// writePage writes one page of items, already ordered by less, under key.
-func writePage[T any](w http.ResponseWriter, r *http.Request, key string, items []T, less func(a, b T) bool) {
-	page, err := pagination.PaginateSorted(items, less, r.URL.Query().Get("pageToken"), pageSize(r, maxPageSize))
+// writePage writes one page of items, in name order, under key.
+func writePage[T any](w http.ResponseWriter, r *http.Request, key string, items []T, name func(T) string) {
+	page, err := pagination.KeyedPage(items, func(it T) []string { return []string{name(it)} },
+		pagination.Ascending, r.URL.Query().Get("pageToken"), pageSize(r, maxPageSize))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
@@ -208,11 +209,10 @@ func (h *Handler) listResources(w http.ResponseWriter, r *http.Request, rt *rout
 		items = append(items, resourceJSON(&all[i]))
 	}
 
-	writePage(w, r, rt.collection, items, func(a, b map[string]any) bool {
-		x, _ := a["name"].(string)
-		y, _ := b["name"].(string)
+	writePage(w, r, rt.collection, items, func(res map[string]any) string {
+		name, _ := res["name"].(string)
 
-		return x < y
+		return name
 	})
 }
 
@@ -356,7 +356,7 @@ func (h *Handler) serveProviders(w http.ResponseWriter, r *http.Request, rt *rou
 		items = append(items, toProviderJSON(base, &all[i]))
 	}
 
-	writePage(w, r, providersSeg, items, func(a, b providerJSON) bool { return a.Name < b.Name })
+	writePage(w, r, providersSeg, items, func(p providerJSON) string { return p.Name })
 }
 
 // maskFields splits an updateMask into field names, accepting snake_case paths.

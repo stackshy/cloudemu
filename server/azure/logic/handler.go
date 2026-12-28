@@ -287,9 +287,9 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 		top = max(len(items), 1)
 	}
 
-	// The store returns a stable order (lowercased ARM id), which the offset
-	// token requires.
-	page, err := pagination.Paginate(items, r.URL.Query().Get(skipTokenParam), top)
+	page, err := pagination.KeyedPage(items,
+		func(wf driver.Workflow) []string { return []string{strings.ToLower(wf.ARMID())} },
+		pagination.Ascending, r.URL.Query().Get(skipTokenParam), top)
 	if err != nil {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidQueryParameterValue,
 			"The value of query parameter '"+skipTokenParam+"' is invalid."))

@@ -30,6 +30,7 @@ GCPMonitoring is the optional Cloud Monitoring surface of a monitoring
 - `GCPDelete`
 - `GCPGet`
 - `GCPList`
+- `GCPListOrder`: GCPListOrder returns the place of each resource GCPList lists, by name, in
 - `GCPListTimeSeries`
 - `GCPUpdate`: GCPUpdate applies doc to the named resource. An empty mask replaces it.
 - `GCPWriteTimeSeries`

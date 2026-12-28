@@ -475,7 +475,8 @@ func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account
 	q := r.URL.Query()
 	maxResults := parseMaxResults(q)
 
-	page, err := pagination.Paginate(buckets, q.Get("marker"), maxResults)
+	page, err := pagination.KeyedPage(buckets,
+		func(b storagedriver.BucketInfo) []string { return []string{b.Name} }, pagination.Ascending, q.Get("marker"), maxResults)
 	if err != nil {
 		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonOutOfRangeInput, "invalid marker"))
 		return

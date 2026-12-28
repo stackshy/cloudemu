@@ -175,7 +175,9 @@ func (*Handler) listBlobVersions(
 		return
 	}
 
-	page, err := pagination.Paginate(res.Versions, q.Get("marker"), maxResults)
+	page, err := pagination.KeyedPage(res.Versions,
+		func(v storagedriver.ObjectVersion) []string { return []string{v.Key, v.VersionID} },
+		pagination.Ascending, q.Get("marker"), maxResults)
 	if err != nil {
 		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonOutOfRangeInput, "invalid marker"))
 		return

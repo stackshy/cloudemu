@@ -34,8 +34,8 @@ func parseMaxResults(r *http.Request) int {
 func paginateNames(
 	w http.ResponseWriter, r *http.Request, names []string,
 ) (items []string, next string, ok bool) {
-	page, err := pagination.PaginateSorted(names,
-		func(a, b string) bool { return a < b },
+	page, err := pagination.KeyedPage(names,
+		func(v string) []string { return []string{v} }, pagination.Ascending,
 		r.URL.Query().Get("nextToken"), parseMaxResults(r))
 	if err != nil {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))

@@ -92,7 +92,7 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	page, next, ok := paginate(w, r, insts)
+	page, next, ok := paginate(w, r, insts, func(v btdriver.Instance) string { return v.Name })
 	if !ok {
 		return
 	}

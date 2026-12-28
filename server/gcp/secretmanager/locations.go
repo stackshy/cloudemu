@@ -67,8 +67,8 @@ func (h *Handler) serveLocations(w http.ResponseWriter, r *http.Request, rt loca
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b locationJSON) bool { return a.LocationID < b.LocationID },
+	page, err := pagination.KeyedPage(all,
+		func(v locationJSON) []string { return []string{v.LocationID} }, pagination.Ascending,
 		pageToken(r), pageSize(r))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))

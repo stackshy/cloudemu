@@ -71,7 +71,7 @@ func (h *Handler) listInstanceConfigs(w http.ResponseWriter, r *http.Request, pr
 		return
 	}
 
-	page, next, ok := paginate(w, r, mapWire(all, toWireInstanceConfig))
+	page, next, ok := paginate(w, r, mapWire(all, toWireInstanceConfig), func(c *sp.InstanceConfig) string { return c.Name })
 	if !ok {
 		return
 	}

@@ -99,7 +99,9 @@ func (h *Handler) getLifecyclePolicyPreview(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	page, err := pagination.Paginate(results, req.NextToken, req.MaxResults)
+	page, err := pagination.KeyedPage(results, func(p crdriver.LifecyclePreviewResult) []string {
+		return []string{pagination.IntPosition(int64(p.AppliedRulePriority)), p.PushedAt, p.Digest}
+	}, pagination.Ascending, req.NextToken, req.MaxResults)
 	if err != nil {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return

@@ -64,8 +64,8 @@ func (h *Handler) listPolicies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b acmdriver.Policy) bool { return a.Number < b.Number },
+	page, err := pagination.KeyedPage(all,
+		func(v acmdriver.Policy) []string { return []string{v.Number} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
@@ -177,8 +177,8 @@ func (*Handler) listChildren(w http.ResponseWriter, r *http.Request, rt route, c
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b acmdriver.Child) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v acmdriver.Child) []string { return []string{v.ID} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))

@@ -24,8 +24,8 @@ const listTagsPageSize = 50
 // malformed token is surfaced as an error the caller maps to a
 // ValidationException.
 func pageTags(tags []tagJSON, token string, size int) (pagination.Page[tagJSON], error) {
-	return pagination.PaginateSorted(tags,
-		func(a, b tagJSON) bool { return a.Key < b.Key }, token, size)
+	return pagination.KeyedPage(tags,
+		func(v tagJSON) []string { return []string{v.Key} }, pagination.Ascending, token, size)
 }
 
 // tableFromARN resolves a DynamoDB ResourceArn ("arn:aws:dynamodb:<region>:

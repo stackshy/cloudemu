@@ -188,6 +188,28 @@ func (m *Mock) GCPList(_ context.Context, kind, parent, filter string) ([]map[st
 	return out, nil
 }
 
+// GCPListOrder returns the order of creation of the resources under parent.
+func (m *Mock) GCPListOrder(_ context.Context, kind, parent string) (map[string]uint64, error) {
+	out := map[string]uint64{}
+
+	switch kind {
+	case driver.GCPMonitoredResourceDescriptors, driver.GCPChannelDescriptors,
+		driver.GCPNotificationChannels, driver.GCPMetricDescriptors:
+		return out, nil
+	}
+
+	m.gcpMu.Lock()
+	defer m.gcpMu.Unlock()
+
+	for name, r := range m.resources.All() {
+		if r.Kind == kind && r.Parent == parent {
+			out[name] = r.Seq
+		}
+	}
+
+	return out, nil
+}
+
 // GCPUpdate applies doc to the named resource under the update mask.
 func (m *Mock) GCPUpdate(
 	ctx context.Context, kind, name string, doc map[string]any, mask []string,

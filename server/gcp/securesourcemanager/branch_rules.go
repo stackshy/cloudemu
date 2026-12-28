@@ -137,8 +137,8 @@ func (h *Handler) listBranchRules(w http.ResponseWriter, r *http.Request, rt *ro
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b ssmdriver.Resource) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v ssmdriver.Resource) []string { return []string{v.ID, v.Location} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
