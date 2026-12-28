@@ -38,7 +38,10 @@ var (
 	// a save would destroy what they did.
 	ErrStateChanged = errors.New("the state file was changed by something else; it is not overwritten")
 
-	errMounted    = errors.New("the state file is a mount of its own, so it cannot be replaced: mount the directory, not the file")
+	// ErrStateMounted means the state file is a mount point, so no save could
+	// replace it.
+	ErrStateMounted = errors.New("the state file is a mount of its own, so it cannot be replaced: mount the directory, not the file")
+
 	errNoManifest = errors.New("the state file is missing or empty")
 	errNotRegular = errors.New("not a regular file")
 )
@@ -61,6 +64,7 @@ type StateDir struct {
 	entries  entries         // the services in manifest
 	carried  entries         // those of entries this server does not run
 	files    map[string]bool // every file in data but LOCK
+	added    map[string]bool // those of files no manifest names yet
 	unsynced map[string]bool // directories with new files in them
 }
 
@@ -101,7 +105,7 @@ func openStateDir(file string, lock func(*os.File) error) (*StateDir, error) {
 
 	d := &StateDir{
 		path: file, data: StateDataDir(file),
-		entries: entries{}, carried: entries{}, files: map[string]bool{}, unsynced: map[string]bool{},
+		entries: entries{}, carried: entries{}, files: map[string]bool{}, added: map[string]bool{}, unsynced: map[string]bool{},
 	}
 
 	if err = d.open(lock); err != nil {
@@ -111,8 +115,33 @@ func openStateDir(file string, lock func(*os.File) error) (*StateDir, error) {
 	return d, nil
 }
 
-// StateDataDir returns the data directory of the state file file.
-func StateDataDir(file string) string { return file + dataSuffix }
+// StateDataDir returns the data directory of the state file file. It is next to
+// the real file when file is a symbolic link.
+func StateDataDir(file string) string {
+	target, err := os.Readlink(file)
+	if err != nil {
+		return file + dataSuffix
+	}
+
+	resolved, err := filepath.EvalSymlinks(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return StateDataDir(linkTarget(file, target))
+	}
+
+	if err != nil {
+		return file + dataSuffix
+	}
+
+	return resolved + dataSuffix
+}
+
+func linkTarget(link, target string) string {
+	if filepath.IsAbs(target) {
+		return target
+	}
+
+	return filepath.Join(filepath.Dir(link), target)
+}
 
 // resolve returns file without symbolic links, so the data directory is next to
 // the real file. The file need not exist, and its directory is created.
@@ -123,11 +152,7 @@ func resolve(file string) (string, error) {
 	}
 
 	if target, linkErr := os.Readlink(file); linkErr == nil {
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(filepath.Dir(file), target)
-		}
-
-		return resolve(target)
+		return resolve(linkTarget(file, target))
 	}
 
 	dir := filepath.Dir(file)
@@ -165,8 +190,8 @@ func checkStateFile(file string) error {
 		return err
 	}
 
-	if !sameDevice(fi, dir) {
-		return errMounted
+	if !sameDevice(fi, dir) || isMount(file) {
+		return ErrStateMounted
 	}
 
 	_, _, err = readManifest(file)
@@ -233,7 +258,7 @@ func (d *StateDir) Warnings() []string { return d.warnings }
 // See Apply for ensure and for what a failure leaves behind.
 func (d *StateDir) Restore(ctx context.Context, targets map[string]Services, ensure Ensure, off func(provider, service string) bool) error {
 	if d.manifest == nil {
-		d.removeUnused()
+		d.clean()
 
 		return nil
 	}
@@ -281,9 +306,18 @@ func (d *StateDir) Restore(ctx context.Context, targets map[string]Services, ens
 	}
 
 	d.entries, d.carried = saved, carried
-	d.removeUnused()
+	d.clean()
 
 	return nil
+}
+
+// clean removes what a crash left behind: files no manifest names, and the
+// unfinished manifest next to the state file. The next start tries again to
+// remove what stays.
+func (d *StateDir) clean() {
+	d.removeUnused()
+
+	_ = atomicfile.RemoveUnfinished(d.path)
 }
 
 // load reads the segment of ref and puts its bodies in table. For a service
@@ -329,8 +363,11 @@ func (d *StateDir) Unchanged(service string, s snapshot.Versioned, generation ui
 
 // Save makes f, with the services this server does not run, the saved state.
 // It writes nothing and returns false when that is what is saved already. After
-// an error the state of the last save is still the saved one.
+// an error the state of the last save is still the saved one, and the files of
+// the failed save are gone, so they take no room from the next one.
 func (d *StateDir) Save(ctx context.Context, f *Frozen) (changed bool, err error) {
+	defer d.dropAdded()
+
 	err = d.checkUnchanged()
 	if err != nil {
 		return false, err
@@ -506,7 +543,7 @@ func (d *StateDir) markFirstSave() error {
 
 // created records the new file name of the data directory.
 func (d *StateDir) created(name string) {
-	d.files[name] = true
+	d.files[name], d.added[name] = true, true
 
 	for dir := path.Dir(name); ; dir = path.Dir(dir) {
 		d.unsynced[dir] = true
@@ -539,6 +576,8 @@ func (d *StateDir) commit(f *Frozen, next entries) error {
 	}
 
 	d.manifest, d.seen, d.entries = m, seen, next
+	clear(d.added)
+
 	if err == nil {
 		d.removeUnused()
 	}
@@ -590,13 +629,32 @@ func (d *StateDir) removeUnused() {
 	}
 
 	for name := range d.files {
-		if used[name] {
-			continue
+		if !used[name] {
+			d.removeFile(name)
 		}
+	}
+}
 
-		if err := os.Remove(filepath.Join(d.data, filepath.FromSlash(name))); err == nil || errors.Is(err, fs.ErrNotExist) {
-			delete(d.files, name)
+// dropAdded removes the files of a save that failed. The mark of the first save
+// goes last: without it, files that have no manifest are lost state.
+func (d *StateDir) dropAdded() {
+	for name := range d.added {
+		if name != firstSaveName {
+			d.removeFile(name)
 		}
+	}
+
+	if len(d.added) == 1 && d.added[firstSaveName] {
+		d.removeFile(firstSaveName)
+	}
+}
+
+// removeFile removes a file of the data directory. One that stays is still
+// known, so it is tried again.
+func (d *StateDir) removeFile(name string) {
+	if err := os.Remove(filepath.Join(d.data, filepath.FromSlash(name))); err == nil || errors.Is(err, fs.ErrNotExist) {
+		delete(d.files, name)
+		delete(d.added, name)
 	}
 }
 

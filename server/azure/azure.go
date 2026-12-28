@@ -833,7 +833,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// discovery engine (nil-safe) lets exportTemplate enumerate that membership;
 	// the purgers (complete once every handler is listed) cascade a group
 	// delete into its resources.
-	rgHandler := resourcegroups.NewWithStore(d.ResourceGroups, d.ResourceDiscovery)
+	rgHandler := resourcegroups.NewWithStore(d.ResourceGroups, d.ResourceDiscovery, config.WithClock(d.Clock))
 	hs = append(hs, rgHandler)
 
 	// The poll URLs of every service's operations.

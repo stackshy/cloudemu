@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 )
 
@@ -41,7 +42,7 @@ func write(path string, fill func(w io.Writer) error, sync func(*os.File) error)
 		return err
 	}
 
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	tmp, err := os.CreateTemp(dir, tempPrefix(path)+"*")
 	if err != nil {
 		return err
 	}
@@ -61,6 +62,31 @@ func write(path string, fill func(w io.Writer) error, sync func(*os.File) error)
 	}
 
 	return err
+}
+
+// tempPrefix starts the names of the unfinished files of path.
+func tempPrefix(path string) string { return "." + filepath.Base(path) + ".tmp-" }
+
+// RemoveUnfinished removes what a crash during a Write of path left next to it.
+// Nothing may write path meanwhile.
+func RemoveUnfinished(path string) error {
+	dir := filepath.Dir(path)
+
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+
+	var errs []error
+
+	for _, f := range files {
+		number, ok := strings.CutPrefix(f.Name(), tempPrefix(path))
+		if ok && f.Type().IsRegular() && strings.Trim(number, "0123456789") == "" {
+			errs = append(errs, os.Remove(filepath.Join(dir, f.Name())))
+		}
+	}
+
+	return errors.Join(errs...)
 }
 
 // syncDir makes the renames in dir durable. It is best effort: Windows has

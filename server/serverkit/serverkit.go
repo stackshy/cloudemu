@@ -168,7 +168,7 @@ type Config struct {
 	VCRStrict   bool
 
 	EndpointsFile   string        // write resolved endpoints as JSON here
-	ShutdownTimeout time.Duration // grace period for in-flight requests on shutdown
+	ShutdownTimeout time.Duration // time a stop has for open requests and the start of the final save
 
 	BaseOptions []config.Option // identity options every provider is built with; never engines
 	Out         io.Writer       // banner/diagnostics sink (default: os.Stdout)
@@ -342,6 +342,7 @@ func New(cfg *Config) (*App, error) {
 	}
 	if cfg.Persist {
 		a.flusher = a.newFlusher()
+		gate.SetOwnedDone(a.markDirty)
 	}
 
 	if err := a.setupAdminToken(); err != nil {
@@ -1049,12 +1050,10 @@ func (a *App) handlerFor(b *admin.Backend, seedFn func(context.Context, []byte) 
 		if seedFn != nil {
 			inner := seedFn
 			seedFn = func(ctx context.Context, fixture []byte) (int, error) {
-				n, err := inner(ctx, fixture)
-				if err == nil {
-					a.markDirty()
-				}
+				// Also after an error: what a seed made before it stays.
+				defer a.markDirty()
 
-				return n, err
+				return inner(ctx, fixture)
 			}
 		}
 	}
@@ -1213,14 +1212,14 @@ func (a *App) buildServers() ([]listenerServer, endpointSet, error) {
 
 		servers = append(servers, &httpServer{
 			label: backendK8s,
-			srv: &http.Server{
+			srv: withShutdown(&http.Server{
 				Addr:    addr,
 				Handler: a.handlerFor(a.k8sBackend, nil),
 				TLSConfig: k8spki.TLSConfig(func(serverName string) (*tls.Certificate, error) {
 					return a.k8sCertificate(hosts, serverName)
 				}),
 				ReadHeaderTimeout: serverReadHeaderTimeout,
-			},
+			}),
 			tls: true,
 		})
 		// Show the reachable (advertised) endpoint, not the bind address.
@@ -1284,12 +1283,7 @@ func (a *App) shutdown(servers []listenerServer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), a.shutdownTimeout())
 	defer cancel()
 
-	var shutErr error
-	for _, s := range servers {
-		if err := s.shutdown(ctx); err != nil && shutErr == nil {
-			shutErr = err
-		}
-	}
+	drainErr := a.drain(servers)
 
 	// Persist the recorded cassette once the servers are quiescent, so no
 	// in-flight request can still be appending an interaction mid-write. A no-op
@@ -1309,9 +1303,7 @@ func (a *App) shutdown(servers []listenerServer) error {
 	// Stop the ticks first so none can change state after the final save.
 	a.ticker.stop()
 
-	if err := errors.Join(a.flusher.Stop(ctx), a.state.Close()); err != nil && shutErr == nil {
-		shutErr = err
-	}
+	saveErr := errors.Join(a.finalSave(), a.state.Close())
 
 	a.rebuildMu.Lock()
 	cur := a.providerSet
@@ -1319,7 +1311,7 @@ func (a *App) shutdown(servers []listenerServer) error {
 	a.closeProviders(cur.running)
 	a.closeEngines(ctx, cur.engineSet)
 
-	return shutErr
+	return errors.Join(drainErr, saveErr)
 }
 
 // newTicker builds the background tick scheduler: one entry per TickSource of
@@ -1375,11 +1367,19 @@ func (h *httpServer) serve(ln net.Listener) error {
 	return h.srv.Serve(ln)
 }
 
-func (h *httpServer) shutdown(ctx context.Context) error { return h.srv.Shutdown(ctx) }
+// shutdown waits for the open requests until ctx ends, then cuts them off.
+func (h *httpServer) shutdown(ctx context.Context) error {
+	err := h.srv.Shutdown(ctx)
+	if err != nil {
+		_ = h.srv.Close()
+	}
+
+	return err
+}
 
 // withShutdown gives every request srv serves a wire.Shutdown context that
 // ends the moment srv.Shutdown begins, so long-lived responses (Kinesis
-// SubscribeToShard event streams) end promptly rather than holding a graceful
+// SubscribeToShard event streams, SQS long polls, Kubernetes watches) end promptly rather than holding a graceful
 // shutdown open until its timeout. Ordinary requests are unaffected: the
 // request context itself is not canceled.
 func withShutdown(srv *http.Server) *http.Server {

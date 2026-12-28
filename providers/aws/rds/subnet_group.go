@@ -42,6 +42,8 @@ func (m *Mock) CreateDBSubnetGroup(
 		return nil, cerrors.New(cerrors.InvalidArgument, "at least one subnet is required")
 	}
 
+	vpcID := m.resolveVPCID(ctx, cfg.SubnetIDs)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -54,7 +56,7 @@ func (m *Mock) CreateDBSubnetGroup(
 		Name:        cfg.Name,
 		Description: cfg.Description,
 		SubnetIDs:   append([]string(nil), cfg.SubnetIDs...),
-		VPCID:       m.resolveVPCID(ctx, cfg.SubnetIDs),
+		VPCID:       vpcID,
 		Status:      "Complete",
 		ARN:         idgen.AWSARN("rds", m.opts.Region, m.opts.AccountID, "subgrp:"+cfg.Name),
 	}
@@ -75,6 +77,8 @@ func (m *Mock) ModifyDBSubnetGroup(
 		return nil, cerrors.New(cerrors.InvalidArgument, "at least one subnet is required")
 	}
 
+	vpcID := m.resolveVPCID(ctx, subnetIDs)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -85,7 +89,7 @@ func (m *Mock) ModifyDBSubnetGroup(
 	}
 
 	sg.SubnetIDs = append([]string(nil), subnetIDs...)
-	sg.VPCID = m.resolveVPCID(ctx, subnetIDs)
+	sg.VPCID = vpcID
 
 	if description != "" {
 		sg.Description = description

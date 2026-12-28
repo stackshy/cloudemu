@@ -86,15 +86,3 @@ func DriversFrom(p *gcpprovider.Provider) Drivers {
 func NewFromProvider(p *gcpprovider.Provider) *server.Server {
 	return New(DriversFrom(p))
 }
-
-// DriversFromWithAlloyDB is like DriversFrom but leaves GKE out, so every
-// clusters path is AlloyDB's.
-//
-// Deprecated: DriversFrom mounts AlloyDB beside GKE.
-func DriversFromWithAlloyDB(p *gcpprovider.Provider) Drivers {
-	d := DriversFrom(p)
-	d.AlloyDB = p.AlloyDB
-	d.GKE = nil
-
-	return d
-}

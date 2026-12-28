@@ -1,9 +1,20 @@
 providers/aws/apprunner/operations.go:Mock.transition	debt	I2	WS4-12
 providers/aws/apprunner/service.go:Mock.CreateService	debt	I2	WS4-12	2
-providers/aws/eks/eks.go:Mock.CreateCluster	debt	I2	WS4-12
+providers/aws/athena/query_lifecycle.go:Mock.StopQueryExecution	debt	I2	WS4-12
+providers/aws/athena/query_lifecycle.go:Mock.Tick	debt	I2	WS4-12
+providers/aws/athena/query_lifecycle.go:Mock.observe	debt	I2	WS4-12
+providers/aws/bedrockagent/ingestion_jobs.go:Mock.StartIngestionJob	debt	I2	WS4-12
+providers/aws/eks/eks.go:Mock.CreateCluster	debt	I2	WS4-12	2
+providers/aws/eks/eks.go:Mock.CreateNodegroup	debt	I2	WS4-12
+providers/aws/eks/eks.go:Mock.DeleteNodegroup	debt	I2	WS4-12
+providers/aws/eks/eks.go:Mock.UpdateNodegroupConfig	debt	I2	WS4-12
+providers/aws/eks/eks.go:Mock.UpdateNodegroupVersion	debt	I2	WS4-12
 providers/aws/kendra/documents.go:Mock.BatchDeleteDocument	debt	I2	WS4-12
 providers/aws/kendra/documents.go:Mock.BatchPutDocument	debt	I2	WS4-12
+providers/aws/kmscrypto/kmscrypto.go:Envelope.resolveKeyID	debt	I2	WS4-12	2
 providers/aws/memorydb/clusters.go:Mock.reserveCluster	debt	I2	WS4-12
+providers/aws/networkfirewall/firewall.go:Mock.CreateFirewall	debt	I2	WS4-12
+providers/aws/networkfirewall/vpc_endpoint_association.go:Mock.CreateVpcEndpointAssociation	debt	I2	WS4-12
 providers/aws/rds/rds.go:Mock.RebootInstance	debt	I2	WS4-12
 providers/aws/rds/rds.go:Mock.transitionInstance	debt	I2	WS4-12
 providers/aws/rds/read_replica.go:Mock.CreateDBInstanceReadReplica	debt	I2	WS4-12

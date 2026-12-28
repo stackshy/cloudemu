@@ -2,8 +2,13 @@ package serverkit
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/persist"
@@ -44,8 +49,40 @@ func (a *App) fillFromStateDir(ctx context.Context, set *providerSet) error {
 }
 
 func (a *App) stateError(err error) error {
-	return fmt.Errorf("restore persisted state: state file %s: %w; nothing was changed: move or delete it and %[1]s.d to start empty",
-		a.cfg.StateFile, err)
+	file := a.cfg.StateFile
+
+	return fmt.Errorf("restore persisted state: state file %s: %w; nothing was changed%s", file, err, stateHint(file, err))
+}
+
+// stateHint says what helps when serve cannot use the state file. Starting empty
+// is for a state this build cannot read. It must not cost the state of a server
+// that runs, or one that only this user cannot reach.
+func stateHint(file string, err error) string {
+	data := persist.StateDataDir(file)
+
+	var errno syscall.Errno
+
+	switch {
+	case errors.Is(err, persist.ErrStateInUse):
+		return ": stop the other server or use another --state-file"
+	case errors.Is(err, fs.ErrPermission):
+		return fmt.Sprintf(": %s must be able to write to the directory %s and what is in it; "+
+			"in Docker mount a named volume there or run the container with --user \"$(id -u):$(id -g)\"", processUser(), filepath.Dir(data))
+	case errors.Is(err, syscall.EROFS):
+		return fmt.Sprintf(": the directory %s must be on a file system that is not read-only", filepath.Dir(data))
+	case errors.Is(err, persist.ErrStateMounted), errors.As(err, &errno) && !errors.Is(err, fs.ErrNotExist):
+		return ""
+	default:
+		return fmt.Sprintf(": move or delete it and %s to start empty", data)
+	}
+}
+
+func processUser() string {
+	if uid := os.Getuid(); uid >= 0 {
+		return fmt.Sprintf("the user of serve (uid %d)", uid)
+	}
+
+	return "the user of serve"
 }
 
 // saveState writes what changed since the last save to the state directory.
@@ -59,7 +96,9 @@ func (a *App) saveState(ctx context.Context, includeBodies bool) error {
 
 	frozen.Meta = a.captureMeta("")
 
-	_, err = a.state.Save(ctx, frozen)
+	// ctx limits the wait for the capture. A write that began is not cut off:
+	// on a stop there is no later save.
+	_, err = a.state.Save(context.WithoutCancel(ctx), frozen)
 
 	return err
 }

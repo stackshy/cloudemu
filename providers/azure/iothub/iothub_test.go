@@ -3,6 +3,7 @@ package iothub_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -418,6 +419,16 @@ func TestCheckNameAvailability(t *testing.T) {
 	}
 
 	check(driver.NameAvailability{Available: true})
+
+	for name, valid := range map[string]bool{
+		"a": false, "ab": false, "bad_name!": false, "hub-": false, "hub.one": false, strings.Repeat("a", 51): false,
+		"abc": true, "Hub-2": true, strings.Repeat("a", 50): true,
+	} {
+		got, err := m.CheckNameAvailability(ctx, name)
+		if err != nil || got.Available != valid || (got.Reason == "Invalid") == valid || (got.Message != "") == valid {
+			t.Errorf("%q: got %+v, %v; want available %t", name, got, err, valid)
+		}
+	}
 
 	if _, err := m.CheckNameAvailability(ctx, ""); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("no name: err = %v, want InvalidArgument", err)

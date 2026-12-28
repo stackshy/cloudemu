@@ -1,6 +1,7 @@
 package nosql_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/internal/servetest/workrequests"
 	nosqlprovider "github.com/stackshy/cloudemu/v2/providers/oci/nosql"
@@ -1309,7 +1311,13 @@ func TestWorkRequestOperationTypesAreInTheNoSQLEnum(t *testing.T) {
 
 func TestCompartmentMustExist(t *testing.T) {
 	h, _ := newHandler(t)
-	h.SetCompartmentChecker(func(id string) bool { return id == compartmentA })
+	h.SetCompartmentChecker(func(_ context.Context, id string) error {
+		if id == compartmentA {
+			return nil
+		}
+
+		return cerrors.New(cerrors.NotFound, "no such compartment")
+	})
 
 	rec := do(t, h, http.MethodPost, "/20190828/tables", map[string]any{
 		"compartmentId": "ocid1.compartment.oc1..doesnotexist",

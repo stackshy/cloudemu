@@ -526,7 +526,13 @@ func (h *Handler) deleteNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 	// the message names the resource the caller typed, not the provider error's
 	// internal driver id. An auto mode
 	// network's own subnetworks go with it.
-	if user := h.networkUser(r.Context(), rp.Project, rp.ResourceName); user != "" {
+	user, err := h.networkUser(r.Context(), rp.Project, rp.ResourceName)
+	if err != nil {
+		writeNetError(w, err)
+		return
+	}
+
+	if user != "" {
 		gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource",
 			"The network resource 'projects/"+rp.Project+"/global/networks/"+rp.ResourceName+
 				"' is already being used by '"+user+"'")

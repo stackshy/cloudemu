@@ -118,6 +118,9 @@ func (s *Store[V]) DropView(name string) {
 	delete(s.idx.views, name)
 }
 
+// treeWalk is a walk of an index in a range's direction.
+type treeWalk func(t *btree, from string, strict bool, fn func(key string) bool)
+
 // RangeViewFrom is RangeFrom in the order of a view: fn gets each value with
 // its entry, starting after the entry after. A view the store does not have
 // holds nothing.

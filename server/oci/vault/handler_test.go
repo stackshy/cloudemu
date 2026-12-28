@@ -1621,7 +1621,13 @@ func TestCreatesAndMovesRequireAnExistingCompartment(t *testing.T) {
 	keyID := f.newKey(vaultID)
 	secretID := f.newSecret(vaultID, keyID, "s", "v")
 
-	f.handler.SetCompartmentChecker(func(id string) bool { return id == compartment })
+	f.handler.SetCompartmentChecker(func(_ context.Context, id string) error {
+		if id == compartment {
+			return nil
+		}
+
+		return cerrors.New(cerrors.NotFound, "no such compartment")
+	})
 
 	const missing = "ocid1.compartment.oc1..doesnotexist"
 

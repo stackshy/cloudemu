@@ -69,7 +69,7 @@ func (c *Context) parameter(name string) (any, error) {
 		}
 	}
 
-	return nil, invalid("The template parameter " + quote(name) + " is not found. " +
+	return nil, invalid("The template parameter " + Quote(name) + " is not found. " +
 		"Please see https://aka.ms/arm-deploy/#parameter-file for usage details.")
 }
 
@@ -83,13 +83,13 @@ func (c *Context) variable(name string) (any, error) {
 
 	def, ok := c.tpl.variableDef(name)
 	if !ok {
-		return nil, invalid("The template variable " + quote(name) + " is not found. " +
+		return nil, invalid("The template variable " + Quote(name) + " is not found. " +
 			"Please see https://aka.ms/arm-syntax-variables for usage details.")
 	}
 
 	key := strings.ToLower(name)
 	if c.resolving["var:"+key] {
-		return nil, invalid("Circular reference detected on variable " + quote(name) + ".")
+		return nil, invalid("Circular reference detected on variable " + Quote(name) + ".")
 	}
 
 	c.resolving["var:"+key] = true

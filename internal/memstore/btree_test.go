@@ -311,7 +311,7 @@ func hasKey(m map[string]int, k string) bool {
 }
 
 // checkOrdered compares a page, a full walk through the pages, a filtered
-// page, RangeFrom and RangeBefore with the sorted reference, and the index
+// page, RangeFrom and a descending walk with the sorted reference, and the index
 // with the reference keys.
 func checkOrdered(t *testing.T, s *Store[int], ref map[string]int, after string, limit int) {
 	t.Helper()
@@ -362,9 +362,7 @@ func checkOrdered(t *testing.T, s *Store[int], ref map[string]int, after string,
 
 	var down []string
 
-	s.RangeBefore(after, limit%4, func(k string, v int) bool {
-		require.Equal(t, ref[k], v)
-
+	s.idx.keys.descend(after, after != "", func(k string) bool {
 		down = append(down, k)
 
 		return true

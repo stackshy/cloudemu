@@ -252,7 +252,7 @@ func secondServerRefuses(t *testing.T, on servetest.Option) error {
 	first := servetest.Start(t, persistOn(on, state, clouds))
 
 	exit := servetest.StartExpectExit(t, persistOn(on, state, clouds))
-	if err := refusedState(exit, state, "in use"); err != nil {
+	if err := refusedState(exit, state, "in use by another cloudemu server; nothing was changed: stop the other server"); err != nil {
 		return err
 	}
 
@@ -379,38 +379,92 @@ func bundleIsNoStateFile(t *testing.T, on servetest.Option) error {
 }
 
 // TestSingleFileBindMountRefused: a state file that is a bind mount of its own
-// cannot be replaced, so every save would fail. The start says so instead.
-// Docker mode only.
+// cannot be replaced, so every save would fail. The start says so instead, also
+// when the file is on the file system of the volume around it. Docker mode only.
 func TestSingleFileBindMountRefused(t *testing.T) {
 	runPersistCase(t, servetest.LegOther, singleFileMountRefused)
 }
 
 func singleFileMountRefused(t *testing.T, _ servetest.Option) error {
-	const inContainer = "/data/state.json"
+	const why = "mount the directory, not the file"
 
 	state := sharedState(t)
 	if err := os.WriteFile(state, nil, 0o600); err != nil {
 		return err
 	}
 
+	user := []string{"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "-v", state + ":" + stateInContainer}
+	if err := containerRefusesState(t, user, why); err != nil {
+		return err
+	}
+
+	// Every user may use this one, so only the mount is in the way.
+	open := filepath.Join(t.TempDir(), "open.json")
+	if err := errors.Join(os.WriteFile(open, nil, 0o600), os.Chmod(open, 0o666)); err != nil {
+		return err
+	}
+
+	if err := containerRefusesState(t, []string{"-v", "/data", "-v", open + ":" + stateInContainer}, why); err != nil {
+		return fmt.Errorf("over a volume: %w", err)
+	}
+
+	return nil
+}
+
+// TestBindDirectoryOfAnotherUserRefused: the user of the image cannot write to a
+// directory of the host. The start names the cause and the way out, and does not
+// tell the user to delete a state. Docker mode only.
+func TestBindDirectoryOfAnotherUserRefused(t *testing.T) {
+	runPersistCase(t, servetest.LegOther, bindDirectoryRefused)
+}
+
+func bindDirectoryRefused(t *testing.T, _ servetest.Option) error {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		return err
+	}
+
+	if err := containerRefusesState(t, []string{"-v", dir + ":/data"}, "--user"); err != nil {
+		return err
+	}
+
+	user := fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
+	if err := containerRefusesState(t, []string{"--user", user, "-v", dir + ":/data:ro"}, "not read-only"); err != nil {
+		return fmt.Errorf("read-only: %w", err)
+	}
+
+	return nil
+}
+
+const stateInContainer = "/data/state.json"
+
+// containerRefusesState runs serve with options on the state file
+// stateInContainer. Its error has to say why and not to delete anything.
+func containerRefusesState(t *testing.T, options []string, why string) error {
 	ctr := servetest.StartDockerCommand(t, servetest.LegOther, servetest.ImagePlain, servetest.DockerCommand{
 		Images:  servetest.ImagesBoth,
-		Options: []string{"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "-v", state + ":" + inContainer},
-		Args:    servetest.ServeArgs("--host", "0.0.0.0", "--persist", "--state-file", inContainer),
+		Options: options,
+		Args:    servetest.ServeArgs("--host", "0.0.0.0", "--persist", "--state-file", stateInContainer),
 	})
 
+	var logs string
+
 	for deadline := time.Now().Add(stateChangedWait); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
-		logs, err := ctr.Logs()
-		if err != nil {
+		var err error
+		if logs, err = ctr.Logs(); err != nil {
 			return err
 		}
 
-		if strings.Contains(logs, inContainer) && strings.Contains(logs, "mount the directory, not the file") {
+		if strings.Contains(logs, stateInContainer) && strings.Contains(logs, why) {
+			if strings.Contains(logs, "delete") {
+				return fmt.Errorf("%w: the error says to delete the state:\n%s", errUnexpected, logs)
+			}
+
 			return nil
 		}
 	}
 
-	return fmt.Errorf("%w: %s as a mount of its own", errStartedOn, inContainer)
+	return fmt.Errorf("%w: %v: no error with %q:\n%s", errStartedOn, options, why, logs)
 }
 
 // TestResetLeavesCarriedStateAlone: a reset empties the providers that run. The

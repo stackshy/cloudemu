@@ -3,8 +3,8 @@ package scope
 import "context"
 
 // Request is what one call addressed. Server code stamps it on the request
-// context and providers read it back, so the region, project, account and
-// cluster of a call travel on one carrier instead of one context key each.
+// context and providers read it back, so the region, project and account
+// of a call travel on one carrier instead of one context key each.
 type Request struct {
 	// Scope is the container (subscription and resource group, project,
 	// compartment) the call's resources live in.
@@ -16,8 +16,6 @@ type Request struct {
 	Region string
 	// Project is the GCP project from the request path.
 	Project string
-	// Cluster is the Kubernetes cluster a data-plane call targets.
-	Cluster string
 	// DataPlane is the parent resource of an Azure data-plane call.
 	DataPlane DataPlaneParent
 
@@ -77,19 +75,6 @@ func WithAccount(ctx context.Context, account string) context.Context {
 
 	req, _ := FromContext(ctx)
 	req.Account = account
-
-	return WithRequest(ctx, req)
-}
-
-// WithCluster returns a copy of ctx whose Request carries cluster and keeps
-// every other field. An empty cluster is not stored.
-func WithCluster(ctx context.Context, cluster string) context.Context {
-	if cluster == "" {
-		return ctx
-	}
-
-	req, _ := FromContext(ctx)
-	req.Cluster = cluster
 
 	return WithRequest(ctx, req)
 }

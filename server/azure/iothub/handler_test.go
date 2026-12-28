@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -359,7 +360,12 @@ func TestCheckNameAvailability(t *testing.T) {
 		}
 	}
 
-	if status, _ := do(t, srv, http.MethodPost, path, `{}`); status != http.StatusBadRequest {
+	status, raw := do(t, srv, http.MethodPost, path, `{"name":"bad_name!"}`)
+	if status != http.StatusOK || !strings.Contains(string(raw), `"nameAvailable":false,"reason":"Invalid","message":"`) {
+		t.Errorf("bad name: %d %s, want 200 with reason Invalid", status, raw)
+	}
+
+	if status, _ = do(t, srv, http.MethodPost, path, `{}`); status != http.StatusBadRequest {
 		t.Errorf("no name: status = %d, want 400", status)
 	}
 }

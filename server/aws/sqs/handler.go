@@ -416,7 +416,7 @@ func (h *Handler) receiveMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Pointers let the provider tell an explicit 0 from an omitted field.
-	msgs, err := h.mq.ReceiveMessages(r.Context(), mqdriver.ReceiveMessageInput{
+	msgs, err := h.receive(r.Context(), mqdriver.ReceiveMessageInput{
 		QueueURL:             req.QueueURL,
 		MaxMessages:          derefInt(req.MaxNumberOfMessages),
 		MaxMessagesSet:       req.MaxNumberOfMessages != nil,
@@ -447,6 +447,20 @@ func (h *Handler) receiveMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wire.WriteJSON(w, map[string]any{"Messages": out})
+}
+
+// receive receives messages. A long poll that a shutdown ends answers without
+// messages, as one whose wait time is over: the client polls again.
+func (h *Handler) receive(ctx context.Context, input mqdriver.ReceiveMessageInput) ([]mqdriver.Message, error) {
+	waiting, cancel := wire.UntilShutdown(ctx)
+	defer cancel()
+
+	msgs, err := h.mq.ReceiveMessages(waiting, input)
+	if err != nil && waiting.Err() != nil && ctx.Err() == nil {
+		return nil, nil
+	}
+
+	return msgs, err
 }
 
 // buildReceiveEntry shapes one received message into the SQS wire response,

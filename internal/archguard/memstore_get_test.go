@@ -647,7 +647,7 @@ func isMutator(method string, cell bool) bool {
 
 func isCallbackSource(method string) bool {
 	switch method {
-	case "Any", "Filter", "RangeFrom", "RangeBefore", "RangeViewFrom", "RangeViewBefore":
+	case "Any", "Filter", "RangeFrom", "RangeViewFrom", "RangeViewBefore":
 		return true
 	}
 

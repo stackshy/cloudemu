@@ -35,8 +35,8 @@ const (
 	minRetentionDays       = 1
 	maxRetentionDaysBasic  = 1
 	maxRetentionDaysStdSKU = 7
-	// maxAllocablePartitions bounds the partition id slice on the tiers whose
-	// partition count is not validated. A Dedicated cluster allows 1024.
+	// maxAllocablePartitions is the most partitions any tier allows, that of a
+	// Dedicated cluster. It also bounds the partition id slice of a restored hub.
 	maxAllocablePartitions = 1024
 )
 
@@ -198,16 +198,16 @@ func hubNotFound(name string) error {
 
 // validateHub checks the given values against the limits of the namespace's
 // tier. Premium and Dedicated allow more partitions and set retention another
-// way, so only the lower bounds hold for them.
+// way, so its upper bound does not hold for them.
 func validateHub(in driver.HubInput, tier string) error {
 	if n := in.PartitionCount; n != nil {
 		if *n < minPartitionCount {
 			return cerrors.Newf(cerrors.InvalidArgument, "partitionCount must be at least %d", minPartitionCount)
 		}
 
-		if maxRetentionDays(tier) > 0 && *n > maxPartitionCount {
+		if limit := maxPartitions(tier); *n > limit {
 			return cerrors.Newf(cerrors.InvalidArgument, "partitionCount %d exceeds the maximum of %d for the %s tier",
-				*n, maxPartitionCount, tier)
+				*n, limit, tier)
 		}
 	}
 
@@ -223,6 +223,15 @@ func validateHub(in driver.HubInput, tier string) error {
 	}
 
 	return nil
+}
+
+// maxPartitions returns the most partitions an event hub of a tier can have.
+func maxPartitions(tier string) int64 {
+	if maxRetentionDays(tier) > 0 {
+		return maxPartitionCount
+	}
+
+	return maxAllocablePartitions
 }
 
 // maxRetentionDays returns the longest retention of a tier, or 0 for the
@@ -241,10 +250,17 @@ func maxRetentionDays(tier string) int64 {
 // partitionIDs returns "0" to "n-1", at most maxAllocablePartitions of them,
 // so a request cannot size an unbounded allocation.
 func partitionIDs(count int64) []string {
-	n := max(0, min(count, maxAllocablePartitions))
-	ids := make([]string, 0, n)
+	if count <= 0 {
+		return []string{}
+	}
 
-	for i := range n {
+	if count > maxAllocablePartitions {
+		return partitionIDs(maxAllocablePartitions)
+	}
+
+	ids := make([]string, 0, count)
+
+	for i := range count {
 		ids = append(ids, strconv.FormatInt(i, 10))
 	}
 

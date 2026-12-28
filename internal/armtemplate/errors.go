@@ -28,9 +28,9 @@ type Error struct {
 // Error implements the error interface.
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
 
-// quote wraps a value in single quotes for an error message, doubling any
+// Quote wraps a value in single quotes for an error message, doubling any
 // embedded single quote the way ARM expression literals escape it.
-func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
 func invalid(msg string) *Error { return &Error{Code: CodeInvalidTemplate, Message: msg} }
 

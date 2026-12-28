@@ -21,6 +21,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	azrg "github.com/stackshy/cloudemu/v2/providers/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegraph"
@@ -77,10 +78,11 @@ func New(engine *resourcediscovery.Engine) *Handler {
 
 // NewWithStore is New backed by store, so groups live wherever store keeps
 // them (the provider's snapshottable mock in a served emulator). A nil store
-// gets a private in-memory one, whose group delete reaches no service.
-func NewWithStore(store Backend, engine *resourcediscovery.Engine) *Handler {
+// gets a private in-memory one made with opts, whose group delete reaches no
+// service.
+func NewWithStore(store Backend, engine *resourcediscovery.Engine, opts ...config.Option) *Handler {
 	if store == nil {
-		store = azrg.NewDefault()
+		store = azrg.NewDefault(opts...)
 	}
 
 	return &Handler{store: store, engine: engine}

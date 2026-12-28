@@ -29,7 +29,7 @@ func webTest(props map[string]any) *driver.Resource {
 }
 
 func TestWebTestRequiredFields(t *testing.T) {
-	m := New(nil)
+	m := New(config.NewOptions())
 
 	for _, field := range []string{"SyntheticMonitorId", "Name"} {
 		_, _, err := m.CreateOrUpdateResource(t.Context(), webTest(map[string]any{field: nil}), "2022-06-15")
@@ -48,7 +48,7 @@ func TestWebTestRequiredFields(t *testing.T) {
 }
 
 func TestScheduledQueryRuleDurations(t *testing.T) {
-	m := New(nil)
+	m := New(config.NewOptions())
 	rule := func(extra map[string]any) *driver.Resource {
 		p := map[string]any{"scopes": []any{ws}, "criteria": map[string]any{"allOf": []any{map[string]any{"query": "Heartbeat"}}}}
 		for k, v := range extra {
@@ -71,7 +71,7 @@ func TestScheduledQueryRuleDurations(t *testing.T) {
 }
 
 func TestRecreatedDCRGetsNewImmutableID(t *testing.T) {
-	m := New(nil)
+	m := New(config.NewOptions())
 	dcr := func() *driver.Resource {
 		return res(driver.TypeDataCollectionRules, "dcr", map[string]any{
 			"destinations": map[string]any{"azureMonitorMetrics": map[string]any{"name": "m"}},
@@ -95,7 +95,7 @@ func TestRecreatedDCRGetsNewImmutableID(t *testing.T) {
 }
 
 func TestUncatalogedTypeAcceptsAnyCategory(t *testing.T) {
-	m := New(nil)
+	m := New(config.NewOptions())
 	site := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Web/sites/fn1"
 	sa := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Storage/storageAccounts/sa1"
 
@@ -119,7 +119,7 @@ func TestUncatalogedTypeAcceptsAnyCategory(t *testing.T) {
 
 func TestMalformedDestinationRejected(t *testing.T) {
 	for _, dest := range []string{"w1", "/subscriptions/s/resourceGroups/r", "not/a/resource/id"} {
-		_, _, err := New(nil).CreateOrUpdateDiagnosticSetting(t.Context(), ws, "d", map[string]any{"workspaceId": dest})
+		_, _, err := New(config.NewOptions()).CreateOrUpdateDiagnosticSetting(t.Context(), ws, "d", map[string]any{"workspaceId": dest})
 		if err == nil || cerrors.ReasonOf(err) != "" {
 			t.Fatalf("destination %q: err=%v code=%q, want plain InvalidArgument", dest, err, cerrors.ReasonOf(err))
 		}
@@ -127,7 +127,7 @@ func TestMalformedDestinationRejected(t *testing.T) {
 }
 
 func TestDiagnosticSettingLimitUnderConcurrency(t *testing.T) {
-	m := New(nil)
+	m := New(config.NewOptions())
 
 	var (
 		wg sync.WaitGroup
@@ -159,7 +159,7 @@ func TestDiagnosticSettingLimitUnderConcurrency(t *testing.T) {
 }
 
 func TestConcurrentCreateReportsOneCreated(t *testing.T) {
-	m := New(nil)
+	m := New(config.NewOptions())
 
 	var (
 		wg      sync.WaitGroup

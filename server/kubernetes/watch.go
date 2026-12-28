@@ -10,6 +10,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
@@ -27,7 +28,10 @@ func (h *Handler) serveWatch(w http.ResponseWriter, r *http.Request, uid string,
 	watchReq := *req
 	watchReq.Verb = k8s.VerbWatch
 
-	watch, err := h.api.Watch(r.Context(), uid, watchReq)
+	ctx, cancel := wire.UntilShutdown(r.Context())
+	defer cancel()
+
+	watch, err := h.api.Watch(ctx, uid, watchReq)
 	if errors.Is(err, k8s.ErrNotWatched) {
 		return false
 	}

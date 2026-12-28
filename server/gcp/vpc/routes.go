@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -69,8 +70,8 @@ func (h *Handler) insertRoute(w http.ResponseWriter, r *http.Request, rp gcprest
 		return
 	}
 
-	if _, exists := h.routes.get(rp.Project, gcprest.ScopeGlobal, name); exists {
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists", "route "+name+" already exists")
+	if err := h.routes.checkFree(r.Context(), rp.Project, gcprest.ScopeGlobal, name, kindRoute); err != nil {
+		writeNetError(w, err)
 		return
 	}
 
@@ -84,14 +85,14 @@ func (h *Handler) insertRoute(w http.ResponseWriter, r *http.Request, rp gcprest
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	body, ok := h.routes.get(rp.Project, gcprest.ScopeGlobal, rp.ResourceName)
-	if !ok {
-		if sr, found := h.findSystemRoute(r.Context(), rp, hostOf(r)); found {
+	body, err := h.routes.get(r.Context(), rp.Project, gcprest.ScopeGlobal, rp.ResourceName)
+	if err != nil {
+		if sr, found := h.findSystemRoute(r.Context(), rp, hostOf(r)); found && cerrors.IsNotFound(err) {
 			gcprest.WriteJSON(w, http.StatusOK, sr.body)
 			return
 		}
 
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "route "+rp.ResourceName+" not found")
+		writeLookupError(w, err, kindRoute, rp.ResourceName)
 
 		return
 	}
@@ -101,7 +102,13 @@ func (h *Handler) getRoute(w http.ResponseWriter, r *http.Request, rp gcprest.Re
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) listRoutes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	page, next, ok := gcplist.FilterPage(w, r, h.allRoutes(r.Context(), rp, hostOf(r)), rawName)
+	all, err := h.allRoutes(r.Context(), rp, hostOf(r))
+	if err != nil {
+		writeNetError(w, err)
+		return
+	}
+
+	page, next, ok := gcplist.FilterPage(w, r, all, rawName)
 	if !ok {
 		return
 	}

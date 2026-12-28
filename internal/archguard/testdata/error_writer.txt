@@ -137,7 +137,7 @@ server/azure/containerinstances/handler.go	debt	F1	WS3-07m	2
 server/azure/cosmosaccount/handler.go	debt	F1	WS3-07m	6
 server/azure/cosmosaccount/keys.go	debt	F1	WS3-07m
 server/azure/cosmosaccount/rbac.go	debt	F1	WS3-07m	2
-server/azure/cosmosdb/armcommon.go	debt	F1	WS3-07m	20
+server/azure/cosmosdb/armcommon.go	debt	F1	WS3-07m	19
 server/azure/cosmosdb/mongoarm.go	debt	F1	WS3-07m	3
 server/azure/cosmosdb/sqlarm.go	debt	F1	WS3-07m	3
 server/azure/cosmosdb/sqlarm_scripts.go	debt	F1	WS3-07m	6
@@ -460,9 +460,9 @@ server/gcp/vpc/firewall_policies.go	debt	F1	WS3-08m	3
 server/gcp/vpc/handler.go	debt	F1	WS3-08m	19
 server/gcp/vpc/netresources.go	debt	F1	WS3-08m	3
 server/gcp/vpc/peerings.go	debt	F1	WS3-08m	4
-server/gcp/vpc/router_status.go	debt	F1	WS3-08m	3
-server/gcp/vpc/routers.go	debt	F1	WS3-08m	10
-server/gcp/vpc/routes.go	debt	F1	WS3-08m	11
+server/gcp/vpc/router_status.go	debt	F1	WS3-08m	2
+server/gcp/vpc/routers.go	debt	F1	WS3-08m	6
+server/gcp/vpc/routes.go	debt	F1	WS3-08m	9
 server/gcp/vpc/system_routes.go	debt	F1	WS3-08m
 server/gcp/vpc/validate.go	debt	F1	WS3-08m	2
 server/gcp/vpcaccess/handler.go	debt	F1	WS3-08m	2
@@ -475,7 +475,7 @@ server/kubernetes/openshift_oauth.go	debt	F1	WS3-14
 server/kubernetes/watch.go	debt	F1	WS3-14
 server/oci/compute/backup.go	debt	F1	WS3-14	2
 server/oci/compute/bootvolume.go	debt	F1	WS3-14	3
-server/oci/compute/handler.go	debt	F1	WS3-14	8
+server/oci/compute/handler.go	debt	F1	WS3-14	7
 server/oci/compute/image.go	debt	F1	WS3-14	2
 server/oci/compute/instance.go	debt	F1	WS3-14	10
 server/oci/compute/instanceconfig.go	debt	F1	WS3-14	5
@@ -490,14 +490,14 @@ server/oci/identity/dynamic_group.go	debt	F1	WS3-14
 server/oci/identity/handler.go	debt	F1	WS3-14	6
 server/oci/identity/membership.go	debt	F1	WS3-14
 server/oci/logging/group.go	debt	F1	WS3-14	3
-server/oci/logging/handler.go	debt	F1	WS3-14	9
+server/oci/logging/handler.go	debt	F1	WS3-14	8
 server/oci/logging/ingestion.go	debt	F1	WS3-14	3
 server/oci/logging/log.go	debt	F1	WS3-14	2
 server/oci/logging/search.go	debt	F1	WS3-14	2
 server/oci/monitoring/alarms.go	debt	F1	WS3-14
 server/oci/monitoring/handler.go	debt	F1	WS3-14	4
 server/oci/monitoring/metrics.go	debt	F1	WS3-14	4
-server/oci/nosql/handler.go	debt	F1	WS3-14	7
+server/oci/nosql/handler.go	debt	F1	WS3-14	6
 server/oci/nosql/index.go	debt	F1	WS3-14
 server/oci/nosql/query.go	debt	F1	WS3-14	3
 server/oci/nosql/row.go	debt	F1	WS3-14	4
@@ -507,20 +507,20 @@ server/oci/notifications/subscriptions.go	debt	F1	WS3-14	4
 server/oci/notifications/topics.go	debt	F1	WS3-14	5
 server/oci/objectstorage/bucket.go	debt	F1	WS3-14	3
 server/oci/objectstorage/errors.go	debt	F1	WS3-14
-server/oci/objectstorage/handler.go	debt	F1	WS3-14	8
+server/oci/objectstorage/handler.go	debt	F1	WS3-14	7
 server/oci/objectstorage/multipart.go	debt	F1	WS3-14	6
 server/oci/objectstorage/object.go	debt	F1	WS3-14	8
 server/oci/objectstorage/par.go	debt	F1	WS3-14	5
 server/oci/objectstorage/retention.go	debt	F1	WS3-14
 server/oci/vault/bundle.go	debt	F1	WS3-14
 server/oci/vault/crypto.go	debt	F1	WS3-14	3
-server/oci/vault/handler.go	debt	F1	WS3-14	11
+server/oci/vault/handler.go	debt	F1	WS3-14	10
 server/oci/vault/key.go	debt	F1	WS3-14	3
 server/oci/vault/secret.go	debt	F1	WS3-14	5
 server/oci/vault/vault.go	debt	F1	WS3-14
 server/oci/vcn/dhcp.go	debt	F1	WS3-14
 server/oci/vcn/gateway.go	debt	F1	WS3-14
-server/oci/vcn/handler.go	debt	F1	WS3-14	8
+server/oci/vcn/handler.go	debt	F1	WS3-14	7
 server/oci/vcn/local_peering_gateway.go	debt	F1	WS3-14	3
 server/oci/vcn/nsg.go	debt	F1	WS3-14	2
 server/oci/vcn/public_ip.go	debt	F1	WS3-14	2

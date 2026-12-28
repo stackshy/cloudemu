@@ -59,6 +59,12 @@ docker run -p 4566:4566 -v cloudemu-data:/data ghcr.io/stackshy/cloudemu:latest 
   serve --host 0.0.0.0 --persist --state-file /data/state.json
 ```
 
+To keep the state in a directory of the host instead (`-v "$PWD/state:/data"`), add
+`--user "$(id -u):$(id -g)"`. The user of the image has the id 65532 and may not
+write to your directories; without `--user`, serve then stops at start with
+`permission denied`. Make the directory yourself first, because a missing one is
+created by Docker for root.
+
 Mount the directory, not the file: a state file that is a mount of its own cannot
 be replaced, so serve refuses to start on it.
 
@@ -137,12 +143,33 @@ How saving works:
 - A request that only waits does not hold up a save. That includes a slow upload, an
   SQS long poll, a live stream, `kubectl exec` and a watch.
 - If a request keeps the state busy for more than 1 second, the save is skipped and
-  tried again later. `/_cloudemu/health` counts these in `skippedSaves`. On shutdown
-  serve keeps trying until `--shutdown-timeout`.
+  tried again later. `/_cloudemu/health` counts these in `skippedSaves`. On a stop
+  serve keeps trying for up to 3 seconds.
 - Reads can lead to a save too, because some APIs change state on a GET. If nothing
   changed, nothing is written.
+- Background work, such as a webhook delivery, leads to a save when it ends, also when
+  its request was over long before.
 - Every save includes object bodies, as with LocalStack. With `--persist-metadata-only`
   no new bodies are written, and an object without a saved body comes back empty.
+
+### What happens on stop
+
+Ctrl-C, SIGTERM, `cloudemu stop` and `docker stop` all stop serve the same way:
+
+1. It takes no new connections. SQS long polls, Step Functions `GetActivityTask`
+   polls, Kubernetes watches, Kinesis subscriptions and Live Tail sessions end at
+   once, as if their time was over. An upload that sends nothing for 2 s fails.
+2. Other open requests may finish. With `--persist` they have
+   `--shutdown-timeout` less 4 s (at most half of it is taken), so 6 s with the
+   default of 10 s. Without a final save they have all of it. What is open then
+   is cut off and serve exits non-zero.
+3. It saves the state, also when requests were cut off. The save waits up to 3 s
+   for writes that are still running. Once it writes, no timeout ends it.
+
+With the defaults the save starts early enough for the 10 s that `docker stop`
+gives a container. With a state so large that writing it takes longer than about
+4 s, or with a larger `--shutdown-timeout`, give Docker more time too:
+`docker stop -t 60`, or `stop_grace_period: 60s` in Compose.
 
 ### What a snapshot keeps
 
@@ -195,7 +222,9 @@ that names the file and leaves everything as it is:
 cloudemu: restore persisted state: state file ./state.json: the state file is missing or empty, but /work/state.json.d holds saved data; nothing was changed: move or delete it and ./state.json.d to start empty
 ```
 
-Move or delete both to start empty. Without a state directory, a missing state
+Move or delete both to start empty. The error says so only when that helps. For a
+state that another server uses, or a directory that serve may not write to, it says
+what to do instead. Without a state directory, a missing state
 file or an empty one is a first run and starts empty.
 
 A save that fails (a read-only or full disk, a missing directory) logs
@@ -206,7 +235,9 @@ A save that fails (a read-only or full disk, a missing directory) logs
 {"status": "unhealthy", "stateFile": "./state.json", "error": "..."}
 ```
 
-The state stays marked as changed, so the next save tries again. If the save on
+The state stays marked as changed, so the next save tries again. The files a
+failed save wrote are removed at once, so on a full disk a smaller state still
+fits later. If the save on
 shutdown fails, serve exits non-zero.
 
 A skipped save (see above) is not a failure at first. If the state stays unsaved for

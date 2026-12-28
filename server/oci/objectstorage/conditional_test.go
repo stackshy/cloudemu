@@ -2,6 +2,7 @@ package objectstorage_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // doWith issues a request carrying extra headers.
@@ -218,7 +221,13 @@ func TestBucketNamesAreValidated(t *testing.T) {
 
 func TestCompartmentCheckerGatesCreateAndMove(t *testing.T) {
 	f := newFixture(t)
-	f.handler.SetCompartmentChecker(func(id string) bool { return id == testCompartment })
+	f.handler.SetCompartmentChecker(func(_ context.Context, id string) error {
+		if id == testCompartment {
+			return nil
+		}
+
+		return cerrors.New(cerrors.NotFound, "no such compartment")
+	})
 
 	rec := f.do(t, http.MethodPost, "/n/"+f.ns+"/b", map[string]any{
 		"name": "nope", "compartmentId": "ocid1.compartment.oc1..doesnotexist",

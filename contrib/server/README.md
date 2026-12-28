@@ -193,7 +193,7 @@ Flag names and defaults mirror `cloudemu serve`.
 | `--admin-token`       | *(random)*                               | with `--enforce-auth`, the bearer token for `/_cloudemu/*` (all but `health`). Unset: a random token is generated and printed once (env `CLOUDEMU_ADMIN_TOKEN`) |
 | `--admin-token-file`  | *(none)*                                 | with `--enforce-auth`, write the admin token to this file (mode 0600) instead of printing it (env `CLOUDEMU_ADMIN_TOKEN_FILE`) |
 | `--endpoints-file`    | *(none)*                                 | write the resolved endpoints as JSON to this path |
-| `--shutdown-timeout`  | `10s`                                    | grace period for in-flight requests        |
+| `--shutdown-timeout`  | `10s`                                    | time a stop has for open requests; with `--persist` the last 4 s of it (at most half) are kept for the final save |
 
 The OCI endpoint (`--providers` includes `oci`) and the shared Kubernetes
 data-plane (`--k8s-port`) are wired through the same `server/serverkit` assembly

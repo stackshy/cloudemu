@@ -3,6 +3,8 @@ package azure
 import (
 	"regexp"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 // Path segments of the provider registration API.
@@ -25,11 +27,11 @@ const (
 // style suffix, which older types write in upper case (2014-07-31-Preview).
 var reAPIVersion = regexp.MustCompile(`(?i)^(\d{4}-\d{2}-\d{2})(-(preview|alpha|beta|privatepreview))?$`)
 
-// apiVersionRange returns the oldest and newest date an api-version of service
-// can have; an empty last means any newer date is taken. The Resource Manager's
+// apiVersionRange returns the oldest and newest date an api-version of
+// route can have, nil when no route serves the request; an empty last means any newer date is taken. The Resource Manager's
 // own APIs take no date after now.
-func apiVersionRange(service string, now time.Time) (first, last string) {
-	if isRegistrationFree(service) {
+func apiVersionRange(route *server.Route, now time.Time) (first, last string) {
+	if route != nil && isRegistrationFree(route.Service) {
 		return firstResourcesAPIVersion, now.UTC().Format(time.DateOnly)
 	}
 

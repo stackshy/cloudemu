@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -206,5 +208,29 @@ func TestDoErrors(t *testing.T) {
 
 	if _, err := New(0).Do(t.Context(), Request{URL: "http://bad url"}); err == nil {
 		t.Error("no error for a bad URL")
+	}
+}
+
+// TestDoSpeaksOnlyHTTP: a user's URL reaches an HTTP endpoint or nothing. No
+// other scheme is read, also not when an endpoint redirects to it.
+func TestDoSpeaksOnlyHTTP(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(path, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	targets := []string{"file://" + path, "gopher://127.0.0.1/", "ftp://127.0.0.1/", "//127.0.0.1/", path, "http://", ""}
+	for _, target := range targets {
+		if resp, err := New(time.Minute).Do(t.Context(), Request{URL: target}); err == nil {
+			t.Errorf("%q answered %+v, want an error", target, resp)
+		}
+	}
+
+	url := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "file://"+path)
+		w.WriteHeader(http.StatusFound)
+	})
+	if resp, err := New(time.Minute).Do(t.Context(), Request{URL: url}); err == nil {
+		t.Errorf("a redirect to a file answered %+v, want an error", resp)
 	}
 }

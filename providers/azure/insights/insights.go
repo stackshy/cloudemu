@@ -39,14 +39,10 @@ type Mock struct {
 	writes *memstore.Counter // of the whole state, for Generation
 }
 
-// New returns an empty store. A nil opts uses the real clock.
+// New returns an empty store.
 func New(opts *config.Options) *Mock {
 	writes := memstore.NewCounter()
 	counted := memstore.WithCounter(writes)
-
-	if opts == nil {
-		opts = config.NewOptions()
-	}
 
 	return &Mock{
 		writes:        writes,

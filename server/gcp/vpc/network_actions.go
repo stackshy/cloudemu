@@ -245,31 +245,42 @@ func (h *Handler) subnetPeeringRoutes(ctx context.Context, vpcID string, importe
 // guarded by the provider): a stored route, a router, a VPN gateway, packet
 // mirroring, firewall policy association or VPC_PEERING address. It returns ""
 // when none does.
-func (h *Handler) networkUser(ctx context.Context, project, netName string) string {
-	for _, raw := range h.routes.list(project, gcprest.ScopeGlobal) {
+func (h *Handler) networkUser(ctx context.Context, project, netName string) (string, error) {
+	routes, err := h.routes.list(ctx, project, gcprest.ScopeGlobal)
+	if err != nil {
+		return "", err
+	}
+
+	for _, raw := range routes {
 		var b routeBody
 		if json.Unmarshal(raw, &b) == nil && lastSegment(b.Network) == netName {
-			return "projects/" + project + "/global/routes/" + rawName(raw)
+			return "projects/" + project + "/global/routes/" + rawName(raw), nil
 		}
 	}
 
-	if user := h.routerUser(project, netName); user != "" {
-		return user
+	user, err := h.routerUser(ctx, project, netName)
+	if err != nil || user != "" {
+		return user, err
 	}
 
 	if h.netRes != nil {
 		path := "projects/" + project + "/global/networks/" + netName
-		if user := h.netRes.GCPNetworkUser(ctx, path); user != "" {
-			return user
+		if user = h.netRes.GCPNetworkUser(ctx, path); user != "" {
+			return user, nil
 		}
 	}
 
-	return h.peeringAddressUser(ctx, project, netName)
+	return h.peeringAddressUser(ctx, project, netName), nil
 }
 
 // routerUser returns the path of the first router of the project on the network.
-func (h *Handler) routerUser(project, netName string) string {
-	for _, rt := range h.routers.list(project, "") {
+func (h *Handler) routerUser(ctx context.Context, project, netName string) (string, error) {
+	routers, err := h.routers.list(ctx, project, "")
+	if err != nil {
+		return "", err
+	}
+
+	for _, rt := range routers {
 		var b struct {
 			Name    string `json:"name"`
 			Network string `json:"network"`
@@ -277,11 +288,11 @@ func (h *Handler) routerUser(project, netName string) string {
 		}
 
 		if json.Unmarshal(rt, &b) == nil && lastSegment(b.Network) == netName {
-			return "projects/" + project + "/regions/" + lastSegment(b.Region) + "/routers/" + b.Name
+			return "projects/" + project + "/regions/" + lastSegment(b.Region) + "/routers/" + b.Name, nil
 		}
 	}
 
-	return ""
+	return "", nil
 }
 
 // peeringAddressUser returns the path of the first VPC_PEERING global address

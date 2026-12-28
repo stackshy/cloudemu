@@ -209,12 +209,15 @@ func (h *Handler) deleteSystemRoute(w http.ResponseWriter, r *http.Request, rp g
 // allRoutes merges the stored routes with the derived system routes.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) allRoutes(ctx context.Context, rp gcprest.ResourcePath, host string) []json.RawMessage {
-	out := h.routes.list(rp.Project, gcprest.ScopeGlobal)
+func (h *Handler) allRoutes(ctx context.Context, rp gcprest.ResourcePath, host string) ([]json.RawMessage, error) {
+	out, err := h.routes.list(ctx, rp.Project, gcprest.ScopeGlobal)
+	if err != nil {
+		return nil, err
+	}
 
 	for _, sr := range h.systemRoutes(scope.WithProject(ctx, rp.Project), rp, host) {
 		out = append(out, sr.body)
 	}
 
-	return out
+	return out, nil
 }
