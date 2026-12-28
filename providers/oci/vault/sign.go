@@ -5,7 +5,9 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/rand"
-	"crypto/rsa" // registers SHA-224 and SHA-256 // registers SHA-384 and SHA-512
+	"crypto/rsa"
+	_ "crypto/sha256" // registers SHA-224 and SHA-256
+	_ "crypto/sha512" // registers SHA-384 and SHA-512
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/ocierr"
