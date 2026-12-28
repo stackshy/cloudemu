@@ -126,7 +126,6 @@ server/gcp/memorystore	debt	G1	G1-def-server-rules	9
 server/gcp/monitoring	debt	G1	G1-def-server-rules	3
 server/gcp/networkconnectivity	debt	G1	G1-def-server-rules	3
 server/gcp/oauth	debt	G1	G1-def-server-rules	10
-server/gcp/privateca	debt	G1	G1-def-server-rules
 server/gcp/pubsub	debt	G1	G1-def-server-rules	3
 server/gcp/resourcemanager	debt	G1	G1-def-server-rules	11
 server/gcp/scheduler	debt	G1	G1-def-server-rules	7

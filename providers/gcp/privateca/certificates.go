@@ -6,6 +6,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	pcadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
 )
 
@@ -19,7 +20,7 @@ const defaultRevocationReason = "REVOCATION_REASON_UNSPECIFIED"
 // and stored so a later read is byte-stable. The parent pool must exist.
 func (m *Mock) CreateCertificate(_ context.Context, cfg *pcadriver.Config) (*pcadriver.Resource, error) {
 	if cfg.ID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "certificate id is required")
+		return nil, gcperr.MissingID(certificatesColl)
 	}
 
 	m.mu.Lock()
