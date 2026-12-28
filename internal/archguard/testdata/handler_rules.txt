@@ -92,7 +92,7 @@ server/azure/vnet	debt	G1	G1-def-server-rules	73
 server/gcp/alloydb	debt	G1	G1-def-server-rules	4
 server/gcp/artifactregistry	debt	G1	G1-def-server-rules	11
 server/gcp/backupdr	debt	G1	G1-def-server-rules	3
-server/gcp/cloudasset	debt	G1	G1-def-server-rules	4
+server/gcp/cloudasset	debt	G1	G1-def-server-rules	3
 server/gcp/clouddns	debt	G1	G1-def-server-rules	17
 server/gcp/cloudfunctions	debt	G1	G1-def-server-rules	9
 server/gcp/cloudlogging	debt	G1	G1-def-server-rules	3

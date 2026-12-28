@@ -14,6 +14,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/drivertest"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
@@ -318,4 +319,14 @@ func TestConcurrentFeeds(t *testing.T) {
 	if feeds, _ := m.ListFeeds(t.Context(), "projects/p"); len(feeds) != 0 {
 		t.Errorf("left = %+v, want none", feeds)
 	}
+}
+
+func TestCreateFeedWithoutID(t *testing.T) {
+	drivertest.RunRefusals(t, []drivertest.Refusal{
+		{Name: "feed", Reason: "invalidArgument", Message: "feedId is required", Call: func() error {
+			_, err := New(config.NewOptions()).CreateFeed(t.Context(), &driver.Feed{Name: "projects/p/feeds/"})
+
+			return err
+		}},
+	})
 }

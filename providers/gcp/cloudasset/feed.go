@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 )
 
@@ -34,6 +35,10 @@ func (m *Mock) byProjectID(name string) string {
 
 // CreateFeed stores feed under its name.
 func (m *Mock) CreateFeed(_ context.Context, feed *driver.Feed) (*driver.Feed, error) {
+	if strings.HasSuffix(feed.Name, "/feeds/") {
+		return nil, gcperr.MissingID("feeds")
+	}
+
 	created := feed.Clone()
 	created.Name = m.byProjectID(feed.Name)
 

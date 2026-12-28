@@ -26,11 +26,6 @@ func (h *Handler) createFeed(w http.ResponseWriter, r *http.Request, parent stri
 
 	// The Google libraries send the id in the body, Terraform in the query.
 	feedID := cmp.Or(strOrEmpty(body["feedId"]), r.URL.Query().Get("feedId"))
-	if feedID == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "feedId is required")
-		return
-	}
-
 	feedBody, _ := body["feed"].(map[string]any)
 	in := feedPatch(feedBody)
 
