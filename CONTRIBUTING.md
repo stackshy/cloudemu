@@ -75,16 +75,20 @@ Terraform for one cloud:
 
 ## When CI is red
 
-| Check | What it wants |
-|---|---|
-| Build, Test, Race | the code compiles and all tests pass, also with the race detector |
-| Format, Lint | run `gofmt -w` on your files, then the linter |
-| Generate | run `go generate ./...` and commit the result |
-| Tidy | run `go mod tidy` and commit the result |
-| Compat matrix | run `go run ./internal/compatgen` and commit the result |
-| Structure, Ratchets | a rule of the code base is broken. The message names it, and [Architecture rules](docs/architecture-rules.md) explains it |
-| Docker image, Real-user, Terraform, Contrib | the real-user tests above, and the modules in `contrib/` |
-| CodeQL, Dependency Review | no security problem in the code or in a new dependency |
+Most failures need one command. Run it and commit what it changed:
+
+- **Format**: `gofmt -w` on your files
+- **Generate**: `go generate ./...`
+- **Tidy**: `go mod tidy`
+- **Compat matrix**: `go run ./internal/compatgen`
+
+**Build**, **Test**, **Race** and **Lint** say what is wrong in their log. Race runs the tests with the race detector.
+
+**Docker image**, **Real-user**, **Terraform** and **Contrib** run the real-user tests above and the modules in `contrib/`.
+
+**Structure** and **Ratchets** fail when a rule of the code base is broken. The message names the rule, and [Architecture rules](docs/architecture-rules.md) explains it.
+
+**CodeQL** and **Dependency Review** look for security problems in the code and in new dependencies.
 
 A test called `TestGuard...` checks a rule and not a feature. Its message says what to do.
 

@@ -28,12 +28,16 @@ pip install -r python/requirements.txt && python python/app.py
 
 One configuration, two environments. The variable names are the same in both:
 
-| Variable | Local (cloudemu) | Production |
-| --- | --- | --- |
-| `AWS_ENDPOINT_URL` | `http://127.0.0.1:4566` (`http://cloudemu:4566` inside compose) | unset |
-| `AWS_ACCESS_KEY_ID` | `test` | real credentials or an IAM role |
-| `AWS_SECRET_ACCESS_KEY` | `test` | real credentials or an IAM role |
-| `AWS_REGION` | `us-east-1` | your region |
+On your machine:
+
+```sh
+AWS_ENDPOINT_URL=http://127.0.0.1:4566   # inside compose: http://cloudemu:4566
+AWS_ACCESS_KEY_ID=test
+AWS_SECRET_ACCESS_KEY=test
+AWS_REGION=us-east-1
+```
+
+In production, leave `AWS_ENDPOINT_URL` unset. Use real credentials or an IAM role, and your region.
 
 See `local.env.example` and `production.env.example`. Recent AWS SDKs and the Terraform AWS provider read `AWS_ENDPOINT_URL` themselves, so the application needs no cloudemu-specific code.
 
@@ -46,13 +50,11 @@ Notes from the examples:
 
 ## Endpoints
 
-| Cloud | Port | Protocol |
-| --- | --- | --- |
-| AWS | 4566 | HTTP |
-| Azure | 4568 | HTTPS, self-signed certificate |
-| GCP | 4569 | HTTP |
-| Kubernetes | 4570 | HTTPS |
-| OCI | 4571 | opt-in with `--providers aws,azure,gcp,oci` |
+- AWS: port 4566, HTTP
+- Azure: port 4568, HTTPS with a self-signed certificate
+- GCP: port 4569, HTTP
+- Kubernetes: port 4570, HTTPS
+- OCI: port 4571, HTTP, only with `--providers aws,azure,gcp,oci`
 
 ## Don't
 

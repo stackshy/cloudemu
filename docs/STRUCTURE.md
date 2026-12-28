@@ -16,12 +16,10 @@ Once you know this pattern you can find any service. The rest of the page is the
 
 `<cloud>` is `aws`, `azure`, `gcp`, `oci` or `openshift`.
 
-| Folder | What may be in it |
-|---|---|
-| `services/<capability>/` | a `driver/` package with the interface |
-| `providers/` | the clouds, `kubernetes` and `operations` |
-| `server/` | the clouds, `kubernetes`, and the shared packages `admin`, `authctx`, `grpc`, `serveflags`, `serverkit` and `wire` |
-| `contrib/` | separate Go modules, for things with big dependencies |
+- **`services/<capability>/`** has a `driver/` package with the interface.
+- **`providers/`** has the clouds, `kubernetes` and `operations`.
+- **`server/`** has the clouds, `kubernetes`, and the shared packages `admin`, `authctx`, `grpc`, `serveflags`, `serverkit` and `wire`.
+- **`contrib/`** has separate Go modules, for things with big dependencies.
 
 `providers/kubernetes` is the Kubernetes engine behind the clusters of every cloud, and `server/kubernetes` is its HTTP side. `providers/operations` keeps the records of long-running operations for all clouds. The way each cloud writes them is in `server/wire/{azurearm,gcprest,ocirest}/operation.go`.
 
@@ -41,17 +39,9 @@ If only one cloud has the thing, use the name of the product: `bedrock`, `vertex
 
 Use the short name people know, in small letters:
 
-| | AWS | Azure | GCP |
-|---|---|---|---|
-| Storage | `s3` | `blobstorage` | `gcs` |
-| Compute | `ec2` | `virtualmachines` | `compute` |
-| Networking | `vpc` | `vnet` | `vpc` |
-| IAM | `iam` | `iam` | `iam` |
-| Load balancer | `elbv2` | `loadbalancer` | `loadbalancer` |
-| NoSQL | `dynamodb` | `cosmosdb` | `firestore` |
-| DNS | `route53` | `dns` | `clouddns` |
-| Cache | `elasticache` | `cache` | `memorystore` |
-| Monitoring | `cloudwatch` | `monitor` | `monitoring` |
+- **AWS**: `s3`, `ec2`, `vpc`, `iam`, `elbv2`, `dynamodb`, `route53`, `elasticache`, `cloudwatch`
+- **Azure**: `blobstorage`, `virtualmachines`, `vnet`, `iam`, `loadbalancer`, `cosmosdb`, `dns`, `cache`, `monitor`
+- **GCP**: `gcs`, `compute`, `vpc`, `iam`, `loadbalancer`, `firestore`, `clouddns`, `memorystore`, `monitoring`
 
 Don't repeat the cloud. The folder above already says it, so it's `providers/azure/cache` and not `providers/azure/azurecache`.
 
@@ -63,13 +53,7 @@ Use `snake_case` and whole words: `nat_gateway.go`, not `natgw.go`.
 
 A feature has the same file name in every layer. So `elastic_ip.go` in the provider and `elastic_ip.go` in the server are about the same thing, and one search finds both.
 
-| Feature | File |
-|---|---|
-| NAT gateway | `nat_gateway.go` |
-| Internet gateway | `internet_gateway.go` |
-| Elastic or public IP | `elastic_ip.go` |
-| Network interface | `network_interface.go` |
-| Traffic mirroring | `traffic_mirror.go` |
+Some names are in use already: `nat_gateway.go`, `internet_gateway.go`, `network_interface.go`, `traffic_mirror.go`, and `elastic_ip.go`, which is also the file for public IPs.
 
 The test for `<feature>.go` is `<feature>_test.go`, right next to it. Name a file after its feature. `misc`, `common`, `e2e_` and `audit_` say nothing and aren't allowed.
 
@@ -165,24 +149,21 @@ The `Structure` job in CI runs `TestGuardStructure`. It fails if:
 
 ## 8. Where tests go
 
-| Test | Where |
-|---|---|
-| of a provider or a handler | next to the code |
-| with real SDKs and CLIs, against `serve` and the image | `cmd/cloudemu/<feature>_test.go` |
-| with Terraform | `contrib/terraform/` |
-| of the Go library as a whole | the root folder |
-| of the in-process server | `internal/compat` |
-| of the architecture rules | `internal/archguard/` |
+A test of a provider or a handler sits next to the code. The others have places of their own:
+
+- With real SDKs and CLIs, against `serve` and the image: `cmd/cloudemu/<feature>_test.go`
+- With Terraform: `contrib/terraform/`
+- Of the Go library as a whole: the root folder
+- Of the in-process server: `internal/compat`
+- Of the architecture rules: `internal/archguard/`
 
 And their helpers and data:
 
-| What | Where |
-|---|---|
-| starts servers, ports, TLS, admin client | `internal/servetest/`. It uses only the standard library, so `contrib/terraform` can import it |
-| the lists of rows that CI expects | `internal/servetest/runcheck/` |
-| SDK clients, `EnsureGCPProject`, `EnsureAzureSubscription` | `internal/sdkconfig/`, with thin wrappers in `cmd/cloudemu/clients_test.go` |
-| moving state through a snapshot in a test | `persist/persisttest/` |
-| expected error answers | `testdata/errors.golden` next to a handler, `cmd/cloudemu/testdata/errors/<row>.golden` for the real-user tests |
-| expected snapshot keys | `persist/testdata/snapshot_keys.golden` |
+- `internal/servetest/` starts servers and has the ports, TLS and the admin client. It uses only the standard library, so `contrib/terraform` can import it.
+- `internal/servetest/runcheck/` has the lists of rows that CI expects.
+- `internal/sdkconfig/` has the SDK clients, `EnsureGCPProject` and `EnsureAzureSubscription`. `cmd/cloudemu/clients_test.go` has thin wrappers around them.
+- `persist/persisttest/` moves state through a snapshot in a test.
+- `testdata/errors.golden` next to a handler has the expected error answers. For the real-user tests they are in `cmd/cloudemu/testdata/errors/<row>.golden`.
+- `persist/testdata/snapshot_keys.golden` has the expected snapshot keys.
 
 [Testing like a real user](real-user-tests.md) explains how to write and run them.

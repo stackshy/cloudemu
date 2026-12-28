@@ -45,12 +45,10 @@ npm skips `posttest` when a test fails. The emulator then keeps running until `n
 
 ## Endpoints
 
-| Cloud | Endpoint |
-|---|---|
-| AWS | `http://127.0.0.1:4566` |
-| Azure | `https://127.0.0.1:4568` (self-signed certificate) |
-| GCP | `http://127.0.0.1:4569` |
-| Kubernetes | `https://127.0.0.1:4570` |
+- AWS: `http://127.0.0.1:4566`
+- Azure: `https://127.0.0.1:4568` (self-signed certificate)
+- GCP: `http://127.0.0.1:4569`
+- Kubernetes: `https://127.0.0.1:4570`
 
 OCI is off by default. `npx cloudemu start --providers aws,azure,gcp,oci` adds it on port 4571.
 

@@ -13,12 +13,7 @@ The other commands are in [CONTRIBUTING.md](../CONTRIBUTING.md#run-the-real-user
 
 ## Where they are
 
-| Tests | Where |
-|---|---|
-| SDK and CLI tests, saving and restoring | `cmd/cloudemu/<feature>_test.go` |
-| Terraform | `contrib/terraform` |
-| The code that starts and stops servers for them | `internal/servetest` |
-| Ready-made SDK clients | `internal/sdkconfig` |
+The SDK and CLI tests are in `cmd/cloudemu/<feature>_test.go`, and so are the ones that save and restore. The Terraform tests are in `contrib/terraform`. Two packages help them: `internal/servetest` starts and stops the servers, and `internal/sdkconfig` has ready-made SDK clients.
 
 A test calls `servetest.Start` and gets a running server. Everything stays on 127.0.0.1. The server gets a temporary home directory and nothing from your shell but `PATH`. CLI tests use fake credentials, their own config folders and a proxy that does not exist, so a mistake cannot reach a real cloud. The tests run on Linux and macOS.
 
@@ -34,14 +29,14 @@ Skip a test only through `servetest`, for example with `RequireTool` or `SkipInS
 
 If a service has state, a row proves that the state survives. The test creates the resource, reads it, saves and restores, and reads it again. Both reads must be the same. The first read must also match the row's `Want`, so a field that is always wrong does not slip through.
 
-| Mode | What happens between the two reads |
-|---|---|
-| `admin-restore` | download the snapshot, reset, upload it |
-| `rewind` | save a named state, reset, rewind |
-| `cross-process-restore` | `cloudemu snapshot save`, start a new server, `cloudemu snapshot load` |
-| `graceful` | stop the server with `--persist`, start it again |
-| `crash` | kill the server with `--persist`, start it again |
-| `volume` | Docker only: remove the container, start a new one on the same volume |
+There are several ways to save and restore, and each one is a mode:
+
+- `admin-restore` downloads the snapshot, resets and uploads it.
+- `rewind` saves a named state, resets and rewinds.
+- `cross-process-restore` runs `cloudemu snapshot save`, starts a new server and runs `cloudemu snapshot load`.
+- `graceful` stops a server with `--persist` and starts it again.
+- `crash` kills a server with `--persist` and starts it again.
+- `volume` removes the container and starts a new one on the same volume. This one is for Docker only.
 
 On the binary, every row runs in the first five. On the image, a pull request runs `admin-restore`, `crash` and `volume`, and the nightly run does all of them.
 
@@ -49,18 +44,16 @@ On the binary, every row runs in the first five. On the image, a pull request ru
 
 Each directory in `contrib/terraform/fixtures` goes through a whole life with real OpenTofu:
 
-| Step | What it checks |
-|---|---|
-| `init` | the provider installs. This is the only step that may use the internet |
-| `apply` | the resources are created |
-| `plan` | nothing left to change |
-| `update` | a new `tag_value` changes the resources in place |
-| `plan-after-update` | nothing left to change |
-| `import` | every resource can be forgotten and imported again |
-| `snapshot-restore` | nothing to change after a snapshot, a reset and a restore |
-| `persist-restart` | nothing to change after a restart with `--persist` |
-| `destroy` | everything is deleted |
-| `import-missing` | a deleted resource cannot be imported |
+1. `init` installs the provider. This is the only step that may use the internet.
+2. `apply` creates the resources.
+3. `plan` finds nothing left to change.
+4. `update` changes the resources in place, with a new `tag_value`.
+5. `plan-after-update` finds nothing left to change.
+6. `import` forgets every resource and imports it again.
+7. `snapshot-restore` finds nothing to change after a snapshot, a reset and a restore.
+8. `persist-restart` finds nothing to change after a restart with `--persist`.
+9. `destroy` deletes everything.
+10. `import-missing` checks that a deleted resource can't be imported.
 
 A fixture stops at its first failure. Every fixture has a variable `tag_value` and uses it on at least one resource. The AWS fixtures run twice: against the handler inside the test process, and against `cloudemu serve`. The two save and restore steps need `serve`.
 
@@ -116,17 +109,23 @@ Every night, and when you start the workflow by hand, CI also runs the large siz
 
 All of them are optional.
 
-| Variable | What it does |
-|---|---|
-| `CLOUDEMU_BIN` | use this binary. Without it the tests build one |
-| `CLOUDEMU_IMAGE` | run the tests against this Docker image. CLI commands on your machine still use `CLOUDEMU_BIN` |
-| `CLOUDEMU_ENGINES_IMAGE` | the image with the real engines, for the tests that need it |
-| `CLOUDEMU_LEG` | run one part only: `aws`, `azure`, `gcp` or `other` |
-| `CLOUDEMU_TF_LEG` | the same for Terraform: `aws`, `azure`, `gcp`, `k8s` or `oci`. Add `-inprocess` or `-serve` to run one backend |
-| `CLOUDEMU_PORT_BASE`, `CLOUDEMU_PORT_COUNT` | use a fixed range of ports |
-| `CLOUDEMU_REQUIRE_TOOLS` | fail when one of these tools is missing instead of skipping: `docker,aws,kubectl,az,gcloud,tofu` |
-| `CLOUDEMU_HEAVY=1` | also run the heavy tests |
-| `CLOUDEMU_SCALE=1` | use the large sizes in the scale tests |
-| `CLOUDEMU_DOCKER_MODES=all` | run every save and restore mode on the image. By default it runs three |
-| `CLOUDEMU_SERVE_RACE=1` | build the server with the race detector |
-| `CLOUDEMU_SERVE=guards` | start only the servers that the guard tests need. The Test job in CI uses it |
+What to test:
+
+- `CLOUDEMU_BIN` is the binary to use. Without it the tests build one.
+- `CLOUDEMU_IMAGE` runs the tests against this Docker image. CLI commands on your machine still use `CLOUDEMU_BIN`.
+- `CLOUDEMU_ENGINES_IMAGE` is the image with the real engines, for the tests that need it.
+- `CLOUDEMU_LEG` runs one part only: `aws`, `azure`, `gcp` or `other`.
+- `CLOUDEMU_TF_LEG` does the same for Terraform: `aws`, `azure`, `gcp`, `k8s` or `oci`. Add `-inprocess` or `-serve` to run one backend.
+
+How much to test:
+
+- `CLOUDEMU_HEAVY=1` also runs the heavy tests.
+- `CLOUDEMU_SCALE=1` uses the large sizes in the scale tests.
+- `CLOUDEMU_DOCKER_MODES=all` runs every save and restore mode on the image. By default it runs three.
+- `CLOUDEMU_SERVE_RACE=1` builds the server with the race detector.
+- `CLOUDEMU_SERVE=guards` starts only the servers that the guard tests need. The Test job in CI uses it.
+
+Your machine:
+
+- `CLOUDEMU_PORT_BASE` and `CLOUDEMU_PORT_COUNT` give the tests a fixed range of ports.
+- `CLOUDEMU_REQUIRE_TOOLS` fails when one of these tools is missing instead of skipping: `docker,aws,kubectl,az,gcloud,tofu`.
