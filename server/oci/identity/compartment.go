@@ -138,7 +138,7 @@ func (h *Handler) deleteCompartment(w http.ResponseWriter, r *http.Request, id s
 	}
 
 	ocirest.AcceptWorkRequest(w, r)
-	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
+	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
 }
 
 // validCompartmentState reports whether state is one of the OCI compartment

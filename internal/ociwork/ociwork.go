@@ -13,6 +13,7 @@ const (
 	Created = "CREATED"
 	Updated = "UPDATED"
 	Deleted = "DELETED"
+	Failed  = "FAILED"
 )
 
 // Request describes a finished work request of service with a fresh OCID,

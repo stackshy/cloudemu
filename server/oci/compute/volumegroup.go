@@ -37,10 +37,6 @@ func (h *Handler) createVolumeGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	spec, ok := groupSpec(w, r, &req)
 	if !ok {
 		return

@@ -89,10 +89,6 @@ func (h *Handler) createVCN(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	if !validDNSLabel(req.DNSLabel) {
 		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
 			"dnsLabel must start with a letter, contain only letters and digits, "+

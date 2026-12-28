@@ -119,10 +119,6 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	info, err := h.extras.CreateKey(r.Context(), &secretsdriver.OCIKeySpec{
 		CompartmentID:  req.CompartmentID,
 		VaultID:        h.keyVaultID(r),

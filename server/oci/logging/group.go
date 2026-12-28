@@ -64,10 +64,6 @@ func (h *Handler) createGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	_, err := h.extras.CreateGroup(r.Context(), logdriver.OCILogGroupSpec{
 		CompartmentID: req.CompartmentID,
 		DisplayName:   req.DisplayName,
@@ -157,10 +153,6 @@ func (h *Handler) moveGroup(w http.ResponseWriter, r *http.Request, id string) {
 
 	if req.CompartmentID == "" {
 		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
 		return
 	}
 

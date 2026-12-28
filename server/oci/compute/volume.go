@@ -35,10 +35,6 @@ func (h *Handler) createVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	size := req.SizeInGBs
 	if size == 0 && req.SizeInMBs != 0 {
 		size = req.SizeInMBs / 1024

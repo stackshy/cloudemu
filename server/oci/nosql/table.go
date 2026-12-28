@@ -34,10 +34,6 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	spec := dbdriver.OCITableSpec{
 		Name:              req.Name,
 		CompartmentID:     req.CompartmentID,
@@ -194,10 +190,6 @@ func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, id s
 
 	if req.ToCompartmentID == "" {
 		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "toCompartmentId is required"))
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.ToCompartmentID) {
 		return
 	}
 

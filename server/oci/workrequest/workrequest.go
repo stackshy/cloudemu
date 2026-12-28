@@ -85,11 +85,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A synchronous mutation never fails partway, so errors and logs are
-	// always empty; the sub-collections exist because SDK waiters read them
-	// after a terminal status.
+	// SDK waiters read the sub-collections after a terminal status. Nothing
+	// writes logs.
 	switch sub {
-	case "errors", "logs":
+	case "errors":
+		ocirest.WriteJSON(w, r, http.StatusOK, ocirest.WorkRequestErrors(op))
+	case "logs":
 		ocirest.WriteJSON(w, r, http.StatusOK, []any{})
 	default:
 		ocirest.WriteJSON(w, r, http.StatusOK, ocirest.WorkRequest(op))

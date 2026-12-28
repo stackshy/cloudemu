@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -95,6 +96,9 @@ type Mock struct {
 
 	opts *config.Options
 
+	// holders are the services whose resources keep a compartment.
+	holders *containers.Registry
+
 	writes *memstore.Counter // of the whole state, for Generation
 }
 
@@ -103,7 +107,7 @@ func New(opts *config.Options) *Mock {
 	writes := memstore.NewCounter()
 	counted := memstore.WithCounter(writes)
 
-	return &Mock{
+	m := &Mock{
 		writes:        writes,
 		users:         memstore.New[*principal](counted),
 		groups:        memstore.New[*principal](counted),
@@ -114,7 +118,11 @@ func New(opts *config.Options) *Mock {
 		authTokens:    memstore.New[*authToken](counted),
 		apiKeys:       memstore.New[*apiKey](counted),
 		opts:          opts,
+		holders:       containers.NewRegistry(containers.BlockIfNonEmpty),
 	}
+	m.holders.Register(m)
+
+	return m
 }
 
 // now returns the current time in the format OCI stamps on identity resources.

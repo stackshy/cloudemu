@@ -1,7 +1,0 @@
-server/oci/compute/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
-server/oci/logging/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
-server/oci/nosql/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
-server/oci/notifications/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
-server/oci/objectstorage/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
-server/oci/vault/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
-server/oci/vcn/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39

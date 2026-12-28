@@ -2,6 +2,7 @@ cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/k8s/deployment
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/oci/compartment
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/oci/compute/iscsi-attachment
+cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/oci/identity/compartment-deleting
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/oci/logging/log
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/oci/nosql/table
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/oci/notifications/topic
@@ -16,6 +17,7 @@ cmd/cloudemu:TestServeEnginesImage/state/graceful/k8s/deployment
 cmd/cloudemu:TestServeEnginesImage/state/graceful/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeEnginesImage/state/graceful/oci/compartment
 cmd/cloudemu:TestServeEnginesImage/state/graceful/oci/compute/iscsi-attachment
+cmd/cloudemu:TestServeEnginesImage/state/graceful/oci/identity/compartment-deleting
 cmd/cloudemu:TestServeEnginesImage/state/graceful/oci/logging/log
 cmd/cloudemu:TestServeEnginesImage/state/graceful/oci/nosql/table
 cmd/cloudemu:TestServeEnginesImage/state/graceful/oci/notifications/topic
@@ -30,6 +32,7 @@ cmd/cloudemu:TestServeEnginesImage/state/rewind/k8s/deployment
 cmd/cloudemu:TestServeEnginesImage/state/rewind/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeEnginesImage/state/rewind/oci/compartment
 cmd/cloudemu:TestServeEnginesImage/state/rewind/oci/compute/iscsi-attachment
+cmd/cloudemu:TestServeEnginesImage/state/rewind/oci/identity/compartment-deleting
 cmd/cloudemu:TestServeEnginesImage/state/rewind/oci/logging/log
 cmd/cloudemu:TestServeEnginesImage/state/rewind/oci/nosql/table
 cmd/cloudemu:TestServeEnginesImage/state/rewind/oci/notifications/topic
@@ -44,6 +47,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/k8s/deployment
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/compute/iscsi-attachment
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/identity/compartment-deleting
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/logging/log
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/nosql/table
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/oci/notifications/topic
@@ -58,6 +62,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/k8s/deployment
 cmd/cloudemu:TestServeStateRoundTrip/graceful/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/compute/iscsi-attachment
+cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/identity/compartment-deleting
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/logging/log
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/nosql/table
 cmd/cloudemu:TestServeStateRoundTrip/graceful/oci/notifications/topic
@@ -72,6 +77,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/k8s/deployment
 cmd/cloudemu:TestServeStateRoundTrip/rewind/k8s/openshift-htpasswd-user
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/compartment
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/compute/iscsi-attachment
+cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/identity/compartment-deleting
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/logging/log
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/nosql/table
 cmd/cloudemu:TestServeStateRoundTrip/rewind/oci/notifications/topic

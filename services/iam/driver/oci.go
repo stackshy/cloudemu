@@ -87,6 +87,8 @@ type OCICompartmentInfo struct {
 	TimeCreated    string
 	LifecycleState string
 	FreeformTags   map[string]string
+	// DeleteFailure is why the work request of a DeleteCompartment failed.
+	DeleteFailure string
 }
 
 // OCIDynamicGroupSpec describes a dynamic group to create. A dynamic group grants

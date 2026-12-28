@@ -265,6 +265,14 @@ func SecretAccessKey() (string, error) { return secureString(secretAccessKeyLen,
 // in for the opaque session token STS issues with temporary credentials.
 func SessionToken() (string, error) { return secureString(sessionTokenLen, base64Alphabet) }
 
+// deletedCompartmentSuffixLen is the length of the suffix in
+// https://docs.oracle.com/iaas/Content/Identity/compartments/To_delete_a_compartment.htm
+const deletedCompartmentSuffixLen = 8
+
+// DeletedCompartmentSuffix is what OCI appends to the name of a deleted
+// compartment, after a period.
+func DeletedCompartmentSuffix() string { return rand.Text()[:deletedCompartmentSuffixLen] }
+
 // OCIAuthToken returns a 20-character OCI auth token, which mixes letters,
 // digits and punctuation.
 func OCIAuthToken() (string, error) { return secureString(ociAuthTokenLen, ociTokenSymbols) }

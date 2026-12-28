@@ -95,10 +95,6 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	sub, err := h.extras.CreateSubscription(r.Context(), notifdriver.OCISubscriptionSpec{
 		TopicID:       req.TopicID,
 		CompartmentID: req.CompartmentID,
@@ -272,10 +268,6 @@ func (h *Handler) changeSubscriptionCompartment(w http.ResponseWriter, r *http.R
 	var req changeCompartmentRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
 		return
 	}
 

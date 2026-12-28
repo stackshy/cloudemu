@@ -31,6 +31,7 @@ const (
 // is filled while the provider is built and only read after that.
 type Registry struct {
 	policy     Policy
+	holders    []scope.Holder
 	members    []scope.Member
 	validators []scope.Validator
 	extensions []scope.ExtensionMember
@@ -44,8 +45,8 @@ type Registry struct {
 func NewRegistry(p Policy) *Registry { return &Registry{policy: p} }
 
 // Register adds m in every role it implements: the owner of the containers
-// (scope.Containers), a scope.DeleteGuard, a scope.Member, a scope.Mover, a
-// scope.ExtensionMember, a scope.TreeMover or a scope.Validator.
+// (scope.Containers), a scope.DeleteGuard, a scope.Holder, a scope.Member,
+// a scope.Mover, a scope.ExtensionMember, a scope.TreeMover or a scope.Validator.
 func (r *Registry) Register(m any) {
 	if o, ok := m.(scope.Containers); ok {
 		r.owner = o
@@ -53,6 +54,10 @@ func (r *Registry) Register(m any) {
 
 	if g, ok := m.(scope.DeleteGuard); ok {
 		r.guards = append(r.guards, g)
+	}
+
+	if h, ok := m.(scope.Holder); ok {
+		r.holders = append(r.holders, h)
 	}
 
 	if v, ok := m.(scope.Validator); ok {
@@ -140,8 +145,8 @@ func (r *Registry) purge(ctx context.Context, s scope.Scope) error {
 }
 
 func (r *Registry) empty(ctx context.Context, s scope.Scope) error {
-	for _, m := range r.members {
-		id, err := m.Holds(ctx, s)
+	for _, h := range r.holders {
+		id, err := h.Holds(ctx, s)
 		if err != nil {
 			return fmt.Errorf("read the resources of the container: %w", err)
 		}

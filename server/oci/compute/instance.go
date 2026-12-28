@@ -60,10 +60,6 @@ func (h *Handler) launchInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	if req.Shape == "" {
 		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "shape is required"))
 		return

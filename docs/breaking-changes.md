@@ -85,6 +85,9 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 - `ListObjects` takes an object name as `start`, and `nextStartWith` is an object name too. There is no `opc-next-page` header.
 - `PostMetricData` refuses points that are two hours old or 10 minutes ahead, more than 20 dimensions and more than 50 streams with 400 `InvalidParameter`.
 - Alarms fire on their own once `pendingDuration` is over, without another `PostMetricData`.
+- Deleting a compartment answers 202 with a work request. If anything is still in the compartment, the work request fails, says why under `/workRequests/{id}/errors`, and the compartment is `ACTIVE` again. Empty it first. It used to answer 204 or 409.
+- A deleted compartment can still be read. Its state is `DELETED` and its name gets a random suffix, so you can use the name again.
+- A request that names a compartment that does not exist or is deleted gets 404 `NotAuthorizedOrNotFound`, also for lists and in Identity and Monitoring.
 
 ### Kubernetes and OpenShift
 
@@ -158,6 +161,7 @@ Some calls also behave differently from Go, because they follow the same rules a
 - A server you build by hand with `RPRegistration` needs the methods of `rpregistration/driver.Catalog`. `cloud.RPRegistration` has them.
 - `Close` of a provider leaves the engines you passed in open. [Close them yourself](real-engines.md).
 - Calls on `cloud.S3` send no request metrics.
+- `DeleteCompartment` of OCI returns no error for a compartment that is not empty. Read `DeleteFailure` of the result.
 
 ### Renamed and removed names
 

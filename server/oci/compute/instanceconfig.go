@@ -50,10 +50,6 @@ func (h *Handler) createInstanceConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	launch, ok := configLaunch(w, r, req.InstanceDetails)
 	if !ok {
 		return
@@ -209,10 +205,6 @@ func (h *Handler) launchFromConfig(w http.ResponseWriter, r *http.Request, id st
 	if req.LaunchDetails != nil {
 		overrides = toLaunchSpec(req.LaunchDetails)
 		compartmentID = firstNonEmpty(overrides.CompartmentID, compartmentID)
-	}
-
-	if !h.requireCompartment(w, r, compartmentID) {
-		return
 	}
 
 	overrides.CompartmentID = compartmentID

@@ -81,10 +81,6 @@ func (h *Handler) createVault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	info, err := h.extras.CreateVault(r.Context(), &secretsdriver.OCIVaultSpec{
 		CompartmentID: req.CompartmentID,
 		DisplayName:   deref(req.DisplayName),

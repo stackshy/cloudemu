@@ -213,5 +213,6 @@ providers/kubernetes.ClusterState.wServices	transient	-	watch fan-out
 providers/kubernetes.ClusterState.watchFloor	derived	-	restoreClusterLocked starts watch history at the saved rv
 providers/kubernetes.registryStore.def	derived	-	restoreRegistryStores rebuilds defs from the restored CRDs
 providers/kubernetes.registryStore.watch	transient	-	watch fan-out
+providers/oci/identity.Mock.holders	callback	-	the registry of what a compartment holds, wired at construction
 providers/oci/identity.policy.parsed	derived	-	restorePolicies parses the saved statements
 providers/oci/vault.Mock.keySettle	transient	-	settle window; a restored resource reports its settled state

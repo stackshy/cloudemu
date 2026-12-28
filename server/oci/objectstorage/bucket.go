@@ -46,10 +46,6 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	bkt, err := h.extras.CreateBucketWith(r.Context(), driver.OCIBucketSpec{
 		Name:                req.Name,
 		CompartmentID:       req.CompartmentID,
@@ -152,10 +148,6 @@ func (h *Handler) updateBucket(w http.ResponseWriter, r *http.Request, bucket st
 		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
 			"moving a bucket to another namespace is not emulated; namespace must be "+h.extras.Namespace()))
 
-		return
-	}
-
-	if req.CompartmentID != nil && !h.requireCompartment(w, r, *req.CompartmentID) {
 		return
 	}
 

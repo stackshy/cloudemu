@@ -38,10 +38,6 @@ func (h *Handler) createDHCPOptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	serverType, customDNS, searchDomains := splitOptions(req.Options)
 
 	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)

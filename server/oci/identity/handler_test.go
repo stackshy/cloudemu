@@ -490,9 +490,12 @@ func TestCompartmentEndpoints(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, string(raw))
 	assert.Equal(t, "development", decode[map[string]any](t, raw)["name"])
 
-	// dev still holds team, so OCI refuses to delete it.
+	// dev still holds team, so its delete is accepted and fails.
 	status, _, _ = call(t, ts, http.MethodDelete, "/20160918/compartments/"+devID, "")
-	assert.Equal(t, http.StatusConflict, status)
+	assert.Equal(t, http.StatusAccepted, status)
+
+	_, _, raw = call(t, ts, http.MethodGet, "/20160918/compartments/"+devID, "")
+	assert.Equal(t, "ACTIVE", decode[map[string]any](t, raw)["lifecycleState"])
 }
 
 func TestPagination(t *testing.T) {

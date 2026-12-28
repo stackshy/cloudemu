@@ -201,21 +201,6 @@ func TestCreateSubscriptionRejectsAMalformedEndpoint(t *testing.T) {
 	}
 }
 
-func TestCreateSubscriptionRequiresAnExistingCompartment(t *testing.T) {
-	t.Parallel()
-
-	f := newFixture(t)
-	f.knownCompartments()
-	topicID := f.newTopic("alerts", compartment)
-
-	w := f.do(http.MethodPost, "/20181201/subscriptions", map[string]any{
-		"topicId": topicID, "compartmentId": "ocid1.compartment.oc1..bogus",
-		"protocol": "EMAIL", "endpoint": "ops@example.com",
-	})
-	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
-	assert.Contains(t, w.Body.String(), "NotAuthorizedOrNotFound")
-}
-
 // ONS does not ask a function subscription to confirm: it is created ACTIVE,
 // carries no token, and receives the next publish.
 func TestOracleFunctionsSubscriptionIsActiveOverTheWire(t *testing.T) {

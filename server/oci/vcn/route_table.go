@@ -32,10 +32,6 @@ func (h *Handler) createRouteTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
 	info, err := h.net.CreateRouteTable(ctx, netdriver.RouteTableConfig{
 		VPCID: req.VCNID,

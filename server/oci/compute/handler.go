@@ -204,21 +204,8 @@ type Extras interface {
 
 // Handler serves OCI Core Compute and Block Volume against a compute driver.
 type Handler struct {
-	compute          computedriver.Compute
-	extras           Extras
-	checkCompartment ocirest.CompartmentLookup
-}
-
-// SetCompartmentChecker wires a compartment-existence check so a create or move
-// into a compartment that does not exist is rejected with 404
-// NotAuthorizedOrNotFound, as real OCI does. When unset the check is skipped.
-func (h *Handler) SetCompartmentChecker(fn ocirest.CompartmentLookup) { h.checkCompartment = fn }
-
-// requireCompartment reports whether compartmentID exists; if not, or if the
-// check itself fails, it writes the error and returns false. A nil checker
-// allows the request.
-func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	return ocirest.RequireCompartment(w, r, h.checkCompartment, compartmentID)
+	compute computedriver.Compute
+	extras  Extras
 }
 
 // New returns a compute handler. work records the asynchronous mutations; a
@@ -416,10 +403,6 @@ func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, coll
 	// volume cannot be moved through /instances.
 	if h.extras.Created(id) == "" || idgen.OCIDType(id) != strings.ToLower(strings.TrimSuffix(collection, "s")) {
 		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "resource "+id+" not found"))
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
 		return
 	}
 

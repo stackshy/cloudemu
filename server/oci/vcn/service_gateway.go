@@ -34,10 +34,6 @@ func (h *Handler) createServiceGateway(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	if len(req.Services) == 0 {
 		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "at least one service is required"))
 		return

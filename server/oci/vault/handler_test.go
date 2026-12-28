@@ -1615,51 +1615,6 @@ func TestKeysOnThePlainAddressRefuseWhenUnsure(t *testing.T) {
 	})
 }
 
-func TestCreatesAndMovesRequireAnExistingCompartment(t *testing.T) {
-	f := newFixture(t)
-	vaultID := f.newVault()
-	keyID := f.newKey(vaultID)
-	secretID := f.newSecret(vaultID, keyID, "s", "v")
-
-	f.handler.SetCompartmentChecker(func(_ context.Context, id string) error {
-		if id == compartment {
-			return nil
-		}
-
-		return cerrors.New(cerrors.NotFound, "no such compartment")
-	})
-
-	const missing = "ocid1.compartment.oc1..doesnotexist"
-
-	tests := []struct {
-		name, target string
-		body         map[string]any
-	}{
-		{"create vault", "/20180608/vaults", map[string]any{"compartmentId": missing, "displayName": "v"}},
-		{"create key", "/20180608/keys?vaultId=" + vaultID, map[string]any{
-			"compartmentId": missing, "displayName": "k",
-			"keyShape": map[string]any{"algorithm": "AES", "length": 32},
-		}},
-		{"create secret", "/20180608/secrets", map[string]any{
-			"compartmentId": missing, "vaultId": vaultID, "keyId": keyID, "secretName": "x",
-			"secretContent": map[string]any{"contentType": "BASE64", "content": "dg=="},
-		}},
-		{"move vault", "/20180608/vaults/" + vaultID + "/actions/changeCompartment",
-			map[string]any{"compartmentId": missing}},
-		{"move key", "/20180608/keys/" + keyID + "/actions/changeCompartment",
-			map[string]any{"compartmentId": missing}},
-		{"move secret", "/20180608/secrets/" + secretID + "/actions/changeCompartment",
-			map[string]any{"compartmentId": missing}},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			w := f.do(http.MethodPost, tc.target, tc.body)
-			assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
-		})
-	}
-}
-
 // UpdateSecretDetails has no keyId; a secret's key is fixed at creation.
 func TestUpdateSecretRefusesKeyID(t *testing.T) {
 	f := newFixture(t)

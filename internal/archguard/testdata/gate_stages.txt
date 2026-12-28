@@ -32,5 +32,5 @@ oci:audit	stage	-	server/oci.newGates no-op: D1-def-audit
 oci:authenticate	stage	-	server/oci.newSignatureAuthenticator
 oci:authorize	stage	-	server/oci.newGates no-op: D1-def-authz
 oci:lock	stage	-	server/oci.newGates no-op: the cloud has no management locks
-oci:parent	debt	D3	WS3-39
+oci:parent	stage	-	server/oci.newContainerChecker
 oci:scope	stage	-	server/oci.newScopeResolver

@@ -46,10 +46,6 @@ func (h *Handler) createPublicIP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	lifetime, privateIPID, ok := resolvePublicIPLifetime(w, r, &req)
 	if !ok {
 		return

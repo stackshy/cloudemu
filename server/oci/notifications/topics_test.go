@@ -242,31 +242,6 @@ func TestTopicIfMatch(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, freshDelete.Code, freshDelete.Body.String())
 }
 
-const bogusCompartment = "ocid1.compartment.oc1..bogus"
-
-// A create or move into a compartment that does not exist is 404, as for VCN.
-func TestTopicsRequireAnExistingCompartment(t *testing.T) {
-	t.Parallel()
-
-	f := newFixture(t)
-	f.knownCompartments()
-
-	create := f.do(http.MethodPost, "/20181201/topics", map[string]any{
-		"name": "alerts", "compartmentId": bogusCompartment,
-	})
-	require.Equal(t, http.StatusNotFound, create.Code, create.Body.String())
-	assert.Contains(t, create.Body.String(), "NotAuthorizedOrNotFound")
-
-	id := f.newTopic("alerts", compartment)
-
-	move := f.do(http.MethodPost, "/20181201/topics/"+id+"/actions/changeCompartment",
-		map[string]any{"compartmentId": bogusCompartment})
-	require.Equal(t, http.StatusNotFound, move.Code, move.Body.String())
-
-	got := decode(t, f.do(http.MethodGet, "/20181201/topics/"+id, nil))
-	assert.Equal(t, compartment, got["compartmentId"], "a refused move leaves the topic where it was")
-}
-
 // Topic names are unique across the tenancy, not per compartment.
 func TestTopicNameIsUniqueAcrossTheTenancyOverTheWire(t *testing.T) {
 	t.Parallel()

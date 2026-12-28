@@ -105,10 +105,6 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	content, ok := decodeContent(w, r, req.SecretContent)
 	if !ok {
 		return

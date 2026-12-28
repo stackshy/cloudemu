@@ -51,10 +51,6 @@ func (h *Handler) createInstancePool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	if req.InstanceConfigurationID == "" {
 		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "instanceConfigurationId is required"))
 
