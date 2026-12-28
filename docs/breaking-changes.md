@@ -68,6 +68,7 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 - The Activity Log has a `Started` event and a `Succeeded` or `Failed` event for each write, and names operations after the innermost resource, such as `Microsoft.Network/virtualNetworks/subnets/write`. Adjust filters that count events or match names.
 - More kinds of resources show up in resource lists and in Resource Graph, so counts can go up.
 - A SAS token for a queue or a table is held to its permissions, its time window and its table, and one that names a stored access policy to the limits of that policy. A SAS token for a container or a queue cannot create or delete it. Sign one with the permissions you need, or use the account key.
+- Azure Blob requests with `snapshot` or `versionid` no longer act on the live blob. Copy, delete and read properties use the snapshot or version you name. A delete of a snapshot with `x-ms-delete-snapshots` gets 400. Tier, tags, block lists, page ranges and immutability of a snapshot or an earlier version answer 501, because the emulator keeps them for the live blob only.
 
 ### Google Cloud
 

@@ -786,7 +786,7 @@ func (m *Mock) HeadObject(_ context.Context, bucket, key string) (*driver.Object
 // blob's metadata (the default Azure Copy Blob behavior when the request carries
 // no x-ms-meta-* headers).
 func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src driver.CopySource) error {
-	_, err := m.copyBlobInternal(ctx, dstBucket, dstKey, src, nil, false)
+	_, err := m.copyBlobInternal(ctx, &driver.CopyObjectRequest{DstBucket: dstBucket, DstKey: dstKey, Src: src})
 
 	return err
 }
@@ -797,7 +797,7 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 // Content properties are always inherited from the source (Azure Copy Blob does
 // not let the caller override them).
 func (m *Mock) CopyObjectV2(ctx context.Context, req *driver.CopyObjectRequest) (*driver.CopyObjectResult, error) {
-	info, err := m.copyBlobInternal(ctx, req.DstBucket, req.DstKey, req.Src, req.Metadata, req.ReplaceMetadata)
+	info, err := m.copyBlobInternal(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -805,19 +805,41 @@ func (m *Mock) CopyObjectV2(ctx context.Context, req *driver.CopyObjectRequest) 
 	return &driver.CopyObjectResult{ETag: info.ETag, LastModified: info.LastModified}, nil
 }
 
-// copyBlobInternal is the shared copy path for CopyObject and CopyObjectV2. When
-// replaceMeta is true the destination's metadata is exactly overrideMeta;
-// otherwise it inherits the source blob's metadata.
-func (m *Mock) copyBlobInternal(
-	ctx context.Context, dstBucket, dstKey string, src driver.CopySource, overrideMeta map[string]string, replaceMeta bool,
-) (*driver.ObjectInfo, error) {
-	srcCtr, ok := m.containers.Get(src.Bucket)
+// copySourceRecord returns the record a copy reads: the live blob, or the one
+// version or snapshot the request names.
+func (m *Mock) copySourceRecord(req *driver.CopyObjectRequest) (*blobObject, error) {
+	ctr, ok := m.containers.Get(req.Src.Bucket)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "source container %q not found", src.Bucket)
+		return nil, cerrors.Newf(cerrors.NotFound, "source container %q not found", req.Src.Bucket)
 	}
 
-	if !srcCtr.objects.Has(src.Key) {
-		return nil, cerrors.Newf(cerrors.NotFound, "source blob %q not found", src.Key)
+	records, key := ctr.objects, req.Src.Key
+
+	switch {
+	case req.SrcVersionID != "" && req.SrcSnapshot != "":
+		return nil, cerrors.New(cerrors.InvalidArgument, "a copy source is a version or a snapshot, not both")
+	case req.SrcVersionID != "":
+		records, key = ctr.versions, versionKey(key, req.SrcVersionID)
+	case req.SrcSnapshot != "":
+		records, key = ctr.snapshots, snapshotKey(key, req.SrcSnapshot)
+	}
+
+	obj, ok := records.Get(key)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "source blob %q not found", req.Src.Key)
+	}
+
+	return obj, nil
+}
+
+// copyBlobInternal is the shared copy path for CopyObject and CopyObjectV2. With
+// ReplaceMetadata the destination's metadata is exactly that of the request;
+// otherwise it inherits the source's metadata.
+func (m *Mock) copyBlobInternal(ctx context.Context, req *driver.CopyObjectRequest) (*driver.ObjectInfo, error) {
+	dstBucket, dstKey := req.DstBucket, req.DstKey
+
+	if _, err := m.copySourceRecord(req); err != nil {
+		return nil, err
 	}
 
 	dstCtr, ok := m.containers.Get(dstBucket)
@@ -832,9 +854,9 @@ func (m *Mock) copyBlobInternal(
 
 	srcObj, body, err := storageengine.CopyRecord(ctx, m.opts.StorageEngine, m.engineRef(dstBucket, dstKey),
 		func() (*blobObject, memstore.Body, error) {
-			obj, ok := srcCtr.objects.Get(src.Key)
-			if !ok {
-				return nil, memstore.Body{}, cerrors.Newf(cerrors.NotFound, "source blob %q not found", src.Key)
+			obj, err := m.copySourceRecord(req)
+			if err != nil {
+				return nil, memstore.Body{}, err
 			}
 
 			return obj, obj.Data, nil
@@ -844,8 +866,8 @@ func (m *Mock) copyBlobInternal(
 	}
 
 	meta := maps.Clone(srcObj.Metadata)
-	if replaceMeta {
-		meta = maps.Clone(overrideMeta)
+	if req.ReplaceMetadata {
+		meta = maps.Clone(req.Metadata)
 	}
 
 	dstObj := &blobObject{

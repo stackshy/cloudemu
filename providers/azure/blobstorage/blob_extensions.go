@@ -607,6 +607,34 @@ func (m *Mock) DeleteBlobSnapshots(ctx context.Context, container, blob, mode st
 	}
 }
 
+// DeleteBlobSnapshot removes one snapshot of a blob.
+func (m *Mock) DeleteBlobSnapshot(ctx context.Context, container, blob, snapshot, mode string) error {
+	if mode != "" {
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidOperation,
+			"x-ms-delete-snapshots is not allowed on a request for a blob snapshot")
+	}
+
+	ctr, ok := m.containers.Get(container)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
+	}
+
+	key := snapshotKey(blob, snapshot)
+	found := false
+
+	m.editBlob(ctx, ctr, blob, func() {
+		if found = ctr.snapshots.Has(key); found {
+			ctr.snapshots.Delete(key)
+		}
+	})
+
+	if !found {
+		return cerrors.Newf(cerrors.NotFound, "snapshot %q not found for blob %q", snapshot, blob)
+	}
+
+	return nil
+}
+
 func (m *Mock) dropSnapshots(ctx context.Context, ctr *containerMeta, blob string, keys []string) {
 	m.editBlob(ctx, ctr, blob, func() {
 		for _, k := range keys {

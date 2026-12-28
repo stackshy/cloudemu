@@ -4889,6 +4889,7 @@ services/storage/driver.AzureBlobExtensions.ContainerAccessPolicy(context.Contex
 services/storage/driver.AzureBlobExtensions.ContainerMetadata(context.Context, string) (map[string]string, error)
 services/storage/driver.AzureBlobExtensions.CreateAppendBlob(context.Context, string, string, string, map[string]string) (*ObjectInfo, error)
 services/storage/driver.AzureBlobExtensions.CreateBlobSnapshot(context.Context, string, string) (string, *ObjectInfo, error)
+services/storage/driver.AzureBlobExtensions.DeleteBlobSnapshot(context.Context, string, string, string, string) error
 services/storage/driver.AzureBlobExtensions.DeleteBlobSnapshots(context.Context, string, string, string) (bool, error)
 services/storage/driver.AzureBlobExtensions.GetBlobSnapshot(context.Context, string, string, string) (*Object, error)
 services/storage/driver.AzureBlobExtensions.GetBlockList(context.Context, string, string) ([]BlockInfo, []BlockInfo, error)

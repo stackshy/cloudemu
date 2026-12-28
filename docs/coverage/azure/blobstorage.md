@@ -80,6 +80,7 @@ AzureBlobExtensions is an OPTIONAL Azure-specific blob data-plane capability,
 - `ContainerMetadata`: ContainerMetadata returns a container's metadata (Get Container Properties /
 - `CreateAppendBlob`: CreateAppendBlob creates an empty append blob (Put Blob with
 - `CreateBlobSnapshot`: CreateBlobSnapshot captures an immutable snapshot (Snapshot Blob,
+- `DeleteBlobSnapshot`: DeleteBlobSnapshot removes one snapshot and nothing else (Delete Blob,
 - `DeleteBlobSnapshots`: DeleteBlobSnapshots applies the Azure delete-snapshots directive
 - `GetBlobSnapshot`: GetBlobSnapshot reads a previously captured snapshot (GET ?snapshot=…).
 - `GetBlockList`: GetBlockList returns the blob's committed and uncommitted blocks (Get

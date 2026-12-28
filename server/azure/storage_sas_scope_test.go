@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/data/aztables"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
@@ -141,5 +142,68 @@ func TestQueueReadSASNeverDequeues(t *testing.T) {
 		if status, body := e.serviceBody(t, "queue", http.MethodGet, "que/messages?peekonly="+value+"&"+token("r"), ""); status != http.StatusForbidden {
 			t.Errorf("peekonly=%q with r alone: %d %s, want 403", value, status, body)
 		}
+	}
+}
+
+// TestSnapshotSASOpensOnlyItsSnapshot: a SAS for one snapshot copies and
+// deletes that snapshot, never the live blob.
+func TestSnapshotSASOpensOnlyItsSnapshot(t *testing.T) {
+	ctx := context.Background()
+	e := newStorageAuthEnv(t, true, config.RealClock{})
+	c := e.withBlob(t)
+
+	snap, err := c.ServiceClient().NewContainerClient("ctr").NewBlobClient("blob").CreateSnapshot(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := c.UploadBuffer(ctx, "ctr", "blob", []byte("live"), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	read := func(name string) string {
+		resp, err := c.DownloadStream(ctx, "ctr", name, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+
+		data, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return string(data)
+	}
+
+	source := e.url() + "ctr/blob?" + e.signedQuery("sr", "bs", "sp", "r", "snapshot", *snap.Snapshot)
+	if status, code := e.call(t, http.MethodPut, "ctr/copy?"+e.signedQuery("sp", "cw"), "", map[string]string{"X-Ms-Copy-Source": source}); status != http.StatusAccepted {
+		t.Fatalf("copy the snapshot: %d %s", status, code)
+	}
+
+	if got := read("copy"); got != "data" {
+		t.Errorf("the copy holds %q, want the snapshot's data", got)
+	}
+
+	target := "ctr/blob?" + e.signedQuery("sr", "bs", "sp", "d", "snapshot", *snap.Snapshot)
+	if status, code := e.call(t, http.MethodDelete, target, "", map[string]string{"X-Ms-Delete-Snapshots": "include"}); status != http.StatusBadRequest {
+		t.Errorf("delete with x-ms-delete-snapshots: %d %s, want 400", status, code)
+	}
+
+	if status, code := e.call(t, http.MethodDelete, target, "", nil); status != http.StatusAccepted {
+		t.Errorf("delete the snapshot: %d %s, want 202", status, code)
+	}
+
+	if got := read("blob"); got != "live" {
+		t.Errorf("the live blob holds %q", got)
+	}
+
+	gone, err := c.ServiceClient().NewContainerClient("ctr").NewBlobClient("blob").WithSnapshot(*snap.Snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := gone.GetProperties(ctx, nil); !bloberror.HasCode(err, bloberror.BlobNotFound) {
+		t.Errorf("the deleted snapshot: %v, want BlobNotFound", err)
 	}
 }

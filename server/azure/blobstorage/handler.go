@@ -23,6 +23,7 @@
 package blobstorage
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/xml"
 	"fmt"
@@ -323,6 +324,11 @@ func (h *Handler) containerOp(w http.ResponseWriter, r *http.Request, container 
 }
 
 func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, container, blob string) {
+	if err := h.checkRecord(r, container, blob); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	switch r.Method {
 	case http.MethodPut:
 		h.putBlobOp(w, r, container, blob)
@@ -880,12 +886,7 @@ func blobContentProps(r *http.Request) *storagedriver.BlobProperties {
 // 409 BlobAlreadyExists, every other write returns 412 (per the write-operations
 // response-code table). A mismatched If-Match always yields 412.
 func (h *Handler) conditionFailed(w http.ResponseWriter, r *http.Request, container, blob string, isCreate bool) bool {
-	c := writeConditions{
-		ifNoneMatch:       r.Header.Get("If-None-Match"),
-		ifMatch:           r.Header.Get("If-Match"),
-		ifUnmodifiedSince: r.Header.Get("If-Unmodified-Since"),
-		ifModifiedSince:   r.Header.Get("If-Modified-Since"),
-	}
+	c := writeConditionsOf(r)
 
 	if c.empty() {
 		return false
@@ -917,6 +918,15 @@ type writeConditions struct {
 	ifMatch           string
 	ifUnmodifiedSince string
 	ifModifiedSince   string
+}
+
+func writeConditionsOf(r *http.Request) writeConditions {
+	return writeConditions{
+		ifNoneMatch:       r.Header.Get("If-None-Match"),
+		ifMatch:           r.Header.Get("If-Match"),
+		ifUnmodifiedSince: r.Header.Get("If-Unmodified-Since"),
+		ifModifiedSince:   r.Header.Get("If-Modified-Since"),
+	}
 }
 
 func (c writeConditions) empty() bool {
@@ -1004,12 +1014,12 @@ func etagMatches(header, stored string) bool {
 }
 
 func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, container, blob string) {
-	if versionID := r.URL.Query().Get("versionid"); versionID != "" {
+	if versionID := r.URL.Query().Get(paramVersionID); versionID != "" {
 		h.getBlobVersion(w, r, container, blob, versionID)
 		return
 	}
 
-	if snapshot := r.URL.Query().Get("snapshot"); snapshot != "" {
+	if snapshot := r.URL.Query().Get(paramSnapshot); snapshot != "" {
 		h.getBlobSnapshot(w, r, container, blob, snapshot)
 		return
 	}
@@ -1248,8 +1258,13 @@ func (h *Handler) getBlobVersion(w http.ResponseWriter, r *http.Request, contain
 }
 
 func (h *Handler) headBlob(w http.ResponseWriter, r *http.Request, container, blob string) {
-	if versionID := r.URL.Query().Get("versionid"); versionID != "" {
+	if versionID := r.URL.Query().Get(paramVersionID); versionID != "" {
 		h.headBlobVersion(w, r, container, blob, versionID)
+		return
+	}
+
+	if snapshot := r.URL.Query().Get(paramSnapshot); snapshot != "" {
+		h.headBlobSnapshot(w, r, container, blob, snapshot)
 		return
 	}
 
@@ -1333,8 +1348,13 @@ func (h *Handler) deleteBlob(w http.ResponseWriter, r *http.Request, container, 
 		return
 	}
 
-	if versionID := r.URL.Query().Get("versionid"); versionID != "" {
+	if versionID := r.URL.Query().Get(paramVersionID); versionID != "" {
 		h.deleteBlobVersion(w, r, container, blob, versionID)
+		return
+	}
+
+	if snapshot := r.URL.Query().Get(paramSnapshot); snapshot != "" {
+		h.deleteBlobSnapshot(w, r, container, blob, snapshot)
 		return
 	}
 
@@ -1416,16 +1436,14 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, container, bl
 		return
 	}
 
-	srcBucket, srcKey := h.extractCopySource(r)
+	req := h.copyRequest(r, container, blob)
 
-	if srcBucket == "" || srcKey == "" {
+	if req.Src.Bucket == "" || req.Src.Key == "" {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid x-ms-copy-source"))
 		return
 	}
 
-	if err := h.performCopy(r, container, blob, storagedriver.CopySource{
-		Bucket: srcBucket, Key: srcKey,
-	}); err != nil {
+	if err := h.performCopy(r.Context(), req); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -1440,26 +1458,24 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, container, bl
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// performCopy runs the server-side copy, honoring Azure Copy Blob metadata
-// semantics: when the request supplies any x-ms-meta-* header the destination
-// takes EXACTLY that metadata (full replace, nothing inherited); with none, the
-// destination inherits the source's metadata. The override path routes through
-// the ObjectCopier capability; the inherit path uses the basic CopyObject.
-func (h *Handler) performCopy(r *http.Request, container, blob string, src storagedriver.CopySource) error {
-	override := extractMetadata(r.Header)
+// performCopy runs the server-side copy. A copy with metadata of its own, or of
+// a snapshot or version, needs the ObjectCopier capability.
+func (h *Handler) performCopy(ctx context.Context, req *storagedriver.CopyObjectRequest) error {
+	ofRecord := req.SrcSnapshot != "" || req.SrcVersionID != ""
 
-	if override != nil {
+	if req.ReplaceMetadata || ofRecord {
 		if copier, ok := h.bucket.(storagedriver.ObjectCopier); ok {
-			_, err := copier.CopyObjectV2(r.Context(), &storagedriver.CopyObjectRequest{
-				DstBucket: container, DstKey: blob, Src: src,
-				ReplaceMetadata: true, Metadata: override,
-			})
+			_, err := copier.CopyObjectV2(ctx, req)
 
 			return err
 		}
 	}
 
-	return h.bucket.CopyObject(r.Context(), container, blob, src)
+	if ofRecord {
+		return cerrors.New(cerrors.Unimplemented, "copying a snapshot or a version is not supported")
+	}
+
+	return h.bucket.CopyObject(ctx, req.DstBucket, req.DstKey, req.Src)
 }
 
 // CopySource returns the blob a request copies from and its URL, whose query
@@ -1477,15 +1493,24 @@ func (h *Handler) CopySource(r *http.Request) (account, container, blob string, 
 	return account, container, blob, u
 }
 
-// extractCopySource parses x-ms-copy-source which is a full URL like
-// "https://account.blob.core.windows.net/{container}/{blob}".
-func (h *Handler) extractCopySource(r *http.Request) (container, blob string) {
-	account, container, blob, _ := h.CopySource(r)
-	if container == "" {
-		return "", ""
+// copyRequest returns the copy r asks for. Its source, a full URL like
+// "https://account.blob.core.windows.net/{container}/{blob}?snapshot=…", stays
+// empty when it names no blob. Metadata in the request replaces that of the
+// source, without any the destination inherits it.
+func (h *Handler) copyRequest(r *http.Request, container, blob string) *storagedriver.CopyObjectRequest {
+	req := &storagedriver.CopyObjectRequest{DstBucket: container, DstKey: blob, Metadata: extractMetadata(r.Header)}
+	req.ReplaceMetadata = req.Metadata != nil
+
+	account, srcContainer, srcBlob, u := h.CopySource(r)
+	if srcContainer == "" {
+		return req
 	}
 
-	return storagedriver.AzureContainerKey(account, container), blob
+	q := u.Query()
+	req.Src = storagedriver.CopySource{Bucket: storagedriver.AzureContainerKey(account, srcContainer), Key: srcBlob}
+	req.SrcSnapshot, req.SrcVersionID = q.Get(paramSnapshot), q.Get(paramVersionID)
+
+	return req
 }
 
 // extractMetadata collects the x-ms-meta-{name} request headers, or nil when

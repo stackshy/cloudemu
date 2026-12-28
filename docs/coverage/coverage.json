@@ -25084,6 +25084,10 @@
             "doc": "CreateBlobSnapshot captures an immutable snapshot (Snapshot Blob,"
           },
           {
+            "name": "DeleteBlobSnapshot",
+            "doc": "DeleteBlobSnapshot removes one snapshot and nothing else (Delete Blob,"
+          },
+          {
             "name": "DeleteBlobSnapshots",
             "doc": "DeleteBlobSnapshots applies the Azure delete-snapshots directive"
           },

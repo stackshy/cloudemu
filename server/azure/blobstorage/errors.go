@@ -16,6 +16,7 @@ func errorTable() wire.Table[azurestorage.Entry] {
 		http.StatusBadRequest: {
 			storagedriver.BlobReasonInvalidBlockList,
 			storagedriver.BlobReasonInvalidHeaderValue,
+			storagedriver.BlobReasonInvalidOperation,
 		},
 		http.StatusConflict: {
 			storagedriver.BlobReasonBlobArchived,

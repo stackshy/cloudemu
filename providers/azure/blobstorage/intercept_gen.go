@@ -542,6 +542,23 @@ func (a *API) DeleteBlobImmutabilityPolicy(ctx context.Context, container string
 		func(ctx context.Context) error { return a.Mock.DeleteBlobImmutabilityPolicy(ctx, container, blob) })
 }
 
+func (a *API) DeleteBlobSnapshot(ctx context.Context, container string, blob string, snapshot string, mode string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteBlobSnapshot(ctx, container, blob, snapshot, mode)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "DeleteBlobSnapshot", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"container": container, "blob": blob, "snapshot": snapshot, "mode": mode}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.DeleteBlobSnapshot(ctx, container, blob, snapshot, mode)
+		})
+}
+
 func (a *API) DeleteBlobSnapshots(ctx context.Context, container string, blob string, mode string) (bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
