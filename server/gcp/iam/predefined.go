@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver/gcproles"
 )
 
 const (
@@ -49,7 +49,7 @@ func (h *Handler) serveGlobal(w http.ResponseWriter, r *http.Request) {
 }
 
 // predefinedRoleJSON renders a catalog role; includedPermissions only under view FULL.
-func predefinedRoleJSON(cr *rolecatalog.Role, full bool) role {
+func predefinedRoleJSON(cr *gcproles.Role, full bool) role {
 	out := role{Name: cr.Name, Title: cr.Title, Description: cr.Description, Stage: cr.Stage, Etag: predefinedRoleEtag}
 	if full {
 		out.IncludedPermissions = cr.Permissions
@@ -63,7 +63,7 @@ func predefinedRoleJSON(cr *rolecatalog.Role, full bool) role {
 func (*Handler) getPredefinedRole(w http.ResponseWriter, name string) {
 	name, _ = url.PathUnescape(name)
 
-	cr, ok := rolecatalog.Lookup(name)
+	cr, ok := gcproles.Lookup(name)
 	if !ok {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "The role named "+name+" was not found.")
 		return
@@ -91,7 +91,7 @@ func (h *Handler) listGlobalRoles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	full := strings.EqualFold(q.Get("view"), viewFull)
-	all := rolecatalog.Roles()
+	all := gcproles.Roles()
 	items := make([]role, 0, len(all))
 
 	for i := range all {
@@ -128,7 +128,7 @@ func (h *Handler) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	full := strings.EqualFold(in.View, viewFull)
-	all := rolecatalog.Roles()
+	all := gcproles.Roles()
 	items := make([]role, 0, len(all))
 
 	for i := range all {
@@ -206,7 +206,7 @@ func (*Handler) queryTestablePermissions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	cat := rolecatalog.Permissions()
+	cat := gcproles.Permissions()
 	items := make([]permission, 0, len(cat))
 
 	for _, p := range cat {

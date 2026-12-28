@@ -66,8 +66,8 @@ func newHookedLB(t *testing.T) (m *Mock, network *vpc.Mock, ips *hookedIPs, subn
 
 func internalRule(name, subnet, ip string) driver.LBConfig {
 	return driver.LBConfig{Name: name, Type: "network", Tags: map[string]string{
-		RuleSchemeTag: "INTERNAL", RuleScopeTag: "us-central1", RuleSubnetworkTag: subnet,
-		RuleNameTag: name, RuleProjectTag: "p1", RuleIPAddressTag: ip,
+		driver.GCPRuleSchemeTag: "INTERNAL", driver.GCPRuleScopeTag: "us-central1", driver.GCPRuleSubnetworkTag: subnet,
+		driver.GCPRuleNameTag: name, driver.GCPRuleProjectTag: "p1", driver.GCPRuleIPAddressTag: ip,
 	}}
 }
 

@@ -51,15 +51,13 @@
 package gke
 
 import (
-	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 const (
@@ -93,59 +91,9 @@ const (
 	actionResCollection = "collection"
 )
 
-// Backend is the GKE provider surface the handler calls. The provider's
-// *gke.API satisfies it, so every call but the
-// route probes runs the interceptor chain.
-type Backend interface {
-	CreateCluster(ctx context.Context, input *gke.CreateClusterInput) (*gke.Cluster, *gke.Operation, error)
-	GetCluster(ctx context.Context, location, name string) (*gke.Cluster, error)
-	UpdateCluster(ctx context.Context, location, name string, req *gke.UpdateClusterInput) (*gke.Operation, error)
-	DeleteCluster(ctx context.Context, location, name string) (*gke.Operation, error)
-	Endpoint(location, name string) string
-	ClusterCA() string
-
-	SetAddons(ctx context.Context, location, name string, addons map[string]json.RawMessage) (*gke.Operation, error)
-	SetClusterLogging(ctx context.Context, location, name, service string) (*gke.Operation, error)
-	SetClusterMonitoring(ctx context.Context, location, name, service string) (*gke.Operation, error)
-	SetLegacyAbac(ctx context.Context, location, name string, enabled bool) (*gke.Operation, error)
-	SetLocations(ctx context.Context, location, name string, locations []string) (*gke.Operation, error)
-	SetMaintenancePolicy(ctx context.Context, location, name string, policy json.RawMessage) (*gke.Operation, error)
-	SetMasterAuth(ctx context.Context, location, name, username string) (*gke.Operation, error)
-	SetNetworkPolicy(ctx context.Context, location, name string, np gke.NetworkPolicy) (*gke.Operation, error)
-	SetResourceLabels(ctx context.Context, location, name string, labels map[string]string, fingerprint string) (*gke.Operation, error)
-	StartIPRotation(ctx context.Context, location, name string) (*gke.Operation, error)
-	CompleteIPRotation(ctx context.Context, location, name string) (*gke.Operation, error)
-	UpdateMaster(ctx context.Context, location, name, version string) (*gke.Operation, error)
-
-	CreateNodePool(ctx context.Context, location, clusterName string, spec *gke.NodePoolSpec) (*gke.NodePool, *gke.Operation, error)
-	GetNodePool(ctx context.Context, location, clusterName, name string) (*gke.NodePool, error)
-	ListNodePools(ctx context.Context, location, clusterName string) ([]gke.NodePool, error)
-	UpdateNodePool(ctx context.Context, location, clusterName, name string, input *gke.UpdateNodePoolInput) (*gke.Operation, error)
-	DeleteNodePool(ctx context.Context, location, clusterName, name string) (*gke.Operation, error)
-	RollbackNodePool(ctx context.Context, location, clusterName, name string) (*gke.Operation, error)
-	SetNodePoolAutoscaling(
-		ctx context.Context, location, clusterName, name string, on bool, minNodes, maxNodes int64,
-	) (*gke.Operation, error)
-	SetNodePoolManagement(
-		ctx context.Context, location, clusterName, name string, autoUpgrade, autoRepair bool,
-	) (*gke.Operation, error)
-	SetNodePoolSize(ctx context.Context, location, clusterName, name string, count int64) (*gke.Operation, error)
-
-	GetOperation(ctx context.Context, location, name string) (*gke.Operation, error)
-	ListOperations(ctx context.Context, location string) ([]gke.Operation, error)
-	CancelOperation(ctx context.Context, location, name string) error
-	ListClusters(ctx context.Context, location string) ([]gke.Cluster, error)
-
-	// Route probes: they pick the service that answers a shared path.
-	HasOperation(name string) bool
-	HasClusters(location string) bool
-	OwnsCluster(location, name string) bool
-	HasClusterNamed(name string) bool
-}
-
 // Handler serves GKE container-API REST requests against a GKE backend.
 type Handler struct {
-	gke Backend
+	gke gkedriver.GKE
 	// migs (optional) keeps each node pool's backing compute MIG in sync so the
 	// pool's instanceGroupUrls resolve to a targetSize == node count. Nil when no
 	// compute driver is wired.
@@ -155,7 +103,7 @@ type Handler struct {
 }
 
 // New returns a GKE handler backed by m.
-func New(m Backend) *Handler {
+func New(m gkedriver.GKE) *Handler {
 	return &Handler{gke: m}
 }
 

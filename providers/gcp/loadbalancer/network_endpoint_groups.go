@@ -13,9 +13,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
-// GCPEndpointsKey is the reserved body member holding a group's endpoints.
-const GCPEndpointsKey = reservedPrefix + "endpoints"
-
 const (
 	negVMIPPort      = "GCE_VM_IP_PORT"
 	negServerless    = "SERVERLESS"
@@ -89,7 +86,7 @@ func checkServerlessTarget(body map[string]any) error {
 }
 
 func negEndpointsOf(body map[string]any) []map[string]any {
-	raw, _ := body[GCPEndpointsKey].([]any)
+	raw, _ := body[driver.GCPEndpointsKey].([]any)
 	out := make([]map[string]any, 0, len(raw))
 
 	for _, r := range raw {
@@ -134,7 +131,7 @@ func (m *Mock) editEndpoints(ctx context.Context, scope, group string, in []map[
 			out[i] = have[i]
 		}
 
-		res.Body[GCPEndpointsKey] = out
+		res.Body[driver.GCPEndpointsKey] = out
 
 		return nil
 	})

@@ -7,7 +7,7 @@ import (
 	"strconv"
 
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 // InstanceGroupManagerRegistrar is the compute-side capability the GKE handler
@@ -44,7 +44,7 @@ func migName(location, cluster, pool string) string {
 // in, every one with targetSize equal to the pool's node count (GKE's node count
 // is per zone). A no-op when no compute registrar is wired. project is the
 // project the request addressed.
-func (h *Handler) syncNodePoolMIG(project string, np *gke.NodePool) {
+func (h *Handler) syncNodePoolMIG(project string, np *gkedriver.NodePool) {
 	if h.migs == nil || np == nil {
 		return
 	}
@@ -167,7 +167,7 @@ func (h *Handler) resyncPoolMIGs(ctx context.Context, p *gkePath, before map[str
 // scheme+host; the host prefix is irrelevant to the provider's regex match (it
 // keys on the projects/.../instanceGroupManagers/<name> substring), but a real
 // absolute URL is emitted for fidelity.
-func (h *Handler) instanceGroupUrls(host, project string, np *gke.NodePool) []string {
+func (h *Handler) instanceGroupUrls(host, project string, np *gkedriver.NodePool) []string {
 	if h.migs == nil {
 		return nil
 	}
@@ -186,8 +186,8 @@ func (h *Handler) instanceGroupUrls(host, project string, np *gke.NodePool) []st
 // igmURLsFunc returns a closure that builds a node pool's instanceGroupUrls,
 // binding the request host and project. Passed to toClusterResource so each
 // embedded node pool carries its backing MIG URL.
-func (h *Handler) igmURLsFunc(host, project string) func(np *gke.NodePool) []string {
-	return func(np *gke.NodePool) []string {
+func (h *Handler) igmURLsFunc(host, project string) func(np *gkedriver.NodePool) []string {
+	return func(np *gkedriver.NodePool) []string {
 		return h.instanceGroupUrls(host, project, np)
 	}
 }

@@ -36,8 +36,9 @@ type WebhookDeliverer interface {
 // handler, not the SQS-shaped message-queue driver, so this is wired at the
 // server layer (server/gcp/gcp.go) with an adapter over the Pub/Sub handler,
 // mirroring where #803 wired the Pub/Sub function-invoker. Nil (the library
-// path, which has no topic fanout) leaves Pub/Sub delivery record-only.
-type PubSubPublisher interface {
+// path, which has no topic fanout) leaves Pub/Sub delivery record-only. It is an alias, so the server can name the
+// type without this package.
+type PubSubPublisher = interface {
 	PublishIncident(ctx context.Context, topic string, data []byte)
 }
 

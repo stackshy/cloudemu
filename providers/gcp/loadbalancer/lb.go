@@ -148,7 +148,7 @@ func (m *Mock) DeleteLoadBalancer(ctx context.Context, arn string) error {
 		return err
 	}
 
-	m.releaseRuleIP(ctx, lb.Tags, lb.Tags[RuleIPAddressTag])
+	m.releaseRuleIP(ctx, lb.Tags, lb.Tags[driver.GCPRuleIPAddressTag])
 	m.lbs.Delete(arn)
 
 	// Delete all listeners (URL maps) associated with this load balancer.

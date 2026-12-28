@@ -121,7 +121,7 @@ func checkFingerprint(res *driver.GCPResource, old string) error {
 	switch {
 	case old == "":
 		return nil
-	case sent == "" && res.Collection == collURLMaps, sent != "" && !SameFingerprint(sent, old):
+	case sent == "" && res.Collection == collURLMaps, sent != "" && !driver.SameGCPFingerprint(sent, old):
 		return driver.ErrGCPFingerprintMismatch
 	}
 
@@ -217,21 +217,6 @@ func (m *Mock) PatchGCPBackendService(ctx context.Context, name string, mutate f
 	return nil
 }
 
-// Forwarding rule tags the Compute Engine API stamps on a rule. The provider
-// reads them to lease an internal rule's IP in its subnetwork, and to refuse a
-// second rule on the same IP, protocol and port.
-const (
-	RuleSchemeTag     = "cloudemu:gcpFrScheme"
-	RuleIPAddressTag  = "cloudemu:gcpFrIPAddress"
-	RuleSubnetworkTag = "cloudemu:gcpFrSubnetwork"
-	RuleNameTag       = "cloudemu:gcpFrName"
-	RuleScopeTag      = "cloudemu:gcpFrScope"
-	RuleProjectTag    = "cloudemu:gcpFrProject"
-	RuleProtocolTag   = "cloudemu:gcpFrIPProtocol"
-	RulePortRangeTag  = "cloudemu:gcpFrPortRange"
-	RulePortsTag      = "cloudemu:gcpFrPorts" // JSON list
-)
-
 // SetSubnetIPs wires the networking provider that leases in-subnet IPs, so a
 // regional internal forwarding rule gets a free IP of its subnetwork and frees
 // it on delete.
@@ -242,12 +227,13 @@ func (m *Mock) SetSubnetIPs(s netdriver.SubnetIPs) {
 // ruleLease returns the subnetwork and holder of a regional INTERNAL or
 // INTERNAL_MANAGED rule, or "" when the rule takes no subnet IP.
 func ruleLease(tags map[string]string) (subnet, holder string) {
-	scheme, region := tags[RuleSchemeTag], tags[RuleScopeTag]
+	scheme, region := tags[driver.GCPRuleSchemeTag], tags[driver.GCPRuleScopeTag]
 	if scheme != "INTERNAL" && scheme != "INTERNAL_MANAGED" || region == "" || region == "global" {
 		return "", ""
 	}
 
-	return tags[RuleSubnetworkTag], "projects/" + tags[RuleProjectTag] + "/regions/" + region + "/forwardingRules/" + tags[RuleNameTag]
+	return tags[driver.GCPRuleSubnetworkTag], "projects/" + tags[driver.GCPRuleProjectTag] + "/regions/" + region +
+		"/forwardingRules/" + tags[driver.GCPRuleNameTag]
 }
 
 // HoldsSubnetIP reports whether a forwarding rule leases a subnet IP as holder.
@@ -264,10 +250,12 @@ func (m *Mock) HoldsSubnetIP(holder string) bool {
 func (m *Mock) leaseRuleIP(ctx context.Context, tags map[string]string) (string, error) {
 	subnet, holder := ruleLease(tags)
 	if subnet == "" || m.subnetIPs == nil {
-		return tags[RuleIPAddressTag], nil
+		return tags[driver.GCPRuleIPAddressTag], nil
 	}
 
-	return m.subnetIPs.ReserveSubnetIP(scope.WithProject(ctx, tags[RuleProjectTag]), subnet, tags[RuleIPAddressTag], holder)
+	ctx = scope.WithProject(ctx, tags[driver.GCPRuleProjectTag])
+
+	return m.subnetIPs.ReserveSubnetIP(ctx, subnet, tags[driver.GCPRuleIPAddressTag], holder)
 }
 
 // releaseRuleIP frees the subnet IP an internal rule leased.
@@ -277,5 +265,5 @@ func (m *Mock) releaseRuleIP(ctx context.Context, tags map[string]string, ip str
 		return
 	}
 
-	m.subnetIPs.ReleaseSubnetIP(scope.WithProject(ctx, tags[RuleProjectTag]), subnet, ip, holder)
+	m.subnetIPs.ReleaseSubnetIP(scope.WithProject(ctx, tags[driver.GCPRuleProjectTag]), subnet, ip, holder)
 }

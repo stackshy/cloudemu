@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	eaprov "github.com/stackshy/cloudemu/v2/providers/gcp/eventarc"
 	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	wfdriver "github.com/stackshy/cloudemu/v2/services/workflows/driver"
 )
@@ -94,10 +94,10 @@ func validateEventFilters(filters []eventFilterJSON) string {
 	for i := range filters {
 		switch op := filters[i].Operator; {
 		case op == "":
-		case op != eaprov.OperatorMatchPathPattern:
-			return "eventFilters[" + strconv.Itoa(i) + "].operator must be empty or '" + eaprov.OperatorMatchPathPattern + "'"
+		case op != ebdriver.EventarcMatchPathPattern:
+			return "eventFilters[" + strconv.Itoa(i) + "].operator must be empty or '" + ebdriver.EventarcMatchPathPattern + "'"
 		case filters[i].Attribute == filterAttrType:
-			return "the 'type' filter does not support the '" + eaprov.OperatorMatchPathPattern + "' operator"
+			return "the 'type' filter does not support the '" + ebdriver.EventarcMatchPathPattern + "' operator"
 		}
 	}
 

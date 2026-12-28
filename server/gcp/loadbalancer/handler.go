@@ -37,7 +37,6 @@ import (
 	"slices"
 	"strings"
 
-	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -244,6 +243,23 @@ func (h *Handler) backendServiceAction(w http.ResponseWriter, r *http.Request, r
 	}
 }
 
+// listSSLPolicyFeatures serves sslPolicies.listAvailableFeatures.
+func (h *Handler) listSSLPolicyFeatures(w http.ResponseWriter, r *http.Request) {
+	c, ok := h.lb.(lbdriver.GCPSSLPolicyCatalog)
+	if !ok {
+		writeUnknownVerb(w, r)
+		return
+	}
+
+	features, err := c.ListSSLPolicyFeatures(r.Context())
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, map[string]any{"features": features})
+}
+
 // routeOpaqueResource serves the collections kept in the opaque resource store.
 //
 //nolint:gocritic // rp is a request-scoped value
@@ -254,7 +270,7 @@ func (h *Handler) routeOpaqueResource(w http.ResponseWriter, r *http.Request, rp
 	}
 
 	if rp.ResourceType == resourceSslPolicies && rp.ResourceName == nameListAvailableFeatures && r.Method == http.MethodGet {
-		gcprest.WriteJSON(w, http.StatusOK, map[string]any{"features": providerlb.SSLPolicyFeatures()})
+		h.listSSLPolicyFeatures(w, r)
 		return
 	}
 

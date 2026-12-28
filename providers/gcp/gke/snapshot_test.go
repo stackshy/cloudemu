@@ -6,6 +6,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 // TestSnapshotRoundTripGKE proves the mock serializes its clusters, node pools,
@@ -16,13 +17,13 @@ func TestSnapshotRoundTripGKE(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	if _, _, err := src.CreateCluster(ctx, &CreateClusterInput{
+	if _, _, err := src.CreateCluster(ctx, &gkedriver.CreateClusterInput{
 		Name: "c1", Location: "us-central1", InitialNodeCount: int64Ptr(1),
 	}); err != nil {
 		t.Fatalf("CreateCluster: %v", err)
 	}
 
-	if _, _, err := src.CreateNodePool(ctx, "us-central1", "c1", &NodePoolSpec{
+	if _, _, err := src.CreateNodePool(ctx, "us-central1", "c1", &gkedriver.NodePoolSpec{
 		Name: "pool-1", InitialNodeCount: int64Ptr(2), MachineType: "e2-standard-4",
 	}); err != nil {
 		t.Fatalf("CreateNodePool: %v", err)

@@ -1,4 +1,4 @@
-package catalog
+package gcproles
 
 import (
 	"slices"

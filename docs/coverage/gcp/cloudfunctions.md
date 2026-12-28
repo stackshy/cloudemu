@@ -53,8 +53,10 @@ GCPFunctions is an optional capability only GCP Cloud Functions has: the
 | `GetGen2Function` |  |
 | `ListGen1Metadata` | ListGen1Metadata returns the stored metadata, ordered by name. |
 | `ListGen2Functions` | ListGen2Functions returns every 2nd gen function, ordered by name. |
+| `ListRuntimes` | ListRuntimes lists the language runtimes of both generations. |
 | `PutGen1Metadata` | PutGen1Metadata is the last step of a 1st gen create. It fills in what the |
 | `UpdateGen2Function` | UpdateGen2Function merges fn into the function under mask and redeploys |
+| `ValidateGen1Function` | ValidateGen1Function applies the rules of a 1st gen create to the runtime |
 
 ### SourceUploads
 

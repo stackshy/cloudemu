@@ -18,9 +18,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -247,7 +247,7 @@ func TestSDKCloudAssetScopeRespected(t *testing.T) {
 	ctx := context.Background()
 	cloudP := cloudemu.NewGCP(config.WithGCPProjects("errmsg-project", "export-proj", "history-test", "my-test-project"))
 
-	_, _, err := cloudP.GKE.CreateCluster(ctx, &gke.CreateClusterInput{Name: "prod", Location: "us-central1"})
+	_, _, err := cloudP.GKE.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "prod", Location: "us-central1"})
 	require.NoError(t, err)
 
 	// No ProjectID override: the handler's project == the engine account id, so
@@ -329,13 +329,13 @@ func TestSDKCloudAsset_KubernetesIndexing(t *testing.T) {
 	cloudP := cloudemu.NewGCP(config.WithGCPProjects("errmsg-project", "export-proj", "history-test", "my-test-project"))
 	const projectID = "my-test-project"
 
-	_, _, err := cloudP.GKE.CreateCluster(ctx, &gke.CreateClusterInput{
+	_, _, err := cloudP.GKE.CreateCluster(ctx, &gkedriver.CreateClusterInput{
 		Name: "prod", Location: "us-central1",
 	})
 	require.NoError(t, err)
 
 	npCount := int64(1)
-	_, _, err = cloudP.GKE.CreateNodePool(ctx, "us-central1", "prod", &gke.NodePoolSpec{
+	_, _, err = cloudP.GKE.CreateNodePool(ctx, "us-central1", "prod", &gkedriver.NodePoolSpec{
 		Name: "np-1", InitialNodeCount: &npCount,
 	})
 	require.NoError(t, err)

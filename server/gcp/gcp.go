@@ -10,7 +10,6 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	gcpmon "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/gcp/accesscontextmanager"
 	alloydbsrv "github.com/stackshy/cloudemu/v2/server/gcp/alloydb"
@@ -101,6 +100,7 @@ import (
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	filestoredriver "github.com/stackshy/cloudemu/v2/services/filestore/driver"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 	gkebackupdriver "github.com/stackshy/cloudemu/v2/services/gkebackup/driver"
 	gkehubdriver "github.com/stackshy/cloudemu/v2/services/gkehub/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -151,7 +151,7 @@ type Drivers struct {
 	// control plane against the bigquery driver.
 	BigQuery bqdriver.BigQuery
 	CloudSQL rdbdriver.RelationalDB
-	GKE      gke.Backend
+	GKE      gkedriver.GKE
 	// AlloyDB serves the alloydb.googleapis.com v1 REST API against a
 	// relationaldb driver that also implements the AlloyDB capability. Its
 	// paths (/v1/projects/{p}/locations/{l}/clusters…) are identical to GKE's,
@@ -667,7 +667,9 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		// the publisher is wired here (not providers/gcp/gcp.go) as an adapter over
 		// the PubSub handler, the same layer #803 wired the function-invoker at.
 		if setter, ok := d.Monitoring.(interface {
-			SetPubSubPublisher(gcpmon.PubSubPublisher)
+			SetPubSubPublisher(interface {
+				PublishIncident(ctx context.Context, topic string, data []byte)
+			})
 		}); ok {
 			setter.SetPubSubPublisher(monitoringPubSubAdapter{h: pubsubHandler})
 		}

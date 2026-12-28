@@ -11,7 +11,6 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -186,7 +185,7 @@ func (h *Handler) updateBackendService(w http.ResponseWriter, r *http.Request, r
 
 // replaceBackendService is applyBackendServicePatch for a full replace.
 func replaceBackendService(tg *lbdriver.TargetGroupInfo, req *backendServiceRequest, raw map[string]any) bool {
-	if req.Fingerprint != "" && !providerlb.SameFingerprint(req.Fingerprint, generationFingerprint(tg.Name, tg.Tags, bsGenerationTag)) {
+	if req.Fingerprint != "" && !lbdriver.SameGCPFingerprint(req.Fingerprint, generationFingerprint(tg.Name, tg.Tags, bsGenerationTag)) {
 		return true
 	}
 

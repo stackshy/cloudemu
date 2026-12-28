@@ -2238,6 +2238,41 @@ services/frontdoor/driver.AzureFrontDoorProfiles.GetProfile(context.Context, str
 services/frontdoor/driver.AzureFrontDoorProfiles.ListEndpoints(context.Context, string, string) ([]AzureFrontDoorEndpoint, error)
 services/frontdoor/driver.AzureFrontDoorProfiles.ListOriginGroups(context.Context, string, string) ([]AzureFrontDoorOriginGroup, error)
 services/frontdoor/driver.AzureFrontDoorProfiles.ListProfiles(context.Context, string) ([]AzureFrontDoorProfile, error)
+services/gke/driver.GKE.CancelOperation(context.Context, string, string) error
+services/gke/driver.GKE.ClusterCA() string
+services/gke/driver.GKE.CompleteIPRotation(context.Context, string, string) (*Operation, error)
+services/gke/driver.GKE.CreateCluster(context.Context, *CreateClusterInput) (*Cluster, *Operation, error)
+services/gke/driver.GKE.CreateNodePool(context.Context, string, string, *NodePoolSpec) (*NodePool, *Operation, error)
+services/gke/driver.GKE.DeleteCluster(context.Context, string, string) (*Operation, error)
+services/gke/driver.GKE.DeleteNodePool(context.Context, string, string, string) (*Operation, error)
+services/gke/driver.GKE.Endpoint(string, string) string
+services/gke/driver.GKE.GetCluster(context.Context, string, string) (*Cluster, error)
+services/gke/driver.GKE.GetNodePool(context.Context, string, string, string) (*NodePool, error)
+services/gke/driver.GKE.GetOperation(context.Context, string, string) (*Operation, error)
+services/gke/driver.GKE.HasClusterNamed(string) bool
+services/gke/driver.GKE.HasClusters(string) bool
+services/gke/driver.GKE.HasOperation(string) bool
+services/gke/driver.GKE.ListClusters(context.Context, string) ([]Cluster, error)
+services/gke/driver.GKE.ListNodePools(context.Context, string, string) ([]NodePool, error)
+services/gke/driver.GKE.ListOperations(context.Context, string) ([]Operation, error)
+services/gke/driver.GKE.OwnsCluster(string, string) bool
+services/gke/driver.GKE.RollbackNodePool(context.Context, string, string, string) (*Operation, error)
+services/gke/driver.GKE.SetAddons(context.Context, string, string, map[string]json.RawMessage) (*Operation, error)
+services/gke/driver.GKE.SetClusterLogging(context.Context, string, string, string) (*Operation, error)
+services/gke/driver.GKE.SetClusterMonitoring(context.Context, string, string, string) (*Operation, error)
+services/gke/driver.GKE.SetLegacyAbac(context.Context, string, string, bool) (*Operation, error)
+services/gke/driver.GKE.SetLocations(context.Context, string, string, []string) (*Operation, error)
+services/gke/driver.GKE.SetMaintenancePolicy(context.Context, string, string, json.RawMessage) (*Operation, error)
+services/gke/driver.GKE.SetMasterAuth(context.Context, string, string, string) (*Operation, error)
+services/gke/driver.GKE.SetNetworkPolicy(context.Context, string, string, NetworkPolicy) (*Operation, error)
+services/gke/driver.GKE.SetNodePoolAutoscaling(context.Context, string, string, string, bool, int64, int64) (*Operation, error)
+services/gke/driver.GKE.SetNodePoolManagement(context.Context, string, string, string, bool, bool) (*Operation, error)
+services/gke/driver.GKE.SetNodePoolSize(context.Context, string, string, string, int64) (*Operation, error)
+services/gke/driver.GKE.SetResourceLabels(context.Context, string, string, map[string]string, string) (*Operation, error)
+services/gke/driver.GKE.StartIPRotation(context.Context, string, string) (*Operation, error)
+services/gke/driver.GKE.UpdateCluster(context.Context, string, string, *UpdateClusterInput) (*Operation, error)
+services/gke/driver.GKE.UpdateMaster(context.Context, string, string, string) (*Operation, error)
+services/gke/driver.GKE.UpdateNodePool(context.Context, string, string, string, *UpdateNodePoolInput) (*Operation, error)
 services/gkebackup/driver.GKEBackup.CreateBackupPlan(context.Context, *Config) (*Resource, *Operation, error)
 services/gkebackup/driver.GKEBackup.CreateRestorePlan(context.Context, *Config) (*Resource, *Operation, error)
 services/gkebackup/driver.GKEBackup.DeleteBackupPlan(context.Context, string, string, string) (*Operation, error)
@@ -2866,6 +2901,7 @@ services/loadbalancer/driver.GCPForwardingRulePatcher.PatchGCPForwardingRule(con
 services/loadbalancer/driver.GCPNetworkEndpointStore.AttachGCPNetworkEndpoints(context.Context, string, string, []map[string]any) error
 services/loadbalancer/driver.GCPNetworkEndpointStore.DetachGCPNetworkEndpoints(context.Context, string, string, []map[string]any) error
 services/loadbalancer/driver.GCPNetworkEndpointStore.ListGCPNetworkEndpoints(context.Context, string, string) ([]map[string]any, error)
+services/loadbalancer/driver.GCPSSLPolicyCatalog.ListSSLPolicyFeatures(context.Context) ([]string, error)
 services/loadbalancer/driver.GCPSecurityPolicyRules.AddGCPSecurityPolicyRule(context.Context, string, string, map[string]any) error
 services/loadbalancer/driver.GCPSecurityPolicyRules.GetGCPSecurityPolicyRule(context.Context, string, string, int) (map[string]any, error)
 services/loadbalancer/driver.GCPSecurityPolicyRules.PatchGCPSecurityPolicyRule(context.Context, string, string, int, map[string]any) error
@@ -4505,8 +4541,10 @@ services/serverless/driver.GCPFunctions.Gen1Metadata(context.Context, string) (*
 services/serverless/driver.GCPFunctions.GetGen2Function(context.Context, string) (*Gen2Function, error)
 services/serverless/driver.GCPFunctions.ListGen1Metadata(context.Context) ([]Gen1Metadata, error)
 services/serverless/driver.GCPFunctions.ListGen2Functions(context.Context) ([]Gen2Function, error)
+services/serverless/driver.GCPFunctions.ListRuntimes(context.Context) ([]GCPRuntime, error)
 services/serverless/driver.GCPFunctions.PutGen1Metadata(context.Context, string, Gen1Metadata) error
 services/serverless/driver.GCPFunctions.UpdateGen2Function(context.Context, string, Gen2Function, []string) (*Gen2Function, error)
+services/serverless/driver.GCPFunctions.ValidateGen1Function(string, Gen1Trigger) error
 services/serverless/driver.LayerContents.GetLayerVersionContent(context.Context, string, int) ([]byte, error)
 services/serverless/driver.LayerLocations.OpenLayerLocation(context.Context, LayerLocation) ([]byte, error)
 services/serverless/driver.ScopedFunctionApps.DeleteFunctionScoped(context.Context, string, string, string) error

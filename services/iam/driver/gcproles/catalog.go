@@ -1,11 +1,11 @@
-// Package catalog is the static catalog of GCP predefined IAM roles and the
+// Package gcproles is the static catalog of GCP predefined IAM roles and the
 // permissions they include. It backs roles.get / roles.list on predefined
 // roles, roles.queryGrantableRoles, permissions.queryTestablePermissions and
 // the permission validation of custom role create and patch.
 //
 // The catalog holds the commonly used roles with a representative permission
 // list per role, not Google's full set of several thousand permissions.
-package catalog
+package gcproles
 
 import (
 	"regexp"

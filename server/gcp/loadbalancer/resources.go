@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 
-	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -380,7 +379,7 @@ func gcpResourceJSON(res *lbdriver.GCPResource, rp gcprest.ResourcePath, host st
 	case resourceInstanceGroups, resourceRegionInstanceGroups:
 		out["size"] = len(membersOf(res.Body))
 	case resourceNEGs:
-		endpoints, _ := res.Body[providerlb.GCPEndpointsKey].([]any)
+		endpoints, _ := res.Body[lbdriver.GCPEndpointsKey].([]any)
 		out["size"] = len(endpoints)
 	}
 

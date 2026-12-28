@@ -457,12 +457,12 @@ func reserveAddress(ctx context.Context, m *vpc.Mock, name, subnet string) (stri
 
 func createRule(ctx context.Context, lb *gcplb.Mock, name, subnet string) (string, func() error, error) {
 	info, err := lb.CreateLoadBalancer(ctx, lbdriver.LBConfig{Name: name, Type: "network", Tags: map[string]string{
-		gcplb.RuleSchemeTag: "INTERNAL", gcplb.RuleScopeTag: leaseRegion, gcplb.RuleSubnetworkTag: subnet,
-		gcplb.RuleNameTag: name, gcplb.RuleProjectTag: "p1",
+		lbdriver.GCPRuleSchemeTag: "INTERNAL", lbdriver.GCPRuleScopeTag: leaseRegion, lbdriver.GCPRuleSubnetworkTag: subnet,
+		lbdriver.GCPRuleNameTag: name, lbdriver.GCPRuleProjectTag: "p1",
 	}})
 	if err != nil {
 		return "", nil, err
 	}
 
-	return info.Tags[gcplb.RuleIPAddressTag], func() error { return lb.DeleteLoadBalancer(ctx, info.ARN) }, nil
+	return info.Tags[lbdriver.GCPRuleIPAddressTag], func() error { return lb.DeleteLoadBalancer(ctx, info.ARN) }, nil
 }

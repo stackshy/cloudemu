@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -21,7 +20,7 @@ import (
 // in operations.go, plus the generation counters behind the fingerprints.
 const (
 	frAllPortsTag          = "cloudemu:gcpFrAllPorts"
-	frPortsTag             = providerlb.RulePortsTag
+	frPortsTag             = lbdriver.GCPRulePortsTag
 	frLabelsTag            = "cloudemu:gcpFrLabels"
 	frIPVersionTag         = "cloudemu:gcpFrIPVersion"
 	frNetworkTierTag       = "cloudemu:gcpFrNetworkTier"
@@ -220,7 +219,7 @@ func (h *Handler) setForwardingRuleLabels(w http.ResponseWriter, r *http.Request
 
 			decodeJSONTag(lb.Tags, frLabelsTag, &cur)
 
-			if req.LabelFingerprint != "" && !providerlb.SameFingerprint(req.LabelFingerprint, labelFingerprint(cur)) {
+			if req.LabelFingerprint != "" && !lbdriver.SameGCPFingerprint(req.LabelFingerprint, labelFingerprint(cur)) {
 				return false, errStaleFingerprint
 			}
 
@@ -247,7 +246,7 @@ func (h *Handler) patchForwardingRule(w http.ResponseWriter, r *http.Request, rp
 
 	h.mutateForwardingRule(w, r, rp, "Fingerprint either invalid or resource has changed",
 		func(lb *lbdriver.LBInfo) (bool, error) {
-			if req.Fingerprint != "" && !providerlb.SameFingerprint(req.Fingerprint, generationFingerprint(lb.Name, lb.Tags, frGenerationTag)) {
+			if req.Fingerprint != "" && !lbdriver.SameGCPFingerprint(req.Fingerprint, generationFingerprint(lb.Name, lb.Tags, frGenerationTag)) {
 				return false, errStaleFingerprint
 			}
 
