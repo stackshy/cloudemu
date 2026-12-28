@@ -25,6 +25,7 @@ import (
 	"google.golang.org/api/cloudscheduler/v1"
 	"google.golang.org/api/cloudtasks/v2"
 	"google.golang.org/api/composer/v1"
+	"google.golang.org/api/compute/v1"
 	"google.golang.org/api/datafusion/v1"
 	"google.golang.org/api/dataplex/v1"
 	"google.golang.org/api/dataproc/v1"
@@ -43,6 +44,7 @@ import (
 	"google.golang.org/api/securesourcemanager/v1"
 	"google.golang.org/api/spanner/v1"
 	"google.golang.org/api/sqladmin/v1"
+	"google.golang.org/api/storage/v1"
 	"google.golang.org/api/vpcaccess/v1"
 	"google.golang.org/api/workflows/v1"
 
@@ -110,7 +112,7 @@ func TestRefusalsGolden(t *testing.T) {
 
 	var got bytes.Buffer
 
-	for _, rows := range [][]refusal{missingIDs(), badFields(), badChanges(), badProjects(), badIdentities(), notFound()} {
+	for _, rows := range [][]refusal{missingIDs(), badFields(), badChanges(), badProjects(), badIdentities(), badBackendBuckets(), notFound()} {
 		for _, row := range rows {
 			log.last = nil
 
@@ -672,6 +674,47 @@ func badIdentities() []refusal {
 		{"iam key of a missing account", sdkCall(iam.NewService, func(s *iam.Service) (any, error) {
 			return s.Projects.ServiceAccounts.Keys.Delete("projects/demo/serviceAccounts/none@demo.iam.gserviceaccount.com/keys/k").Do()
 		})},
+	}
+}
+
+// badBackendBuckets sends backend buckets that Compute refuses. Each row
+// makes the Cloud Storage bucket they name; after the first it is there already.
+func badBackendBuckets() []refusal {
+	const assets = "refusal-assets"
+
+	policy := func(p *compute.BackendBucketCdnPolicy) *compute.BackendBucket {
+		return &compute.BackendBucket{BucketName: assets, CdnPolicy: p}
+	}
+
+	insert := func(b *compute.BackendBucket) func(context.Context, option.ClientOption) error {
+		b.Name = "refused"
+
+		refused := sdkCall(compute.NewService, func(s *compute.Service) (any, error) {
+			return s.BackendBuckets.Insert("demo", b).Do()
+		})
+
+		return func(ctx context.Context, o option.ClientOption) error {
+			_ = sdkCall(storage.NewService, func(s *storage.Service) (any, error) {
+				return s.Buckets.Insert("demo", &storage.Bucket{Name: assets}).Do()
+			})(ctx, o)
+
+			return refused(ctx, o)
+		}
+	}
+
+	return []refusal{
+		{"compute backend bucket no bucket", insert(&compute.BackendBucket{})},
+		{"compute backend bucket compression mode", insert(&compute.BackendBucket{BucketName: assets, CompressionMode: "BAD"})},
+		{"compute backend bucket cache mode", insert(policy(&compute.BackendBucketCdnPolicy{CacheMode: "BAD"}))},
+		{"compute backend bucket stale time", insert(policy(&compute.BackendBucketCdnPolicy{ServeWhileStale: 604801}))},
+		{"compute backend bucket TTL of the mode", insert(policy(&compute.BackendBucketCdnPolicy{CacheMode: "USE_ORIGIN_HEADERS", ClientTtl: 5}))},
+		{"compute backend bucket TTL above the maximum", insert(policy(&compute.BackendBucketCdnPolicy{DefaultTtl: 20, MaxTtl: 10}))},
+		{"compute backend bucket bypass headers", insert(policy(&compute.BackendBucketCdnPolicy{
+			BypassCacheOnRequestHeaders: make([]*compute.BackendBucketCdnPolicyBypassCacheOnRequestHeader, 6),
+		}))},
+		{"compute backend bucket negative caching", insert(policy(&compute.BackendBucketCdnPolicy{
+			NegativeCachingPolicy: []*compute.BackendBucketCdnPolicyNegativeCachingPolicy{{Code: 404, Ttl: 5}},
+		}))},
 	}
 }
 

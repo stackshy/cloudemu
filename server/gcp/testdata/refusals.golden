@@ -370,6 +370,30 @@
 == iam key of a missing account
 404 application/json
 {"error":{"code":404,"message":"service account \"none@demo.iam.gserviceaccount.com\" not found","status":"NOT_FOUND"}}
+== compute backend bucket no bucket
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.bucketName': ''. Required.","errors":[{"message":"Invalid value for field 'resource.bucketName': ''. Required.","domain":"global","reason":"invalid"}]}}
+== compute backend bucket compression mode
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.compressionMode': 'BAD'.","errors":[{"message":"Invalid value for field 'resource.compressionMode': 'BAD'.","domain":"global","reason":"invalid"}]}}
+== compute backend bucket cache mode
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.cdnPolicy.cacheMode': 'BAD'.","errors":[{"message":"Invalid value for field 'resource.cdnPolicy.cacheMode': 'BAD'.","domain":"global","reason":"invalid"}]}}
+== compute backend bucket stale time
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.cdnPolicy.serveWhileStale': '604801'. Must be between 0 and 604800.","errors":[{"message":"Invalid value for field 'resource.cdnPolicy.serveWhileStale': '604801'. Must be between 0 and 604800.","domain":"global","reason":"invalid"}]}}
+== compute backend bucket TTL of the mode
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.cdnPolicy.clientTtl': '5'. clientTtl cannot be specified with the USE_ORIGIN_HEADERS cache mode.","errors":[{"message":"Invalid value for field 'resource.cdnPolicy.clientTtl': '5'. clientTtl cannot be specified with the USE_ORIGIN_HEADERS cache mode.","domain":"global","reason":"invalid"}]}}
+== compute backend bucket TTL above the maximum
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.cdnPolicy.defaultTtl': '20'. defaultTtl cannot be greater than maxTtl (10).","errors":[{"message":"Invalid value for field 'resource.cdnPolicy.defaultTtl': '20'. defaultTtl cannot be greater than maxTtl (10).","domain":"global","reason":"invalid"}]}}
+== compute backend bucket bypass headers
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.cdnPolicy.bypassCacheOnRequestHeaders': at most 5 headers are allowed.","errors":[{"message":"Invalid value for field 'resource.cdnPolicy.bypassCacheOnRequestHeaders': at most 5 headers are allowed.","domain":"global","reason":"invalid"}]}}
+== compute backend bucket negative caching
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.cdnPolicy.negativeCachingPolicy': negativeCaching must be enabled.","errors":[{"message":"Invalid value for field 'resource.cdnPolicy.negativeCachingPolicy': negativeCaching must be enabled.","domain":"global","reason":"invalid"}]}}
 == alloydb cluster
 404 application/json
 {"error":{"code":404,"message":"AlloyDB cluster \"none\" not found","status":"NOT_FOUND"}}
