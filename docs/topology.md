@@ -81,7 +81,7 @@ ips, err := engine.Resolve(ctx, "api.example.com")
 
 **`TraceRoute`** and `Path` are lists of hops with a `Type`, a `ResourceID` and a `Detail`. The type is `instance`, `subnet`, `route-table`, `gateway`, `nat-gateway`, `peering`, `local` or `blocked`.
 
-**`EvaluateSecurityGroups`** gives you `Allowed`, a `Reason`, and the rules that matched in `EgressMatch` and `IngressMatch`.
+**`EvaluateSecurityGroups`** gives you `Allowed`, a `Reason`, and the rules that matched in `EgressMatch` and `IngressMatch`. It knows no addresses, so only a rule that names the other group or `0.0.0.0/0` counts. A rule for `10.0.0.0/16` doesn't. Use `CanConnect` for those.
 
 **`EvaluateNetworkACL`** goes through the rules by number, and the first match wins. You get `Allowed`, `Action`, `RuleNumber` and `Reason`. If no rule matches, the traffic is denied and the number is -1.
 
