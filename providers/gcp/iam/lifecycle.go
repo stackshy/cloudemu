@@ -501,7 +501,7 @@ func (m *Mock) liveRoleAt(ctx context.Context, name string, rev int, deletedMsg 
 	}
 
 	if rev >= 0 && roleRevision(r.AssumeRolePolicyDoc) != rev {
-		return nil, &driver.StaleRevisionError{Name: name}
+		return nil, driver.StaleRevision(name)
 	}
 
 	return r, nil

@@ -7,7 +7,10 @@
 // ReferenceReader that resolves reference() against deployed resources.
 package armtemplate
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
 
 // Error codes the evaluator reports. They match the codes real ARM returns in
 // a deployment's error details.
@@ -37,4 +40,15 @@ func invalid(msg string) *Error { return &Error{Code: CodeInvalidTemplate, Messa
 // fnError reports a failure inside one template function.
 func fnError(fn, msg string) *Error {
 	return invalid("Unable to evaluate template language function '" + fn + "': " + msg)
+}
+
+// CodeOf returns the ARM code and the message of an error of this package. Any
+// other error is an invalid template.
+func CodeOf(err error) (code, msg string) {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Code, e.Message
+	}
+
+	return CodeInvalidTemplate, err.Error()
 }

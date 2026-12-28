@@ -43,40 +43,40 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr APIError{Err=NotFound Exception=CustomKeyStoreNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "CustomKeyStoreNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "CustomKeyStoreNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=CloudHsmClusterInUseException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "CloudHsmClusterInUseException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "CloudHsmClusterInUseException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=CustomKeyStoreNameInUseException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "CustomKeyStoreNameInUseException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "CustomKeyStoreNameInUseException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=XksKeyAlreadyInUseException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "XksKeyAlreadyInUseException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "XksKeyAlreadyInUseException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=XksProxyUriEndpointInUseException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "XksProxyUriEndpointInUseException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "XksProxyUriEndpointInUseException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=XksProxyUriInUseException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "XksProxyUriInUseException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "XksProxyUriInUseException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=XksProxyVpcEndpointServiceInUseException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "XksProxyVpcEndpointServiceInUseException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "XksProxyVpcEndpointServiceInUseException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=InvalidArnException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "InvalidArnException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidArnException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=InvalidMarkerException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "InvalidMarkerException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidMarkerException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=TagException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "TagException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "TagException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=CustomKeyStoreHasCMKsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "CustomKeyStoreHasCMKsException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "CustomKeyStoreHasCMKsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=CustomKeyStoreInvalidStateException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "CustomKeyStoreInvalidStateException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "CustomKeyStoreInvalidStateException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr driver.ErrIncorrectKey", func(w http.ResponseWriter, r *http.Request) { writeErr(w, driver.ErrIncorrectKey) })
 	reason("writeErr driver.ErrInvalidCiphertext", func(w http.ResponseWriter, r *http.Request) { writeErr(w, driver.ErrInvalidCiphertext) })

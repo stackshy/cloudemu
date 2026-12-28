@@ -38,15 +38,13 @@ func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.ByType(awsjson.RESTErrors())
 }
 
-// writeErr writes err as CodeArtifact answers it: a tagged driver.APIError
-// names its exception and the resource.
+// writeErr writes err as errorTable answers it: by the exception name in its
+// reason, else by its code.
 func writeErr(w http.ResponseWriter, err error) {
 	body := errorBody{Message: cerrors.Message(err)}
 
-	var apiErr *driver.APIError
-	if errors.As(err, &apiErr) {
-		body.ResourceID, body.ResourceType, body.Reason = apiErr.ResourceID, apiErr.ResourceType, apiErr.Reason
-		err = wire.WithReason(err, apiErr.Exception)
+	if d, ok := cerrors.DetailOf[driver.ResourceDetail](err); ok {
+		body.ResourceID, body.ResourceType, body.Reason = d.ResourceID, d.ResourceType, d.Reason
 	}
 
 	writeError(w, errorTable().Resolve(err), body)

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/aoss"
@@ -62,8 +63,8 @@ func TestCreateCollectionRequiresEncryptionPolicy(t *testing.T) {
 	})
 	requireError(t, err)
 
-	var apiErr *driver.APIError
-	if !isAPIError(err, &apiErr) || apiErr.Exception != driver.ExValidation {
+	var apiErr *cerrors.Error
+	if !isAPIError(err, &apiErr) || apiErr.Reason != driver.ExValidation {
 		t.Fatalf("expected ValidationException, got %v", err)
 	}
 }
@@ -246,9 +247,9 @@ func tagValue(tags []driver.Tag, key string) string {
 	return ""
 }
 
-func isAPIError(err error, target **driver.APIError) bool {
+func isAPIError(err error, target **cerrors.Error) bool {
 	for e := err; e != nil; {
-		if ae, ok := e.(*driver.APIError); ok {
+		if ae, ok := e.(*cerrors.Error); ok {
 			*target = ae
 
 			return true

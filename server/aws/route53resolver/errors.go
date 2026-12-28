@@ -1,7 +1,6 @@
 package route53resolver
 
 import (
-	stderrors "errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -32,10 +31,5 @@ func errorTable() wire.Table[awsjson.Entry] {
 // exception. The service uses AWS JSON 1.1, so the SDK keys off the "__type"
 // body written by awsjson.WriteError to select the typed error.
 func writeErr(w http.ResponseWriter, err error) {
-	var typed *driver.TypedError
-	if stderrors.As(err, &typed) {
-		err = wire.WithReason(err, typed.Exception)
-	}
-
 	awsjson.WriteCErr(w, errorTable(), err)
 }

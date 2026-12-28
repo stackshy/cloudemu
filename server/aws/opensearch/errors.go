@@ -2,7 +2,6 @@ package opensearch
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -40,11 +39,6 @@ func errorTable() wire.Table[awsjson.Entry] {
 
 // writeErr writes err as OpenSearch Service answers it.
 func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *driver.APIError
-	if errors.As(err, &apiErr) {
-		err = wire.WithReason(err, apiErr.Exception)
-	}
-
 	e, msg := errorTable().Resolve(err), cerrors.Message(err)
 	awsjson.WriteRESTError(w, e, msg, errorBody{Type: e.Type, Message: msg})
 }

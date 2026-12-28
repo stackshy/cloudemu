@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/services/route53resolver/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -43,16 +42,16 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr TypedError{Err=InvalidArgument Exception=InvalidNextTokenException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.TypedError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "InvalidNextTokenException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidNextTokenException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr TypedError{Err=InvalidArgument Exception=ValidationException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.TypedError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr TypedError{Err=FailedPrecondition Exception=ConflictException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.TypedError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "ConflictException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "ConflictException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr TypedError{Err=FailedPrecondition Exception=ResourceInUseException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.TypedError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "ResourceInUseException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "ResourceInUseException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 AccessDeniedException", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage))

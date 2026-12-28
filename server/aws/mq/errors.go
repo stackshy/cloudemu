@@ -35,11 +35,6 @@ func errorTable() wire.Table[awsjson.Entry] {
 
 // writeErr writes err as Amazon MQ answers it.
 func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *driver.APIError
-	if errors.As(err, &apiErr) {
-		err = wire.WithReason(err, apiErr.Exception)
-	}
-
 	e, msg := errorTable().Resolve(err), cerrors.Message(err)
 	awsjson.WriteRESTError(w, e, msg, nil)
 }

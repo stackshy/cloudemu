@@ -45,16 +45,6 @@ type errorField struct {
 	Message string `json:"message"`
 }
 
-// writeError writes a restJson1 error response with the given exception type.
-func writeError(w http.ResponseWriter, e awsjson.Entry, msg string) {
-	body := errorBody{Message: msg}
-	if e.Type == driver.ExValidation {
-		body.Reason = reasonOther
-	}
-
-	awsjson.WriteRESTError(w, e, msg, &body)
-}
-
 // errorTable holds the Grafana exceptions, by code and by name.
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.ByType(awsjson.RESTErrors()).With(wire.Table[awsjson.Entry]{Reasons: map[string]awsjson.Entry{
@@ -62,20 +52,11 @@ func errorTable() wire.Table[awsjson.Entry] {
 	}})
 }
 
-// writeErr maps a driver error to the precise Grafana exception. Tagged
-// driver.APIError values are honored first so the exact exception name is
-// preserved; untagged errors resolve through the shared table.
+// writeErr writes err as errorTable answers it: by the exception name in its
+// reason, else by its code.
 func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	var apiErr *driver.APIError
-	if errors.As(err, &apiErr) {
-		awsjson.WriteRESTError(w, errorTable().Resolve(wire.WithReason(err, apiErr.Exception)), msg, apiErrorBody(apiErr, msg))
-
-		return
-	}
-
-	writeError(w, errorTable().Resolve(err), msg)
+	e, msg := errorTable().Resolve(err), cerrors.Message(err)
+	awsjson.WriteRESTError(w, e, msg, bodyOf(e.Type, msg, err))
 }
 
 // writeValidation writes a ValidationException with the members of body.
@@ -83,18 +64,19 @@ func writeValidation(w http.ResponseWriter, body *errorBody) {
 	awsjson.WriteRESTError(w, errorTable().Reasons[driver.ExValidation], body.Message, body)
 }
 
-// apiErrorBody fills the members the API model gives apiErr's exception.
-func apiErrorBody(apiErr *driver.APIError, msg string) *errorBody {
-	body := &errorBody{Message: msg, ResourceID: apiErr.ResourceID, ResourceType: apiErr.ResourceType}
+// bodyOf fills the members the API model gives the exception errType.
+func bodyOf(errType, msg string, err error) *errorBody {
+	detail, _ := cerrors.DetailOf[driver.ErrorDetail](err)
+	body := &errorBody{Message: msg, ResourceID: detail.ResourceID, ResourceType: detail.ResourceType}
 
-	switch apiErr.Exception {
-	case driver.ExQuotaExceeded:
+	switch {
+	case cerrors.ReasonOf(err) == driver.ExQuotaExceeded:
 		body.ServiceCode = serviceCode
-	case driver.ExValidation:
+	case errType == driver.ExValidation:
 		body.Reason = reasonOther
-		if apiErr.Field != "" {
+		if detail.Field != "" {
 			body.Reason = reasonFieldValidation
-			body.FieldList = []errorField{{Name: apiErr.Field, Message: msg}}
+			body.FieldList = []errorField{{Name: detail.Field, Message: msg}}
 		}
 	}
 

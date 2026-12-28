@@ -148,7 +148,7 @@ func (m *Mock) recordClusterEvent(clusterName, message string) {
 
 // inUse is the error for deleting a resource that others still use.
 func inUse(fault, format string, args ...any) error {
-	return &mdbdriver.APIError{Fault: fault, Err: cerrors.Newf(cerrors.FailedPrecondition, format, args...)}
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, fault, format, args...)
 }
 
 // describeByName returns all values (when names is empty) or the named ones,

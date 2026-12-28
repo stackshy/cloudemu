@@ -110,12 +110,12 @@ func (m *Mock) GetParametersForImport(
 func (m *Mock) ImportKeyMaterial(_ context.Context, in driver.ImportKeyMaterialInput) error {
 	return m.mutateKey(in.KeyID, func(kd *keyData) error {
 		if kd.importWrappingKey == nil || string(kd.importToken) != string(in.ImportToken) {
-			return driver.NewAPIError(driver.ExInvalidImportToken, errors.InvalidArgument,
+			return errors.NewReasonf(errors.InvalidArgument, driver.ExInvalidImportToken,
 				"the import token is invalid or belongs to a different KMS key; call GetParametersForImport first")
 		}
 
 		if !m.now().Before(kd.importExpiresAt) {
-			return driver.NewAPIError(driver.ExExpiredImportToken, errors.InvalidArgument,
+			return errors.NewReasonf(errors.InvalidArgument, driver.ExExpiredImportToken,
 				"the import token expired; call GetParametersForImport again")
 		}
 

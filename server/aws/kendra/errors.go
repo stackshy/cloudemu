@@ -1,7 +1,6 @@
 package kendra
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -32,26 +31,18 @@ func errorTable() wire.Table[awsjson.Entry] {
 	})})
 }
 
-// writeErr maps a driver error to the closest Kendra JSON error type. Errors
-// tagged with a specific exception (via driver.APIError) take precedence so
-// ValidationException / ResourceNotFoundException / ConflictException surface as
-// themselves.
+// writeErr writes err as errorTable answers it: by the exception name in its
+// reason, else by its code.
 func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *kendradriver.APIError
-	if errors.As(err, &apiErr) {
-		err = wire.WithReason(err, apiErr.Exception)
-
-		if len(apiErr.ConflictingItems) > 0 {
-			items := make([]map[string]string, len(apiErr.ConflictingItems))
-			for i, c := range apiErr.ConflictingItems {
-				items[i] = map[string]string{"QueryText": c.QueryText, "SetName": c.SetName, "SetId": c.SetID}
-			}
-
-			awsjson.WriteErrorFields(w, errorTable().Resolve(err), cerrors.Message(err),
-				map[string]any{"ConflictingItems": items})
-
-			return
+	if conflicts, ok := cerrors.DetailOf[[]kendradriver.ConflictingItem](err); ok {
+		items := make([]map[string]string, len(conflicts))
+		for i, c := range conflicts {
+			items[i] = map[string]string{"QueryText": c.QueryText, "SetName": c.SetName, "SetId": c.SetID}
 		}
+
+		awsjson.WriteErrorFields(w, errorTable().Resolve(err), cerrors.Message(err), map[string]any{"ConflictingItems": items})
+
+		return
 	}
 
 	awsjson.WriteCErr(w, errorTable(), err)

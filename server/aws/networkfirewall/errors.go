@@ -33,10 +33,6 @@ func errorTable() wire.Table[awsjson.Entry] {
 // writeErr renders err as the Network Firewall exception it represents: a typed
 // driver error carries its exact exception name; everything else maps by code.
 func writeErr(w http.ResponseWriter, err error) {
-	if ex, ok := nfdriver.ExceptionOf(err); ok {
-		err = wire.WithReason(err, ex)
-	}
-
 	awsjson.WriteCErr(w, errorTable(), err)
 }
 

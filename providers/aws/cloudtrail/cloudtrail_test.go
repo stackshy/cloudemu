@@ -47,9 +47,9 @@ func TestCreateTrailInvalidName(t *testing.T) {
 		_, err := m.CreateTrail(ctx, driver.CreateTrailInput{Name: name, S3BucketName: "b"})
 		require.Error(t, err, name)
 
-		var apiErr *driver.APIError
+		var apiErr *cerrors.Error
 		require.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, driver.ExInvalidTrailName, apiErr.Exception, name)
+		assert.Equal(t, driver.ExInvalidTrailName, apiErr.Reason, name)
 	}
 }
 
@@ -63,9 +63,9 @@ func TestCreateTrailDuplicate(t *testing.T) {
 	_, err = m.CreateTrail(ctx, driver.CreateTrailInput{Name: "dup", S3BucketName: "b"})
 	require.Error(t, err)
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, driver.ExTrailAlreadyExists, apiErr.Exception)
+	assert.Equal(t, driver.ExTrailAlreadyExists, apiErr.Reason)
 }
 
 func TestGetTrailNotFound(t *testing.T) {
@@ -74,9 +74,9 @@ func TestGetTrailNotFound(t *testing.T) {
 	_, err := m.GetTrail(context.Background(), "nope")
 	require.Error(t, err)
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, driver.ExTrailNotFound, apiErr.Exception)
+	assert.Equal(t, driver.ExTrailNotFound, apiErr.Reason)
 	assert.True(t, cerrors.IsNotFound(err))
 }
 
@@ -169,9 +169,9 @@ func TestEDSInvalidARN(t *testing.T) {
 	_, err := m.GetEventDataStore(context.Background(), "not-an-arn")
 	require.Error(t, err)
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, driver.ExEventDataStoreARNInvalid, apiErr.Exception)
+	assert.Equal(t, driver.ExEventDataStoreARNInvalid, apiErr.Reason)
 }
 
 func TestEDSNotFound(t *testing.T) {
@@ -181,9 +181,9 @@ func TestEDSNotFound(t *testing.T) {
 	_, err := m.GetEventDataStore(context.Background(), arn)
 	require.Error(t, err)
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, driver.ExEventDataStoreNotFound, apiErr.Exception)
+	assert.Equal(t, driver.ExEventDataStoreNotFound, apiErr.Reason)
 }
 
 func TestEDSTerminationProtection(t *testing.T) {
@@ -197,9 +197,9 @@ func TestEDSTerminationProtection(t *testing.T) {
 	err = m.DeleteEventDataStore(ctx, eds.ARN)
 	require.Error(t, err)
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, driver.ExEDSTerminationProtected, apiErr.Exception)
+	assert.Equal(t, driver.ExEDSTerminationProtected, apiErr.Reason)
 }
 
 func TestTagsRoundTrip(t *testing.T) {
@@ -325,16 +325,16 @@ func TestListTagsARNValidation(t *testing.T) {
 	// Malformed ARN.
 	_, err = m.ListTags(ctx, []string{"not-an-arn"})
 	require.Error(t, err)
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, driver.ExCloudTrailARNInvalid, apiErr.Exception)
+	assert.Equal(t, driver.ExCloudTrailARNInvalid, apiErr.Reason)
 
 	// Well-formed but absent trail ARN.
 	absent := "arn:aws:cloudtrail:us-east-1:123456789012:trail/nope"
 	_, err = m.ListTags(ctx, []string{absent})
 	require.Error(t, err)
 	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, driver.ExResourceNotFound, apiErr.Exception)
+	assert.Equal(t, driver.ExResourceNotFound, apiErr.Reason)
 	assert.True(t, cerrors.IsNotFound(err))
 
 	// Valid trail ARN returns its tags.
@@ -556,9 +556,9 @@ func TestRestoreRequiresPendingDeletion(t *testing.T) {
 	_, err = m.RestoreEventDataStore(ctx, eds.ARN)
 	require.Error(t, err)
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, driver.ExInvalidEDSStatus, apiErr.Exception)
+	assert.Equal(t, driver.ExInvalidEDSStatus, apiErr.Reason)
 
 	// After a soft delete it can be restored, and the freed name can be reused.
 	require.NoError(t, m.DeleteEventDataStore(ctx, eds.ARN))
@@ -599,9 +599,9 @@ func TestDeleteRecreateReDeleteNameIndex(t *testing.T) {
 	})
 	require.Error(t, err)
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, driver.ExEventDataStoreAlreadyEx, apiErr.Exception)
+	assert.Equal(t, driver.ExEventDataStoreAlreadyEx, apiErr.Reason)
 
 	// Exactly one live (non-PENDING_DELETION) store is named "foo": B.
 	all, _, err := m.ListEventDataStores(ctx, "", 0)
@@ -640,9 +640,9 @@ func TestInactiveEDSGuards(t *testing.T) {
 		t.Helper()
 		require.Error(t, err)
 
-		var apiErr *driver.APIError
+		var apiErr *cerrors.Error
 		require.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, driver.ExInvalidEDSStatus, apiErr.Exception)
+		assert.Equal(t, driver.ExInvalidEDSStatus, apiErr.Reason)
 	}
 
 	newName := "guarded-renamed"
@@ -684,26 +684,26 @@ func TestTagNonexistentResource(t *testing.T) {
 	err := m.AddTags(ctx, absent, map[string]string{"k": "v"})
 	require.Error(t, err)
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, driver.ExResourceNotFound, apiErr.Exception)
+	assert.Equal(t, driver.ExResourceNotFound, apiErr.Reason)
 
 	// ListTags on the same absent-but-well-formed ARN is ResourceNotFoundException
 	// (no phantom tag was created, and the ARN is validated like AddTags).
 	_, err = m.ListTags(ctx, []string{absent})
 	require.Error(t, err)
 	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, driver.ExResourceNotFound, apiErr.Exception)
+	assert.Equal(t, driver.ExResourceNotFound, apiErr.Reason)
 
 	err = m.RemoveTags(ctx, absent, []string{"k"})
 	require.Error(t, err)
 	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, driver.ExResourceNotFound, apiErr.Exception)
+	assert.Equal(t, driver.ExResourceNotFound, apiErr.Reason)
 
 	err = m.AddTags(ctx, "not-an-arn", map[string]string{"k": "v"})
 	require.Error(t, err)
 	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, driver.ExCloudTrailARNInvalid, apiErr.Exception)
+	assert.Equal(t, driver.ExCloudTrailARNInvalid, apiErr.Reason)
 }
 
 // TestEventErrorFieldsSnapshot: the error of a failed call is in the record

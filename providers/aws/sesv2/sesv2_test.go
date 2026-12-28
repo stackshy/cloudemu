@@ -119,8 +119,8 @@ func TestSendEmailRequiresVerifiedIdentity(t *testing.T) {
 	})
 
 	// Real SES v2 rejects an unverified sender with MessageRejected, not NotFound.
-	apiErr, ok := err.(*driver.APIError)
-	if !ok || apiErr.Exception != driver.ExMessageRejected {
+	apiErr, ok := err.(*errors.Error)
+	if !ok || apiErr.Reason != driver.ExMessageRejected {
 		t.Fatalf("send from unverified should be MessageRejected, got %v", err)
 	}
 }

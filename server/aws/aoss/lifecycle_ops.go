@@ -170,9 +170,7 @@ func (h *Handler) batchGetEffectiveLifecyclePolicy(w http.ResponseWriter, r *htt
 
 		for _, id := range req.ResourceIdentifiers {
 			if id.Type != driver.LifecyclePolicyRetention {
-				return nil, &driver.APIError{
-					Exception: driver.ExValidation, Err: cerrors.Newf(cerrors.InvalidArgument, "invalid policy type: %q", id.Type),
-				}
+				return nil, cerrors.NewReasonf(cerrors.InvalidArgument, driver.ExValidation, "invalid policy type: %q", id.Type)
 			}
 
 			resources = append(resources, id.Resource)

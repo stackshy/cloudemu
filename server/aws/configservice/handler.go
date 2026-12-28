@@ -25,10 +25,7 @@ const targetPrefix = "StarlingDoveService."
 // invalidRequest builds a ValidationException-tagged error for malformed
 // operation inputs the wire layer rejects before reaching the driver.
 func invalidRequest(msg string) error {
-	return &cfgdriver.APIError{
-		Exception: cfgdriver.ExValidation,
-		Err:       cerrors.Newf(cerrors.InvalidArgument, "%s", msg),
-	}
+	return cerrors.NewReasonf(cerrors.InvalidArgument, cfgdriver.ExValidation, "%s", msg)
 }
 
 // Driver type aliases for terse use in op handlers.

@@ -47,22 +47,22 @@ func TestErrorsGolden(t *testing.T) {
 	})
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("Handler.clusterOpJSON APIError{Err=NotFound Exception=NotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).clusterOpJSON(w, new(driver.ClusterOperation), &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "NotFoundException"})
+		new(Handler).clusterOpJSON(w, new(driver.ClusterOperation), cerrors.NewReason(cerrors.NotFound, "NotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.clusterOpJSON APIError{Err=AlreadyExists Exception=ConflictException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).clusterOpJSON(w, new(driver.ClusterOperation), &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException"})
+		new(Handler).clusterOpJSON(w, new(driver.ClusterOperation), cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.clusterOpJSON APIError{Err=InvalidArgument Exception=BadRequestException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).clusterOpJSON(w, new(driver.ClusterOperation), &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "BadRequestException"})
+		new(Handler).clusterOpJSON(w, new(driver.ClusterOperation), cerrors.NewReason(cerrors.InvalidArgument, "BadRequestException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=NotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "NotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "NotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=ConflictException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=BadRequestException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "BadRequestException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "BadRequestException", servetest.ErrorGoldenMessage))
 	})
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
 	pair("notFoundPath", func(w http.ResponseWriter, r *http.Request) { notFoundPath(w, "path") })

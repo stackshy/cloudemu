@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	awsprov "github.com/stackshy/cloudemu/v2/providers/aws"
@@ -447,9 +448,9 @@ func TestTaskWaitForTaskTokenSuccess(t *testing.T) {
 }
 
 func isException(err error, name string) bool {
-	var api *driver.APIError
+	var api *cerrors.Error
 
-	return err != nil && stderrors.As(err, &api) && api.Exception == name
+	return err != nil && stderrors.As(err, &api) && api.Reason == name
 }
 
 func TestTaskWaitForTaskTokenFailureAndCatch(t *testing.T) {

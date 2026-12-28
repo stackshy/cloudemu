@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/kendra"
@@ -64,8 +65,8 @@ func TestCreateIndexRequiresNameAndRole(t *testing.T) {
 	_, err := m.CreateIndex(context.Background(), &driver.CreateIndexInput{Edition: driver.EditionDeveloper, RoleArn: roleArn})
 	requireError(t, err)
 
-	var apiErr *driver.APIError
-	if !isAPIError(err, &apiErr) || apiErr.Exception != driver.ExValidation {
+	var apiErr *cerrors.Error
+	if !isAPIError(err, &apiErr) || apiErr.Reason != driver.ExValidation {
 		t.Fatalf("expected ValidationException, got %v", err)
 	}
 
@@ -110,8 +111,8 @@ func TestDescribeIndexMissing404(t *testing.T) {
 	_, err := m.DescribeIndex(context.Background(), missingIndexID)
 	requireError(t, err)
 
-	var apiErr *driver.APIError
-	if !isAPIError(err, &apiErr) || apiErr.Exception != driver.ExResourceNotFound {
+	var apiErr *cerrors.Error
+	if !isAPIError(err, &apiErr) || apiErr.Reason != driver.ExResourceNotFound {
 		t.Fatalf("expected ResourceNotFoundException, got %v", err)
 	}
 }
@@ -142,8 +143,8 @@ func TestDataSourceRequiresIndex(t *testing.T) {
 	})
 	requireError(t, err)
 
-	var apiErr *driver.APIError
-	if !isAPIError(err, &apiErr) || apiErr.Exception != driver.ExResourceNotFound {
+	var apiErr *cerrors.Error
+	if !isAPIError(err, &apiErr) || apiErr.Reason != driver.ExResourceNotFound {
 		t.Fatalf("expected ResourceNotFoundException, got %v", err)
 	}
 }
@@ -288,9 +289,9 @@ func tagValue(tags []driver.Tag, key string) string {
 	return ""
 }
 
-func isAPIError(err error, target **driver.APIError) bool {
+func isAPIError(err error, target **cerrors.Error) bool {
 	for e := err; e != nil; {
-		if ae, ok := e.(*driver.APIError); ok {
+		if ae, ok := e.(*cerrors.Error); ok {
 			*target = ae
 
 			return true
@@ -310,8 +311,8 @@ func isAPIError(err error, target **driver.APIError) bool {
 func requireException(t *testing.T, err error, want string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !isAPIError(err, &apiErr) || apiErr.Exception != want {
+	var apiErr *cerrors.Error
+	if !isAPIError(err, &apiErr) || apiErr.Reason != want {
 		t.Fatalf("expected %s, got %v", want, err)
 	}
 }

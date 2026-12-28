@@ -43,7 +43,7 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeCErr", func(w http.ResponseWriter, r *http.Request, err error) { writeCErr(w, err) })
 	codes("writeRoleErr", func(w http.ResponseWriter, r *http.Request, err error) { writeRoleErr(w, err) })
-	reason("writeRoleErr StaleRevisionError{}", func(w http.ResponseWriter, r *http.Request) { writeRoleErr(w, &driver.StaleRevisionError{}) })
+	reason("writeRoleErr StaleRevisionError{}", func(w http.ResponseWriter, r *http.Request) { writeRoleErr(w, driver.StaleRevision("role")) })
 	pair("writeError 400 FAILED_PRECONDITION", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "FAILED_PRECONDITION", servetest.ErrorGoldenMessage)
 	})

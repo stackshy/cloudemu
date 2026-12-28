@@ -383,12 +383,8 @@ func (m *Mock) checkQuotaLocked(in *driver.CreateBatchLoadTaskInput) error {
 	}
 
 	if table >= maxActiveTasksPerTable || account >= maxActiveTasksPerAccount {
-		return &driver.APIError{
-			Exception: driver.ExThrottling,
-			Err: errors.Newf(errors.Throttled,
-				"too many active batch load tasks (a table may have %d and an account %d)",
-				maxActiveTasksPerTable, maxActiveTasksPerAccount),
-		}
+		return errors.NewReasonf(errors.Throttled, driver.ExThrottling,
+			"too many active batch load tasks (a table may have %d and an account %d)", maxActiveTasksPerTable, maxActiveTasksPerAccount)
 	}
 
 	return nil

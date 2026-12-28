@@ -235,18 +235,12 @@ func (h *Handler) opDelete(ops func() policyOps) http.HandlerFunc {
 // string; the response returns it as a parsed JSON value.
 func parsePolicyDocument(s string) (json.RawMessage, error) {
 	if s == "" {
-		return nil, &driver.APIError{
-			Exception: driver.ExValidation,
-			Err:       cerrors.New(cerrors.InvalidArgument, "policy is required"),
-		}
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, driver.ExValidation, "policy is required")
 	}
 
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, []byte(s)); err != nil {
-		return nil, &driver.APIError{
-			Exception: driver.ExValidation,
-			Err:       cerrors.New(cerrors.InvalidArgument, "policy is not valid JSON"),
-		}
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, driver.ExValidation, "policy is not valid JSON")
 	}
 
 	return json.RawMessage(compact.Bytes()), nil

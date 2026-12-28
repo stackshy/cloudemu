@@ -1551,7 +1551,8 @@ func TestCluster_CloneIsolationAndAsyncRamp(t *testing.T) { // T49, T52
 }
 
 func isConflict(err error) bool {
-	ex, ok := driver.ExceptionOf(err)
+	ex := errors.ReasonOf(err)
+	ok := ex != ""
 
 	return ok && ex == driver.ExConflict
 }
@@ -2282,7 +2283,7 @@ func manyCIDRs(n int) []string {
 }
 
 func exceptionOf(err error) string {
-	ex, _ := driver.ExceptionOf(err)
+	ex := errors.ReasonOf(err)
 
 	return ex
 }
