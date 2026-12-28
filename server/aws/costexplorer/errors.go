@@ -6,13 +6,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	"github.com/stackshy/cloudemu/v2/services/cost/explorer"
 )
 
-const (
-	codeDataUnavailable  = "DataUnavailableException"
-	codeInvalidNextToken = "InvalidNextTokenException"
-	codeUnknownOperation = "UnknownOperationException"
-)
+const codeUnknownOperation = "UnknownOperationException"
 
 // errorTable holds the Cost Explorer answers. An error that is not a bad
 // request answers InternalFailure.
@@ -22,7 +19,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.InvalidArgument: {Status: http.StatusBadRequest, Type: "ValidationException"},
 		cerrors.Internal:        {Status: http.StatusInternalServerError, Type: "InternalFailure"},
 	}, Reasons: awsjson.Reasons(map[int][]string{
-		http.StatusBadRequest: {codeDataUnavailable, codeInvalidNextToken, codeUnknownOperation},
+		http.StatusBadRequest: {explorer.ReasonDataUnavailable, explorer.ReasonInvalidNextToken, codeUnknownOperation},
 	})}
 }
 

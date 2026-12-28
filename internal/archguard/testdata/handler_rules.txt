@@ -9,7 +9,6 @@ server/aws/cloudfront	debt	G1	G1-def-server-rules	2
 server/aws/cloudwatch	debt	G1	G1-def-server-rules	25
 server/aws/cloudwatchlogs	debt	G1	G1-def-server-rules	8
 server/aws/configservice	debt	G1	G1-def-server-rules	5
-server/aws/costexplorer	debt	G1	G1-def-server-rules	21
 server/aws/dynamodb	debt	G1	G1-def-server-rules	8
 server/aws/ec2	debt	G1	G1-def-server-rules	67
 server/aws/ecr	debt	G1	G1-def-server-rules	18

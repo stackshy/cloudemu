@@ -1,8 +1,7 @@
-package costexplorer
+package explorer
 
 import (
 	"context"
-	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -12,14 +11,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/cost"
 )
 
-// getCostAndUsage answers ce:GetCostAndUsage: it prices the live inventory by
+// GetCostAndUsage answers the API operation of that name: it prices the live inventory by
 // service and spreads each service's monthly estimate over the requested time
 // period at the requested granularity, optionally grouped by SERVICE.
-func (h *Handler) getCostAndUsage(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, (*Handler).doGetCostAndUsage)
-}
-
-func (h *Handler) doGetCostAndUsage(ctx context.Context, in *getCostAndUsageInput) (any, error) {
+func (x *Explorer) GetCostAndUsage(ctx context.Context, in *CostAndUsageInput) (*CostAndUsageOutput, error) {
 	if in.TimePeriod == nil {
 		return nil, cerrors.New(cerrors.InvalidArgument, "TimePeriod is required")
 	}
@@ -36,16 +31,16 @@ func (h *Handler) doGetCostAndUsage(ctx context.Context, in *getCostAndUsageInpu
 		metrics = []string{"UnblendedCost"}
 	}
 
-	byService, err := cost.ServiceMonthly(ctx, h.inv)
+	byService, err := cost.ServiceMonthly(ctx, x.inv)
 	if err != nil {
 		return nil, err
 	}
 
 	grouped := wantsServiceGroup(in.GroupBy)
 
-	out := &getCostAndUsageOutput{ResultsByTime: make([]resultByTime, 0, len(ivs))}
+	out := &CostAndUsageOutput{ResultsByTime: make([]ResultByTime, 0, len(ivs))}
 	if grouped {
-		out.GroupDefinitions = []groupDefinition{{Type: "DIMENSION", Key: "SERVICE"}}
+		out.GroupDefinitions = []GroupDefinition{{Type: "DIMENSION", Key: "SERVICE"}}
 	}
 
 	for _, iv := range ivs {
@@ -58,8 +53,8 @@ func (h *Handler) doGetCostAndUsage(ctx context.Context, in *getCostAndUsageInpu
 // buildResult shapes one granularity bucket: grouped requests carry per-service
 // Groups (and an empty Total, matching real Cost Explorer), ungrouped requests
 // carry only the aggregate Total.
-func buildResult(iv dateInterval, gran string, metrics []string, byService map[string]float64, grouped bool) resultByTime {
-	res := resultByTime{TimePeriod: iv, Estimated: true, Total: map[string]metricValue{}, Groups: []group{}}
+func buildResult(iv DateInterval, gran string, metrics []string, byService map[string]float64, grouped bool) ResultByTime {
+	res := ResultByTime{TimePeriod: iv, Estimated: true, Total: map[string]MetricValue{}, Groups: []Group{}}
 
 	if grouped {
 		res.Groups = groupsByService(gran, metrics, byService)
@@ -79,12 +74,12 @@ func buildResult(iv dateInterval, gran string, metrics []string, byService map[s
 
 // groupsByService builds one Group per costed service, keyed by its Cost
 // Explorer SERVICE display name, in a stable order.
-func groupsByService(gran string, metrics []string, byService map[string]float64) []group {
+func groupsByService(gran string, metrics []string, byService map[string]float64) []Group {
 	keys := sortedKeys(byService)
-	groups := make([]group, 0, len(keys))
+	groups := make([]Group, 0, len(keys))
 
 	for _, k := range keys {
-		groups = append(groups, group{
+		groups = append(groups, Group{
 			Keys:    []string{displayName(k)},
 			Metrics: metricValuesFor(metrics, perBucketRate(byService[k], gran)),
 		})
@@ -93,13 +88,9 @@ func groupsByService(gran string, metrics []string, byService map[string]float64
 	return groups
 }
 
-// getCostForecast answers ce:GetCostForecast: it projects the current monthly
+// GetCostForecast answers the API operation of that name: it projects the current monthly
 // spend rate forward over the requested period.
-func (h *Handler) getCostForecast(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, (*Handler).doGetCostForecast)
-}
-
-func (h *Handler) doGetCostForecast(ctx context.Context, in *getCostForecastInput) (any, error) {
+func (x *Explorer) GetCostForecast(ctx context.Context, in *CostForecastInput) (*CostForecastOutput, error) {
 	if in.TimePeriod == nil {
 		return nil, cerrors.New(cerrors.InvalidArgument, "TimePeriod is required")
 	}
@@ -114,7 +105,7 @@ func (h *Handler) doGetCostForecast(ctx context.Context, in *getCostForecastInpu
 		return nil, err
 	}
 
-	byService, err := cost.ServiceMonthly(ctx, h.inv)
+	byService, err := cost.ServiceMonthly(ctx, x.inv)
 	if err != nil {
 		return nil, err
 	}
@@ -126,40 +117,36 @@ func (h *Handler) doGetCostForecast(ctx context.Context, in *getCostForecastInpu
 
 	var total float64
 
-	forecasts := make([]forecastResult, 0, len(ivs))
+	forecasts := make([]ForecastResult, 0, len(ivs))
 
 	for _, iv := range ivs {
 		amt := perBucketRate(monthly, gran)
 		total += amt
-		forecasts = append(forecasts, forecastResult{TimePeriod: iv, MeanValue: formatAmount(amt)})
+		forecasts = append(forecasts, ForecastResult{TimePeriod: iv, MeanValue: formatAmount(amt)})
 	}
 
-	return &getCostForecastOutput{
-		Total:                 metricValue{Amount: formatAmount(total), Unit: "USD"},
+	return &CostForecastOutput{
+		Total:                 MetricValue{Amount: formatAmount(total), Unit: "USD"},
 		ForecastResultsByTime: forecasts,
 	}, nil
 }
 
-// getDimensionValues answers ce:GetDimensionValues. Only the SERVICE dimension
+// GetDimensionValues answers the API operation of that name. Only the SERVICE dimension
 // is populated (from the costed inventory); other dimensions return empty.
-func (h *Handler) getDimensionValues(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, (*Handler).doGetDimensionValues)
-}
-
-func (h *Handler) doGetDimensionValues(ctx context.Context, in *getDimensionValuesInput) (any, error) {
-	out := &getDimensionValuesOutput{DimensionValues: []dimensionValuesWithAttributes{}}
+func (x *Explorer) GetDimensionValues(ctx context.Context, in *DimensionValuesInput) (*DimensionValuesOutput, error) {
+	out := &DimensionValuesOutput{DimensionValues: []DimensionValue{}}
 
 	if !strings.EqualFold(in.Dimension, "SERVICE") {
 		return out, nil
 	}
 
-	byService, err := cost.ServiceMonthly(ctx, h.inv)
+	byService, err := cost.ServiceMonthly(ctx, x.inv)
 	if err != nil {
 		return nil, err
 	}
 
 	for _, k := range sortedKeys(byService) {
-		out.DimensionValues = append(out.DimensionValues, dimensionValuesWithAttributes{Value: displayName(k)})
+		out.DimensionValues = append(out.DimensionValues, DimensionValue{Value: displayName(k)})
 	}
 
 	out.ReturnSize = len(out.DimensionValues)
@@ -168,14 +155,10 @@ func (h *Handler) doGetDimensionValues(ctx context.Context, in *getDimensionValu
 	return out, nil
 }
 
-// getTags answers ce:GetTags: the cost-allocation tag keys present in the
+// GetTags answers the API operation of that name: the cost-allocation tag keys present in the
 // inventory, or the values of a specific TagKey when one is supplied.
-func (h *Handler) getTags(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, (*Handler).doGetTags)
-}
-
-func (h *Handler) doGetTags(ctx context.Context, in *getTagsInput) (any, error) {
-	res, err := h.inv.ListAll(ctx)
+func (x *Explorer) GetTags(ctx context.Context, in *TagsInput) (*TagsOutput, error) {
+	res, err := x.inv.ListAll(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -198,23 +181,23 @@ func (h *Handler) doGetTags(ctx context.Context, in *getTagsInput) (any, error) 
 
 	tags := sortedStrings(set)
 
-	return &getTagsOutput{Tags: tags, ReturnSize: len(tags), TotalSize: len(tags)}, nil
+	return &TagsOutput{Tags: tags, ReturnSize: len(tags), TotalSize: len(tags)}, nil
 }
 
 // metricValuesFor builds a Total/Group metric map: cost metrics carry the
 // dollar amount in USD; usage metrics (which the emulator does not track)
 // report zero with unit N/A.
-func metricValuesFor(metrics []string, amount float64) map[string]metricValue {
-	out := make(map[string]metricValue, len(metrics))
+func metricValuesFor(metrics []string, amount float64) map[string]MetricValue {
+	out := make(map[string]MetricValue, len(metrics))
 
 	for _, m := range metrics {
 		if costMetrics[m] {
-			out[m] = metricValue{Amount: formatAmount(amount), Unit: "USD"}
+			out[m] = MetricValue{Amount: formatAmount(amount), Unit: "USD"}
 
 			continue
 		}
 
-		out[m] = metricValue{Amount: "0", Unit: "N/A"}
+		out[m] = MetricValue{Amount: "0", Unit: "N/A"}
 	}
 
 	return out
@@ -235,7 +218,7 @@ func perBucketRate(monthly float64, gran string) float64 {
 
 // buckets splits [Start, End) into the granularity's intervals. A trailing
 // partial interval (End not on a boundary) is clamped to End.
-func buckets(iv dateInterval, gran string) ([]dateInterval, error) {
+func buckets(iv DateInterval, gran string) ([]DateInterval, error) {
 	start, err := parseDate(iv.Start)
 	if err != nil {
 		return nil, err
@@ -250,7 +233,7 @@ func buckets(iv dateInterval, gran string) ([]dateInterval, error) {
 		return nil, cerrors.New(cerrors.InvalidArgument, "TimePeriod End must be after Start")
 	}
 
-	var out []dateInterval
+	var out []DateInterval
 
 	for cur := start; cur.Before(end); {
 		next := stepBucket(cur, gran)
@@ -258,7 +241,7 @@ func buckets(iv dateInterval, gran string) ([]dateInterval, error) {
 			next = end
 		}
 
-		out = append(out, dateInterval{Start: formatBucket(cur, gran), End: formatBucket(next, gran)})
+		out = append(out, DateInterval{Start: formatBucket(cur, gran), End: formatBucket(next, gran)})
 		cur = next
 	}
 
@@ -335,8 +318,8 @@ func forecastGranularity(g string) (string, error) {
 }
 
 // wantsServiceGroup reports whether the request asks to group by the SERVICE
-// dimension (the one grouping this handler models).
-func wantsServiceGroup(defs []groupDefinition) bool {
+// dimension (the one grouping the explorer models).
+func wantsServiceGroup(defs []GroupDefinition) bool {
 	for _, d := range defs {
 		if strings.EqualFold(d.Type, "DIMENSION") && strings.EqualFold(d.Key, "SERVICE") {
 			return true
