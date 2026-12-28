@@ -123,6 +123,19 @@ func (a *API) AssociateRouteTable(ctx context.Context, routeTableID string, subn
 		})
 }
 
+func (a *API) Attach(ctx context.Context, arg1 *driver.Attachment) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.Attach(ctx, arg1)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "Attach", CanFail: true},
+		func() map[string]any { return map[string]any{"a": arg1} },
+		func(ctx context.Context) error { return a.Mock.Attach(ctx, arg1) })
+}
+
 func (a *API) AttachInternetGateway(ctx context.Context, igwID string, vpcID string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1201,6 +1214,21 @@ func (a *API) ListAzureApplicationSecurityGroups(ctx context.Context, resourceGr
 		})
 }
 
+func (a *API) ListAzureEffectiveNSGs(ctx context.Context, resourceGroup string, name string) ([]driver.AzureEffectiveNSG, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListAzureEffectiveNSGs(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ListAzureEffectiveNSGs", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) ([]driver.AzureEffectiveNSG, error) {
+			return a.Mock.ListAzureEffectiveNSGs(ctx, resourceGroup, name)
+		})
+}
+
 func (a *API) ListAzureEffectiveRoutes(ctx context.Context, resourceGroup string, name string) ([]driver.AzureEffectiveRoute, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1377,6 +1405,19 @@ func (a *API) ModifyVPCEndpoint(ctx context.Context, id string, cfg driver.VPCEn
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ModifyVPCEndpoint", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "cfg": cfg} },
 		func(ctx context.Context) (*driver.VPCEndpoint, error) { return a.Mock.ModifyVPCEndpoint(ctx, id, cfg) })
+}
+
+func (a *API) PacketRules(ctx context.Context, arg1 *driver.Attachment) ([]driver.RuleLayer, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PacketRules(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PacketRules", CanFail: true},
+		func() map[string]any { return map[string]any{"a": arg1} },
+		func(ctx context.Context) ([]driver.RuleLayer, error) { return a.Mock.PacketRules(ctx, arg1) })
 }
 
 func (a *API) PutAzureApplicationSecurityGroup(ctx context.Context, asg driver.AzureApplicationSecurityGroup) driver.AzureApplicationSecurityGroup {
@@ -1778,6 +1819,19 @@ func (a *API) ReplaceVPCTags(ctx context.Context, id string, tags map[string]str
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ReplaceVPCTags", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "tags": tags} },
 		func(ctx context.Context) error { return a.Mock.ReplaceVPCTags(ctx, id, tags) })
+}
+
+func (a *API) SetAzureSubnetNSG(ctx context.Context, subnetID string, nsgID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SetAzureSubnetNSG(ctx, subnetID, nsgID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "SetAzureSubnetNSG", CanFail: true},
+		func() map[string]any { return map[string]any{"subnetID": subnetID, "nsgID": nsgID} },
+		func(ctx context.Context) error { return a.Mock.SetAzureSubnetNSG(ctx, subnetID, nsgID) })
 }
 
 func (a *API) SetAzureVNetPeeringState(ctx context.Context, vnetID string, peeringName string, state string) error {

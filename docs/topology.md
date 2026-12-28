@@ -40,13 +40,18 @@ The topology engine does not store its own state. It reads from the existing ser
 
 Steps:
 
-1. Resolve endpoints: look up the source and destination instances by ID, and find their VPC, subnet and security groups.
-2. Same VPC check: if both instances are in the same VPC, go on to security group evaluation. If they are in different VPCs, check for a peering connection.
-3. Peering check: for instances in different VPCs, look for an active peering connection between the two VPCs. If there is none, or it isn't in the "active" state, the result is unreachable.
-4. Route table evaluation: check the route table of the source subnet for a route to the destination CIDR, and check that the route target is valid (not a blackhole).
-5. Network ACL evaluation: evaluate inbound and outbound ACL rules in rule-number order. The first matching rule decides allow or deny.
-6. Security group evaluation: check that the destination's inbound rules allow traffic from the source on the requested protocol and port, and that the source's outbound rules allow it too.
-7. Return result: if every check passes, the connection is allowed. The result says which rule or component allowed or denied the traffic.
+1. Resolve endpoints: look up the source and destination instances by ID, and ask the networking service where they are: VPC, subnet, peered networks and the groups they belong to.
+2. Reachability: instances in different VPCs need an active peering connection between the two. Without one the result is unreachable.
+3. Packet rules: the networking service returns the rules that apply to each instance, in layers and with the cloud's default rules. The engine checks the packet against the source's outbound rules and the destination's inbound rules.
+4. Answer: layers that keep no state, such as an AWS network ACL, also have to let the answer back to the client's port.
+5. Return result: if every check passes, the connection is allowed. The result says which rule allowed or denied the traffic.
+
+| Cloud | Layers |
+|---|---|
+| AWS | the security groups, then the network ACL of the subnet, which does not see traffic inside the subnet |
+| Azure | the network security group of the interface and that of the subnet, both with the six default rules. No group means no restriction |
+| GCP | the VPC firewall rules and the network firewall policies in the network's enforcement order, then the implied rules. Hierarchical policies of folders and organizations are not evaluated |
+| OCI | the network security groups and security lists together: one rule that allows is enough |
 
 ## TraceRoute Flow
 

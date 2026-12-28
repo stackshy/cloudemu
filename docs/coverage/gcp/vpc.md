@@ -151,6 +151,15 @@ GCPSubnetPatcher changes a GCP subnetwork in one step.
 | --- | --- |
 | `PatchGCPSubnet` | PatchGCPSubnet applies a change and moves the generation up by one. |
 
+### PacketRules
+
+PacketRules is implemented by a networking provider that says which packet
+
+| Operation | Description |
+| --- | --- |
+| `Attach` | Attach fills the fields of a that networking owns. |
+| `PacketRules` | PacketRules returns the layers of an attachment that Attach has filled, the |
+
 ### SubnetIPs
 
 SubnetIPs is implemented by networking providers that own in-subnet address leases.

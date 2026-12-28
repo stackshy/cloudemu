@@ -16,6 +16,9 @@ cmd/cloudemu:TestCLICost/cli/cost-oci-compute
 cmd/cloudemu:TestCLINet/cli/net-accepts-azure-gcp-oci-ids/azure
 cmd/cloudemu:TestCLINet/cli/net-accepts-azure-gcp-oci-ids/gcp
 cmd/cloudemu:TestCLINet/cli/net-accepts-azure-gcp-oci-ids/oci
+cmd/cloudemu:TestCLINet/cli/net-nsg-firewall-security-list/azure-nsg
+cmd/cloudemu:TestCLINet/cli/net-nsg-firewall-security-list/gcp-firewall
+cmd/cloudemu:TestCLINet/cli/net-nsg-firewall-security-list/oci-security-list
 cmd/cloudemu:TestCLINet/cli/net-provider-not-running
 cmd/cloudemu:TestCLISnapshot/CL6-oci
 cmd/cloudemu:TestCaptureUnderLoadRace

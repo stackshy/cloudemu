@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
@@ -28,6 +30,9 @@ func TestCLINet(t *testing.T) {
 		netIDsRow("azure", twoAzureVMs),
 		netIDsRow("gcp", twoGCPInstances),
 		netIDsRow("oci", twoOCIInstances),
+		netVerdictRow("azure-nsg", azureNSGVerdicts),
+		netVerdictRow("gcp-firewall", gcpFirewallVerdicts),
+		netVerdictRow("oci-security-list", ociSecurityListVerdicts),
 		{
 			Name: "cli/net-provider-not-running", Leg: servetest.LegOther,
 			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS)},
@@ -63,6 +68,200 @@ func netIDsRow(cloud string, two func(context.Context, *servetest.Instance) (str
 			return nil
 		},
 	}
+}
+
+// netVerdict is one question to `cloudemu net can-connect` and its answer.
+type netVerdict struct {
+	from, to, port string
+	want           bool
+}
+
+// netVerdictRow is one cloud of W03a-verdicts: `cloudemu net can-connect` follows
+// the packet rules that cloud's SDK wrote.
+func netVerdictRow(kind string, setup func(context.Context, *servetest.Instance) ([]netVerdict, error)) serveRow {
+	return serveRow{
+		Name: "cli/net-nsg-firewall-security-list/" + kind, Leg: servetest.LegOther,
+		Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.OCI)},
+		Run: func(t *testing.T, inst *servetest.Instance) error {
+			ctx := t.Context()
+
+			verdicts, err := setup(ctx, inst)
+			if err != nil {
+				return err
+			}
+
+			for _, v := range verdicts {
+				out, err := cloudemuVerb(ctx, inst, "net", "can-connect", v.from, v.to, "--port", v.port, "--protocol", "tcp")
+				if err != nil {
+					return err
+				}
+
+				if got := strings.HasPrefix(out, "YES:"); got != v.want {
+					return fmt.Errorf("%w: port %s: verdict %t, want %t: %s", errUnexpected, v.port, got, v.want, out)
+				}
+			}
+
+			return nil
+		},
+	}
+}
+
+// azureNSGVerdicts puts two VMs in one subnet. The network security group on the
+// interface of the second denies 22; that of the subnet denies 23.
+func azureNSGVerdicts(ctx context.Context, inst *servetest.Instance) ([]netVerdict, error) {
+	const rg, network, subnet = "rg-verdict", "verdict-vnet", "default"
+
+	c, err := newAzureClients(ctx, inst)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := c.group(ctx, rg); err != nil {
+		return nil, err
+	}
+
+	if err := c.vnet(ctx, rg, network); err != nil {
+		return nil, fmt.Errorf("vnet: %w", err)
+	}
+
+	onNIC, err := azureDenyNSG(ctx, inst, rg, "nic-nsg", "22")
+	if err != nil {
+		return nil, err
+	}
+
+	onSubnet, err := azureDenyNSG(ctx, inst, rg, "subnet-nsg", "23")
+	if err != nil {
+		return nil, err
+	}
+
+	subnets, err := armnetwork.NewSubnetsClient(azureSub, sdkconfig.AzureCredential(), azureOpts(inst))
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := subnets.BeginCreateOrUpdate(ctx, rg, network, subnet, armnetwork.Subnet{
+		Properties: &armnetwork.SubnetPropertiesFormat{
+			AddressPrefix: to.Ptr("10.40.1.0/24"), NetworkSecurityGroup: &armnetwork.SecurityGroup{ID: onSubnet},
+		},
+	}, nil)
+	if err != nil {
+		return nil, fmt.Errorf("subnet: %w", err)
+	}
+
+	sub, err := p.PollUntilDone(ctx, azPollOpts())
+	if err != nil {
+		return nil, fmt.Errorf("subnet: %w", err)
+	}
+
+	from, err := azureVMInSubnet(ctx, inst, rg, "verdict-a", sub.ID, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	dst, err := azureVMInSubnet(ctx, inst, rg, "verdict-b", sub.ID, onNIC)
+	if err != nil {
+		return nil, err
+	}
+
+	return []netVerdict{
+		{from: from, to: dst, port: "22"},
+		{from: from, to: dst, port: "23"},
+		{from: from, to: dst, port: "443", want: true},
+		{from: dst, to: from, port: "22", want: true},
+	}, nil
+}
+
+// azureDenyNSG creates a network security group that denies one inbound port and
+// returns its ARM id.
+func azureDenyNSG(ctx context.Context, inst *servetest.Instance, rg, name, port string) (*string, error) {
+	c, err := armnetwork.NewSecurityGroupsClient(azureSub, sdkconfig.AzureCredential(), azureOpts(inst))
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := c.BeginCreateOrUpdate(ctx, rg, name, armnetwork.SecurityGroup{
+		Location: to.Ptr("eastus"),
+		Properties: &armnetwork.SecurityGroupPropertiesFormat{SecurityRules: []*armnetwork.SecurityRule{{
+			Name: to.Ptr("deny-" + port),
+			Properties: &armnetwork.SecurityRulePropertiesFormat{
+				Priority: to.Ptr[int32](100), Direction: to.Ptr(armnetwork.SecurityRuleDirectionInbound),
+				Access: to.Ptr(armnetwork.SecurityRuleAccessDeny), Protocol: to.Ptr(armnetwork.SecurityRuleProtocolTCP),
+				SourceAddressPrefix: to.Ptr("*"), SourcePortRange: to.Ptr("*"),
+				DestinationAddressPrefix: to.Ptr("*"), DestinationPortRange: to.Ptr(port),
+			},
+		}}},
+	}, nil)
+	if err != nil {
+		return nil, fmt.Errorf("nsg %s: %w", name, err)
+	}
+
+	g, err := p.PollUntilDone(ctx, azPollOpts())
+	if err != nil {
+		return nil, fmt.Errorf("nsg %s: %w", name, err)
+	}
+
+	return g.ID, nil
+}
+
+// gcpFirewallVerdicts opens 80 to the instances with the tag web only.
+func gcpFirewallVerdicts(ctx context.Context, inst *servetest.Instance) ([]netVerdict, error) {
+	const network = "verdict-net"
+
+	svc, err := compute.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/compute/v1/", nil, "")...)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := gcpInsertNetwork(ctx, svc, defaultProject, network); err != nil {
+		return nil, err
+	}
+
+	op, err := svc.Firewalls.Insert(defaultProject, &compute.Firewall{
+		Name: "allow-web", Network: "global/networks/" + network, TargetTags: []string{"web"},
+		SourceRanges: []string{"0.0.0.0/0"}, Allowed: []*compute.FirewallAllowed{{IPProtocol: "tcp", Ports: []string{"80"}}},
+	}).Context(ctx).Do()
+	if err != nil {
+		return nil, fmt.Errorf("insert firewall: %w", err)
+	}
+
+	if _, err := svc.GlobalOperations.Wait(defaultProject, op.Name).Context(ctx).Do(); err != nil {
+		return nil, fmt.Errorf("wait for the firewall: %w", err)
+	}
+
+	links := map[string]string{}
+
+	for name, tags := range map[string][]string{"verdict-client": nil, "verdict-web": {"web"}, "verdict-other": {"db"}} {
+		if err := gcpInsertVM(ctx, svc, defaultProject, &compute.Instance{
+			Name: name, Tags: &compute.Tags{Items: tags},
+			NetworkInterfaces: []*compute.NetworkInterface{{Network: "global/networks/" + network}},
+		}); err != nil {
+			return nil, err
+		}
+
+		vm, err := svc.Instances.Get(defaultProject, gcpZone, name).Context(ctx).Do()
+		if err != nil {
+			return nil, fmt.Errorf("get %s: %w", name, err)
+		}
+
+		links[name] = vm.SelfLink
+	}
+
+	return []netVerdict{
+		{from: links["verdict-client"], to: links["verdict-web"], port: "80", want: true},
+		{from: links["verdict-client"], to: links["verdict-other"], port: "80"},
+		{from: links["verdict-client"], to: links["verdict-web"], port: "22"},
+	}, nil
+}
+
+// ociSecurityListVerdicts uses the default security list of a VCN, which opens
+// 22 and nothing else.
+func ociSecurityListVerdicts(ctx context.Context, inst *servetest.Instance) ([]netVerdict, error) {
+	a, b, err := twoOCIInstances(ctx, inst)
+	if err != nil {
+		return nil, err
+	}
+
+	return []netVerdict{{from: a, to: b, port: "22", want: true}, {from: a, to: b, port: "443"}}, nil
 }
 
 // netProviderNotRunning asks for a provider serve does not run: 404 naming it.

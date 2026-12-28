@@ -108,3 +108,54 @@ func (m *Mock) SetSecurityGroupRuleDescription(_ context.Context, groupID, ruleI
 
 	return nil
 }
+
+var _ driver.PacketRules = (*Mock)(nil)
+
+// Attach implements driver.PacketRules. EC2 knows the VPC, subnet and security
+// groups of its instances.
+func (*Mock) Attach(_ context.Context, _ *driver.Attachment) error { return nil }
+
+// PacketRules returns the security groups of the attachment, then the network
+// ACL of its subnet.
+func (m *Mock) PacketRules(_ context.Context, a *driver.Attachment) ([]driver.RuleLayer, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	groups := driver.RuleLayer{Name: "security group", Stateful: true}
+
+	for _, id := range a.SecurityGroupIDs {
+		if sg, ok := m.securityGroups.Get(id); ok {
+			info := toSGInfo(sg)
+			groups.Rules = append(groups.Rules, driver.SecurityGroupRules(&info, m.prefixListCIDRs)...)
+		}
+	}
+
+	out := []driver.RuleLayer{groups}
+
+	for _, assoc := range m.aclAssocs.SortedValues() {
+		if assoc.SubnetID != a.SubnetID {
+			continue
+		}
+
+		if acl, ok := m.networkACLs.Get(assoc.NetworkACLID); ok {
+			info := toNetworkACLInfo(acl)
+			out = append(out, driver.RuleLayer{Name: "network ACL", SubnetBoundary: true, Rules: driver.NetworkACLRules(&info)})
+		}
+	}
+
+	return out, nil
+}
+
+func (m *Mock) prefixListCIDRs(id string) []string {
+	pl, ok := m.prefixLists.Get(id)
+	if !ok {
+		return nil
+	}
+
+	out := make([]string, 0, len(pl.Entries))
+	for _, e := range pl.Entries {
+		out = append(out, e.CIDR)
+	}
+
+	return out
+}

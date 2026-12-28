@@ -3507,6 +3507,8 @@ services/networking/driver.AzurePublicIPPrefixes.DeleteAzurePublicIPPrefix(conte
 services/networking/driver.AzurePublicIPPrefixes.GetAzurePublicIPPrefix(context.Context, string, string) (AzurePublicIPPrefix, bool)
 services/networking/driver.AzurePublicIPPrefixes.ListAzurePublicIPPrefixes(context.Context, string) []AzurePublicIPPrefix
 services/networking/driver.AzurePublicIPPrefixes.PutAzurePublicIPPrefix(context.Context, AzurePublicIPPrefix) AzurePublicIPPrefix
+services/networking/driver.AzureSecurityGroupLinks.ListAzureEffectiveNSGs(context.Context, string, string) ([]AzureEffectiveNSG, error)
+services/networking/driver.AzureSecurityGroupLinks.SetAzureSubnetNSG(context.Context, string, string) error
 services/networking/driver.ClientVPN.AssociateClientVPNTargetNetwork(context.Context, string, string) (*ClientVPNTargetNetwork, error)
 services/networking/driver.ClientVPN.AuthorizeClientVPNIngress(context.Context, string, string, string, bool) (*ClientVPNAuthorizationRule, error)
 services/networking/driver.ClientVPN.CreateClientVPNEndpoint(context.Context, ClientVPNEndpointConfig) (*ClientVPNEndpoint, error)
@@ -3715,6 +3717,8 @@ services/networking/driver.Networking.UpdateSecurityGroupTags(context.Context, s
 services/networking/driver.Networking.UpdateSubnetTags(context.Context, string, map[string]string) error
 services/networking/driver.Networking.UpdateVPCTags(context.Context, string, map[string]string) error
 services/networking/driver.NetworkingUnwrapper.UnwrapNetworking() Networking
+services/networking/driver.PacketRules.Attach(context.Context, *Attachment) error
+services/networking/driver.PacketRules.PacketRules(context.Context, *Attachment) ([]RuleLayer, error)
 services/networking/driver.PrefixLists.CreateManagedPrefixList(context.Context, PrefixListConfig) (*PrefixList, error)
 services/networking/driver.PrefixLists.DeleteManagedPrefixList(context.Context, string) (*PrefixList, error)
 services/networking/driver.PrefixLists.DescribeManagedPrefixLists(context.Context, []string) ([]PrefixList, error)
