@@ -160,7 +160,8 @@ func TestCopyObjectWithProvider(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, m.PutObject(ctx, "src", "a", []byte("v2"), "text/plain", nil))
 
-	base := driver.OCICopySpec{SourceBucket: "src", SourceObject: "a", DestinationBucket: "dst", DestinationObject: "b"}
+	base := driver.OCICopySpec{SourceBucket: "src", SourceObject: "a", DestinationRegion: m.Region(),
+		DestinationBucket: "dst", DestinationObject: "b"}
 
 	for name, mutate := range map[string]func(*driver.OCICopySpec){
 		"bad tier":            func(s *driver.OCICopySpec) { s.StorageTier = "Glacier" },

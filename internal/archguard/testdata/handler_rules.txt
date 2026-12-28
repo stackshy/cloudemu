@@ -144,7 +144,7 @@ server/oci/compute	debt	G1	G1-def-server-rules	36
 server/oci/identity	debt	G1	G1-def-server-rules
 server/oci/logging	debt	G1	G1-def-server-rules
 server/oci/nosql	debt	G1	G1-def-server-rules
-server/oci/objectstorage	debt	G1	G1-def-server-rules	21
+server/oci/objectstorage	debt	G1	G1-def-server-rules	6
 server/oci/vault	debt	G1	G1-def-server-rules	31
 server/oci/vcn	debt	G1	G1-def-server-rules	41
 server/openshift/ocm	debt	G1	G1-def-server-rules	2

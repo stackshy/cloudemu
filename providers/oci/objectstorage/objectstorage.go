@@ -28,6 +28,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
+// defaultContentType is what OCI reports for an object stored without a type.
+const defaultContentType = "application/octet-stream"
+
 const timeFormat = time.RFC3339
 
 // OCID resource type segments.
@@ -225,6 +228,16 @@ func namespaceFor(tenancyOCID string) string {
 // Namespace returns the tenancy's Object Storage namespace.
 func (m *Mock) Namespace() string { return m.namespace }
 
+// CheckNamespace implements driver.OCINamespaceChecker. OCI answers a foreign
+// namespace as it answers a missing bucket.
+func (m *Mock) CheckNamespace(_ context.Context, namespace string) error {
+	if namespace != m.namespace {
+		return cerrors.New(cerrors.NotFound, "namespace "+namespace+" not found")
+	}
+
+	return nil
+}
+
 // Region returns the OCI region the emulated Object Storage endpoint serves.
 func (m *Mock) Region() string { return m.opts.OCIRegion() }
 
@@ -247,7 +260,7 @@ func (m *Mock) Scope(bucket string) scope.Scope {
 // OCI wire layer uses CreateBucketWith, which carries the caller's compartment
 // and bucket settings.
 func (m *Mock) CreateBucket(ctx context.Context, name string) error {
-	_, err := m.CreateBucketWith(ctx, driver.OCIBucketSpec{Name: name})
+	_, err := m.createBucket(ctx, &driver.OCIBucketSpec{Name: name})
 
 	return err
 }

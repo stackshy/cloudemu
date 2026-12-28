@@ -5007,6 +5007,9 @@ services/storage/driver.MetricsBucket.DeleteBucketMetricsConfiguration(context.C
 services/storage/driver.MetricsBucket.GetBucketMetricsConfiguration(context.Context, string, string) (*MetricsConfiguration, error)
 services/storage/driver.MetricsBucket.ListBucketMetricsConfigurations(context.Context, string) ([]MetricsConfiguration, error)
 services/storage/driver.MetricsBucket.PutBucketMetricsConfiguration(context.Context, string, string, MetricsConfiguration) error
+services/storage/driver.OCINamespaceChecker.CheckNamespace(context.Context, string) error
+services/storage/driver.OCIPartUploader.CommitOCIUpload(context.Context, string, string, string, []UploadPart) error
+services/storage/driver.OCIPartUploader.UploadOCIPart(context.Context, string, string, OCIPartSpec, []byte) (*UploadPart, error)
 services/storage/driver.ObjectCopier.CopyObjectV2(context.Context, *CopyObjectRequest) (*CopyObjectResult, error)
 services/storage/driver.ObjectLockBucket embeds VersionedBucket
 services/storage/driver.ObjectLockBucket.DeleteObjectVersionWithBypass(context.Context, string, string, string, bool) (string, bool, error)

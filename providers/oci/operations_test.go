@@ -77,6 +77,7 @@ func TestFactoryRecordsMarkedOperations(t *testing.T) {
 	require.NoError(t, p.ObjectStorage.PutObject(ctx, "b", "a", []byte("v"), "", nil))
 	require.NoError(t, p.ObjectStorage.CopyObjectWith(ctx, storagedriver.OCICopySpec{
 		SourceBucket: "b", SourceObject: "a", DestinationBucket: "b", DestinationObject: "k",
+		DestinationRegion: p.ObjectStorage.Region(),
 	}))
 	assertOneWorkRequest(t, p, "objectstorage", p.ObjectStorage.Scope("b").Compartment, "COPY_OBJECT", "b/k")
 }

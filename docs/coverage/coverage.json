@@ -25519,6 +25519,29 @@
         ]
       },
       {
+        "name": "OCINamespaceChecker",
+        "doc": "OCINamespaceChecker knows the Object Storage namespace of the tenancy.",
+        "operations": [
+          {
+            "name": "CheckNamespace",
+            "doc": "CheckNamespace answers a NotFound error for any other namespace."
+          }
+        ]
+      },
+      {
+        "name": "OCIPartUploader",
+        "doc": "OCIPartUploader stores the parts of a multipart upload as UploadPart of the",
+        "operations": [
+          {
+            "name": "CommitOCIUpload",
+            "doc": "CommitOCIUpload is CompleteMultipartUpload for a caller that has to send the"
+          },
+          {
+            "name": "UploadOCIPart"
+          }
+        ]
+      },
+      {
         "name": "ObjectCopier",
         "doc": "ObjectCopier is an OPTIONAL capability (discovered by type assertion, like",
         "operations": [

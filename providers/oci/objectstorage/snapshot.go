@@ -324,7 +324,7 @@ func (m *Mock) restoreBucket(seg *snapshot.Segment, bs *bucketSnapshot, namespac
 		}
 
 		bkt.objects.Set(name, &objectData{
-			Name: os.Name, Data: c.body, Size: c.size, ContentType: os.ContentType,
+			Name: os.Name, Data: c.body, Size: c.size, ContentType: orDefault(os.ContentType, defaultContentType),
 			ContentMD5: c.md5, MultipartMD5: c.multipartMD5, ETag: os.ETag, TimeCreated: os.TimeCreated,
 			TimeModified: os.TimeModified, Metadata: os.Metadata,
 			StorageTier: os.StorageTier, VersionID: os.VersionID,
@@ -344,7 +344,7 @@ func (m *Mock) restoreBucket(seg *snapshot.Segment, bs *bucketSnapshot, namespac
 func restoreMultiparts(seg *snapshot.Segment, bkt *bucketData, bs *bucketSnapshot, counted memstore.Option) error {
 	for id, ms := range bs.Multiparts {
 		mp := &multipartUpload{
-			id: id, object: ms.Object, contentType: ms.ContentType, metadata: ms.Metadata,
+			id: id, object: ms.Object, contentType: orDefault(ms.ContentType, defaultContentType), metadata: ms.Metadata,
 			storageTier: ms.StorageTier, parts: memstore.New[[]byte](counted), timeCreated: ms.TimeCreated,
 		}
 
@@ -408,7 +408,7 @@ func (m *Mock) restoreVersions(seg *snapshot.Segment, bkt *bucketData, bs *bucke
 			}
 
 			out = append(out, &objectVersion{
-				versionID: v.VersionID, data: c.body, size: c.size, contentType: v.ContentType,
+				versionID: v.VersionID, data: c.body, size: c.size, contentType: orDefault(v.ContentType, defaultContentType),
 				contentMD5: c.md5, multipartMD5: c.multipartMD5, etag: v.ETag, timeModified: v.TimeModified,
 				metadata: v.Metadata, storageTier: v.StorageTier, deleteMarker: v.DeleteMarker,
 			})

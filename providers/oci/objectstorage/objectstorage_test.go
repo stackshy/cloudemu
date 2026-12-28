@@ -1297,7 +1297,7 @@ func TestMultipartRejectsUnmodelledInput(t *testing.T) {
 
 	_, err := m.CreateMultipartUploadWith(ctx, testBucket, driver.OCIMultipartUploadSpec{})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "object name cannot be empty")
+	assert.Contains(t, err.Error(), "object is required")
 
 	_, err = m.CreateMultipartUploadWith(ctx, testBucket, driver.OCIMultipartUploadSpec{
 		Object: "big", StorageTier: "Glacier",
