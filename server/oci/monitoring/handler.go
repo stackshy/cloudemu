@@ -55,14 +55,6 @@ const (
 	alarmActionParts = 3
 )
 
-// OCI error codes this handler raises itself.
-const (
-	codeNotFound         = "NotAuthorizedOrNotFound"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeInvalidParameter = "InvalidParameter"
-)
-
 // Extras is the OCI-only surface the portable monitoring driver cannot
 // express: every metric and alarm is scoped to a compartment, and an alarm is
 // identified by OCID and conditioned on a query string.

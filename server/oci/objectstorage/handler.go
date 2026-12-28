@@ -83,13 +83,7 @@ const (
 
 // Error codes the handler raises itself.
 const (
-	codeInvalidParameter = "InvalidParameter"
-	codeIfMatchFailed    = "IfMatchFailed"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
-	codeNotAuthorized    = "NotAuthenticated"
-	codeInvalidRange     = "InvalidRange"
+	codeIfMatchFailed = "IfMatchFailed"
 )
 
 // Extras is the OCI-only surface the portable storage driver cannot express:

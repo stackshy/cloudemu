@@ -92,14 +92,6 @@ const (
 	actionLaunch            = "launch"
 )
 
-// Error codes the handler raises itself.
-const (
-	codeInvalidParameter = "InvalidParameter"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
-)
-
 // maxPathSegments is /{version}/{collection}/{id}/{sub}/{action}.
 const maxPathSegments = 5
 

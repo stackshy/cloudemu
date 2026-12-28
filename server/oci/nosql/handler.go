@@ -72,14 +72,6 @@ const (
 //nolint:gochecknoglobals // a lookup table, read-only after init.
 var tableStates = []string{stateAll, "CREATING", "UPDATING", "ACTIVE", "DELETING", "DELETED", "FAILED", "INACTIVE"}
 
-// OCI error codes the handler raises itself.
-const (
-	codeInvalidParameter = "InvalidParameter"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
-)
-
 // maxPathSegments is /{version}/tables/{id}/{sub}/{name}.
 const maxPathSegments = 5
 

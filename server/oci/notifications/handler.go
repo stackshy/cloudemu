@@ -62,15 +62,6 @@ const (
 	actionChangeCompartment = "changeCompartment"
 )
 
-// Error codes the handler raises itself.
-const (
-	codeInvalidParameter = "InvalidParameter"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
-	codeNoEtagMatch      = "NoEtagMatch"
-)
-
 // maxPathSegments is /{version}/{collection}/{id}/{sub}/{action}.
 const maxPathSegments = 5
 

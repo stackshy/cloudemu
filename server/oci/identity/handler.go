@@ -303,9 +303,6 @@ func notEmulated(operation, instead string) error {
 	return cerrors.Newf(cerrors.Unimplemented, "%s is not emulated: %s", operation, instead)
 }
 
-// codeInvalidParameter is OCI's error code for a bad request body or query.
-const codeInvalidParameter = "InvalidParameter"
-
 // collectionOps is what one identity collection serves. A nil update means the
 // collection has no PUT.
 type collectionOps struct {

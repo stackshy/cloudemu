@@ -66,14 +66,6 @@ const (
 	specVersionOCI    = "1.0"
 )
 
-// OCI error codes the handler raises itself.
-const (
-	codeInvalidParameter = "InvalidParameter"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
-)
-
 // maxPathSegments is /{version}/{collection}/{id}/{sub}/{subId}/actions/{action},
 // the shape of an action on a log nested under its group.
 const maxPathSegments = 7
