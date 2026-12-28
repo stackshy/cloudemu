@@ -31,11 +31,6 @@ func (h *Handler) createWorkflow(w http.ResponseWriter, r *http.Request, rt rout
 		id = lastSegment(bodyName)
 	}
 
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "workflowId is required"))
-		return
-	}
-
 	res, op, err := h.db.CreateWorkflow(r.Context(), &wdriver.Config{
 		Project: rt.project, Location: rt.location, ID: id, Fields: fields,
 	})

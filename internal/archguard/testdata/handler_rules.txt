@@ -139,7 +139,6 @@ server/gcp/servicenetworking	debt	G1	G1-def-server-rules
 server/gcp/spanner	debt	G1	G1-def-server-rules	4
 server/gcp/vpc	debt	G1	G1-def-server-rules	58
 server/gcp/vpcaccess	debt	G1	G1-def-server-rules
-server/gcp/workflows	debt	G1	G1-def-server-rules
 server/oci/compute	debt	G1	G1-def-server-rules	36
 server/oci/identity	debt	G1	G1-def-server-rules	10
 server/oci/logging	debt	G1	G1-def-server-rules	5
