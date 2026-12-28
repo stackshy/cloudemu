@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
@@ -12,6 +13,10 @@ import (
 //
 //cloudemu:operation workrequest
 func (m *Mock) CreateGroup(_ context.Context, spec driver.OCILogGroupSpec) (*driver.OCILogGroup, error) {
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -20,7 +25,7 @@ func (m *Mock) CreateGroup(_ context.Context, spec driver.OCILogGroupSpec) (*dri
 
 // createGroup is CreateGroup with mu already held.
 func (m *Mock) createGroup(spec driver.OCILogGroupSpec) (*driver.OCILogGroup, error) {
-	if err := requireName(spec.DisplayName, "log group displayName"); err != nil {
+	if err := ocierr.Required("log group displayName", spec.DisplayName); err != nil {
 		return nil, err
 	}
 
@@ -73,7 +78,7 @@ func (m *Mock) ListGroups(_ context.Context, compartmentID, displayName string) 
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if err := requireName(compartmentID, compartmentIDName); err != nil {
+	if err := ocierr.RequireCompartment(compartmentID); err != nil {
 		return nil, err
 	}
 
@@ -177,7 +182,7 @@ func (m *Mock) MoveGroup(_ context.Context, id, compartmentID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := requireName(compartmentID, compartmentIDName); err != nil {
+	if err := ocierr.RequireCompartment(compartmentID); err != nil {
 		return err
 	}
 

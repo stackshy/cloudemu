@@ -206,3 +206,45 @@ func setRequestID(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set(HeaderRequestID, idgen.GenerateID("cloudemu"))
 }
+
+// PageOffset reads the page cursor of a listing that is cut by offset: the
+// offset the next page starts at, or 0 without one. A cursor the listing never
+// issued is a 400 ending in foreign, not a silent restart from page one, which
+// would loop a paginating client forever.
+func PageOffset(w http.ResponseWriter, r *http.Request, foreign string) (int, bool) {
+	token := Page(r)
+	if token == "" {
+		return 0, true
+	}
+
+	n, err := strconv.Atoi(token)
+	if err != nil || n < 0 {
+		WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "page "+strconv.Quote(token)+" "+foreign))
+
+		return 0, false
+	}
+
+	return n, true
+}
+
+// Paginate cuts one page out of a full listing by OCI's limit and page
+// parameters and stamps opc-next-page when more remain. See PageOffset for
+// foreign.
+func Paginate[T any](w http.ResponseWriter, r *http.Request, items []T, foreign string) ([]T, bool) {
+	start, ok := PageOffset(w, r, foreign)
+	if !ok {
+		return nil, false
+	}
+
+	// items[:0] rather than nil: an empty page is [] on the wire, not null.
+	if start >= len(items) {
+		return items[:0], true
+	}
+
+	end := min(start+Limit(r), len(items))
+	if end < len(items) {
+		SetNextPage(w, strconv.Itoa(end))
+	}
+
+	return items[start:end], true
+}

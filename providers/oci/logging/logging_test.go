@@ -75,8 +75,9 @@ func TestCreateGroup(t *testing.T) {
 			spec: driver.OCILogGroupSpec{CompartmentID: compartmentA, DisplayName: "app-logs"},
 		},
 		{
-			name: "compartment defaults to the configured one",
-			spec: driver.OCILogGroupSpec{DisplayName: "app-logs"},
+			name:       "compartment is required",
+			spec:       driver.OCILogGroupSpec{DisplayName: "app-logs"},
+			expectCode: cerrors.InvalidArgument,
 		},
 		{
 			name:       "display name is required",
