@@ -277,10 +277,8 @@ NetworkResourceTagger is an OPTIONAL AWS capability (type-asserted).
 
 PacketRules is implemented by a networking provider that says which packet
 
-| Operation | Description |
-| --- | --- |
-| `Attach` | Attach fills the fields of a that networking owns. |
-| `PacketRules` | PacketRules returns the layers of an attachment that Attach has filled, the |
+- `Attach`: Attach fills the fields of a that networking owns.
+- `PacketRules`: PacketRules returns the layers of an attachment that Attach has filled, the
 
 ### PrefixLists
 
