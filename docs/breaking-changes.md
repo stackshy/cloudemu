@@ -20,6 +20,8 @@ If you start the server or container fresh each time and use an SDK, a CLI or Te
 
 **Engines clean up differently.** Deleting a database or cache works even when the real engine behind it does not stop. If containers stay behind, look for `engine teardown failed` in the log.
 
+**Real databases and caches listen on the network with `--host 0.0.0.0`.** The same is true for any other `--host` that is not the loopback address, and for the Docker image. Postgres is then on port 5432, and the caches take the ports from 6379 upwards. Publish them with `-p 127.0.0.1:5432:5432` to keep them on your machine. A cache with an AUTH token now asks for it, and a database user is no superuser any more. [Real engines](real-engines.md#connect-to-a-database-or-cache) has the details.
+
 **`cloudemu net can-connect` follows the rules of each cloud.** Network ACLs, Azure network security groups, Google Cloud firewall policies and OCI security lists count now, so a connection that was a YES can be a NO. The answer names the rule. [Can A reach B?](topology.md) has the details.
 
 **`--latency` slows down gRPC calls too.** Raise the timeout of a gRPC client if it now runs out.
