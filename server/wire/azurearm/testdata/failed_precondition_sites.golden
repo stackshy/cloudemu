@@ -156,6 +156,7 @@ services/resourcediscovery tagEC2Network | FailedPrecondition |  | 409 Conflict 
 services/resourcediscovery tagS3 | FailedPrecondition |  | 409 Conflict | storage driver not configured on engine
 services/resourcegroups/driver BeingDeleted | FailedPrecondition | ResourceGroupBeingDeleted | 409 ResourceGroupBeingDeleted | The resource group '%s' is in deprovisioning state and cannot perform this operation.
 services/resourcegroups/driver BeingMoved | FailedPrecondition | ResourcesBeingMoved | 409 ResourcesBeingMoved | The resource group '%s' is being updated and cannot perform this operation.
+services/storage/driver CheckPublicAccess | FailedPrecondition | PublicAccessNotPermitted | 409 Conflict | Public access is not permitted on this storage account.
 services/storage/driver CheckRead | FailedPrecondition | conditionNotMet | 409 Conflict | ...
 services/storage/driver var | FailedPrecondition |  | 409 Conflict | Object restore is already in progress
 services/storage/driver var | FailedPrecondition |  | 409 Conflict | This action is not allowed against this storage tier.
