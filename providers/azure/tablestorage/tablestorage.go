@@ -357,7 +357,7 @@ func coerceEDMTypes(e driver.Entity) {
 }
 
 // QueryEntities returns a page of entities matching opts, ordered by
-// (PartitionKey, RowKey), honoring the OData $filter, a partition restriction,
+// (PartitionKey, RowKey), honoring the OData $filter, a partition or key restriction,
 // $top, $select and a continuation position.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
@@ -410,7 +410,7 @@ func page(ordered []*storedEntity, opts *driver.QueryOptions, pred predicate) dr
 		pk := asString(se.props["PartitionKey"])
 		rk := asString(se.props["RowKey"])
 
-		if opts.PartitionKey != "" && pk != opts.PartitionKey {
+		if !inScope(opts, pk, rk) {
 			continue
 		}
 
@@ -433,6 +433,15 @@ func page(ordered []*storedEntity, opts *driver.QueryOptions, pred predicate) dr
 	}
 
 	return res
+}
+
+// inScope reports whether opts asks for the entity with these keys at all.
+func inScope(opts *driver.QueryOptions, pk, rk string) bool {
+	if opts.PartitionKey != "" && pk != opts.PartitionKey {
+		return false
+	}
+
+	return opts.Within == nil || opts.Within.Contains(pk, rk)
 }
 
 // afterContinuation reports whether (pk, rk) sorts at or after the continuation

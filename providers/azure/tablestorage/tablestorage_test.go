@@ -230,3 +230,43 @@ func TestInt64TypedStoreFilter(t *testing.T) {
 		}
 	}
 }
+
+// partition is a set of keys of one partition.
+type partition string
+
+func (p partition) Contains(partitionKey, _ string) bool { return partitionKey == string(p) }
+
+// TestQueryWithin: a key set limits a query before Top counts and before the
+// projection takes the keys out.
+func TestQueryWithin(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	if err := m.CreateTable(ctx, "t"); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, pk := range []string{"a", "m", "z"} {
+		seed(t, m, "t", pk, "1", driver.Entity{"V": pk + "1"})
+		seed(t, m, "t", pk, "2", driver.Entity{"V": pk + "2"})
+	}
+
+	opts := driver.QueryOptions{Select: "V", Top: 1, Within: partition("m")}
+
+	for i, want := range []struct{ value, nextPK, nextRK string }{{"m1", "m", "2"}, {"m2", "", ""}} {
+		res, err := m.QueryEntities(ctx, "t", opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(res.Entities) != 1 || res.Entities[0]["V"] != want.value {
+			t.Fatalf("page %d = %v, want %s", i, res.Entities, want.value)
+		}
+
+		if res.NextPartitionKey != want.nextPK || res.NextRowKey != want.nextRK {
+			t.Errorf("page %d continues at %q, %q; want %q, %q", i, res.NextPartitionKey, res.NextRowKey, want.nextPK, want.nextRK)
+		}
+
+		opts.NextPartitionKey, opts.NextRowKey = res.NextPartitionKey, res.NextRowKey
+	}
+}

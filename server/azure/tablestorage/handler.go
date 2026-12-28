@@ -368,6 +368,7 @@ func (h *Handler) queryEntities(w http.ResponseWriter, r *http.Request, table st
 		Select:           q.Get("$select"),
 		NextPartitionKey: nextPK,
 		NextRowKey:       nextRK,
+		Within:           open,
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -377,14 +378,12 @@ func (h *Handler) queryEntities(w http.ResponseWriter, r *http.Request, table st
 	value := make([]map[string]any, 0, len(res.Entities))
 
 	for _, e := range res.Entities {
-		if open.Contains(asString(e["PartitionKey"]), asString(e["RowKey"])) {
-			value = append(value, entityToJSON(e))
-		}
+		value = append(value, entityToJSON(e))
 	}
 
 	// Continuation tokens travel as response headers, mirroring the real
 	// service; aztables' pager reads them to fetch the next page.
-	if (res.NextPartitionKey != "" || res.NextRowKey != "") && open.Contains(res.NextPartitionKey, res.NextRowKey) {
+	if res.NextPartitionKey != "" || res.NextRowKey != "" {
 		w.Header().Set("X-Ms-Continuation-Nextpartitionkey", res.NextPartitionKey)
 		w.Header().Set("X-Ms-Continuation-Nextrowkey", res.NextRowKey)
 	}

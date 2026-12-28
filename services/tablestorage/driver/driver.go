@@ -58,6 +58,11 @@ type QueryOptions struct {
 	// page; results resume strictly after this (PartitionKey, RowKey).
 	NextPartitionKey string
 	NextRowKey       string
+	// Within, when set, limits the query to the keys it contains. An entity
+	// outside it neither counts toward Top nor starts the next page.
+	Within interface {
+		Contains(partitionKey, rowKey string) bool
+	}
 }
 
 // QueryResult is a single page of a QueryEntities call. NextPartitionKey and
