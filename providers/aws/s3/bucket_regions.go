@@ -10,6 +10,16 @@ import (
 // globalEndpointRegion is the region whose endpoint creates buckets anywhere.
 const globalEndpointRegion = "us-east-1"
 
+// bucketRegion is the region of a LocationConstraint. "EU" is the name
+// eu-west-1 had first.
+func bucketRegion(constraint string) string {
+	if constraint == "EU" {
+		return "eu-west-1"
+	}
+
+	return constraint
+}
+
 var _ driver.AccountBuckets = (*Mock)(nil)
 
 // ListAccountBuckets implements driver.AccountBuckets.

@@ -376,7 +376,7 @@ func (m *Mock) CreateBucketInRegion(_ context.Context, name, region string) erro
 		return cerrors.Newf(cerrors.AlreadyExists, "bucket %q already exists", name)
 	}
 
-	if region == "" {
+	if region = bucketRegion(region); region == "" {
 		region = m.opts.Region
 	}
 
