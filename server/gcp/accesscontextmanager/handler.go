@@ -252,11 +252,6 @@ func (h *Handler) servePolicy(w http.ResponseWriter, r *http.Request, rt route) 
 
 // serveChild dispatches access-level and service-perimeter requests.
 func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rt route, col *childColl) {
-	if col == nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported resource: "+rt.resource))
-		return
-	}
-
 	if rt.id == "" {
 		switch r.Method {
 		case http.MethodPost:
